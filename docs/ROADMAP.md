@@ -13,7 +13,10 @@ docs/STATUS.md.
 4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
    2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
    camera. Remains: model per hero, HUD.
-5. [ ] VFX core + .vpcf loader.
+5. [ ] VFX core + .vpcf loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
+   renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
+   trails, ropes) then re-ported from VRF in full and checked by the user. Parent
+   particles done (150/352 effects). Next: classes by coverage report (models, lights).
 6. [ ] First ported hero from the Dota addon (e.g. Zenitsu), then masters, rounds, shop.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 

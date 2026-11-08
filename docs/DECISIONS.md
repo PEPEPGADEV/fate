@@ -79,9 +79,26 @@ entry. Read before re-opening a settled question.
 
 ## Content pipeline
 
-- 2026-11-08 — Own particle runtime that loads Dota .vpcf and WC3 MDX instead of
-  rebuilding 653 effects by hand in Shuriken or VFX Graph. Direction only: the design is to
-  be agreed with the user before step 5.
+- 2026-11-08 — Own particle runtime that loads Dota .vpcf (and later WC3 MDX) instead of
+  rebuilding effects by hand. Agreed with the user. Facts behind it: scripts use 494 of
+  653 .vpcf, 174 operator classes, top 40 cover 87% of uses; median max particles 32,
+  p90 400. (Shuriken / VFX Graph: cannot express ~170 operator semantics.)
+- 2026-11-08 — Particles simulate on the CPU in C#, one class per Source 2 operator, data
+  in per-field arrays; Burst for hot operators if profiling asks. Rendering is on the GPU
+  as usual. (GPU simulation: wins only at 100k+ particles; parent/child spawning, ordered
+  trails, bone-bound control points and per-effect operator stacks are hard there.)
+- 2026-11-08 — Operator behaviour and defaults come from Source2Viewer's open-source
+  particle code (ValveResourceFormat, MIT), then by-eye comparison with Dota Workshop
+  Tools. Ghidra on particles.dll only for one operator that visibly differs with no open
+  source. (Reversing the whole DLL: slow, no symbols, legally greyer.)
+- 2026-11-08 — Target is "visually close to Dota", not frame-exact; our randomness is ours.
+- 2026-11-08 — Particle textures (227 of 232 are Dota's own) are extracted at import from
+  the user's Dota install with Source2Viewer CLI. Valve assets: fine for a private game
+  with friends, the project must not be published with them. (Hand-made replacements:
+  far slower.) The 40 Dota stock effects the scripts use (teleport, range finders) are
+  replaced by simple ones when their mechanics are ported.
+- 2026-11-08 — Effects are view-only and never networked; how gameplay events spawn them
+  under prediction is decided with the first hero (step 6).
 - 2026-11-08 — Hero models: the addon's own FBX are copied into `Assets/Art` next to their
   .vmdl, .vmat and .png; `VmdlModelImporter` reads the .vmdl at import (clip frame ranges,
   bodygroups, material → texture) through `VmdlModel` and `Kv3`. One source of truth for
@@ -101,3 +118,17 @@ entry. Read before re-opening a settled question.
   material group (invisibility) and Dota's hero shader look come with VFX/status effects.
   F_ALPHA_TEST in the addon's vmats is ignored: the user set it by mistake, no model
   relies on a cutout.
+- 2026-11-08 — Spritecard rendering is VRF's pipeline, not a reduction: Fbt.Vfx fills VRF's
+  instance records and uniforms, the `Fbt/ParticleSpritecard` shader ports its vertex and
+  fragment stages, and `VfxRenderFeature` draws after the transparents in VRF's order (Unity
+  sorting each draw by distance would reorder systems inside an effect). (Unity particle
+  system or meshes built on the CPU: every port detail would be redone by hand.)
+- 2026-11-08 — Particles are lit by VRF's light without a map (ambient 1, no sun), so
+  m_flDiffuseAmount and m_flSelfIllumAmount act as plain factors. Unity's scene lights would
+  brighten them past what Dota shows (1 + sun). Revisit if effects must darken in shade.
+- 2026-11-08 — m_bShouldSort = false draws a system's particles unsorted (newest first for
+  sprites, buffer order for trails). VRF ignores the field; Source 2 does not, and 48
+  effects set it.
+- 2026-11-08 — Textures are imported sRGB once; layers VRF reads as stored (the modulate-2x
+  base, refraction maps) are re-encoded to gamma in the shader instead of a second import.
+  Filtering then happens in linear space: a slight difference at texel edges only.

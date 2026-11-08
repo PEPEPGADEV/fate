@@ -1,0 +1,16 @@
+{
+    "name": "Fbt.Vfx",
+    "rootNamespace": "Fbt.Vfx",
+    "references": [
+        "Fbt.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

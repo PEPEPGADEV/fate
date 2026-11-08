@@ -17,6 +17,11 @@ MOBA. Played with friends only: one player hosts, others join.
   the user's agreement first.
 - Visual and feel checks are the user's; logic is verified by tests. When something needs
   their eyes, give a short checklist of what to look at.
+- A port is finished before the user looks, not after. Read the whole reference (every
+  field the source parses, every branch, the shader it feeds), then diff it against the
+  port field by field and against the real data files that use it. Every field is either
+  ported or a `shortcut:` named in the report. The user's eyes are the last check, never
+  the way to find what was skipped; they were angry when they had to point out misses twice.
 - Commit only when the user asks.
 - Ports adapt numbers and conventions to this project; never copy Dota or WC3 values
   blindly. No reference videos: analysis comes from source code and data.
@@ -58,6 +63,12 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
   running session will break, then stop Play Mode.
 - MCP manage_camera screenshot with `camera` and view_position moves that camera and
   leaves it there. For a look at a model, omit `camera` or put the camera back.
+- A failed compile leaves the old assemblies loaded and run_tests still passes on them: read
+  the console after refresh_unity and check the test count went up.
+- Play Mode does not advance frames while the editor window is unfocused. To smoke-test
+  at runtime, set EditorApplication.isPaused and call EditorApplication.Step() in MCP
+  execute_code, then Camera.Render into a RenderTexture and save a PNG. Logic still goes
+  in EditMode tests.
 - Batchmode tests only with the editor closed:
   `& 'H:\Unity\6000.3.28f1\Editor\Unity.exe' -batchmode -projectPath H:\fbt_unity -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
 - Multi-line git commit message: write it to a file in the scratchpad and run git commit

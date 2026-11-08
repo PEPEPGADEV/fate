@@ -1,0 +1,517 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    /// <summary>Position and orientation an effect is bound to. Source axes: X forward, Y left, Z up.</summary>
+    public struct ControlPoint
+    {
+        public Vector3 Position;
+        public Vector3 Forward, Left, Up;
+
+        public static ControlPoint At(Vector3 position) =>
+            new ControlPoint { Position = position, Forward = Vector3.UnitX, Left = Vector3.UnitY, Up = Vector3.UnitZ };
+
+        /// <summary>Local (x forward, y left, z up) to world.</summary>
+        public Matrix4x4 Transform => new Matrix4x4(
+            Forward.X, Forward.Y, Forward.Z, 0f,
+            Left.X, Left.Y, Left.Z, 0f,
+            Up.X, Up.Y, Up.Z, 0f,
+            Position.X, Position.Y, Position.Z, 1f);
+
+        public Matrix4x4 Rotation => new Matrix4x4(
+            Forward.X, Forward.Y, Forward.Z, 0f,
+            Left.X, Left.Y, Left.Z, 0f,
+            Up.X, Up.Y, Up.Z, 0f,
+            0f, 0f, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Random draws of one system instance, addressed as VRF ParticleRandom addresses its table:
+    /// sequential draws, per-particle draws at seed + operator offset + field offset + particle id,
+    /// and per-sample draws. The values come from a hash instead of Valve's table (view-only).
+    /// </summary>
+    public sealed class ParticleRandom
+    {
+        const int OperatorStride = 17;
+        public int Seed { get; private set; }
+        public int OperatorOffset { get; private set; }
+        int queryCount;
+
+        public ParticleRandom(int seed) { Seed = seed & 0xFFF; }
+
+        public void ResetOperatorOffset() => OperatorOffset = 0;
+        public void AdvanceOperatorOffset() => OperatorOffset += OperatorStride;
+
+        public float Next01() => At(queryCount++ + Seed);
+        public float Between(float a, float b) => a + (b - a) * Next01();
+        public int NextIndex(int count) => (int)(count * Next01());
+        /// <summary>VRF NextOrSeeded: a non-zero authored seed draws from the caller's own counter, leaving the shared sequence alone.</summary>
+        public float NextOrSeeded(int seed, ref int counter) => seed != 0 ? At(Seed + seed + counter++) : Next01();
+
+        /// <summary>Same value for the same particle, operator slot and field every time it is read.</summary>
+        public float ForParticle(int particleId, int fieldOffset = 0) => At(Seed + OperatorOffset + fieldOffset + particleId);
+        public float ForParticleBetween(int particleId, int fieldOffset, float min, float max) =>
+            min + (max - min) * ForParticle(particleId, fieldOffset);
+
+        public static float ForSample(int sampleId) => At(sampleId);
+        public float ForSampleBetween(int sampleId, float min, float max) => min + (max - min) * At(sampleId);
+
+        /// <summary>VRF NextInUnitBall: uniform in the ball.</summary>
+        public Vector3 InUnitBall(out float radiusFraction)
+        {
+            float interior = Next01() * 0.9999f + 0.0001f;
+            float cosPolar = interior + interior - 1f;
+            float azimuth = (Next01() * 0.9999f + 0.0001f) * 2f * MathF.PI;
+            radiusFraction = MathF.Pow(Next01() * 0.9999f + 0.0001f, 1f / 3f);
+            float sinPolar = MathF.Sqrt(Math.Max(0f, 1f - cosPolar * cosPolar));
+            float ring = sinPolar * radiusFraction;
+            return new Vector3(ring * MathF.Cos(azimuth), ring * MathF.Sin(azimuth), radiusFraction * cosPolar);
+        }
+
+        public Vector3 InUnitSphere() => InUnitBall(out _);
+
+        static float At(int index)
+        {
+            uint h = (uint)index;
+            h ^= h >> 16; h *= 0x7feb352d; h ^= h >> 15; h *= 0x846ca68b; h ^= h >> 16;
+            return (h & 0xFFFFFF) / (float)0x1000000;
+        }
+    }
+
+    /// <summary>
+    /// One playing effect, simulated as VRF ParticleSystemSimulation simulates it: substeps, first
+    /// frame, emitters with creation times, initializers under the behavior-version write rule,
+    /// operators with kills applied after each, kill events to children, end cap and children
+    /// with start delays. A renderer in the view draws <see cref="Particles"/>.
+    /// </summary>
+    public sealed class ParticleSystem
+    {
+        public const int MaxControlPoints = 64;
+        const float FirstFrameStep = 0.05f;
+        const float MinimumFrameTime = 1e-22f;
+
+        public readonly ParticleSystemDefinition Definition;
+        public readonly ParticleBuffer Particles;
+        public readonly ParticleRandom Random;
+        public readonly List<ParticleSystem> Children = new List<ParticleSystem>();
+        public ParticleSystem Parent { get; private set; }
+        readonly ControlPoint[] controlPoints = new ControlPoint[MaxControlPoints];
+        readonly ControlPoint[] previousPoints = new ControlPoint[MaxControlPoints];
+        readonly Dictionary<object, object> state = new Dictionary<object, object>();
+        readonly float startDelay;
+        bool firstFramePending = true;
+        int particleIdCounter, preSimFrames;
+        bool frozen;
+        readonly List<int> killEvents = new List<int>();
+
+        /// <summary>Seconds since start, scaled by the simulation rate; negative while a child waits for its delay.</summary>
+        public float Age { get; private set; }
+        /// <summary>Length of the step being run (VRF CurrentStep); 0 on the first frame.</summary>
+        public float FrameTime { get; private set; }
+        /// <summary>The step before this one (VRF PreviousStep).</summary>
+        public float PreviousStep { get; private set; } = FirstFrameStep;
+        public float StepStartAge { get; private set; } = 1e23f;
+        public float OperatorTimeBase { get; private set; }
+        public bool InEndCap { get; private set; }
+        public float EndCapStart { get; private set; } = float.MinValue;
+        public bool EmissionStopped { get; private set; }
+        /// <summary>Set by SetSimulationRate each step.</summary>
+        public float SimulationRate = 1f;
+        public bool IsEndCapChild { get; }
+        /// <summary>Switched off by a preview tool: not stepped, not drawn, counts as finished.</summary>
+        public bool Disabled;
+        /// <summary>Parent particles killed in the event being emitted (VRF EmitterEventCount), 0 otherwise.</summary>
+        public int EmitterEventCount { get; private set; }
+        /// <summary>Bit mask of fields written so far for the batch being initialized (VRF InitializedFields).</summary>
+        public ulong InitializedFields { get; private set; }
+        public int ParticleId(int i) => (int)Particles.Floats(Field.ParticleId)[i];
+
+        public ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild = false, float startDelay = 0f)
+        {
+            Definition = definition;
+            IsEndCapChild = isEndCapChild;
+            this.startDelay = startDelay;
+            Random = new ParticleRandom(seed);
+            Particles = new ParticleBuffer(definition.MaxParticles);
+            definition.ApplyConstants(Particles);
+            for (int i = 0; i < MaxControlPoints; i++) previousPoints[i] = controlPoints[i] = Vfx.ControlPoint.At(Vector3.Zero);
+            for (int slot = 0; slot < definition.Children.Count; slot++)
+            {
+                var child = definition.Children[slot];
+                if (child.Definition == null || child.Disabled) continue;
+                var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay) { Parent = this };
+                c.Age = c.IsEndCapChild ? float.MinValue : -c.startDelay;
+                Children.Add(c);
+            }
+        }
+
+        public ref ControlPoint ControlPoint(int index) => ref controlPoints[Math.Clamp(index, 0, MaxControlPoints - 1)];
+        readonly bool[] controlPointSet = new bool[MaxControlPoints];
+
+        /// <summary>Whether the control point was ever written (VRF ChangeTime != -1).</summary>
+        public bool IsControlPointSet(int index) => controlPointSet[Math.Clamp(index, 0, MaxControlPoints - 1)];
+
+        /// <summary>Highest control point index set from outside (VRF HighestControlPoint).</summary>
+        public int HighestControlPoint { get; private set; }
+
+        public ControlPoint PreviousControlPoint(int index) => previousPoints[Math.Clamp(index, 0, MaxControlPoints - 1)];
+
+        /// <summary>Sets a control point here and in every child, as the game does for a whole effect.</summary>
+        public void SetControlPoint(int index, ControlPoint cp)
+        {
+            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
+            if (controlPoints[c].Position != cp.Position || !controlPointSet[c]) controlPointChangeTime[c] = Age;
+            ControlPoint(index) = cp;
+            HighestControlPoint = Math.Max(HighestControlPoint, c);
+            controlPointSet[c] = true;
+            foreach (var child in Children) child.SetControlPoint(index, cp);
+        }
+
+        /// <summary>VRF ControlPoint.Position setter: writes the position only, here and in every child.</summary>
+        public void SetControlPointPosition(int index, Vector3 position)
+        {
+            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
+            if (controlPoints[c].Position != position || !controlPointSet[c]) controlPointChangeTime[c] = Age;
+            controlPoints[c].Position = position;
+            HighestControlPoint = Math.Max(HighestControlPoint, c);
+            controlPointSet[c] = true;
+            foreach (var child in Children) child.SetControlPointPosition(c, position);
+        }
+
+        /// <summary>VRF StepFraction: where <paramref name="time"/> falls in the step being simulated, 1 at its end.</summary>
+        public float StepFraction(float time)
+        {
+            if (FrameTime == 0f || Age == time) return 1f;
+            return Math.Clamp((FrameTime - (Age - time)) / FrameTime, 0f, 1f);
+        }
+
+        /// <summary>VRF GetPositionAtTime: the control point between its previous and current position.</summary>
+        public Vector3 ControlPointPositionAt(int index, float time) =>
+            Vector3.Lerp(PreviousControlPoint(index).Position, ControlPoint(index).Position, StepFraction(time));
+
+        /// <summary>VRF GetBasisAtTime: previous axes exactly at the step start, current ones otherwise, position at <paramref name="time"/>.</summary>
+        public Matrix4x4 ControlPointTransformAt(int index, float time)
+        {
+            bool atStepStart = FrameTime != 0f && time == Age - FrameTime;
+            var basis = (atStepStart ? PreviousControlPoint(index) : ControlPoint(index)).Rotation;
+            basis.Translation = ControlPointPositionAt(index, time);
+            return basis;
+        }
+
+        void UpdatePreviousControlPoints(float elapsed)
+        {
+            PreviousStep = elapsed;
+            Array.Copy(controlPoints, previousPoints, MaxControlPoints);
+        }
+
+        /// <summary>State a function or input keeps per system instance (emitter accumulators, input seeds...).</summary>
+        public T State<T>(object owner) where T : class, new()
+        {
+            if (!state.TryGetValue(owner, out var s)) state[owner] = s = new T();
+            return (T)s;
+        }
+
+        /// <summary>Counts function calls (VRF ParticleRandom.BeginFunctionCall): varying random inputs draw once per call.</summary>
+        public long CallStamp { get; private set; }
+        void BeginFunctionCall() => CallStamp++;
+
+        /// <summary>The first index of the batch being initialized, -1 outside initialization (VRF InitializedFirst).</summary>
+        public int InitializingFirst { get; private set; } = -1;
+        int particleNumberBase;
+        /// <summary>VRF ParticleNumber: the particle's ordinal among those created, during initialization.</summary>
+        public int ParticleNumber(int index) => particleNumberBase + index;
+
+        readonly float[] controlPointChangeTime = CreateChangeTimes();
+        static float[] CreateChangeTimes() { var t = new float[MaxControlPoints]; for (int i = 0; i < t.Length; i++) t[i] = -1f; return t; }
+        /// <summary>VRF ControlPoint.ChangeTime: the age the point's position last changed, -1 if never written.</summary>
+        public float ControlPointChangeTime(int index) => controlPointChangeTime[Math.Clamp(index, 0, MaxControlPoints - 1)];
+
+        public float ParticleAge(int i) => Age - Particles.Floats(Field.CreationTime)[i];
+
+        public float NormalizedAge(int i)
+        {
+            float life = Particles.Floats(Field.LifeDuration)[i];
+            return life > 0f ? Math.Clamp(ParticleAge(i) / life, 0f, 1f) : 1f;
+        }
+
+        /// <summary>VRF PlayEndCap: stops emission and starts end-cap behaviour and end-cap children.</summary>
+        public void EndCap() => StopEmission(playEndCap: true);
+
+        void StopEmission(bool playEndCap)
+        {
+            EmissionStopped = true;
+            foreach (var e in Definition.Emitters) e.StopEmission(this);
+            if (!IsEndCapChild || playEndCap) InEndCap = true;
+            if (playEndCap) EndCapStart = Age;
+            foreach (var child in Children)
+            {
+                if (!child.IsEndCapChild || !playEndCap) { child.StopEmission(playEndCap); continue; }
+                child.Age = 0f;
+                child.EndCapStart = 0f;
+                child.EnterEndCap();
+            }
+        }
+
+        void EnterEndCap()
+        {
+            InEndCap = true;
+            foreach (var child in Children) child.EnterEndCap();
+        }
+
+        /// <summary>VRF IsFinished: nothing alive in the tree and no emitter may create more.</summary>
+        public bool IsFinished
+        {
+            get
+            {
+                if (Disabled) return true;
+                if (firstFramePending || Age <= 0f) return false;
+                if (HasParticlesInTree()) return false;
+                foreach (var e in Definition.Emitters) if (e.MayCreateMoreParticles(this)) return false;
+                foreach (var child in Children)
+                {
+                    if (child.IsEndCapChild && !child.InEndCap) continue;
+                    if (!child.IsFinished) return false;
+                }
+                return true;
+            }
+        }
+
+        bool HasParticlesInTree()
+        {
+            if (Particles.Count > 0) return true;
+            foreach (var c in Children) if (!c.Disabled && c.HasParticlesInTree()) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// VRF Update: advances the effect by one frame, scaled by the root's simulation rate (set by
+        /// C_OP_SetSimulationRate); children run on the root's scaled time, as in VRF.
+        /// </summary>
+        public void Step(float frameTime) => SimulateInternal(frameTime * SimulationRate);
+
+        void SimulateInternal(float frameTime)
+        {
+            if (Disabled || frozen) return;
+            if (Age < 0f)
+            {
+                if (frameTime >= MinimumFrameTime && Age != float.MinValue) { Age += frameTime; UpdatePreviousControlPoints(frameTime); }
+                return;
+            }
+
+            if (firstFramePending && Definition.PreSimulationTime > 0f) { PreSimulate(Definition.PreSimulationTime); return; }
+            if (firstFramePending) SimulateFirstFrame();
+            if (frameTime < MinimumFrameTime) return;
+            SimulateFrame(frameTime);
+        }
+
+        void SimulateFrame(float frameTime)
+        {
+            var d = Definition;
+            float requested = frameTime;
+            if (d.MaximumSimTime != 0f && preSimFrames <= d.MinimumFrames)
+            {
+                if (Age + frameTime > d.MaximumSimTime) requested = Math.Max(d.MinimumSimTime, d.MaximumSimTime - Age);
+                preSimFrames++;
+            }
+            float remaining = Math.Min(requested, d.MaximumTimeStep * 10f);
+            while (remaining > 0f)
+            {
+                float step = remaining > d.MaximumTimeStep ? d.MaximumTimeStep : d.MinimumTimeStep > remaining ? d.MinimumTimeStep : remaining;
+                remaining -= step;
+                SimulateStep(step);
+            }
+            foreach (var child in Children) child.SimulateInternal(frameTime);
+            particlesCreated += particlesCreatedThisFrame;
+            particlesCreatedThisFrame = 0;
+            UpdatePreviousControlPoints(frameTime);
+            if (Age > d.StopSimulationAfterTime) frozen = true;
+        }
+
+        /// <summary>
+        /// VRF SkipToTime on the first frame: emitters resimulate the time before
+        /// m_flPreSimulationTime (a continuous emitter its last 4 s), then children skip likewise.
+        /// </summary>
+        void PreSimulate(float time)
+        {
+            SimulateFirstFrame();
+            float from = time;
+            foreach (var e in Definition.Emitters)
+            {
+                float start = e.ResimulateFrom(this, time);
+                if (start < from) from = start;
+            }
+            Age = Math.Max(0f, from);
+            for (float t = Age; time > t; t += Definition.MaximumTimeStep) SimulateFrame(Definition.MaximumTimeStep);
+            Age = time;
+        }
+
+        void SimulateStep(float step)
+        {
+            if (FrameTime != 0f) PreviousStep = FrameTime;
+            StepStartAge = Age;
+            Age += step;
+            FrameTime = step;
+
+            Random.ResetOperatorOffset();
+            foreach (var op in Definition.PreEmissionOperators)
+            {
+                if (op.RunOnce) continue;
+                BeginFunctionCall();
+                float k = op.Strength(this);
+                if (k <= 0f) continue;
+                op.Operate(this, k);
+                Random.AdvanceOperatorOffset();
+            }
+
+            Emit(forKillEvent: false);
+
+            Random.ResetOperatorOffset();
+            if (Particles.Count > 0)
+            {
+                foreach (var op in Definition.Operators)
+                {
+                    BeginFunctionCall();
+                    float k = op.Strength(this);
+                    if (k <= 0f) continue;
+                    op.Operate(this, k);
+                    ApplyKills();
+                    if (Particles.Count == 0) break;
+                    Random.AdvanceOperatorOffset();
+                }
+            }
+        }
+
+        void SimulateFirstFrame()
+        {
+            firstFramePending = false;
+            FrameTime = 0f;
+            StepStartAge = 1e23f;
+            preSimFrames = 0;
+            UpdatePreviousControlPoints(FirstFrameStep);
+            Random.ResetOperatorOffset();
+            foreach (var op in Definition.PreEmissionOperators)
+            {
+                float k = op.Strength(this);
+                if (k > 0f) { op.Operate(this, k); UpdatePreviousControlPoints(FirstFrameStep); }
+                Random.AdvanceOperatorOffset();
+            }
+            int initial = Math.Min(Definition.InitialParticles, Definition.MaxParticles);
+            int first = Particles.Count;
+            for (int i = 0; i < initial; i++) AddParticle(Age);
+            InitializeNewParticles(first, Particles.Count - first, 0, -1);
+        }
+
+        void Emit(bool forKillEvent)
+        {
+            foreach (var e in Definition.Emitters)
+            {
+                if (e.EmitsOnParentKill != forKillEvent) continue;
+                BeginFunctionCall();
+                float k = e.Strength(this);
+                if (k <= 0f) continue;
+                int first = Particles.Count;
+                e.Emit(this, k);
+                InitializeNewParticles(first, Particles.Count - first, 1UL << (int)Field.CreationTime, e.Index);
+                if (!forKillEvent) particlesCreatedThisFrame += Particles.Count - first;
+            }
+        }
+
+        /// <summary>Called by emitters: adds one particle created at <paramref name="creationTime"/>.</summary>
+        public void AddParticle(float creationTime)
+        {
+            int i = Particles.Add();
+            if (i >= 0) Particles.Floats(Field.CreationTime)[i] = creationTime;
+        }
+
+        /// <summary>Free slots for emitters (VRF FreeSlots).</summary>
+        public int FreeSlots => Particles.Capacity - Particles.Count;
+
+        int particlesCreated, particlesCreatedThisFrame, spawnIndexBase;
+
+        /// <summary>How many particles this system created before particle <paramref name="index"/> (VRF SpawnIndex).</summary>
+        public int SpawnIndex(int index) => spawnIndexBase + index;
+
+        void InitializeNewParticles(int first, int count, ulong written, int emitterIndex)
+        {
+            if (count <= 0) return;
+            var d = Definition;
+            spawnIndexBase = particlesCreated - first;
+            particleNumberBase = particlesCreated + particlesCreatedThisFrame - first;
+            InitializingFirst = first;
+            var ids = Particles.Floats(Field.ParticleId);
+            for (int i = 0; i < count; i++) ids[first + i] = (particleIdCounter + i + Random.Seed) & 0xFFF;
+            foreach (var init in d.Initializers)
+            {
+                if (init.AssociatedEmitterIndex != -1 && init.AssociatedEmitterIndex != emitterIndex) continue;
+                if (init.Strength(this) <= 0f) continue;
+                ulong fields = init.WrittenFields;
+                // Below behavior version 6 the first writer of an attribute wins.
+                if (d.BehaviorVersion < 6 && (d.FirstMultipleOverride < 0 || init.DefinitionIndex < d.FirstMultipleOverride)
+                    && (fields & ~written) == 0) continue;
+                InitializedFields = written;
+                BeginFunctionCall();
+                init.Initialize(this, first);
+                written |= fields;
+            }
+            InitializedFields = 0;
+            InitializingFirst = -1;
+            particleIdCounter += ((first + count + 3) & ~3) - first;
+            Particles.SaveInitial(first);
+        }
+
+        /// <summary>True when an initializer may still write <paramref name="f"/> for this batch (VRF IsUnwritten).</summary>
+        public bool IsUnwritten(Field f) => (InitializedFields & (1UL << (int)f)) == 0;
+
+        /// <summary>Removes particles killed by the operator that just ran and tells listening children (VRF ApplyKills).</summary>
+        void ApplyKills()
+        {
+            if (!Particles.HasKills) return;
+            killEvents.Clear();
+            Particles.SortedKills(killEvents);
+            foreach (var child in Children)
+                if (child.ListensForKills && !child.Disabled)
+                {
+                    child.EmitterEventCount = killEvents.Count;
+                    child.Emit(forKillEvent: true);
+                    child.EmitterEventCount = 0;
+                }
+            Particles.PruneKilled();
+            RebindChildParents();
+        }
+
+        readonly Dictionary<int, int> indexById = new Dictionary<int, int>();
+
+        /// <summary>
+        /// VRF RebindChildParents: points each child particle's ParentParticleIndex back at its parent
+        /// after this system's particles moved; a child whose parent is gone gets ParentParticleId int.MinValue.
+        /// </summary>
+        void RebindChildParents()
+        {
+            bool built = false;
+            foreach (var child in Children)
+            {
+                var ids = child.Particles.Floats(Field.ParentParticleId);
+                var indices = child.Particles.Floats(Field.ParentParticleIndex);
+                for (int i = 0; i < child.Particles.Count; i++)
+                {
+                    if (ids[i] == int.MinValue) continue;
+                    if (!built)
+                    {
+                        indexById.Clear();
+                        for (int p = 0; p < Particles.Count; p++) indexById.TryAdd(ParticleId(p), p);
+                        built = true;
+                    }
+                    if (indexById.TryGetValue((int)ids[i], out int index)) indices[i] = index;
+                    else ids[i] = int.MinValue;
+                }
+            }
+        }
+
+        bool ListensForKills
+        {
+            get { foreach (var e in Definition.Emitters) if (e.EmitsOnParentKill) return true; return false; }
+        }
+    }
+}

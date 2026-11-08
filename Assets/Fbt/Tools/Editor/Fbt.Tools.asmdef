@@ -2,7 +2,9 @@
     "name": "Fbt.Tools",
     "rootNamespace": "Fbt.Tools",
     "references": [
-        "Fbt.Core"
+        "Fbt.Core",
+        "Fbt.Vfx",
+        "Fbt.View"
     ],
     "includePlatforms": [
         "Editor"

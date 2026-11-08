@@ -1,0 +1,385 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Fbt.Core;
+
+namespace Fbt.Vfx
+{
+    /// <summary>Base of every .vpcf function (VRF ParticleFunction): end-cap phase, strength and its fade window.</summary>
+    public abstract class Function
+    {
+        public readonly string ClassName;
+        readonly string endCapState;
+        protected readonly float FadeInStart, FadeInEnd, FadeOutStart, FadeOutEnd, FadeOscillatePeriod;
+        readonly FloatInput opStrength;
+        readonly bool normalizeToStopTime;
+        readonly float timeOffsetMin, timeOffsetMax, timeScaleMin, timeScaleMax;
+        readonly int timeOffsetSeed, timeScaleSeed;
+        readonly bool fadeCurveIsUnity;
+
+        protected Function(Kv kv)
+        {
+            ClassName = kv.Str("_class");
+            endCapState = kv.Str("m_nOpEndCapState", "PARTICLE_ENDCAP_ALWAYS_ON");
+            FadeInStart = kv.Float("m_flOpStartFadeInTime");
+            FadeInEnd = kv.Float("m_flOpEndFadeInTime");
+            FadeOutStart = kv.Float("m_flOpStartFadeOutTime");
+            FadeOutEnd = kv.Float("m_flOpEndFadeOutTime");
+            FadeOscillatePeriod = kv.Float("m_flOpFadeOscillatePeriod");
+            opStrength = kv.FloatInput("m_flOpStrength", 1f);
+            normalizeToStopTime = kv.Bool("m_bNormalizeToStopTime");
+            timeOffsetMin = kv.Float("m_flOpTimeOffsetMin");
+            timeOffsetMax = kv.Float("m_flOpTimeOffsetMax");
+            timeScaleMin = kv.Float("m_flOpTimeScaleMin", 1f);
+            timeScaleMax = kv.Float("m_flOpTimeScaleMax", 1f);
+            timeOffsetSeed = kv.Int("m_nOpTimeOffsetSeed");
+            timeScaleSeed = kv.Int("m_nOpTimeScaleSeed");
+            fadeCurveIsUnity = FadeInStart == 0f && FadeInEnd == 0f && FadeOutStart == 0f && FadeOutEnd == 0f
+                && (timeOffsetSeed == 0 || (timeOffsetMin == 0f && timeOffsetMax == 0f))
+                && (timeScaleSeed == 0 || (timeScaleMin == 1f && timeScaleMax == 1f));
+        }
+
+        public bool RunsInCurrentPhase(ParticleSystem s) =>
+            endCapState == "PARTICLE_ENDCAP_ALWAYS_ON" || s.InEndCap == (endCapState == "PARTICLE_ENDCAP_ENDCAP_ON");
+
+        /// <summary>
+        /// How strongly the function applies this step (VRF GetOperatorRunStrength): m_flOpStrength
+        /// times the fade in/out window over the function time, 0 outside its end-cap phase.
+        /// </summary>
+        public float Strength(ParticleSystem s)
+        {
+            if (!RunsInCurrentPhase(s)) return 0f;
+            float strength = opStrength.Eval(s);
+            if (fadeCurveIsUnity || strength <= 0f) return strength;
+            return Math.Max(0f, strength) * FadeInOut(FunctionTime(s));
+        }
+
+        /// <summary>Past the end of the fade-out window (not for oscillating windows).</summary>
+        protected bool IsPastFadeOut(ParticleSystem s) =>
+            FadeOscillatePeriod == 0f && FadeOutEnd > 0f && FunctionTime(s) > FadeOutEnd;
+
+        protected float FunctionTime(ParticleSystem s)
+        {
+            if (FadeOscillatePeriod > 0f) return 1f / FadeOscillatePeriod * s.Age % 1f;
+            float time = Math.Max(0f, s.Age - s.OperatorTimeBase);
+            if (normalizeToStopTime && endCapState == "PARTICLE_ENDCAP_ENDCAP_ON") time = Math.Max(0f, time - s.EndCapStart);
+            if (timeOffsetSeed != 0)
+                time = Math.Max(0f, time + s.Random.ForSampleBetween(s.Random.Seed + timeOffsetSeed, timeOffsetMin, timeOffsetMax));
+            if (timeScaleSeed != 0 && time > FadeInStart)
+            {
+                float scale = 1f / Math.Max(0.0001f, s.Random.ForSampleBetween(s.Random.Seed + timeScaleSeed, timeScaleMin, timeScaleMax));
+                time = FadeInStart + scale * (time - FadeInStart);
+            }
+            return time;
+        }
+
+        float FadeInOut(float time)
+        {
+            if (FadeInStart > time) return 0f;
+            if (FadeOutEnd > 0f && FadeOutEnd < time) return 0f;
+            float inEnd = Math.Max(FadeInEnd, FadeInStart);
+            float outStart = Math.Max(FadeOutStart, inEnd);
+            float outEnd = Math.Max(FadeOutEnd, outStart);
+            float strength = 1f;
+            if (inEnd > time && inEnd > FadeInStart) strength = Math.Min(strength, (time - FadeInStart) / (inEnd - FadeInStart));
+            if (time > outStart && outEnd > outStart) strength = Math.Min(strength, (time - outEnd) / (outStart - outEnd));
+            return strength;
+        }
+    }
+
+    public abstract class PreEmissionOperator : Function
+    {
+        /// <summary>m_bRunOnce: runs on the first frame only.</summary>
+        public readonly bool RunOnce;
+        protected PreEmissionOperator(Kv kv) : base(kv) { RunOnce = kv.Bool("m_bRunOnce"); }
+        public abstract void Operate(ParticleSystem s, float strength);
+    }
+
+    public abstract class Emitter : Function
+    {
+        /// <summary>Position among the created emitters (VRF EmitterIndex), for m_nAssociatedEmitterIndex.</summary>
+        public int Index { get; internal set; }
+        protected Emitter(Kv kv) : base(kv) { }
+        /// <summary>True when it listens for parent particle deaths instead of emitting on the clock.</summary>
+        public virtual bool EmitsOnParentKill => false;
+        /// <summary>Adds particles through <see cref="ParticleSystem.AddParticle"/> with their creation times.</summary>
+        public abstract void Emit(ParticleSystem s, float strength);
+        public abstract bool MayCreateMoreParticles(ParticleSystem s);
+        public virtual void StopEmission(ParticleSystem s) { }
+        /// <summary>
+        /// VRF SkipToTime for m_flPreSimulationTime: the time to resimulate from to reach
+        /// <paramref name="time"/>; <paramref name="time"/> itself when nothing needs replaying.
+        /// </summary>
+        public virtual float ResimulateFrom(ParticleSystem s, float time) => time;
+    }
+
+    public abstract class Initializer : Function
+    {
+        /// <summary>m_nAssociatedEmitterIndex: runs only for particles of that emitter; -1 for all.</summary>
+        public readonly int AssociatedEmitterIndex;
+        /// <summary>Position in m_Initializers counting disabled entries (VRF DefinitionIndex).</summary>
+        public int DefinitionIndex { get; internal set; } = -1;
+        protected Initializer(Kv kv) : base(kv) { AssociatedEmitterIndex = kv.Int("m_nAssociatedEmitterIndex", -1); }
+        /// <summary>The attributes it declares it writes (VRF WrittenFields), for the behavior-version-below-6 rule.</summary>
+        public abstract ulong WrittenFields { get; }
+        /// <summary>Initializes particles [first, Count).</summary>
+        public abstract void Initialize(ParticleSystem s, int first);
+
+        protected static ulong Mask(Field f) => 1UL << (int)f;
+    }
+
+    public abstract class Operator : Function
+    {
+        protected Operator(Kv kv) : base(kv) { }
+        /// <param name="strength">From <see cref="Function.Strength"/>, above 0.</param>
+        public abstract void Operate(ParticleSystem s, float strength);
+
+        protected static float BlendByStrength(float current, float value, float strength) =>
+            strength >= 1f ? value : value * strength + current * (1f - strength);
+
+        protected static Vector3 BlendByStrength(Vector3 current, Vector3 value, float strength) =>
+            strength >= 1f ? value : value * strength + current * (1f - strength);
+    }
+
+    /// <summary>m_ForceGenerators entry: adds acceleration that C_OP_BasicMovement integrates.</summary>
+    public abstract class ForceGenerator : Function
+    {
+        protected ForceGenerator(Kv kv) : base(kv) { }
+        /// <summary>The gravity BasicMovement uses this step (some generators read it).</summary>
+        public Vector3 MovementGravity { get; internal set; }
+        public abstract void AddForces(ParticleSystem s, Vector3[] forces, float strength);
+    }
+
+    /// <summary>m_Constraints entry: run by C_OP_BasicMovement after integration.</summary>
+    public abstract class Constraint : Function
+    {
+        protected Constraint(Kv kv) : base(kv) { }
+        public virtual bool IsFinal => false;
+        /// <summary>Returns true when it moved a particle (the other constraints then run again).</summary>
+        public abstract bool Apply(ParticleSystem s, float strength);
+    }
+
+    /// <summary>Renderer settings; the view reads them to draw.</summary>
+    public abstract class Renderer : Function
+    {
+        protected Renderer(Kv kv) : base(kv) { }
+    }
+
+    public sealed class ChildRef
+    {
+        public string Path;
+        public ParticleSystemDefinition Definition;
+        public float Delay;
+        public bool EndCap, Disabled;
+    }
+
+    /// <summary>A parsed .vpcf (VRF ParticleSystemSimulation setup): system settings, constants, functions, children.</summary>
+    public sealed class ParticleSystemDefinition
+    {
+        /// <summary>VRF ParticleCollection.MAX_PARTICLES.</summary>
+        public const int ParticleCeiling = 20000;
+
+        public readonly string Path;
+        public readonly int BehaviorVersion, FirstMultipleOverride, InitialParticles, MaxParticles;
+        public readonly float MinimumTimeStep, MaximumTimeStep, MinimumSimTime, MaximumSimTime, PreSimulationTime, StopSimulationAfterTime;
+        public readonly int MinimumFrames;
+        public readonly List<PreEmissionOperator> PreEmissionOperators = new List<PreEmissionOperator>();
+        public readonly List<Emitter> Emitters = new List<Emitter>();
+        public readonly List<Initializer> Initializers = new List<Initializer>();
+        public readonly List<Operator> Operators = new List<Operator>();
+        public readonly List<ForceGenerator> ForceGenerators = new List<ForceGenerator>();
+        public readonly List<Constraint> Constraints = new List<Constraint>();
+        public readonly List<Renderer> Renderers = new List<Renderer>();
+        public readonly List<ChildRef> Children = new List<ChildRef>();
+        /// <summary>Classes this file uses that have no implementation: skipped when it plays.</summary>
+        public readonly List<string> Unsupported = new List<string>();
+        /// <summary>The parsed file, for the importer's field audit (<see cref="KvAudit"/>).</summary>
+        public readonly Dictionary<string, object> Source;
+        public static readonly string[] FunctionLists =
+            { "m_PreEmissionOperators", "m_Emitters", "m_Initializers", "m_Operators", "m_ForceGenerators", "m_Constraints", "m_Renderers" };
+
+        // VRF ParticleSystemSimulation.ClassVersionRanges: outside its range a function is dropped.
+        static readonly (string cls, int min, int max)[] classVersionRanges =
+        {
+            ("C_INIT_CreateSequentialPath", int.MinValue, 7), ("C_INIT_CreateSequentialPathV2", 8, int.MaxValue),
+            ("C_OP_InheritFromParentParticles", int.MinValue, 8), ("C_OP_InheritFromParentParticlesV2", 9, int.MaxValue),
+            ("C_OP_LockToSavedSequentialPath", int.MinValue, 7), ("C_OP_LockToSavedSequentialPathV2", 8, int.MaxValue),
+        };
+
+        readonly float[] constantFloats = new float[Fields.Count];
+        readonly Vector3[] constantVectors = new Vector3[Fields.Count];
+
+        /// <param name="loadChild">Resolves a child path ("particles/x.vpcf") to its definition, or null.</param>
+        public ParticleSystemDefinition(string path, string text, Func<string, ParticleSystemDefinition> loadChild)
+        {
+            Path = path;
+            Source = Kv3.Parse(text);
+            var kv = new Kv(Source);
+            BehaviorVersion = kv.Int("m_nBehaviorVersion");
+            FirstMultipleOverride = kv.Int("m_nFirstMultipleOverride_BackwardCompat", -1);
+            InitialParticles = Math.Max(0, kv.Int("m_nInitialParticles"));
+            MaxParticles = Math.Clamp(kv.Int("m_nMaxParticles", 1000), 1, ParticleCeiling);
+            MinimumTimeStep = kv.Float("m_flMinimumTimeStep");
+            float maxStep = kv.Float("m_flMaximumTimeStep", 0.1f);
+            MaximumTimeStep = maxStep > 0f ? maxStep : 0.1f;
+            MinimumSimTime = kv.Float("m_flMinimumSimTime");
+            MaximumSimTime = kv.Float("m_flMaximumSimTime");
+            MinimumFrames = kv.Int("m_nMinimumFrames");
+            PreSimulationTime = kv.Float("m_flPreSimulationTime");
+            StopSimulationAfterTime = kv.Float("m_flStopSimulationAfterTime", 1e9f);
+            ReadConstants(kv);
+            IgnoreSystemFields(kv);
+            ReadDrawFields(kv);
+
+            Read(kv, "m_PreEmissionOperators", PreEmissionOperators);
+            Read(kv, "m_Emitters", Emitters);
+            Read(kv, "m_Initializers", Initializers);
+            Read(kv, "m_Operators", Operators);
+            Read(kv, "m_ForceGenerators", ForceGenerators);
+            Read(kv, "m_Constraints", Constraints);
+            Read(kv, "m_Renderers", Renderers);
+            foreach (var r in Renderers) if (r is SpriteCard card) card.SystemSorts = ShouldSort;
+
+            foreach (var o in kv.List("m_Children"))
+            {
+                var c = new Kv(o as Dictionary<string, object>);
+                var child = new ChildRef
+                {
+                    Path = c.Str("m_ChildRef"),
+                    Delay = c.Float("m_flDelay"),
+                    EndCap = c.Bool("m_bEndCap"),
+                    Disabled = c.Bool("m_bDisableChild"),
+                };
+                if (child.Path != null && !child.Disabled) child.Definition = loadChild?.Invoke(child.Path);
+                Children.Add(child);
+            }
+        }
+
+        /// <summary>VRF ParticleBuffer.CreateConstants.</summary>
+        void ReadConstants(Kv kv)
+        {
+            constantFloats[(int)Field.LifeDuration] = 1f;
+            constantFloats[(int)Field.Alpha] = 1f;
+            constantFloats[(int)Field.AlphaAlternate] = 1f;
+            constantVectors[(int)Field.Color] = Vector3.One;
+            constantFloats[(int)Field.Radius] = 5f;
+            constantFloats[(int)Field.TrailLength] = 0.1f;
+            constantFloats[(int)Field.ForceScale] = 1f;
+            constantFloats[(int)Field.ParentParticleIndex] = -1f;
+            constantFloats[(int)Field.ParentParticleId] = int.MinValue;
+            constantVectors[(int)Field.GlowRgb] = Vector3.One;
+            constantFloats[(int)Field.GlowAlpha] = 1f;
+            constantFloats[(int)Field.ShaderExtraData1] = 1f;
+            constantFloats[(int)Field.ShaderExtraData2] = 1f;
+
+            var rgba = kv.List("m_ConstantColor");
+            if (rgba.Count >= 3)
+            {
+                constantVectors[(int)Field.Color] = new Vector3(N(rgba[0]), N(rgba[1]), N(rgba[2])) / 255f;
+                if (rgba.Count > 3) constantFloats[(int)Field.Alpha] = N(rgba[3]) / 255f;
+            }
+            constantFloats[(int)Field.Radius] = kv.Float("m_flConstantRadius", 5f);
+            constantFloats[(int)Field.LifeDuration] = kv.Float("m_flConstantLifespan", 1f);
+            // VRF: unlike every other source of these attributes, the constants are not converted from degrees.
+            constantFloats[(int)Field.Roll] = kv.Float("m_flConstantRotation");
+            constantFloats[(int)Field.RollSpeed] = kv.Float("m_flConstantRotationSpeed");
+            constantVectors[(int)Field.Normal] = kv.Vec("m_ConstantNormal", Vector3.UnitZ);
+            constantFloats[(int)Field.SequenceNumber] = kv.Int("m_nConstantSequenceNumber");
+            constantFloats[(int)Field.SecondSequenceNumber] = kv.Int("m_nConstantSequenceNumber1");
+        }
+
+        /// <summary>System fields that do not change what a playing effect simulates or draws here.</summary>
+        static void IgnoreSystemFields(Kv kv)
+        {
+            kv.Ignore("m_controlPointConfigurations", "editor preview setups of the control points");
+            kv.Ignore("m_bShouldHitboxesFallbackToRenderBounds", "hitbox queries; units here have no hitboxes for effects");
+            kv.Ignore("m_BoundingBoxMin", "visibility bounds padding; the view draws without culling");
+            kv.Ignore("m_BoundingBoxMax", "visibility bounds padding; the view draws without culling");
+            kv.Ignore("m_flCullRadius", "engine culling");
+            kv.Ignore("m_nCullControlPoint", "engine culling");
+            kv.Ignore("m_flNoDrawTimeToGoToSleep", "engine sleep of undrawn systems");
+            kv.Ignore("m_hLowViolenceDef", "low-violence replacement effect");
+            kv.Ignore("m_bEnableNamedValues", "named values are set by the engine API, never by this game");
+            kv.Ignore("m_nViewModelEffect", "first-person view model flag");
+            kv.Ignore("m_nGroupID", "read only by the child-group operators (hold/choose children by group), none in this port");
+        }
+
+        /// <summary>m_bShouldSort: false draws the particles unsorted (VRF does not read it; Source 2 does).</summary>
+        public bool ShouldSort { get; private set; } = true;
+        /// <summary>Squared camera distances (Source units) where the effect starts fading and stops drawing; float.MaxValue for none. Read from the root.</summary>
+        public float MaxDrawDistanceSquared { get; private set; }
+        public float StartFadeDistanceSquared { get; private set; }
+        /// <summary>m_bScreenSpaceEffect: laid out in a fixed view and drawn over the screen.</summary>
+        public bool IsScreenSpaceEffect { get; private set; }
+        /// <summary>Units added to the camera distance the effect is sorted by among others.</summary>
+        public float DepthSortBias { get; private set; }
+        /// <summary>The control point the effect is sorted by, or -1 for its bounds' centre.</summary>
+        public int SortOverridePositionControlPoint { get; private set; } = -1;
+        public bool InfiniteBounds { get; private set; }
+
+        /// <summary>VRF ParticleSystemSimulation's draw settings.</summary>
+        void ReadDrawFields(Kv kv)
+        {
+            ShouldSort = kv.Bool("m_bShouldSort", true);
+            float maxDraw = kv.Float("m_flMaxDrawDistance", -1f);
+            float startFade = kv.Float("m_flStartFadeDistance", 200000f);
+            if (maxDraw == -1f) maxDraw = 1e6f;
+            static float Sq(float d) => d < 1e10f ? d * d : float.MaxValue;
+            if (maxDraw > 0f)
+            {
+                if (startFade < 0f) startFade = Math.Max(0f, maxDraw + startFade);
+                MaxDrawDistanceSquared = Sq(maxDraw);
+                StartFadeDistanceSquared = Sq(startFade);
+            }
+            else MaxDrawDistanceSquared = StartFadeDistanceSquared = float.MaxValue;
+            IsScreenSpaceEffect = kv.Bool("m_bScreenSpaceEffect");
+            DepthSortBias = kv.Float("m_flDepthSortBias");
+            SortOverridePositionControlPoint = kv.Int("m_nSortOverridePositionCP", -1);
+            InfiniteBounds = kv.Bool("m_bInfiniteBounds");
+            kv.Ignore("m_hSnapshot", "read only by snapshot functions, none ported (coverage lists them)");
+            kv.Ignore("m_nSnapshotControlPoint", "read only by snapshot functions, none ported (coverage lists them)");
+        }
+
+        static float N(object o) => o is double d ? (float)d : 0f;
+
+        /// <summary>VRF SetupFunctions: disabled and out-of-version entries are dropped but keep their definition index.</summary>
+        void Read<T>(Kv kv, string key, List<T> into) where T : Function
+        {
+            int definitionIndex = 0, listIndex = 0;
+            foreach (var o in kv.List(key))
+            {
+                var f = new Kv(o as Dictionary<string, object>);
+                string cls = f.Str("_class");
+                bool disabled = f.Bool("m_bDisableOperator");
+                if (disabled || !InVersionRange(cls))
+                {
+                    if (disabled && BehaviorVersion < 5) listIndex++;
+                    definitionIndex++;
+                    continue;
+                }
+                if (Functions.Create(cls, f, BehaviorVersion) is T fn)
+                {
+                    if (fn is Initializer init) init.DefinitionIndex = definitionIndex;
+                    else if (fn is Emitter emitter) emitter.Index = listIndex;
+                    into.Add(fn);
+                    listIndex++;
+                }
+                else Unsupported.Add(cls);
+                definitionIndex++;
+            }
+        }
+
+        bool InVersionRange(string cls)
+        {
+            foreach (var (name, min, max) in classVersionRanges)
+                if (name == cls) return BehaviorVersion >= min && BehaviorVersion <= max;
+            return true;
+        }
+
+        public void ApplyConstants(ParticleBuffer b)
+        {
+            Array.Copy(constantFloats, b.ConstantFloats, Fields.Count);
+            Array.Copy(constantVectors, b.ConstantVectors, Fields.Count);
+        }
+    }
+}

@@ -3,9 +3,12 @@
     "rootNamespace": "Fbt.View",
     "references": [
         "Fbt.Core",
+        "Fbt.Vfx",
         "Fbt.Net",
         "FishNet.Runtime",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

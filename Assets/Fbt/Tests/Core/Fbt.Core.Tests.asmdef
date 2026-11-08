@@ -3,6 +3,7 @@
     "rootNamespace": "Fbt.Core.Tests",
     "references": [
         "Fbt.Core",
+        "Fbt.Vfx",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

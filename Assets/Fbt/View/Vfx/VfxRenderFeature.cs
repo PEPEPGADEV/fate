@@ -1,0 +1,55 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Draws <see cref="VfxPlayer"/>'s effects after the transparents, in its own order (Unity would
+    /// otherwise sort each draw by distance and break the order of systems inside an effect). Asks URP
+    /// for the depth and opaque textures while a live effect feathers or refracts. Added to the URP
+    /// renderer assets in Assets/Settings.
+    /// </summary>
+    public sealed class VfxRenderFeature : ScriptableRendererFeature
+    {
+        sealed class Pass : ScriptableRenderPass
+        {
+            sealed class Data { public System.Collections.Generic.List<VfxPlayer.DrawCall> Draws; }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                var camera = frameData.Get<UniversalCameraData>();
+                var draws = VfxPlayer.Collect(camera.camera);
+                if (draws == null || draws.Count == 0) return;
+                var resources = frameData.Get<UniversalResourceData>();
+                using var builder = renderGraph.AddRasterRenderPass<Data>("Fbt VFX", out var data);
+                data.Draws = draws;
+                builder.SetRenderAttachment(resources.activeColorTexture, 0);
+                builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
+                builder.UseAllGlobalTextures(true);
+                builder.AllowPassCulling(false);
+                builder.SetRenderFunc((Data d, RasterGraphContext ctx) =>
+                {
+                    foreach (var draw in d.Draws)
+                        ctx.cmd.DrawProcedural(Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                });
+            }
+        }
+
+        Pass pass;
+
+        public override void Create() => pass = new Pass { renderPassEvent = RenderPassEvent.AfterRenderingTransparents };
+
+        public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
+        {
+            var type = renderingData.cameraData.cameraType;
+            if (type != CameraType.Game && type != CameraType.SceneView) return;
+            var input = ScriptableRenderPassInput.None;
+            if (VfxPlayer.WantsSceneDepth) input |= ScriptableRenderPassInput.Depth;
+            if (VfxPlayer.WantsSceneColor) input |= ScriptableRenderPassInput.Color;
+            pass.ConfigureInput(input);
+            renderer.EnqueuePass(pass);
+        }
+    }
+}

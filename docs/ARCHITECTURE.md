@@ -11,7 +11,8 @@ change in the same task. Numbers that live in code constants are named here, not
 | `Fbt.Core` | none (noEngineReferences) | Simulation, snapshots, prediction math |
 | `Fbt.Net` | Core, FishNet | Transport glue: tick, connections, broadcasts |
 | `Fbt.View` | Core, Net, FishNet, Input System | Presentation and input |
-| `Fbt.Tools` | Core (editor only) | Importers and converters |
+| `Fbt.Vfx` | Core (noEngineReferences) | Particle runtime for Source 2 effects |
+| `Fbt.Tools` | Core, Vfx, View (editor only) | Importers, converters, inspectors |
 | `Fbt.Core.Tests` | Core | EditMode tests |
 
 Code is in `Assets/Fbt`, one folder and asmdef per assembly.
@@ -124,7 +125,65 @@ the Dota KV.
 
 ## VFX
 
-Draft idea only. Before roadmap step 5, agree the particle system design with the user.
-Direction: own particle runtime with two front-ends, Dota .vpcf (operator graph) and WC3
-MDX (ParticleEmitter2, RibbonEmitter, animated geosets), over a shared core of particle
-buffers, sprite/trail/model renderers, blend modes and attachments.
+Own CPU particle runtime for Dota .vpcf (WC3 MDX later on the same core). Design and its
+reasons: docs/DECISIONS.md.
+
+- Import (`VfxImporter`, menu Fbt/VFX/Import Particles): decompiles the addon's compiled
+  particles with Source2Viewer CLI (all in format vpcf66), takes every effect the game
+  scripts name plus children, and every texture they use (addon first, else the Dota
+  install). Output: `Assets/Art/Vfx/Resources/vfx` by Source path (`.vpcf.txt`, `.png`,
+  sprite sheets rebuilt as the vtex atlas plus `.sheet.txt` with the vtex sheet data read
+  from the CLI's `--block DATA` dump). Writes `Assets/Art/Vfx/coverage.txt`: unsupported
+  classes by number of effects, unsupported input types, fields set in the data but never
+  read by the port, missing effects and textures. Rerun after any port change.
+- Runtime (`Fbt.Vfx`, Source space: game units, Z up, X forward), a file-by-file port of
+  Source2Viewer's particle code: `ParticleSystemDefinition` parses a .vpcf (system settings,
+  constants, function lists incl. force generators and constraints, children; disabled and
+  out-of-version functions dropped as VRF drops them). `ParticleSystem` is one playing
+  instance and runs VRF's simulation loop (`ParticleSystem.Step`: root time scale,
+  substeps, first frame, emitters adding particles at creation times inside the step,
+  initializers under the behavior-version-below-6 first-writer rule via
+  `Initializer.WrittenFields`, kills applied after each operator and sent to children whose
+  emitters listen for them, end cap, children with start delays). Child particles bound to a
+  parent particle (ParentParticleIndex/Id) are rebound by id after the parent prunes its
+  kills, and unbound when that parent is gone. Control points keep their
+  previous state; transforms are interpolated to a particle's creation time
+  (`TransformInput.AtTime`). `ParticleRandom` addresses draws as VRF does (seed, operator
+  offset, particle id). `ParticleBuffer` holds every attribute (all VRF fields) plus each
+  particle's initial copy. Inputs: `FloatInput`, `VectorInput`, `AttributeMapping`,
+  `TransformInput`; curves use `Curve`. Emitters and pre-emission operators are in
+  Functions.cs (with the `Functions` registry), the rest in Initializers.cs, Operators.cs,
+  ForceGenerators.cs, Constraints.cs; `Noise` and `NoiseTables` hold Source 2's noise.
+  Constraints trace the ground z = 0, the only geometry. `KvAudit` records which fields the
+  port reads, for the importer's report.
+  Renderers (Renderers.cs, Ribbons.cs, SpriteSheet.cs) port VRF's ParticleFunctionRenderer,
+  ParticleSpritecardRenderer and its three spritecard renderers field by field. `SpriteCard`
+  holds the shared settings and `TextureLayer` chain (up to 5 layers, gradients baked as
+  VRF does); `RenderSprites.Fill`, `RenderTrails.Fill` and `RenderRopes.Fill` write the same
+  records VRF uploads (`CardInstance`, `TrailInstance`, `RopeVertex`, Source space, against a
+  `RenderContext` camera) and `SpriteCard.Uniforms` fills `SpritecardUniforms`, every uniform
+  the VRF shader reads. `SheetCache` resamples sprite sheets into VRF's sheet-cache rows;
+  `SpriteSheet` reads the importer's .sheet.txt. Dota's game flags are fixed in code: not
+  fogged by default, unsigned blend alpha, clamped layers.
+- View (`Assets/Fbt/View/Vfx`): `VfxPlayer` (one per scene) steps effects and, per camera,
+  turns their renderers into draws (`VfxPlayer.Collect`): records into structured buffers,
+  uniforms into property blocks, effects ordered far to near by sort distance plus
+  m_flDepthSortBias, each system before its children, screen-space effects last.
+  `VfxRenderFeature` (on the URP renderer assets) issues them after the transparents and asks
+  URP for the depth and opaque textures when an effect feathers or refracts. The
+  `Fbt/ParticleSpritecard` shader is a port of particle_spritecard.vert/.frag.slang: the vertex
+  stage expands records and looks frames up in the sheet cache, the fragment stage composites
+  the layers. Particles take VRF's light without a map (ambient 1). `VfxPlayer.Play` sets CP0 only and returns a `VfxPlayer.Effect`; other
+  control points stay at the origin until set, as in Dota. `VfxPlayer.SetControlPointValue`
+  sets raw numbers the way Lua's SetParticleControl does. Unity (x, y, z) = Source
+  (x, z, y) × 0.01.
+  `VfxLibrary` loads effects and textures from Resources. `VfxPreview` in the VfxPreview
+  scene replays one effect for looking at it: CP0 follows the object live, other control
+  points are raw values or positions. CP0 and position control points are also markers in
+  the Game view, dragged with the left mouse (Shift: height). `VfxPreviewEditor` (Fbt.Tools) adds Scene handles
+  for position control points, playback (`VfxPlayer.Paused`, `VfxPlayer.StepFrame`,
+  `VfxPlayer.TimeScale`, restart, end cap) and the child tree with live counts and
+  on/off toggles (`ParticleSystem.Disabled`). `PreviewOrbitCamera` on the scene's camera:
+  fly camera (hold right mouse to look, WASD/QE to move), wheel dollies, middle mouse
+  pans, F frames the preview object.
+- Not yet: models, lights, motion-vector sheets; ground is z = 0.

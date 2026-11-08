@@ -1,0 +1,361 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    /// <summary>
+    /// Class name to constructor for every implemented .vpcf function. Behaviour and defaults are
+    /// ported from Source2Viewer's open-source particle code (ValveResourceFormat, MIT) file by file.
+    /// </summary>
+    public static class Functions
+    {
+        static readonly Dictionary<string, Func<Kv, int, Function>> registry = new Dictionary<string, Func<Kv, int, Function>>
+        {
+            // Pre-emission
+            ["C_OP_SetSimulationRate"] = (kv, v) => new SetSimulationRate(kv),
+            ["C_OP_SetSingleControlPointPosition"] = (kv, v) => new SetSingleControlPointPosition(kv),
+            // Emitters
+            ["C_OP_InstantaneousEmitter"] = (kv, v) => new InstantaneousEmitter(kv),
+            ["C_OP_ContinuousEmitter"] = (kv, v) => new ContinuousEmitter(kv, v),
+            // Initializers
+            ["C_INIT_CreateWithinSphereTransform"] = (kv, v) => new CreateWithinSphereTransform(kv),
+            ["C_INIT_PositionOffset"] = (kv, v) => new PositionOffset(kv),
+            ["C_INIT_InitFloat"] = (kv, v) => new InitFloat(kv),
+            ["C_INIT_InitVec"] = (kv, v) => new InitVec(kv),
+            ["C_INIT_RandomColor"] = (kv, v) => new RandomColor(kv),
+            ["C_INIT_RandomYawFlip"] = (kv, v) => new RandomYawFlip(kv),
+            ["C_INIT_RandomSequence"] = (kv, v) => new RandomSequence(kv),
+            ["C_INIT_RingWave"] = (kv, v) => new RingWave(kv),
+            ["C_INIT_VelocityRandom"] = (kv, v) => new VelocityRandom(kv),
+            ["C_INIT_PositionPlaceOnGround"] = (kv, v) => new PositionPlaceOnGround(kv),
+            ["C_INIT_InitialVelocityNoise"] = (kv, v) => new InitialVelocityNoise(kv),
+            ["C_INIT_RemapParticleCountToScalar"] = (kv, v) => new InitRemapParticleCountToScalar(kv),
+            ["C_INIT_CreateFromParentParticles"] = (kv, v) => new CreateFromParentParticles(kv, v),
+            // Operators
+            ["C_OP_Decay"] = (kv, v) => new Decay(kv),
+            ["C_OP_BasicMovement"] = (kv, v) => new BasicMovement(kv),
+            ["C_OP_InterpolateRadius"] = (kv, v) => new InterpolateRadius(kv),
+            ["C_OP_FadeInSimple"] = (kv, v) => new FadeInSimple(kv),
+            ["C_OP_FadeOutSimple"] = (kv, v) => new FadeOutSimple(kv),
+            ["C_OP_ColorInterpolate"] = (kv, v) => new ColorInterpolate(kv),
+            ["C_OP_PositionLock"] = (kv, v) => new PositionLock(kv),
+            ["C_OP_SpinUpdate"] = (kv, v) => new SpinUpdate(kv),
+            ["C_OP_Spin"] = (kv, v) => new Spin(kv, Field.Roll),
+            ["C_OP_SpinYaw"] = (kv, v) => new Spin(kv, Field.Yaw),
+            ["C_OP_SetFloat"] = (kv, v) => new SetFloat(kv),
+            ["C_OP_EndCapTimedDecay"] = (kv, v) => new EndCapTimedDecay(kv),
+            ["C_OP_RampScalarLinearSimple"] = (kv, v) => new RampScalarLinearSimple(kv),
+            ["C_OP_RampScalarLinear"] = (kv, v) => new RampScalarLinear(kv),
+            ["C_OP_FadeOut"] = (kv, v) => new FadeOutRandom(kv),
+            ["C_OP_FadeIn"] = (kv, v) => new FadeInRandom(kv),
+            ["C_OP_FadeAndKill"] = (kv, v) => new FadeAndKill(kv),
+            ["C_OP_AlphaDecay"] = (kv, v) => new AlphaDecay(kv),
+            ["C_OP_RemapParticleCountToScalar"] = (kv, v) => new RemapParticleCountToScalar(kv),
+            ["C_OP_VectorNoise"] = (kv, v) => new VectorNoise(kv),
+            ["C_OP_MaxVelocity"] = (kv, v) => new MaxVelocity(kv),
+            ["C_OP_SetVec"] = (kv, v) => new SetVec(kv),
+            ["C_OP_OscillateScalarSimple"] = (kv, v) => new OscillateScalarSimple(kv),
+            ["C_OP_OscillateScalar"] = (kv, v) => new OscillateScalar(kv),
+            ["C_OP_LerpScalar"] = (kv, v) => new LerpScalar(kv),
+            ["C_OP_ClampScalar"] = (kv, v) => new ClampScalar(kv),
+            // Force generators
+            ["C_OP_AttractToControlPoint"] = (kv, v) => new AttractToControlPoint(kv),
+            ["C_OP_RandomForce"] = (kv, v) => new RandomForce(kv),
+            ["C_OP_TwistAroundAxis"] = (kv, v) => new TwistAroundAxis(kv, v),
+            ["C_OP_CurlNoiseForce"] = (kv, v) => new CurlNoiseForce(kv),
+            // Constraints
+            ["C_OP_WorldTraceConstraint"] = (kv, v) => new WorldTraceConstraint(kv),
+            ["C_OP_PlanarConstraint"] = (kv, v) => new PlanarConstraint(kv),
+            // Renderers
+            ["C_OP_RenderSprites"] = (kv, v) => new RenderSprites(kv, v),
+            ["C_OP_RenderTrails"] = (kv, v) => new RenderTrails(kv, v),
+            ["C_OP_RenderRopes"] = (kv, v) => new RenderRopes(kv, v),
+        };
+
+        /// <param name="behaviorVersion">The system's m_nBehaviorVersion, for classes whose parsing depends on it.</param>
+        public static Function Create(string className, Kv kv, int behaviorVersion) =>
+            className != null && registry.TryGetValue(className, out var make) ? make(kv, behaviorVersion) : null;
+
+        public static bool IsSupported(string className) => className != null && registry.ContainsKey(className);
+
+        internal static int TransformCp(Kv kv, string key = "m_TransformInput") => kv.Sub(key).Int("m_nControlPoint");
+
+        internal static float Apply(string method, float value, float initial, float current) => method switch
+        {
+            "PARTICLE_SET_SCALE_INITIAL_VALUE" => initial * value,
+            "PARTICLE_SET_ADD_TO_INITIAL_VALUE" => initial + value,
+            "PARTICLE_SET_SCALE_CURRENT_VALUE" => current * value,
+            "PARTICLE_SET_ADD_TO_CURRENT_VALUE" => current + value,
+            _ => value,
+        };
+
+        internal static float Smoothstep(float a, float b, float x)
+        {
+            float t = Math.Clamp((x - a) / (b - a == 0f ? 1e-6f : b - a), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        internal const float Tau = 2f * MathF.PI;
+
+        internal static float Deg(float degrees) => degrees * MathF.PI / 180f;
+
+        internal static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
+        internal static float ClampField(Field f, float v) => Fields.ClampSet(f, v);
+
+        internal static float RemapClamped(float v, float a, float b, float outA, float outB)
+        {
+            if (a == b) return v >= b ? outB : outA;
+            return outA + (outB - outA) * Math.Clamp((v - a) / (b - a), 0f, 1f);
+        }
+
+        internal static float Bias(float x, float bias) => x / ((1f / bias - 2f) * (1f - x) + 1f);
+
+        internal static Vector3 ApplyVec(string method, Vector3 value, Vector3 initial, Vector3 current, float dt) => method switch
+        {
+            "PARTICLE_SET_SCALE_INITIAL_VALUE" => initial * value,
+            "PARTICLE_SET_ADD_TO_INITIAL_VALUE" => initial + value,
+            "PARTICLE_SET_SCALE_CURRENT_VALUE" => current * value,
+            "PARTICLE_SET_ADD_TO_CURRENT_VALUE" => current + value,
+            "PARTICLE_SET_RAMP_CURRENT_VALUE" => current + value * dt,
+            _ => value,
+        };
+    }
+
+    // ---------------- Pre-emission ----------------
+
+    sealed class SetSimulationRate : PreEmissionOperator
+    {
+        readonly FloatInput scale;
+        public SetSimulationRate(Kv kv) : base(kv) { scale = kv.FloatInput("m_flSimulationScale", 1f); }
+        public override void Operate(ParticleSystem s, float strength) => s.SimulationRate = scale.Eval(s);
+    }
+
+    sealed class SetSingleControlPointPosition : PreEmissionOperator
+    {
+        readonly int cp;
+        readonly VectorInput position;
+        readonly bool setOnce;
+        readonly TransformInput transform;
+        sealed class Done { public bool Value; }
+
+        public SetSingleControlPointPosition(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nCP1", 1);
+            position = kv.VectorInput("m_vecCP1Pos", new Vector3(128f, 0f, 0f));
+            setOnce = kv.Bool("m_bSetOnce");
+            transform = kv.TransformInput("m_transformInput", TransformInput.Cp0);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var p = position.Eval(s);
+            if (setOnce)
+            {
+                var done = s.State<Done>(this);
+                if (done.Value) return;
+                done.Value = true;
+            }
+            s.SetControlPointPosition(cp, Vector3.Transform(p, transform.Next(s)));
+        }
+    }
+
+    // ---------------- Emitters ----------------
+
+    /// <summary>VRF InstantaneousEmitter: one burst at the start time, or bursts per killed parent particle.</summary>
+    sealed class InstantaneousEmitter : Emitter
+    {
+        readonly FloatInput count, startTime, parentParticleScale;
+        readonly int maxPerFrame;
+        readonly float initFromKilledParent;
+        sealed class State { public int Remaining; public float EmitTime = -1f; public bool BurstComputed, EventBurstSettled, Stopped; }
+
+        public InstantaneousEmitter(Kv kv) : base(kv)
+        {
+            count = kv.FloatInput("m_nParticlesToEmit", 100f);
+            startTime = kv.FloatInput("m_flStartTime", 0f);
+            parentParticleScale = kv.FloatInput("m_flParentParticleScale", -1f);
+            maxPerFrame = kv.Int("m_nMaxEmittedPerFrame", -1);
+            initFromKilledParent = kv.Float("m_flInitFromKilledParentParticles");
+            // shortcut: snapshot emission (m_nSnapshotControlPoint) and m_nEventType other than killed are not ported; both stay in the field audit when set.
+        }
+
+        public override bool EmitsOnParentKill => initFromKilledParent > 0f;
+
+        public override bool MayCreateMoreParticles(ParticleSystem s)
+        {
+            var st = s.State<State>(this);
+            if (st.Stopped) return false;
+            if (EmitsOnParentKill) return !st.EventBurstSettled || st.Remaining > 0;
+            return !st.BurstComputed || st.Remaining > 0;
+        }
+
+        public override void StopEmission(ParticleSystem s) => s.State<State>(this).Stopped = true;
+
+        void Update(ParticleSystem s, State st)
+        {
+            float time = s.Age;
+            if (EmitsOnParentKill)
+            {
+                int burst = (int)count.Eval(s);
+                st.Remaining = (int)(s.EmitterEventCount * (burst * initFromKilledParent));
+                st.EmitTime = time;
+                if (count.IsLiteral && time > 0f) st.EventBurstSettled = true;
+                return;
+            }
+            st.EmitTime = startTime.Eval(s);
+            if (st.EmitTime > time || st.BurstComputed) return;
+            float scale = 1f;
+            if (s.Parent != null)
+            {
+                float parentScale = parentParticleScale.Eval(s);
+                if (parentScale != -1f) scale = s.Parent.Particles.Count * parentScale;
+            }
+            st.Remaining = Math.Max((int)(scale * count.Eval(s)), 0);
+            st.BurstComputed = true;
+        }
+
+        public override void Emit(ParticleSystem s, float strength)
+        {
+            var st = s.State<State>(this);
+            if (st.Stopped) return;
+            Update(s, st);
+            if (st.EmitTime > s.Age || st.Remaining <= 0) return;
+            int cap = maxPerFrame >= 0 ? maxPerFrame : s.Particles.Capacity;
+            int claimed = Math.Min(cap, st.Remaining);
+            st.Remaining -= claimed;
+            int n = Math.Min(s.FreeSlots, (int)(claimed * strength));
+            for (int k = 0; k < n; k++) s.AddParticle(st.EmitTime);
+        }
+
+        public override float ResimulateFrom(ParticleSystem s, float time) =>
+            EmitsOnParentKill || startTime.Eval(s) >= time ? time : 0f;
+    }
+
+    /// <summary>VRF ContinuousEmitter: a rate over an emission window, creation times spread over each step.</summary>
+    sealed class ContinuousEmitter : Emitter
+    {
+        const double FlushEpsilon = 0.001;
+        readonly FloatInput rate, startTime, duration;
+        readonly float emissionScale, scalePerParentParticle;
+        readonly bool initFromKilledParent, forceFirst, forceLast;
+        readonly int limitPerUpdate;
+        readonly bool steadyRateCanBePositive = true;
+        readonly float steadyTime;
+        sealed class State { public double Accumulator; public long Emitted; public float WindowStart = -1f, Duration; public bool Stopped, ForcePending; }
+
+        public ContinuousEmitter(Kv kv, int behaviorVersion) : base(kv)
+        {
+            rate = kv.FloatInput("m_flEmitRate", 100f);
+            startTime = kv.FloatInput("m_flStartTime", 0f);
+            duration = kv.FloatInput("m_flEmissionDuration", 0f);
+            if (behaviorVersion < 2) emissionScale = Math.Max(0f, kv.Float("m_flEmissionScale"));
+            else kv.Ignore("m_flEmissionScale", "VRF reads it only below behavior version 2");
+            scalePerParentParticle = kv.Float("m_flScalePerParentParticle");
+            initFromKilledParent = kv.Bool("m_bInitFromKilledParentParticles");
+            limitPerUpdate = kv.Int("m_nLimitPerUpdate");
+            forceFirst = kv.Bool("m_bForceEmitOnFirstUpdate");
+            forceLast = kv.Bool("m_bForceEmitOnLastUpdate");
+            if (rate.TryGetSteadyState(out float t, out float value)) { steadyTime = t; steadyRateCanBePositive = value > 0f; }
+        }
+
+        public override bool EmitsOnParentKill => initFromKilledParent;
+
+        bool IsFinite(State st) => st.Duration != 0f || !steadyRateCanBePositive;
+
+        float EmitSpan(State st) => steadyRateCanBePositive ? st.Duration
+            : st.Duration == 0f ? steadyTime : Math.Min(st.Duration, steadyTime);
+
+        public override void StopEmission(ParticleSystem s)
+        {
+            var st = Get(s);
+            if (forceLast) st.ForcePending = true;
+            st.Stopped = true;
+        }
+
+        State Get(ParticleSystem s) => s.State<State>(this);
+
+        public override bool MayCreateMoreParticles(ParticleSystem s)
+        {
+            var st = Get(s);
+            if (st.Stopped && !st.ForcePending) return false;
+            if (st.WindowStart == -1f) return !s.InEndCap || s.Age <= 2f;
+            if (initFromKilledParent || IsPastFadeOut(s)) return false;
+            if (st.Duration != 0f && s.Age - s.FrameTime > st.WindowStart + st.Duration) return false;
+            return steadyRateCanBePositive || s.Age <= st.WindowStart + steadyTime;
+        }
+
+        public override void Emit(ParticleSystem s, float strength)
+        {
+            var st = Get(s);
+            st.Duration = duration.Eval(s);
+            float start = startTime.Eval(s);
+            st.WindowStart = start;
+            float time = s.Age, step = s.FrameTime;
+            if (start > time) return;
+            // A rate driven by the collection age is read at the age since the window started.
+            float r = Math.Max(0f, strength * (rate.IsCollectionAge ? rate.AtAge(s.Age - start) : rate.Eval(s)));
+            if (r <= 0f) return;
+
+            double previous, current = time, span, budget;
+            if (initFromKilledParent)
+            {
+                int events = s.EmitterEventCount;
+                if (events == 0) return;
+                if (IsFinite(st)) current = Math.Min(Math.Max(current, start), start + EmitSpan(st));
+                previous = current;
+                span = 0d;
+                budget = events;
+            }
+            else
+            {
+                if (scalePerParentParticle > 0f)
+                    r *= s.Parent != null ? s.Parent.Particles.Count * scalePerParentParticle : scalePerParentParticle;
+                else if (emissionScale > 0f)
+                    r *= (s.HighestControlPoint + 1) * emissionScale;
+                if (r <= 0f || (st.Stopped && !st.ForcePending) || IsPastFadeOut(s)) return;
+                if (st.Duration != 0f && time - step > start + st.Duration) return;
+                previous = s.StepStartAge;
+                if (IsFinite(st))
+                {
+                    previous = Math.Max(previous, start);
+                    current = Math.Min(current, start + EmitSpan(st));
+                }
+                span = Math.Min(current - previous, step);
+                budget = Math.Max(0d, r * span);
+            }
+
+            st.Accumulator += budget;
+            int n = Math.Max(0, (int)Math.Floor(st.Accumulator + FlushEpsilon) - (int)st.Emitted);
+            if (forceFirst && time - step == 0f) n = Math.Max(n, 1);
+            if (st.ForcePending) { st.ForcePending = false; n = Math.Max(n, 1); }
+            if (limitPerUpdate > 0) n = Math.Min(n, limitPerUpdate);
+            if (n <= 0) return;
+            st.Emitted += n;
+            n = Math.Min(n, s.FreeSlots);
+            if (n <= 0) return;
+
+            float creationStep = (float)(span / n);
+            float creationTime = (float)(creationStep + previous);
+            float currentTime = (float)current;
+            for (int k = 0; k < n; k++)
+            {
+                float particleTime = Math.Min(creationTime, currentTime);
+                s.AddParticle(particleTime);
+                creationTime = particleTime + creationStep;
+            }
+        }
+
+        public override float ResimulateFrom(ParticleSystem s, float time)
+        {
+            var st = Get(s);
+            float start = startTime.Eval(s);
+            if (start >= time || initFromKilledParent) return time;
+            float from = 0f;
+            if (IsFinite(st)) from = Math.Max(start, from);
+            return time - Math.Min(time - from, 4f);
+        }
+    }
+
+}
