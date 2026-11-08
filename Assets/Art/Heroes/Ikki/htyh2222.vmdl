@@ -1,0 +1,1818 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc41:version{12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "imported material 1.vmat"
+								to = "materials/models/heroes/htyh2222/htyh_notrans.vmat"
+							},
+							{
+								from = "imported material 2.vmat"
+								to = "materials/models/heroes/htyh2222/htyh_notrans.vmat"
+							},
+							{
+								from = "imported material 3.vmat"
+								to = "materials/models/heroes/htyh2222/htyh_notrans.vmat"
+							},
+							{
+								from = "imported material 4.vmat"
+								to = "materials/models/heroes/htyh2222/ribbonblur1_notrans.vmat"
+							},
+							{
+								from = "imported material 5.vmat"
+								to = "materials/models/heroes/htyh2222/yitietoubu_notrans.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = ""
+					},
+					{
+						_class = "MaterialGroup"
+						name = "trans"
+						remaps = 
+						[
+							{
+								from = "materials/models/heroes/htyh2222/htyh_notrans.vmat"
+								to = "materials/models/heroes/htyh2222/htyh.vmat"
+							},
+							{
+								from = "materials/models/heroes/htyh2222/ribbonblur1_notrans.vmat"
+								to = "materials/models/heroes/htyh2222/ribbonblur1.vmat"
+							},
+							{
+								from = "materials/models/heroes/htyh2222/yitietoubu_notrans.vmat"
+								to = "materials/models/heroes/htyh2222/yitietoubu.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "character"
+						filename = "models/heroes/ikki/htyh2222.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"Geoset_3",
+								"Geoset_9",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset3_mesh"
+						filename = "models/heroes/ikki/htyh2222.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset9_mesh"
+						filename = "models/heroes/ikki/htyh2222.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_9",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "AnimationList"
+				children = 
+				[
+					{
+						_class = "AnimFile"
+						name = "stand"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_IDLE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.1
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 10
+						end_frame = 67
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "walk"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_RUN"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.1
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 80
+						end_frame = 98
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "death"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_DIE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 110
+						end_frame = 188
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "attack_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 200
+						end_frame = 236
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "attack_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 250
+						end_frame = 286
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_one"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 300
+						end_frame = 345
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_ready"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 360
+						end_frame = 390
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_three"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_SCRIPT_CUSTOM_0"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 410
+						end_frame = 440
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_two"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_SCRIPT_CUSTOM_1"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 460
+						end_frame = 490
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_four"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 510
+						end_frame = 546
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_five"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 560
+						end_frame = 596
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_channel"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 610
+						end_frame = 619
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_channel_one"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 630
+						end_frame = 672
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_slam"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 1
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 1
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 690
+						end_frame = 720
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_six_old"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 740
+						end_frame = 821
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "animated_katzura_rin"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 840
+						end_frame = 841
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 860
+						end_frame = 883
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 900
+						end_frame = 915
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "zjmjzy"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 930
+						end_frame = 931
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "new"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 950
+						end_frame = 951
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "new_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 970
+						end_frame = 971
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_channel_two"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 990
+						end_frame = 1020
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_channel_three"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 1040
+						end_frame = 1100
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "new_3"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh2222.fbx"
+						import_bone_scales = false
+						start_frame = 1120
+						end_frame = 1121
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_four_old"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh_fixed.fbx"
+						import_bone_scales = false
+						start_frame = 510
+						end_frame = 546
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_six"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset3"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/ikki/htyh_fixed.fbx"
+						import_bone_scales = false
+						start_frame = 740
+						end_frame = 821
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+				]
+				default_root_bone_name = ""
+			},
+			{
+				_class = "BodyGroupList"
+				children = 
+				[
+					{
+						_class = "BodyGroup"
+						name = "geoset3"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset3_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset9"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset9_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+				]
+			},
+			{
+				_class = "AttachmentList"
+				children = 
+				[
+					{
+						_class = "Attachment"
+						name = "attach_sword"
+						parent_bone = "bone_014"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_sword1"
+						parent_bone = "bone_014"
+						relative_origin = [ 105.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_hitloc"
+						parent_bone = "bone_000"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_origin"
+						parent_bone = "bone_014"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+				]
+			},
+			{
+				_class = "VSNAPList"
+				children = 
+				[
+					{
+						_class = "VSNAPEmpty"
+						name = "sword"
+						children = 
+						[
+							{
+								_class = "VSNAPParticle"
+								origin = [ 65.4456, 86.0471, 86.5404 ]
+								angles = [ 0.0, 0.0, 0.0 ]
+								color = [ 0, 0, 0 ]
+								radius = 1.0
+								scratch_float = 0.0
+								scratch_vec = [ 0.0, 0.0, 0.0 ]
+								bone_0 = "bone_014"
+								bone_weight_0 = 1.0
+								bone_1 = ""
+								bone_weight_1 = 0.0
+								bone_2 = ""
+								bone_weight_2 = 0.0
+								bone_3 = ""
+								bone_weight_3 = 0.0
+							},
+							{
+								_class = "VSNAPParticle"
+								origin = [ 65.4456, -18.953, 86.5404 ]
+								angles = [ 0.0, 0.0, 0.0 ]
+								color = [ 0, 0, 0 ]
+								radius = 1.0
+								scratch_float = 0.0
+								scratch_vec = [ 0.0, 0.0, 0.0 ]
+								bone_0 = "bone_014"
+								bone_weight_0 = 1.0
+								bone_1 = ""
+								bone_weight_1 = 0.0
+								bone_2 = ""
+								bone_weight_2 = 0.0
+								bone_3 = ""
+								bone_weight_3 = 0.0
+							},
+						]
+						preview_as_rope = true
+						preview_show_indices = false
+						preview_start_index = -1
+						preview_end_index = -1
+						output_vsnap = "particles/useful/tests/snapshot/snap_ikki.vsnap"
+					},
+				]
+			},
+			{
+				_class = "ModelModifierList"
+				children = 
+				[
+					{
+						_class = "ModelModifier_ScaleAndMirror"
+						scale = 1.25
+						mirror_x = false
+						mirror_y = false
+						mirror_z = false
+						flip_bone_forward = false
+						swap_left_and_right_bones = false
+					},
+				]
+			},
+			{
+				_class = "HitboxSetList"
+				children = 
+				[
+					{
+						_class = "HitboxSet"
+						name = "default"
+						children = 
+						[
+							{
+								_class = "Hitbox"
+								name = "bone_003"
+								parent_bone = "bone_003"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -13.256819, -8.251589, -1.0312347 ]
+								hitbox_maxs = [ 13.2568035, 12.675566, 15.51001 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_004"
+								parent_bone = "bone_004"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -14.052848, -7.929403, -1.9649811 ]
+								hitbox_maxs = [ 14.088275, 14.564463, 27.48587 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_007"
+								parent_bone = "bone_007"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -12.542126, -7.170247, -12.721237 ]
+								hitbox_maxs = [ 0.5, 7.4429913, 2.1650085 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_008"
+								parent_bone = "bone_008"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -21.933632, -8.819571, -20.0775 ]
+								hitbox_maxs = [ 1.4819946, 3.7291908, 5.9462433 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_009"
+								parent_bone = "bone_009"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -29.39452, -4.839527, -22.761734 ]
+								hitbox_maxs = [ 2.8472404, 4.5204096, 3.5412598 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_010"
+								parent_bone = "bone_010"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -7.383377, -5.3162956, -6.177231 ]
+								hitbox_maxs = [ 2.4189653, 4.79974, 3.19339 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_011"
+								parent_bone = "bone_011"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.1401546, -4.6137667, -1.625618 ]
+								hitbox_maxs = [ 2.8025923, 4.3351555, 1.7241364 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_017"
+								parent_bone = "bone_017"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.58815956, -6.957616, -14.623749 ]
+								hitbox_maxs = [ 12.747002, 7.442997, 2.1650085 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_018"
+								parent_bone = "bone_018"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.69837, -8.819564, -20.0775 ]
+								hitbox_maxs = [ 22.138502, 3.7291965, 5.9462433 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_019"
+								parent_bone = "bone_019"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.6423683, -4.8395004, -22.761734 ]
+								hitbox_maxs = [ 29.59938, 4.520438, 3.5412598 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_020"
+								parent_bone = "bone_020"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.2139845, -5.3162756, -4.826378 ]
+								hitbox_maxs = [ 7.588135, 4.5140142, 3.19339 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_022"
+								parent_bone = "bone_022"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.4613614, -4.965604, -2.696846 ]
+								hitbox_maxs = [ 1.1402639, 4.154519, 2.5963974 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_034"
+								parent_bone = "bone_034"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.726489, -9.246417, -37.879257 ]
+								hitbox_maxs = [ 5.9474487, 10.648644, 5.3567505 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_035"
+								parent_bone = "bone_035"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.139665, -7.4983573, -59.853127 ]
+								hitbox_maxs = [ 4.999097, 11.106375, 0.74651337 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_037"
+								parent_bone = "bone_037"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.0874496, -0.70369756, -0.5 ]
+								hitbox_maxs = [ 1.7794498, 3.993239, 1.0362625 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_001"
+								parent_bone = "bone_001"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -6.707076, -1.4537845, -1.1949844 ]
+								hitbox_maxs = [ 4.94584, 3.7100182, 1.0362625 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_027"
+								parent_bone = "bone_027"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.0522776, -7.209813, -0.59622955 ]
+								hitbox_maxs = [ 8.528327, 2.667436, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_029"
+								parent_bone = "bone_029"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.146915, -7.2098093, -0.5 ]
+								hitbox_maxs = [ 4.0522246, 1.919698, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_031"
+								parent_bone = "bone_031"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.7425613, -9.246414, -37.879257 ]
+								hitbox_maxs = [ 8.931361, 10.648647, 5.3567505 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "bone_032"
+								parent_bone = "bone_032"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.9990997, -7.498353, -60.546314 ]
+								hitbox_maxs = [ 8.139648, 11.106378, 0.74651337 ]
+							},
+						]
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		document_sub_type = "ModelDocSubType_None"
+	}
+}

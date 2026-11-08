@@ -1,0 +1,1585 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc41:version{12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "imported material 1.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_face_diff_notrans.vmat"
+							},
+							{
+								from = "imported material 2.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_hair_diff_notrans.vmat"
+							},
+							{
+								from = "imported material 3.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_weapon_diff_notrans.vmat"
+							},
+							{
+								from = "imported material 4.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_body_diff_notrans.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = ""
+					},
+					{
+						_class = "MaterialGroup"
+						name = "trans"
+						remaps = 
+						[
+							{
+								from = "materials/models/heroes/herogmzenitsu/woqishanyi_face_diff_notrans.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_face_diff.vmat"
+							},
+							{
+								from = "materials/models/heroes/herogmzenitsu/woqishanyi_hair_diff_notrans.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_hair_diff.vmat"
+							},
+							{
+								from = "materials/models/heroes/herogmzenitsu/woqishanyi_weapon_diff_notrans.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_weapon_diff.vmat"
+							},
+							{
+								from = "materials/models/heroes/herogmzenitsu/woqishanyi_body_diff_notrans.vmat"
+								to = "materials/models/heroes/herogmzenitsu/woqishanyi_body_diff.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = [  ]
+						}
+					},
+				]
+			},
+			{
+				_class = "AnimationList"
+				children = 
+				[
+					{
+						_class = "AnimFile"
+						name = "stand"
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_IDLE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 440
+						end_frame = 490
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "walk"
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_RUN"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 554
+						end_frame = 572
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "death"
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_DIE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 200
+						end_frame = 250
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "attack_1"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 10
+						end_frame = 55
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "attack_2"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 70
+						end_frame = 115
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell3"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 135
+						end_frame = 180
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell4"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 592
+						end_frame = 595
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell5"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 615
+						end_frame = 627
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell6"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 647
+						end_frame = 661
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell7"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 681
+						end_frame = 696
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell8"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 716
+						end_frame = 761
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell9"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 781
+						end_frame = 876
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell10"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 896
+						end_frame = 919
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell11"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 939
+						end_frame = 987
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell12"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 1007
+						end_frame = 1008
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell13"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 1028
+						end_frame = 1078
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell14"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 1098
+						end_frame = 1137
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "Stand_Alternate"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 270
+						end_frame = 420
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "Walk_Alternate"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 510
+						end_frame = 534
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell15"
+						children = 
+						[
+							{
+								_class = "AnimSmoothLoop"
+								frames_from_start = 2
+								frames_from_end = 2
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 652
+						end_frame = 661
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell16"
+						children = 
+						[
+							{
+								_class = "AnimSmoothLoop"
+								frames_from_start = 1
+								frames_from_end = 1
+							},
+							{
+								_class = "AnimOffset"
+								disabled = true
+								translation = [ 0.0, 0.0, 0.0 ]
+								rotation_xyz = [ 0.0, 30.0, 0.0 ]
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 896
+						end_frame = 906
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell17"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 905
+						end_frame = 919
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell18"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 896
+						end_frame = 919
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "1_reserve"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/zenitsu_anim_fixed.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "1"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/zenitsu_anim_fixed.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 26
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "1_reserve2"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/zenitsu_anim_fixed.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 37
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_reverse"
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 70
+						end_frame = 90
+						framerate = -1.0
+						reverse = true
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "1_reserve1"
+						children = 
+						[
+							{
+								_class = "AnimSmoothLoop"
+								frames_from_start = 7
+								frames_from_end = 7
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/zenitsu_anim.fbx"
+						import_bone_scales = false
+						start_frame = 15
+						end_frame = 23
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell9_reserve"
+						children = 
+						[
+							{
+								_class = "AnimSmoothLoop"
+								frames_from_start = 5
+								frames_from_end = 1
+							},
+							{
+								_class = "AnimOffset"
+								translation = [ 0.0, 0.0, 0.0 ]
+								rotation_xyz = [ 0.0, 30.0, 0.0 ]
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 851
+						end_frame = 876
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell8_reserve"
+						children = 
+						[
+							{
+								_class = "AnimOffset"
+								translation = [ 0.0, 0.0, 0.0 ]
+								rotation_xyz = [ 0.0, 30.0, 0.0 ]
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/heroes/zenitsu/HeroGmZenitsu.fbx"
+						import_bone_scales = false
+						start_frame = 716
+						end_frame = 761
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+				]
+				default_root_bone_name = ""
+			},
+			{
+				_class = "AttachmentList"
+				children = 
+				[
+					{
+						_class = "Attachment"
+						name = "attach_origin"
+						parent_bone = "root"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_hand"
+						parent_bone = "YDFBip001_L_Hand31"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_hitloc"
+						parent_bone = "YDFBone016112"
+						relative_origin = [ 0.0, 0.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_breath"
+						parent_bone = "YDFBip001_Head25"
+						relative_origin = [ 0.0, -10.0, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+				]
+			},
+			{
+				_class = "HitboxSetList"
+				children = 
+				[
+					{
+						_class = "HitboxSet"
+						name = "default"
+						children = 
+						[
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_Pelvis09"
+								parent_bone = "YDFBip001_Pelvis09"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -19.5065, -14.266203, -11.494896 ]
+								hitbox_maxs = [ 19.506493, 14.700388, 19.193703 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_Spine10"
+								parent_bone = "YDFBip001_Spine10"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -18.38072, -14.279676, -13.350708 ]
+								hitbox_maxs = [ 17.229956, 15.187126, 18.720993 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_Spine123"
+								parent_bone = "YDFBip001_Spine123"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -22.211132, -13.20892, -1.1429901 ]
+								hitbox_maxs = [ 22.21146, 15.579182, 39.59102 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_Neck24"
+								parent_bone = "YDFBip001_Neck24"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.568014, -6.332967, -7.1629944 ]
+								hitbox_maxs = [ 8.568005, 0.5, 5.6090393 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Clavicle28"
+								parent_bone = "YDFBip001_L_Clavicle28"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -7.689736, -3.8719788 ]
+								hitbox_maxs = [ 14.98955, 10.195061, 7.810028 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_UpperArm29"
+								parent_bone = "YDFBip001_L_UpperArm29"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -7.9922266, -9.807999 ]
+								hitbox_maxs = [ 20.149303, 6.8678503, 6.112015 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Forearm30"
+								parent_bone = "YDFBip001_L_Forearm30"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.8920937, -7.5146723, -15.080009 ]
+								hitbox_maxs = [ 18.61549, 7.75982, 5.643997 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Hand31"
+								parent_bone = "YDFBip001_L_Hand31"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -6.4868307, -3.6159973 ]
+								hitbox_maxs = [ 10.745312, 3.313672, 2.1130066 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger032"
+								parent_bone = "YDFBip001_L_Finger032"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.59358037, -3.6470819, -2.0699997 ]
+								hitbox_maxs = [ 3.6017056, 0.5, 2.0330048 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger0133"
+								parent_bone = "YDFBip001_L_Finger0133"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.2353795, -3.0723672, -1.9409866 ]
+								hitbox_maxs = [ 2.5417206, 1.0073085, 3.8290176 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger136"
+								parent_bone = "YDFBip001_L_Finger136"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -1.6890469, -0.73000336 ]
+								hitbox_maxs = [ 3.5035706, 0.86483884, 1.2960052 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger1137"
+								parent_bone = "YDFBip001_L_Finger1137"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -1.3429255, -0.5 ]
+								hitbox_maxs = [ 3.6095145, 0.8104148, 1.5570068 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger240"
+								parent_bone = "YDFBip001_L_Finger240"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -0.6308501, -1.1619949 ]
+								hitbox_maxs = [ 4.2156982, 1.1153955, 2.2070084 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger2141"
+								parent_bone = "YDFBip001_L_Finger2141"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -1.47418, -0.70399475 ]
+								hitbox_maxs = [ 3.705514, 1.0573323, 1.6010056 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger448"
+								parent_bone = "YDFBip001_L_Finger448"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -0.5, -0.5 ]
+								hitbox_maxs = [ 2.5931854, 1.0690551, 1.4769974 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger4149"
+								parent_bone = "YDFBip001_L_Finger4149"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -0.8871064, -0.7519913 ]
+								hitbox_maxs = [ 2.6344135, 0.9349134, 1.0440063 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger344"
+								parent_bone = "YDFBip001_L_Finger344"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -1.2564642, -0.93699646 ]
+								hitbox_maxs = [ 4.335815, 1.2262824, 1.840004 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Finger3145"
+								parent_bone = "YDFBip001_L_Finger3145"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -1.1537687, -0.8509903 ]
+								hitbox_maxs = [ 3.1499097, 1.0772101, 1.4670105 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone083_mirrored_57"
+								parent_bone = "YDFBone083_mirrored_57"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -7.1295886, -4.099022, -11.329018 ]
+								hitbox_maxs = [ 1.4750104, 2.6034012, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone080_mirrored_54"
+								parent_bone = "YDFBone080_mirrored_54"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.831791, -3.5272918, -17.916 ]
+								hitbox_maxs = [ 1.2018054, 7.071773, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone077_mirrored_61"
+								parent_bone = "YDFBone077_mirrored_61"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.1638958, -3.3760166, -8.017006 ]
+								hitbox_maxs = [ 6.0677958, 6.8918524, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_ForeTwist60"
+								parent_bone = "YDFBip001_L_ForeTwist60"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -6.8869715, -10.257011 ]
+								hitbox_maxs = [ 19.923908, 3.396827, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_Head25"
+								parent_bone = "YDFBip001_Head25"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -19.817738, -18.47781, -2.678955 ]
+								hitbox_maxs = [ 19.176853, 18.096981, 34.60504 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Clavicle64"
+								parent_bone = "YDFBip001_R_Clavicle64"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -14.989521, -7.7878914, -3.8599854 ]
+								hitbox_maxs = [ 0.5, 10.195086, 7.8700256 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_UpperArm65"
+								parent_bone = "YDFBip001_R_UpperArm65"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -20.1493, -7.992194, -9.807999 ]
+								hitbox_maxs = [ 4.9561954, 6.8675003, 6.112015 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Forearm66"
+								parent_bone = "YDFBip001_R_Forearm66"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -18.615597, -7.513625, -15.080009 ]
+								hitbox_maxs = [ 3.8918839, 7.7599077, 5.643997 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone08394"
+								parent_bone = "YDFBone08394"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.1346164, -4.100815, -11.329018 ]
+								hitbox_maxs = [ 4.4700894, 2.601644, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone08091"
+								parent_bone = "YDFBone08091"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.870117, -3.528555, -17.915 ]
+								hitbox_maxs = [ 6.163084, 7.07051, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Hand67"
+								parent_bone = "YDFBip001_R_Hand67"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.745403, -6.4860754, -3.6159973 ]
+								hitbox_maxs = [ 0.5, 3.3141282, 2.1130066 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger068"
+								parent_bone = "YDFBip001_R_Finger068"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.6017094, -3.646896, -2.0699997 ]
+								hitbox_maxs = [ 0.59348476, 0.5, 2.0330048 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger0169"
+								parent_bone = "YDFBip001_R_Finger0169"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.541806, -3.0721455, -1.9409866 ]
+								hitbox_maxs = [ 1.2352817, 1.0074835, 3.8290176 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger172"
+								parent_bone = "YDFBip001_R_Finger172"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.5036926, -1.6888595, -0.73000336 ]
+								hitbox_maxs = [ 0.5, 0.8650875, 1.2960052 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger1173"
+								parent_bone = "YDFBip001_R_Finger1173"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.609594, -1.3427534, -0.5 ]
+								hitbox_maxs = [ 0.5, 0.81063604, 1.5580063 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger276"
+								parent_bone = "YDFBip001_R_Finger276"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.2156982, -0.6306007, -1.1619949 ]
+								hitbox_maxs = [ 0.5, 1.1141539, 2.2070084 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger2177"
+								parent_bone = "YDFBip001_R_Finger2177"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.7054968, -1.4738224, -0.70399475 ]
+								hitbox_maxs = [ 0.5, 1.0575213, 1.6010056 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger484"
+								parent_bone = "YDFBip001_R_Finger484"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.5931854, -0.5, -0.5 ]
+								hitbox_maxs = [ 0.5, 1.0692384, 1.4769974 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger4185"
+								parent_bone = "YDFBip001_R_Finger4185"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.6344159, -0.8869275, -0.7529831 ]
+								hitbox_maxs = [ 0.5, 0.9350922, 1.044014 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger380"
+								parent_bone = "YDFBip001_R_Finger380"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -4.3357167, -1.2560432, -0.93699646 ]
+								hitbox_maxs = [ 0.5, 1.2264984, 1.8410034 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Finger3181"
+								parent_bone = "YDFBip001_R_Finger3181"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.150017, -1.1534176, -0.8509903 ]
+								hitbox_maxs = [ 0.5, 1.0773783, 1.4670105 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone07798"
+								parent_bone = "YDFBone07798"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -6.0978003, -3.3774648, -8.017006 ]
+								hitbox_maxs = [ 2.1339939, 6.8914723, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_ForeTwist97"
+								parent_bone = "YDFBip001_R_ForeTwist97"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -19.923817, -6.885706, -10.257011 ]
+								hitbox_maxs = [ 0.5, 3.398013, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Thigh11"
+								parent_bone = "YDFBip001_L_Thigh11"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.527586, -16.914328, -46.634296 ]
+								hitbox_maxs = [ 20.455694, 15.441271, 2.2103043 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Calf12"
+								parent_bone = "YDFBip001_L_Calf12"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -15.683662, -15.133608, -42.26817 ]
+								hitbox_maxs = [ 18.408497, 17.22199, 4.1322823 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_L_Foot13"
+								parent_bone = "YDFBip001_L_Foot13"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.881591, -11.849717, -10.284867 ]
+								hitbox_maxs = [ 8.36171, 5.435014, 2.0226936 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Thigh17"
+								parent_bone = "YDFBip001_R_Thigh17"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -20.455698, -16.914408, -46.634296 ]
+								hitbox_maxs = [ 10.629616, 15.441294, 2.210205 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Calf18"
+								parent_bone = "YDFBip001_R_Calf18"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -18.408504, -15.133627, -42.26817 ]
+								hitbox_maxs = [ 15.68372, 17.222075, 4.1322823 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBip001_R_Foot19"
+								parent_bone = "YDFBip001_R_Foot19"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.3617115, -11.849674, -10.284854 ]
+								hitbox_maxs = [ 5.881589, 5.4350643, 2.0226936 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone021122"
+								parent_bone = "YDFBone021122"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -11.086125, -3.2109995, -14.65699 ]
+								hitbox_maxs = [ 11.322972, 1.686801, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone022123"
+								parent_bone = "YDFBone022123"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.434124, -0.5, -21.164207 ]
+								hitbox_maxs = [ 10.735376, 4.4888906, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone023124"
+								parent_bone = "YDFBone023124"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.9764185, -1.0794964, -17.557007 ]
+								hitbox_maxs = [ 10.943879, 5.151602, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone016_m117"
+								parent_bone = "YDFBone016_m117"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -6.025295, -13.5895405, -15.451004 ]
+								hitbox_maxs = [ 10.077702, 8.405157, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone017_m118"
+								parent_bone = "YDFBone017_m118"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.615934, -16.316212, -23.390999 ]
+								hitbox_maxs = [ 17.717005, 12.401604, 0.53900146 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone018_m119"
+								parent_bone = "YDFBone018_m119"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -14.876693, -18.442436, -18.298393 ]
+								hitbox_maxs = [ 18.0018, 12.616098, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone011_m107"
+								parent_bone = "YDFBone011_m107"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.4917936, -3.3131676, -16.567993 ]
+								hitbox_maxs = [ 9.250902, 9.195331, 1.8940048 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone012_m108"
+								parent_bone = "YDFBone012_m108"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -2.0203967, -3.4107733, -24.34201 ]
+								hitbox_maxs = [ 16.585903, 11.400045, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone013_m109"
+								parent_bone = "YDFBone013_m109"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.0773892, -3.9316053, -18.987305 ]
+								hitbox_maxs = [ 16.494104, 13.600495, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone016112"
+								parent_bone = "YDFBone016112"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -10.392607, -13.730673, -15.292 ]
+								hitbox_maxs = [ 6.780473, 8.954454, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone017113"
+								parent_bone = "YDFBone017113"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -13.349403, -16.316238, -22.990593 ]
+								hitbox_maxs = [ 10.540989, 12.579388, 0.7120056 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone018114"
+								parent_bone = "YDFBone018114"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -18.019308, -18.441807, -18.297493 ]
+								hitbox_maxs = [ 14.827387, 13.048199, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone011102"
+								parent_bone = "YDFBone011102"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.415007, -2.3561106, -16.749992 ]
+								hitbox_maxs = [ 3.2311952, 10.279808, 1.6290054 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone012103"
+								parent_bone = "YDFBone012103"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -9.376707, -2.3262072, -16.847992 ]
+								hitbox_maxs = [ 2.9481955, 11.533332, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone013104"
+								parent_bone = "YDFBone013104"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -15.360806, -3.0147133, -19.326508 ]
+								hitbox_maxs = [ 2.2001925, 14.514774, 0.5 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone001_daoqiao128"
+								parent_bone = "YDFBone001_daoqiao128"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.513788, -1.5663382, -89.32741 ]
+								hitbox_maxs = [ 2.4830914, 0.5, 1.8019943 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "YDFBone003_dao130"
+								parent_bone = "YDFBone003_dao130"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -11.109406, -4.916133, -100.306786 ]
+								hitbox_maxs = [ 4.9458, 4.8537474, 24.327011 ]
+							},
+						]
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		document_sub_type = "ModelDocSubType_None"
+	}
+}

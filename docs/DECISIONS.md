@@ -82,3 +82,22 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — Own particle runtime that loads Dota .vpcf and WC3 MDX instead of
   rebuilding 653 effects by hand in Shuriken or VFX Graph. Direction only: the design is to
   be agreed with the user before step 5.
+- 2026-11-08 — Hero models: the addon's own FBX are copied into `Assets/Art` next to their
+  .vmdl, .vmat and .png; `VmdlModelImporter` reads the .vmdl at import (clip frame ranges,
+  bodygroups, material → texture) through `VmdlModel` and `Kv3`. One source of truth for
+  clips, no hand-entered ranges per hero. Scale 1 game unit = 1 cm, same as `WorldScale`.
+  (Source2Viewer → glTF: the models are custom FBX, not Dota's; the .vmdl already holds
+  everything needed.)
+- 2026-11-08 — Legacy `Animation` component for hero clips: crossfade and per-state speed
+  with no controller assets, sim drives position so no root motion is needed. (Mecanim
+  controller per hero: assets to maintain for nothing yet. Playables: own mixer code.
+  Switch if blending layers or retargeting are ever needed.)
+- 2026-11-08 — The vmdl's ModelModifier_ScaleAndMirror is applied: heroes come out
+  2.2–2.4 m, the size Dota showed them at, consistent with ranges and speeds in game
+  units. (Raw FBX size: Ikki 1.9 m, Nanaya 3 m, mismatched with each other.)
+- 2026-11-08 — Camera follows the own unit at the scene's fixed angle (`FollowCamera`).
+  A duel never leaves the own hero, so free edge-pan adds nothing. (Dota free camera.)
+- 2026-11-08 — URP Lit opaque with the vmat's base color texture for now; the "trans"
+  material group (invisibility) and Dota's hero shader look come with VFX/status effects.
+  F_ALPHA_TEST in the addon's vmats is ignored: the user set it by mistake, no model
+  relies on a cutout.

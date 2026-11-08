@@ -11,7 +11,7 @@ change in the same task. Numbers that live in code constants are named here, not
 | `Fbt.Core` | none (noEngineReferences) | Simulation, snapshots, prediction math |
 | `Fbt.Net` | Core, FishNet | Transport glue: tick, connections, broadcasts |
 | `Fbt.View` | Core, Net, FishNet, Input System | Presentation and input |
-| `Fbt.Tools` | Core (editor only) | Importers and converters (empty) |
+| `Fbt.Tools` | Core (editor only) | Importers and converters |
 | `Fbt.Core.Tests` | Core | EditMode tests |
 
 Code is in `Assets/Fbt`, one folder and asmdef per assembly.
@@ -89,11 +89,33 @@ the tick rate from `Simulation.TickRate`.
 
 On the Game View scene object:
 
-- `UnitViews`: a capsule per unit (green own, red others, yellow stunned). Own unit
-  through `VisualSmoothing`, others through `RemoteInterpolation`.
+- `UnitViews`: one instance of its model per unit (Ikki for all, for now). Own unit
+  through `VisualSmoothing`, others through `RemoteInterpolation`. Faces the direction
+  of drawn motion; clip by state: death, dash (spell_one), run above a drawn speed,
+  stand. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  `UnitViews.Own` is the drawn own unit.
+- `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
+- `FollowCamera` (on Main Camera): keeps its scene offset and follows `UnitViews.Own`
+  with a short smoothing.
 - `PlayerInput`: hold right mouse to move, Q to dash toward the cursor.
 - `ConnectionHud`: IMGUI Host / Join / Stop, pending inputs, resim time, others' delay.
 - `WorldScale`: simulation ↔ Unity coordinates.
+
+## Models (`Assets/Art`, `Assets/Fbt/Tools/Editor`)
+
+One folder per hero under `Assets/Art/Heroes` (Ikki, Zenitsu, Nanaya, Cunzheng), each
+with the FBX, .vmdl, .vmat and .png copied from the addon. `VmdlModelImporter` imports:
+
+- An FBX with a same-named .vmdl: game units (1 cm) times `VmdlModel.Scale`, FBX cameras
+  and lights skipped, legacy clips cut from the vmdl frame ranges at 30 fps, bodygroup
+  events on the clips, nodes outside the default mesh hidden, URP Lit materials with the
+  vmat's TextureColor. Clips the vmdl takes
+  from other FBX in the folder are added to the model's Animation.
+- An animation-only FBX (no own .vmdl): the vmdl in its folder that names it as a clip
+  source; only those clips are cut. Clips with end_frame -1 are skipped.
+
+Parsing is in Core: `Kv3` (KV3 text) and `VmdlModel`. Attachments and hitboxes in the
+vmdl are not read yet.
 
 ## Data
 

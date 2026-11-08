@@ -10,7 +10,9 @@ docs/STATUS.md.
 3. [x] Network: FishNet host + client, movement and dashes with client prediction.
    Riskiest part — prove it before investing in visuals. Done 2026-11-08 (60 Hz,
    checked by the user in Multiplayer Play Mode with simulated latency).
-4. [ ] View: Dota models via Source2Viewer → glTF, animations.
+4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
+   2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
+   camera. Remains: model per hero, HUD.
 5. [ ] VFX core + .vpcf loader.
 6. [ ] First ported hero from the Dota addon (e.g. Zenitsu), then masters, rounds, shop.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).

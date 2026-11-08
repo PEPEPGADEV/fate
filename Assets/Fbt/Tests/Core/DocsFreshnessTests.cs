@@ -14,10 +14,7 @@ namespace Fbt.Core.Tests
     public class DocsFreshnessTests
     {
         // Backticked words that look like code names but are not loaded types.
-        static readonly HashSet<string> Ignore = new HashSet<string>
-        {
-            "Fbt.Tools", // editor assembly with no scripts yet, so Unity does not build it
-        };
+        static readonly HashSet<string> Ignore = new HashSet<string>();
 
         static readonly Regex Backticked = new Regex("`([^`\\n]+)`");
         static readonly Regex Identifier = new Regex(@"^[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*$");

@@ -56,6 +56,8 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 - Recompiling during Play Mode breaks FishNet sockets (ObjectDisposedException). The user
   often tests in Play Mode while you work: before refresh_unity, warn them that their
   running session will break, then stop Play Mode.
+- MCP manage_camera screenshot with `camera` and view_position moves that camera and
+  leaves it there. For a look at a model, omit `camera` or put the camera back.
 - Batchmode tests only with the editor closed:
   `& 'H:\Unity\6000.3.28f1\Editor\Unity.exe' -batchmode -projectPath H:\fbt_unity -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
 - Multi-line git commit message: write it to a file in the scratchpad and run git commit

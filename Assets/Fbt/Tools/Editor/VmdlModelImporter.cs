@@ -1,0 +1,128 @@
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Fbt.Core;
+using UnityEditor;
+using UnityEditor.AssetImporters;
+using UnityEngine;
+
+namespace Fbt.Tools
+{
+    /// <summary>
+    /// An FBX with a same-named .vmdl beside it is imported the way Dota used it: game units
+    /// (1 unit = 1 cm), legacy clips cut from the vmdl frame ranges with bodygroup events,
+    /// and URP Lit materials whose base map is the vmat's TextureColor from the same folder.
+    /// </summary>
+    sealed class VmdlModelImporter : AssetPostprocessor
+    {
+        const float MetersPerGameUnit = 0.01f; // same scale as Fbt.View.WorldScale
+        const float SourceFps = 30f; // vmdl framerate -1 means the FBX take rate; all hero FBX are 30
+
+        // After URP's own FBX material preprocessor, so ours wins.
+        public override int GetPostprocessOrder() => 100;
+
+        // The same-named vmdl, or for an animation-only FBX the vmdl in its folder that takes clips from it.
+        static VmdlModel Load(string fbxPath, AssetImportContext context)
+        {
+            string own = Path.ChangeExtension(fbxPath, ".vmdl");
+            var candidates = File.Exists(own)
+                ? new[] { own }
+                : Directory.GetFiles(Path.GetDirectoryName(fbxPath), "*.vmdl");
+            foreach (var vmdl in candidates)
+            {
+                context.DependsOnSourceAsset(vmdl.Replace('\\', '/'));
+                var model = VmdlModel.Parse(File.ReadAllText(vmdl));
+                if (vmdl == own || ClipsFrom(model, fbxPath).Any()) return model;
+            }
+            return null;
+        }
+
+        static System.Collections.Generic.IEnumerable<VmdlModel.Clip> ClipsFrom(VmdlModel model, string fbxPath) =>
+            model.Clips.Where(c => string.Equals(c.Source, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
+
+        void OnPreprocessModel()
+        {
+            var model = Load(assetPath, context);
+            if (model == null) return;
+            var importer = (ModelImporter)assetImporter;
+            // The FBX carry Dota's portrait camera; instantiated per unit it would render over the game.
+            importer.importCameras = false;
+            importer.importLights = false;
+            importer.useFileScale = false;
+            importer.globalScale = MetersPerGameUnit * model.Scale;
+            importer.animationType = ModelImporterAnimationType.Legacy;
+            importer.importAnimation = true;
+            // shortcut: a clip running to the end of the take (end_frame -1) is skipped; none in use has one.
+            importer.clipAnimations = ClipsFrom(model, assetPath).Where(c => c.EndFrame >= 0).Select(c => new ModelImporterClipAnimation
+            {
+                name = c.Name,
+                takeName = "Take 001",
+                firstFrame = System.Math.Max(c.StartFrame, 0),
+                lastFrame = c.EndFrame,
+                loopTime = c.Looping,
+                wrapMode = c.Looping ? WrapMode.Loop : WrapMode.ClampForever,
+            }).ToArray();
+        }
+
+        // Events set on ModelImporterClipAnimation in preprocess are dropped, so they go on the clip here.
+        void OnPostprocessAnimation(GameObject root, AnimationClip clip)
+        {
+            var model = Load(assetPath, context);
+            var c = model?.Clips.Find(x => x.Name == clip.name);
+            if (c == null) return;
+            AnimationUtility.SetAnimationEvents(clip, c.Bodygroups.SelectMany(b => b.Nodes.Select(n => new AnimationEvent
+            {
+                time = Mathf.Min(b.Frame / SourceFps, clip.length),
+                functionName = "Bodygroup",
+                stringParameter = n,
+                intParameter = b.Visible ? 1 : 0,
+            })).ToArray());
+        }
+
+        void OnPostprocessModel(GameObject root)
+        {
+            var model = Load(assetPath, context);
+            if (model == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                if (model.HiddenNodes.Contains(r.name)) r.enabled = false;
+
+            // Clips the vmdl takes from animation-only FBX in the same folder join this model's Animation.
+            var anim = root.GetComponent<Animation>();
+            if (anim == null || !File.Exists(Path.ChangeExtension(assetPath, ".vmdl"))) return;
+            var clips = AnimationUtility.GetAnimationClips(root).ToList();
+            foreach (var source in model.Clips.Select(c => c.Source).Distinct())
+            {
+                string path = Path.Combine(Path.GetDirectoryName(assetPath), source).Replace('\\', '/');
+                if (path == assetPath) continue;
+                if (!File.Exists(path)) { Debug.LogWarning($"{assetPath}: missing clip source {path}"); continue; }
+                context.DependsOnArtifact(path);
+                clips.AddRange(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                    .Where(c => !c.name.StartsWith("__preview__") && model.Clips.Any(x => x.Name == c.name && x.Source == source)));
+            }
+            AnimationUtility.SetAnimationClips(anim, clips.ToArray());
+        }
+
+        void OnPreprocessMaterialDescription(MaterialDescription description, Material material, AnimationClip[] clips)
+        {
+            var model = Load(assetPath, context);
+            if (model == null) return;
+            material.shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!model.Materials.TryGetValue(description.materialName.ToLowerInvariant(), out var vmat)) return;
+
+            string dir = Path.GetDirectoryName(assetPath);
+            string vmatPath = Path.Combine(dir, vmat + ".vmat").Replace('\\', '/');
+            if (!File.Exists(vmatPath)) { Debug.LogWarning($"{assetPath}: missing {vmatPath}"); return; }
+            context.DependsOnSourceAsset(vmatPath);
+            // F_ALPHA_TEST in the addon's vmats was set by mistake (docs/DECISIONS.md): ignored.
+            var m = Regex.Match(File.ReadAllText(vmatPath), "TextureColor\\s+\"([^\"]+)\"");
+            if (!m.Success) return;
+            string texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
+            context.DependsOnSourceAsset(texPath);
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); return; }
+            material.SetTexture("_BaseMap", tex);
+            material.SetColor("_BaseColor", Color.white);
+            material.SetFloat("_Smoothness", 0f);
+        }
+    }
+}

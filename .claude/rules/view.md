@@ -13,6 +13,9 @@ paths:
   drawn through `RemoteInterpolation` (server snapshots, adaptive delay, fed by
   `ClientPrediction.Restored`). Do not draw others from the predicted mirror: they
   teleport at high ping (docs/DECISIONS.md).
-- Capsules and the IMGUI HUD are placeholders until roadmap step 4.
+- The IMGUI HUD is a placeholder. Unit models come from `Assets/Art` through
+  `VmdlModelImporter`; a new hero model needs its .vmdl, .vmat and .png beside the FBX.
+  Addon FBX contain a portrait camera: an FBX imported outside that importer must have
+  camera import off, or each unit instance renders over the game camera.
 - Feel is checked by the user in Multiplayer Play Mode with the Latency Simulator; give
   them a short checklist.

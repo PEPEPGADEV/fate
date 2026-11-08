@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// What a Dota .vmdl says about its source FBX: clips as frame ranges of one take, which
+    /// FBX nodes bodygroups toggle, and material remaps of the default group.
+    /// </summary>
+    public sealed class VmdlModel
+    {
+        public sealed class Clip
+        {
+            public string Name;
+            /// <summary>FBX file name the clip is cut from, without folder.</summary>
+            public string Source;
+            /// <summary>-1 in the vmdl: start of the take / whole take.</summary>
+            public int StartFrame, EndFrame;
+            public bool Looping;
+            public List<BodygroupSet> Bodygroups = new List<BodygroupSet>();
+        }
+
+        /// <summary>At <see cref="Frame"/> of the clip, show or hide FBX nodes <see cref="Nodes"/>.</summary>
+        public sealed class BodygroupSet
+        {
+            public int Frame;
+            public string[] Nodes;
+            public bool Visible;
+        }
+
+        public readonly List<Clip> Clips = new List<Clip>();
+        /// <summary>Uniform scale from ModelModifier_ScaleAndMirror, on top of the FBX units.</summary>
+        // shortcut: mirror flags are ignored; no hero model sets them.
+        public float Scale = 1f;
+        /// <summary>FBX nodes not drawn by default (they belong to a bodygroup).</summary>
+        public readonly List<string> HiddenNodes = new List<string>();
+        /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name without folder.</summary>
+        public readonly Dictionary<string, string> Materials = new Dictionary<string, string>();
+
+        public static VmdlModel Parse(string text)
+        {
+            var root = Kv3.Parse(text);
+            var model = new VmdlModel();
+
+            // Render mesh name → FBX nodes it imports alone (exclude_by_default + exception_list).
+            var meshNodes = new Dictionary<string, string[]>();
+            foreach (var mesh in Kv3.FindClass(root, "RenderMeshFile"))
+            {
+                if (!(mesh.TryGetValue("import_filter", out var f) && f is Dictionary<string, object> filter)) continue;
+                var nodes = Strings(filter, "exception_list");
+                if (filter.TryGetValue("exclude_by_default", out var ex) && ex is true)
+                    meshNodes[Str(mesh, "name")] = nodes;
+                else
+                    model.HiddenNodes.AddRange(nodes);
+            }
+
+            // Bodygroup → FBX nodes of its "visible" choice.
+            var groupNodes = new Dictionary<string, string[]>();
+            foreach (var group in Kv3.FindClass(root, "BodyGroup"))
+                groupNodes[Str(group, "name")] = Kv3.FindClass(group, "BodyGroupChoice")
+                    .SelectMany(c => Strings(c, "meshes"))
+                    .SelectMany(m => meshNodes.TryGetValue(m, out var n) ? n : Array.Empty<string>())
+                    .ToArray();
+
+            foreach (var anim in Kv3.FindClass(root, "AnimFile"))
+            {
+                var clip = new Clip
+                {
+                    Name = Str(anim, "name"),
+                    Source = FileName(Str(anim, "source_filename") ?? ""),
+                    StartFrame = Int(anim, "start_frame"),
+                    EndFrame = Int(anim, "end_frame"),
+                    Looping = anim.TryGetValue("looping", out var loop) && loop is true,
+                };
+                foreach (var ev in Kv3.FindClass(anim, "AnimEvent"))
+                {
+                    if (Str(ev, "event_class") != "AE_BODYGROUP_SET_VALUE") continue;
+                    if (!(ev.TryGetValue("event_keys", out var k) && k is Dictionary<string, object> keys)) continue;
+                    if (!groupNodes.TryGetValue(Str(keys, "bodygroup"), out var nodes)) continue;
+                    clip.Bodygroups.Add(new BodygroupSet { Frame = Int(ev, "event_frame"), Nodes = nodes, Visible = Int(keys, "value") != 0 });
+                }
+                model.Clips.Add(clip);
+            }
+
+            foreach (var mod in Kv3.FindClass(root, "ModelModifier_ScaleAndMirror"))
+                if (mod.TryGetValue("scale", out var s) && s is double scale) model.Scale *= (float)scale;
+
+            foreach (var group in Kv3.FindClass(root, "DefaultMaterialGroup"))
+                if (group.TryGetValue("remaps", out var r) && r is List<object> remaps)
+                    foreach (var o in remaps.OfType<Dictionary<string, object>>())
+                        model.Materials[Path(Str(o, "from")).ToLowerInvariant()] = Path(Str(o, "to"));
+
+            return model;
+        }
+
+        static string FileName(string p) => p.Substring(p.LastIndexOf('/') + 1);
+
+        // "a/b/imported material 1.vmat" → "imported material 1"
+        static string Path(string p)
+        {
+            var name = FileName(p);
+            return name.EndsWith(".vmat", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 5) : name;
+        }
+
+        static string Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
+        static int Int(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) && v is double n ? (int)n : 0;
+        static string[] Strings(Dictionary<string, object> d, string key) =>
+            d.TryGetValue(key, out var v) && v is List<object> l ? l.OfType<string>().ToArray() : Array.Empty<string>();
+    }
+}
