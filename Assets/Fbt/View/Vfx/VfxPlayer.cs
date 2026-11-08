@@ -28,8 +28,29 @@ namespace Fbt.View
 
             public bool IsAlive => !Destroyed;
 
-            public void SetControlPoint(int index, Vector3 position, Quaternion rotation) =>
-                System.SetControlPoint(index, ToControlPoint(position, rotation));
+            /// <summary>Moves a control point; the model bound to it stays.</summary>
+            public void SetControlPoint(int index, Vector3 position, Quaternion rotation)
+            {
+                var cp = ToControlPoint(position, rotation);
+                var old = System.ControlPoint(index);
+                cp.Model = old.Model;
+                cp.ModelObject = old.ModelObject;
+                System.SetControlPoint(index, cp);
+            }
+
+            /// <summary>
+            /// Binds a model prefab to a control point, as Dota binds the entity there (C_OP_RenderModels
+            /// model input). <paramref name="liveInstance"/>, a scene instance of that prefab, also feeds its
+            /// scale and playing clip (C_INIT_RadiusFromCPObject, C_INIT_InitialSequenceFromModel).
+            /// </summary>
+            public void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInstance = null)
+            {
+                var cp = System.ControlPoint(index);
+                var model = modelPrefab != null ? VfxLibrary.ModelOf(modelPrefab) : null;
+                cp.Model = model;
+                cp.ModelObject = model != null && liveInstance != null ? new SceneModelObject(model, liveInstance) : null;
+                System.SetControlPoint(index, cp);
+            }
 
             public void Stop() => System.EndCap();
             public void Destroy() => Destroyed = true;
@@ -44,8 +65,11 @@ namespace Fbt.View
         }
 
         [SerializeField] Shader spritecardShader;
+        [SerializeField] Shader modelShader;
 
         static VfxPlayer instance;
+        VfxModelDrawer modelDrawer;
+        readonly RenderContext modelContext = new RenderContext();
         readonly List<Effect> effects = new List<Effect>();
         readonly RenderContext context = new RenderContext();
         readonly Dictionary<(Camera, ParticleSystem, SpriteCard), Slot> slots = new Dictionary<(Camera, ParticleSystem, SpriteCard), Slot>();
@@ -83,7 +107,9 @@ namespace Fbt.View
         {
             instance = this;
             if (spritecardShader == null) spritecardShader = Shader.Find("Fbt/ParticleSpritecard");
+            if (modelShader == null) modelShader = Shader.Find("Fbt/ParticleModel");
             context.SheetOf = VfxLibrary.Sheet;
+            modelDrawer = new VfxModelDrawer(transform, modelShader);
         }
 
         void OnDestroy()
@@ -141,14 +167,31 @@ namespace Fbt.View
                 if (effect.Destroyed)
                 {
                     Release(effect.System);
+                    modelDrawer.Release(effect.System);
                     effects.RemoveAt(e);
                     continue;
                 }
                 UpdateBounds(effect);
                 Wants(effect.System, ref depth, ref color);
+                DrawModels(effect);
             }
             WantsSceneDepth = depth;
             WantsSceneColor = color;
+        }
+
+        /// <summary>Model renderers draw through scene objects (VRF model scene nodes), placed once a frame.</summary>
+        void DrawModels(Effect effect)
+        {
+            var cam = Camera.main;
+            float alpha = 1f;
+            bool within = true;
+            if (cam != null)
+            {
+                modelContext.Camera = CameraView(cam);
+                alpha = DrawAlpha(effect, modelContext.Camera, out within);
+            }
+            modelContext.EffectAlpha = alpha;
+            modelDrawer.Draw(effect.System, modelContext, within);
         }
 
         static void Wants(ParticleSystem s, ref bool depth, ref bool color)

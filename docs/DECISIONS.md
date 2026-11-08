@@ -132,3 +132,25 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — Textures are imported sRGB once; layers VRF reads as stored (the modulate-2x
   base, refraction maps) are re-encoded to gamma in the shader instead of a second import.
   Filtering then happens in linear space: a slight difference at texel edges only.
+- 2026-11-08 — Override materials of model renderers that the addon does not have (Dota
+  stock: ancientapparition_armor, ember_spirit_remnant_2...) draw as one ghost stand-in:
+  a rim-lit translucent silhouette in the particle colour (Fbt/ParticleModel,
+  _MODE_GHOST). Chosen by the user. The addon's own override .vmat are ported per shader
+  (hero.vfx alpha-test dissolve, global_lit_simple translucent). (The model's own
+  materials tinted and faded: reads as a see-through hero, not an effect.)
+- 2026-11-08 — A model renderer without an override material draws the model's own textures
+  faded by the particle alpha (Fbt/ParticleModel textured mode, depth pre-pass so a faded
+  model hides its own inside). Chosen by the user: Dota's hero shader fades afterimages
+  (ikki_shura_afterimage). (VRF: the own opaque materials ignore the particle alpha.)
+- 2026-11-08 — Model renderers draw pooled scene objects posed by sampling legacy clips,
+  as VRF draws model scene nodes; m_MaterialVars go to each copy's property block (VRF
+  skips them: its materials are shared). The Len clone's dissolve needs them. (Instanced
+  mesh draws: skinning by hand for a few dozen models at most.)
+- 2026-11-08 — A control point moved from outside between steps counts as changed at the
+  start of the next step, after the age advances, as Dota moves attached points at frame
+  start. Afterimages (ikki_shura_afterimage, 7 effects) emit only while change age < 0.01 s.
+  (VRF stamps the age before the step: change age is one frame, 0.017 s at 60 fps, and these
+  effects never emit.)
+- 2026-11-08 — The model bound to a control point and its live object are separate
+  (`ControlPoint.Model`, `ControlPoint.ModelObject`), as in VRF: a prefab alone draws the
+  model; only a scene instance gives the caster's playing clip and scale.

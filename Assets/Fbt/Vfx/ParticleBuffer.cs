@@ -94,6 +94,22 @@ namespace Fbt.Vfx
             }
         }
 
+        readonly List<(float[] values, float initial)> columns = new List<(float[], float)>();
+
+        /// <summary>
+        /// A per-particle column owned by a function (VRF ParticleCollection.Handles): moved with its
+        /// particle, <paramref name="initial"/> for new particles and for those alive when it is added.
+        /// </summary>
+        public int AddColumn(float initial)
+        {
+            var values = new float[Capacity];
+            Array.Fill(values, initial);
+            columns.Add((values, initial));
+            return columns.Count - 1;
+        }
+
+        public float[] Column(int index) => columns[index].values;
+
         public float[] Floats(Field f) => floats[(int)f] ?? throw new ArgumentException($"{f} is a vector field");
         public Vector3[] Vectors(Field f) => vectors[(int)f] ?? throw new ArgumentException($"{f} is a scalar field");
         public float[] InitialFloats(Field f) => initialFloats[(int)f];
@@ -109,6 +125,7 @@ namespace Fbt.Vfx
                 if (floats[f] != null) floats[f][i] = ConstantFloats[f];
                 else vectors[f][i] = ConstantVectors[f];
             }
+            foreach (var (values, initial) in columns) values[i] = initial;
             return i;
         }
 
@@ -175,6 +192,7 @@ namespace Fbt.Vfx
                     initialVectors[f][to] = initialVectors[f][from];
                 }
             }
+            foreach (var (values, _) in columns) values[to] = values[from];
         }
     }
 }

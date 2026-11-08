@@ -102,5 +102,86 @@ namespace Fbt.Core.Tests
             Assert.That(u.uLayerBlendMode[1], Is.EqualTo((int)ParticleTextureLayerBlendType.SPRITECARD_TEXTURE_BLEND_MOD2X));
             Assert.That(u.BlendMode, Is.EqualTo(ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X));
         }
+
+        sealed class FakeModel : IParticleModel
+        {
+            public bool Looping = true;
+            public IReadOnlyList<string> Sequences { get; } = new[] { "idle", "run" };
+            public bool IsLooping(int sequence) => Looping;
+            public float CycleFrames(int sequence) => 30f;
+            public float CycleDuration(int sequence) => 1f;
+            public bool CanAnimate => true;
+            public bool IsTranslucent => false;
+            public Vector3 BoundsCenter => Vector3.Zero;
+            public IReadOnlyList<string> MaterialGroups { get; } = new[] { "default" };
+            public int MeshGroupCount => 1;
+            public ulong DefaultMeshGroupMask => 1;
+            public IReadOnlyList<int[]> BodyGroups { get; } = new int[0][];
+        }
+
+        static List<ModelInstance> Models(ParticleSystem s)
+        {
+            var into = new List<ModelInstance>();
+            ((RenderModels)s.Definition.Renderers[0]).Fill(s, Context(Vector3.Zero), into);
+            return into;
+        }
+
+        const string OneParticle = @"m_flConstantLifespan = 10 m_flConstantRadius = 2.0 m_ConstantColor = [ 255, 128, 0, 128 ]
+            m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+            m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]";
+
+        [Test]
+        public void RenderModels_ControlPointModel_PlacedScaledAndTintedByParticle()
+        {
+            var s = Make(OneParticle + @" m_Renderers = [ { _class = ""C_OP_RenderModels"" m_bIgnoreNormal = true
+                m_modelInput = { m_nType = ""PM_TYPE_CONTROL_POINT"" m_nControlPoint = 0 } } ]");
+            var model = new FakeModel();
+            var cp = ControlPoint.At(new Vector3(100f, 0f, 0f));
+            cp.Model = model;
+            s.SetControlPoint(0, cp);
+            s.Step(1f / 60f);
+
+            var m = Models(s);
+            Assert.That(m.Count, Is.EqualTo(1));
+            Assert.That(m[0].Model, Is.SameAs(model));
+            Assert.That(m[0].Transform.Translation.X, Is.EqualTo(100f).Within(0.01f));
+            Assert.That(Vector3.TransformNormal(Vector3.UnitX, m[0].Transform).Length(), Is.EqualTo(2f).Within(1e-4f), "radius scales the model");
+            Assert.That(m[0].Tint.X, Is.EqualTo(1f).Within(0.01f));
+            Assert.That(m[0].Tint.Y, Is.EqualTo(128f / 255f).Within(0.01f));
+            Assert.That(m[0].Alpha, Is.EqualTo(128f / 255f).Within(0.01f));
+            Assert.That(m[0].Sequence, Is.EqualTo(-1), "not animated: rest pose");
+        }
+
+        [Test]
+        public void RenderModels_ManualSelection_MissingModelDrawsNothing()
+        {
+            string body(int pick) => OneParticle + @" m_Renderers = [ { _class = ""C_OP_RenderModels""
+                m_ModelList = [ { m_model = resource:""models/a.vmdl"" }, { m_model = resource:""models/missing.vmdl"" } ]
+                m_flManualModelSelection = " + pick + " } ]";
+            var model = new FakeModel();
+            foreach (var (pick, expected) in new[] { (0, 1), (1, 0) })
+            {
+                var s = Make(body(pick));
+                s.Definition.ResolveModels(path => path == "models/a.vmdl" ? model : null);
+                s.Step(1f / 60f);
+                Assert.That(Models(s).Count, Is.EqualTo(expected), $"selection {pick}");
+            }
+        }
+
+        [Test]
+        public void RenderModels_AnimatedPose_LoopsOrHoldsByAge()
+        {
+            foreach (var (looping, expected) in new[] { (true, 0.5f), (false, 1f) })
+            {
+                var s = Make(OneParticle + @" m_Renderers = [ { _class = ""C_OP_RenderModels"" m_bAnimated = true
+                    m_ModelList = [ { m_model = resource:""models/a.vmdl"" } ] } ]");
+                var model = new FakeModel { Looping = looping };
+                s.Definition.ResolveModels(_ => model);
+                for (int f = 0; f < 90; f++) s.Step(1f / 60f);
+                var m = Models(s);
+                Assert.That(m[0].Sequence, Is.EqualTo(0));
+                Assert.That(m[0].Time, Is.EqualTo(expected).Within(0.03f), looping ? "1.5 cycles loop to half" : "a held sequence stops at its end");
+            }
+        }
     }
 }

@@ -29,6 +29,10 @@ namespace Fbt.View
         }
 
         [SerializeField] string effect = "particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf";
+        [Tooltip("Model bound to CP0, as Dota binds the caster's model (afterimages and clones draw it).")]
+        [SerializeField] GameObject cp0Model;
+        [Tooltip("Optional scene instance of cp0Model (the caster): its scale and playing clip feed RadiusFromCPObject and InitialSequenceFromModel.")]
+        [SerializeField] GameObject cp0Instance;
         [SerializeField] bool loop = true;
         [SerializeField] float interval = 2f;
         // ikki_q.lua: CP2 = (facing angle in degrees, 0, start delay); this object faces Source +Y = 90°.
@@ -146,6 +150,7 @@ namespace Fbt.View
             playingPath = effect;
             playing = VfxPlayer.Play(effect, transform.position, transform.rotation);
             if (playing == null) return;
+            if (cp0Model != null) playing.SetControlPointModel(0, cp0Model, cp0Instance);
             ApplyDisabled(playing.System, "");
             PushControlPoints();
         }

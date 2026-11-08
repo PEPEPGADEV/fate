@@ -232,6 +232,73 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &250032680
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 1611567061}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+      propertyPath: m_Name
+      value: Ikki (CP0 caster)
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+--- !u!1 &250032681 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+  m_PrefabInstance: {fileID: 250032680}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &250032682 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+  m_PrefabInstance: {fileID: 250032680}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1081720774
 GameObject:
   m_ObjectHideFlags: 0
@@ -500,6 +567,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxPreview
   effect: particles/main/heroes/zenitsu/zenitsu_dash/zen_sword_rays_big.vpcf
+  cp0Model: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
+  cp0Instance: {fileID: 250032681}
   loop: 1
   interval: 2
   controlPoints:
@@ -520,7 +589,8 @@ Transform:
   m_LocalPosition: {x: 0, y: -0.869, z: 2.247}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 250032682}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1653409968
@@ -553,6 +623,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxPlayer
   spritecardShader: {fileID: 4800000, guid: 27c87df3ab417124c9f95f2653160715, type: 3}
+  modelShader: {fileID: 4800000, guid: b40998a177c3ee948b223e970b1a93cb, type: 3}
 --- !u!4 &1653409970
 Transform:
   m_ObjectHideFlags: 0

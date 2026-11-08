@@ -164,7 +164,21 @@ reasons: docs/DECISIONS.md.
   `RenderContext` camera) and `SpriteCard.Uniforms` fills `SpritecardUniforms`, every uniform
   the VRF shader reads. `SheetCache` resamples sprite sheets into VRF's sheet-cache rows;
   `SpriteSheet` reads the importer's .sheet.txt. Dota's game flags are fixed in code: not
-  fogged by default, unsigned blend alpha, clamped layers.
+  fogged by default, unsigned blend alpha, clamped layers. `FunctionRenderer` is VRF's
+  ParticleFunctionRenderer (scales, colour blend, alpha 2, visibility, sort) under both
+  `SpriteCard` and `RenderModels`. `RenderModels` (RenderModels.cs) picks each particle's
+  model once at creation (`FunctionRenderer.InitializeParticles`, kept in a
+  `ParticleBuffer.AddColumn` column): the model on the input control point
+  (`ControlPoint.Model`), the manual selection or a weighted pick from m_ModelList. A
+  control point can also carry the live object showing that model (`ControlPoint.ModelObject`,
+  an `IParticleModelObject`: scale, playing sequence and rate), read by the model initializers
+  (RadiusFromCPObject, InitialSequenceFromModel). A control point moved from outside between
+  steps is stamped as changed at the start of the next step, after the age advances
+  (`ParticleSystem.ControlPointChangeTime`), so CONTROL_POINT_CHANGE_AGE reads 0 while it
+  follows a moving entity. Its
+  `RenderModels.Fill` returns one `ModelInstance` per particle (transform, tint, alpha, skin,
+  mesh groups, sequence and time, m_MaterialVars values). Models come in through
+  `IParticleModel`; `ParticleSystemDefinition.ResolveModels` binds the list paths.
 - View (`Assets/Fbt/View/Vfx`): `VfxPlayer` (one per scene) steps effects and, per camera,
   turns their renderers into draws (`VfxPlayer.Collect`): records into structured buffers,
   uniforms into property blocks, effects ordered far to near by sort distance plus
@@ -177,7 +191,19 @@ reasons: docs/DECISIONS.md.
   control points stay at the origin until set, as in Dota. `VfxPlayer.SetControlPointValue`
   sets raw numbers the way Lua's SetParticleControl does. Unity (x, y, z) = Source
   (x, z, y) × 0.01.
-  `VfxLibrary` loads effects and textures from Resources. `VfxPreview` in the VfxPreview
+  Model renderers draw through scene objects, as VRF's model nodes: `VfxModelDrawer` keeps
+  pooled copies of each model per system and renderer, places them once a frame (Source
+  model space to Unity via `UnityParticleModel.ToSourceLocal`), poses them by sampling the
+  legacy clip at the instance time and draws them with the `Fbt/ParticleModel` shader: the
+  addon's own override .vmat when imported (hero.vfx alpha-test dissolve driven by a
+  material variable, global_lit_simple translucent), else the ghost stand-in; without an
+  override, the model's own base maps faded by the particle alpha. Models come
+  from Assets/Art through `VfxModelTable` (Resources/vfx/models.asset, written by the
+  importer, which also lists models and override materials it could not find).
+  `Effect.SetControlPointModel` binds a model prefab to a control point, and optionally a
+  scene instance of it as its live object (`SceneModelObject`: scale against the prefab,
+  the legacy clip playing with the most weight).
+  `VfxLibrary` loads effects, textures, models and override .vmat from Resources. `VfxPreview` in the VfxPreview
   scene replays one effect for looking at it: CP0 follows the object live, other control
   points are raw values or positions. CP0 and position control points are also markers in
   the Game view, dragged with the left mouse (Shift: height). `VfxPreviewEditor` (Fbt.Tools) adds Scene handles
@@ -186,4 +212,4 @@ reasons: docs/DECISIONS.md.
   on/off toggles (`ParticleSystem.Disabled`). `PreviewOrbitCamera` on the scene's camera:
   fly camera (hold right mouse to look, WASD/QE to move), wheel dollies, middle mouse
   pans, F frames the preview object.
-- Not yet: models, lights, motion-vector sheets; ground is z = 0.
+- Not yet: lights, motion-vector sheets, model skins and body groups; ground is z = 0.

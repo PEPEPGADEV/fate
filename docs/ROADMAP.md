@@ -16,7 +16,8 @@ docs/STATUS.md.
 5. [ ] VFX core + .vpcf loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
    renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
-   particles done (150/352 effects). Next: classes by coverage report (models, lights).
+   particles, model renderers and afterimages done (166/352 effects). Next: classes by
+   coverage report.
 6. [ ] First ported hero from the Dota addon (e.g. Zenitsu), then masters, rounds, shop.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 

@@ -29,6 +29,12 @@ paths:
 - Effects draw only through `VfxRenderFeature` on the URP renderer assets (Assets/Settings);
   a new renderer asset needs it too. A renderer port fills records and `SpritecardUniforms`
   in Fbt.Vfx (tested there); the shader mirrors VRF's .slang, keep its function names.
+- Model renderers find models through `VfxModelTable`, filled by the importer from FBX
+  under Assets/Art with their .vmdl: a model an effect needs gets imported as a hero model
+  is, then rerun Import Particles. Afterimage effects draw the model bound to CP0
+  (`Effect.SetControlPointModel`; VfxPreview's cp0Model field) and read the caster's live
+  instance (its playing clip, scale; VfxPreview's cp0Instance, the "Ikki (CP0 caster)" child).
+  They emit only while CP0 moves: drag the preview object.
 - Some effects emit at CP0 and draw only once it moves (dash ropes like
   zen_sword_rays_big): drag the Vfx Preview object in Play Mode to see them.
 - Check m_flOpStrength and the operator fade window on every operator: they often carry

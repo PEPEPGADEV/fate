@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Fbt.Vfx;
 using NUnit.Framework;
 
@@ -151,7 +151,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void RenderTrails_StretchesBackAlongMotion()
         {
-            // Moving +X at 600 u/s; trail length 0.1 s → 60 units behind the head, width 2 × radius 5.
+            // Moving +X at 600 u/s; trail length 0.1 s в†’ 60 units behind the head, width 2 Г— radius 5.
             var s = Make(@"m_flConstantLifespan = 10
                 m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
                 m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" m_LocalCoordinateSystemSpeedMin = [ 600, 0, 0 ] m_LocalCoordinateSystemSpeedMax = [ 600, 0, 0 ] } ]
@@ -183,7 +183,7 @@ namespace Fbt.Core.Tests
             var records = new System.Collections.Generic.List<RopeVertex>();
             var ctx = Context(new Vector3(100f, 0f, 1000f));
             rope.Fill(s, ctx, records);
-            // Screen coverage 200 * 1 / 1000 → sqrt * 1024 / 3 nodes * 0.1 = 15 subdivisions → 16 per segment.
+            // Screen coverage 200 * 1 / 1000 в†’ sqrt * 1024 / 3 nodes * 0.1 = 15 subdivisions в†’ 16 per segment.
             Assert.That(records.Count / 4, Is.EqualTo(32));
             // The last quad ends on the last particle; V is the raw arc length, mapped by 1 / 50 in the shader.
             var end = (records[records.Count - 3].Position + records[records.Count - 2].Position) / 2f;
@@ -282,6 +282,89 @@ namespace Fbt.Core.Tests
             Run(s, 0.3f);
             Assert.That(s.Particles.Count, Is.EqualTo(0));
             Assert.That(c.Particles.Floats(Field.ParentParticleId)[0], Is.EqualTo((float)int.MinValue));
+        }
+
+        sealed class FakeObject : IParticleModelObject
+        {
+            public float Scale { get; set; } = 1f;
+            public int SequenceIndex { get; set; } = -1;
+            public float SequenceRate { get; set; } = 1f;
+        }
+
+        [Test]
+        public void ModelInitializers_ReadTheControlPointObject()
+        {
+            const string body = @"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Initializers = [
+                    { _class = ""C_INIT_RadiusFromCPObject"" m_flOpStrength = 2.0 }
+                    { _class = ""C_INIT_InitialSequenceFromModel"" m_flInputMax = 1000.0 m_nFieldOutput = 9 m_flOutputMax = 1000.0 m_nFieldOutputAnim = 18 }
+                ]";
+            var bare = Make(body);
+            bare.Step(Dt);
+            Assert.That(bare.Particles.Floats(Field.Radius)[0], Is.EqualTo(2f), "no object: scale 1");
+            Assert.That(bare.Particles.Floats(Field.ScratchFloat)[0], Is.EqualTo(0f), "no object: fields untouched");
+
+            var s = Make(body);
+            var cp = ControlPoint.At(Vector3.Zero);
+            cp.ModelObject = new FakeObject { Scale = 1.5f, SequenceIndex = 3, SequenceRate = 0.5f };
+            s.SetControlPoint(0, cp);
+            s.Step(Dt);
+            Assert.That(s.Particles.Floats(Field.Radius)[1], Is.EqualTo(3f));
+            Assert.That(s.Particles.Floats(Field.SequenceNumber)[1], Is.EqualTo(3f));
+            Assert.That(s.Particles.Floats(Field.ScratchFloat)[1], Is.EqualTo(0.5f));
+
+            var idle = Make(body);
+            cp.ModelObject = new FakeObject { SequenceRate = 0.5f };
+            idle.SetControlPoint(0, cp);
+            idle.Step(Dt);
+            Assert.That(idle.Particles.Floats(Field.ScratchFloat)[0], Is.EqualTo(1f), "no sequence: rate 1 when the anim field is set");
+        }
+
+        [Test]
+        public void ControlPointChangeAge_IsZeroInTheStepAfterAMove()
+        {
+            // ikki_shura_afterimage: emits only while CP0 changed less than 0.01 s ago.
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_ContinuousEmitter"" m_flEmitRate = { m_nType = ""PF_TYPE_CONTROL_POINT_CHANGE_AGE""
+                    m_nMapType = ""PF_MAP_TYPE_REMAP"" m_flInput0 = 0.0 m_flInput1 = 0.01 m_flOutput0 = 600.0 m_flOutput1 = 0.0 } } ]");
+            for (int k = 0; k < 30; k++)
+            {
+                s.SetControlPoint(0, ControlPoint.At(new Vector3(k * 5f, 0f, 0f)));
+                s.Step(Dt);
+            }
+            int moving = s.Particles.Count;
+            Assert.That(moving, Is.GreaterThan(100));
+            Run(s, 0.5f);
+            Assert.That(s.Particles.Count, Is.EqualTo(moving), "standing still: no more particles");
+        }
+
+        [Test]
+        public void RemapTransformOrientationToRotations_CopiesTheControlPointYaw()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [ { _class = ""C_INIT_RemapTransformOrientationToRotations"" m_vecRotation = [ 0.0, 0.0, 30.0 ] } ]");
+            var cp = ControlPoint.At(Vector3.Zero);
+            cp.Forward = Vector3.UnitY; cp.Left = -Vector3.UnitX; // turned 90° left
+            s.SetControlPoint(0, cp);
+            s.Step(Dt);
+            var b = s.Particles;
+            Assert.That(b.Floats(Field.Yaw)[0], Is.EqualTo(System.MathF.PI / 2f).Within(1e-4f));
+            Assert.That(b.Floats(Field.Pitch)[0], Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(b.Floats(Field.Roll)[0], Is.EqualTo(System.MathF.PI / 6f).Within(1e-4f));
+        }
+
+        [Test]
+        public void Orient2DRelToCP_FacesAwayFromThePointInXY()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [ { _class = ""C_INIT_Orient2DRelToCP"" m_nCP = 1 m_nFieldOutput = 12 m_flRotOffset = -10.0 } ]");
+            s.SetControlPoint(1, ControlPoint.At(new Vector3(0f, -10f, 50f)));
+            s.Step(Dt);
+            // Particle at the origin is +Y of the point: atan2(10, 0) + pi = 1.5 pi.
+            Assert.That(s.Particles.Floats(Field.Yaw)[0], Is.EqualTo(1.5f * System.MathF.PI - 10f * System.MathF.PI / 180f).Within(1e-5f));
         }
 
         [Test]

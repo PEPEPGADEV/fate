@@ -216,6 +216,8 @@ namespace Fbt.Vfx
             kv.Ignore("m_bRightEye", "VR right-eye visibility query");
         }
 
+        public bool ScalesWithView => controlPoint >= 0 || radiusScaleFovBase > 0f;
+
         public (float alpha, float radius) Evaluate(ParticleSystem s, in RenderView camera)
         {
             if (controlPoint < 0 && radiusScaleFovBase <= 0f) return (1f, 1f);
@@ -468,9 +470,9 @@ namespace Fbt.Vfx
     /// and its uniforms as VRF Render does; the view uploads both and the spritecard shader (a port of
     /// particle_spritecard.vert/.frag.slang) expands and shades them.
     /// </summary>
-    public abstract class SpriteCard : Renderer
+    /// <summary>VRF ParticleFunctionRenderer: the scales, colour blend, alpha 2, visibility and sort every renderer shares.</summary>
+    public abstract class FunctionRenderer : Renderer
     {
-        // ParticleFunctionRenderer
         public readonly FloatInput RadiusScale, AlphaScale, RollScale;
         public readonly VectorInput ColorScale;
         public readonly ParticleColorBlendType ColorBlendType;
@@ -479,6 +481,93 @@ namespace Fbt.Vfx
         protected readonly int HsvShiftControlPoint;
         readonly ParticleSortingChoiceList sortMethod;
         public readonly bool OnlyRenderInEffectsWaterPass, OnlyRenderInEffectsBloomPass;
+        /// <summary>Whether particles are sorted by camera distance at all (the system's m_bShouldSort).</summary>
+        internal bool SystemSorts = true;
+
+        protected FunctionRenderer(Kv kv) : base(kv)
+        {
+            OnlyRenderInEffectsWaterPass = kv.Bool("m_bOnlyRenderInEffectsWaterPass");
+            OnlyRenderInEffectsBloomPass = kv.Bool("m_bOnlyRenderInEffectsBloomPass");
+            RadiusScale = kv.FloatInput("m_flRadiusScale", 1f);
+            AlphaScale = kv.FloatInput("m_flAlphaScale", 1f);
+            RollScale = kv.FloatInput("m_flRollScale", 1f);
+            ColorScale = kv.VectorInput("m_vecColorScale", Vector3.One);
+            ColorBlendType = kv.Enum("m_nColorBlendType", ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY);
+            Alpha2Field = kv.Field("m_nAlpha2Field", Field.AlphaAlternate);
+            visibility = kv.SubOrNull("VisibilityInputs") is Kv vis ? new VisibilityInputs(vis) : new VisibilityInputs();
+            sortMethod = kv.Enum("m_nSortMethod", ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST);
+            HsvShiftControlPoint = kv.Int("m_nHSVShiftControlPoint", -1);
+        }
+
+        /// <summary>Called once the initializers have run over particles [first, Count) (VRF InitializeParticles).</summary>
+        public virtual void InitializeParticles(ParticleSystem s, int first) { }
+
+        protected readonly struct Scales
+        {
+            public readonly float Radius, Alpha, Roll, VisibleAlpha;
+            public readonly Vector4 Color;
+            public Scales(float radius, float alpha, float roll, Vector4 color, float visibleAlpha)
+            { Radius = radius; Alpha = alpha; Roll = roll; Color = color; VisibleAlpha = visibleAlpha; }
+        }
+
+        protected Scales EvaluateScales(ParticleSystem s, RenderContext ctx, bool withVisibility)
+        {
+            float alpha = AlphaScale.Eval(s) * ctx.EffectAlpha;
+            float radius = RadiusScale.Eval(s), roll = RollScale.Eval(s);
+            var color = new Vector4(ColorBlend.ConvertScale(ColorBlendType, ColorScale.Eval(s)), alpha);
+            if (!withVisibility) return new Scales(radius, alpha, roll, color, 1f);
+            var (visibleAlpha, visibleRadius) = visibility.Evaluate(s, ctx.Camera);
+            return new Scales(radius * visibleRadius, alpha, roll, color, visibleAlpha);
+        }
+
+        /// <summary>Whether the visibility inputs scale by a control point or by the field of view.</summary>
+        protected bool VisibilityScalesWithView => visibility.ScalesWithView;
+
+        protected float CameraBias => visibility.CameraBias;
+
+        protected Vector3 BiasTowardCamera(Vector3 position, Vector3 camera) =>
+            CameraBias == 0f ? position : position + SafeNormalize(camera - position) * CameraBias;
+
+        protected float Alpha2(ParticleSystem s, int i) =>
+            Alpha2Field == Field.NoneDisabled || (int)Alpha2Field < 0 || !Fields.IsScalar(Alpha2Field) ? 1f : s.Particles.Floats(Alpha2Field)[i];
+
+        protected Vector4 BlendColor(Vector3 color, float alpha, float alpha2, in Scales scales, float alphaPrescale = 1f) =>
+            ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alphaPrescale * alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
+
+        protected bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
+
+        /// <summary>Particle indices, farthest from the camera first, ties by index (VRF SortBackToFront).</summary>
+        protected static int[] SortBackToFront(ParticleSystem s, Vector3 camera)
+        {
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var keys = new ulong[b.Count];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float d = Vector3.DistanceSquared(pos[i], camera);
+                keys[i] = ((ulong)~(uint)BitConverter.SingleToInt32Bits(d) << 32) | (uint)i;
+            }
+            Array.Sort(keys);
+            var order = new int[keys.Length];
+            for (int i = 0; i < order.Length; i++) order[i] = (int)(uint)keys[i];
+            return order;
+        }
+
+        public static Vector3 SafeNormalize(Vector3 v)
+        {
+            float l = v.LengthSquared();
+            return l == 0f ? Vector3.Zero : v / MathF.Sqrt(l);
+        }
+
+        public static Vector3 SafeNormalize(Vector3 v, Vector3 fallback, float minLengthSquared = 0f)
+        {
+            float l = v.LengthSquared();
+            return l > minLengthSquared ? v / MathF.Sqrt(l) : fallback;
+        }
+    }
+
+    public abstract class SpriteCard : FunctionRenderer
+    {
         // ParticleSpritecardRenderer
         readonly ParticleLightingQuality lightingMode;
         readonly FloatInput overbright, diffuseAmount, selfIllumAmount, desaturation, alphaMapToZero, alphaMapToOne, addSelfAmount,
@@ -502,23 +591,9 @@ namespace Fbt.Vfx
         readonly float startFadeDot, endFadeDot;
         readonly ParticleSequenceCropOverride cropOverride;
         public readonly TextureLayer[] Layers;
-        /// <summary>Whether particles are sorted by camera distance at all (the system's m_bShouldSort).</summary>
-        internal bool SystemSorts = true;
 
         protected SpriteCard(Kv kv, string defaultTexture) : base(kv)
         {
-            OnlyRenderInEffectsWaterPass = kv.Bool("m_bOnlyRenderInEffectsWaterPass");
-            OnlyRenderInEffectsBloomPass = kv.Bool("m_bOnlyRenderInEffectsBloomPass");
-            RadiusScale = kv.FloatInput("m_flRadiusScale", 1f);
-            AlphaScale = kv.FloatInput("m_flAlphaScale", 1f);
-            RollScale = kv.FloatInput("m_flRollScale", 1f);
-            ColorScale = kv.VectorInput("m_vecColorScale", Vector3.One);
-            ColorBlendType = kv.Enum("m_nColorBlendType", ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY);
-            Alpha2Field = kv.Field("m_nAlpha2Field", Field.AlphaAlternate);
-            visibility = kv.SubOrNull("VisibilityInputs") is Kv vis ? new VisibilityInputs(vis) : new VisibilityInputs();
-            sortMethod = kv.Enum("m_nSortMethod", ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST);
-            HsvShiftControlPoint = kv.Int("m_nHSVShiftControlPoint", -1);
-
             lightingMode = kv.Enum("m_nLightingMode", ParticleLightingQuality.PARTICLE_LIGHTING_PER_PARTICLE);
             overbright = kv.FloatInput("m_flOverbrightFactor", 1f);
             addSelfAmount = kv.FloatInput("m_flAddSelfAmount", 0f);
@@ -597,56 +672,6 @@ namespace Fbt.Vfx
         public bool Draws(ParticleSystem s) =>
             s.Particles.Count > 0 && !OnlyRenderInEffectsWaterPass && !OnlyRenderInEffectsBloomPass && Strength(s) > 0f;
 
-        // ---------------- Shared helpers (VRF ParticleFunctionRenderer) ----------------
-
-        protected readonly struct Scales
-        {
-            public readonly float Radius, Alpha, Roll, VisibleAlpha;
-            public readonly Vector4 Color;
-            public Scales(float radius, float alpha, float roll, Vector4 color, float visibleAlpha)
-            { Radius = radius; Alpha = alpha; Roll = roll; Color = color; VisibleAlpha = visibleAlpha; }
-        }
-
-        protected Scales EvaluateScales(ParticleSystem s, RenderContext ctx, bool withVisibility)
-        {
-            float alpha = AlphaScale.Eval(s) * ctx.EffectAlpha;
-            float radius = RadiusScale.Eval(s), roll = RollScale.Eval(s);
-            var color = new Vector4(ColorBlend.ConvertScale(ColorBlendType, ColorScale.Eval(s)), alpha);
-            if (!withVisibility) return new Scales(radius, alpha, roll, color, 1f);
-            var (visibleAlpha, visibleRadius) = visibility.Evaluate(s, ctx.Camera);
-            return new Scales(radius * visibleRadius, alpha, roll, color, visibleAlpha);
-        }
-
-        protected float CameraBias => visibility.CameraBias;
-
-        protected Vector3 BiasTowardCamera(Vector3 position, Vector3 camera) =>
-            CameraBias == 0f ? position : position + SafeNormalize(camera - position) * CameraBias;
-
-        protected float Alpha2(ParticleSystem s, int i) =>
-            Alpha2Field == Field.NoneDisabled || (int)Alpha2Field < 0 || !Fields.IsScalar(Alpha2Field) ? 1f : s.Particles.Floats(Alpha2Field)[i];
-
-        protected Vector4 BlendColor(Vector3 color, float alpha, float alpha2, in Scales scales) =>
-            ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
-
-        protected bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
-
-        /// <summary>Particle indices, farthest from the camera first, ties by index (VRF SortBackToFront).</summary>
-        protected static int[] SortBackToFront(ParticleSystem s, Vector3 camera)
-        {
-            var b = s.Particles;
-            var pos = b.Vectors(Field.Position);
-            var keys = new ulong[b.Count];
-            for (int i = 0; i < keys.Length; i++)
-            {
-                float d = Vector3.DistanceSquared(pos[i], camera);
-                keys[i] = ((ulong)~(uint)BitConverter.SingleToInt32Bits(d) << 32) | (uint)i;
-            }
-            Array.Sort(keys);
-            var order = new int[keys.Length];
-            for (int i = 0; i < order.Length; i++) order[i] = (int)(uint)keys[i];
-            return order;
-        }
-
         /// <summary>VRF ReadParticleRandoms: a random value fixed for the particle's life.</summary>
         protected static float ParticleRandom(ParticleSystem s, int i) => s.Random.ForParticle(s.ParticleId(i), 235);
 
@@ -712,18 +737,6 @@ namespace Fbt.Vfx
             if (w.LengthSquared() > 1e-12f) return Vector3.Normalize(w);
             var reference = MathF.Abs(direction.Z) < 0.999f ? Vector3.UnitZ : Vector3.UnitX;
             return SafeNormalize(Vector3.Cross(direction, reference), Vector3.UnitX);
-        }
-
-        public static Vector3 SafeNormalize(Vector3 v)
-        {
-            float l = v.LengthSquared();
-            return l == 0f ? Vector3.Zero : v / MathF.Sqrt(l);
-        }
-
-        public static Vector3 SafeNormalize(Vector3 v, Vector3 fallback, float minLengthSquared = 0f)
-        {
-            float l = v.LengthSquared();
-            return l > minLengthSquared ? v / MathF.Sqrt(l) : fallback;
         }
 
         static float Saturate(float x) => Math.Clamp(x, 0f, 1f);

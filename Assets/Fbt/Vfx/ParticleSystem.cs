@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -9,6 +9,17 @@ namespace Fbt.Vfx
     {
         public Vector3 Position;
         public Vector3 Forward, Left, Up;
+        /// <summary>The model bound to the point (VRF ControlPoint.ModelObject: the entity's model), or null.</summary>
+        public IParticleModel Model;
+        /// <summary>The live object showing <see cref="Model"/> there (VRF ControlPoint.ModelObject), or null when only a model is bound.</summary>
+        public IParticleModelObject ModelObject;
+
+        /// <summary>
+        /// VRF ResolveModelObject()?.Transform.MaxAxisScale() ?? 1: the object's scale, else the point's
+        /// own axes when it carries a model (VRF's stand-in object sits on the point), else 1.
+        /// </summary>
+        public float ModelObjectScale => ModelObject != null ? ModelObject.Scale
+            : Model != null ? MathF.Max(Forward.Length(), MathF.Max(Left.Length(), Up.Length())) : 1f;
 
         public static ControlPoint At(Vector3 position) =>
             new ControlPoint { Position = position, Forward = Vector3.UnitX, Left = Vector3.UnitY, Up = Vector3.UnitZ };
@@ -162,7 +173,7 @@ namespace Fbt.Vfx
         public void SetControlPoint(int index, ControlPoint cp)
         {
             int c = Math.Clamp(index, 0, MaxControlPoints - 1);
-            if (controlPoints[c].Position != cp.Position || !controlPointSet[c]) controlPointChangeTime[c] = Age;
+            if (controlPoints[c].Position != cp.Position || !controlPointSet[c]) StampChange(c);
             ControlPoint(index) = cp;
             HighestControlPoint = Math.Max(HighestControlPoint, c);
             controlPointSet[c] = true;
@@ -173,7 +184,7 @@ namespace Fbt.Vfx
         public void SetControlPointPosition(int index, Vector3 position)
         {
             int c = Math.Clamp(index, 0, MaxControlPoints - 1);
-            if (controlPoints[c].Position != position || !controlPointSet[c]) controlPointChangeTime[c] = Age;
+            if (controlPoints[c].Position != position || !controlPointSet[c]) StampChange(c);
             controlPoints[c].Position = position;
             HighestControlPoint = Math.Max(HighestControlPoint, c);
             controlPointSet[c] = true;
@@ -227,6 +238,22 @@ namespace Fbt.Vfx
         static float[] CreateChangeTimes() { var t = new float[MaxControlPoints]; for (int i = 0; i < t.Length; i++) t[i] = -1f; return t; }
         /// <summary>VRF ControlPoint.ChangeTime: the age the point's position last changed, -1 if never written.</summary>
         public float ControlPointChangeTime(int index) => controlPointChangeTime[Math.Clamp(index, 0, MaxControlPoints - 1)];
+
+        readonly bool[] changePending = new bool[MaxControlPoints];
+        bool stepping;
+
+        /// <summary>
+        /// A change made by a function during a step is stamped now (VRF Stamp). One made from outside
+        /// between steps is stamped again at the start of the next step, after the age advances: Dota
+        /// moves attached points at the start of the frame, so an effect following a moving entity sees
+        /// change age 0 (ikki_shura_afterimage emits only below 0.01 s), which VRF's order never reaches
+        /// at 60 fps.
+        /// </summary>
+        void StampChange(int c)
+        {
+            controlPointChangeTime[c] = Age;
+            if (!stepping) changePending[c] = true;
+        }
 
         public float ParticleAge(int i) => Age - Particles.Floats(Field.CreationTime)[i];
 
@@ -353,6 +380,9 @@ namespace Fbt.Vfx
             StepStartAge = Age;
             Age += step;
             FrameTime = step;
+            stepping = true;
+            for (int c = 0; c <= HighestControlPoint; c++)
+                if (changePending[c]) { controlPointChangeTime[c] = Age; changePending[c] = false; }
 
             Random.ResetOperatorOffset();
             foreach (var op in Definition.PreEmissionOperators)
@@ -381,6 +411,7 @@ namespace Fbt.Vfx
                     Random.AdvanceOperatorOffset();
                 }
             }
+            stepping = false;
         }
 
         void SimulateFirstFrame()
@@ -456,6 +487,7 @@ namespace Fbt.Vfx
                 written |= fields;
             }
             InitializedFields = 0;
+            foreach (var r in d.Renderers) if (r is FunctionRenderer fr) fr.InitializeParticles(this, first);
             InitializingFirst = -1;
             particleIdCounter += ((first + count + 3) & ~3) - first;
             Particles.SaveInitial(first);

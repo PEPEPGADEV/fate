@@ -56,8 +56,13 @@ namespace Fbt.Tools
                 EditorUtility.DisplayProgressBar("VFX import", $"Extracting {textures.Count} textures", 0.5f);
                 var missingTextures = ExtractTextures(textures);
 
+                EditorUtility.DisplayProgressBar("VFX import", "Models and override materials", 0.8f);
+                var missingMaterials = CopyOverrideMaterials(effects);
+                AssetDatabase.Refresh();
+                var table = WriteModelTable();
+
                 EditorUtility.DisplayProgressBar("VFX import", "Coverage report", 0.9f);
-                WriteReport(effects, missing, missingTextures);
+                WriteReport(effects, missing, missingTextures, table, missingMaterials);
                 AssetDatabase.Refresh();
                 Debug.Log($"VFX import: {effects.Count} effects, {textures.Count} textures, {missing.Count} missing effects. Report: {ReportPath}");
             }
@@ -93,6 +98,63 @@ namespace Fbt.Tools
             found.Sort();
             missing.Sort();
             return (found, missing);
+        }
+
+        /// <summary>
+        /// Copies each m_hOverrideMaterial .vmat the addon has (as name.vmat.txt) with the textures it
+        /// names, for the model renderer; returns the ones it does not have (drawn as the ghost stand-in).
+        /// </summary>
+        static List<string> CopyOverrideMaterials(List<string> effects)
+        {
+            var paths = effects
+                .SelectMany(p => Regex.Matches(File.ReadAllText(Path.Combine(Cache, p)), "m_hOverrideMaterial = resource:\"([^\"]+)\"").Cast<Match>())
+                .Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().OrderBy(p => p).ToList();
+            var missing = new List<string>();
+            foreach (var vmat in paths)
+            {
+                string src = Path.Combine(Addon, "content", vmat);
+                if (!File.Exists(src)) { missing.Add(vmat); continue; }
+                string text = File.ReadAllText(src);
+                string dst = Path.Combine(OutRoot, vmat + ".txt");
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.WriteAllText(dst, text);
+                foreach (Match t in Regex.Matches(text, "\"?Texture\\w+\"?\\s+\"([^\"]+\\.(png|tga|jpg))\""))
+                {
+                    string tex = t.Groups[1].Value.ToLowerInvariant();
+                    string texSrc = Path.Combine(Addon, "content", tex);
+                    if (!File.Exists(texSrc)) continue; // materials/default/* textures: the shader's defaults stand in
+                    string texDst = Path.Combine(OutRoot, tex);
+                    Directory.CreateDirectory(Path.GetDirectoryName(texDst));
+                    File.Copy(texSrc, texDst, true);
+                }
+            }
+            return missing;
+        }
+
+        const string ModelTablePath = OutRoot + "/models.asset";
+
+        /// <summary>
+        /// Maps the Source path of every model imported under Assets/Art (an FBX with its .vmdl beside it)
+        /// to its asset, found by the vmdl's name among the addon's content/models.
+        /// </summary>
+        static Fbt.View.VfxModelTable WriteModelTable()
+        {
+            string content = Path.Combine(Addon, "content");
+            var addonModels = Directory.GetFiles(Path.Combine(content, "models"), "*.vmdl", SearchOption.AllDirectories)
+                .GroupBy(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
+                .ToDictionary(g => g.Key, g => g.First());
+            var table = ScriptableObject.CreateInstance<Fbt.View.VfxModelTable>();
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/Art" }))
+            {
+                string fbx = AssetDatabase.GUIDToAssetPath(guid);
+                if (!File.Exists(Path.ChangeExtension(fbx, ".vmdl"))) continue;
+                if (!addonModels.TryGetValue(Path.GetFileNameWithoutExtension(fbx).ToLowerInvariant(), out var source)) continue;
+                string path = source.Substring(content.Length + 1).Replace('\\', '/').ToLowerInvariant();
+                table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx) });
+            }
+            AssetDatabase.DeleteAsset(ModelTablePath);
+            AssetDatabase.CreateAsset(table, ModelTablePath);
+            return table;
         }
 
         /// <summary>Writes each texture as png (sprite sheets packed into one atlas plus a .sheet.txt); returns those not found.</summary>
@@ -237,8 +299,10 @@ namespace Fbt.Tools
             return output;
         }
 
-        static void WriteReport(List<string> effects, List<string> missing, List<string> missingTextures)
+        static void WriteReport(List<string> effects, List<string> missing, List<string> missingTextures,
+            Fbt.View.VfxModelTable table, List<string> missingMaterials)
         {
+            var missingModels = new SortedDictionary<string, HashSet<string>>();
             var byClass = new Dictionary<string, List<string>>();
             FloatInput.Unsupported.Clear();
             VectorInput.Unsupported.Clear();
@@ -258,6 +322,13 @@ namespace Fbt.Tools
                 {
                     var def = new ParticleSystemDefinition(p, File.ReadAllText(Path.Combine(Cache, p)), null);
                     if (def.Unsupported.Count == 0) clean++;
+                    foreach (var r in def.Renderers.OfType<RenderModels>())
+                        foreach (var m in r.ModelPaths)
+                        {
+                            if (table.Find(m) != null) continue;
+                            if (!missingModels.TryGetValue(m, out var users)) missingModels[m] = users = new HashSet<string>();
+                            users.Add(p);
+                        }
                     foreach (var cls in def.Unsupported.Distinct())
                     {
                         if (!byClass.TryGetValue(cls, out var list)) byClass[cls] = list = new List<string>();
@@ -294,6 +365,10 @@ namespace Fbt.Tools
             foreach (var m in missing) sb.AppendLine("  " + m);
             sb.AppendLine("Missing textures:");
             foreach (var m in missingTextures) sb.AppendLine("  " + m);
+            sb.AppendLine("Models not imported under Assets/Art (C_OP_RenderModels skips them), with the effects using them:");
+            foreach (var kv in missingModels) sb.AppendLine($"  {kv.Key}  ({kv.Value.Count})");
+            sb.AppendLine("Override materials the addon does not have (drawn as the ghost stand-in):");
+            foreach (var m in missingMaterials) sb.AppendLine("  " + m);
             Directory.CreateDirectory(Path.GetDirectoryName(ReportPath));
             File.WriteAllText(ReportPath, sb.ToString());
         }

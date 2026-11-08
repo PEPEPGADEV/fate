@@ -238,7 +238,7 @@ namespace Fbt.Vfx
             Read(kv, "m_ForceGenerators", ForceGenerators);
             Read(kv, "m_Constraints", Constraints);
             Read(kv, "m_Renderers", Renderers);
-            foreach (var r in Renderers) if (r is SpriteCard card) card.SystemSorts = ShouldSort;
+            foreach (var r in Renderers) if (r is FunctionRenderer fr) fr.SystemSorts = ShouldSort;
 
             foreach (var o in kv.List("m_Children"))
             {
@@ -374,6 +374,12 @@ namespace Fbt.Vfx
             foreach (var (name, min, max) in classVersionRanges)
                 if (name == cls) return BehaviorVersion >= min && BehaviorVersion <= max;
             return true;
+        }
+
+        /// <summary>Binds every model renderer's list to loaded models; paths <paramref name="load"/> returns null for are never drawn.</summary>
+        public void ResolveModels(Func<string, IParticleModel> load)
+        {
+            foreach (var r in Renderers) if (r is RenderModels models) models.Resolve(load);
         }
 
         public void ApplyConstants(ParticleBuffer b)

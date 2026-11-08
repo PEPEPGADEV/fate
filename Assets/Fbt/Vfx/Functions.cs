@@ -32,6 +32,11 @@ namespace Fbt.Vfx
             ["C_INIT_InitialVelocityNoise"] = (kv, v) => new InitialVelocityNoise(kv),
             ["C_INIT_RemapParticleCountToScalar"] = (kv, v) => new InitRemapParticleCountToScalar(kv),
             ["C_INIT_CreateFromParentParticles"] = (kv, v) => new CreateFromParentParticles(kv, v),
+            ["C_INIT_RadiusFromCPObject"] = (kv, v) => new RadiusFromCPObject(kv),
+            ["C_INIT_RemapTransformOrientationToRotations"] = (kv, v) => new RemapTransformOrientationToRotations(kv),
+            ["C_INIT_InitialSequenceFromModel"] = (kv, v) => new InitialSequenceFromModel(kv),
+            ["C_INIT_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCP(kv),
+            ["C_OP_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCPOperator(kv),
             // Operators
             ["C_OP_Decay"] = (kv, v) => new Decay(kv),
             ["C_OP_BasicMovement"] = (kv, v) => new BasicMovement(kv),
@@ -71,6 +76,7 @@ namespace Fbt.Vfx
             ["C_OP_RenderSprites"] = (kv, v) => new RenderSprites(kv, v),
             ["C_OP_RenderTrails"] = (kv, v) => new RenderTrails(kv, v),
             ["C_OP_RenderRopes"] = (kv, v) => new RenderRopes(kv, v),
+            ["C_OP_RenderModels"] = (kv, v) => new RenderModels(kv),
         };
 
         /// <param name="behaviorVersion">The system's m_nBehaviorVersion, for classes whose parsing depends on it.</param>

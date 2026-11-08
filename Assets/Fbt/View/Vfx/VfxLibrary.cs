@@ -23,6 +23,7 @@ namespace Fbt.View
             var text = Resources.Load<TextAsset>("vfx/" + path);
             if (text == null) { Debug.LogWarning($"VFX: no imported effect {path}"); return null; }
             def = new ParticleSystemDefinition(path, text.text, Definition);
+            def.ResolveModels(Model);
             if (def.Unsupported.Count > 0) Debug.Log($"VFX {path}: skipping unsupported {string.Join(", ", def.Unsupported)}");
             definitions[path] = def;
             return def;
@@ -42,6 +43,41 @@ namespace Fbt.View
         }
 
         public static SpriteSheet Sheet(string vtexPath) => Texture(vtexPath).sheet;
+
+        static VfxModelTable modelTable;
+        static readonly Dictionary<GameObject, UnityParticleModel> models = new Dictionary<GameObject, UnityParticleModel>();
+        static readonly Dictionary<string, string> vmats = new Dictionary<string, string>();
+
+        /// <summary>An imported model by its Source path ("models/x.vmdl"), or null when it was not imported.</summary>
+        public static IParticleModel Model(string vmdlPath)
+        {
+            if (modelTable == null) modelTable = Resources.Load<VfxModelTable>("vfx/models");
+            var prefab = modelTable != null ? modelTable.Find(vmdlPath.ToLowerInvariant()) : null;
+            return prefab != null ? ModelOf(prefab) : null;
+        }
+
+        /// <summary>A model prefab as a particle model (what a control point carries, as Dota's entity model).</summary>
+        public static UnityParticleModel ModelOf(GameObject prefab)
+        {
+            if (!models.TryGetValue(prefab, out var m)) models[prefab] = m = new UnityParticleModel(prefab);
+            return m;
+        }
+
+        /// <summary>An imported .vmat's text by its Source path, or null.</summary>
+        public static string Vmat(string vmatPath)
+        {
+            string key = vmatPath.ToLowerInvariant();
+            if (vmats.TryGetValue(key, out var hit)) return hit;
+            return vmats[key] = Resources.Load<TextAsset>("vfx/" + key)?.text;
+        }
+
+        /// <summary>An imported texture by its Source path ("materials/x.png" or ".vtex"), or null.</summary>
+        public static Texture2D MaterialTexture(string path)
+        {
+            string key = path.ToLowerInvariant();
+            int dot = key.LastIndexOf('.');
+            return Resources.Load<Texture2D>("vfx/" + (dot > key.LastIndexOf('/') ? key.Substring(0, dot) : key));
+        }
 
         /// <summary>A gradient layer's ramp: 64x1 sRGB, bilinear, clamped or repeating as the layer says.</summary>
         public static Texture2D Gradient(TextureLayer layer)

@@ -1001,4 +1001,34 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    /// <summary>
+    /// C_OP_Orient2DRelToCP (VRF Operators/Orient2DRelToCP): each step turns an angle field
+    /// m_flSpinStrength of the way toward the initializer's heading from the control point, ignoring
+    /// the step length and the operator strength, without wrapping (as VRF).
+    /// </summary>
+    sealed class Orient2DRelToCPOperator : Operator
+    {
+        readonly int cp;
+        readonly Field output;
+        readonly float offset, spinStrength;
+
+        public Orient2DRelToCPOperator(Kv kv) : base(kv)
+        {
+            offset = Functions.Deg(kv.Float("m_flRotOffset"));
+            spinStrength = kv.Float("m_flSpinStrength", 1f);
+            cp = kv.Int("m_nCP");
+            output = kv.Field("m_nFieldOutput", Field.Roll);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var center = s.ControlPoint(cp).Position;
+            var pos = s.Particles.Vectors(Field.Position);
+            var o = s.Particles.Floats(output);
+            for (int i = 0; i < s.Particles.Count; i++)
+                if (Orient2DRelToCP.Angle(pos[i], center) is float a) o[i] = PMath.Lerp(o[i], a + offset, spinStrength);
+        }
+    }
 }

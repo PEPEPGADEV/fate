@@ -19,6 +19,47 @@ namespace Fbt.Vfx
             return Matrix4x4.CreateRotationX(r.Z) * Matrix4x4.CreateRotationY(r.X) * Matrix4x4.CreateRotationZ(r.Y);
         }
 
+        /// <summary>
+        /// VRF TransformOrientationMath.Compute: a transform's rotation (+ offset in degrees: pitch, yaw, roll
+        /// = X, Y, Z added to the angles, or Y, Z, X composed as a quaternion) as radians and forward.
+        /// </summary>
+        public static (Vector3 Angles, Vector3 Forward) Orientation(Matrix4x4 transform, Vector3 offset, bool useQuat)
+        {
+            var rotation = Quaternion.CreateFromRotationMatrix(transform);
+            if (useQuat)
+            {
+                var final = rotation * EulerQuaternion(new Vector3(offset.Y, offset.Z, offset.X));
+                return (ToEulerAngles(final) * (MathF.PI / 180f), Vector3.Transform(Vector3.UnitX, final));
+            }
+            var angles = ToEulerAngles(rotation) + offset;
+            var r = angles * (MathF.PI / 180f);
+            return (r, new Vector3(MathF.Cos(r.X) * MathF.Cos(r.Y), MathF.Cos(r.X) * MathF.Sin(r.Y), -MathF.Sin(r.X)));
+        }
+
+        /// <summary>VRF EntityTransformHelper.EulerAnglesToQuaternion (degrees).</summary>
+        static Quaternion EulerQuaternion(Vector3 pyr)
+        {
+            float sp = MathF.Sin(pyr.X * MathF.PI / 360f), cp = MathF.Cos(pyr.X * MathF.PI / 360f);
+            float sy = MathF.Sin(pyr.Y * MathF.PI / 360f), cy = MathF.Cos(pyr.Y * MathF.PI / 360f);
+            float sr = MathF.Sin(pyr.Z * MathF.PI / 360f), cr = MathF.Cos(pyr.Z * MathF.PI / 360f);
+            return new Quaternion(sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy);
+        }
+
+        /// <summary>VRF EntityTransformHelper.ToEulerAngles: pitch, yaw, roll in degrees, gimbal lock into yaw.</summary>
+        static Vector3 ToEulerAngles(Quaternion q)
+        {
+            float fx = 1 - 2 * (q.Y * q.Y + q.Z * q.Z), fy = 2 * (q.X * q.Y + q.W * q.Z), fz = 2 * (q.X * q.Z - q.W * q.Y);
+            float xy = MathF.Sqrt(fx * fx + fy * fy);
+            var a = new Vector3(MathF.Atan2(-fz, xy), 0f, 0f);
+            if (xy > 0.001f)
+            {
+                a.Y = MathF.Atan2(fy, fx);
+                a.Z = MathF.Atan2(2 * (q.Y * q.Z + q.W * q.X), 1 - 2 * (q.X * q.X + q.Y * q.Y));
+            }
+            else a.Y = MathF.Atan2(-(2 * (q.X * q.Y - q.W * q.Z)), 1 - 2 * (q.X * q.X + q.Z * q.Z));
+            return a * (180f / MathF.PI);
+        }
+
         /// <summary>VRF ParticleFieldExtensions.ApplySetMethod (initializers: initial and current are the same value).</summary>
         public static float Set(string method, float value, float initial, float current, float dt) => method switch
         {
@@ -715,6 +756,151 @@ namespace Fbt.Vfx
                 st.Count++;
                 if (wrap && st.Count > max) st.Count = 0;
             }
+        }
+    }
+
+    /// <summary>
+    /// VRF RemapTransformOrientationToRotations: a transform's orientation (+ m_vecRotation degrees) into
+    /// pitch/yaw/roll, or its forward into the normal; evaluated once per call, as VRF.
+    /// </summary>
+    sealed class RemapTransformOrientationToRotations : Initializer
+    {
+        readonly TransformInput transform;
+        readonly Vector3 rotationOffset;
+        readonly bool useQuat, writeNormal;
+
+        public RemapTransformOrientationToRotations(Kv kv) : base(kv)
+        {
+            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            rotationOffset = kv.Vec("m_vecRotation");
+            useQuat = kv.Bool("m_bUseQuat");
+            writeNormal = kv.Bool("m_bWriteNormal");
+        }
+
+        public override ulong WrittenFields => writeNormal ? Mask(Field.Normal) : Mask(Field.Roll) | Mask(Field.Yaw) | Mask(Field.Pitch);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var (angles, forward) = Init.Orientation(transform.Next(s), rotationOffset, useQuat);
+            var b = s.Particles;
+            if (writeNormal)
+            {
+                var n = b.Vectors(Field.Normal);
+                for (int i = first; i < b.Count; i++) n[i] = forward;
+                return;
+            }
+            var pitch = b.Floats(Field.Pitch);
+            var yaw = b.Floats(Field.Yaw);
+            var roll = b.Floats(Field.Roll);
+            for (int i = first; i < b.Count; i++) { pitch[i] = angles.X; yaw[i] = angles.Y; roll[i] = angles.Z; }
+        }
+    }
+
+    /// <summary>VRF RadiusFromCPObject: radius = scale of the control point's object (1 without one) × strength.</summary>
+    sealed class RadiusFromCPObject : Initializer
+    {
+        readonly int controlPoint;
+        public RadiusFromCPObject(Kv kv) : base(kv) { controlPoint = kv.Int("m_nControlPoint"); }
+        public override ulong WrittenFields => Mask(Field.Radius);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            float radius = s.ControlPoint(controlPoint).ModelObjectScale * Strength(s);
+            var radii = s.Particles.Floats(Field.Radius);
+            for (int i = first; i < s.Particles.Count; i++)
+            {
+                radii[i] = radius;
+                s.Random.Next01(); // VRF draws one unused number per particle
+            }
+        }
+    }
+
+    /// <summary>
+    /// VRF InitialSequenceFromModel: remaps the sequence index the control point's object plays into a
+    /// field, and its playback rate into another; nothing when the point has no object.
+    /// </summary>
+    sealed class InitialSequenceFromModel : Initializer
+    {
+        readonly int controlPoint;
+        readonly Field output, outputAnim;
+        readonly float inputMin, inputMax, outputMin, outputMax;
+        readonly string method;
+
+        public InitialSequenceFromModel(Kv kv) : base(kv)
+        {
+            controlPoint = kv.Int("m_nControlPointNumber");
+            output = kv.Field("m_nFieldOutput", Field.Radius);
+            outputAnim = kv.Field("m_nFieldOutputAnim", Field.NoneDisabled);
+            inputMin = kv.Float("m_flInputMin");
+            inputMax = kv.Float("m_flInputMax", 1f);
+            outputMin = kv.Float("m_flOutputMin");
+            outputMax = kv.Float("m_flOutputMax", 1f);
+            if (Fields.IsAlpha(output)) { outputMin = PMath.Saturate(outputMin); outputMax = PMath.Saturate(outputMax); }
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+        }
+
+        public override ulong WrittenFields => Mask(output) | (outputAnim != Field.NoneDisabled ? Mask(outputAnim) : 0);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var o = s.ControlPoint(controlPoint).ModelObject;
+            if (o == null) return;
+            int sequence = o.SequenceIndex;
+            float rate = sequence < 0 ? (outputAnim != Field.NoneDisabled ? 1f : 0f) : o.SequenceRate;
+            float value = PMath.RemapValClamped(sequence, inputMin, inputMax, outputMin, outputMax);
+            var b = s.Particles;
+            if (Fields.IsScalar(output))
+            {
+                var f = b.Floats(output);
+                for (int i = first; i < b.Count; i++)
+                {
+                    float v = Init.Set(method, value, f[i], f[i], s.FrameTime);
+                    f[i] = Fields.IsInteger(output) ? (int)v : v;
+                }
+            }
+            if (outputAnim != Field.NoneDisabled && Fields.IsScalar(outputAnim))
+            {
+                var f = b.Floats(outputAnim);
+                for (int i = first; i < b.Count; i++) f[i] = rate;
+            }
+        }
+    }
+
+    /// <summary>
+    /// VRF Orient2DRelToCP: an angle field = heading from the control point to the particle in the XY
+    /// plane + pi + offset; particles straight above or below the point keep theirs.
+    /// </summary>
+    sealed class Orient2DRelToCP : Initializer
+    {
+        readonly int cp;
+        readonly Field output;
+        readonly float offset;
+
+        public Orient2DRelToCP(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nCP");
+            output = kv.Field("m_nFieldOutput", Field.Roll);
+            offset = Functions.Deg(kv.Float("m_flRotOffset"));
+        }
+
+        public override ulong WrittenFields => Mask(output);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var pos = s.Particles.Vectors(Field.Position);
+            var o = s.Particles.Floats(output);
+            var center = s.ControlPoint(cp).Position;
+            for (int i = first; i < s.Particles.Count; i++)
+                if (Angle(pos[i], center) is float a) o[i] = a + offset;
+        }
+
+        /// <summary>VRF ParticleMath.Heading of position - center, null when they share X and Y.</summary>
+        internal static float? Angle(Vector3 position, Vector3 center)
+        {
+            var d = position - center;
+            if (d.X == 0f && d.Y == 0f) return null;
+            return MathF.Atan2(d.Y, d.X) + MathF.PI;
         }
     }
 

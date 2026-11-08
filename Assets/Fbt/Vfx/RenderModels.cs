@@ -1,0 +1,464 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    /// <summary>
+    /// What C_OP_RenderModels needs from a model, in Source model space (game units, X forward, Z up).
+    /// The view implements it over an imported Unity model.
+    /// </summary>
+    public interface IParticleModel
+    {
+        /// <summary>Sequence names, in the model's order (VRF ModelElements.SequenceNames).</summary>
+        IReadOnlyList<string> Sequences { get; }
+        bool IsLooping(int sequence);
+        /// <summary>Frame intervals of one cycle (VRF AnimationBase.CycleFrames).</summary>
+        float CycleFrames(int sequence);
+        /// <summary>Seconds of one cycle (VRF AnimationBase.CycleDuration).</summary>
+        float CycleDuration(int sequence);
+        /// <summary>Has skinned meshes (or animation-driven flexes) and sequences to play.</summary>
+        bool CanAnimate { get; }
+        /// <summary>The model info's translucent flags.</summary>
+        bool IsTranslucent { get; }
+        /// <summary>Centre of the mesh bounds, for m_bCenterOffset.</summary>
+        Vector3 BoundsCenter { get; }
+        /// <summary>Material group (skin) names.</summary>
+        IReadOnlyList<string> MaterialGroups { get; }
+        int MeshGroupCount { get; }
+        ulong DefaultMeshGroupMask { get; }
+        /// <summary>Each body group's choices, as mesh group indices.</summary>
+        IReadOnlyList<int[]> BodyGroups { get; }
+    }
+
+    /// <summary>
+    /// The object a control point is bound to (VRF IParticleModelObject: the entity showing the model),
+    /// as the model initializers read it. The view implements it over a live model instance.
+    /// </summary>
+    public interface IParticleModelObject
+    {
+        /// <summary>Largest axis scale of its transform (VRF Transform.MaxAxisScale).</summary>
+        float Scale { get; }
+        /// <summary>Index of the sequence it plays among the model's sequences, -1 for none.</summary>
+        int SequenceIndex { get; }
+        /// <summary>How fast it plays that sequence, 1 at authored speed, 0 when paused.</summary>
+        float SequenceRate { get; }
+    }
+
+    public enum RenderModelSubModelFieldType
+    {
+        SUBMODEL_AS_BODYGROUP_SUBMODEL, SUBMODEL_AS_MESHGROUP_INDEX, SUBMODEL_AS_MESHGROUP_MASK, SUBMODEL_IGNORED_USE_MODEL_DEFAULT,
+    }
+
+    /// <summary>One model drawn on one particle.</summary>
+    public struct ModelInstance
+    {
+        public IParticleModel Model;
+        /// <summary>Model space to world, Source space.</summary>
+        public Matrix4x4 Transform;
+        public Vector3 Tint;
+        public float Alpha;
+        public int Skin;
+        public ulong MeshGroupMask;
+        /// <summary>The sequence it is posed in, -1 for none (rest pose).</summary>
+        public int Sequence;
+        /// <summary>Seconds into <see cref="Sequence"/>.</summary>
+        public float Time;
+        /// <summary>Where its m_MaterialVars values start in <see cref="RenderModels.MaterialVarValues"/>.</summary>
+        public int MaterialVarStart;
+    }
+
+    /// <summary>
+    /// C_OP_RenderModels (VRF RenderModels): each particle draws the model its model input's control point
+    /// carries or one picked from the list, placed, turned and scaled by the particle, tinted by its colour,
+    /// and posed in a sequence when animated. The view draws the instances <see cref="Fill"/> returns.
+    /// </summary>
+    public sealed class RenderModels : FunctionRenderer
+    {
+        readonly List<(string Path, float Weight)> list = new List<(string, float)>();
+        readonly List<IParticleModel> models = new List<IParticleModel>();
+        readonly Dictionary<IParticleModel, int> inputModels = new Dictionary<IParticleModel, int>();
+        int authoredModelCount;
+        float totalWeight;
+        readonly int modelInputControlPoint = -1;
+
+        readonly bool ignoreNormal, orientZ, ignoreRadius, localScale, suppressTint, centerOffset;
+        readonly int modelScaleControlPoint;
+        readonly VectorInput localOffset, localRotation, componentScale;
+        readonly FloatInput manualModelSelection, skin, renderFilter, animationRate;
+        /// <summary>m_hOverrideMaterial, or null.</summary>
+        public readonly string OverrideMaterial;
+        public readonly bool OverrideTranslucentMaterials;
+        public readonly int Lod;
+        public readonly bool DisableShadows;
+        readonly Field bodyGroupField, subModelField, animationScaleField, animationField, manualFrameField;
+        readonly RenderModelSubModelFieldType subModelFieldType;
+        readonly bool animatedAuthored, scaleAnimationRate, forceLoopingAnimation, resetAnimationOnStop, manualAnimationFrame;
+        readonly bool doNotDrawInParticlePass, drawInterleavedAuthored;
+        readonly string sequenceName;
+        /// <summary>m_MaterialVars: material variable names, each read from a particle field.</summary>
+        public readonly List<(string Name, Field Field)> MaterialVars = new List<(string, Field)>();
+        /// <summary>The values of <see cref="MaterialVars"/> for the instances of the last <see cref="Fill"/>.</summary>
+        public readonly List<float> MaterialVarValues = new List<float>();
+        /// <summary>m_szRenderAttribute's dynamic combo, or null.</summary>
+        public readonly (string Name, byte Value)? RenderAttributeCombo;
+
+        bool animated, drawInterleaved, posedWhenNotAnimated;
+        public bool DrawInterleaved => drawInterleaved;
+
+        sealed class SystemState { public int Column = -1; public bool PosedForAlpha; }
+
+        public RenderModels(Kv kv) : base(kv)
+        {
+            if (!OnlyRenderInEffectsBloomPass && !OnlyRenderInEffectsWaterPass)
+            {
+                if (kv.SubOrNull("m_modelInput") is Kv input)
+                {
+                    // shortcut: named-value and entity-handle model inputs are not read (VRF TODO too).
+                    if (input.Str("m_nType", "PM_TYPE_INVALID") == "PM_TYPE_CONTROL_POINT")
+                        modelInputControlPoint = input.Int("m_nControlPoint", -1);
+                    input.Ignore("m_NamedValue", "named-value model inputs are not read (VRF TODO)");
+                }
+                foreach (var o in kv.List("m_ModelList"))
+                {
+                    var entry = new Kv(o as Dictionary<string, object>);
+                    var path = entry.Str("m_model");
+                    list.Add((string.IsNullOrEmpty(path) ? null : path.ToLowerInvariant(), entry.Float("m_flRelativeProbabilityOfSpawn", 1f)));
+                }
+            }
+
+            ignoreNormal = kv.Bool("m_bIgnoreNormal");
+            orientZ = kv.Bool("m_bOrientZ");
+            ignoreRadius = kv.Bool("m_bIgnoreRadius");
+            localScale = kv.Bool("m_bLocalScale");
+            suppressTint = kv.Bool("m_bSuppressTint");
+            centerOffset = kv.Bool("m_bCenterOffset");
+            modelScaleControlPoint = kv.Int("m_nModelScaleCP", -1);
+            localOffset = kv.VectorInput("m_vecLocalOffset", Vector3.Zero);
+            localRotation = kv.VectorInput("m_vecLocalRotation", Vector3.Zero);
+            componentScale = kv.VectorInput("m_vecComponentScale", Vector3.One);
+            manualModelSelection = kv.FloatInput("m_flManualModelSelection", -1f);
+            skin = kv.FloatInput("m_nSkin", 0f);
+            OverrideTranslucentMaterials = kv.Bool("m_bOverrideTranslucentMaterials", true);
+            var material = kv.Str("m_hOverrideMaterial");
+            OverrideMaterial = string.IsNullOrEmpty(material) ? null : material.ToLowerInvariant();
+            renderFilter = kv.FloatInput("m_flRenderFilter", 1f);
+            Lod = kv.Int("m_nLOD", -1);
+
+            bodyGroupField = kv.Field("m_nBodyGroupField", Field.SequenceNumber);
+            subModelField = kv.Field("m_nSubModelField", Field.ScratchFloat);
+            subModelFieldType = kv.Enum("m_nSubModelFieldType", RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL);
+
+            animatedAuthored = kv.Bool("m_bAnimated");
+            animationRate = kv.FloatInput("m_flAnimationRate", 30f);
+            scaleAnimationRate = kv.Bool("m_bScaleAnimationRate");
+            forceLoopingAnimation = kv.Bool("m_bForceLoopingAnimation");
+            resetAnimationOnStop = kv.Bool("m_bResetAnimOnStop");
+            manualAnimationFrame = kv.Bool("m_bManualAnimFrame");
+            animationScaleField = kv.Field("m_nAnimationScaleField", Field.TrailLength);
+            animationField = kv.Field("m_nAnimationField", Field.SecondSequenceNumber);
+            manualFrameField = kv.Field("m_nManualFrameField", Field.CreationTime);
+            sequenceName = kv.Str("m_SequenceName", "");
+            doNotDrawInParticlePass = kv.Bool("m_bDoNotDrawInParticlePass");
+            drawInterleavedAuthored = kv.Bool("m_bForceDrawInterlevedWithSiblings");
+            RenderAttributeCombo = ParseRenderAttributeCombo(kv.Str("m_szRenderAttribute", ""));
+
+            // Beyond VRF, which has nowhere to put a per-particle material value: the view sets them per instance.
+            foreach (var o in kv.List("m_MaterialVars"))
+            {
+                var v = new Kv(o as Dictionary<string, object>);
+                MaterialVars.Add((v.Str("m_strVariable", ""), v.Field("m_nVariableField", Field.Position)));
+            }
+
+            DisableShadows = kv.Bool("m_bDisableShadows");
+            kv.Ignore("m_ActivityName", "activities are not resolved to sequences (VRF neither); the animation field picks the sequence");
+            kv.Ignore("m_bUseRawMeshGroup", "not read by VRF; mesh groups come from the sub-model field");
+            kv.Ignore("m_nModelCP", "older field the current schema replaced with m_modelInput; VRF does not read it");
+            kv.Ignore("m_bAcceptsDecals", "no decals in this game");
+            kv.Ignore("m_bAllowApproximateTransforms", "only saves updating a model that barely moved");
+
+            Resolve(_ => null);
+        }
+
+        /// <summary>
+        /// Binds the model list to loaded models (VRF loads them when the renderer is made); a path the
+        /// loader cannot find stays empty and is never picked. Called by the view's library.
+        /// </summary>
+        public void Resolve(Func<string, IParticleModel> load)
+        {
+            models.Clear();
+            inputModels.Clear();
+            totalWeight = 0f;
+            foreach (var (path, weight) in list)
+            {
+                var model = path != null ? load(path) : null;
+                models.Add(model);
+                if (model != null && weight > 0f) totalWeight += weight;
+            }
+            authoredModelCount = models.Count;
+
+            animated = animatedAuthored;
+            drawInterleaved = drawInterleavedAuthored;
+            bool anyAnimatable = false, anyTranslucent = false;
+            foreach (var m in models)
+            {
+                if (m == null) continue;
+                anyAnimatable |= m.CanAnimate && m.Sequences.Count > 0;
+                anyTranslucent |= m.IsTranslucent;
+            }
+            // Without a model that can be animated or a model input, nothing is posed or drawn interleaved;
+            // otherwise a translucent model is always drawn interleaved with the renderer's siblings.
+            if (modelInputControlPoint < 0 && !anyAnimatable) { animated = false; drawInterleaved = false; }
+            else if (!doNotDrawInParticlePass && anyTranslucent) drawInterleaved = true;
+            posedWhenNotAnimated = !doNotDrawInParticlePass
+                && (drawInterleaved || OnlyRenderInEffectsBloomPass || OnlyRenderInEffectsWaterPass || VisibilityScalesWithView);
+        }
+
+        /// <summary>The model paths of m_ModelList (for the importer's coverage report).</summary>
+        public IEnumerable<string> ModelPaths { get { foreach (var (p, _) in list) if (p != null) yield return p; } }
+
+        static (string, byte)? ParseRenderAttributeCombo(string attribute)
+        {
+            var parts = attribute.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2 || !parts[0].StartsWith("D_", StringComparison.Ordinal)) return null;
+            if (!int.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int value)) return null;
+            return (parts[0], (byte)Math.Clamp(value, 0, 255));
+        }
+
+        // shortcut: water and bloom effects-pass renderers draw nowhere (this game has neither pass).
+        public bool Draws(ParticleSystem s) =>
+            s.Particles.Count > 0 && !OnlyRenderInEffectsWaterPass && !OnlyRenderInEffectsBloomPass && Strength(s) > 0f;
+
+        /// <summary>VRF InitializeParticles: each new particle picks its model once, kept for its life.</summary>
+        public override void InitializeParticles(ParticleSystem s, int first)
+        {
+            if (models.Count == 0 && modelInputControlPoint < 0) return;
+            var b = s.Particles;
+            var st = s.State<SystemState>(this);
+            if (st.Column < 0) st.Column = b.AddColumn(-1f);
+            var column = b.Column(st.Column);
+            // The selection is evaluated for every new particle before any pick draws.
+            var manual = new int[b.Count - first];
+            for (int i = first; i < b.Count; i++) manual[i - first] = (int)manualModelSelection.Eval(s, i);
+            for (int i = first; i < b.Count; i++) column[i] = PickModel(manual[i - first], s);
+        }
+
+        int PickModel(int manual, ParticleSystem s)
+        {
+            if (modelInputControlPoint >= 0 && s.ControlPoint(modelInputControlPoint).Model is IParticleModel input)
+                return InputModelIndex(input);
+            if ((uint)manual < (uint)authoredModelCount) return models[manual] != null ? manual : -1;
+            if (totalWeight <= 0f) return -1;
+            float pick = s.Random.Next01() * totalWeight;
+            int picked = -1;
+            for (int i = 0; i < models.Count; i++)
+            {
+                if (models[i] == null || i >= authoredModelCount || list[i].Weight <= 0f) continue;
+                picked = i;
+                pick -= list[i].Weight;
+                if (pick <= 0f) break;
+            }
+            return picked;
+        }
+
+        int InputModelIndex(IParticleModel model)
+        {
+            if (!inputModels.TryGetValue(model, out int index))
+            {
+                index = models.Count;
+                inputModels.Add(model, index);
+                models.Add(model);
+            }
+            return index;
+        }
+
+        /// <summary>VRF Act: one instance per particle that has a model, in particle order.</summary>
+        public void Fill(ParticleSystem s, RenderContext ctx, List<ModelInstance> into)
+        {
+            into.Clear();
+            MaterialVarValues.Clear();
+            var st = s.State<SystemState>(this);
+            if (models.Count == 0 || st.Column < 0) return;
+            var b = s.Particles;
+            var column = b.Column(st.Column);
+            var scales = EvaluateScales(s, ctx, false);
+            var cpScale = modelScaleControlPoint >= 0 ? s.ControlPoint(modelScaleControlPoint).Position : Vector3.One;
+            var colors = b.Vectors(Field.Color);
+            var radii = b.Floats(Field.Radius);
+            var alphas = b.Floats(Field.Alpha);
+            var pos = b.Vectors(Field.Position);
+            var normals = b.Vectors(Field.Normal);
+            var yaws = b.Floats(Field.Yaw);
+            var pitches = b.Floats(Field.Pitch);
+            var rolls = b.Floats(Field.Roll);
+
+            bool posed = animated || posedWhenNotAnimated || st.PosedForAlpha;
+            // A particle below full alpha poses the models from the next frame on (only the first four are tested).
+            if (!st.PosedForAlpha)
+                for (int i = 0; i < Math.Min(b.Count, 4); i++)
+                    if (alphas[i] * Alpha2(s, i) * scales.Alpha < 1f) { st.PosedForAlpha = true; break; }
+
+            for (int i = 0; i < b.Count; i++)
+            {
+                int modelIndex = (int)column[i];
+                if (modelIndex < 0 || modelIndex >= models.Count || models[modelIndex] == null) continue;
+                var model = models[modelIndex];
+
+                int skinIndex = (int)skin.Eval(s, i);
+                var rotation = localRotation.Eval(s, i);
+                var scale = componentScale.Eval(s, i) * cpScale
+                    * (ignoreRadius ? 1f : Math.Max(PMath.FloatEpsilon, radii[i] * scales.Radius));
+                var offset = localOffset.Eval(s, i);
+                // The alpha scale applies twice: once with the particle's alpha and again in the blend.
+                float alpha = BlendColor(colors[i], alphas[i], Alpha2(s, i), scales, scales.Alpha).W;
+                // The tint is truncated to bytes without a clamp, so a channel past 1 wraps around.
+                var tint = ColorBlend.Apply(ColorBlendType, ColorBlend.ToWrappedBytes(colors[i], 0f), scales.Color);
+                tint = new Vector4(MathF.Round(tint.X), MathF.Round(tint.Y), MathF.Round(tint.Z), 0f);
+
+                var instance = new ModelInstance
+                {
+                    Model = model,
+                    Transform = ParticleTransform(model, pos[i], normals[i], pitches[i], yaws[i], rolls[i] * scales.Roll, rotation, scale, offset),
+                    Tint = suppressTint ? Vector3.One : new Vector3(tint.X, tint.Y, tint.Z) / 255f,
+                    Alpha = alpha,
+                    Skin = (uint)skinIndex < (uint)model.MaterialGroups.Count ? skinIndex : 0,
+                    MeshGroupMask = SelectMeshGroups(model, b, i),
+                    Sequence = -1,
+                    MaterialVarStart = MaterialVarValues.Count,
+                };
+                if (renderFilter.Eval(s, i) < 1f) continue;
+                if (posed)
+                {
+                    instance.Sequence = FindSequence(model, b, i);
+                    if (instance.Sequence >= 0) instance.Time = PoseTime(s, model, instance.Sequence, i);
+                }
+                foreach (var (_, field) in MaterialVars)
+                    MaterialVarValues.Add(Fields.IsScalar(field) ? b.Floats(field)[i] : 0f);
+                into.Add(instance);
+            }
+        }
+
+        /// <summary>
+        /// VRF PlaybackTimeAndRate and Animate: the manual frame at rate one, or the particle's age at the
+        /// animation rate (scaled by the rate scale field), from the end cap start when resetting on stop;
+        /// a looping (or force-looped) sequence keeps the fraction of its cycle, others hold the ends.
+        /// </summary>
+        float PoseTime(ParticleSystem s, IParticleModel model, int sequence, int i)
+        {
+            var b = s.Particles;
+            float time, rate = animationRate.Eval(s, i);
+            if (manualAnimationFrame && IsReadable(manualFrameField)) { time = b.Floats(manualFrameField)[i]; rate = 1f; }
+            else
+            {
+                if (scaleAnimationRate && IsReadable(animationScaleField)) rate *= b.Floats(animationScaleField)[i];
+                time = resetAnimationOnStop && s.InEndCap ? s.Age - s.EndCapStart : s.ParticleAge(i);
+            }
+            float intervals = model.CycleFrames(sequence);
+            float cycle = intervals > 0f ? time * rate / intervals : 0f;
+            if (forceLoopingAnimation || model.IsLooping(sequence))
+            {
+                cycle -= MathF.Truncate(cycle);
+                if (cycle < 0f || float.IsNaN(cycle)) cycle = 0f;
+            }
+            else cycle = Math.Clamp(cycle, 0f, 1f);
+            return cycle * model.CycleDuration(sequence);
+        }
+
+        /// <summary>VRF FindSequence: the named one, else the one the animation field numbers (first when out of range).</summary>
+        int FindSequence(IParticleModel model, ParticleBuffer b, int i)
+        {
+            var names = model.Sequences;
+            if (sequenceName.Length > 0)
+                for (int n = 0; n < names.Count; n++) if (names[n] == sequenceName) return n;
+            if (names.Count == 0) return -1;
+            int sequence = IsReadable(animationField) ? (int)b.Floats(animationField)[i] : -1;
+            return (uint)sequence < (uint)names.Count ? sequence : 0;
+        }
+
+        static bool IsReadable(Field f) => f != Field.NoneDisabled && Fields.IsScalar(f);
+
+        /// <summary>VRF SelectMeshGroups.</summary>
+        ulong SelectMeshGroups(IParticleModel model, ParticleBuffer b, int i)
+        {
+            float subModel = IsReadable(subModelField) ? b.Floats(subModelField)[i] : 1f;
+            ulong mask = model.DefaultMeshGroupMask;
+            switch (subModelFieldType)
+            {
+                case RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL:
+                    if (IsReadable(bodyGroupField)) mask = WithBodyGroupChoice(mask, model, (int)b.Floats(bodyGroupField)[i], (int)subModel);
+                    break;
+                case RenderModelSubModelFieldType.SUBMODEL_AS_MESHGROUP_INDEX:
+                    mask = WithMeshGroup(mask, model, (int)subModel);
+                    break;
+                case RenderModelSubModelFieldType.SUBMODEL_AS_MESHGROUP_MASK:
+                    mask = (ulong)subModel;
+                    break;
+            }
+            return mask;
+        }
+
+        static ulong WithBodyGroupChoice(ulong mask, IParticleModel model, int bodyGroup, int choice)
+        {
+            if ((uint)bodyGroup >= (uint)model.BodyGroups.Count) return mask;
+            var group = model.BodyGroups[bodyGroup];
+            if ((uint)choice >= (uint)group.Length) return mask;
+            return WithChoice(mask, group, group[choice]);
+        }
+
+        static ulong WithMeshGroup(ulong mask, IParticleModel model, int meshGroup)
+        {
+            if ((uint)meshGroup >= (uint)model.MeshGroupCount) return mask;
+            foreach (var group in model.BodyGroups)
+                foreach (var g in group)
+                    if (g == meshGroup) return WithChoice(mask, group, meshGroup);
+            return mask;
+        }
+
+        static ulong WithChoice(ulong mask, int[] group, int meshGroup)
+        {
+            foreach (var g in group) if (g < 64) mask &= ~(1UL << g);
+            if (meshGroup < 64) mask |= 1UL << meshGroup;
+            return mask;
+        }
+
+        /// <summary>
+        /// VRF ParticleTransform: the local offset (less the bounds centre when centred), the scale, the
+        /// authored rotation and the particle's angles, turned into the frame the normal gives unless
+        /// ignored, then moved to the particle. A local scale applies along the model's own axes.
+        /// </summary>
+        Matrix4x4 ParticleTransform(IParticleModel model, Vector3 position, Vector3 normal, float pitch, float yaw, float roll,
+            Vector3 rotation, Vector3 scale, Vector3 offset)
+        {
+            var turn = Init.Euler(rotation) * EulerRadians(new Vector3(pitch, yaw, roll));
+            var scaling = Matrix4x4.CreateScale(scale);
+            var basis = ignoreNormal ? Matrix4x4.Identity : NormalBasis(normal, orientZ);
+            var m = localScale ? scaling * turn * basis : turn * scaling * basis;
+            if (centerOffset) offset -= model.BoundsCenter;
+            return Matrix4x4.CreateTranslation(offset) * m * Matrix4x4.CreateTranslation(position);
+        }
+
+        static Matrix4x4 EulerRadians(Vector3 pitchYawRoll) =>
+            Matrix4x4.CreateRotationX(pitchYawRoll.Z) * Matrix4x4.CreateRotationY(pitchYawRoll.X) * Matrix4x4.CreateRotationZ(pitchYawRoll.Y);
+
+        /// <summary>VRF NormalBasis: the normal becomes forward, or up when oriented on Z.</summary>
+        static Matrix4x4 NormalBasis(Vector3 normal, bool orientZ)
+        {
+            float length = normal.Length();
+            if (length == 0f || !float.IsFinite(length)) return Matrix4x4.Identity;
+            var direction = normal / length;
+            var perpendicular = Perpendicular(direction);
+            var third = Vector3.Cross(direction, perpendicular);
+            return orientZ ? Basis(third, -perpendicular, direction) : Basis(direction, perpendicular, third);
+        }
+
+        /// <summary>VRF MathUtils.Perpendicular.</summary>
+        static Vector3 Perpendicular(Vector3 d)
+        {
+            var guess = SafeNormalize(new Vector3((1f - d.Z) * d.Y * d.Y + d.Z, 0f, -d.X));
+            return SafeNormalize(guess - d * Vector3.Dot(guess, d));
+        }
+
+        static Matrix4x4 Basis(Vector3 x, Vector3 y, Vector3 z) => new Matrix4x4(
+            x.X, x.Y, x.Z, 0f, y.X, y.Y, y.Z, 0f, z.X, z.Y, z.Z, 0f, 0f, 0f, 0f, 1f);
+    }
+}
