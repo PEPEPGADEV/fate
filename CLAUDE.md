@@ -1,55 +1,72 @@
 # fbt_unity
 
-Unity port of the Dota 2 custom game `H:\mcp\fate_balance_tendency` (Fate heroes,
-many ported from a WC3 map). Played with friends only: one player hosts, others join.
+Unity port of the Dota 2 custom game `H:\mcp\fate_balance_tendency` (Fate heroes, many
+ported from a WC3 map). Hero duels on skills, no creeps: closer to a fighting game than a
+MOBA. Played with friends only: one player hosts, others join.
 
 - Unity 6000.3.28f1 LTS, URP. Editor: `H:\Unity\6000.3.28f1\Editor\Unity.exe`.
-- Networking: FishNet, host mode (no dedicated server).
+- FishNet 4.7.3 (git tag), host mode. Server-authoritative simulation at 60 Hz.
+
+@docs/STATUS.md
+
+## The user
+
+- Writes in Russian: answer in Russian, short; link files instead of retelling them.
+- Make design decisions yourself and record them in docs/DECISIONS.md. Ask only when
+  genuinely unsure or when a choice is hard to undo. VFX design (roadmap step 5) needs
+  the user's agreement first.
+- Visual and feel checks are the user's; logic is verified by tests. When something needs
+  their eyes, give a short checklist of what to look at.
+- Commit only when the user asks.
+- Ports adapt numbers and conventions to this project; never copy Dota or WC3 values
+  blindly. No reference videos: analysis comes from source code and data.
 
 ## Architecture
 
-Read `docs/ARCHITECTURE.md` before changing systems. Short version:
+Layers, enforced by asmdef references that only point down: `Fbt.Core` (pure C#, no
+UnityEngine) → `Fbt.Net` (FishNet glue) → `Fbt.View` (Unity presentation); `Fbt.Tools`
+holds editor importers. Numbers live in data, behavior in C#.
+Read the matching section of docs/ARCHITECTURE.md before changing a system.
 
-- `Core` — pure C# simulation, no `UnityEngine`. Fixed tick, deterministic.
-  Units, abilities, modifiers, timers, damage, rounds.
-- `Net` — FishNet adapter. Server authoritative; client predicts own movement/dashes.
-- `View` — Unity presentation: models, animation, VFX runtime, UI Toolkit.
-- `Tools` — importers/converters (Dota KV, `.vpcf`, WC3 MDX).
-- Layer boundaries are enforced with asmdef references. Never add a reference
-  that points upward (Core must not see Net/View/UnityEngine).
-- Hero and ability numbers live in data (JSON), behavior lives in C#.
+## Where knowledge lives (one place per fact)
 
-## Where knowledge lives
-
-- `docs/ARCHITECTURE.md` — layers, system contracts, public APIs.
-- `docs/DECISIONS.md` — why things are the way they are. Append a short entry
-  for every non-obvious decision. Read before re-opening a settled question.
-- `docs/ABILITIES.md` — per-hero/ability behavior (create with the first hero).
-- `docs/ROADMAP.md` — stages, current step, measured size of the source project.
-- Facts about code go in these docs, not in agent memory.
+- What code does: the code and its tests. A contract that can be a test should be one.
+- Where we are, open threads: docs/STATUS.md (imported above, rewritten every session).
+- Layer contracts and traps: .claude/rules/ (loaded automatically for matching files).
+- Systems as they are now: docs/ARCHITECTURE.md. Why: docs/DECISIONS.md.
+  Plan: docs/ROADMAP.md. Per-ability behavior: docs/ABILITIES.md (created with the first hero).
+- Uncommitted work: git; the session-start hook prints it.
+- Never agent memory: it lives outside the repo.
+- At the end of a session or a finished task, run /handoff.
+- `DocsFreshnessTests` checks that every backticked identifier and path in this file,
+  docs/ and .claude/rules/ exists. Write code names exactly (Type or Type.Member).
 
 ## Working rules
 
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here).
-- Keep chat replies short; link files instead of retelling them.
 - Smallest change that solves the task; match existing style.
 - Every new Core mechanic gets an EditMode test.
-- Visual and feel checks are the user's; logic is verified by tests.
-- Commit only when the user asks.
-- Ports adapt numbers and conventions to this project's scale; never copy
-  WC3 or Dota values blindly. The user will not record reference videos —
-  analysis comes from source code and data.
 
-## Commands
+## Unity editor: commands and traps
 
-- Tests while the editor is open: run them through the Unity MCP (`testing` tool group).
-- Tests with the editor closed (batchmode cannot open a project that is already open):
+- Tests: Unity MCP run_tests, EditMode, assembly `Fbt.Core.Tests`. They refuse to run in
+  Play Mode: stop it first (manage_editor stop).
+- After editing scripts or packages: refresh_unity with compile=request, then read the
+  console for errors. A new package's menus appear only after that recompile.
+- Recompiling during Play Mode breaks FishNet sockets (ObjectDisposedException). The user
+  often tests in Play Mode while you work: before refresh_unity, warn them that their
+  running session will break, then stop Play Mode.
+- Batchmode tests only with the editor closed:
   `& 'H:\Unity\6000.3.28f1\Editor\Unity.exe' -batchmode -projectPath H:\fbt_unity -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
-- Compile errors: Unity MCP console, or `Logs\tests.log` after a batchmode run.
+- Multi-line git commit message: write it to a file in the scratchpad and run git commit
+  -F with that file (a PowerShell here-string piped to git fails).
+- Second player: Window → Multiplayer → Multiplayer Play Mode, enable Player 2, Play,
+  Host in the main window, Join in Player 2. Latency: in Play Mode, Network object →
+  TransportManager → Latency Simulator (runtime component, resets on Stop).
 
 ## Source project
 
-- Dota addon: `H:\mcp\fate_balance_tendency` (Lua in `game/scripts/vscripts`,
-  KV in `game/scripts/npc`, particles in `content/particles`). Its `CUSTOM_API.md`
-  and `docs/ABILITIES.md` are the spec for ported behavior.
+- Dota addon: `H:\mcp\fate_balance_tendency` (Lua in game/scripts/vscripts, KV in
+  game/scripts/npc, particles in content/particles). Its CUSTOM_API.md and
+  docs/ABILITIES.md are the spec for ported behavior.
 - WC3 sources and tools: `H:\jo_fbt`.

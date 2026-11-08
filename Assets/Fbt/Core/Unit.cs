@@ -10,10 +10,11 @@ namespace Fbt.Core
         internal readonly List<Ability> abilities = new List<Ability>();
         float timeScale = 1f;
 
-        internal Unit(int id, int team, Vector2 position, float maxHealth, float moveSpeed)
+        internal Unit(int id, int team, Vector2 position, float maxHealth, float moveSpeed, string loadout)
         {
             Id = id;
             Team = team;
+            Loadout = loadout;
             Position = position;
             MaxHealth = maxHealth;
             Health = maxHealth;
@@ -22,6 +23,8 @@ namespace Fbt.Core
 
         public int Id { get; }
         public int Team { get; }
+        /// <summary>Key in <see cref="Loadouts"/>, or null.</summary>
+        public string Loadout { get; }
         public Vector2 Position { get; internal set; }
         public float MaxHealth { get; }
         public float Health { get; internal set; }
@@ -47,6 +50,7 @@ namespace Fbt.Core
         public CastTarget CastTarget { get; internal set; }
         /// <summary>Simulated seconds left on the current cast, on this unit's clock.</summary>
         public float CastRemaining { get; internal set; }
+        public DashState Dash { get; internal set; }
 
         public IReadOnlyList<Modifier> Modifiers => modifiers;
         public IReadOnlyList<Ability> Abilities => abilities;

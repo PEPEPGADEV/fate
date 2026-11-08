@@ -7,7 +7,7 @@ namespace Fbt.Core
         public readonly Vector2 Point;
         public readonly Unit Unit;
 
-        CastTarget(Vector2 point, Unit unit)
+        internal CastTarget(Vector2 point, Unit unit)
         {
             Point = point;
             Unit = unit;
@@ -29,5 +29,8 @@ namespace Fbt.Core
 
         /// <summary>The effect, after a cast completes. The cooldown is already running.</summary>
         protected internal abstract void Execute(Simulation sim, Unit caster, CastTarget target);
+
+        /// <summary>A dash started by this ability touched an enemy (once per enemy per dash).</summary>
+        protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target) { }
     }
 }

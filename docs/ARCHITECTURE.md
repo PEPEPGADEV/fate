@@ -1,66 +1,108 @@
 # Architecture
 
-Status: draft from the first planning chat. Not agreed in detail. Before building
-any system described here, discuss its design with the user and confirm it.
-Fill each section after it is agreed and built.
+What exists now, per system. No history: reasons and rejected options are in
+docs/DECISIONS.md, layer contracts and traps in .claude/rules/. Update the section you
+change in the same task. Numbers that live in code constants are named here, not copied.
 
 ## Layers
 
 | Assembly | References | Purpose |
 |---|---|---|
-| `Fbt.Core` | — (no UnityEngine) | Deterministic simulation |
-| `Fbt.Net` | Core, FishNet | Server-authoritative sync, client prediction |
-| `Fbt.View` | Core, Net, Unity | Rendering, animation, VFX, UI |
-| `Fbt.Tools` | Core (Editor only) | Importers and converters |
-| `Fbt.*.Tests` | the tested assembly | EditMode / PlayMode tests |
+| `Fbt.Core` | none (noEngineReferences) | Simulation, snapshots, prediction math |
+| `Fbt.Net` | Core, FishNet | Transport glue: tick, connections, broadcasts |
+| `Fbt.View` | Core, Net, FishNet, Input System | Presentation and input |
+| `Fbt.Tools` | Core (editor only) | Importers and converters (empty) |
+| `Fbt.Core.Tests` | Core | EditMode tests |
 
-Built (step 1): folders `Assets/Fbt/{Core,Net,View,Tools/Editor,Tests/Core}`, one
-asmdef each. `Fbt.Core` has `noEngineReferences: true`. `Fbt.Net` has no FishNet
-reference until step 3. `Fbt.Core.Tests` is EditMode-only.
+Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
-## Simulation
+## Simulation (`Assets/Fbt/Core`)
 
-- Fixed tick: `Simulation.TickRate = 30` (dt = 1/30 s), same as the source server tick.
-- All gameplay state lives in Core; View only reads it and plays effects.
-- Same inputs → same result. Inputs are recorded for replays and bug repro (not built yet).
+- `Simulation` is the world. Fixed tick `Simulation.TickRate` (60 Hz). Entry points:
+  `Simulation.Spawn`, `Simulation.Apply`, `Simulation.IssueMove`, `Simulation.IssueCast`,
+  `Simulation.StartDash`, `Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
+  `Simulation.UnitsInRadius`, `Simulation.Step`.
+- Units: distances in game units (100 = 1 m), durations and speeds in simulated seconds.
+- Unit clock: each timer is a remaining value reduced by `Simulation.TickDt` ×
+  `Unit.TimeScale`, so a scale change never makes a running timer jump. Scale is clamped
+  to ≥ 0.0001; NaN or infinity throws. One clock per unit; per-channel scales (cast, dash,
+  cooldown, as in the source) are added when a hero needs them.
+- Input: an `Order` (move, or cast by ability index at a point) through
+  `Simulation.Apply`, which rejects NaN/∞ and bad indexes. A dead, stunned, casting or
+  dashing unit drops orders (the source buffers them; not built).
+- Movement: straight line to `Unit.MoveTarget` at `Unit.MoveSpeed`. No pathing or
+  collision yet.
+- Cast: one at a time. Completion starts the full cooldown, then `Ability.Execute`.
+  `Ability.CastTime` of 0 executes at once. Stun interrupts a cast: no effect, full
+  cooldown (source rule).
+- Dash (`DashState`): straight line to a point; ends on arrival, stun or death; calls
+  `Ability.OnDashHit` once per enemy; hit test at the end of each step. `LinearDash` is the
+  first dash ability (instant, capped at `LinearDash.Range`).
+- Modifiers: `Modifier` with `Modifier.Remaining` on the parent's clock. Re-applying the
+  same type from the same caster keeps the later deadline. `StunModifier` exists;
+  `ModifierTypes` gives each class its network id.
+- Damage: `Simulation.ApplyDamage` returns damage dealt. At 0 HP the unit dies: modifiers,
+  cast, dash and move order are cleared; dead units are skipped by the step and targeting.
+  No damage types, armor or invulnerability yet.
+- `Loadouts`: abilities a unit spawns with, by key; the key travels in snapshots.
+  Hardcoded until hero JSON.
+- Mirror mode: `Simulation.IsAuthority` false never applies damage or modifiers.
+- Snapshots: `Simulation.WriteState` and `Simulation.ReadState`, full world as bytes.
 
-Built (step 2), `Assets/Fbt/Core`:
+## Netcode math (`Assets/Fbt/Core`, client and server)
 
-- `Simulation` — owns units; all changes go through it. `Spawn`, `IssueMove`,
-  `IssueCast`, `ApplyModifier<T>`, `ApplyDamage`, `UnitsInRadius`, `Step`.
-  `Step` updates live units in spawn order: modifiers → cooldowns → stun → cast → movement.
-- Unit clock: every duration (cast, cooldown, modifier, movement) is a "remaining
-  simulated seconds" value reduced by `TickDt × unit.TimeScale`. Changing the scale
-  never makes a running duration jump. Scale is clamped to ≥ 0.0001, NaN/∞ throws.
-  One clock per unit; per-channel scales (cast/dash/cooldown) come when a hero needs them.
-- Movement: straight line to `MoveTarget` at `MoveSpeed` (distance per simulated second).
-  No pathing or collision yet.
-- Cast: one at a time. `IssueCast` fails if dead, stunned, already casting, on cooldown
-  or the ability is not the unit's. It drops the move order. `CastTime <= 0` executes
-  at once. Move orders during a cast are dropped (source buffers them; not built).
-  On completion: full cooldown, then `Ability.Execute`. Stun interrupts: no effect,
-  full cooldown (source rule).
-- `Ability` — base class: `CastTime`, `Cooldown`, `CooldownRemaining`; a subclass
-  overrides `Execute(sim, caster, target)`. `CastTarget.At(point)` / `On(unit)` / `None`.
-- `Modifier` — `Parent`, `Caster`, `Remaining`, `Stuns`. Re-applying the same type
-  from the same caster keeps the later deadline. `StunModifier` is the first one.
-- Damage: `ApplyDamage` returns damage dealt; at 0 HP the unit dies: modifiers,
-  cast and move order are cleared, it is skipped by `Step` and targeting. No damage
-  types, armor or invulnerability yet.
+- `ServerInputQueue`, one per player: applies exactly one `InputFrame` per server tick
+  before the step; a backlog over `ServerInputQueue.MaxQueued` is applied at once.
+  `ServerInputQueue.LastApplied` is the ack sent with each snapshot.
+- `ClientPrediction`: mirror world. `ClientPrediction.Tick` applies the own order and steps
+  the whole world. `ClientPrediction.OnSnapshot` restores the server state, raises
+  `ClientPrediction.Restored`, drops acked frames and replays the rest.
+  `ClientPrediction.LastResimMs` measures the replay.
+- Timeline offset: the client runs ahead of the server by the number of server ticks that
+  had no input frame. It settles at one trip after connecting. Later input jitter shifts it
+  by a tick at a time; that shows as a small smoothed correction of the own unit.
+- `VisualSmoothing`: own unit drawing. Positions sampled per client tick and blended by
+  tick fraction; a correction keeps the visual in place and fades out; large ones snap.
+- `RemoteInterpolation`: drawing of other units from server snapshots, in the past by
+  `RemoteInterpolation.DelayTicks`. The delay follows the measured spread of snapshot
+  arrival (about one tick on a clean link), grows at once and shrinks slowly. No
+  extrapolation.
 
-## Systems
+## Network (`Assets/Fbt/Net`)
 
-<!-- One subsection per system: purpose, public API, contracts with other systems. -->
+`GameNet` sits on the Network scene object next to FishNet's `NetworkManager` and sets
+the tick rate from `Simulation.TickRate`.
+
+| Broadcast | Direction | Content |
+|---|---|---|
+| `InputBroadcast` | client → server, every tick | seq, order kind, point, ability index |
+| `SnapshotBroadcast` | server → each client, every tick | full state, ack, own unit id |
+
+- Server tick: queues → `Simulation.Step` → snapshot to every authenticated connection
+  (reliable channel). A connecting client gets a unit with the proto loadout, one team per
+  player.
+- Client tick: `ClientPrediction.Tick` with the queued order → send the frame →
+  `GameNet.ClientTicked`. After a snapshot: `GameNet.SnapshotApplied`.
+- The host runs both halves in one process; its own client takes the same path.
+
+## View prototype (`Assets/Fbt/View`)
+
+On the Game View scene object:
+
+- `UnitViews`: a capsule per unit (green own, red others, yellow stunned). Own unit
+  through `VisualSmoothing`, others through `RemoteInterpolation`.
+- `PlayerInput`: hold right mouse to move, Q to dash toward the cursor.
+- `ConnectionHud`: IMGUI Host / Join / Stop, pending inputs, resim time, others' delay.
+- `WorldScale`: simulation ↔ Unity coordinates.
 
 ## Data
 
-- Heroes and abilities: JSON (format TBD), imported from the Dota KV.
+Heroes and abilities: JSON (format to be designed with the first hero), imported from
+the Dota KV.
 
 ## VFX
 
-Draft idea only. Before step 5 of the roadmap, ask the user how the particle
-system should work and agree on the design; do not start from this text alone.
-
-- Own particle runtime with two front-ends: Dota `.vpcf` (operator graph) and
-  WC3 MDX (ParticleEmitter2, RibbonEmitter, animated geosets). Shared core:
-  particle buffers, sprite/trail/model renderers, blend modes, attachments.
+Draft idea only. Before roadmap step 5, agree the particle system design with the user.
+Direction: own particle runtime with two front-ends, Dota .vpcf (operator graph) and WC3
+MDX (ParticleEmitter2, RibbonEmitter, animated geosets), over a shared core of particle
+buffers, sprite/trail/model renderers, blend modes and attachments.

@@ -2,7 +2,8 @@
     "name": "Fbt.Net",
     "rootNamespace": "Fbt.Net",
     "references": [
-        "Fbt.Core"
+        "Fbt.Core",
+        "FishNet.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
 
 namespace Fbt.Core.Tests
 {
@@ -50,9 +51,9 @@ namespace Fbt.Core.Tests
             var u = Spawn(0);
             sim.IssueMove(u, new Vector2(300f, 0f));
 
-            Run(15);
+            Run(Ticks(0.5));
             Assert.AreEqual(150f, u.Position.X, 0.01f);
-            Run(15);
+            Run(Ticks(0.5));
             Assert.AreEqual(300f, u.Position.X, 0.01f);
             Assert.IsNull(u.MoveTarget);
         }
@@ -64,7 +65,7 @@ namespace Fbt.Core.Tests
             u.TimeScale = 0.5f;
             sim.IssueMove(u, new Vector2(300f, 0f));
 
-            Run(30);
+            Run(Ticks(1));
             Assert.AreEqual(150f, u.Position.X, 0.01f);
         }
 
@@ -76,7 +77,7 @@ namespace Fbt.Core.Tests
             var strike = caster.AddAbility(new Strike { CastTime = 0.5f, Cooldown = 3f });
 
             Assert.IsTrue(sim.IssueCast(caster, strike, CastTarget.At(enemy.Position)));
-            Run(14);
+            Run(Ticks(0.5) - 1);
             Assert.AreEqual(1000f, enemy.Health);
             Assert.AreSame(strike, caster.Casting);
 
@@ -111,7 +112,7 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.IssueCast(caster, strike, CastTarget.At(Vector2.Zero)));
             Assert.IsFalse(sim.IssueCast(caster, other, CastTarget.At(Vector2.Zero)));
-            Run(15);
+            Run(Ticks(0.5));
             Assert.IsFalse(sim.IssueCast(caster, strike, CastTarget.At(Vector2.Zero)));
         }
 
@@ -125,7 +126,7 @@ namespace Fbt.Core.Tests
             sim.IssueCast(caster, strike, CastTarget.At(enemy.Position));
             Run(5);
             sim.ApplyModifier<StunModifier>(caster, enemy, 1f);
-            Run(30);
+            Run(Ticks(1));
 
             Assert.IsNull(caster.Casting);
             Assert.AreEqual(1000f, enemy.Health);
@@ -141,7 +142,7 @@ namespace Fbt.Core.Tests
             caster.TimeScale = 0.5f;
 
             sim.IssueCast(caster, strike, CastTarget.At(enemy.Position));
-            Run(29);
+            Run(Ticks(1) - 1);
             Assert.AreEqual(1000f, enemy.Health);
             Run(1);
             Assert.AreEqual(900f, enemy.Health);
@@ -154,7 +155,7 @@ namespace Fbt.Core.Tests
             sim.ApplyModifier<StunModifier>(u, null, 1f);
             sim.IssueMove(u, new Vector2(300f, 0f));
 
-            Run(29);
+            Run(Ticks(1) - 1);
             Assert.IsTrue(u.IsStunned);
             Assert.AreEqual(0f, u.Position.X);
             Run(1);
@@ -178,11 +179,11 @@ namespace Fbt.Core.Tests
         {
             var u = Spawn(0);
             var stun = sim.ApplyModifier<StunModifier>(u, null, 1f);
-            Run(15);
+            Run(Ticks(0.5));
             u.TimeScale = 0.5f;
 
             Assert.AreEqual(0.5f, stun.Remaining, 0.001f);
-            Run(30);
+            Run(Ticks(1));
             Assert.IsFalse(u.IsStunned);
         }
 

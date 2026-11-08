@@ -1,0 +1,14 @@
+using UnityEngine;
+using Vec2 = System.Numerics.Vector2;
+
+namespace Fbt.View
+{
+    // Core works in game units (100 = 1 meter); the sim plane XY maps to Unity XZ.
+    public static class WorldScale
+    {
+        public const float MetersPerUnit = 0.01f;
+
+        public static Vector3 ToWorld(Vec2 p) => new Vector3(p.X * MetersPerUnit, 0f, p.Y * MetersPerUnit);
+        public static Vec2 ToSim(Vector3 p) => new Vec2(p.x / MetersPerUnit, p.z / MetersPerUnit);
+    }
+}
