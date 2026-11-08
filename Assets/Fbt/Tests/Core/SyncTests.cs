@@ -53,7 +53,7 @@ namespace Fbt.Core.Tests
 
         // Simulates one client and the server with a fixed one-way delay, tick by tick.
         // The server also has a remote unit (another player) driven directly in the test.
-        sealed class Link
+        internal sealed class Link
         {
             public readonly Simulation Server = new Simulation();
             public readonly ServerInputQueue Queue = new ServerInputQueue();
@@ -69,11 +69,11 @@ namespace Fbt.Core.Tests
             int now;
 
             /// <param name="remoteSetup">Orders for the remote unit that the client knows from the first snapshot.</param>
-            public Link(int delayTicks, System.Action<Simulation, Unit> remoteSetup = null)
+            public Link(int delayTicks, System.Action<Simulation, Unit> remoteSetup = null, string loadout = Loadouts.Proto, Vector2? remoteAt = null)
             {
                 delay = delayTicks;
-                ServerUnit = Server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
-                ServerRemote = Server.Spawn(1, new Vector2(0f, 500f), 1000f, 300f, Loadouts.Proto);
+                ServerUnit = Server.Spawn(0, Vector2.Zero, 1000f, 300f, loadout);
+                ServerRemote = Server.Spawn(1, remoteAt ?? new Vector2(0f, 500f), 1000f, 300f, loadout);
                 remoteSetup?.Invoke(Server, ServerRemote);
                 Client.OnSnapshot(Snapshot(Server), 0, ServerUnit.Id);
             }
@@ -81,7 +81,7 @@ namespace Fbt.Core.Tests
             // Largest jump caused by applying a snapshot: 0 means prediction was exact.
             public float MaxCorrection { get; private set; }
             public float MaxRemoteCorrection { get; private set; }
-            Unit ClientRemote => Client.World.GetUnit(ServerRemote.Id);
+            public Unit ClientRemote => Client.World.GetUnit(ServerRemote.Id);
 
             public void Tick(Order order)
             {

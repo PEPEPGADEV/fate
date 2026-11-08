@@ -151,6 +151,68 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<DefenseModifier>(mirror.GetUnit(0).Modifiers[0]);
         }
 
+        // Two players over a 5-tick one-way delay: the own client predicts, the server decides.
+        [Test]
+        public void Q_OverNetwork_OwnStrikeShowsOnce_HitArrivesFromServer()
+        {
+            var link = new SyncTests.Link(delayTicks: 5, loadout: Loadouts.Ikki, remoteAt: new Vector2(200f, 0f));
+            var casts = new System.Collections.Generic.HashSet<long>();
+            var executes = new System.Collections.Generic.HashSet<long>();
+
+
+            link.Tick(Order.Cast(0, new Vector2(200f, 0f)));
+            Assert.IsNotNull(link.Client.OwnUnit.Casting, "own cast starts on the same tick");
+            for (int i = Ticks(0.6); i > 0; i--)
+            {
+                link.Tick(Order.None);
+                casts.Add(link.Client.OwnUnit.LastCastTick);
+                executes.Add(link.Client.OwnUnit.LastExecuteTick);
+            }
+
+            // Cast in the connection's first round trip: each snapshot shifts the client timeline a tick, so the
+            // event moves. The view takes a move inside the recast window as the same cast (UnitViews.IsNew).
+            var q = link.Client.OwnUnit.Abilities[0];
+            executes.Remove(-1);
+            Assert.Greater(casts.Count, 1, "the timeline did shift");
+            Assert.Less(Spread(casts), q.MinRecastTicks(1f), "clip plays once");
+            Assert.Less(Spread(executes), q.MinRecastTicks(1f), "slash spawns once");
+            var remote = link.ClientRemote;
+            Assert.AreEqual(1000f - 162.5f, remote.Health, 1e-3f);
+            Assert.IsTrue(remote.IsStunned);
+            Assert.AreEqual(275f, remote.Position.X, 0.01f, "pushed 75 along the facing");
+            Assert.AreEqual(link.ServerRemote.Position.X, remote.Position.X, 0.01f);
+        }
+
+        [Test]
+        public void Q_OverNetwork_RemoteStrikeStunsAndPushesOwnUnit()
+        {
+            var link = new SyncTests.Link(delayTicks: 5, loadout: Loadouts.Ikki, remoteAt: new Vector2(-200f, 0f));
+            link.Idle(3);
+            Assert.IsTrue(link.Server.Apply(link.ServerRemote, Order.Cast(0, Vector2.Zero)));
+            var casts = new System.Collections.Generic.HashSet<long>();
+            for (int i = Ticks(0.6); i > 0; i--)
+            {
+                link.Tick(Order.Move(new Vector2(0f, 1000f)));
+                casts.Add(link.ClientRemote.LastCastTick);
+            }
+
+            casts.Remove(-1);
+            Assert.AreEqual(1, casts.Count, "the remote cast shows once");
+            var own = link.Client.OwnUnit;
+            Assert.IsTrue(own.IsStunned, "the stun reaches the own client");
+            Assert.AreEqual(1000f - 162.5f, own.Health, 1e-3f);
+            Assert.AreEqual(link.ServerUnit.Position.X, own.Position.X, 0.01f);
+            Assert.AreEqual(link.ServerUnit.Position.Y, own.Position.Y, 0.01f, "the move ordered during the stun is not predicted through it");
+            Assert.Greater(own.Position.X, 70f, "pushed away from the striker");
+        }
+
+        static long Spread(System.Collections.Generic.HashSet<long> ticks)
+        {
+            long min = long.MaxValue, max = long.MinValue;
+            foreach (var t in ticks) { min = System.Math.Min(min, t); max = System.Math.Max(max, t); }
+            return max - min;
+        }
+
         static byte[] Snapshot(Simulation s)
         {
             var ms = new MemoryStream();

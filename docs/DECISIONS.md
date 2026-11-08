@@ -61,7 +61,9 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — Ability effects and cast clips come from cast events in the state
   (`Unit.LastCastTick`, `Unit.LastExecuteTick`), not from network messages: the view shows
   each tick once, so predicted casts of the own unit show at once and re-simulation does
-  not repeat them. A cast the server rejects still shows (rare: needs a stun landing inside
+  not repeat them. An event of the same ability that moves by less than its cast plus cooldown
+  (`Ability.MinRecastTicks`) is the same cast on a shifted client timeline (connection start,
+  jitter) and is not shown again. A cast the server rejects still shows (rare: needs a stun landing inside
   the prediction window). Effects stay view-only.
 - 2026-11-08 — Hero clip switches blend over the outgoing clip's vmdl fade_out_time, as
   Source sequence transitions do (assumed from Source 1's transitioner; not measured in

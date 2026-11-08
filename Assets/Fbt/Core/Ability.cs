@@ -27,6 +27,14 @@ namespace Fbt.Core
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
 
+        /// <summary>
+        /// Ticks after a cast start within which the next start of this ability cannot fall
+        /// (cast plus cooldown at this time scale). A cast event moving by less is the same cast
+        /// re-predicted on a shifted client timeline.
+        /// </summary>
+        public long MinRecastTicks(float timeScale) =>
+            timeScale > 0f ? (long)((CastTime + Cooldown) / timeScale / Simulation.TickDt) : long.MaxValue;
+
         /// <summary>The effect, after a cast completes. The cooldown is already running.</summary>
         protected internal abstract void Execute(Simulation sim, Unit caster, CastTarget target);
 

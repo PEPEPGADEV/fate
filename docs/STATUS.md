@@ -19,10 +19,14 @@ the user accepted the afterimage look. The user has not yet played Ikki Q.
   scene got a `VfxPlayer`. Play Mode check on the host: a dummy in front took 162.5, was
   pushed 75, the clip and the slash showed. 80/80 tests pass.
 - Decided: port by need from the first hero, not by coverage count (user agreed).
+- Committed Ikki Q (2f26fdc). Headless two-player tests over a 5-tick delay: own strike's
+  cast event shows once, hit/stun/push arrive from the server; a remote Q stuns and pushes
+  the own unit. A cast in a connection's first round trip moved its tick per snapshot and
+  replayed the clip: the view now treats a move inside `Ability.MinRecastTicks` as the same cast.
 
 ## Not committed
 
-Ikki Q (Core, data, view, scene, tests, docs).
+Two network tests for Ikki Q, cast event dedupe in UnitViews, `Ability.MinRecastTicks`.
 
 ## Open threads, in order
 

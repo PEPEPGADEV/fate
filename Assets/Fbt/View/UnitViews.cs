@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
@@ -17,6 +17,7 @@ namespace Fbt.View
             public string Clip;
             // Cast events already shown (Unit.LastCastTick / LastExecuteTick), and the cast clip's end time.
             public long SeenCast, SeenExecute;
+            public int SeenCastAbility = -1, SeenExecuteAbility = -1;
             public float ActionUntil;
             public bool Resync;
         }
@@ -113,7 +114,7 @@ namespace Fbt.View
                     e.Transform.rotation = Quaternion.RotateTowards(e.Transform.rotation,
                         Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y)), TurnDegreesPerSecond * Time.deltaTime);
 
-                if (e.Resync) { e.SeenCast = unit.LastCastTick; e.SeenExecute = unit.LastExecuteTick; e.Resync = false; }
+                if (e.Resync) { e.SeenCast = unit.LastCastTick; e.SeenExecute = unit.LastExecuteTick; e.SeenCastAbility = unit.LastCastAbility; e.SeenExecuteAbility = unit.LastExecuteAbility; e.Resync = false; }
                 ShowCastEvents(e, unit);
                 // A cast ended without completing (stun, death) drops its clip at once.
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick;
@@ -141,9 +142,8 @@ namespace Fbt.View
         // shortcut: a cast the server later rejects (mispredicted) still shows its clip and effect.
         static void ShowCastEvents(Entry e, Unit unit)
         {
-            if (unit.LastCastTick > e.SeenCast)
+            if (IsNew(unit, unit.LastCastAbility, unit.LastCastTick, ref e.SeenCastAbility, ref e.SeenCast))
             {
-                e.SeenCast = unit.LastCastTick;
                 var visual = Visual(unit, unit.LastCastAbility);
                 var state = visual != null && e.Animation != null ? e.Animation[visual.Clip] : null;
                 if (state != null)
@@ -156,15 +156,27 @@ namespace Fbt.View
                     e.ActionUntil = Time.time + (ability.CastTime + visual.Tail) / unit.TimeScale;
                 }
             }
-            if (unit.LastExecuteTick > e.SeenExecute)
+            if (IsNew(unit, unit.LastExecuteAbility, unit.LastExecuteTick, ref e.SeenExecuteAbility, ref e.SeenExecute))
             {
-                e.SeenExecute = unit.LastExecuteTick;
                 var visual = Visual(unit, unit.LastExecuteAbility);
                 if (visual?.Effect == null) return;
                 var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
                 var effect = VfxPlayer.Play(visual.Effect, e.Transform.position, Quaternion.LookRotation(facing));
                 if (effect != null) visual.SetControlPoints?.Invoke(effect, unit);
             }
+        }
+
+
+        // A later tick of the same ability closer than it can recast is the shown event re-predicted on a
+        // shifted client timeline (connection start, jitter): moved, not repeated.
+        static bool IsNew(Unit unit, int ability, long tick, ref int seenAbility, ref long seenTick)
+        {
+            if (tick <= seenTick) return false;
+            bool shifted = ability == seenAbility && seenTick >= 0 && ability >= 0 && ability < unit.Abilities.Count
+                && tick - seenTick < unit.Abilities[ability].MinRecastTicks(unit.TimeScale);
+            seenAbility = ability;
+            seenTick = tick;
+            return !shifted;
         }
 
         // Blend time of a switch: the outgoing clip's vmdl fade_out_time.
@@ -215,7 +227,7 @@ namespace Fbt.View
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // Casts from before this client joined are not replayed.
-            return new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, SeenCast = unit.LastCastTick, SeenExecute = unit.LastExecuteTick };
+            return new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, SeenCast = unit.LastCastTick, SeenExecute = unit.LastExecuteTick, SeenCastAbility = unit.LastCastAbility, SeenExecuteAbility = unit.LastExecuteAbility };
         }
     }
 }
