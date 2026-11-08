@@ -45,6 +45,22 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>Unit vector the unit faces; turns toward <see cref="FacingGoal"/> at <see cref="TurnRate"/>.</summary>
+        public Vector2 Facing { get; internal set; } = Vector2.UnitX;
+        public Vector2 FacingGoal { get; internal set; } = Vector2.UnitX;
+        /// <summary>Dota MovementTurnRate: radians per 0.03 s.</summary>
+        public float TurnRate { get; set; } = 0.6f;
+        /// <summary>Dota agility (hero attribute), scales hero damage.</summary>
+        public float Agility { get; set; }
+        /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
+        public float LockRemaining { get; internal set; }
+        public KnockbackState Knockback { get; internal set; }
+        /// <summary>Last cast start and completion, for the view (animation, effects): ability index and tick.</summary>
+        public int LastCastAbility { get; internal set; } = -1;
+        public long LastCastTick { get; internal set; } = -1;
+        public int LastExecuteAbility { get; internal set; } = -1;
+        public long LastExecuteTick { get; internal set; } = -1;
+
         public Vector2? MoveTarget { get; internal set; }
         public Ability Casting { get; internal set; }
         public CastTarget CastTarget { get; internal set; }

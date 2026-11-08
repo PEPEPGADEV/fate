@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
@@ -29,7 +29,7 @@ namespace Fbt.Core.Tests
 			  ]
 			  looping = true start_frame = 10 end_frame = 67 framerate = -1.0 // comment
 			  source_filename = resource:""models/heroes/ikki/htyh2222.fbx"" },
-			{ _class = ""AnimFile"" name = ""death"" looping = false start_frame = 110 end_frame = 188 },
+			{ _class = ""AnimFile"" name = ""death"" looping = false start_frame = 110 end_frame = 188 fade_out_time = 0.1 },
 		] },
 		{ _class = ""BodyGroupList"" children = [
 			{ _class = ""BodyGroup"" name = ""geoset3"" children = [
@@ -50,6 +50,7 @@ namespace Fbt.Core.Tests
             Assert.That((stand.Name, stand.StartFrame, stand.EndFrame, stand.Looping), Is.EqualTo(("stand", 10, 67, true)));
             Assert.That(stand.Source, Is.EqualTo("htyh2222.fbx"));
             Assert.That(m.Clips[1].Looping, Is.False);
+            Assert.That((stand.FadeIn, stand.FadeOut, m.Clips[1].FadeOut), Is.EqualTo((0.2f, 0.2f, 0.1f)), "vmdl default 0.2");
 
             Assert.That(stand.Bodygroups, Has.Count.EqualTo(1));
             Assert.That(stand.Bodygroups[0].Nodes, Is.EqualTo(new[] { "Geoset_3" }));

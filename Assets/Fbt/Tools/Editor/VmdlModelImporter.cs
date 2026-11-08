@@ -86,6 +86,14 @@ namespace Fbt.Tools
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
                 if (model.HiddenNodes.Contains(r.name)) r.enabled = false;
 
+            if (File.Exists(Path.ChangeExtension(assetPath, ".vmdl")))
+            {
+                var fades = root.AddComponent<Fbt.View.ClipFades>();
+                fades.clips = model.Clips.Select(c => c.Name).ToArray();
+                fades.fadeIn = model.Clips.Select(c => c.FadeIn).ToArray();
+                fades.fadeOut = model.Clips.Select(c => c.FadeOut).ToArray();
+            }
+
             // Clips the vmdl takes from animation-only FBX in the same folder join this model's Animation.
             var anim = root.GetComponent<Animation>();
             if (anim == null || !File.Exists(Path.ChangeExtension(assetPath, ".vmdl"))) return;

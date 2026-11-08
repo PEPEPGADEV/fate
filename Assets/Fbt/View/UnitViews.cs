@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
@@ -12,13 +12,20 @@ namespace Fbt.View
         {
             public Transform Transform;
             public Animation Animation;
+            public ClipFades Fades;
             public Renderer Ring;
             public string Clip;
+            // Cast events already shown (Unit.LastCastTick / LastExecuteTick), and the cast clip's end time.
+            public long SeenCast, SeenExecute;
+            public float ActionUntil;
+            public bool Resync;
         }
 
         // Drawn speed above which the run clip plays, m/s.
         const float RunThreshold = 0.3f;
-        const float TurnDegreesPerSecond = 1080f;
+        // Only smooths the drawn turn: the facing itself turns in Core at the hero's turn rate.
+        const float TurnDegreesPerSecond = 1440f;
+        // Blend for a model without ClipFades (not imported from a vmdl).
         const float CrossFade = 0.15f;
         const float RingDiameter = 1.2f;
 
@@ -87,7 +94,7 @@ namespace Fbt.View
             remote.Advance(Time.realtimeSinceStartupAsDouble);
             float t = (float)net.Network.TimeManager.GetTickPercentAsDouble();
             var world = client.World;
-            while (entries.Count < world.Units.Count) entries.Add(Create(entries.Count));
+            while (entries.Count < world.Units.Count) entries.Add(Create(entries.Count, world.Units[entries.Count]));
 
             for (int i = 0; i < world.Units.Count; i++)
             {
@@ -102,15 +109,21 @@ namespace Fbt.View
                 e.Transform.position = pos;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
-                if (unit.IsAlive && delta.sqrMagnitude > 1e-8f)
+                if (unit.IsAlive)
                     e.Transform.rotation = Quaternion.RotateTowards(e.Transform.rotation,
-                        Quaternion.LookRotation(delta), TurnDegreesPerSecond * Time.deltaTime);
+                        Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y)), TurnDegreesPerSecond * Time.deltaTime);
 
+                if (e.Resync) { e.SeenCast = unit.LastCastTick; e.SeenExecute = unit.LastExecuteTick; e.Resync = false; }
+                ShowCastEvents(e, unit);
+                // A cast ended without completing (stun, death) drops its clip at once.
+                bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick;
+                bool acting = unit.IsAlive && !unit.IsStunned && !interrupted && Time.time < e.ActionUntil;
                 // shortcut: clips named as in htyh2222.vmdl; map per hero once heroes have data.
-                Play(e, !unit.IsAlive ? "death"
-                    : unit.Dash != null ? "spell_one"
-                    : speed > RunThreshold ? "walk"
-                    : "stand");
+                if (!acting)
+                    Play(e, !unit.IsAlive ? "death"
+                        : unit.Dash != null ? "spell_one"
+                        : speed > RunThreshold ? "walk"
+                        : "stand");
 
                 if (own) Own = e.Transform;
                 block.SetColor("_BaseColor", !unit.IsAlive ? DeadColor
@@ -121,11 +134,52 @@ namespace Fbt.View
             }
         }
 
+        /// <summary>
+        /// A new cast start plays the ability's clip from its first frame; a new completion spawns its
+        /// effect at the drawn unit. Re-simulated predictions repeat the same ticks, so each shows once.
+        /// </summary>
+        // shortcut: a cast the server later rejects (mispredicted) still shows its clip and effect.
+        static void ShowCastEvents(Entry e, Unit unit)
+        {
+            if (unit.LastCastTick > e.SeenCast)
+            {
+                e.SeenCast = unit.LastCastTick;
+                var visual = Visual(unit, unit.LastCastAbility);
+                var state = visual != null && e.Animation != null ? e.Animation[visual.Clip] : null;
+                if (state != null)
+                {
+                    var ability = unit.Abilities[unit.LastCastAbility];
+                    state.speed = visual.Rate * unit.TimeScale;
+                    state.time = 0f;
+                    e.Animation.CrossFade(visual.Clip, Fade(e));
+                    e.Clip = visual.Clip;
+                    e.ActionUntil = Time.time + (ability.CastTime + visual.Tail) / unit.TimeScale;
+                }
+            }
+            if (unit.LastExecuteTick > e.SeenExecute)
+            {
+                e.SeenExecute = unit.LastExecuteTick;
+                var visual = Visual(unit, unit.LastExecuteAbility);
+                if (visual?.Effect == null) return;
+                var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                var effect = VfxPlayer.Play(visual.Effect, e.Transform.position, Quaternion.LookRotation(facing));
+                if (effect != null) visual.SetControlPoints?.Invoke(effect, unit);
+            }
+        }
+
+        // Blend time of a switch: the outgoing clip's vmdl fade_out_time.
+        static float Fade(Entry e) => e.Fades != null && e.Clip != null ? e.Fades.FadeOut(e.Clip) : CrossFade;
+
+        static AbilityVisual Visual(Unit unit, int index) =>
+            index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index]) : null;
+
         static void Play(Entry e, string clip)
         {
             if (e.Clip == clip || e.Animation == null || e.Animation[clip] == null) return;
+            float fade = Fade(e);
             e.Clip = clip;
-            e.Animation.CrossFade(clip, CrossFade);
+            e.Animation[clip].speed = 1f;
+            e.Animation.CrossFade(clip, fade);
         }
 
         // A new connection starts a new world: drop state from the old one.
@@ -137,12 +191,13 @@ namespace Fbt.View
             if (client != null) client.Restored += OnRestored;
             smoothing.Clear();
             remote.Clear();
+            foreach (var e in entries) e.Resync = true;
         }
 
         void OnRestored(Simulation serverState) =>
             remote.Record(serverState, boundClient.OwnUnitId, Time.realtimeSinceStartupAsDouble);
 
-        Entry Create(int id)
+        Entry Create(int id, Unit unit)
         {
             var go = Instantiate(unitModel, transform);
             go.name = $"Unit {id}";
@@ -159,7 +214,8 @@ namespace Fbt.View
             var ringRenderer = ring.GetComponent<Renderer>();
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            return new Entry { Transform = go.transform, Animation = anim, Ring = ringRenderer };
+            // Casts from before this client joined are not replayed.
+            return new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, SeenCast = unit.LastCastTick, SeenExecute = unit.LastExecuteTick };
         }
     }
 }

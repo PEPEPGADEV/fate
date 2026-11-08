@@ -55,6 +55,21 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — Ability numbers are plain properties for now; the JSON loader comes with
   the first ported hero (step 6), when the real data shape is known.
 
+- 2026-11-08 — Hero and ability numbers are the addon's npc KV files copied unchanged
+  (Resources/npc, parsed by `Kv1` into `HeroData`): a KV change in the addon is a file
+  copy here. (Hand-written JSON: a second source of truth to keep in sync.)
+- 2026-11-08 — Ability effects and cast clips come from cast events in the state
+  (`Unit.LastCastTick`, `Unit.LastExecuteTick`), not from network messages: the view shows
+  each tick once, so predicted casts of the own unit show at once and re-simulation does
+  not repeat them. A cast the server rejects still shows (rare: needs a stun landing inside
+  the prediction window). Effects stay view-only.
+- 2026-11-08 — Hero clip switches blend over the outgoing clip's vmdl fade_out_time, as
+  Source sequence transitions do (assumed from Source 1's transitioner; not measured in
+  Dota). (Fixed 0.15 s / 0.05 s blends: ignored the per-clip times the vmdl sets.)
+- 2026-11-08 — Units have a facing that turns at Dota's turn rate (0.6 rad per 0.03 s, taken as
+  Juggernaut's default: ikki.kv sets none; not checked against Dota's npc_heroes) toward the move direction; no-target abilities strike along
+  it, as the Lua does. (Aiming at the cursor: not how the addon plays.)
+
 ## Networking
 
 - 2026-11-08 — FishNet in host mode: the game is for friends, no dedicated servers.

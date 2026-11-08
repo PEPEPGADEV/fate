@@ -7,8 +7,11 @@ namespace Fbt.Core
     {
         /// <summary>Prototype hero for the network test: Q = LinearDash.</summary>
         public const string Proto = "proto";
+        /// <summary>Ikki; needs <see cref="HeroData"/> loaded with ikki.kv and ikki_abilities.kv.</summary>
+        public const string Ikki = "ikki";
+        /// <summary>Ikki's entry in ikki.kv.</summary>
+        public const string IkkiHero = "npc_dota_hero_juggernaut_template";
 
-        // shortcut: hardcoded until hero data comes from JSON (roadmap step 6).
         internal static void Apply(Unit unit)
         {
             switch (unit.Loadout)
@@ -17,6 +20,11 @@ namespace Fbt.Core
                     return;
                 case Proto:
                     unit.AddAbility(new LinearDash { Cooldown = 2f });
+                    return;
+                case Ikki:
+                    // shortcut: base attributes only; hero levels and stat gains come with rounds.
+                    unit.Agility = Kv1.Float(HeroData.Hero(IkkiHero), "AttributeBaseAgility");
+                    unit.AddAbility(IkkiQ.FromData());
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

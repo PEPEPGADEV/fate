@@ -1,4 +1,4 @@
----
+﻿---
 paths:
   - "Assets/Fbt/Core/**"
 ---
@@ -13,9 +13,10 @@ paths:
   unit's `Unit.TimeScale`. Never read a wall clock.
 - All state changes go through `Simulation`. Player input enters only through
   `Simulation.Apply` with an `Order`.
-- Damage and modifiers are authority-only: `Simulation.ApplyDamage` and
-  `Simulation.ApplyModifier` do nothing when `Simulation.IsAuthority` is false (client
-  mirror). Movement, casts and dashes run on both sides.
+- Damage, modifiers, defenses and knockbacks are authority-only: `Simulation.ApplyDamage`,
+  `Simulation.ApplyModifier`, `Simulation.ApplyDefense` and `Simulation.ApplyKnockback` do
+  nothing when `Simulation.IsAuthority` is false (client mirror). Movement, casts, dashes,
+  facing and the caster's own post-cast lock run on both sides.
 - Snapshot state is plain data on `Unit`, `Ability`, `DashState` and `Modifier`: no
   delegates; other units are referenced by id.
 - New state on a unit, ability, dash or modifier: write and read it in
@@ -24,8 +25,10 @@ paths:
 - New modifier class: register it in `ModifierTypes`. Registration order is the network
   id: append only.
 - New ability: subclass `Ability`, override `Ability.Execute` (and `Ability.OnDashHit` for
-  dashes). Starting abilities per unit come from `Loadouts`. Numbers are properties until
-  hero JSON (roadmap step 6).
+  dashes). Starting abilities per unit come from `Loadouts`. Numbers come from the addon's
+  npc KV through `HeroData` (copied to Assets/Data/Resources/npc as .kv.txt; tests load the
+  same files from disk), set on the ability's properties by a FromData factory.
+- Modifiers with their own state override `Modifier.Write` and `Modifier.Read`.
 - `Simulation.ReadState` validates every count and index: the bytes come from the network.
-- Per-unit step order: modifiers → cooldowns → stun → dash → cast → movement; units in
+- Per-unit step order: modifiers в†’ cooldowns в†’ stun в†’ dash в†’ cast в†’ movement; units in
   spawn order. Changing it changes gameplay: cover the change with a test.

@@ -18,6 +18,8 @@ namespace Fbt.Core
             /// <summary>-1 in the vmdl: start of the take / whole take.</summary>
             public int StartFrame, EndFrame;
             public bool Looping;
+            /// <summary>Seconds of blend into and out of the clip (vmdl fade_in_time, fade_out_time; default 0.2).</summary>
+            public float FadeIn, FadeOut;
             public List<BodygroupSet> Bodygroups = new List<BodygroupSet>();
         }
 
@@ -72,6 +74,8 @@ namespace Fbt.Core
                     StartFrame = Int(anim, "start_frame"),
                     EndFrame = Int(anim, "end_frame"),
                     Looping = anim.TryGetValue("looping", out var loop) && loop is true,
+                    FadeIn = Float(anim, "fade_in_time", 0.2f),
+                    FadeOut = Float(anim, "fade_out_time", 0.2f),
                 };
                 foreach (var ev in Kv3.FindClass(anim, "AnimEvent"))
                 {
@@ -105,6 +109,7 @@ namespace Fbt.Core
 
         static string Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
         static int Int(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) && v is double n ? (int)n : 0;
+        static float Float(Dictionary<string, object> d, string key, float def) => d.TryGetValue(key, out var v) && v is double n ? (float)n : def;
         static string[] Strings(Dictionary<string, object> d, string key) =>
             d.TryGetValue(key, out var v) && v is List<object> l ? l.OfType<string>().ToArray() : Array.Empty<string>();
     }

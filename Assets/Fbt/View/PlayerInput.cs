@@ -1,11 +1,11 @@
-using Fbt.Core;
+﻿using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Fbt.View
 {
-    // Right mouse (hold) = move, Q = dash toward the cursor.
+    // Right mouse (hold) = move, Q = first ability (Ikki Q strikes along the facing, not the cursor).
     public sealed class PlayerInput : MonoBehaviour
     {
         [SerializeField] GameNet net;

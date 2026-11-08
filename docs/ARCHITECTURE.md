@@ -22,6 +22,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - `Simulation` is the world. Fixed tick `Simulation.TickRate` (60 Hz). Entry points:
   `Simulation.Spawn`, `Simulation.Apply`, `Simulation.IssueMove`, `Simulation.IssueCast`,
   `Simulation.StartDash`, `Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
+  `Simulation.ApplyKnockback`, `Simulation.ApplyDefense`, `Simulation.ResolveDefense`,
   `Simulation.UnitsInRadius`, `Simulation.Step`.
 - Units: distances in game units (100 = 1 m), durations and speeds in simulated seconds.
 - Unit clock: each timer is a remaining value reduced by `Simulation.TickDt` ×
@@ -29,10 +30,22 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   to ≥ 0.0001; NaN or infinity throws. One clock per unit; per-channel scales (cast, dash,
   cooldown, as in the source) are added when a hero needs them.
 - Input: an `Order` (move, or cast by ability index at a point) through
-  `Simulation.Apply`, which rejects NaN/∞ and bad indexes. A dead, stunned, casting or
-  dashing unit drops orders (the source buffers them; not built).
+  `Simulation.Apply`, which rejects NaN/∞ and bad indexes. A dead, stunned, casting,
+  dashing or post-cast-locked (`Unit.LockRemaining`) unit drops orders (the source buffers
+  them; not built).
 - Movement: straight line to `Unit.MoveTarget` at `Unit.MoveSpeed`. No pathing or
-  collision yet.
+  collision yet. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
+  faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned. Units
+  move while still turning (Dota waits).
+- Knockback (`KnockbackState`): a linear push over a duration of its caster's clock, also
+  while stunned; replaces a dash. `Simulation.ApplyKnockback`.
+- Defense (`DefenseModifier`, Lua CustomDefense regular slot): LVL, frontal arc, parry kind.
+  `Simulation.ResolveDefense` returns `DefenseResult`: outside the arc or LVL 0 no defense,
+  attack LVL at most the defense's blocked (or parried with `Simulation.DeflectNormal`),
+  stronger pierced and the defense ends. No attack resolves against it yet: projectiles and
+  enemy dashes with LVL come with later abilities.
+- Cast events: `Unit.LastCastTick` / `Unit.LastExecuteTick` with their ability indexes, in
+  snapshots, for the view's clips and effects.
 - Cast: one at a time. Completion starts the full cooldown, then `Ability.Execute`.
   `Ability.CastTime` of 0 executes at once. Stun interrupts a cast: no effect, full
   cooldown (source rule).
@@ -45,8 +58,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - Damage: `Simulation.ApplyDamage` returns damage dealt. At 0 HP the unit dies: modifiers,
   cast, dash and move order are cleared; dead units are skipped by the step and targeting.
   No damage types, armor or invulnerability yet.
-- `Loadouts`: abilities a unit spawns with, by key; the key travels in snapshots.
-  Hardcoded until hero JSON.
+- `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`); the key
+  travels in snapshots. Numbers come from `HeroData`.
+- Heroes: one file per hero under Core/Heroes. `IkkiQ` (Ikki.cs): see docs/ABILITIES.md.
 - Mirror mode: `Simulation.IsAuthority` false never applies damage or modifiers.
 - Snapshots: `Simulation.WriteState` and `Simulation.ReadState`, full world as bytes.
 
@@ -80,8 +94,8 @@ the tick rate from `Simulation.TickRate`.
 | `SnapshotBroadcast` | server → each client, every tick | full state, ack, own unit id |
 
 - Server tick: queues → `Simulation.Step` → snapshot to every authenticated connection
-  (reliable channel). A connecting client gets a unit with the proto loadout, one team per
-  player.
+  (reliable channel). A connecting client gets an Ikki (`Loadouts.Ikki`, StatusHealth from
+  the KV), one team per player. `GameNet` loads `HeroData` from Resources on Awake.
 - Client tick: `ClientPrediction.Tick` with the queued order → send the frame →
   `GameNet.ClientTicked`. After a snapshot: `GameNet.SnapshotApplied`.
 - The host runs both halves in one process; its own client takes the same path.
@@ -91,14 +105,18 @@ the tick rate from `Simulation.TickRate`.
 On the Game View scene object:
 
 - `UnitViews`: one instance of its model per unit (Ikki for all, for now). Own unit
-  through `VisualSmoothing`, others through `RemoteInterpolation`. Faces the direction
-  of drawn motion; clip by state: death, dash (spell_one), run above a drawn speed,
-  stand. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  through `VisualSmoothing`, others through `RemoteInterpolation`. Faces `Unit.Facing`
+  (only smoothed); clip by state: death, dash (spell_one), run above a drawn speed,
+  stand. A new cast (`Unit.LastCastTick`) plays the ability's clip from frame 0 for its
+  cast time plus tail, dropped when interrupted; a completion (`Unit.LastExecuteTick`)
+  spawns its effect at the drawn unit. Both come from `AbilityVisual`, per ability type.
+  Predicted casts re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
   `UnitViews.Own` is the drawn own unit.
 - `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
 - `FollowCamera` (on Main Camera): keeps its scene offset and follows `UnitViews.Own`
   with a short smoothing.
-- `PlayerInput`: hold right mouse to move, Q to dash toward the cursor.
+- `PlayerInput`: hold right mouse to move, Q casts the first ability (Ikki Q, along the facing).
+- The game scene (SampleScene) has a `VfxPlayer` for ability effects.
 - `ConnectionHud`: IMGUI Host / Join / Stop, pending inputs, resim time, others' delay.
 - `WorldScale`: simulation ↔ Unity coordinates.
 
@@ -110,7 +128,8 @@ with the FBX, .vmdl, .vmat and .png copied from the addon. `VmdlModelImporter` i
 - An FBX with a same-named .vmdl: game units (1 cm) times `VmdlModel.Scale`, FBX cameras
   and lights skipped, legacy clips cut from the vmdl frame ranges at 30 fps, bodygroup
   events on the clips, nodes outside the default mesh hidden, URP Lit materials with the
-  vmat's TextureColor. Clips the vmdl takes
+  vmat's TextureColor, and `ClipFades` with each clip's fade_in_time and fade_out_time
+  (`UnitViews` blends a clip switch over the outgoing clip's fade-out). Clips the vmdl takes
   from other FBX in the folder are added to the model's Animation.
 - An animation-only FBX (no own .vmdl): the vmdl in its folder that names it as a clip
   source; only those clips are cut. Clips with end_frame -1 are skipped.
@@ -120,8 +139,9 @@ vmdl are not read yet.
 
 ## Data
 
-Heroes and abilities: JSON (format to be designed with the first hero), imported from
-the Dota KV.
+Heroes and abilities: the addon's npc KV files, copied unchanged to
+Assets/Data/Resources/npc/heroes/(hero)/ as .kv.txt (TextAsset). `Kv1` parses them,
+`HeroData` holds every ability and hero entry; abilities read their AbilityValues.
 
 ## VFX
 

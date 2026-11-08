@@ -25,6 +25,28 @@ namespace Fbt.Core
         public IReadOnlyList<int> HitIds => hitIds;
     }
 
+    /// <summary>
+    /// A straight push from Start to End over Duration seconds of the clock owner's time (the caster's,
+    /// as Lua ScaledModifier time_owner), linear (modifier_scaled_knockback, no lift here).
+    /// </summary>
+    public sealed class KnockbackState
+    {
+        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f)
+        {
+            Start = start;
+            End = end;
+            Duration = duration;
+            ClockOwnerId = clockOwnerId;
+            Elapsed = elapsed;
+        }
+
+        public Vector2 Start { get; }
+        public Vector2 End { get; }
+        public float Duration { get; }
+        public int ClockOwnerId { get; }
+        public float Elapsed { get; internal set; }
+    }
+
     /// <summary>Instant dash toward the target point, capped at Range; damages each enemy it passes once.</summary>
     public sealed class LinearDash : Ability
     {

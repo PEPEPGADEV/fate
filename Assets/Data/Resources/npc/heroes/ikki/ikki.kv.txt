@@ -1,0 +1,33 @@
+"DOTAHeroes"
+{
+
+	//=================================================================================================================
+	// HERO: Juggernaut
+	// Ikki: Q/W/E = combat skills, D = passive, F = combat boost, R = dash spellbook
+	//=================================================================================================================
+	"npc_dota_hero_juggernaut_template"
+	{
+		"override_hero"				"npc_dota_hero_juggernaut"
+		"Model"						"models/other/box/invinsible.vmdl"
+		"TrueModel"					"models/heroes/ikki/htyh2222.vmdl"
+		"Ability1"					"ikki_q"
+		"Ability2"					"ikki_w"
+		"Ability3"					"ikki_e"
+		"Ability4"					"ikki_d_passive"
+		"Ability5"					"ikki_f"
+		"Ability6"					"ikki_r"
+		"Ability7"					"ikki_t"
+		"Ability8"					"ikki_r_q"
+		"Ability9"					"ikki_r_w"
+		"Ability10"					"ikki_r_e"
+		"Ability11"					"ikki_combo"
+		"AttributeBaseStrength"		"59"
+		"AttributeBaseAgility"		"65"
+		"AttributeBaseIntelligence"	"52"
+		"StatusMana"				"0"
+		"StatusManaRegen"			"0"
+		"StatusHealth"				"2000"
+		"MagicalResistance"		"25"
+		"VisionNighttimeRange"		"1100"
+	}
+}

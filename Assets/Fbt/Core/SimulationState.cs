@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Numerics;
 
 namespace Fbt.Core
@@ -22,6 +22,25 @@ namespace Fbt.Core
                 w.Write(u.Health);
                 w.Write(u.MoveSpeed);
                 w.Write(u.TimeScale);
+                Write(w, u.Facing);
+                Write(w, u.FacingGoal);
+                w.Write(u.TurnRate);
+                w.Write(u.Agility);
+                w.Write(u.LockRemaining);
+                w.Write(u.LastCastAbility);
+                w.Write(u.LastCastTick);
+                w.Write(u.LastExecuteAbility);
+                w.Write(u.LastExecuteTick);
+
+                w.Write(u.Knockback != null);
+                if (u.Knockback is KnockbackState k)
+                {
+                    Write(w, k.Start);
+                    Write(w, k.End);
+                    w.Write(k.Duration);
+                    w.Write(k.ClockOwnerId);
+                    w.Write(k.Elapsed);
+                }
 
                 w.Write(u.MoveTarget.HasValue);
                 if (u.MoveTarget is Vector2 goal) Write(w, goal);
@@ -51,6 +70,7 @@ namespace Fbt.Core
                     w.Write(ModifierTypes.IdOf(m));
                     w.Write(m.Caster?.Id ?? -1);
                     w.Write(m.Remaining);
+                    m.Write(w);
                 }
             }
         }
@@ -74,6 +94,27 @@ namespace Fbt.Core
                 u.Health = r.ReadSingle();
                 u.MoveSpeed = r.ReadSingle();
                 u.TimeScale = r.ReadSingle();
+                u.Facing = ReadDirection(r);
+                u.FacingGoal = ReadDirection(r);
+                u.TurnRate = r.ReadSingle();
+                u.Agility = r.ReadSingle();
+                u.LockRemaining = r.ReadSingle();
+                u.LastCastAbility = ReadAbilityIndex(r, u);
+                u.LastCastTick = r.ReadInt64();
+                u.LastExecuteAbility = ReadAbilityIndex(r, u);
+                u.LastExecuteTick = r.ReadInt64();
+
+                u.Knockback = null;
+                if (r.ReadBoolean())
+                {
+                    var start = ReadVector(r);
+                    var end = ReadVector(r);
+                    float duration = r.ReadSingle();
+                    int owner = r.ReadInt32();
+                    float elapsed = r.ReadSingle();
+                    if (!(duration > 0f) || float.IsInfinity(duration) || GetUnit(owner) == null) throw new InvalidDataException("Bad knockback.");
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed);
+                }
 
                 u.MoveTarget = r.ReadBoolean() ? ReadVector(r) : (Vector2?)null;
 
@@ -104,6 +145,7 @@ namespace Fbt.Core
                     m.Parent = u;
                     m.Caster = GetUnit(r.ReadInt32());
                     m.Remaining = r.ReadSingle();
+                    m.Read(r);
                     u.modifiers.Add(m);
                 }
             }
@@ -116,6 +158,18 @@ namespace Fbt.Core
         }
 
         static Vector2 ReadVector(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
+
+        static Vector2 ReadDirection(BinaryReader r)
+        {
+            var v = ReadVector(r);
+            return IsFinite(v) && v.LengthSquared() > 1e-6f ? Vector2.Normalize(v) : throw new InvalidDataException("Bad direction.");
+        }
+
+        static int ReadAbilityIndex(BinaryReader r, Unit u)
+        {
+            int index = r.ReadInt32();
+            return index == -1 ? -1 : CheckIndex(index, u.abilities.Count);
+        }
 
         static int CheckIndex(int index, int count) =>
             index >= 0 && index < count ? index : throw new InvalidDataException($"Bad index {index}.");

@@ -18,7 +18,8 @@ docs/STATUS.md.
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
    particles, model renderers and afterimages done (166/352 effects). Next: classes by
    coverage report.
-6. [ ] First ported hero from the Dota addon (e.g. Zenitsu), then masters, rounds, shop.
+6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
+   2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)

@@ -60,6 +60,18 @@ namespace Fbt.Net
         void Awake()
         {
             if (network == null) network = FindFirstObjectByType<NetworkManager>();
+            LoadHeroData();
+        }
+
+        /// <summary>The addon's npc KV copied under Resources/npc (server and client read the same build's copy).</summary>
+        static void LoadHeroData()
+        {
+            foreach (var path in new[] { "npc/heroes/ikki/ikki.kv", "npc/heroes/ikki/ikki_abilities.kv" })
+            {
+                var text = Resources.Load<TextAsset>(path);
+                if (text == null) throw new InvalidOperationException($"Hero data Resources/{path}.txt is missing.");
+                HeroData.Load(text.text);
+            }
         }
 
         // Start, not OnEnable: NetworkManager creates its sub-managers in its own Awake.
@@ -102,7 +114,9 @@ namespace Fbt.Net
             {
                 // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
                 int index = server.Units.Count;
-                var unit = server.Spawn(index, new Vec2(-300f + 300f * index, 0f), 1000f, 300f, Loadouts.Proto);
+                // shortcut: everyone plays Ikki until hero selection exists; move speed is the old prototype's 300.
+                float health = Kv1.Float(HeroData.Hero(Loadouts.IkkiHero), "StatusHealth");
+                var unit = server.Spawn(index, new Vec2(-300f + 300f * index, 0f), health, 300f, Loadouts.Ikki);
                 players.Add(new Player { Connection = conn, Unit = unit });
             }
             else if (args.ConnectionState == RemoteConnectionState.Stopped)
