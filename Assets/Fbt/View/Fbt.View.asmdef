@@ -1,0 +1,17 @@
+{
+    "name": "Fbt.View",
+    "rootNamespace": "Fbt.View",
+    "references": [
+        "Fbt.Core",
+        "Fbt.Net"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
