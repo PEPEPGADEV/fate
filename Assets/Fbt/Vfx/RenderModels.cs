@@ -29,6 +29,11 @@ namespace Fbt.Vfx
         ulong DefaultMeshGroupMask { get; }
         /// <summary>Each body group's choices, as mesh group indices.</summary>
         IReadOnlyList<int[]> BodyGroups { get; }
+        /// <summary>
+        /// The named attachment in model space with the model posed at <paramref name="time"/> seconds into
+        /// <paramref name="sequence"/> (-1: rest pose): rows forward, left, up, then the origin.
+        /// </summary>
+        bool TryAttachment(string name, int sequence, float time, out Matrix4x4 modelSpace);
     }
 
     /// <summary>
@@ -66,6 +71,8 @@ namespace Fbt.Vfx
         public float Time;
         /// <summary>Where its m_MaterialVars values start in <see cref="RenderModels.MaterialVarValues"/>.</summary>
         public int MaterialVarStart;
+        /// <summary>The particle it is drawn on, for control points bound to particle models.</summary>
+        public int ParticleIndex;
     }
 
     /// <summary>
@@ -325,6 +332,7 @@ namespace Fbt.Vfx
                     MeshGroupMask = SelectMeshGroups(model, b, i),
                     Sequence = -1,
                     MaterialVarStart = MaterialVarValues.Count,
+                    ParticleIndex = i,
                 };
                 if (renderFilter.Eval(s, i) < 1f) continue;
                 if (posed)

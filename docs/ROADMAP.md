@@ -12,12 +12,13 @@ docs/STATUS.md.
    checked by the user in Multiplayer Play Mode with simulated latency).
 4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
    2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
-   camera. Remains: model per hero, HUD.
+   camera. 2026-11-09: UI Toolkit MOBA HUD with live HP, Q/W/E cooldowns and training menu.
+   Remains: model per hero; user checks the HUD in multiplayer.
 5. [ ] VFX core + .vpcf loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
    renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
-   particles, model renderers and afterimages done (166/352 effects). Next: classes by
-   coverage report.
+   particles, model renderers and afterimages done (177/352 effects with Ikki E's classes). Further classes only
+   by need: the ones the effects of the ability being ported use (DECISIONS.md).
 6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
    2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).

@@ -49,6 +49,13 @@ namespace Fbt.Net
         public NetworkManager Network => network;
         /// <summary>Client mirror with the own unit predicted; null while not connected.</summary>
         public ClientPrediction Client { get; private set; }
+
+        /// <summary>Server-side WTF mode (no cooldowns), while hosting; clients get it in the snapshot.</summary>
+        public bool Wtf
+        {
+            get => server != null && server.Wtf;
+            set { if (server != null) server.Wtf = value; }
+        }
         /// <summary>Raised after the client mirror advanced one tick.</summary>
         public event Action ClientTicked;
         /// <summary>Raised after a server snapshot was applied to the client mirror.</summary>

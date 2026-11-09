@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Fbt.Vfx;
 using NUnit.Framework;
 
@@ -398,6 +398,72 @@ namespace Fbt.Core.Tests
             s.EndCap();
             s.Step(Dt);
             Assert.That(s.Children[0].Particles.Count, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void SetChildControlPoints_PlacesPointsOnChildrenOfTheGroupOnly_AndTheirChildren()
+        {
+            var grandchild = new ParticleSystemDefinition("gc.vpcf", "{ }", null);
+            var inGroup = new ParticleSystemDefinition("a.vpcf", @"{ m_nGroupID = 2 m_Children = [ { m_ChildRef = ""gc.vpcf"" } ] }", p => grandchild);
+            var other = new ParticleSystemDefinition("b.vpcf", "{ }", null);
+            var parent = new ParticleSystemDefinition("parent.vpcf", @"{ m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 3 } ]
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]
+                m_Operators = [ { _class = ""C_OP_SetChildControlPoints"" m_nChildGroupID = 2 m_nFirstControlPoint = 4 m_nNumControlPoints = 2 m_bReverse = true } ]
+                m_Children = [ { m_ChildRef = ""a.vpcf"" }, { m_ChildRef = ""b.vpcf"" } ] }", p => p == "a.vpcf" ? inGroup : other);
+            var s = new ParticleSystem(parent, 1);
+            s.SetControlPoint(0, ControlPoint.At(new Vector3(100f, 0f, 0f)));
+            s.Step(Dt);
+
+            var pos = s.Particles.Vectors(Field.Position);
+            var a = s.Children[0];
+            Assert.That(a.ControlPoint(4).Position, Is.EqualTo(pos[2]), "reversed: the last particle first");
+            Assert.That(a.ControlPoint(5).Position, Is.EqualTo(pos[1]));
+            Assert.That(a.Children[0].ControlPoint(4).Position, Is.EqualTo(pos[2]), "passed on to the child's children");
+            Assert.That(s.Children[1].IsControlPointSet(4), Is.False, "another group");
+        }
+
+        [Test]
+        public void RemapTransformVisibilityToScalar_WritesTheFullyVisibleValue()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Operators = [ { _class = ""C_OP_RemapTransformVisibilityToScalar"" m_nFieldOutput = 16 m_flOutputMin = 0.2 m_flOutputMax = 3 m_nSetMethod = ""PARTICLE_SET_SCALE_INITIAL_VALUE"" } ]");
+            s.Step(Dt);
+            Assert.That(s.Particles.Floats(Field.AlphaAlternate)[0], Is.EqualTo(1f).Within(1e-5f), "alpha output max clamps to 1, times initial 1");
+        }
+
+        [Test]
+        public void SetControlPointsToModelParticles_PositionFromParticles_UnlessFollowingAnAttachment()
+        {
+            const string body = @"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]
+                m_Operators = [ { _class = ""C_OP_SetControlPointsToModelParticles"" m_nFirstControlPoint = 3 m_nNumControlPoints = 5 m_nFirstSourcePoint = 1 {0} } ]";
+            var s = Make(body.Replace("{0}", ""));
+            s.SetControlPoint(0, ControlPoint.At(new Vector3(50f, 0f, 0f)));
+            s.Step(Dt);
+            var binding = (SetControlPointsToModelParticles)s.Definition.Operators[0];
+            Assert.That(binding.ActiveCount(s.Particles.Count), Is.EqualTo(1), "particles from the first source point on");
+            Assert.That(s.ControlPoint(3).Position, Is.EqualTo(s.Particles.Vectors(Field.Position)[1]));
+            Assert.That(s.IsControlPointSet(4), Is.False);
+
+            var attached = Make(body.Replace("{0}", @"m_bAttachment = true m_AttachmentName = ""attach_sword1"""));
+            attached.Step(Dt);
+            Assert.That(attached.IsControlPointSet(3), Is.False, "no model renderer: nothing to take the attachment from");
+            Assert.That(((SetControlPointsToModelParticles)attached.Definition.Operators[0]).Attachment, Is.EqualTo("attach_sword1"));
+        }
+
+        [Test]
+        public void PreSimulation_EndsWhereItsLastStepEnds_NoParticleIsBornAfterTheAge()
+        {
+            // VRF Resimulate: 0.35 s in 0.1 s steps runs to 0.4 and leaves the clock there.
+            var s = Make(@"m_flPreSimulationTime = 0.35 m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_ContinuousEmitter"" m_flEmitRate = 15 } ]");
+            s.Step(Dt);
+            Assert.That(s.Age, Is.EqualTo(0.4f).Within(1e-4f));
+            var created = s.Particles.Floats(Field.CreationTime);
+            for (int i = 0; i < s.Particles.Count; i++) Assert.That(created[i], Is.LessThanOrEqualTo(s.Age + 1e-5f));
         }
     }
 }

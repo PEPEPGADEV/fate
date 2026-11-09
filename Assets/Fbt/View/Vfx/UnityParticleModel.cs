@@ -52,6 +52,58 @@ namespace Fbt.View
 
         public static Num.Vector3 ToSourceLocal(Vector3 u) => new Num.Vector3(u.z, -u.x, u.y) / WorldScale.MetersPerUnit;
 
+        static Num.Vector3 ToSourceDirection(Vector3 u) => new Num.Vector3(u.z, -u.x, u.y);
+
+        // A hidden copy posed for attachment queries; the scene owns it, so it goes with the scene and is remade.
+        GameObject sampler;
+        Animation samplerAnimation;
+        readonly Dictionary<(Transform, string), Transform> attachments = new Dictionary<(Transform, string), Transform>();
+
+        public bool TryAttachment(string name, int sequence, float time, out Num.Matrix4x4 modelSpace)
+        {
+            modelSpace = Num.Matrix4x4.Identity;
+            Transform root = Prefab.transform;
+            if ((uint)sequence < (uint)clips.Count)
+            {
+                if (sampler == null)
+                {
+                    sampler = Object.Instantiate(Prefab);
+                    sampler.name = "VFX attachment probe " + Prefab.name;
+                    sampler.hideFlags = HideFlags.HideInHierarchy;
+                    // Bodygroups toggles renderer.enabled, so hide through forceRenderingOff (shadows too).
+                    foreach (var r in sampler.GetComponentsInChildren<UnityEngine.Renderer>(true)) r.forceRenderingOff = true;
+                    samplerAnimation = sampler.GetComponent<Animation>();
+                    if (samplerAnimation != null) { samplerAnimation.playAutomatically = false; samplerAnimation.Stop(); }
+                    // Clips carry bodygroup events; sampling fires none, but a receiver keeps a stray one quiet.
+                    if (sampler.GetComponent<Bodygroups>() == null) sampler.AddComponent<Bodygroups>();
+                }
+                var state = samplerAnimation != null ? samplerAnimation[clips[sequence].name] : null;
+                if (state != null)
+                {
+                    state.enabled = true;
+                    state.weight = 1f;
+                    state.time = time;
+                    samplerAnimation.Sample();
+                    state.enabled = false;
+                    root = sampler.transform;
+                }
+            }
+            if (!attachments.TryGetValue((root, name), out var at))
+            {
+                foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) { at = t; break; }
+                attachments[(root, name)] = at;
+            }
+            if (at == null) return false;
+            // Source attachment axes in the imported bone space (VmdlModelImporter.AddAttachments): x is -right.
+            var m = root.worldToLocalMatrix * at.localToWorldMatrix;
+            var f = ToSourceDirection(m.MultiplyVector(Vector3.left));
+            var l = ToSourceDirection(m.MultiplyVector(Vector3.up));
+            var u = ToSourceDirection(m.MultiplyVector(Vector3.forward));
+            var p = ToSourceLocal(m.MultiplyPoint3x4(Vector3.zero));
+            modelSpace = new Num.Matrix4x4(f.X, f.Y, f.Z, 0f, l.X, l.Y, l.Z, 0f, u.X, u.Y, u.Z, 0f, p.X, p.Y, p.Z, 1f);
+            return true;
+        }
+
         /// <summary>Centre of the meshes' bounds in the prefab's space (bind pose).</summary>
         static Vector3 LocalBoundsCenter(GameObject prefab)
         {

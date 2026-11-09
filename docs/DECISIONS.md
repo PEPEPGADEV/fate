@@ -70,7 +70,50 @@ entry. Read before re-opening a settled question.
   Dota). (Fixed 0.15 s / 0.05 s blends: ignored the per-clip times the vmdl sets.)
 - 2026-11-08 — Units have a facing that turns at Dota's turn rate (0.6 rad per 0.03 s, taken as
   Juggernaut's default: ikki.kv sets none; not checked against Dota's npc_heroes) toward the move direction; no-target abilities strike along
-  it, as the Lua does. (Aiming at the cursor: not how the addon plays.)
+  it, as the Lua does. (Aiming at the cursor: not how the addon plays.) A cast freezes the
+  facing at its start, as WC3 does (SetUnitFacing to itself). (Dota: Stop() keeps an
+  unfinished move turn going through the cast, an engine side effect the addon works around
+  for book W; a Q pressed mid-turn struck where Ikki ended up.)
+
+- 2026-11-08 — Dashes follow Lua's CombatColliderManager tick: all dashes move, then
+  dash-dash clashes by LVL, then each dash's unit hits and end. Clashes and hits are decided
+  on swept segments, so a 42-unit step at 2551 u/s never skips a contact. Every unit has the
+  Dota hero hull (24); the line search counts the target's hull (assumed of Dota's
+  FindUnitsInLine). (Testing each unit's end position as it steps: order-dependent, misses
+  head-on dashes.)
+- 2026-11-08 — A knockback does not end the target's dash, as in Lua (modifier_scaled_knockback
+  leaves DashManager alone); W's hit ends the target's dash through its stun. (Knockback
+  replacing the dash: an assumption from before the dash port.)
+
+- 2026-11-08 — Heroes take mechanics from the Dota addon and staging from the WC3 map:
+  cast times, pauses, animation rates and how long a pose runs, camera shake (the user's
+  call: the Dota mechanics are better, the original's staging was lost to Dota's limits).
+  First applied to Ikki: Q pause 0.14 s and W pause 0.12 s, action clips play on until the
+  next order, camera shakes. (All Dota: poses cut early by CustomModel overrides. All WC3:
+  loses the mechanics the user prefers.)
+- 2026-11-08 — Ikki W always ends in a strike when the dash completed or hit, as in WC3, but
+  shaped like our Q (sector, frontal defense) with W's damage and stun, as the user asked.
+  (WC3's circle 325 around a point ahead: the user prefers the Q sector.)
+- 2026-11-08 — Camera shake follows Blizzard.j CameraSetEQNoiseForPlayer: offset up to
+  2 × magnitude game units, a new one every frame, own player only (FollowCamera.Shake).
+  Taken from memory of Blizzard.j, which the map file does not contain; the user checks the feel.
+- 2026-11-08 — Projectiles are ported only as far as Ikki E's marker needs: straight flight,
+  a slow after a distance, end by distance or lifetime, death with the source. Hits, defenses,
+  parries and projectile/dash clashes come with the first projectile that hits (E's marker
+  has target_type NONE and no collider). (Full ProjectileManagerEx now: untestable code
+  nobody uses yet.)
+- 2026-11-08 — A recast is a second ability in the loadout that the first one's slot casts
+  through `Ability.ActiveForm` (Lua Spellbook swap of ikki_e for ikki_e_e). The state stays
+  plain (cooldowns per ability) and orders stay slot indexes. (Swapping the ability object in
+  the slot: snapshots would need to carry the swap.)
+- 2026-11-08 — Ikki E staging from WC3: E turns Ikki to the cursor at once; E2 strikes at
+  0.28 and pauses 0.12 (Dota: 0.32 and 0.2); its shake 8.5 for 0.4 s. The strike centre is
+  WC3's 85 ahead, since Core has no sword attachment (Lua's centre); Dota's radius 240,
+  damage and no push are kept as mechanics, as is the landing on the marker facing its
+  flight (WC3 lands 175 behind the ghost keeping Ikki's facing). WC3's ghost clone and
+  afterimages are VFX design, left for the user.
+- 2026-11-08 — Invisible enemies are simply not drawn; allies (and Ikki himself) see him as
+  usual. No true sight. (Dota's translucent ally view: needs a fade on the model shader.)
 
 ## Networking
 
@@ -100,6 +143,26 @@ entry. Read before re-opening a settled question.
   rebuilding effects by hand. Agreed with the user. Facts behind it: scripts use 494 of
   653 .vpcf, 174 operator classes, top 40 cover 87% of uses; median max particles 32,
   p90 400. (Shuriken / VFX Graph: cannot express ~170 operator semantics.)
+- 2026-11-08 — Particle classes are ported by need: an ability's port brings the classes its
+  own effects use, nothing else (the user's rule). (By the overall coverage count: work on
+  effects no ported ability shows.)
+- 2026-11-09 — Each ability's Dota effects are ported only when the user says so; they may
+  make that ability's particles in Unity themselves (the user's rule). Ikki E's ghost keeps
+  its stand-in material for the Dota smoke override (`primal_beast_2022_prestige_cone`).
+  (Porting every effect by default: the user decides per ability.)
+- 2026-11-09 — Model attachments are baked by the importer as empty child transforms of their
+  bones (`VmdlModelImporter`), checked on Ikki: attach_sword1 lands 3 cm from the blade tip.
+  Effects then read them from any posed instance. (Computing them at runtime from the vmdl:
+  the view would need the vmdl and bone math per frame.)
+- 2026-11-09 — C_OP_SetControlPointsToModelParticles places attachment points in the step, as
+  Source does, not while drawing as VRF does. The model renderer's pose for the particle is
+  sampled on a hidden copy of the model. (Placing them in the drawer: ikki_e_main's sword trail
+  pre-simulated at the spawn point, so its rope ran from the ground through the blade tip;
+  the user caught it against the particle editor.)
+- 2026-11-09 — The projectile effect gets CP0 only at its spawn; afterwards ikki_e_main binds
+  CP0 to its ghost's sword (C_OP_SetControlPointsToModelParticles) and Lua's per-tick CP0 is
+  assumed to lose to that binding in Dota (the user checks the trail). (Setting CP0 every frame:
+  the trail would draw at the marker instead of the sword.)
 - 2026-11-08 — Particles simulate on the CPU in C#, one class per Source 2 operator, data
   in per-field arrays; Burst for hot operators if profiling asks. Rendering is on the GPU
   as usual. (GPU simulation: wins only at 100k+ particles; parent/child spawning, ordered
@@ -171,3 +234,20 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — The model bound to a control point and its live object are separate
   (`ControlPoint.Model`, `ControlPoint.ModelObject`), as in VRF: a prefab alone draws the
   model; only a scene instance gives the caster's playing clip and scale.
+- 2026-11-09 — Local Host VFX inspection slows Unity time and FishNet's tick frequency
+  together through the existing HUD. Simulation steps and per-unit clocks stay unchanged,
+  so Ikki E keeps its original trajectory and particle parameters. Restricted to one
+  connection because FishNet does not synchronize runtime tick-rate changes; normal speed
+  is restored when another player joins, the host stops, or the HUD is disabled.
+- 2026-11-09 — Replace the connection IMGUI with a UI Toolkit MOBA HUD, retaining the
+  scene component and network reference. UXML/USS separate layout from live data. Reuse the
+  addon's Q/W/E icons and render a portrait from Ikki's existing model; display only the
+  implemented stats and abilities. Inventory, mana, scoring and a minimap wait for their
+  gameplay systems. F10 keeps training and connection controls out of the combat panel.
+- 2026-11-09 — Cast progress uses the same full-icon clockwise radial reveal as cooldown,
+  tinted green instead of dark, with a seconds counter (the user clarified: no inset ring). Removed
+  the separate cast bar and vertical cooldown wipe. UI Toolkit draws the geometry without
+  textures or shaders for the progress indicators.
+- 2026-11-09 — Directional UI navigation is confined to the lobby and open menus.
+  UI Toolkit also maps W to navigation up, which focused Q and opened its tooltip while
+  W cast normally. Ignore those focus moves during combat; retain Tab focus and hover.

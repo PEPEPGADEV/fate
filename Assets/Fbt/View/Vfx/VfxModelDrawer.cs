@@ -28,6 +28,7 @@ namespace Fbt.View
             public GameObject Root;
             public Animation Animation;
             public Renderer[] Renderers;
+            public readonly Dictionary<int, PosedModelObject> Objects = new Dictionary<int, PosedModelObject>();
         }
 
         /// <summary>What an override material reads per instance: the dissolve threshold's variable.</summary>
@@ -68,7 +69,7 @@ namespace Fbt.View
                 pool.Used.Clear();
                 if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances);
                 else instances.Clear();
-                foreach (var instance in instances) Place(pool, renderer, instance);
+                foreach (var instance in instances) BindControlPoints(s, instance, Place(pool, renderer, instance));
                 foreach (var kv in pool.Copies)
                 {
                     pool.Used.TryGetValue(kv.Key, out int used);
@@ -78,9 +79,57 @@ namespace Fbt.View
             foreach (var child in s.Children) Draw(child, context, visible);
         }
 
-        void Place(Pool pool, RenderModels renderer, in ModelInstance instance)
+        /// <summary>
+        /// VRF RenderModels.BindControlPoints: the control points C_OP_SetControlPointsToModelParticles binds to
+        /// this instance's particle take its model. Their place on an attachment is set by the operator itself
+        /// during the step (<see cref="UnityParticleModel.TryAttachment"/>).
+        /// </summary>
+        // shortcut: the bound object reports the pose's sequence at rate 1 (VRF: the node's playback rate).
+        void BindControlPoints(ParticleSystem s, in ModelInstance instance, Copy copy)
         {
-            if (!(instance.Model is UnityParticleModel model)) return;
+            if (copy == null) return;
+            foreach (var op in s.Definition.Operators)
+            {
+                if (!(op is SetControlPointsToModelParticles binding)) continue;
+                int offset = instance.ParticleIndex - binding.FirstSourcePoint;
+                if (offset < 0 || offset >= binding.ActiveCount(s.Particles.Count)) continue;
+                int index = binding.FirstControlPoint + offset;
+                if (!copy.Objects.TryGetValue(instance.Sequence, out var modelObject))
+                    copy.Objects[instance.Sequence] = modelObject = new PosedModelObject(copy.Root.transform, instance.Model, instance.Sequence);
+                var cp = s.ControlPoint(index);
+                cp.Model = instance.Model;
+                cp.ModelObject = modelObject;
+                s.SetControlPoint(index, cp);
+            }
+        }
+
+        /// <summary>A pooled copy as the object a control point is bound to: its scale and the sequence it is posed in.</summary>
+        sealed class PosedModelObject : IParticleModelObject
+        {
+            readonly Transform root;
+            readonly float prefabScale;
+            public PosedModelObject(Transform root, IParticleModel model, int sequence)
+            {
+                this.root = root;
+                var p = (model as UnityParticleModel)?.Prefab.transform.localScale ?? Vector3.one;
+                prefabScale = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
+                SequenceIndex = sequence;
+            }
+            public float Scale
+            {
+                get
+                {
+                    var s = root.lossyScale;
+                    return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefabScale > 0f ? prefabScale : 1f);
+                }
+            }
+            public int SequenceIndex { get; }
+            public float SequenceRate => 1f;
+        }
+
+        Copy Place(Pool pool, RenderModels renderer, in ModelInstance instance)
+        {
+            if (!(instance.Model is UnityParticleModel model)) return null;
             if (!pool.Copies.TryGetValue(model, out var copies)) pool.Copies[model] = copies = new List<Copy>();
             pool.Used.TryGetValue(model, out int used);
             if (used == copies.Count) copies.Add(Create(model, renderer));
@@ -120,6 +169,7 @@ namespace Fbt.View
                 block.SetFloat(AlphaTestRefId, threshold);
             }
             foreach (var r in copy.Renderers) r.SetPropertyBlock(block);
+            return copy;
         }
 
         Copy Create(UnityParticleModel model, RenderModels renderer)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -24,6 +24,21 @@ namespace Fbt.Core
         /// <summary>False on a client mirror: it predicts motion but never decides damage or modifiers.</summary>
         public bool IsAuthority { get; }
         public long Tick { get; private set; }
+
+        /// <summary>
+        /// Lua CustomCooldown.SetWtfEnabled (test panel "wtf"): no cooldown starts, and turning it on
+        /// ends every running one. In snapshots, so clients predict the same.
+        /// </summary>
+        public bool Wtf
+        {
+            get => wtf;
+            set
+            {
+                wtf = value;
+                if (wtf) foreach (var u in units) foreach (var a in u.abilities) a.CooldownRemaining = 0f;
+            }
+        }
+        bool wtf;
         public IReadOnlyList<Unit> Units => units;
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
@@ -46,7 +61,8 @@ namespace Fbt.Core
                     return IssueMove(unit, order.Point);
                 case OrderKind.Cast:
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
-                    return IssueCast(unit, unit.abilities[order.AbilityIndex], CastTarget.At(order.Point));
+                    var slot = unit.abilities[order.AbilityIndex];
+                    return IssueCast(unit, slot.ActiveForm(this, unit), CastTarget.At(order.Point));
                 default:
                     return false;
             }
@@ -63,11 +79,17 @@ namespace Fbt.Core
 
         public bool IssueCast(Unit unit, Ability ability, CastTarget target)
         {
-            if (!CanAct(unit) || !unit.HasAbility(ability) || !ability.IsReady) return false;
+            if (!CanAct(unit) || !unit.HasAbility(ability) || !ability.IsReady || !ability.CanCast(this, unit)) return false;
 
+            // Lua modifier_custom_invisible: starting any cast breaks invisibility.
+            unit.modifiers.RemoveAll(m => m is InvisibleModifier);
             unit.MoveTarget = null;
+            // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
+            // unfinished move turn going, an engine side effect the addon itself works around for book W.
+            unit.FacingGoal = unit.Facing;
             unit.LastCastAbility = unit.abilities.IndexOf(ability);
             unit.LastCastTick = Tick;
+            ability.OnCastStart(this, unit);
             if (ability.CastTime <= 0f)
             {
                 Complete(unit, ability, target);
@@ -79,35 +101,30 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Moves the unit in a straight line to the destination; hits call source.OnDashHit once per enemy.</summary>
-        public void StartDash(Unit unit, Ability source, Vector2 destination, float speed, float hitRadius)
-        {
-            if (!unit.IsAlive || speed <= 0f || Vector2.Distance(unit.Position, destination) <= Epsilon) return;
-            unit.MoveTarget = null;
-            unit.Dash = new DashState(destination, speed, hitRadius, unit.abilities.IndexOf(source));
-            Face(unit, destination - unit.Position, instant: true);
-        }
 
         /// <summary>
         /// Lua ScaledModifier:ApplyKnockback without lift: pushes <paramref name="target"/> along
         /// <paramref name="direction"/> by <paramref name="distance"/> over <paramref name="duration"/>
-        /// seconds of <paramref name="caster"/>'s clock. Replaces a running knockback and ends a dash.
+        /// seconds of <paramref name="caster"/>'s clock. Replaces a running knockback; a dash goes on
+        /// (Lua modifier_scaled_knockback leaves DashManager alone).
         /// </summary>
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration)
         {
             if (!IsAuthority || !target.IsAlive || duration <= 0f) return;
             if (direction.LengthSquared() < 1e-12f) direction = target.Facing;
             direction = Vector2.Normalize(direction);
-            target.Dash = null;
             target.Knockback = new KnockbackState(target.Position, target.Position + direction * Math.Max(0f, distance), duration, caster?.Id ?? target.Id);
         }
 
-        /// <summary>Lua CustomDefense:Apply: replaces the target's defense with a new one.</summary>
-        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry)
+        /// <summary>
+        /// Lua CustomDefense:Apply: replaces the target's defense with a new one. A parry calls
+        /// <paramref name="source"/>.OnDefenseParried (Lua on_parry) when the source is the target's own ability.
+        /// </summary>
+        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null)
         {
             if (!IsAuthority || !target.IsAlive || duration <= 0f || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
             target.modifiers.RemoveAll(m => m is DefenseModifier);
-            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry };
+            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source) };
             target.modifiers.Add(d);
             return d;
         }
@@ -142,6 +159,8 @@ namespace Fbt.Core
             normal = d.Parry == ParryKind.Deflect
                 ? DeflectNormal(travel, attackPosition - target.Position, (Tick + target.Id) % 2 == 0)
                 : d.Angle < 360f ? target.Facing : -travel;
+            // The normal is taken first, so the callback may turn the target or end the defense.
+            if (d.SourceAbility >= 0) target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
             return DefenseResult.Parried;
         }
 
@@ -162,8 +181,24 @@ namespace Fbt.Core
             return Vector2.Normalize(side - forward);
         }
 
+        /// <summary>Removes the target's defense if <paramref name="source"/> (its own ability) gave it.</summary>
+        public void RemoveDefense(Unit target, Ability source)
+        {
+            int index = target.abilities.IndexOf(source);
+            target.modifiers.RemoveAll(m => m is DefenseModifier d && d.SourceAbility == index);
+        }
+
+        /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>
+        public void CompleteCast(Unit unit)
+        {
+            var ability = unit.Casting;
+            if (ability == null) return;
+            unit.Casting = null;
+            Complete(unit, ability, unit.CastTarget);
+        }
+
         /// <summary>Sets where the unit turns to; a dash or a scripted turn faces at once.</summary>
-        static void Face(Unit unit, Vector2 direction, bool instant)
+        internal static void Face(Unit unit, Vector2 direction, bool instant)
         {
             if (direction.LengthSquared() < 1e-6f) return;
             unit.FacingGoal = Vector2.Normalize(direction);
@@ -207,6 +242,8 @@ namespace Fbt.Core
             if (!IsAuthority || !target.IsAlive || amount <= 0f) return 0f;
             float dealt = Math.Min(amount, target.Health);
             target.Health -= dealt;
+            // Lua modifier_custom_invisible: dealing damage breaks invisibility.
+            source?.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!target.IsAlive) Kill(target);
             return dealt;
         }
@@ -222,8 +259,12 @@ namespace Fbt.Core
         public void Step()
         {
             Tick++;
+            BeginDashTick();
             foreach (var unit in units)
                 if (unit.IsAlive) StepUnit(unit);
+            ResolveDashClashes();
+            FinishDashes();
+            StepProjectiles();
         }
 
         void StepUnit(Unit unit)
@@ -249,10 +290,14 @@ namespace Fbt.Core
             if (unit.IsStunned)
             {
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
-                if (unit.Casting != null) unit.Casting.CooldownRemaining = unit.Casting.Cooldown;
-                unit.Casting = null;
+                if (unit.Casting is Ability cast)
+                {
+                    cast.CooldownRemaining = Wtf ? 0f : cast.Cooldown;
+                    unit.Casting = null;
+                    cast.OnCastInterrupted(this, unit);
+                }
                 unit.MoveTarget = null;
-                unit.Dash = null;
+                EndDash(unit, DashEnd.Stunned);
                 return;
             }
 
@@ -260,7 +305,7 @@ namespace Fbt.Core
 
             if (unit.Dash != null)
             {
-                StepDash(unit, unit.Dash, dt);
+                MoveDash(unit, unit.Dash, dt);
                 return;
             }
 
@@ -293,24 +338,6 @@ namespace Fbt.Core
             if (progress >= 1f - Epsilon) unit.Knockback = null;
         }
 
-        void StepDash(Unit unit, DashState dash, float dt)
-        {
-            if (MoveToward(unit, dash.Destination, dash.Speed * dt)) unit.Dash = null;
-            if (dash.AbilityIndex < 0) return;
-
-            var ability = unit.abilities[dash.AbilityIndex];
-            float r2 = dash.HitRadius * dash.HitRadius;
-            // shortcut: hits test the end of each step, not the swept segment; fine while speed * dt < 2 * radius.
-            foreach (var other in units)
-            {
-                if (other == unit || !other.IsAlive || other.Team == unit.Team) continue;
-                if (dash.hitIds.Contains(other.Id)) continue;
-                if (Vector2.DistanceSquared(other.Position, unit.Position) > r2) continue;
-                dash.hitIds.Add(other.Id);
-                ability.OnDashHit(this, unit, other);
-            }
-        }
-
         // Returns true when the unit arrived.
         static bool MoveToward(Unit unit, Vector2 goal, float step)
         {
@@ -333,14 +360,16 @@ namespace Fbt.Core
 
         void Complete(Unit caster, Ability ability, CastTarget target)
         {
-            ability.CooldownRemaining = ability.Cooldown;
+            ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
             caster.LastExecuteAbility = caster.abilities.IndexOf(ability);
             caster.LastExecuteTick = Tick;
             ability.Execute(this, caster, target);
         }
 
-        static void Kill(Unit unit)
+        void Kill(Unit unit)
         {
+            // shortcut: every projectile dies with its source (Lua ikki_e OnOwnerDied); let an ability opt out when one must outlive its caster.
+            projectiles.RemoveAll(p => p.SourceId == unit.Id);
             unit.modifiers.Clear();
             unit.Casting = null;
             unit.MoveTarget = null;

@@ -117,6 +117,44 @@ namespace Fbt.Core.Tests
             public int MeshGroupCount => 1;
             public ulong DefaultMeshGroupMask => 1;
             public IReadOnlyList<int[]> BodyGroups { get; } = new int[0][];
+            /// <summary>Every attachment sits here in model space, axes as the model's.</summary>
+            public Vector3? AttachmentAt;
+            public bool TryAttachment(string name, int sequence, float time, out Matrix4x4 modelSpace)
+            {
+                modelSpace = Matrix4x4.CreateTranslation(AttachmentAt ?? Vector3.Zero);
+                return AttachmentAt.HasValue;
+            }
+        }
+
+        [Test]
+        public void SetControlPointsToModelParticles_Attachment_SetInTheStep_SoChildrenPreSimulateOnIt()
+        {
+            // ikki_e_main: the sword trail child pre-simulates on CP0, which the parent binds to the
+            // model's attach_sword1. No particle of it may start where the effect was spawned.
+            var child = new ParticleSystemDefinition("child.vpcf", @"{ m_flPreSimulationTime = 0.35 m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_ContinuousEmitter"" m_flEmitRate = 15 } ]
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ] }", null);
+            var parent = new ParticleSystemDefinition("parent.vpcf", @"{ m_flConstantLifespan = 10 m_flConstantRadius = 2
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]
+                m_Operators = [ { _class = ""C_OP_SetControlPointsToModelParticles"" m_bAttachment = true m_AttachmentName = ""attach_sword1"" } ]
+                m_Renderers = [ { _class = ""C_OP_RenderModels"" m_bIgnoreNormal = true
+                    m_modelInput = { m_nType = ""PM_TYPE_CONTROL_POINT"" m_nControlPoint = 0 } } ]
+                m_Children = [ { m_ChildRef = ""child.vpcf"" } ] }", p => child);
+            var s = new ParticleSystem(parent, 1);
+            var cp = ControlPoint.At(new Vector3(100f, 0f, 0f));
+            cp.Model = new FakeModel { AttachmentAt = new Vector3(0f, 0f, 30f) };
+            s.SetControlPoint(0, cp);
+            s.Step(1f / 60f);
+
+            // Model space scaled by the radius (2), moved to the particle.
+            var expected = new Vector3(100f, 0f, 60f);
+            Assert.That(Vector3.Distance(s.ControlPoint(0).Position, expected), Is.LessThan(0.01f));
+            var c = s.Children[0];
+            Assert.That(c.Particles.Count, Is.GreaterThan(0));
+            var pos = c.Particles.Vectors(Field.Position);
+            for (int i = 0; i < c.Particles.Count; i++)
+                Assert.That(Vector3.Distance(pos[i], expected), Is.LessThan(0.01f), "particle " + i + " at " + pos[i]);
         }
 
         static List<ModelInstance> Models(ParticleSystem s)

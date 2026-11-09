@@ -3,26 +3,65 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    /// <summary>How a dash may hit, from Lua DashManager:Create params. Plain data.</summary>
+    public struct DashParams
+    {
+        /// <summary>Simulated seconds on the dasher's clock before it ends ("duration"); Lua's default is 1.</summary>
+        public float Duration;
+        /// <summary>Unit hit reach sideways ("radius").</summary>
+        public float HitRadius;
+        /// <summary>Hit reach ahead ("hit_forward_radius"); negative = none, the reach is HitRadius all round.</summary>
+        public float ForwardRadius;
+        /// <summary>Ignore units behind the step's start ("hit_front_only").</summary>
+        public bool FrontOnly;
+        /// <summary>Body size against other attacks ("collision_radius").</summary>
+        public float CollisionRadius;
+        /// <summary>Combat LVL against defenses and other attacks; 0 ignores both.</summary>
+        public int Level;
+        /// <summary>The first hit ends the dash at the contact point ("stop_on_hit").</summary>
+        public bool StopOnHit;
+
+        public static DashParams Default(float hitRadius) => new DashParams
+        {
+            Duration = 1f, HitRadius = hitRadius, ForwardRadius = -1f, CollisionRadius = hitRadius, Level = 1,
+        };
+    }
+
+    /// <summary>Why a dash ended (Lua DashManager on_finish reasons).</summary>
+    public enum DashEnd : byte { Completed, Duration, Hit, Blocked, Collide, Stunned, Interrupted }
+
     // An active dash: plain data so it survives a snapshot and replays the same way.
     public sealed class DashState
     {
         internal readonly List<int> hitIds = new List<int>();
 
-        internal DashState(Vector2 destination, float speed, float hitRadius, int abilityIndex)
+        internal DashState(Vector2 destination, float speed, int abilityIndex, DashParams p)
         {
             Destination = destination;
             Speed = speed;
-            HitRadius = hitRadius;
             AbilityIndex = abilityIndex;
+            Params = p;
         }
 
-        public Vector2 Destination { get; }
+        public Vector2 Destination { get; internal set; }
         /// <summary>Distance per simulated second, on the unit's clock.</summary>
         public float Speed { get; }
-        public float HitRadius { get; }
         /// <summary>Index of the ability that receives hits, or -1.</summary>
         public int AbilityIndex { get; }
+        public DashParams Params { get; }
+        public float HitRadius => Params.HitRadius;
+        /// <summary>Simulated seconds since the start, on the dasher's clock.</summary>
+        public float Elapsed { get; internal set; }
+        /// <summary>A defense deflected it (Lua DashManager:Parry): it now hits both teams except IgnoreId.</summary>
+        public bool Parried { get; internal set; }
+        public int IgnoreId { get; internal set; } = -1;
         public IReadOnlyList<int> HitIds => hitIds;
+
+        // Within one Step only (not snapshot state): where this tick's move started, whether it moved,
+        // reached the destination, and an end decided by a clash.
+        internal Vector2 From;
+        internal bool Moved, Arrived;
+        internal DashEnd? PendingEnd;
     }
 
     /// <summary>
@@ -61,7 +100,7 @@ namespace Fbt.Core
             float dist = offset.Length();
             if (dist <= 0f) return;
             var destination = dist > Range ? caster.Position + offset / dist * Range : target.Point;
-            sim.StartDash(caster, this, destination, Speed, HitRadius);
+            sim.StartDash(caster, this, destination, Speed, DashParams.Default(HitRadius));
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>

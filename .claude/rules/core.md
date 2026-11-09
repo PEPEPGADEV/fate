@@ -1,4 +1,4 @@
-﻿---
+---
 paths:
   - "Assets/Fbt/Core/**"
 ---
@@ -30,5 +30,8 @@ paths:
   same files from disk), set on the ability's properties by a FromData factory.
 - Modifiers with their own state override `Modifier.Write` and `Modifier.Read`.
 - `Simulation.ReadState` validates every count and index: the bytes come from the network.
-- Per-unit step order: modifiers в†’ cooldowns в†’ stun в†’ dash в†’ cast в†’ movement; units in
-  spawn order. Changing it changes gameplay: cover the change with a test.
+- Step order: dash tick reset; per unit in spawn order: modifiers, cooldowns, lock,
+  knockback, stun, turn, then dash move or cast or movement; then dash clashes; then dash
+  hits and ends (SimulationDash.cs); then projectiles (SimulationProjectile.cs). Changing it changes gameplay: cover it with a test.
+- Ability hooks run on the client mirror too: a hook that changes state other than through
+  the authority-only calls is predicted, so it must be deterministic.

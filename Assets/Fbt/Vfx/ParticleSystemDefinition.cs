@@ -229,6 +229,7 @@ namespace Fbt.Vfx
             StopSimulationAfterTime = kv.Float("m_flStopSimulationAfterTime", 1e9f);
             ReadConstants(kv);
             IgnoreSystemFields(kv);
+            GroupId = kv.Int("m_nGroupID");
             ReadDrawFields(kv);
 
             Read(kv, "m_PreEmissionOperators", PreEmissionOperators);
@@ -301,8 +302,10 @@ namespace Fbt.Vfx
             kv.Ignore("m_hLowViolenceDef", "low-violence replacement effect");
             kv.Ignore("m_bEnableNamedValues", "named values are set by the engine API, never by this game");
             kv.Ignore("m_nViewModelEffect", "first-person view model flag");
-            kv.Ignore("m_nGroupID", "read only by the child-group operators (hold/choose children by group), none in this port");
         }
+
+        /// <summary>m_nGroupID: the group this system belongs to among its parent's children (child-group operators).</summary>
+        public int GroupId { get; private set; }
 
         /// <summary>m_bShouldSort: false draws the particles unsorted (VRF does not read it; Source 2 does).</summary>
         public bool ShouldSort { get; private set; } = true;

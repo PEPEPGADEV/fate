@@ -15,6 +15,8 @@ MOBA. Played with friends only: one player hosts, others join.
 - Make design decisions yourself and record them in docs/DECISIONS.md. Ask only when
   genuinely unsure or when a choice is hard to undo. VFX design (roadmap step 5) needs
   the user's agreement first.
+- Before porting an ability's effects from Dota (.vpcf import, new particle classes), ask
+  the user whether to port them or whether they will make the particles in Unity themselves.
 - Visual and feel checks are the user's; logic is verified by tests. When something needs
   their eyes, give a short checklist of what to look at.
 - A port is finished before the user looks, not after. Read the whole reference (every
@@ -25,6 +27,17 @@ MOBA. Played with friends only: one player hosts, others join.
 - Commit only when the user asks.
 - Ports adapt numbers and conventions to this project; never copy Dota or WC3 values
   blindly. No reference videos: analysis comes from source code and data.
+- This game is a hybrid of the two sources, not a copy of either. The WC3 map is the
+  original; the Dota addon is the user's copy of it, bent by Dota's limits.
+  - Mechanics (what a skill does, LVL, defenses, dashes) come from the Dota addon: the user
+    finds them better.
+  - Staging comes from WC3: cast times, timings, pauses, animations and their rates, how
+    long a pose runs, facing during casts, camera shake (docs/WC3_IKKI.md for Ikki), etc.
+  - Anything in the Dota code that only exists to fit or fight the engine (Stop() keeping a
+    turn, override timers cutting poses, CustomModel tricks) is not a mechanic: do not copy
+    it; look at what WC3 does instead.
+  - For every ported skill, compare it with WC3 on these points, take the better one, and
+    record each choice in docs/DECISIONS.md. Ask the user only when it is a gameplay change.
 
 ## Architecture
 
@@ -68,7 +81,10 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 - Play Mode does not advance frames while the editor window is unfocused. To smoke-test
   at runtime, set EditorApplication.isPaused and call EditorApplication.Step() in MCP
   execute_code, then Camera.Render into a RenderTexture and save a PNG. Logic still goes
-  in EditMode tests.
+  in EditMode tests. Never start the FishNet host from execute_code while paused: FishNet
+  floods NullReferenceExceptions (TransportManager SendAsServer). The next Play Mode entry
+  then crashed the editor natively, twice (2026-11-09). Effects alone: `VfxPlayer.Play`
+  with the control points the game sets, no network.
 - Batchmode tests only with the editor closed:
   `& 'H:\Unity\6000.3.28f1\Editor\Unity.exe' -batchmode -projectPath H:\fbt_unity -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
 - Multi-line git commit message: write it to a file in the scratchpad and run git commit

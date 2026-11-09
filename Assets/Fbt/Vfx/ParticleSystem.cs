@@ -191,6 +191,42 @@ namespace Fbt.Vfx
             foreach (var child in Children) child.SetControlPointPosition(c, position);
         }
 
+        /// <summary>VRF ControlPoint.SetOrientation: writes the axes only, here and in every child.</summary>
+        public void SetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
+        {
+            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
+            ref var cp = ref controlPoints[c];
+            if (cp.Forward != forward || cp.Left != left || cp.Up != up || !controlPointSet[c]) StampChange(c);
+            cp.Forward = forward;
+            cp.Left = left;
+            cp.Up = up;
+            HighestControlPoint = Math.Max(HighestControlPoint, c);
+            controlPointSet[c] = true;
+            foreach (var child in Children) child.SetControlPointOrientation(c, forward, left, up);
+        }
+
+        /// <summary>VRF ControlPoint.Orientation setter: forward along <paramref name="direction"/> (zero: the default axes), left and up from VectorVectors.</summary>
+        public void SetControlPointDirection(int index, Vector3 direction)
+        {
+            if (direction == Vector3.Zero) { SetControlPointOrientation(index, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ); return; }
+            var forward = Vector3.Normalize(direction);
+            Vector3 left, up;
+            if (MathF.Abs(forward.X) < 0.001f && MathF.Abs(forward.Y) < 0.001f) { left = Vector3.UnitY; up = new Vector3(-forward.Z, 0f, 0f); }
+            else
+            {
+                var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
+                left = -right;
+                up = Vector3.Normalize(Vector3.Cross(right, forward));
+            }
+            SetControlPointOrientation(index, forward, left, up);
+        }
+
+        /// <summary>VRF CollectChildStatesInGroup: the direct children whose definition has m_nGroupID <paramref name="groupId"/>, in order.</summary>
+        public IEnumerable<ParticleSystem> ChildrenInGroup(int groupId)
+        {
+            foreach (var child in Children) if (child.Definition.GroupId == groupId) yield return child;
+        }
+
         /// <summary>VRF StepFraction: where <paramref name="time"/> falls in the step being simulated, 1 at its end.</summary>
         public float StepFraction(float time)
         {
@@ -357,21 +393,27 @@ namespace Fbt.Vfx
         }
 
         /// <summary>
-        /// VRF SkipToTime on the first frame: emitters resimulate the time before
-        /// m_flPreSimulationTime (a continuous emitter its last 4 s), then children skip likewise.
+        /// VRF SkipToTime on the first frame: the clock jumps to m_flPreSimulationTime, then emitters
+        /// resimulate the time before it (a continuous emitter its last 4 s) in whole maximum steps
+        /// (VRF Resimulate). The clock ends where the last step ends, which may pass the requested time:
+        /// pulling it back would leave particles created after the system's age.
         /// </summary>
         void PreSimulate(float time)
         {
             SimulateFirstFrame();
+            UpdatePreviousControlPoints(time - Age);
+            Age = time;
             float from = time;
             foreach (var e in Definition.Emitters)
             {
                 float start = e.ResimulateFrom(this, time);
                 if (start < from) from = start;
             }
-            Age = Math.Max(0f, from);
-            for (float t = Age; time > t; t += Definition.MaximumTimeStep) SimulateFrame(Definition.MaximumTimeStep);
-            Age = time;
+            for (float t = Math.Max(0f, from); time > t; t += Definition.MaximumTimeStep)
+            {
+                Age = t;
+                SimulateFrame(Definition.MaximumTimeStep);
+            }
         }
 
         void SimulateStep(float step)

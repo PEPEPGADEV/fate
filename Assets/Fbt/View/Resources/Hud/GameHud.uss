@@ -1,0 +1,69 @@
+#hud-root { position: absolute; left: 0; right: 0; top: 0; bottom: 0; color: rgb(233, 228, 214); font-size: 14px; }
+Label { -unity-text-align: middle-left; }
+.panel { background-color: rgba(14, 19, 23, 0.97); border-color: rgb(91, 79, 56); border-width: 1px; }
+.top-row { position: absolute; left: 24px; right: 24px; top: 20px; flex-direction: row; justify-content: space-between; align-items: flex-start; }
+.brand { flex-direction: row; align-items: center; padding: 10px 18px; border-left-width: 3px; border-left-color: rgb(194, 163, 102); }
+.brand-title { font-size: 29px; -unity-font-style: bold; color: rgb(214, 186, 130); margin-right: 16px; }
+.brand-copy { justify-content: center; }
+.eyebrow { font-size: 11px; letter-spacing: 2px; color: rgb(184, 164, 125); }
+.muted { color: rgb(128, 141, 146); font-size: 12px; }
+.match { position: absolute; left: 50%; translate: -50% 0; min-width: 190px; align-items: center; padding: 9px 28px; border-top-width: 2px; border-top-color: rgb(194, 163, 102); }
+.clock { font-size: 27px; letter-spacing: 3px; margin-top: 2px; }
+.session { align-items: flex-end; }
+Button { background-color: rgb(31, 39, 44); color: rgb(227, 222, 209); border-width: 1px; border-color: rgb(81, 83, 77); border-radius: 2px; height: 40px; margin: 0; padding: 0 16px; font-size: 12px; letter-spacing: 1px; }
+Button:hover, Button:focus { background-color: rgb(57, 58, 49); border-color: rgb(207, 177, 116); color: rgb(255, 239, 206); }
+Button:active { background-color: rgb(80, 69, 45); }
+.menu-button { height: 33px; margin-top: 8px; }
+.speed-badge { position: absolute; top: 104px; left: 0; right: 0; -unity-text-align: middle-center; color: rgb(224, 191, 126); font-size: 12px; letter-spacing: 2px; }
+.bottom-anchor { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; width: 900px; align-items: center; }
+.deck { width: 900px; height: 154px; flex-direction: row; align-items: center; padding: 12px; border-top-width: 2px; border-top-color: rgb(168, 140, 89); }
+.portrait { width: 105px; height: 145px; flex-shrink: 0; margin-top: -21px; margin-right: 17px; background-image: url("ikki_portrait.png"); background-size: cover; background-position: center; border-width: 1px; border-color: rgb(143, 120, 78); justify-content: flex-end; }
+.portrait-name { background-color: rgba(12, 17, 22, 0.9); padding: 5px; -unity-text-align: middle-center; letter-spacing: 3px; color: rgb(214, 186, 130); font-size: 12px; }
+.hero-info { width: 250px; margin-right: 22px; }
+.hero-name { font-size: 19px; letter-spacing: 1px; -unity-font-style: bold; }
+.hero-state { color: rgb(179, 164, 130); font-size: 10px; letter-spacing: 2px; margin-top: 3px; margin-bottom: 13px; }
+.health-track { height: 23px; background-color: rgb(31, 42, 39); border-width: 1px; border-color: rgb(92, 117, 87); }
+#health-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgb(86, 139, 105); }
+#health-fill.low-health { background-color: rgb(174, 67, 64); }
+#health { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 12px; -unity-font-style: bold; text-shadow: 0 1px 2px rgb(0, 0, 0); }
+.stats { font-size: 11px; color: rgb(158, 168, 163); margin-top: 10px; }
+.abilities { flex-direction: row; margin-right: 20px; }
+.ability { width: 80px; margin-right: 9px; align-items: center; }
+.ability-image { width: 78px; height: 78px; border-width: 1px; border-color: rgb(123, 115, 94); background-size: cover; overflow: hidden; }
+.icon-q { background-image: url("ikki_q.png"); }
+.icon-w { background-image: url("ikki_w.png"); }
+.icon-e { background-image: url("ikki_e.png"); }
+.ability:hover .ability-image, .ability:focus .ability-image, .ability.recast .ability-image, .ability.casting .ability-image { border-color: rgb(244, 209, 128); border-width: 2px; }
+.ability.recast .ability-name { color: rgb(250, 204, 113); }
+.ability.casting .ability-name, .ability.casting .cooldown { color: rgb(130, 255, 151); }
+.ability.casting .ability-image { border-color: rgb(77, 230, 102); }
+.ability-progress { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.cooldown { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 29px; -unity-font-style: bold; text-shadow: 0 1px 3px black; }
+.keycap { position: absolute; left: 3px; bottom: 3px; width: 22px; height: 20px; -unity-text-align: middle-center; background-color: rgb(17, 24, 29); color: rgb(236, 218, 179); border-width: 1px; border-color: rgb(133, 119, 91); font-size: 12px; }
+.ability-name { font-size: 11px; margin-top: 6px; }
+.unavailable .abilities { opacity: 0.45; }
+.controls { border-left-width: 1px; border-left-color: rgb(64, 67, 61); padding-left: 16px; flex-grow: 1; }
+.controls Label { margin-bottom: 7px; font-size: 12px; }
+.bottom-hint { font-size: 10px; color: rgb(154, 166, 165); margin-top: 7px; text-shadow: 0 1px 2px black; }
+.ability-tooltip { display: none; width: 360px; align-self: center; margin-bottom: 12px; padding: 18px 22px; border-top-width: 2px; border-top-color: rgb(194, 163, 102); }
+.tooltip-title { font-size: 18px; color: rgb(227, 202, 153); -unity-font-style: bold; }
+.tooltip-body { white-space: normal; font-size: 14px; color: rgb(194, 202, 200); margin-top: 10px; }
+.overlay { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(4, 9, 14, 0.65); align-items: center; justify-content: center; }
+.lobby-card, .menu-card { width: 420px; padding: 30px; border-top-width: 3px; border-top-color: rgb(194, 163, 102); }
+.lobby-title { font-size: 29px; -unity-font-style: bold; margin-top: 13px; margin-bottom: 13px; }
+.lobby-copy { color: rgb(160, 173, 176); font-size: 14px; white-space: normal; margin-bottom: 24px; }
+.primary { background-color: rgb(148, 119, 65); border-color: rgb(205, 174, 115); color: rgb(255, 245, 222); -unity-font-style: bold; height: 46px; }
+.primary:hover, .primary:focus { background-color: rgb(175, 143, 79); }
+.address-label { margin-top: 22px; margin-bottom: 7px; }
+#address { margin: 0 0 8px 0; height: 38px; }
+#address .unity-text-field__input { background-color: rgb(9, 15, 19); color: rgb(222, 225, 217); border-color: rgb(69, 81, 82); border-width: 1px; border-radius: 2px; padding: 0 12px; font-size: 14px; }
+.lobby-hint { color: rgb(126, 142, 146); font-size: 11px; margin-top: 20px; white-space: normal; -unity-text-align: middle-center; }
+#menu { display: none; }
+.menu-heading { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+#close-menu { height: 30px; font-size: 10px; padding: 0 10px; }
+.section-title { margin-top: 20px; margin-bottom: 10px; font-size: 11px; color: rgb(181, 163, 130); letter-spacing: 1px; }
+.speed-options { flex-direction: row; }
+.speed-options Button { flex-grow: 1; margin-right: 4px; padding: 0 8px; }
+.diagnostics { white-space: normal; font-size: 12px; color: rgb(155, 171, 175); }
+.disconnect { margin-top: 25px; color: rgb(222, 156, 145); border-color: rgb(109, 67, 62); }
+#wtf .unity-toggle__checkmark { background-color: rgb(22, 30, 32); border-width: 1px; border-color: rgb(145, 129, 93); }

@@ -1,4 +1,5 @@
-﻿using NUnit.Framework;
+﻿using System.Linq;
+using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
@@ -31,6 +32,9 @@ namespace Fbt.Core.Tests
 			  source_filename = resource:""models/heroes/ikki/htyh2222.fbx"" },
 			{ _class = ""AnimFile"" name = ""death"" looping = false start_frame = 110 end_frame = 188 fade_out_time = 0.1 },
 		] },
+		{ _class = ""AttachmentList"" children = [
+			{ _class = ""Attachment"" name = ""attach_sword1"" parent_bone = ""bone_014"" relative_origin = [ 105.0, 0.0, 0.0 ] relative_angles = [ 10.0, 20.0, 30.0 ] weight = 1.0 ignore_rotation = false },
+		] },
 		{ _class = ""BodyGroupList"" children = [
 			{ _class = ""BodyGroup"" name = ""geoset3"" children = [
 				{ _class = ""BodyGroupChoice"" name = ""hidden"" meshes = [ ] },
@@ -58,6 +62,11 @@ namespace Fbt.Core.Tests
 
             Assert.That(m.HiddenNodes, Is.EqualTo(new[] { "Geoset_3", "Geoset_9" }));
             Assert.That(m.Materials["imported material 1"], Is.EqualTo("htyh_notrans"));
+
+            var a = m.Attachments.Single();
+            Assert.That((a.Name, a.ParentBone, a.IgnoreRotation), Is.EqualTo(("attach_sword1", "bone_014", false)));
+            Assert.That(a.Origin, Is.EqualTo(new System.Numerics.Vector3(105f, 0f, 0f)));
+            Assert.That(a.Angles, Is.EqualTo(new System.Numerics.Vector3(10f, 20f, 30f)));
             Assert.That(m.Scale, Is.EqualTo(1.25f));
         }
 

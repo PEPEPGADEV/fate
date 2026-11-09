@@ -21,7 +21,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - `Simulation` is the world. Fixed tick `Simulation.TickRate` (60 Hz). Entry points:
   `Simulation.Spawn`, `Simulation.Apply`, `Simulation.IssueMove`, `Simulation.IssueCast`,
-  `Simulation.StartDash`, `Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
+  `Simulation.StartDash`, `Simulation.LaunchProjectile`, `Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
   `Simulation.ApplyKnockback`, `Simulation.ApplyDefense`, `Simulation.ResolveDefense`,
   `Simulation.UnitsInRadius`, `Simulation.Step`.
 - Units: distances in game units (100 = 1 m), durations and speeds in simulated seconds.
@@ -32,35 +32,55 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - Input: an `Order` (move, or cast by ability index at a point) through
   `Simulation.Apply`, which rejects NaN/∞ and bad indexes. A dead, stunned, casting,
   dashing or post-cast-locked (`Unit.LockRemaining`) unit drops orders (the source buffers
-  them; not built).
+  them; not built). An order for a slot casts its `Ability.ActiveForm` (Lua spellbook
+  swaps: Ikki's E slot casts the recast while the marker flies); `Ability.CanCast` adds
+  conditions.
 - Movement: straight line to `Unit.MoveTarget` at `Unit.MoveSpeed`. No pathing or
   collision yet. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
-  faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned. Units
+  faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned; a cast
+  freezes it at its start (WC3). Units
   move while still turning (Dota waits).
 - Knockback (`KnockbackState`): a linear push over a duration of its caster's clock, also
-  while stunned; replaces a dash. `Simulation.ApplyKnockback`.
-- Defense (`DefenseModifier`, Lua CustomDefense regular slot): LVL, frontal arc, parry kind.
-  `Simulation.ResolveDefense` returns `DefenseResult`: outside the arc or LVL 0 no defense,
-  attack LVL at most the defense's blocked (or parried with `Simulation.DeflectNormal`),
-  stronger pierced and the defense ends. No attack resolves against it yet: projectiles and
-  enemy dashes with LVL come with later abilities.
-- Cast events: `Unit.LastCastTick` / `Unit.LastExecuteTick` with their ability indexes, in
-  snapshots, for the view's clips and effects.
-- Cast: one at a time. Completion starts the full cooldown, then `Ability.Execute`.
-  `Ability.CastTime` of 0 executes at once. Stun interrupts a cast: no effect, full
-  cooldown (source rule).
-- Dash (`DashState`): straight line to a point; ends on arrival, stun or death; calls
-  `Ability.OnDashHit` once per enemy; hit test at the end of each step. `LinearDash` is the
-  first dash ability (instant, capped at `LinearDash.Range`).
+  while stunned; a running dash goes on. `Simulation.ApplyKnockback`.
+- Defense (`DefenseModifier`, Lua CustomDefense regular slot): LVL, frontal arc, parry kind,
+  the ability that gave it (`DefenseModifier.SourceAbility`). `Simulation.ResolveDefense`
+  returns `DefenseResult`: outside the arc or LVL 0 no defense, attack LVL at most the
+  defense's blocked (or parried with `Simulation.DeflectNormal`, then the source hears
+  `Ability.OnDefenseParried`), stronger pierced and the defense ends.
+  `Simulation.RemoveDefense` ends one given by an ability.
+- Cast events: `Unit.LastCastTick` / `Unit.LastExecuteTick` with their ability indexes,
+  `Unit.LastDashEndTick` with `Unit.LastDashEnd`, `Unit.LastParriedTick`; in snapshots, for
+  the view's clips and effects.
+- Cast: one at a time. `Ability.OnCastStart` at the start; completion starts the full
+  cooldown, then `Ability.Execute`. `Ability.CastTime` of 0 executes at once.
+  `Simulation.CompleteCast` finishes one early. Stun interrupts a cast: no effect, full
+  cooldown (source rule), `Ability.OnCastInterrupted`. `Simulation.Wtf` (test mode, in
+  snapshots): no cooldown starts.
+- Dash (`DashState`, SimulationDash.cs; Lua DashManager and CombatColliderManager): a
+  straight line to a point on the dasher's clock, shaped by `DashParams` (duration, side
+  and forward hit reach, front-only, collision radius, LVL, stop on hit). Each tick, in
+  order: every dash moves inside its unit's step; enemy dashes that touch this tick
+  (`Simulation.ContactTime`) clash by LVL, the lower (both when equal) stopping at the
+  contact; then each moved dash tests the units along its segment, nearest first: a
+  defense may block it or deflect it (the route mirrored aside, now hitting both teams but
+  the defender), else `Ability.OnDashHit`, and `DashParams.StopOnHit` ends it at the
+  contact. The end (`DashEnd`) calls `Ability.OnDashFinish`. Units have a hull of
+  `Simulation.HullRadius`. `LinearDash` is the prototype's dash.
+- Projectile (`Projectile`, SimulationProjectile.cs; Lua ProjectileManagerEx linear): flies
+  straight on its source's clock, optionally slower after a distance
+  (`Projectile.SlowAfter`), until its distance or lifetime runs out; moved after the
+  dashes, in launch order; dies with its source. `Simulation.ProjectileOf`,
+  `Simulation.DestroyProjectile`. No hits, defenses or clashes yet (only Ikki's marker uses it).
 - Modifiers: `Modifier` with `Modifier.Remaining` on the parent's clock. Re-applying the
-  same type from the same caster keeps the later deadline. `StunModifier` exists;
+  same type from the same caster keeps the later deadline. `StunModifier`,
+  `InvisibleModifier` (ends when its unit starts a cast or deals damage) exist;
   `ModifierTypes` gives each class its network id.
 - Damage: `Simulation.ApplyDamage` returns damage dealt. At 0 HP the unit dies: modifiers,
   cast, dash and move order are cleared; dead units are skipped by the step and targeting.
   No damage types, armor or invulnerability yet.
 - `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`); the key
   travels in snapshots. Numbers come from `HeroData`.
-- Heroes: one file per hero under Core/Heroes. `IkkiQ` (Ikki.cs): see docs/ABILITIES.md.
+- Heroes: one file per hero under Core/Heroes. `IkkiQ`, `IkkiW`, `IkkiE`, `IkkiEE` (Ikki.cs): see docs/ABILITIES.md.
 - Mirror mode: `Simulation.IsAuthority` false never applies damage or modifiers.
 - Snapshots: `Simulation.WriteState` and `Simulation.ReadState`, full world as bytes.
 
@@ -109,15 +129,35 @@ On the Game View scene object:
   (only smoothed); clip by state: death, dash (spell_one), run above a drawn speed,
   stand. A new cast (`Unit.LastCastTick`) plays the ability's clip from frame 0 for its
   cast time plus tail, dropped when interrupted; a completion (`Unit.LastExecuteTick`)
-  spawns its effect at the drawn unit. Both come from `AbilityVisual`, per ability type.
-  Predicted casts re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  spawns its effect at the drawn unit and may start a dash clip, frozen after a set part
+  of the dash; the dash end (`Unit.LastDashEndTick`) resumes it for the recovery or drops
+  it, and spawns the hit and finish effects; `Unit.LastParriedTick` the parry burst.
+  Effects can follow their unit (CP0 each frame). After its lock an action clip may play on
+  until the unit gets an order (WC3 staging); completions can shake the own player's camera
+  (`FollowCamera.Shake`). All from `AbilityVisual`, per ability
+  type. Predicted events re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  Projectiles draw their `AbilityVisual.ProjectileEffect` from the predicted world; one that
+  ran out ends its effect, one removed early drops it. Invisible enemies are not drawn.
   `UnitViews.Own` is the drawn own unit.
 - `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
 - `FollowCamera` (on Main Camera): keeps its scene offset and follows `UnitViews.Own`
-  with a short smoothing.
-- `PlayerInput`: hold right mouse to move, Q casts the first ability (Ikki Q, along the facing).
+  with a short smoothing; the mouse wheel scales that offset (closer or farther, same angle);
+  `FollowCamera.Shake` jitters it (WC3 camera noise).
+- `PlayerInput`: hold right mouse to move, Q / W / E cast abilities 0 / 1 / 2 at the cursor point.
 - The game scene (SampleScene) has a `VfxPlayer` for ability effects.
-- `ConnectionHud`: IMGUI Host / Join / Stop, pending inputs, resim time, others' delay.
+- `ConnectionHud`: UI Toolkit HUD from `Assets/Fbt/View/Resources/Hud`: Ikki's model
+  portrait, live health, attributes, Q/W/E icons, radial cooldown masks and counters,
+  green radial cast overlay using the same full-icon reveal as cooldown (native vector drawing),
+  status and E's recast highlight. Hover/focus shows ability descriptions.
+  Directional UI navigation is suppressed during combat to keep WASD from opening tooltips;
+  Tab focus and pointer hover still work, and menu/lobby navigation is unchanged.
+  Host / Join lives in the lobby; F10 opens the connection menu with diagnostics, disconnect and the
+  host's WTF toggle (`GameNet.Wtf`). Local Host with one connection also has preview speed
+  buttons (0.1x / 0.25x / 0.5x / 1x): Unity time and FishNet tick frequency slow together,
+  preserving simulation steps and VFX motion. Normal speed returns on disconnect, a second
+  connection, or disabling the HUD.
+  `PlayerInput` and `FollowCamera` use `ConnectionHud.BlocksWorldInput` to prevent movement,
+  casts and zoom through the HUD or an open menu. Panel settings scale with screen width.
 - `WorldScale`: simulation ↔ Unity coordinates.
 
 ## Models (`Assets/Art`, `Assets/Fbt/Tools/Editor`)
@@ -134,8 +174,10 @@ with the FBX, .vmdl, .vmat and .png copied from the addon. `VmdlModelImporter` i
 - An animation-only FBX (no own .vmdl): the vmdl in its folder that names it as a clip
   source; only those clips are cut. Clips with end_frame -1 are skipped.
 
-Parsing is in Core: `Kv3` (KV3 text) and `VmdlModel`. Attachments and hitboxes in the
-vmdl are not read yet.
+- Attachments (`VmdlModel.Attachments`): each becomes an empty child of its parent bone named
+  as in the vmdl, so effects find it on any instance (handedness flip: x negated).
+
+Parsing is in Core: `Kv3` (KV3 text) and `VmdlModel`. Hitboxes in the vmdl are not read yet.
 
 ## Data
 
@@ -222,7 +264,15 @@ reasons: docs/DECISIONS.md.
   importer, which also lists models and override materials it could not find).
   `Effect.SetControlPointModel` binds a model prefab to a control point, and optionally a
   scene instance of it as its live object (`SceneModelObject`: scale against the prefab,
-  the legacy clip playing with the most weight).
+  the legacy clip playing with the most weight). After placing a copy, the drawer binds the
+  control points `SetControlPointsToModelParticles` gives its particle to the copy's model and
+  object (VRF RenderModels.BindControlPoints). With an attachment named, the operator itself
+  places those points during the step: it asks the system's `RenderModels` for the particle's
+  pose and the model for the attachment there (`IParticleModel.TryAttachment`;
+  `UnityParticleModel` samples a hidden copy). Children step after their parent, so their
+  first frame and pre-simulation already start on the attachment.
+  Child-group operators find children by `ParticleSystemDefinition.GroupId`
+  (`ParticleSystem.ChildrenInGroup`).
   `VfxLibrary` loads effects, textures, models and override .vmat from Resources. `VfxPreview` in the VfxPreview
   scene replays one effect for looking at it: CP0 follows the object live, other control
   points are raw values or positions. CP0 and position control points are also markers in

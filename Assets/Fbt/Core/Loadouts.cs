@@ -25,6 +25,11 @@ namespace Fbt.Core
                     // shortcut: base attributes only; hero levels and stat gains come with rounds.
                     unit.Agility = Kv1.Float(HeroData.Hero(IkkiHero), "AttributeBaseAgility");
                     unit.AddAbility(IkkiQ.FromData());
+                    unit.AddAbility(IkkiW.FromData());
+                    // Slot 2 is E; its recast lives in slot 3 and is cast through E's slot (IkkiE.ActiveForm).
+                    var e = unit.AddAbility(IkkiE.FromData());
+                    e.Recast = unit.AddAbility(IkkiEE.FromData());
+                    e.Recast.Marker = e;
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

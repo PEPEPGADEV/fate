@@ -23,6 +23,13 @@ namespace Fbt.Core
         public override bool Stuns => true;
     }
 
+    /// <summary>
+    /// Lua modifier_custom_invisible: enemies do not see the unit. Ends when the unit starts a cast or
+    /// deals damage (<see cref="Simulation.IssueCast"/>, <see cref="Simulation.ApplyDamage"/>).
+    /// </summary>
+    // shortcut: no true sight (Lua modifier_truesight): nothing reveals an invisible unit.
+    public sealed class InvisibleModifier : Modifier { }
+
     public enum ParryKind : byte { None, Deflect, Reflect }
 
     /// <summary>
@@ -36,12 +43,15 @@ namespace Fbt.Core
         /// <summary>Full arc in degrees around the facing; 360 covers every side.</summary>
         public float Angle { get; internal set; } = 360f;
         public ParryKind Parry { get; internal set; }
+        /// <summary>Index of the parent's ability that gave it and hears its parries, or -1.</summary>
+        public int SourceAbility { get; internal set; } = -1;
 
         internal override void Write(BinaryWriter w)
         {
             w.Write(Level);
             w.Write(Angle);
             w.Write((byte)Parry);
+            w.Write(SourceAbility);
         }
 
         internal override void Read(BinaryReader r)
@@ -49,7 +59,9 @@ namespace Fbt.Core
             Level = r.ReadInt32();
             Angle = r.ReadSingle();
             byte parry = r.ReadByte();
-            if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.Reflect)
+            SourceAbility = r.ReadInt32();
+            if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.Reflect
+                || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
                 throw new InvalidDataException("Bad defense modifier.");
             Parry = (ParryKind)parry;
         }
@@ -66,6 +78,7 @@ namespace Fbt.Core
         {
             Register<StunModifier>();
             Register<DefenseModifier>();
+            Register<InvisibleModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

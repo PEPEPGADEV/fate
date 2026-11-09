@@ -1,44 +1,41 @@
 # Status
 
-Snapshot of where the project stands. Rewritten in full by /handoff at the end of every
-session; history is in git. Last update: 2026-11-08.
+Snapshot of the project; history is in git. Last update: 2026-11-09.
 
 ## Where we are
 
-Step 6 started: Ikki Q is the first ported ability (docs/ABILITIES.md). Every player spawns
-as Ikki. Step 5 (VFX) runs in the background by need: 166 of 352 effects fully supported;
-the user accepted the afterimage look. The user has not yet played Ikki Q.
+Step 6: Ikki Q/W/E and E's recast work; every player spawns as Ikki. The scene has a
+UI Toolkit MOBA HUD. E's projectile effect matches the Dota particle editor in pose and
+sword trail. Its ghost keeps a glassy stand-in for Dota's smoke material, by the user's call.
+Visual acceptance of Q/W/E in a two-player game is still pending.
 
-## Last session (2026-11-08)
+## Last session (2026-11-09)
 
-- Committed the VFX work (1bf7a17): model renderers, afterimages, faded own materials.
-- Ikki Q in Core (`IkkiQ`, tested): numbers from the addon KV (`HeroData`, `Kv1`), facing
-  with Dota turn rate, knockback on the caster's clock, `DefenseModifier` with
-  `Simulation.ResolveDefense` (nothing attacks into it yet), post-cast lock, cast events.
-- View: `AbilityVisual` plays attack_2 and spawns ikki_slash from the cast events; the game
-  scene got a `VfxPlayer`. Play Mode check on the host: a dummy in front took 162.5, was
-  pushed 75, the clip and the slash showed. 80/80 tests pass.
-- Decided: port by need from the first hero, not by coverage count (user agreed).
-- Committed Ikki Q (2f26fdc). Headless two-player tests over a 5-tick delay: own strike's
-  cast event shows once, hit/stun/push arrive from the server; a remote Q stuns and pushes
-  the own unit. A cast in a connection's first round trip moved its tick per snapshot and
-  replayed the clip: the view now treats a move inside `Ability.MinRecastTicks` as the same cast.
+- C_OP_SetControlPointsToModelParticles now places attachment points in the step, as Source
+  does. E's sword trail no longer pre-simulates at the spawn point, which had made it drop
+  to the ground and jump back. A test covers it.
+- `UnityParticleModel.TryAttachment` poses a hidden copy, drawn with `forceRenderingOff`
+  because `Bodygroups` re-enables renderers.
+- The rope width was checked against the data and the editor video and was found correct.
+  Dota's wide smoke streaks are the ghost's legs drawn with its override material.
+- Two editor crashes: the FishNet host was started from execute_code while the editor was
+  paused, and the next Play Mode entry crashed natively. The trap is in CLAUDE.md.
+- New user rule: ask before porting an ability's Dota effects (they may make them in Unity).
 
 ## Not committed
 
-Two network tests for Ikki Q, cast event dedupe in UnitViews, `Ability.MinRecastTicks`.
+Everything since 1795bd8: W, dash, E, projectiles, invisibility, VFX classes, attachments,
+HUD, docs. No commit was requested.
 
 ## Open threads, in order
 
-1. User plays Ikki Q with two players (Multiplayer Play Mode): facing, sector, stun,
-   knockback, clip timing and the slash effect. Hold right mouse to move, Q to strike.
-2. Next Ikki ability by the user's choice (W dash, E projectile...). The first attack with a
-   LVL wires `Simulation.ResolveDefense` and the deflect.
-3. Ikki's move speed is the prototype's 300 and the turn rate an assumed 0.6: check against
-   Dota's Juggernaut values.
-4. Order buffer during casts and locks (Lua AbilityOrderBuffer), when quick combos need it.
-5. Sounds: no audio yet (Ikki.YH-Q and the rest).
-6. VFX by need: Len and Strashilka models, classes the next abilities' effects use.
-7. Before playing over the internet: snapshots on the unreliable channel, inputs sent with
-   the last 3–4 frames; a 1–2 frame input buffer on the server if corrections show up.
-8. If dashes aimed at moving targets miss: capped server-side lag compensation (~100 ms).
+1. User checks E in game, at slow speed: the trail starts on the sword; nothing at the spawn point.
+2. Two-player check: HUD belongs to the local hero, W clash/recovery, E invisibility.
+3. Ikki F, then R/D/T. Ask about each ability's VFX (port or the user makes it in Unity).
+   The first hitting projectile brings hits, defenses and clashes.
+4. Confirm base movement speed and turn rate against the source; add order buffering if needed.
+5. Sounds, hero-specific models, rounds, masters and shop; no mana/inventory/minimap yet.
+6. Importer: honour vtex NumMipLevels (star_flare_symmetric has none in Dota), when
+   effects are ported again.
+7. Before internet play: unreliable snapshots, redundant inputs and possibly an input buffer.
+8. Add bounded server-side lag compensation if aimed dashes miss moving targets.

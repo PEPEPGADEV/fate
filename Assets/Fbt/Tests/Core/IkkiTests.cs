@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 using static Fbt.Core.Tests.TestTime;
@@ -101,6 +102,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ParryKind.Deflect, d.Parry);
             Assert.IsFalse(sim.IssueMove(ikki, new Vector2(100f, 0f)), "post-cast lock");
             Run(IkkiQ.PostCastLock);
+            sim.Step(); // 0.14 s is 8.4 ticks: the lock ends on the 9th
             Assert.IsTrue(sim.IssueMove(ikki, new Vector2(100f, 0f)));
             Run(0.2);
             Assert.AreEqual(0, ikki.Modifiers.Count, "defense lasts 0.2 s");
@@ -204,6 +206,283 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(link.ServerUnit.Position.X, own.Position.X, 0.01f);
             Assert.AreEqual(link.ServerUnit.Position.Y, own.Position.Y, 0.01f, "the move ordered during the stun is not predicted through it");
             Assert.Greater(own.Position.X, 70f, "pushed away from the striker");
+        }
+
+        // Turns a unit to face a direction within one tick (a 1-unit step there at a huge turn rate).
+        void TurnTo(Unit u, Vector2 direction)
+        {
+            float rate = u.TurnRate;
+            u.TurnRate = 1000f;
+            sim.Apply(u, Order.Move(u.Position + Vector2.Normalize(direction)));
+            sim.Step();
+            u.TurnRate = rate;
+        }
+
+        const float WDamage = 65f * 3.5f;
+
+        [Test]
+        public void Cast_FreezesFacing_AnUnfinishedTurnStops()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Move(new Vector2(0f, 1000f))); // a 90 degree turn, several ticks at 0.6 rad / 0.03 s
+            sim.Step();
+            var atCast = ikki.Facing;
+            Assert.Greater(Vector2.Dot(atCast, Vector2.UnitX), 0.1f, "still mid-turn");
+            sim.Apply(ikki, Order.Cast(0, Vector2.Zero));
+            Run(0.3);
+            Assert.AreEqual(atCast.X, ikki.Facing.X, 1e-5f, "Q strikes where Ikki faced when cast");
+            Assert.AreEqual(atCast.Y, ikki.Facing.Y, 1e-5f);
+        }
+
+        [Test]
+        public void W_NumbersComeFromTheAddonKv()
+        {
+            var w = (IkkiW)Ikki(0).Abilities[1];
+            Assert.AreEqual(IkkiW.StanceTime, w.CastTime, 1e-6f, "WC3 stance, not the KV's 0.35");
+            Assert.AreEqual(18f, w.Cooldown);
+            Assert.AreEqual(2551.5f, w.DashSpeed);
+            Assert.AreEqual(650f, w.DashDistance);
+            Assert.AreEqual((150f, 90f, 120f), (w.DashHitRadius, w.DashForwardRadius, w.CollisionRadius));
+            Assert.AreEqual((260f, 230f, 3.5f, 1f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
+        }
+
+        [Test]
+        public void W_StanceDefends_DashStopsAtFirstEnemy_StrikesAround()
+        {
+            var ikki = Ikki(0);
+            var first = Dummy(1, 400f);
+            var beside = Dummy(1, 400f, 100f);
+            var far = Dummy(1, 400f, 300f);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            var stance = (DefenseModifier)ikki.Modifiers[0];
+            Assert.AreEqual((1, 180f, ParryKind.Deflect, 1), (stance.Level, stance.Angle, stance.Parry, stance.SourceAbility));
+            Run(IkkiW.StanceTime);
+            Assert.IsNull(ikki.Casting);
+            Assert.IsNotNull(ikki.Dash, "the stance ends into the dash");
+            Assert.IsEmpty(ikki.Modifiers, "the stance defense ends with the cast");
+            Run(0.3);
+
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(DashEnd.Hit, ikki.LastDashEnd);
+            // Stops where the forward reach (90 + hull 24) touches the first target.
+            Assert.AreEqual(400f - 90f - Simulation.HullRadius, ikki.Position.X, 0.01f);
+            Assert.AreEqual(2000f - WDamage, first.Health, 1e-3f);
+            Assert.AreEqual(2000f - WDamage, beside.Health, 1e-3f, "the strike around the stop point hits the next one");
+            Assert.AreEqual(2000f, far.Health, "outside hit_radius");
+            Assert.IsTrue(first.IsStunned && beside.IsStunned);
+            Assert.Greater(first.Position.X, 400f + 70f, "pushed along the dash");
+        }
+
+        [Test]
+        public void W_DashWithoutHit_RunsItsDistance_ThenLocks()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
+            Run(IkkiW.StanceTime);
+            int ticks = 0;
+            while (ikki.Dash != null) { sim.Step(); ticks++; }
+
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.AreEqual(650f, ikki.Position.X, 0.01f);
+            Assert.AreEqual(Ticks(650.0 / 2551.5) + 1, ticks, "650 / 2551.5 s, the last tick clipped");
+            Assert.AreEqual(IkkiW.PostCastLock, ikki.LockRemaining, 1e-6f);
+            Assert.IsFalse(sim.Apply(ikki, Order.Move(Vector2.Zero)), "recovery lock");
+        }
+
+        [Test]
+        public void W_StanceParry_DeflectsTheAttack_AndCountersOneLevelHigher()
+        {
+            var defender = Ikki(0);
+            var attacker = Ikki(1, 700f);
+            TurnTo(attacker, -Vector2.UnitX);
+            sim.Apply(attacker, Order.Cast(1, Vector2.Zero));
+            Run(0.3);
+            sim.Apply(defender, Order.Cast(1, Vector2.Zero));
+
+            for (int i = Ticks(0.34); i > 0 && defender.Casting != null; i--) sim.Step();
+            Assert.IsNull(defender.Casting, "the parry completed the stance early");
+            Assert.AreEqual(2, defender.Dash.Params.Level, "counter dash one LVL higher");
+            Assert.IsTrue(attacker.Dash.Parried, "the attacking dash was deflected aside");
+            Assert.AreEqual(sim.Tick, attacker.LastParriedTick);
+            Assert.AreEqual(0f, Vector2.Dot(Vector2.Normalize(attacker.Dash.Destination - attacker.Position), Vector2.UnitX), 1e-3f, "turned 90 degrees");
+
+            Run(0.3);
+            Assert.AreEqual(2000f, defender.Health, "the blocked dash never hit");
+            Assert.AreEqual(DashEnd.Collide, attacker.LastDashEnd, "the LVL2 counter cancels the LVL1 dash");
+            Assert.AreEqual(2000f - WDamage, attacker.Health, 1e-3f);
+        }
+
+        [Test]
+        public void W_FullDistanceDash_EndsInAQShapedStrike_AndDefense()
+        {
+            var ikki = Ikki(0);
+            var ahead = Dummy(1, 650f + 200f);
+            sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
+            Run(IkkiW.StanceTime);
+            while (ikki.Dash != null) sim.Step();
+
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd, "200 ahead of the end: beyond the dash's reach");
+            Assert.AreEqual(2000f - WDamage, ahead.Health, 1e-3f, "Q's 260 sector at the stop point");
+            Assert.IsTrue(ahead.IsStunned);
+            var defense = (DefenseModifier)ikki.Modifiers.Single(m => m is DefenseModifier);
+            Assert.AreEqual((1, 230f, ParryKind.Deflect), (defense.Level, defense.Angle, defense.Parry), "Q's frontal defense");
+            Assert.AreEqual(IkkiW.PostCastLock, ikki.LockRemaining, 1e-6f);
+        }
+
+        [Test]
+        public void W_HeadOnDashesOfEqualLevel_CancelEachOther()
+        {
+            var a = Ikki(0);
+            var b = Ikki(1, 800f);
+            TurnTo(b, -Vector2.UnitX);
+            sim.Apply(a, Order.Cast(1, Vector2.Zero));
+            sim.Apply(b, Order.Cast(1, Vector2.Zero));
+            Run(0.7);
+
+            Assert.AreEqual((DashEnd.Collide, DashEnd.Collide), (a.LastDashEnd, b.LastDashEnd));
+            Assert.AreEqual((2000f, 2000f), (a.Health, b.Health));
+            Assert.AreEqual(120f + Simulation.HullRadius + 1f, b.Position.X - a.Position.X, 1f, "stopped at contact");
+            Assert.AreEqual(0f, a.LockRemaining, "no recovery lock after a clash");
+        }
+
+        [Test]
+        public void W_StunDuringStance_DropsTheDefense()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
+            Run(0.1);
+            sim.ApplyModifier<StunModifier>(ikki, null, 0.5f);
+            sim.Step();
+            Assert.IsNull(ikki.Casting);
+            Assert.IsFalse(ikki.Modifiers.Any(m => m is DefenseModifier));
+            Assert.AreEqual(18f, ikki.Abilities[1].CooldownRemaining, 0.02f);
+        }
+
+        [Test]
+        public void W_Snapshot_CarriesTheDashAndItsEvents()
+        {
+            var ikki = Ikki(0);
+            Dummy(1, 2000f);
+            sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
+            Run(0.4);
+            Assert.IsNotNull(ikki.Dash);
+            var mirror = new Simulation(isAuthority: false);
+            var bytes = Snapshot(sim);
+            using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            for (int i = 0; i < 20; i++) { sim.Step(); mirror.Step(); }
+            Assert.AreEqual(sim.GetUnit(0).Position, mirror.GetUnit(0).Position, "the mirror predicts the dash the same");
+            Assert.AreEqual(DashEnd.Completed, mirror.GetUnit(0).LastDashEnd);
+        }
+
+        [Test]
+        public void Wtf_NoCooldowns_EndsRunningOnes_TravelsInSnapshots()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Cast(0, Vector2.Zero));
+            Run(0.5);
+            Assert.Greater(ikki.Abilities[0].CooldownRemaining, 0f);
+
+            sim.Wtf = true;
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, "turning it on ends running cooldowns");
+            Run(0.2);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
+            Run(0.5);
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, "no cooldown starts");
+
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new BinaryReader(new MemoryStream(Snapshot(sim)))) mirror.ReadState(r);
+            Assert.IsTrue(mirror.Wtf);
+            Assert.AreEqual(Ticks(0.36), ikki.Abilities[0].MinRecastTicks(1f, wtf: true), 1, "the view's recast window drops the cooldown");
+        }
+
+        [Test]
+        public void E_TurnsToTheCursor_GoesInvisible_MarkerSlowsAfterItsRange()
+        {
+            var ikki = Ikki(0);
+            var e = (IkkiE)ikki.Abilities[2];
+            Assert.AreEqual((1200f, 600f, 150f, 0.5f, 1f, 22f), (e.ProjectileSpeed, e.ProjectileDistance, e.SlowSpeed, e.SlowDuration, e.InvisibilityDuration, e.Cooldown));
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(0f, 1000f))));
+            Assert.AreEqual(Vector2.UnitY, ikki.Facing, "WC3 SetUnitFacing: instant");
+            Assert.IsTrue(ikki.IsInvisible);
+            Assert.AreEqual(22f, e.CooldownRemaining, 1e-3f);
+            var p = sim.ProjectileOf(ikki, e);
+            Run(0.5);
+            Assert.AreEqual(600f, p.Position.Y, 1f);
+            Run(0.25);
+            Assert.AreEqual(600f + 150f * 0.25f, p.Position.Y, 1f, "slow_speed after projectile_distance");
+            Run(0.25 + 1.0 / Simulation.TickRate);
+            Assert.AreEqual(0, sim.Projectiles.Count, "gone after 600 + 150 * 0.5");
+            Assert.IsFalse(ikki.IsInvisible);
+            Assert.IsFalse(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)), "E's slot is E again, on cooldown");
+            Assert.IsFalse(sim.Apply(ikki, Order.Cast(3, Vector2.Zero)), "no recast without a marker");
+        }
+
+        [Test]
+        public void EE_LandsOnTheMarker_DefendsDuringTheCast_StrikesAroundTheBlade()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
+            Run(0.3);
+            float x = sim.Projectiles[0].Position.X;
+            var near = Dummy(1, x + IkkiEE.StrikeOffset + 230f);
+            var far = Dummy(1, x + IkkiEE.StrikeOffset + 260f);
+            var behind = Dummy(1, x - 100f);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)), "through E's slot");
+            Assert.AreEqual(3, ikki.LastCastAbility);
+            Assert.AreEqual(x, ikki.Position.X, 1e-3f);
+            Assert.AreEqual(0, sim.Projectiles.Count, "the marker is spent");
+            Assert.IsFalse(ikki.IsInvisible, "a cast breaks invisibility");
+            Assert.IsTrue(ikki.Modifiers.Any(m => m is DefenseModifier d && d.Angle == 180f && d.Parry == ParryKind.None));
+
+            Run(IkkiEE.StrikeTime - 1.0 / Simulation.TickRate);
+            Assert.AreEqual(2000f, near.Health);
+            Run(1.0 / Simulation.TickRate);
+            Assert.AreEqual(2000f - 65f * 5f, near.Health, 1e-3f);
+            Assert.IsTrue(near.IsStunned);
+            Assert.AreEqual(2000f - 65f * 5f, behind.Health, 1e-3f, "an area, not a sector");
+            Assert.AreEqual(2000f, far.Health);
+            Assert.IsFalse(ikki.Modifiers.Any(m => m is DefenseModifier));
+            Assert.AreEqual(IkkiEE.PostCastLock, ikki.LockRemaining, 1e-4f);
+        }
+
+        [Test]
+        public void EE_StrikeIsBlockedByAFrontalDefenseOfItsLevel()
+        {
+            var ikki = Ikki(0);
+            var guard = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 0f);
+            sim.IssueMove(guard, new Vector2(0f, 0f)); // turn to face Ikki's strike
+            sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
+            Run(0.3);
+            sim.ApplyDefense(guard, guard, 1, 5f, 180f, ParryKind.None);
+            sim.Apply(ikki, Order.Cast(2, Vector2.Zero));
+            Run(IkkiEE.StrikeTime);
+            Assert.AreEqual(2000f, guard.Health);
+        }
+
+        [Test]
+        public void E_InvisibilityEndsOnDamage_MarkerDiesWithIkki_SnapshotCarriesIt()
+        {
+            var ikki = Ikki(0);
+            var enemy = Dummy(1, -300f);
+            sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
+            Run(0.2);
+
+            var mirror = new Simulation(isAuthority: false);
+            var bytes = Snapshot(sim);
+            using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.IsTrue(mirror.GetUnit(0).IsInvisible);
+            for (int i = 0; i < 20; i++) { sim.Step(); mirror.Step(); }
+            Assert.AreEqual(sim.Projectiles[0].Position, mirror.Projectiles[0].Position, "the mirror predicts the flight the same");
+
+            sim.ApplyDamage(ikki, enemy, 1f);
+            Assert.IsFalse(ikki.IsInvisible);
+            sim.ApplyDamage(enemy, ikki, 1e6f);
+            Assert.AreEqual(0, sim.Projectiles.Count);
         }
 
         static long Spread(System.Collections.Generic.HashSet<long> ticks)

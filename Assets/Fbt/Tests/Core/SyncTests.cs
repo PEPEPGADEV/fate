@@ -47,7 +47,7 @@ namespace Fbt.Core.Tests
         public void Snapshot_RejectsGarbage()
         {
             var bytes = Snapshot(new Simulation());
-            bytes[11] = 0xFF; // high byte of the unit count after the 8-byte tick → negative
+            bytes[12] = 0xFF; // high byte of the unit count after the 8-byte tick and the WTF flag: negative
             Assert.Throws<InvalidDataException>(() => Restore(new Simulation(false), bytes));
         }
 

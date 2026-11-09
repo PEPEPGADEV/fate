@@ -88,6 +88,7 @@ namespace Fbt.Tools
 
             if (File.Exists(Path.ChangeExtension(assetPath, ".vmdl")))
             {
+                AddAttachments(root, model, ((ModelImporter)assetImporter).globalScale);
                 var fades = root.AddComponent<Fbt.View.ClipFades>();
                 fades.clips = model.Clips.Select(c => c.Name).ToArray();
                 fades.fadeIn = model.Clips.Select(c => c.FadeIn).ToArray();
@@ -108,6 +109,30 @@ namespace Fbt.Tools
                     .Where(c => !c.name.StartsWith("__preview__") && model.Clips.Any(x => x.Name == c.name && x.Source == source)));
             }
             AnimationUtility.SetAnimationClips(anim, clips.ToArray());
+        }
+
+        /// <summary>
+        /// Each vmdl attachment becomes an empty child of its bone, named as in the vmdl, so effects can find
+        /// it on any instance (C_OP_SetControlPointsToModelParticles). The FBX import keeps bone axes but
+        /// flips handedness (x negated): a Source bone-space point (x, y, z) is (-x, y, z) here, scaled like
+        /// the bones, and a rotation q becomes (q.x, -q.y, -q.z, q.w).
+        /// </summary>
+        // shortcut: ignore_rotation attachments still turn with their bone; none an effect reads sets it.
+        static void AddAttachments(GameObject root, VmdlModel model, float scale)
+        {
+            var bones = root.GetComponentsInChildren<Transform>(true);
+            foreach (var a in model.Attachments)
+            {
+                var bone = bones.FirstOrDefault(t => t.name == a.ParentBone);
+                if (bone == null || string.IsNullOrEmpty(a.Name)) continue;
+                var r = a.Angles * (Mathf.PI / 180f);
+                var m = System.Numerics.Matrix4x4.CreateRotationX(r.Z) * System.Numerics.Matrix4x4.CreateRotationY(r.X) * System.Numerics.Matrix4x4.CreateRotationZ(r.Y);
+                var q = System.Numerics.Quaternion.CreateFromRotationMatrix(m);
+                var attachment = new GameObject(a.Name).transform;
+                attachment.SetParent(bone, false);
+                attachment.localPosition = new Vector3(-a.Origin.X, a.Origin.Y, a.Origin.Z) * scale;
+                attachment.localRotation = new Quaternion(q.X, -q.Y, -q.Z, q.W);
+            }
         }
 
         void OnPreprocessMaterialDescription(MaterialDescription description, Material material, AnimationClip[] clips)

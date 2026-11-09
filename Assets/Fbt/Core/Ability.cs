@@ -29,16 +29,34 @@ namespace Fbt.Core
 
         /// <summary>
         /// Ticks after a cast start within which the next start of this ability cannot fall
-        /// (cast plus cooldown at this time scale). A cast event moving by less is the same cast
-        /// re-predicted on a shifted client timeline.
+        /// (cast plus cooldown at this time scale; the cast alone under <see cref="Simulation.Wtf"/>).
+        /// A cast event moving by less is the same cast re-predicted on a shifted client timeline.
         /// </summary>
-        public long MinRecastTicks(float timeScale) =>
-            timeScale > 0f ? (long)((CastTime + Cooldown) / timeScale / Simulation.TickDt) : long.MaxValue;
+        public long MinRecastTicks(float timeScale, bool wtf = false) =>
+            timeScale > 0f ? (long)((CastTime + (wtf ? 0f : Cooldown)) / timeScale / Simulation.TickDt) : long.MaxValue;
 
         /// <summary>The effect, after a cast completes. The cooldown is already running.</summary>
         protected internal abstract void Execute(Simulation sim, Unit caster, CastTarget target);
 
+        /// <summary>The ability an order for this slot casts (Lua Spellbook swaps, as E to its recast while the marker flies).</summary>
+        protected internal virtual Ability ActiveForm(Simulation sim, Unit caster) => this;
+
+        /// <summary>Extra cast condition beyond cooldown and control (Lua CaptureCustomCastContext returning nil).</summary>
+        protected internal virtual bool CanCast(Simulation sim, Unit caster) => true;
+
         /// <summary>A dash started by this ability touched an enemy (once per enemy per dash).</summary>
         protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target) { }
+
+        /// <summary>A dash started by this ability ended (Lua DashManager on_finish).</summary>
+        protected internal virtual void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) { }
+
+        /// <summary>The cast started (Lua OnCustomCastStarted), on both the server and the client mirror.</summary>
+        protected internal virtual void OnCastStart(Simulation sim, Unit caster) { }
+
+        /// <summary>A stun ended the cast before completion (Lua OnCustomCastAbort).</summary>
+        protected internal virtual void OnCastInterrupted(Simulation sim, Unit caster) { }
+
+        /// <summary>A defense this ability gave its caster parried an attack travelling along <paramref name="travel"/> (Lua on_parry).</summary>
+        protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) { }
     }
 }

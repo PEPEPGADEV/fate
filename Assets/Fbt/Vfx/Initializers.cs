@@ -37,7 +37,7 @@ namespace Fbt.Vfx
         }
 
         /// <summary>VRF EntityTransformHelper.EulerAnglesToQuaternion (degrees).</summary>
-        static Quaternion EulerQuaternion(Vector3 pyr)
+        public static Quaternion EulerQuaternion(Vector3 pyr)
         {
             float sp = MathF.Sin(pyr.X * MathF.PI / 360f), cp = MathF.Cos(pyr.X * MathF.PI / 360f);
             float sy = MathF.Sin(pyr.Y * MathF.PI / 360f), cy = MathF.Cos(pyr.Y * MathF.PI / 360f);

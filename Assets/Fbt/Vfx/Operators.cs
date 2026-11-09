@@ -1031,4 +1031,178 @@ namespace Fbt.Vfx
                 if (Orient2DRelToCP.Angle(pos[i], center) is float a) o[i] = PMath.Lerp(o[i], a + offset, spinStrength);
         }
     }
+    /// <summary>How a control point placed on a particle takes its orientation (VRF ParticleOrientationType).</summary>
+    public enum ParticleOrientationType
+    {
+        PARTICLE_ORIENTATION_NONE = 0, PARTICLE_ORIENTATION_VELOCITY = 1, PARTICLE_ORIENTATION_NORMAL = 2, PARTICLE_ORIENTATION_ROTATION = 4,
+    }
+
+    /// <summary>
+    /// VRF SetChildControlPoints: places a run of control points on each child of a group, one per particle
+    /// of this system, optionally turned to match the particle; each child passes them on to its own children.
+    /// </summary>
+    sealed class SetChildControlPoints : Operator
+    {
+        readonly int childGroupId, firstControlPoint, numControlPoints;
+        readonly FloatInput firstSourcePoint;
+        readonly bool reverse, setOrientation;
+        readonly ParticleOrientationType orientationType;
+
+        public SetChildControlPoints(Kv kv) : base(kv)
+        {
+            childGroupId = kv.Int("m_nChildGroupID");
+            int authoredFirst = kv.Int("m_nFirstControlPoint");
+            firstControlPoint = Math.Clamp(authoredFirst, 0, ParticleSystem.MaxControlPoints - 1);
+            numControlPoints = Math.Min(kv.Int("m_nNumControlPoints", 1), ParticleSystem.MaxControlPoints - Math.Max(authoredFirst, 0));
+            firstSourcePoint = kv.FloatInput("m_nFirstSourcePoint", 0f);
+            reverse = kv.Bool("m_bReverse");
+            setOrientation = kv.Bool("m_bSetOrientation");
+            orientationType = kv.Enum("m_nOrientation", ParticleOrientationType.PARTICLE_ORIENTATION_VELOCITY);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var b = s.Particles;
+            int first = (int)firstSourcePoint.Eval(s);
+            int count = Math.Min(b.Count - first, numControlPoints);
+            var pos = b.Vectors(Field.Position);
+            foreach (var child in s.ChildrenInGroup(childGroupId))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int index = first + i;
+                    if (reverse) index = Math.Max(b.Count - index - 1, 0);
+                    // An index out of range ends the loop rather than reading past the particles.
+                    if ((uint)index >= (uint)b.Count) break;
+                    child.SetControlPointPosition(firstControlPoint + i, pos[index]);
+                    if (setOrientation) Orient(child, firstControlPoint + i, b, index);
+                }
+            }
+        }
+
+        // VRF SetControlPointsToParticle.OrientToVelocity / OrientToDirection / OrientToRotations.
+        void Orient(ParticleSystem target, int cp, ParticleBuffer b, int index)
+        {
+            switch (orientationType)
+            {
+                case ParticleOrientationType.PARTICLE_ORIENTATION_VELOCITY:
+                    var move = b.Vectors(Field.Position)[index] - b.Vectors(Field.PositionPrevious)[index];
+                    if (move != Vector3.Zero) target.SetControlPointDirection(cp, move);
+                    break;
+                case ParticleOrientationType.PARTICLE_ORIENTATION_NORMAL:
+                    var normal = b.Vectors(Field.Normal)[index];
+                    if (normal != Vector3.Zero) target.SetControlPointDirection(cp, normal);
+                    break;
+                case ParticleOrientationType.PARTICLE_ORIENTATION_ROTATION:
+                    const float deg = 180f / MathF.PI;
+                    var q = Init.EulerQuaternion(new Vector3(b.Floats(Field.Pitch)[index], b.Floats(Field.Yaw)[index], b.Floats(Field.Roll)[index]) * deg);
+                    target.SetControlPointOrientation(cp, Vector3.Transform(Vector3.UnitX, q), Vector3.Transform(Vector3.UnitY, q), Vector3.Transform(Vector3.UnitZ, q));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// VRF RemapTransformVisibilityToScalar: transform visibility remapped into a scalar field, through the
+    /// set method, toward which the field moves by the operator strength. Visibility always reads as full
+    /// (VRF has no occlusion query), so the transform input and m_flRadius change nothing.
+    /// </summary>
+    sealed class RemapTransformVisibilityToScalar : Operator
+    {
+        const float FullyVisible = 1f;
+        readonly string method;
+        readonly Field output;
+        readonly float inputMin, inputMax, outputMin, outputMax;
+
+        public RemapTransformVisibilityToScalar(Kv kv) : base(kv)
+        {
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            output = kv.Field("m_nFieldOutput", Field.Radius);
+            inputMin = kv.Float("m_flInputMin");
+            inputMax = kv.Float("m_flInputMax", 1f);
+            outputMin = kv.Float("m_flOutputMin");
+            outputMax = kv.Float("m_flOutputMax", 1f);
+            if (Fields.IsAlpha(output)) { outputMin = PMath.Saturate(outputMin); outputMax = PMath.Saturate(outputMax); }
+            kv.Ignore("m_TransformInput", "visibility always reads as full (VRF), so the transform is never sampled");
+            kv.Ignore("m_flRadius", "visibility always reads as full (VRF), so the test radius is never used");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            float value = PMath.RemapValClamped(FullyVisible, inputMin, inputMax, outputMin, outputMax);
+            if (!Fields.IsScalar(output)) return;
+            var b = s.Particles;
+            var o = b.Floats(output);
+            var initial = b.InitialFloats(output);
+            for (int i = 0; i < b.Count; i++)
+            {
+                float target = PMath.SetMethod(method, value, initial[i], o[i], s.FrameTime);
+                o[i] += (target - o[i]) * strength;
+            }
+        }
+    }
+
+    /// <summary>
+    /// VRF SetControlPointsToModelParticles: binds a run of control points to a run of particles. Each step
+    /// the point takes its particle's position; the model drawn on the particle becomes the point's model
+    /// (bound by whoever draws the models, as VRF's RenderModels does). With m_bAttachment the position and
+    /// turn come from that model's named attachment, posed as the system's model renderer draws it. Unlike
+    /// VRF (which places it while drawing) this happens in the step, as in Source: children step after
+    /// their parent, so their first frame and pre-simulation already start on the attachment.
+    /// </summary>
+    public sealed class SetControlPointsToModelParticles : Operator
+    {
+        public readonly int FirstControlPoint, FirstSourcePoint;
+        readonly int numControlPoints;
+        public readonly bool FollowAttachment;
+        /// <summary>The model attachment the points sit on, or null when none is named.</summary>
+        public readonly string Attachment;
+
+        public SetControlPointsToModelParticles(Kv kv) : base(kv)
+        {
+            FollowAttachment = kv.Bool("m_bAttachment");
+            var attachment = FollowAttachment ? kv.Str("m_AttachmentName", "") : "";
+            if (!FollowAttachment) kv.Ignore("m_AttachmentName", "read only with m_bAttachment (VRF)");
+            Attachment = attachment.Length > 0 ? attachment : null;
+            FirstControlPoint = Math.Clamp(kv.Int("m_nFirstControlPoint"), 0, ParticleSystem.MaxControlPoints - 1);
+            numControlPoints = kv.Int("m_nNumControlPoints", 1);
+            FirstSourcePoint = kv.Int("m_nFirstSourcePoint");
+        }
+
+        /// <summary>How many control points are bound while the system holds <paramref name="particleCount"/> particles.</summary>
+        public int ActiveCount(int particleCount) => FirstSourcePoint < 0 ? 0
+            : Math.Max(0, Math.Min(Math.Min(numControlPoints, particleCount - FirstSourcePoint), ParticleSystem.MaxControlPoints - FirstControlPoint));
+
+        // The renderer's pose needs no camera: Fill reads the view only for visibility scales.
+        static readonly RenderContext NoView = new RenderContext();
+        readonly System.Collections.Generic.List<ModelInstance> instances = new System.Collections.Generic.List<ModelInstance>();
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            int count = ActiveCount(s.Particles.Count);
+            if (!FollowAttachment)
+            {
+                var pos = s.Particles.Vectors(Field.Position);
+                for (int k = 0; k < count; k++) s.SetControlPointPosition(FirstControlPoint + k, pos[FirstSourcePoint + k]);
+                return;
+            }
+            if (Attachment == null || count == 0) return;
+            RenderModels renderer = null;
+            foreach (var r in s.Definition.Renderers) if (r is RenderModels m) { renderer = m; break; }
+            if (renderer == null) return;
+            renderer.Fill(s, NoView, instances);
+            foreach (var instance in instances)
+            {
+                int k = instance.ParticleIndex - FirstSourcePoint;
+                if (k < 0 || k >= count) continue;
+                if (!instance.Model.TryAttachment(Attachment, instance.Sequence, instance.Time, out var local)) continue;
+                var world = local * instance.Transform;
+                s.SetControlPointPosition(FirstControlPoint + k, world.Translation);
+                s.SetControlPointOrientation(FirstControlPoint + k, Axis(world.M11, world.M12, world.M13),
+                    Axis(world.M21, world.M22, world.M23), Axis(world.M31, world.M32, world.M33));
+            }
+        }
+
+        static Vector3 Axis(float x, float y, float z) => Vector3.Normalize(new Vector3(x, y, z));
+    }
 }

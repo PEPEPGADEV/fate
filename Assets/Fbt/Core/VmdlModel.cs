@@ -31,7 +31,19 @@ namespace Fbt.Core
             public bool Visible;
         }
 
+        /// <summary>A named point on a bone (vmdl Attachment), in the bone's space: Source axes and units.</summary>
+        public sealed class Attachment
+        {
+            public string Name, ParentBone;
+            public System.Numerics.Vector3 Origin;
+            /// <summary>relative_angles: pitch, yaw, roll in degrees.</summary>
+            public System.Numerics.Vector3 Angles;
+            public bool IgnoreRotation;
+        }
+
         public readonly List<Clip> Clips = new List<Clip>();
+        // shortcut: weighted attachments (several influences) take their first bone only; no hero model has one.
+        public readonly List<Attachment> Attachments = new List<Attachment>();
         /// <summary>Uniform scale from ModelModifier_ScaleAndMirror, on top of the FBX units.</summary>
         // shortcut: mirror flags are ignored; no hero model sets them.
         public float Scale = 1f;
@@ -87,6 +99,16 @@ namespace Fbt.Core
                 model.Clips.Add(clip);
             }
 
+            foreach (var a in Kv3.FindClass(root, "Attachment"))
+                model.Attachments.Add(new Attachment
+                {
+                    Name = Str(a, "name"),
+                    ParentBone = Str(a, "parent_bone"),
+                    Origin = Vector(a, "relative_origin"),
+                    Angles = Vector(a, "relative_angles"),
+                    IgnoreRotation = a.TryGetValue("ignore_rotation", out var ignore) && ignore is true,
+                });
+
             foreach (var mod in Kv3.FindClass(root, "ModelModifier_ScaleAndMirror"))
                 if (mod.TryGetValue("scale", out var s) && s is double scale) model.Scale *= (float)scale;
 
@@ -110,6 +132,9 @@ namespace Fbt.Core
         static string Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
         static int Int(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) && v is double n ? (int)n : 0;
         static float Float(Dictionary<string, object> d, string key, float def) => d.TryGetValue(key, out var v) && v is double n ? (float)n : def;
+        static System.Numerics.Vector3 Vector(Dictionary<string, object> d, string key) =>
+            d.TryGetValue(key, out var v) && v is List<object> l && l.Count >= 3 && l[0] is double x && l[1] is double y && l[2] is double z
+                ? new System.Numerics.Vector3((float)x, (float)y, (float)z) : default;
         static string[] Strings(Dictionary<string, object> d, string key) =>
             d.TryGetValue(key, out var v) && v is List<object> l ? l.OfType<string>().ToArray() : Array.Empty<string>();
     }

@@ -64,6 +64,9 @@ namespace Fbt.Vfx
             ["C_OP_OscillateScalar"] = (kv, v) => new OscillateScalar(kv),
             ["C_OP_LerpScalar"] = (kv, v) => new LerpScalar(kv),
             ["C_OP_ClampScalar"] = (kv, v) => new ClampScalar(kv),
+            ["C_OP_SetChildControlPoints"] = (kv, v) => new SetChildControlPoints(kv),
+            ["C_OP_RemapTransformVisibilityToScalar"] = (kv, v) => new RemapTransformVisibilityToScalar(kv),
+            ["C_OP_SetControlPointsToModelParticles"] = (kv, v) => new SetControlPointsToModelParticles(kv),
             // Force generators
             ["C_OP_AttractToControlPoint"] = (kv, v) => new AttractToControlPoint(kv),
             ["C_OP_RandomForce"] = (kv, v) => new RandomForce(kv),

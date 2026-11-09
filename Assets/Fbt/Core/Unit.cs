@@ -60,6 +60,12 @@ namespace Fbt.Core
         public long LastCastTick { get; internal set; } = -1;
         public int LastExecuteAbility { get; internal set; } = -1;
         public long LastExecuteTick { get; internal set; } = -1;
+        /// <summary>Last dash end: its ability, why, and the tick (view events, like the cast ticks).</summary>
+        public int LastDashAbility { get; internal set; } = -1;
+        public DashEnd LastDashEnd { get; internal set; }
+        public long LastDashEndTick { get; internal set; } = -1;
+        /// <summary>Tick a defense last deflected this unit's dash (parry effect).</summary>
+        public long LastParriedTick { get; internal set; } = -1;
 
         public Vector2? MoveTarget { get; internal set; }
         public Ability Casting { get; internal set; }
@@ -77,6 +83,16 @@ namespace Fbt.Core
             {
                 foreach (var m in modifiers)
                     if (m.Stuns) return true;
+                return false;
+            }
+        }
+
+        public bool IsInvisible
+        {
+            get
+            {
+                foreach (var m in modifiers)
+                    if (m is InvisibleModifier) return true;
                 return false;
             }
         }
