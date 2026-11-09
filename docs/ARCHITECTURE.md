@@ -29,13 +29,15 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Unit.TimeScale`, so a scale change never makes a running timer jump. Scale is clamped
   to ≥ 0.0001; NaN or infinity throws. One clock per unit; per-channel scales (cast, dash,
   cooldown, as in the source) are added when a hero needs them.
-- Input: an `Order` (move, or cast by ability index at a point) through
+- Input: an `Order` (move, attack-move, or cast by ability index at a point) through
   `Simulation.Apply`, which rejects NaN/∞ and bad indexes. A dead, stunned, casting,
   dashing or post-cast-locked (`Unit.LockRemaining`) unit drops orders (the source buffers
   them; not built). An order for a slot casts its `Ability.ActiveForm` (Lua spellbook
   swaps: Ikki's E slot casts the recast while the marker flies); `Ability.CanCast` adds
-  conditions.
-- Movement: straight line to `Unit.MoveTarget` at `Unit.MoveSpeed`. No pathing or
+  conditions. `Simulation.IssueAttackMove` is a move unless Ikki's Combat Boost blinks
+  (no auto-attacks yet).
+- Movement: straight line to `Unit.MoveTarget` at `Unit.CurrentMoveSpeed` (the highest
+  `Modifier.MoveSpeedAbsolute`, else `Unit.MoveSpeed`). No pathing or
   collision yet. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
   faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned; a cast
   freezes it at its start (WC3). Units
@@ -49,10 +51,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Ability.OnDefenseParried`), stronger pierced and the defense ends.
   `Simulation.RemoveDefense` ends one given by an ability.
 - Cast events: `Unit.LastCastTick` / `Unit.LastExecuteTick` with their ability indexes,
-  `Unit.LastDashEndTick` with `Unit.LastDashEnd`, `Unit.LastParriedTick`; in snapshots, for
+  `Unit.LastDashEndTick` with `Unit.LastDashEnd`, `Unit.LastParriedTick`,
+  `Unit.LastBlinkTick` with `Unit.LastBlinkFrom`; in snapshots, for
   the view's clips and effects.
 - Cast: one at a time. `Ability.OnCastStart` at the start; completion starts the full
-  cooldown, then `Ability.Execute`. `Ability.CastTime` of 0 executes at once.
+  cooldown, then `Ability.Execute`. The cast lasts `Ability.CastTimeFor` the caster
+  (`Ability.CastTime` unless a buff shortens it); 0 executes at once.
   `Simulation.CompleteCast` finishes one early. Stun interrupts a cast: no effect, full
   cooldown (source rule), `Ability.OnCastInterrupted`. `Simulation.Wtf` (test mode, in
   snapshots): no cooldown starts.
@@ -73,26 +77,31 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.DestroyProjectile`. No hits, defenses or clashes yet (only Ikki's marker uses it).
 - Modifiers: `Modifier` with `Modifier.Remaining` on the parent's clock. Re-applying the
   same type from the same caster keeps the later deadline. `StunModifier`,
-  `InvisibleModifier` (ends when its unit starts a cast or deals damage) exist;
-  `ModifierTypes` gives each class its network id.
+  `InvisibleModifier` (ends when its unit starts a cast or deals damage),
+  `CombatBoostModifier` exist; `ModifierTypes` gives each class its network id. Stat
+  bonuses are modifier properties read live: `Modifier.AgilityBonus` into `Unit.Agility`
+  (over `Unit.BaseAgility`), `Modifier.MoveSpeedAbsolute`.
 - Damage: `Simulation.ApplyDamage` returns damage dealt. At 0 HP the unit dies: modifiers,
   cast, dash and move order are cleared; dead units are skipped by the step and targeting.
   No damage types, armor or invulnerability yet.
 - `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`); the key
   travels in snapshots. Numbers come from `HeroData`.
-- Heroes: one file per hero under Core/Heroes. `IkkiQ`, `IkkiW`, `IkkiE`, `IkkiEE` (Ikki.cs): see docs/ABILITIES.md.
+- Heroes: one file per hero under Core/Heroes. `IkkiQ`, `IkkiW`, `IkkiE`, `IkkiEE`, `IkkiF` (Ikki.cs): see docs/ABILITIES.md.
 - Mirror mode: `Simulation.IsAuthority` false never applies damage or modifiers.
 - Snapshots: `Simulation.WriteState` and `Simulation.ReadState`, full world as bytes.
 
 ## Netcode math (`Assets/Fbt/Core`, client and server)
 
 - `ServerInputQueue`, one per player: applies exactly one `InputFrame` per server tick
-  before the step; a backlog over `ServerInputQueue.MaxQueued` is applied at once.
+  before the step; a backlog over `ServerInputQueue.MaxQueued` is applied at once, and one
+  that never ran below 2 frames for `ServerInputQueue.DrainWindow` ticks loses a frame (an
+  extra one applied), so a lag burst does not stay as input delay.
   `ServerInputQueue.LastApplied` is the ack sent with each snapshot.
 - `ClientPrediction`: mirror world. `ClientPrediction.Tick` applies the own order and steps
-  the whole world. `ClientPrediction.OnSnapshot` restores the server state, raises
-  `ClientPrediction.Restored`, drops acked frames and replays the rest.
-  `ClientPrediction.LastResimMs` measures the replay.
+  the whole world. `ClientPrediction.OnSnapshot` restores the server state, records it in
+  `ClientPrediction.Remote`, drops acked frames and replays the rest.
+  `ClientPrediction.LastResimMs` measures the replay. Each `InputFrame` carries
+  `InputFrame.ViewTick`, the remote render tick when it was made.
 - Timeline offset: the client runs ahead of the server by the number of server ticks that
   had no input frame. It settles at one trip after connecting. Later input jitter shifts it
   by a tick at a time; that shows as a small smoothed correction of the own unit.
@@ -100,8 +109,18 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   tick fraction; a correction keeps the visual in place and fades out; large ones snap.
 - `RemoteInterpolation`: drawing of other units from server snapshots, in the past by
   `RemoteInterpolation.DelayTicks`. The delay follows the measured spread of snapshot
-  arrival (about one tick on a clean link), grows at once and shrinks slowly. No
-  extrapolation.
+  arrival plus one snapshot interval (`RemoteInterpolation.MinDelayTicks`, about 2.6 ticks
+  on a clean link), grows at once and shrinks slowly. No
+  extrapolation. `RemoteInterpolation.World` is the received server state at the render tick
+  (only moves forward): the view takes everything else about other units from it, so their
+  events, clips, facing and projectiles share the timeline of their drawn position.
+  One per connection (`ClientPrediction.Remote`), advanced once per frame by `GameNet`.
+- Lag compensation (SimulationRewind.cs): `Simulation.Apply` with an `InputFrame` sets
+  `Unit.ViewLag` (step tick minus the view tick, clamped to `Simulation.MaxRewindTicks`,
+  0.2 s). Hit tests of that unit's abilities (Q/W strike sector, E2 circle, dash hits and the
+  defense's deflect side) use `Simulation.SeenPosition`: the target's position that many ticks
+  ago, from a per-unit history kept in snapshots, so the mirror predicts the same hits. The
+  attacker itself, defense state and facing, and dash-dash clashes stay in the present.
 
 ## Network (`Assets/Fbt/Net`)
 
@@ -110,14 +129,23 @@ the tick rate from `Simulation.TickRate`.
 
 | Broadcast | Direction | Content |
 |---|---|---|
-| `InputBroadcast` | client → server, every tick | seq, order kind, point, ability index |
-| `SnapshotBroadcast` | server → each client, every tick | full state, ack, own unit id |
+| `InputBroadcast` | client → server, every tick | `InputPacket`: the newest unacked frames (seq, order, view tick) |
+| `SnapshotBroadcast` | server → each client, every `SnapshotChunks.TicksPerSnapshot` ticks (30 Hz) | one `SnapshotChunks` chunk of the full state, ack, own unit id |
 
-- Server tick: queues → `Simulation.Step` → snapshot to every authenticated connection
-  (reliable channel). A connecting client gets an Ikki (`Loadouts.Ikki`, StatusHealth from
+Both go on the unreliable channel (Core/NetPackets.cs). Up: each packet resends up to
+`InputPacket.MaxFrames` unacked frames (`ClientPrediction.Pending`), the server queue skips
+seqs it has; a loss burst shorter than that loses no input. Down: the state is cut into
+chunks that fit the transport's unreliable MTU (FishNet sends a larger unreliable message on
+the reliable channel), `SnapshotAssembler` rebuilds them (lost, doubled, reordered, up to
+`SnapshotAssembler.MaxPartial` at once) and `ClientPrediction.OnSnapshot` ignores a tick not
+newer than the last.
+
+- Server tick: queues → `Simulation.Step` → snapshot chunks to every authenticated
+  connection. A connecting client gets an Ikki (`Loadouts.Ikki`, StatusHealth from
   the KV), one team per player. `GameNet` loads `HeroData` from Resources on Awake.
-- Client tick: `ClientPrediction.Tick` with the queued order → send the frame →
-  `GameNet.ClientTicked`. After a snapshot: `GameNet.SnapshotApplied`.
+- Client tick: `ClientPrediction.Tick` with the queued order → send the input packet →
+  `GameNet.ClientTicked`. After a snapshot is applied: `GameNet.SnapshotApplied`.
+- Size: ~310 bytes per hero (Tugboat MTU 1282: one chunk up to 3 heroes, two up to 7).
 - The host runs both halves in one process; its own client takes the same path.
 
 ## View prototype (`Assets/Fbt/View`)
@@ -125,7 +153,8 @@ the tick rate from `Simulation.TickRate`.
 On the Game View scene object:
 
 - `UnitViews`: one instance of its model per unit (Ikki for all, for now). Own unit
-  through `VisualSmoothing`, others through `RemoteInterpolation`. Faces `Unit.Facing`
+  through `VisualSmoothing` from the predicted mirror; others wholly from
+  `RemoteInterpolation.World` (hidden until it has them). Faces `Unit.Facing`
   (only smoothed); clip by state: death, dash (spell_one), run above a drawn speed,
   stand. A new cast (`Unit.LastCastTick`) plays the ability's clip from frame 0 for its
   cast time plus tail, dropped when interrupted; a completion (`Unit.LastExecuteTick`)
@@ -135,29 +164,38 @@ On the Game View scene object:
   Effects can follow their unit (CP0 each frame). After its lock an action clip may play on
   until the unit gets an order (WC3 staging); completions can shake the own player's camera
   (`FollowCamera.Shake`). All from `AbilityVisual`, per ability
-  type. Predicted events re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
-  Projectiles draw their `AbilityVisual.ProjectileEffect` from the predicted world; one that
+  type; under Ikki's Combat Boost its `AbilityVisual.Boosted` variant (faster rates, shorter
+  pauses). Combat Boost blinks (`Unit.LastBlinkTick`) and the boost itself have effect
+  hooks (`AbilityVisual.BlinkEffect`, `AbilityVisual.BoostEffect`), empty until the user's particles exist. Predicted events re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  Projectiles draw their `AbilityVisual.ProjectileEffect` from the world their caster is drawn from; one that
   ran out ends its effect, one removed early drops it. Invisible enemies are not drawn.
   `UnitViews.Own` is the drawn own unit.
 - `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
 - `FollowCamera` (on Main Camera): keeps its scene offset and follows `UnitViews.Own`
   with a short smoothing; the mouse wheel scales that offset (closer or farther, same angle);
   `FollowCamera.Shake` jitters it (WC3 camera noise).
-- `PlayerInput`: hold right mouse to move, Q / W / E cast abilities 0 / 1 / 2 at the cursor point.
+- `PlayerInput`: hold right mouse to move; `PlayerInput.SlotKeys` (Q W E F) cast the
+  ability behind each slot of the own loadout (`Loadouts.Slots`) at the cursor point; A then
+  left click attack-moves.
 - The game scene (SampleScene) has a `VfxPlayer` for ability effects.
-- `ConnectionHud`: UI Toolkit HUD from `Assets/Fbt/View/Resources/Hud`: Ikki's model
-  portrait, live health, attributes, Q/W/E icons, radial cooldown masks and counters,
-  green radial cast overlay using the same full-icon reveal as cooldown (native vector drawing),
-  status and E's recast highlight. Hover/focus shows ability descriptions.
+- HUD (UI Toolkit, layout and styles in `Assets/Fbt/View/Resources/Hud`). `GameHud` owns the
+  document and the top row (connection, clock, preview badge) and runs three parts each frame:
+  - `MatchMenu`: lobby (Host / Join) and the F10 menu: WTF (`GameNet.Wtf`), preview speed
+    buttons for a local host alone (`GameNet.PreviewSpeed`), diagnostics, leave.
+  - `HeroPanel`: the own hero's portrait and name (`HeroVisual`), state, health, attributes
+    with buffs, and one slot per `Loadouts.Slots` entry, built when the loadout changes. A slot
+    shows the ability its key casts now (`Simulation.ActiveForm`: E's slot shows the recast);
+    icon, name and tooltip text come from its `AbilityVisual` (`AbilityVisual.Icon`,
+    `AbilityVisual.Title`, `AbilityVisual.Describe` from the ability's own numbers). Radial
+    cooldown mask and green cast reveal are vector-drawn. Labels change only when their value does.
+  - `UnitBars`: a health bar over each live unit at its drawn head (`UnitViews.Drawn`),
+    green own, red enemy, none for invisible enemies.
   Directional UI navigation is suppressed during combat to keep WASD from opening tooltips;
-  Tab focus and pointer hover still work, and menu/lobby navigation is unchanged.
-  Host / Join lives in the lobby; F10 opens the connection menu with diagnostics, disconnect and the
-  host's WTF toggle (`GameNet.Wtf`). Local Host with one connection also has preview speed
-  buttons (0.1x / 0.25x / 0.5x / 1x): Unity time and FishNet tick frequency slow together,
-  preserving simulation steps and VFX motion. Normal speed returns on disconnect, a second
-  connection, or disabling the HUD.
-  `PlayerInput` and `FollowCamera` use `ConnectionHud.BlocksWorldInput` to prevent movement,
-  casts and zoom through the HUD or an open menu. Panel settings scale with screen width.
+  Tab focus, pointer hover and menu navigation still work. `PlayerInput` and `FollowCamera`
+  use `GameHud.BlocksWorldInput` to stop movement, casts and zoom through the HUD or a menu.
+  Panel settings scale with screen width.
+- `GameNet.PreviewSpeed`: Unity time and the FishNet tick rate slow together (simulation
+  steps and effect motion keep their ratio); back to 1 when `GameNet.CanPreview` ends.
 - `WorldScale`: simulation ↔ Unity coordinates.
 
 ## Models (`Assets/Art`, `Assets/Fbt/Tools/Editor`)

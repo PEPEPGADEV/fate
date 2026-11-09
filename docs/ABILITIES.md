@@ -52,7 +52,7 @@ numbers are older than the KV: the KV wins).
   plays on until an order or its end (WC3), with ikki_slash (CP2.z = 0.1), a camera shake for
   Ikki's player (WC3 8.5 for 0.3 s) and on a hit ikki_w_hit. A deflected dash shows
   parry_ember at its dasher.
-- Not ported: Combat Boost (F: LVL bonus, recovery 0.1 s, rate 2), the Ikki.ikki_W and
+- Not ported: the Ikki.ikki_W and
   Ikki.YH-Q sounds, Len's cast takeover, TargetingPolicy filters, the finish position
   settle out of other units (FindClearSpaceForUnit), buffered orders during the locks.
 
@@ -77,8 +77,29 @@ numbers are older than the KV: the KV wins).
   ended by its endcap when it runs out, dropped when spent. The recast plays spell_four at
   1.5 from the landing and on until an order (WC3), ikki_e_hit at the strike point, a camera
   shake of 8.5 for 0.4 s for Ikki's player (WC3).
-- Not ported: Combat Boost (cast 0.22, recovery 0.1, rate 2), sounds (Ikki.YH-E, YH-E2,
+- Not ported: sounds (Ikki.YH-E, YH-E2,
   YH-Q), true sight, the ally view of an invisible Ikki (Dota: translucent; here drawn as
   usual), WC3's ghost clone along the line and afterimage at the landing, the landing
   settle (FindClearSpaceForUnit), TargetingPolicy filters. WC3's push of 120 and its strike
   numbers (r 325, AGI × 22) are mechanics: Dota's kept.
+
+### F — Combat Boost (`IkkiF`, `CombatBoostModifier`, ikki_f.lua)
+
+- F: no target, cooldown `custom_cooldown` 60 s (stands in for once per round). A 1.5 s
+  stance (`IkkiF.StanceTime`, WC3; KV `custom_cast_time` 2 is the Dota copy's); a stun
+  cancels it and the cooldown is paid. Then the boost for `duration` 30 s.
+- Boost: `bonus_agility` +30 (`Unit.Agility`), walk speed `movespeed` 650
+  (`Unit.CurrentMoveSpeed`), `level_bonus` +1 on Q, W and E2 LVL (defenses, the W dash and
+  its counter, the E2 strike; capped at 5).
+- Faster skills (WC3 staging): Q casts in `buffed_cast_time` 0.24 and pauses
+  `IkkiQ.BoostedPostCastLock` 0.12; W's dash end pauses `IkkiW.BoostedPostCastLock` 0.06; E2
+  strikes at `IkkiEE.BoostedStrikeTime` 0.18 and pauses 0.12.
+- Blink: an attack-move order (A + left click) teleports Ikki toward the point, up to
+  `teleport_range` 500, facing it; then `teleport_cooldown` 8 s, during which attack-move is a
+  plain move. A Q that dealt damage makes the blink ready at once.
+- View: spell_channel at 1 for the stance, camera noise 30 for 0.7 s at its end (WC3); Q at
+  1.5, W's dash end at 2, E2 at 1.75 while boosted. HUD slot F, state "ШУРА".
+- Not ported: F's effects (the user makes them in Unity), F-F (ikki_f_f, relic item only),
+  sounds (Ikki.ikki_F, YY-EXG), the speed limit 750, the blink's settle out of hulls,
+  once per round (rounds), the combo (ikki_g) applying the boost. WC3's end-of-buff pause
+  and cripple and its speed 950 / blink 600 are mechanics: Dota's kept.

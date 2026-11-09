@@ -1,6 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <Style src="GameHud.uss" />
     <ui:VisualElement name="hud-root" picking-mode="Ignore">
+        <ui:VisualElement name="unit-bars" picking-mode="Ignore" />
         <ui:VisualElement class="top-row" picking-mode="Ignore">
             <ui:VisualElement class="brand panel"><ui:Label text="FBT" class="brand-title" /><ui:VisualElement class="brand-copy"><ui:Label text="FATE BALANCE TENDENCY" class="eyebrow" /><ui:Label text="АРЕНА ГЕРОЕВ" class="muted" /></ui:VisualElement></ui:VisualElement>
             <ui:VisualElement class="match panel"><ui:Label text="СВОБОДНЫЙ БОЙ" class="eyebrow" /><ui:Label name="clock" text="00:00" class="clock" /></ui:VisualElement>
@@ -10,26 +11,22 @@
         <ui:VisualElement class="bottom-anchor" picking-mode="Ignore">
             <ui:VisualElement name="ability-tooltip" class="ability-tooltip panel"><ui:Label name="tooltip-title" class="tooltip-title" /><ui:Label name="tooltip-body" class="tooltip-body" /></ui:VisualElement>
             <ui:VisualElement name="deck" class="deck panel">
-                <ui:VisualElement class="portrait"><ui:Label text="IKKI" class="portrait-name" /></ui:VisualElement>
+                <ui:VisualElement class="portrait" />
                 <ui:VisualElement class="hero-info">
-                    <ui:Label text="КУРОГАНЭ ИККИ" class="hero-name" /><ui:Label name="hero-state" text="НЕ ПОДКЛЮЧЁН" class="hero-state" />
+                    <ui:Label name="hero-name" class="hero-name" /><ui:Label name="hero-state" text="НЕ ПОДКЛЮЧЁН" class="hero-state" />
                     <ui:VisualElement class="health-track"><ui:VisualElement name="health-fill" /><ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" /></ui:VisualElement><ui:Label name="stats" class="stats" />
                 </ui:VisualElement>
-                <ui:VisualElement class="abilities">
-                    <ui:VisualElement name="slot-Q" class="ability" focusable="true" tabindex="0"><ui:VisualElement class="ability-image icon-q"><ui:Label name="cooldown" class="cooldown" /><ui:Label text="Q" class="keycap" /></ui:VisualElement><ui:Label name="name" text="Удар" class="ability-name" /></ui:VisualElement>
-                    <ui:VisualElement name="slot-W" class="ability" focusable="true" tabindex="0"><ui:VisualElement class="ability-image icon-w"><ui:Label name="cooldown" class="cooldown" /><ui:Label text="W" class="keycap" /></ui:VisualElement><ui:Label name="name" text="Рывок" class="ability-name" /></ui:VisualElement>
-                    <ui:VisualElement name="slot-E" class="ability" focusable="true" tabindex="0"><ui:VisualElement class="ability-image icon-e"><ui:Label name="cooldown" class="cooldown" /><ui:Label text="E" class="keycap" /></ui:VisualElement><ui:Label name="name" text="Метка" class="ability-name" /></ui:VisualElement>
-                </ui:VisualElement>
-                <ui:VisualElement class="controls"><ui:Label text="УПРАВЛЕНИЕ" class="eyebrow" /><ui:Label text="ПКМ   Движение" /><ui:Label text="Q W E   Способности" /><ui:Label text="Колесо   Масштаб" class="muted" /></ui:VisualElement>
+                <ui:VisualElement class="abilities" />
+                <ui:VisualElement class="controls"><ui:Label text="УПРАВЛЕНИЕ" class="eyebrow" /><ui:Label text="ПКМ   Движение" /><ui:Label text="Q W E F   Способности" /><ui:Label text="A + ЛКМ   Атака-движение" /><ui:Label text="Колесо   Масштаб" class="muted" /></ui:VisualElement>
             </ui:VisualElement>
             <ui:Label text="Наведи курсор на способность, чтобы узнать больше" class="bottom-hint" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:VisualElement name="lobby" class="overlay"><ui:VisualElement class="lobby-card panel">
             <ui:Label text="FATE / BALANCE TENDENCY" class="eyebrow" /><ui:Label text="ВЫХОД НА АРЕНУ" class="lobby-title" />
-            <ui:Label text="Икки готов к бою. Создайте матч&#10;или подключитесь к другу." class="lobby-copy" />
+            <ui:Label text="Создайте матч&#10;или подключитесь к другу." class="lobby-copy" />
             <ui:Button name="host" text="СОЗДАТЬ МАТЧ" class="primary" /><ui:Label text="АДРЕС ХОСТА" class="eyebrow address-label" />
             <ui:TextField name="address" value="localhost" max-length="253" /><ui:Button name="join" text="ПОДКЛЮЧИТЬСЯ" />
-            <ui:Label text="Q / W / E — способности   ·   ПКМ — движение" class="lobby-hint" />
+            <ui:Label text="Q / W / E / F — способности   ·   ПКМ — движение   ·   A + ЛКМ — атака-движение" class="lobby-hint" />
         </ui:VisualElement></ui:VisualElement>
         <ui:VisualElement name="menu" class="overlay"><ui:VisualElement class="menu-card panel">
             <ui:VisualElement class="menu-heading"><ui:Label text="МЕНЮ МАТЧА" class="tooltip-title" /><ui:Button name="close-menu" text="ЗАКРЫТЬ" /></ui:VisualElement>

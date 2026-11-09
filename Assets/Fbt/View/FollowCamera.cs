@@ -28,7 +28,7 @@ namespace Fbt.View
 
         void Awake()
         {
-            hud = FindFirstObjectByType<ConnectionHud>();
+            hud = FindFirstObjectByType<GameHud>();
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
             basePosition = transform.position;
@@ -37,7 +37,7 @@ namespace Fbt.View
         // Mouse wheel scales the scene offset along its own direction (closer or farther, same angle).
         const float MinZoom = 0.15f, MaxZoom = 2f, ZoomPerNotch = 0.1f;
         float zoom = 1f;
-        ConnectionHud hud;
+        GameHud hud;
 
         void LateUpdate()
         {

@@ -112,6 +112,25 @@ entry. Read before re-opening a settled question.
   damage and no push are kept as mechanics, as is the landing on the marker facing its
   flight (WC3 lands 175 behind the ghost keeping Ikki's facing). WC3's ghost clone and
   afterimages are VFX design, left for the user.
+- 2026-11-09 — Ikki F (Combat Boost) mechanics from Dota: +30 agility, absolute speed 650
+  (WC3: 950), LVL +1 on Q/W/E2 (capped at 5), attack-move blink 500 every 8 s (WC3: 600),
+  reset by a Q hit (both), no end-of-buff penalty (WC3: a 0.5 s pause and a cripple when it
+  ends). Staging from WC3: stance 1.5 s (Dota 2), camera noise 30 for 0.7 s, boosted Q strike
+  0.24 / pause 0.12 / rate 1.5, W dash-end pause 0.06 / rate 2, E2 strike 0.18 / pause 0.12 /
+  rate 1.75 (Dota: E2 0.22, pauses 0.1, rates 2). F's effects are the user's own Unity
+  particles; the view has empty hooks (`AbilityVisual.BoostEffect`, `AbilityVisual.BlinkEffect`).
+  Attack-move is its own order kind (`OrderKind.AttackMove`, A + left click), a plain move
+  while nothing consumes it. F-F is not ported (relic item only). Stats from buffs come from
+  modifiers (`Modifier.AgilityBonus`, `Modifier.MoveSpeedAbsolute`); a boosted cast time comes
+  from `Ability.CastTimeFor`. (Changing the ability's numbers while the buff lasts: needs
+  undoing on every way the buff ends, and the mirror would disagree.)
+- 2026-11-09 — The HUD is split by job: `GameHud` (document, top row), `MatchMenu` (lobby and
+  menu), `HeroPanel` (own hero, slots built from `Loadouts.Slots` and `AbilityVisual`),
+  `UnitBars` (health over units, needed to read a duel). Preview speed moved to
+  `GameNet.PreviewSpeed`, beside the tick rate it changes. A recast names the slot it is cast
+  through (`Ability.CastFrom`) so `Simulation.ActiveForm` tells the HUD what a key casts now.
+  (The first HUD: one class for all of it, Ikki hardcoded in code, uxml and uss, the recast
+  condition copied from Core, numbers copied into tooltip text.)
 - 2026-11-08 — Invisible enemies are simply not drawn; allies (and Ikki himself) see him as
   usual. No true sight. (Dota's translucent ally view: needs a fade on the model shader.)
 
@@ -127,7 +146,21 @@ entry. Read before re-opening a settled question.
   Netcode for Entities: rewrite onto their ECS.)
 - 2026-11-08 — Full world snapshot every tick on the reliable channel: ~100 bytes per unit,
   simplest correct option. Planned before internet play: unreliable latest-wins snapshots
-  and redundant inputs.
+  and redundant inputs. (Superseded 2026-11-09, below.)
+- 2026-11-09 — Snapshots and inputs on the unreliable channel. A lost reliable packet held
+  every later one until it was resent (a freeze of a round trip or more); with full-state
+  snapshots nothing needs a resend, the next one replaces it. Inputs resend the newest unacked
+  frames (up to 1/8 s) in every packet. Snapshots are cut into MTU-sized chunks, since FishNet
+  sends any larger unreliable message reliably and a snapshot is ~310 bytes per hero (4 heroes
+  are over Tugboat's 1282). The assembler keeps 4 unfinished ticks so reordering does not lose
+  them. (Deltas against acked snapshots: smaller, but need per-client baselines; the size is
+  fine for 2–6 heroes, ~0.6 MB/s host upload at 6. FishNet's own split: reliable, the freeze again.)
+- 2026-11-09 — Snapshots at 30 Hz over the 60 Hz simulation (`SnapshotChunks.TicksPerSnapshot`),
+  the user's call after weighing a 30 Hz simulation: half the traffic (~0.3 MB/s host upload at
+  6 heroes) while inputs, timings, dash steps and lag compensation stay at 60 Hz. Cost: others
+  are drawn one more tick back (min delay one snapshot interval, ~43 ms on a clean link) and
+  acks come every other tick. (30 Hz simulation: coarser WC3 timings and parry windows, +8 ms
+  input wait, twice the dash step.)
 - 2026-11-08 — The client predicts the whole world in its mirror; the own unit is drawn
   from it with smoothed corrections, other units by adaptive interpolation of server
   snapshots (delay = measured arrival jitter + 1 tick). This matches another FishNet game
@@ -136,6 +169,26 @@ entry. Read before re-opening a settled question.
   a reaction game. Drawing others from the predicted mirror: exact until a remote order
   changes, then a dash at 200 ms ping jumps several meters. Lag compensation: unfair to
   the target for dashes; reconsider, capped at ~100 ms, if aiming at moving targets misses.)
+- 2026-11-09 — Other units are drawn wholly from the server state at their interpolated tick
+  (`RemoteInterpolation.World`), not only their position: events, clips, facing, invisibility
+  and projectiles had come from the predicted mirror, a round trip plus the interpolation
+  delay ahead, so a watcher saw W's end slash spawn mid-dash and E's marker ahead of Ikki.
+  The predicted mirror still simulates them for the own unit's interactions. (Spawning effects
+  at the event's simulated position: right place, still early against the drawn model.)
+- 2026-11-09 — The server input queue drains a standing backlog: one extra frame per half
+  second while it never ran below 2. One-in, one-out kept a lag burst's backlog (up to
+  `ServerInputQueue.MaxQueued`, ~117 ms) as input delay for the rest of the match. Two frames
+  in one server tick against two on the client cost at most a one-tick own correction.
+- 2026-11-09 — Lag compensation, at the user's request (roadmap item: aimed hits missed moving
+  targets). Each input frame carries the tick the client drew others at; the attacker's hit
+  tests (strike sectors, E2 circle, dash hits) see targets there, up to 0.2 s back
+  (`Simulation.MaxRewindTicks`; the earlier note said ~100 ms, but at a 100 ms round trip the
+  view lag is already ~150 ms with interpolation). The cost lands on the target: it can be hit
+  up to 0.2 s after stepping out on its own screen. Defenses are not rewound, so a stance raised
+  late still blocks. The position history (14 per unit) is in snapshots, so the client predicts
+  its own hits exactly; about +112 bytes per unit per snapshot. (Client-side hit claims: open to
+  cheating, two truths. No compensation: at 100 ms every dash at a moving target misses by ~0.5 m
+  per 300 u/s. Rewinding dash clashes too: both dashers are in the present for each other.)
 
 ## Content pipeline
 

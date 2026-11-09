@@ -1,0 +1,159 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    // Wire formats for the unreliable channel: nothing waits for a lost packet, the next one covers it.
+
+    /// <summary>
+    /// Client → server, every tick: the newest input frames not yet acked (up to <see cref="MaxFrames"/>), so a
+    /// lost packet's frames arrive with the next one. The server keeps the frames it has not queued yet.
+    /// </summary>
+    public static class InputPacket
+    {
+        /// <summary>~1/8 s of frames: a loss burst shorter than that loses no input.</summary>
+        public const int MaxFrames = Simulation.TickRate / 8;
+        const int FrameBytes = 4 + 1 + 8 + 4 + 8;
+
+        /// <param name="frames">Oldest first; the last <see cref="MaxFrames"/> are written.</param>
+        public static byte[] Write(IReadOnlyList<InputFrame> frames)
+        {
+            int start = Math.Max(0, frames.Count - MaxFrames);
+            var stream = new MemoryStream(1 + (frames.Count - start) * FrameBytes);
+            using (var w = new BinaryWriter(stream))
+            {
+                w.Write((byte)(frames.Count - start));
+                for (int i = start; i < frames.Count; i++)
+                {
+                    var f = frames[i];
+                    w.Write(f.Seq);
+                    w.Write((byte)f.Order.Kind);
+                    w.Write(f.Order.Point.X);
+                    w.Write(f.Order.Point.Y);
+                    w.Write(f.Order.AbilityIndex);
+                    w.Write(f.ViewTick);
+                }
+            }
+            return stream.ToArray();
+        }
+
+        /// <summary>Client data: false for a malformed packet. Order values are validated later by Simulation.Apply.</summary>
+        public static bool TryRead(byte[] bytes, List<InputFrame> into)
+        {
+            into.Clear();
+            if (bytes == null || bytes.Length < 1) return false;
+            int count = bytes[0];
+            if (count > MaxFrames || bytes.Length != 1 + count * FrameBytes) return false;
+            using (var r = new BinaryReader(new MemoryStream(bytes, 1, bytes.Length - 1)))
+                for (int i = 0; i < count; i++)
+                {
+                    uint seq = r.ReadUInt32();
+                    var kind = (OrderKind)r.ReadByte();
+                    var point = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    int ability = r.ReadInt32();
+                    into.Add(new InputFrame(seq, new Order(kind, point, ability), r.ReadDouble()));
+                }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Server → client: a snapshot cut into chunks that each fit one unreliable packet (FishNet sends anything over
+    /// the MTU on the reliable channel instead). Chunk: tick (8), index (1), count (1), then a slice of the state.
+    /// </summary>
+    public static class SnapshotChunks
+    {
+        public const int HeaderBytes = 10;
+        /// <summary>
+        /// The server sends a snapshot every this many ticks: 30 Hz over the 60 Hz simulation, half the traffic.
+        /// Inputs, the step and lag compensation stay per tick; others are drawn at least this far back.
+        /// </summary>
+        public const int TicksPerSnapshot = Simulation.TickRate / 30;
+
+        /// <param name="state">Simulation.WriteState bytes: they start with the tick.</param>
+        /// <param name="maxChunk">Largest chunk, header included.</param>
+        public static List<byte[]> Split(byte[] state, int maxChunk)
+        {
+            int payload = maxChunk - HeaderBytes;
+            if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
+            int count = Math.Max(1, (state.Length + payload - 1) / payload);
+            if (count > byte.MaxValue) throw new InvalidOperationException($"Snapshot of {state.Length} bytes needs {count} chunks.");
+            long tick = BinaryPrimitives.ReadInt64LittleEndian(state);
+            var chunks = new List<byte[]>(count);
+            for (int i = 0; i < count; i++)
+            {
+                int offset = i * payload;
+                int length = Math.Min(payload, state.Length - offset);
+                var chunk = new byte[HeaderBytes + length];
+                BinaryPrimitives.WriteInt64LittleEndian(chunk, tick);
+                chunk[8] = (byte)i;
+                chunk[9] = (byte)count;
+                Buffer.BlockCopy(state, offset, chunk, HeaderBytes, length);
+                chunks.Add(chunk);
+            }
+            return chunks;
+        }
+    }
+
+    /// <summary>
+    /// Client: rebuilds snapshots from chunks that may arrive lost, doubled or out of order. Up to
+    /// <see cref="MaxPartial"/> ticks assemble at once, so a newer snapshot overtaking an older one does not lose it;
+    /// a snapshot completes only if it is newer than the last one completed.
+    /// </summary>
+    public sealed class SnapshotAssembler
+    {
+        /// <summary>Unfinished snapshots kept (~4 ticks of reordering); past it the oldest is given up.</summary>
+        public const int MaxPartial = 4;
+
+        sealed class Partial
+        {
+            public byte[][] Parts;
+            public int Received;
+        }
+
+        readonly SortedDictionary<long, Partial> partials = new SortedDictionary<long, Partial>();
+        long completed = -1;
+
+        /// <summary>The whole snapshot when this chunk completes it, else null.</summary>
+        public byte[] Add(byte[] chunk)
+        {
+            if (chunk == null || chunk.Length < SnapshotChunks.HeaderBytes) return null;
+            long tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
+            int index = chunk[8], count = chunk[9];
+            if (count == 0 || index >= count || tick <= completed) return null;
+            if (!partials.TryGetValue(tick, out var partial))
+            {
+                partials.Add(tick, partial = new Partial { Parts = new byte[count][] });
+                while (partials.Count > MaxPartial) partials.Remove(FirstKey());
+                if (!partials.ContainsKey(tick)) return null;
+            }
+            var parts = partial.Parts;
+            if (parts.Length != count || parts[index] != null) return null;
+            parts[index] = chunk;
+            if (++partial.Received < count) return null;
+
+            completed = tick;
+            // Older unfinished snapshots can no longer be used.
+            while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
+            int length = 0;
+            foreach (var p in parts) length += p.Length - SnapshotChunks.HeaderBytes;
+            var state = new byte[length];
+            int at = 0;
+            foreach (var p in parts)
+            {
+                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, state, at, p.Length - SnapshotChunks.HeaderBytes);
+                at += p.Length - SnapshotChunks.HeaderBytes;
+            }
+            return state;
+        }
+
+        long FirstKey()
+        {
+            foreach (var k in partials.Keys) return k;
+            return long.MaxValue;
+        }
+    }
+}

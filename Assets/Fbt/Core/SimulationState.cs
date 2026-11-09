@@ -26,7 +26,7 @@ namespace Fbt.Core
                 Write(w, u.Facing);
                 Write(w, u.FacingGoal);
                 w.Write(u.TurnRate);
-                w.Write(u.Agility);
+                w.Write(u.BaseAgility);
                 w.Write(u.LockRemaining);
                 w.Write(u.LastCastAbility);
                 w.Write(u.LastCastTick);
@@ -36,6 +36,11 @@ namespace Fbt.Core
                 w.Write((byte)u.LastDashEnd);
                 w.Write(u.LastDashEndTick);
                 w.Write(u.LastParriedTick);
+                w.Write(u.LastBlinkTick);
+                Write(w, u.LastBlinkFrom);
+                // The mirror predicts the own unit's hits with the same rewind, so it needs the same history.
+                w.Write(u.ViewLag);
+                foreach (var p in u.history) Write(w, p);
 
                 w.Write(u.Knockback != null);
                 if (u.Knockback is KnockbackState k)
@@ -132,7 +137,7 @@ namespace Fbt.Core
                 u.Facing = ReadDirection(r);
                 u.FacingGoal = ReadDirection(r);
                 u.TurnRate = r.ReadSingle();
-                u.Agility = r.ReadSingle();
+                u.BaseAgility = r.ReadSingle();
                 u.LockRemaining = r.ReadSingle();
                 u.LastCastAbility = ReadAbilityIndex(r, u);
                 u.LastCastTick = r.ReadInt64();
@@ -143,6 +148,12 @@ namespace Fbt.Core
                 u.LastDashEnd = dashEnd <= (byte)DashEnd.Interrupted ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
                 u.LastDashEndTick = r.ReadInt64();
                 u.LastParriedTick = r.ReadInt64();
+                u.LastBlinkTick = r.ReadInt64();
+                u.LastBlinkFrom = ReadVector(r);
+                float lag = r.ReadSingle();
+                u.ViewLag = lag >= 0f && lag <= MaxRewindTicks ? lag : throw new InvalidDataException("Bad view lag.");
+                for (int i = 0; i < u.history.Length; i++)
+                    u.history[i] = ReadVector(r) is var p && IsFinite(p) ? p : throw new InvalidDataException("Bad position history.");
 
                 u.Knockback = null;
                 if (r.ReadBoolean())

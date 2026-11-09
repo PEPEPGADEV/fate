@@ -20,5 +20,7 @@ paths:
   `GameNet`. Never set it in the inspector.
 - Subscribe to NetworkManager events in Start, not OnEnable: NetworkManager creates its
   sub-managers in its own Awake.
-- Snapshots are the full state on the reliable channel (shortcut). Before internet play:
-  unreliable snapshots and redundant inputs (docs/STATUS.md).
+- Game traffic is on the unreliable channel: inputs as `InputPacket` (resent until acked),
+  snapshots as `SnapshotChunks`. Every unreliable message must fit the transport's MTU, or
+  FishNet silently sends it reliably: size chunks from `TransportManager.GetLowestMTU`.
+  New per-tick data goes inside these packets, not into new reliable broadcasts.

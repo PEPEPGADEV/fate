@@ -26,6 +26,8 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
+        /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
+        public Ability CastFrom { get; internal set; }
 
         /// <summary>
         /// Ticks after a cast start within which the next start of this ability cannot fall
@@ -33,7 +35,13 @@ namespace Fbt.Core
         /// A cast event moving by less is the same cast re-predicted on a shifted client timeline.
         /// </summary>
         public long MinRecastTicks(float timeScale, bool wtf = false) =>
-            timeScale > 0f ? (long)((CastTime + (wtf ? 0f : Cooldown)) / timeScale / Simulation.TickDt) : long.MaxValue;
+            timeScale > 0f ? (long)((MinCastTime + (wtf ? 0f : Cooldown)) / timeScale / Simulation.TickDt) : long.MaxValue;
+
+        /// <summary>Cast time for this caster now (a buff may shorten it, as Ikki F does).</summary>
+        public virtual float CastTimeFor(Unit caster) => CastTime;
+
+        /// <summary>The shortest cast time <see cref="CastTimeFor"/> can return.</summary>
+        protected virtual float MinCastTime => CastTime;
 
         /// <summary>The effect, after a cast completes. The cooldown is already running.</summary>
         protected internal abstract void Execute(Simulation sim, Unit caster, CastTarget target);

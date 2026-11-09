@@ -11,25 +11,26 @@ using Vec2 = System.Numerics.Vector2;
 
 namespace Fbt.Net
 {
+    /// <summary>InputPacket bytes: the newest unacked input frames.</summary>
     public struct InputBroadcast : IBroadcast
     {
-        public uint Seq;
-        public byte Kind;
-        public float X;
-        public float Y;
-        public int Ability;
+        public byte[] Frames;
     }
 
+    /// <summary>One SnapshotChunks chunk of the full state, with this client's ack and unit.</summary>
     public struct SnapshotBroadcast : IBroadcast
     {
-        public byte[] State;
+        public byte[] Chunk;
         public uint Ack;
         public int OwnUnit;
     }
 
-    // FishNet only carries bytes and ticks; all game logic is in Core.
+    // FishNet only carries bytes and ticks; all game logic is in Core. Both directions use the unreliable
+    // channel: a lost snapshot is replaced by the next one, a lost input frame comes again with the next packet.
     // Server: applies one input frame per player per tick, steps the world, sends every client the
     // full state plus that client's last applied input. Client: ClientPrediction does the rest.
+    // Before the view: the interpolation clock advances once per frame here, then UnitViews draws from it.
+    [DefaultExecutionOrder(-100)]
     public sealed class GameNet : MonoBehaviour
     {
         sealed class Player
@@ -43,6 +44,10 @@ namespace Fbt.Net
 
         readonly List<Player> players = new List<Player>();
         readonly MemoryStream stateBuffer = new MemoryStream();
+        readonly List<InputFrame> receivedFrames = new List<InputFrame>();
+        // FishNet's packet and broadcast headers plus the broadcast's own length, ack and unit fields, with room to spare.
+        const int BroadcastOverhead = 64;
+        SnapshotAssembler snapshots;
         Simulation server;
         Order queuedOrder;
 
@@ -56,6 +61,37 @@ namespace Fbt.Net
             get => server != null && server.Wtf;
             set { if (server != null) server.Wtf = value; }
         }
+        /// <summary>Slow-motion preview is allowed only for a local host alone in its match.</summary>
+        public bool CanPreview => network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1;
+
+        /// <summary>
+        /// Slow-motion preview: Unity time and the FishNet tick slow together, so simulation steps and
+        /// effect motion keep their ratio. Falls back to 1 as soon as <see cref="CanPreview"/> ends.
+        /// </summary>
+        // shortcut: local host only; synchronize the rate with clients before multiplayer previews.
+        public float PreviewSpeed
+        {
+            get => previewSpeed;
+            set
+            {
+                previewSpeed = value;
+                Time.timeScale = value;
+                if (network != null) network.TimeManager.SetTickRate((ushort)Mathf.RoundToInt(Simulation.TickRate * value));
+            }
+        }
+        float previewSpeed = 1f;
+
+        void Update()
+        {
+            if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
+            Client?.Remote.Advance(Time.realtimeSinceStartupAsDouble);
+        }
+
+        void OnDisable()
+        {
+            if (previewSpeed != 1f) PreviewSpeed = 1f;
+        }
+
         /// <summary>Raised after the client mirror advanced one tick.</summary>
         public event Action ClientTicked;
         /// <summary>Raised after a server snapshot was applied to the client mirror.</summary>
@@ -135,22 +171,28 @@ namespace Fbt.Net
 
         void OnClientState(ClientConnectionStateArgs args)
         {
-            if (args.ConnectionState == LocalConnectionState.Started) Client = new ClientPrediction();
+            if (args.ConnectionState == LocalConnectionState.Started)
+            {
+                Client = new ClientPrediction();
+                snapshots = new SnapshotAssembler();
+            }
             else if (args.ConnectionState == LocalConnectionState.Stopped) Client = null;
         }
 
         void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
         {
             var player = players.Find(p => p.Connection == conn);
-            // Order kind and numbers are validated by Simulation.Apply.
-            player?.Inputs.Enqueue(new InputFrame(msg.Seq, new Order((OrderKind)msg.Kind, new Vec2(msg.X, msg.Y), msg.Ability)));
+            // Frames already queued are skipped by seq; order kind, numbers and the view tick are validated by Simulation.Apply.
+            if (player == null || !InputPacket.TryRead(msg.Frames, receivedFrames)) return;
+            foreach (var frame in receivedFrames) player.Inputs.Enqueue(frame);
         }
 
         void OnSnapshot(SnapshotBroadcast msg, Channel channel)
         {
             if (Client == null) return;
-            Client.OnSnapshot(msg.State, msg.Ack, msg.OwnUnit);
-            SnapshotApplied?.Invoke();
+            var state = snapshots.Add(msg.Chunk);
+            if (state != null && Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.realtimeSinceStartupAsDouble))
+                SnapshotApplied?.Invoke();
         }
 
         void OnTick()
@@ -163,35 +205,31 @@ namespace Fbt.Net
         {
             foreach (var p in players) p.Inputs.ApplyTick(server, p.Unit);
             server.Step();
+            if (server.Tick % SnapshotChunks.TicksPerSnapshot != 0) return;
 
             stateBuffer.SetLength(0);
             using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true))
                 server.WriteState(writer);
-            var state = stateBuffer.ToArray();
+            // Each chunk must fit one unreliable packet: FishNet sends a larger message split on the reliable channel.
+            var chunks = SnapshotChunks.Split(stateBuffer.ToArray(), network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
 
-            // shortcut: full state on the reliable channel every tick; fine for a few heroes on LAN/VPN.
-            // Move to unreliable latest-wins snapshots (or deltas) if it lags on real connections.
+            // shortcut: the full state every tick (~310 bytes per hero, 2 chunks from 4 heroes); deltas or 30 Hz
+            // snapshots if the host's upload is short (6 heroes: ~0.6 MB/s).
             foreach (var p in players)
             {
                 // FishNet authenticates a connection a moment after it starts; until then it cannot receive.
                 if (!p.Connection.IsAuthenticated) continue;
-                var msg = new SnapshotBroadcast { State = state, Ack = p.Inputs.LastApplied, OwnUnit = p.Unit.Id };
-                network.ServerManager.Broadcast(p.Connection, msg);
+                foreach (var chunk in chunks)
+                    network.ServerManager.Broadcast(p.Connection, new SnapshotBroadcast { Chunk = chunk, Ack = p.Inputs.LastApplied, OwnUnit = p.Unit.Id },
+                        channel: Channel.Unreliable);
             }
         }
 
         void ClientTick()
         {
-            var frame = Client.Tick(queuedOrder);
+            Client.Tick(queuedOrder);
             queuedOrder = Order.None;
-            network.ClientManager.Broadcast(new InputBroadcast
-            {
-                Seq = frame.Seq,
-                Kind = (byte)frame.Order.Kind,
-                X = frame.Order.Point.X,
-                Y = frame.Order.Point.Y,
-                Ability = frame.Order.AbilityIndex,
-            });
+            network.ClientManager.Broadcast(new InputBroadcast { Frames = InputPacket.Write(Client.Pending) }, Channel.Unreliable);
             ClientTicked?.Invoke();
         }
     }

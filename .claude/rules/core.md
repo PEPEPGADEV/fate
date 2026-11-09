@@ -12,7 +12,10 @@ paths:
 - Every timer is a remaining value reduced each step by `Simulation.TickDt` times the
   unit's `Unit.TimeScale`. Never read a wall clock.
 - All state changes go through `Simulation`. Player input enters only through
-  `Simulation.Apply` with an `Order`.
+  `Simulation.Apply` with an `Order` (or an `InputFrame`, which also sets `Unit.ViewLag`).
+- A hit test of an ability against other units reads their position through
+  `Simulation.SeenPosition` (lag compensation), never `Unit.Position` directly. The caster's own
+  position, defense state and facing stay current.
 - Damage, modifiers, defenses and knockbacks are authority-only: `Simulation.ApplyDamage`,
   `Simulation.ApplyModifier`, `Simulation.ApplyDefense` and `Simulation.ApplyKnockback` do
   nothing when `Simulation.IsAuthority` is false (client mirror). Movement, casts, dashes,

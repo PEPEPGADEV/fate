@@ -23,6 +23,9 @@ namespace Fbt.View
             // Dash end and parry events already shown (Unit.LastDashEndTick / LastParriedTick).
             public long SeenDashEnd, SeenParry;
             public int SeenDashAbility = -1;
+            // Combat Boost blink already shown (Unit.LastBlinkTick) and the effect kept while the boost lasts.
+            public long SeenBlink;
+            public VfxPlayer.Effect BoostFx;
             public float ActionUntil;
             // After ActionUntil the clip plays on at this rate until an order or its end; negative: none.
             public float PlayOutRate = -1f;
@@ -54,16 +57,22 @@ namespace Fbt.View
         readonly List<(VfxPlayer.Effect effect, Transform at)> follows = new List<(VfxPlayer.Effect, Transform)>();
         // Own unit: predicted, smoothing hides per-tick steps and corrections.
         readonly VisualSmoothing smoothing = new VisualSmoothing();
-        // Others: server snapshots, slightly in the past, adaptive delay.
-        readonly RemoteInterpolation remote = new RemoteInterpolation();
         ClientPrediction boundClient;
         MaterialPropertyBlock block;
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
 
+        /// <summary>Drawn transform of a unit by id, null if none; hidden is true for an invisible enemy.</summary>
+        public Transform Drawn(int unitId, out bool hidden)
+        {
+            var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
+            hidden = e != null && (e.Hidden || !e.Transform.gameObject.activeSelf);
+            return e?.Transform;
+        }
+
         /// <summary>Current interpolation delay for other units, in milliseconds.</summary>
-        public double RemoteDelayMs => remote.DelayTicks * Simulation.TickDt * 1000.0;
+        public double RemoteDelayMs => (boundClient?.Remote.DelayTicks ?? 0) * Simulation.TickDt * 1000.0;
 
         void Awake()
         {
@@ -105,17 +114,26 @@ namespace Fbt.View
             Bind(client);
 
             smoothing.Decay(Time.deltaTime);
-            remote.Advance(Time.realtimeSinceStartupAsDouble);
+            // Others: server snapshots, slightly in the past, adaptive delay (advanced by GameNet each frame).
+            var remote = client.Remote;
             float t = (float)net.Network.TimeManager.GetTickPercentAsDouble();
             var world = client.World;
-            while (entries.Count < world.Units.Count) entries.Add(Create(entries.Count, world.Units[entries.Count]));
+            while (entries.Count < world.Units.Count) entries.Add(Create(entries.Count));
             var ownUnit = world.GetUnit(client.OwnUnitId);
 
             for (int i = 0; i < world.Units.Count; i++)
             {
-                var unit = world.Units[i];
                 var e = entries[i];
-                bool own = unit.Id == client.OwnUnitId;
+                bool own = world.Units[i].Id == client.OwnUnitId;
+                // Others are drawn whole from the server state at their interpolated tick: position, events, clip and
+                // facing on one timeline. (The predicted mirror runs them a round trip ahead of where they are drawn.)
+                var unit = own ? world.Units[i] : remote.World.GetUnit(world.Units[i].Id);
+                if (unit == null)
+                {
+                    e.Transform.gameObject.SetActive(false);
+                    e.Resync = true;
+                    continue;
+                }
                 bool drawn = own
                     ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
@@ -158,7 +176,8 @@ namespace Fbt.View
                 e.Ring.SetPropertyBlock(block);
             }
 
-            DrawProjectiles(world, t);
+            DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
+            DrawProjectiles(remote.World, remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
 
             for (int i = follows.Count - 1; i >= 0; i--)
             {
@@ -177,6 +196,7 @@ namespace Fbt.View
             e.SeenDashEnd = unit.LastDashEndTick;
             e.SeenDashAbility = unit.LastDashAbility;
             e.SeenParry = unit.LastParriedTick;
+            e.SeenBlink = unit.LastBlinkTick;
         }
 
         /// <summary>
@@ -191,7 +211,7 @@ namespace Fbt.View
                 var visual = Visual(unit, unit.LastCastAbility);
                 if (visual?.Clip != null && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale))
                 {
-                    e.ActionUntil = Time.time + (unit.Abilities[unit.LastCastAbility].CastTime + visual.Tail) / unit.TimeScale;
+                    e.ActionUntil = Time.time + (unit.Abilities[unit.LastCastAbility].CastTimeFor(unit) + visual.Tail) / unit.TimeScale;
                     e.PlayOutRate = visual.PlayOutRate;
                 }
             }
@@ -228,6 +248,28 @@ namespace Fbt.View
                 e.SeenParry = unit.LastParriedTick;
                 if (!shifted) Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
             }
+            var boostLook = AbilityVisual.BoostOf(unit);
+            if (unit.LastBlinkTick > e.SeenBlink)
+            {
+                e.SeenBlink = unit.LastBlinkTick;
+                if (boostLook?.BlinkEffect != null)
+                {
+                    var from = WorldScale.ToWorld(unit.LastBlinkFrom);
+                    var away = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                    VfxPlayer.Play(boostLook.BlinkEffect, from, Quaternion.LookRotation(away));
+                }
+            }
+            bool boosted = CombatBoostModifier.Of(unit) != null;
+            if (boosted && e.BoostFx == null && boostLook?.BoostEffect != null)
+            {
+                e.BoostFx = VfxPlayer.Play(boostLook.BoostEffect, e.Transform.position, e.Transform.rotation);
+                if (e.BoostFx != null) follows.Add((e.BoostFx, e.Transform));
+            }
+            else if (!boosted && e.BoostFx != null)
+            {
+                if (e.BoostFx.IsAlive) e.BoostFx.Stop();
+                e.BoostFx = null;
+            }
             // A dash that ends without an event the view saw (resync) must not hold its clip forever.
             if (e.ActionUntil == float.MaxValue && unit.Dash == null) e.ActionUntil = 0f;
         }
@@ -238,20 +280,22 @@ namespace Fbt.View
             public bool NearEnd, Seen;
         }
 
-        readonly Dictionary<int, ProjectileView> projectileViews = new Dictionary<int, ProjectileView>();
+        // Separate maps: ids are the same counter in both worlds, a round trip apart, so they can collide.
+        readonly Dictionary<int, ProjectileView> ownProjectiles = new Dictionary<int, ProjectileView>();
+        readonly Dictionary<int, ProjectileView> remoteProjectiles = new Dictionary<int, ProjectileView>();
 
         /// <summary>
-        /// Each projectile's effect, from the predicted world, moved on between ticks. A projectile that ran out
-        /// of distance or time ends its effect (endcap); one removed early (recast, death) drops it at once
-        /// (Lua Destroy with bSilent).
+        /// Each projectile's effect, moved on between ticks: own ones from the predicted world, others' from the
+        /// interpolated server state, on their caster's timeline. A projectile that ran out of distance or time ends
+        /// its effect (endcap); one removed early (recast, death) drops it at once (Lua Destroy with bSilent).
         /// </summary>
-        // shortcut: others' projectiles are drawn predicted, not through RemoteInterpolation: linear flight predicts
-        // exactly, but it is drawn a little ahead of their caster.
-        void DrawProjectiles(Simulation world, float t)
+        // t: ticks past world.Tick to draw at (a tick fraction for the predicted world, up to a snapshot interval for the remote one).
+        void DrawProjectiles(Simulation world, float t, Dictionary<int, ProjectileView> projectileViews, int ownUnitId, bool own)
         {
             foreach (var v in projectileViews.Values) v.Seen = false;
             foreach (var p in world.Projectiles)
             {
+                if ((p.SourceId == ownUnitId) != own) continue;
                 var source = world.GetUnit(p.SourceId);
                 if (!projectileViews.TryGetValue(p.Id, out var view))
                 {
@@ -350,7 +394,7 @@ namespace Fbt.View
         static float Fade(Entry e) => e.Fades != null && e.Clip != null ? e.Fades.FadeOut(e.Clip) : CrossFade;
 
         static AbilityVisual Visual(Unit unit, int index) =>
-            index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index]) : null;
+            index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], CombatBoostModifier.Of(unit) != null) : null;
 
         static void Play(Entry e, string clip)
         {
@@ -365,20 +409,16 @@ namespace Fbt.View
         void Bind(ClientPrediction client)
         {
             if (client == boundClient) return;
-            if (boundClient != null) boundClient.Restored -= OnRestored;
             boundClient = client;
-            if (client != null) client.Restored += OnRestored;
             smoothing.Clear();
-            remote.Clear();
-            foreach (var v in projectileViews.Values) v.Effect?.Destroy();
-            projectileViews.Clear();
+            foreach (var v in ownProjectiles.Values) v.Effect?.Destroy();
+            foreach (var v in remoteProjectiles.Values) v.Effect?.Destroy();
+            ownProjectiles.Clear();
+            remoteProjectiles.Clear();
             foreach (var e in entries) e.Resync = true;
         }
 
-        void OnRestored(Simulation serverState) =>
-            remote.Record(serverState, boundClient.OwnUnitId, Time.realtimeSinceStartupAsDouble);
-
-        Entry Create(int id, Unit unit)
+        Entry Create(int id)
         {
             var go = Instantiate(unitModel, transform);
             go.name = $"Unit {id}";
@@ -395,10 +435,8 @@ namespace Fbt.View
             var ringRenderer = ring.GetComponent<Renderer>();
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // Casts from before this client joined are not replayed.
-            var entry = new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = go.GetComponentsInChildren<Renderer>(true) };
-            MarkSeen(entry, unit);
-            return entry;
+            // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
+            return new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = go.GetComponentsInChildren<Renderer>(true), Resync = true };
         }
     }
 }

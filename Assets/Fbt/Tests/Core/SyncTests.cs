@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 using static Fbt.Core.Tests.TestTime;
@@ -51,7 +52,8 @@ namespace Fbt.Core.Tests
             Assert.Throws<InvalidDataException>(() => Restore(new Simulation(false), bytes));
         }
 
-        // Simulates one client and the server with a fixed one-way delay, tick by tick.
+        // Simulates one client and the server with a fixed one-way delay, tick by tick, on GameNet's wire formats:
+        // InputPacket up, SnapshotChunks down, each packet optionally dropped or delayed further (unreliable channel).
         // The server also has a remote unit (another player) driven directly in the test.
         internal sealed class Link
         {
@@ -61,8 +63,22 @@ namespace Fbt.Core.Tests
             public readonly Unit ServerUnit;
             public readonly Unit ServerRemote;
             readonly int delay;
-            readonly Queue<(int at, InputFrame frame)> toServer = new Queue<(int, InputFrame)>();
-            readonly Queue<(int at, byte[] state, uint ack)> toClient = new Queue<(int, byte[], uint)>();
+            readonly List<(int at, byte[] packet)> toServer = new List<(int, byte[])>();
+            readonly List<(int at, int order, byte[] chunk, uint ack)> toClient = new List<(int, int, byte[], uint)>();
+            readonly SnapshotAssembler assembler = new SnapshotAssembler();
+            readonly List<InputFrame> received = new List<InputFrame>();
+            int sent;
+
+            /// <summary>Largest snapshot chunk; small values force several chunks per snapshot.</summary>
+            public int ChunkSize = 1200;
+            /// <summary>By link tick: drop the input packet sent then.</summary>
+            public System.Func<int, bool> DropInput;
+            /// <summary>By link tick and chunk index: drop that snapshot chunk.</summary>
+            public System.Func<int, int, bool> DropChunk;
+            /// <summary>By link tick and chunk index: extra ticks of delay for that chunk (reordering).</summary>
+            public System.Func<int, int, int> ChunkDelay;
+            public int SnapshotsApplied { get; private set; }
+            public int Now => now;
             // Remote unit position by tick, as the server had it and as the client predicted it.
             readonly Dictionary<long, Vector2> serverRemote = new Dictionary<long, Vector2>();
             readonly Dictionary<long, Vector2> clientRemote = new Dictionary<long, Vector2>();
@@ -75,8 +91,13 @@ namespace Fbt.Core.Tests
                 ServerUnit = Server.Spawn(0, Vector2.Zero, 1000f, 300f, loadout);
                 ServerRemote = Server.Spawn(1, remoteAt ?? new Vector2(0f, 500f), 1000f, 300f, loadout);
                 remoteSetup?.Invoke(Server, ServerRemote);
-                Client.OnSnapshot(Snapshot(Server), 0, ServerUnit.Id);
+                Client.OnSnapshot(Snapshot(Server), 0, ServerUnit.Id, 0);
             }
+
+            /// <summary>Per input seq: where the client drew the remote unit when it sent that frame.</summary>
+            public readonly Dictionary<uint, Vector2> DrawnRemoteAtSend = new Dictionary<uint, Vector2>();
+            /// <summary>Per server tick: where the server's hit tests saw the remote unit for the client's unit.</summary>
+            public readonly Dictionary<long, (uint seq, Vector2 seen)> ServerSeenRemote = new Dictionary<long, (uint, Vector2)>();
 
             // Largest jump caused by applying a snapshot: 0 means prediction was exact.
             public float MaxCorrection { get; private set; }
@@ -86,12 +107,17 @@ namespace Fbt.Core.Tests
             public void Tick(Order order)
             {
                 now++;
-                while (toClient.Count > 0 && toClient.Peek().at <= now)
+                var arrived = toClient.FindAll(c => c.at <= now);
+                toClient.RemoveAll(c => c.at <= now);
+                arrived.Sort((a, b) => a.at != b.at ? a.at.CompareTo(b.at) : a.order.CompareTo(b.order));
+                foreach (var (_, _, chunk, ack) in arrived)
                 {
-                    var (_, state, ack) = toClient.Dequeue();
+                    var state = assembler.Add(chunk);
+                    if (state == null) continue;
                     var before = Client.OwnUnit.Position;
                     var remoteBefore = ClientRemote.Position;
-                    Client.OnSnapshot(state, ack, ServerUnit.Id);
+                    if (!Client.OnSnapshot(state, ack, ServerUnit.Id, now * (double)Simulation.TickDt)) continue;
+                    SnapshotsApplied++;
                     // Until a snapshot acks the first input (2 x delay ticks), each one moves the client timeline
                     // a tick ahead: the server stepped while no input had arrived yet. That is a time shift that
                     // settles the client one trip ahead of the server, not a misprediction, so it is not counted.
@@ -99,14 +125,29 @@ namespace Fbt.Core.Tests
                     MaxCorrection = System.Math.Max(MaxCorrection, Vector2.Distance(before, Client.OwnUnit.Position));
                     MaxRemoteCorrection = System.Math.Max(MaxRemoteCorrection, Vector2.Distance(remoteBefore, ClientRemote.Position));
                 }
-                toServer.Enqueue((now + delay, Client.Tick(order)));
+                // One rendered frame per tick, as the view would draw it.
+                Client.Remote.Advance(now * (double)Simulation.TickDt);
+                bool drawn = Client.Remote.TryGetPosition(ServerRemote.Id, out var drawnRemote);
+                var frame = Client.Tick(order);
+                if (drawn) DrawnRemoteAtSend[frame.Seq] = drawnRemote;
+                if (DropInput?.Invoke(now) != true) toServer.Add((now + delay, InputPacket.Write(Client.Pending)));
                 clientRemote[Client.World.Tick] = ClientRemote.Position;
 
-                while (toServer.Count > 0 && toServer.Peek().at <= now) Queue.Enqueue(toServer.Dequeue().frame);
+                foreach (var (_, packet) in toServer.FindAll(p => p.at <= now))
+                {
+                    Assert.IsTrue(InputPacket.TryRead(packet, received));
+                    foreach (var f in received) Queue.Enqueue(f);
+                }
+                toServer.RemoveAll(p => p.at <= now);
                 Queue.ApplyTick(Server, ServerUnit);
                 Server.Step();
+                ServerSeenRemote[Server.Tick] = (Queue.LastApplied, Server.SeenPosition(ServerUnit, ServerRemote));
                 serverRemote[Server.Tick] = ServerRemote.Position;
-                toClient.Enqueue((now + delay, Snapshot(Server), Queue.LastApplied));
+                if (Server.Tick % SnapshotChunks.TicksPerSnapshot != 0) return;
+                var chunks = SnapshotChunks.Split(Snapshot(Server), ChunkSize);
+                for (int i = 0; i < chunks.Count; i++)
+                    if (DropChunk?.Invoke(now, i) != true)
+                        toClient.Add((now + delay + (ChunkDelay?.Invoke(now, i) ?? 0), sent++, chunks[i], Queue.LastApplied));
             }
 
             /// <summary>Largest difference between client and server remote positions for the same tick, from a tick on.</summary>
@@ -143,7 +184,9 @@ namespace Fbt.Core.Tests
             Assert.Less(link.MaxCorrection, 0.01f, "prediction never needed a correction");
             Assert.AreEqual(link.ServerUnit.Position.X, link.Client.OwnUnit.Position.X, 0.01f);
             Assert.AreEqual(11 * PerTick(300f) + 600f, link.ServerUnit.Position.X, 0.01f, "walked 11 ticks, then dash capped at range 600");
-            Assert.AreEqual(10, link.Client.PendingCount, "one round trip (2 x 5 ticks) of frames stays pending");
+            // Acks come with snapshots, one per TicksPerSnapshot: up to that many - 1 more wait between them.
+            Assert.That(link.Client.PendingCount, Is.InRange(10, 10 + SnapshotChunks.TicksPerSnapshot - 1),
+                "one round trip (2 x 5 ticks) of frames stays pending");
         }
 
         [Test]
@@ -187,6 +230,218 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(link.Client.OwnUnit.IsStunned);
             Assert.AreEqual(link.ServerUnit.Position.X, link.Client.OwnUnit.Position.X, 0.01f);
+        }
+
+        [Test]
+        public void SnapshotChunks_ReassembleOutOfOrder_DropOldAndDoubled()
+        {
+            var state = new byte[1000];
+            BinaryPrimitivesWriteTick(state, 42);
+            for (int i = 8; i < state.Length; i++) state[i] = (byte)i;
+            var chunks = SnapshotChunks.Split(state, 300);
+            Assert.AreEqual(4, chunks.Count);
+            Assert.That(chunks.TrueForAll(c => c.Length <= 300));
+
+            var a = new SnapshotAssembler();
+            Assert.IsNull(a.Add(chunks[2]));
+            Assert.IsNull(a.Add(chunks[0]));
+            Assert.IsNull(a.Add(chunks[0]), "doubled");
+            Assert.IsNull(a.Add(chunks[3]));
+            CollectionAssert.AreEqual(state, a.Add(chunks[1]));
+            Assert.IsNull(a.Add(chunks[1]), "already complete");
+
+            // Overtaken snapshots still assemble; once a newer one completes, older ones are never assembled again.
+            var older = new byte[1000];
+            BinaryPrimitivesWriteTick(older, 41);
+            Assert.IsNull(a.Add(SnapshotChunks.Split(older, 300)[0]), "older than the last completed");
+            var t43 = new byte[1000];
+            BinaryPrimitivesWriteTick(t43, 43);
+            var t44 = new byte[400];
+            BinaryPrimitivesWriteTick(t44, 44);
+            var c43 = SnapshotChunks.Split(t43, 300);
+            var c44 = SnapshotChunks.Split(t44, 300);
+            Assert.IsNull(a.Add(c44[0]));
+            Assert.IsNull(a.Add(c43[0]));
+            Assert.IsNull(a.Add(c43[1]));
+            Assert.IsNull(a.Add(c43[2]));
+            CollectionAssert.AreEqual(t43, a.Add(c43[3]), "overtaken by 44, still assembled");
+            CollectionAssert.AreEqual(t44, a.Add(c44[1]));
+            Assert.IsNull(a.Add(c43[0]), "older than the last completed");
+
+            // Beyond MaxPartial unfinished ticks the oldest is given up.
+            var partialChunks = new List<byte[]>();
+            for (long t = 50; t < 50 + SnapshotAssembler.MaxPartial + 1; t++)
+            {
+                var s = new byte[400];
+                BinaryPrimitivesWriteTick(s, t);
+                var c = SnapshotChunks.Split(s, 300);
+                Assert.IsNull(a.Add(c[0]));
+                partialChunks.Add(c[1]);
+            }
+            Assert.IsNull(a.Add(partialChunks[0]), "the oldest was dropped");
+            Assert.IsNotNull(a.Add(partialChunks[1]));
+
+            Assert.IsNull(a.Add(new byte[3]), "too short");
+            var t45 = new byte[400];
+            BinaryPrimitivesWriteTick(t45, 100);
+            var bad = SnapshotChunks.Split(t45, 300)[0];
+            bad[8] = 5;
+            Assert.IsNull(a.Add(bad), "index past count");
+            bad[8] = 0;
+            bad[9] = 0;
+            Assert.IsNull(a.Add(bad), "zero count");
+        }
+
+        static void BinaryPrimitivesWriteTick(byte[] state, long tick) =>
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(state, tick);
+
+        [Test]
+        public void InputPacket_RoundTripsNewestFrames_RejectsMalformed()
+        {
+            var frames = new List<InputFrame>();
+            for (uint s = 1; s <= 20; s++) frames.Add(new InputFrame(s, Order.Cast(1, new Vector2(s, -s)), s + 0.25));
+            var bytes = InputPacket.Write(frames);
+            var read = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(bytes, read));
+            Assert.AreEqual(InputPacket.MaxFrames, read.Count, "only the newest are resent");
+            Assert.AreEqual(20u, read[read.Count - 1].Seq);
+            Assert.AreEqual(OrderKind.Cast, read[0].Order.Kind);
+            Assert.AreEqual(1, read[0].Order.AbilityIndex);
+            Assert.AreEqual(new Vector2(read[0].Seq, -read[0].Seq), read[0].Order.Point);
+            Assert.AreEqual(read[0].Seq + 0.25, read[0].ViewTick);
+
+            Assert.IsFalse(InputPacket.TryRead(null, read));
+            Assert.IsFalse(InputPacket.TryRead(new byte[0], read));
+            Assert.IsFalse(InputPacket.TryRead(bytes.Take(bytes.Length - 1).ToArray(), read), "truncated");
+            var tooMany = (byte[])bytes.Clone();
+            tooMany[0] = InputPacket.MaxFrames + 1;
+            Assert.IsFalse(InputPacket.TryRead(tooMany, read));
+        }
+
+        // The packet with a move order is lost: the next packets resend that frame, so the server still moves.
+        [Test]
+        public void LostInputPacket_OrderArrivesWithTheNext()
+        {
+            var link = new Link(delayTicks: 3);
+            link.Idle(Ticks(0.5));
+            int orderTick = link.Now + 1;
+            link.DropInput = t => t == orderTick || t % 4 == 0;
+            link.Tick(Order.Move(new Vector2(200f, 0f)));
+            link.Idle(Ticks(1));
+            link.DropInput = null;
+            link.Idle(Ticks(0.5));
+
+            Assert.AreEqual(200f, link.ServerUnit.Position.X, 0.01f, "the order reached the server");
+            Assert.AreEqual(200f, link.Client.OwnUnit.Position.X, 0.01f);
+        }
+
+        // Snapshots split in chunks, a quarter lost, some chunks a tick or two late: stale and broken ones are skipped,
+        // and since inputs all arrive, the own prediction stays exact.
+        [Test]
+        public void LostAndReorderedSnapshots_PredictionStaysExact()
+        {
+            var link = new Link(delayTicks: 3, (sim, remote) => sim.IssueMove(remote, new Vector2(3000f, 500f)))
+            {
+                ChunkSize = 200,
+                DropChunk = (t, i) => t % 4 == 0 && i == 1,
+                ChunkDelay = (t, i) => (t + i) % 3,
+            };
+            link.Tick(Order.Move(new Vector2(3000f, -2000f)));
+            link.Idle(Ticks(2));
+
+            Assert.Less(link.SnapshotsApplied, Ticks(2) * 3 / 4, "many were lost");
+            Assert.Greater(link.SnapshotsApplied, Ticks(2) / 10, "enough got through");
+            Assert.Less(link.MaxCorrection, 0.01f, "own prediction never corrected");
+            Assert.Less(link.RemoteTimelineError(link.ClientTick - Ticks(0.5)), 0.01f);
+        }
+
+        [Test]
+        public void ClientPrediction_IgnoresStaleSnapshot()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            var old = Snapshot(server);
+            server.IssueMove(u, new Vector2(1000f, 0f));
+            for (int i = 0; i < 10; i++) server.Step();
+            var client = new ClientPrediction();
+            Assert.IsTrue(client.OnSnapshot(Snapshot(server), 0, u.Id, 0));
+            Assert.IsFalse(client.OnSnapshot(old, 0, u.Id, 0), "older tick");
+            Assert.IsFalse(client.OnSnapshot(Snapshot(server), 0, u.Id, 0), "the same tick again");
+            Assert.AreEqual(u.Position, client.OwnUnit.Position);
+        }
+
+        // Lag compensation: for every tick, the server's hit tests see the remote unit exactly where the client
+        // drew it when it sent the input the server applies on that tick. The own prediction stays exact.
+        [Test]
+        public void LagCompensation_ServerSeesTargetWhereClientDrewIt()
+        {
+            var link = new Link(delayTicks: 3, (sim, remote) => sim.IssueMove(remote, new Vector2(3000f, 500f)));
+            link.Tick(Order.Move(new Vector2(0f, -3000f)));
+            link.Idle(Ticks(1.5));
+
+            int compared = 0;
+            foreach (var kv in link.ServerSeenRemote)
+            {
+                // From when the timeline has settled (one frame per server tick).
+                if (kv.Key < Ticks(0.5) || !link.DrawnRemoteAtSend.TryGetValue(kv.Value.seq, out var drawn)) continue;
+                Assert.AreEqual(drawn.X, kv.Value.seen.X, 0.01f, $"tick {kv.Key}");
+                Assert.AreEqual(drawn.Y, kv.Value.seen.Y, 0.01f, $"tick {kv.Key}");
+                compared++;
+            }
+            Assert.Greater(compared, Ticks(0.9));
+            Assert.Greater(link.ServerUnit.ViewLag, 2 * 3, "at least the round trip back");
+            Assert.Less(link.ServerUnit.ViewLag, Simulation.MaxRewindTicks, "inside the cap at this ping");
+            Assert.Greater(Vector2.Distance(link.ServerSeenRemote[link.Server.Tick].seen, link.ServerRemote.Position), 10f,
+                "the rewind is real: the remote has walked on since");
+            Assert.Less(link.MaxCorrection, 0.01f, "own prediction still exact");
+        }
+
+        [Test]
+        public void ViewLag_ClientValueIsClamped()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f);
+            for (int i = 0; i < Ticks(1); i++) sim.Step();
+            float Lag(double viewTick)
+            {
+                sim.Apply(u, new InputFrame(1, Order.None, viewTick));
+                return u.ViewLag;
+            }
+            Assert.AreEqual(3f, Lag(sim.Tick + 1 - 3), 1e-4f);
+            Assert.AreEqual(Simulation.MaxRewindTicks, Lag(0), "a second back is cut to the cap");
+            Assert.AreEqual(0f, Lag(sim.Tick + 100), "the future");
+            Assert.AreEqual(0f, Lag(-1), "nothing drawn yet");
+            Assert.AreEqual(0f, Lag(double.NaN));
+            Assert.AreEqual(0f, Lag(double.PositiveInfinity));
+            Assert.AreEqual(0f, Lag(double.NegativeInfinity));
+        }
+
+        // A lag burst delivers several frames at once; afterwards one arrives per tick. The standing backlog must
+        // drain, or it stays as input delay for the rest of the match.
+        [Test]
+        public void ServerQueue_BacklogAfterBurst_Drains()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f);
+            var q = new ServerInputQueue();
+            uint seq = 0;
+            for (int i = 0; i < 6; i++) q.Enqueue(new InputFrame(++seq, Order.None));
+            for (int t = 0; t < Ticks(4); t++)
+            {
+                q.Enqueue(new InputFrame(++seq, Order.None));
+                q.ApplyTick(sim, u);
+            }
+            Assert.AreEqual(seq, q.LastApplied, "backlog gone: each frame is applied on the tick it arrives");
+
+            // Jitter: every 10th frame is a tick late and comes with the next one. The frame of cover that leaves
+            // is used by each late frame, so it is kept.
+            for (int t = 0; t < 120; t++)
+            {
+                int arriving = t % 10 == 0 ? 0 : t % 10 == 1 ? 2 : 1;
+                for (int i = 0; i < arriving; i++) q.Enqueue(new InputFrame(++seq, Order.None));
+                q.ApplyTick(sim, u);
+            }
+            Assert.AreEqual(seq - 1, q.LastApplied, "the late frames' cover stays");
         }
 
         [Test]

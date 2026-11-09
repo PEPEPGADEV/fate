@@ -73,6 +73,32 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sim.Tick, ikki.LastExecuteTick);
         }
 
+        // Lag compensation: the target steps out of reach shortly before the strike. Ikki's player still drew it in
+        // reach (they see it MaxRewindTicks late), so the server hits it; without a view lag it is a miss.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Q_HitsTheTargetWhereTheAttackerSawIt(bool lagged)
+        {
+            var ikki = Ikki(0);
+            var q = (IkkiQ)ikki.Abilities[0];
+            var target = sim.Spawn(1, new Vector2(q.HitRadius - 1f, 0f), 2000f, 3000f);
+            int lag = Simulation.MaxRewindTicks;
+            int castTicks = (int)Math.Ceiling(q.CastTime * Simulation.TickRate - 1e-3);
+            Assume.That(castTicks, Is.GreaterThan(lag / 2), "the step-out must fall inside the cast");
+            // A view tick below 0 means "nothing drawn yet": start later than the rewind.
+            Run(1);
+
+            Assert.IsTrue(sim.Apply(ikki, new InputFrame(1, Order.Cast(0, Vector2.Zero), lagged ? sim.Tick + 1 - lag : -1)));
+            for (int i = castTicks - lag / 2; i > 0; i--) sim.Step();
+            sim.IssueMove(target, new Vector2(100000f, 0f));
+            for (int i = 0; i < 2 * lag && ikki.LastExecuteTick < 0; i++) sim.Step();
+
+            Assert.That(ikki.LastExecuteTick, Is.GreaterThanOrEqualTo(0), "Q struck");
+            Assert.Greater(target.Position.X, q.HitRadius + Simulation.HullRadius, "out of reach on the server at the strike");
+            if (lagged) Assert.Less(target.Health, target.MaxHealth, "hit where Ikki's player saw it");
+            else Assert.AreEqual(target.MaxHealth, target.Health, "no view lag: a miss");
+        }
+
         [Test]
         public void Q_KnockbackMovesThroughTheStunOnTheCastersClock()
         {
@@ -394,7 +420,8 @@ namespace Fbt.Core.Tests
             var mirror = new Simulation(isAuthority: false);
             using (var r = new BinaryReader(new MemoryStream(Snapshot(sim)))) mirror.ReadState(r);
             Assert.IsTrue(mirror.Wtf);
-            Assert.AreEqual(Ticks(0.36), ikki.Abilities[0].MinRecastTicks(1f, wtf: true), 1, "the view's recast window drops the cooldown");
+            Assert.AreEqual(Ticks(0.24), ikki.Abilities[0].MinRecastTicks(1f, wtf: true), 1,
+                "the view's recast window drops the cooldown and takes Combat Boost's shorter cast");
         }
 
         [Test]
@@ -483,6 +510,151 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsInvisible);
             sim.ApplyDamage(enemy, ikki, 1e6f);
             Assert.AreEqual(0, sim.Projectiles.Count);
+        }
+
+        [Test]
+        public void Slots_ShowWhatTheirKeyCastsNow()
+        {
+            var ikki = Ikki(0);
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 4 }, Loadouts.Slots(Loadouts.Ikki), "Q W E F; E's recast has no key");
+            var e = (IkkiE)ikki.Abilities[2];
+            Assert.AreSame(e, sim.ActiveForm(ikki, 2));
+            sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
+            Assert.AreSame(e.Recast, sim.ActiveForm(ikki, 2), "while the marker flies");
+            Run(0.1);
+            sim.Apply(ikki, Order.Cast(2, Vector2.Zero));
+            Assert.AreEqual(0, sim.Projectiles.Count);
+            Assert.AreSame(e.Recast, sim.ActiveForm(ikki, 2), "during the recast's own cast, though the marker is spent");
+            Run(1.0);
+            Assert.AreSame(e, sim.ActiveForm(ikki, 2));
+        }
+
+        const int F = 4;
+
+        // F's stance runs out: Ikki is under Combat Boost.
+        Unit BoostedIkki()
+        {
+            var ikki = Ikki(0);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(F, Vector2.Zero)));
+            Run(IkkiF.StanceTime);
+            Assert.IsNotNull(CombatBoostModifier.Of(ikki));
+            return ikki;
+        }
+
+        [Test]
+        public void F_StanceThenBoost_AgilitySpeedAndLevel()
+        {
+            var ikki = Ikki(0);
+            var f = (IkkiF)ikki.Abilities[F];
+            Assert.AreEqual(60f, f.Cooldown);
+            Assert.AreEqual(30f, f.Duration);
+            sim.Apply(ikki, Order.Cast(F, Vector2.Zero));
+            Run(IkkiF.StanceTime - 1.0 / Simulation.TickRate);
+            Assert.IsNull(CombatBoostModifier.Of(ikki), "WC3 stance 1.5 s, not the KV's 2");
+            Run(1.0 / Simulation.TickRate);
+            Assert.AreEqual(65f + 30f, ikki.Agility);
+            Assert.AreEqual(650f, ikki.CurrentMoveSpeed);
+            Assert.AreEqual(300f, ikki.MoveSpeed, "the base stays");
+
+            sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
+            Assert.AreEqual(2, ((DefenseModifier)ikki.Modifiers.First(m => m is DefenseModifier)).Level, "W's stance LVL 1 + 1");
+
+            Run(30.0 + 1.0 / Simulation.TickRate);
+            Assert.IsNull(CombatBoostModifier.Of(ikki));
+            Assert.AreEqual(65f, ikki.Agility);
+            Assert.AreEqual(300f, ikki.CurrentMoveSpeed);
+        }
+
+        [Test]
+        public void F_StunDuringTheStanceGivesNoBoost()
+        {
+            var ikki = Ikki(0);
+            sim.Apply(ikki, Order.Cast(F, Vector2.Zero));
+            Run(1.0);
+            sim.ApplyModifier<StunModifier>(ikki, ikki, 0.1f);
+            Run(1.0);
+            Assert.IsNull(CombatBoostModifier.Of(ikki));
+            Assert.AreEqual(60f, ikki.Abilities[F].CooldownRemaining, 1.0, "the cooldown is paid");
+        }
+
+        [Test]
+        public void F_BoostedQ_FasterCastShorterPause_MoreDamage()
+        {
+            var ikki = BoostedIkki();
+            var front = Dummy(1, 200f);
+            sim.Apply(ikki, Order.Cast(0, Vector2.Zero));
+            int cast = (int)Math.Ceiling(0.24 * Simulation.TickRate - 1e-3); // the first tick at or past 0.24 s
+            for (int i = 1; i < cast; i++) sim.Step();
+            Assert.AreEqual(2000f, front.Health);
+            sim.Step();
+            Assert.AreEqual(2000f - 95f * 2.5f, front.Health, 1e-3f, "WC3 strike at 0.24 with the agility bonus");
+            Assert.AreEqual(IkkiQ.BoostedPostCastLock, ikki.LockRemaining, 1e-4f);
+            Assert.AreEqual(2, ((DefenseModifier)ikki.Modifiers.First(m => m is DefenseModifier)).Level);
+        }
+
+        [Test]
+        public void F_BoostedE2_StrikesAt018()
+        {
+            var ikki = BoostedIkki();
+            sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
+            Run(0.3);
+            var near = Dummy(1, sim.Projectiles[0].Position.X + IkkiEE.StrikeOffset);
+            sim.Apply(ikki, Order.Cast(2, Vector2.Zero));
+            int cast = (int)Math.Ceiling(IkkiEE.BoostedStrikeTime * Simulation.TickRate - 1e-3);
+            for (int i = 1; i < cast; i++) sim.Step();
+            Assert.AreEqual(2000f, near.Health);
+            sim.Step();
+            Assert.AreEqual(2000f - 95f * 5f, near.Health, 1e-3f);
+        }
+
+        [Test]
+        public void AttackMove_UnderBoost_BlinksUpToRange_OncePerCooldown_QHitResets()
+        {
+            var plain = Ikki(1, -2000f);
+            Assert.IsTrue(sim.Apply(plain, Order.AttackMove(new Vector2(-1000f, 0f))));
+            Assert.AreEqual(-2000f, plain.Position.X, "no boost: a move");
+            Assert.AreEqual(new Vector2(-1000f, 0f), plain.MoveTarget);
+
+            var ikki = BoostedIkki();
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(0f, 1000f))));
+            Assert.AreEqual(new Vector2(0f, 500f), ikki.Position, "teleport_range 500");
+            Assert.AreEqual(Vector2.UnitY, ikki.Facing);
+            Assert.AreEqual(sim.Tick, ikki.LastBlinkTick);
+            Assert.AreEqual(Vector2.Zero, ikki.LastBlinkFrom);
+            Assert.IsNull(ikki.MoveTarget);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(0f, 600f))));
+            Assert.AreEqual(new Vector2(0f, 500f), ikki.Position, "on cooldown: a move");
+            Run(7.9);
+            sim.Apply(ikki, Order.AttackMove(ikki.Position + new Vector2(300f, 0f)));
+            Assert.AreNotEqual(sim.Tick, ikki.LastBlinkTick, "8 s cooldown");
+            Run(0.2);
+            var at = ikki.Position;
+            sim.Apply(ikki, Order.AttackMove(at + new Vector2(300f, 0f)));
+            Assert.AreEqual(at + new Vector2(300f, 0f), ikki.Position, "a shorter blink lands on the point");
+
+            sim.Apply(ikki, Order.AttackMove(at + new Vector2(600f, 0f)));
+            Assert.AreEqual(at + new Vector2(300f, 0f), ikki.Position, "the blink just went on cooldown");
+            Dummy(1, ikki.Position.X + 200f, ikki.Position.Y);
+            sim.Apply(ikki, Order.Cast(0, Vector2.Zero));
+            Run(0.5);
+            var before = ikki.Position;
+            sim.Apply(ikki, Order.AttackMove(before + new Vector2(0f, 400f)));
+            Assert.AreEqual(before + new Vector2(0f, 400f), ikki.Position, "a Q hit makes the blink ready");
+        }
+
+        [Test]
+        public void Boost_RoundTripsThroughASnapshot()
+        {
+            var ikki = BoostedIkki();
+            sim.Apply(ikki, Order.AttackMove(new Vector2(300f, 0f)));
+            var mirror = new Simulation(isAuthority: false);
+            var bytes = Snapshot(sim);
+            using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            var copy = mirror.GetUnit(0);
+            Assert.AreEqual(95f, copy.Agility);
+            Assert.IsFalse(CombatBoostModifier.Of(copy).BlinkReady);
         }
 
         static long Spread(System.Collections.Generic.HashSet<long> ticks)

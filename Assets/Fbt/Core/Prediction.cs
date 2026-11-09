@@ -10,24 +10,28 @@ namespace Fbt.Core
     {
         public readonly uint Seq;
         public readonly Order Order;
+        /// <summary>Server tick (fractional) the client was drawing other units at; negative: none yet.</summary>
+        public readonly double ViewTick;
 
-        public InputFrame(uint seq, Order order)
+        public InputFrame(uint seq, Order order, double viewTick = -1)
         {
             Seq = seq;
             Order = order;
+            ViewTick = viewTick;
         }
     }
 
     // Client side. Keeps a mirror world one round trip ahead of the last snapshot: the own unit
     // with its inputs, every other unit with the orders it last had. On each server snapshot it
     // restores the world and replays the inputs the server has not applied yet.
-    // Others are then shown where they will be when this client's input reaches the server,
-    // so aiming matches the server's hit checks; only a new remote order is learned late.
+    // Others in this world are where they will be when this client's input reaches the server
+    // (only a new remote order is learned late); the view draws them from RemoteInterpolation instead.
     public sealed class ClientPrediction
     {
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly Stopwatch resimTimer = new Stopwatch();
         uint nextSeq = 1;
+        long lastSnapshotTick = -1;
 
         public Simulation World { get; } = new Simulation(isAuthority: false);
         public int OwnUnitId { get; private set; } = -1;
@@ -35,37 +39,51 @@ namespace Fbt.Core
         public int PendingCount => pending.Count;
         /// <summary>Time the last snapshot restore and replay took, in milliseconds.</summary>
         public double LastResimMs { get; private set; }
-        /// <summary>Raised inside OnSnapshot after the server state is restored, before inputs are replayed:
-        /// World then holds exactly the server's state at its tick.</summary>
-        public event Action<Simulation> Restored;
+        /// <summary>
+        /// Other units as drawn: server snapshots, in the past. Fed here; advance it once per rendered frame.
+        /// Its render tick goes out with each input frame, for the server's lag compensation.
+        /// </summary>
+        public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
 
         /// <summary>Call once per client tick; send the returned frame to the server.</summary>
         public InputFrame Tick(Order order)
         {
-            var frame = new InputFrame(nextSeq++, order);
+            var frame = new InputFrame(nextSeq++, order, double.IsNaN(Remote.RenderTick) ? -1 : Remote.RenderTick);
             pending.Add(frame);
             Advance(frame);
             return frame;
         }
 
+        /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
+        public IReadOnlyList<InputFrame> Pending => pending;
+
         /// <param name="ackSeq">Last input seq the server applied before writing this state.</param>
-        public void OnSnapshot(byte[] state, uint ackSeq, int ownUnitId)
+        /// <param name="now">Local time in seconds of the arrival (interpolation clock).</param>
+        /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
+        public bool OnSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
         {
+            // Restoring an older state would replay without the frames a newer ack already dropped.
+            if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            if (tick <= lastSnapshotTick) return false;
+            lastSnapshotTick = tick;
             resimTimer.Restart();
             using (var reader = new BinaryReader(new MemoryStream(state)))
                 World.ReadState(reader);
             OwnUnitId = ownUnitId;
-            Restored?.Invoke(World);
+            // World holds exactly the server's state at its tick until the replay below.
+            Remote.Record(World, ownUnitId, now);
             pending.RemoveAll(f => f.Seq <= ackSeq);
             foreach (var frame in pending) Advance(frame);
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
+            return true;
         }
 
         // Same order as the server tick: apply input, then step the whole world.
         void Advance(InputFrame frame)
         {
             var unit = OwnUnit;
-            if (unit != null) World.Apply(unit, frame.Order);
+            if (unit != null) World.Apply(unit, frame);
             World.Step();
         }
     }
@@ -77,8 +95,16 @@ namespace Fbt.Core
         /// <summary>A client running ahead piles up frames; beyond this (~1/8 s) the backlog is applied at once.</summary>
         public const int MaxQueued = Simulation.TickRate / 8;
 
+        /// <summary>
+        /// Frames arrive one per tick and leave one per tick, so a backlog left by a lag burst would stay as input
+        /// delay forever. When the queue never ran below 2 frames during this many ticks, one extra frame is applied.
+        /// </summary>
+        public const int DrainWindow = Simulation.TickRate / 2;
+
         readonly Queue<InputFrame> frames = new Queue<InputFrame>();
         uint lastQueued;
+        int windowTicks;
+        int windowMin = int.MaxValue;
 
         /// <summary>Seq of the last applied frame; send it with the snapshot.</summary>
         public uint LastApplied { get; private set; }
@@ -94,13 +120,21 @@ namespace Fbt.Core
         public void ApplyTick(Simulation sim, Unit unit)
         {
             while (frames.Count > MaxQueued) ApplyNext(sim, unit);
+            windowMin = Math.Min(windowMin, frames.Count);
+            if (++windowTicks >= DrainWindow)
+            {
+                // A frame always waiting is one tick of added delay, not jitter cover: the jittery link dips to 0 or 1.
+                if (windowMin >= 2) ApplyNext(sim, unit);
+                windowTicks = 0;
+                windowMin = int.MaxValue;
+            }
             if (frames.Count > 0) ApplyNext(sim, unit);
         }
 
         void ApplyNext(Simulation sim, Unit unit)
         {
             var frame = frames.Dequeue();
-            if (unit != null) sim.Apply(unit, frame.Order);
+            if (unit != null) sim.Apply(unit, frame);
             LastApplied = frame.Seq;
         }
     }

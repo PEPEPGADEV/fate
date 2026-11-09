@@ -9,7 +9,9 @@ docs/STATUS.md.
    damage, one modifier. Tests only. Done 2026-11-08 (unit time scale included).
 3. [x] Network: FishNet host + client, movement and dashes with client prediction.
    Riskiest part — prove it before investing in visuals. Done 2026-11-08 (60 Hz,
-   checked by the user in Multiplayer Play Mode with simulated latency).
+   checked by the user in Multiplayer Play Mode with simulated latency). 2026-11-09:
+   others drawn wholly on the interpolated timeline, lag compensation, unreliable channel
+   with resent inputs and chunked 30 Hz snapshots; the user has not checked these yet.
 4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
    2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
    camera. 2026-11-09: UI Toolkit MOBA HUD with live HP, Q/W/E cooldowns and training menu.
@@ -21,6 +23,7 @@ docs/STATUS.md.
    by need: the ones the effects of the ability being ported use (DECISIONS.md).
 6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
    2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
+   2026-11-09: Ikki W, E, F (Combat Boost, no F-F). Left for Ikki: D, R (book), T, combo.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)

@@ -59,13 +59,24 @@ namespace Fbt.Core
             {
                 case OrderKind.Move:
                     return IssueMove(unit, order.Point);
+                case OrderKind.AttackMove:
+                    return IssueAttackMove(unit, order.Point);
                 case OrderKind.Cast:
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
-                    var slot = unit.abilities[order.AbilityIndex];
-                    return IssueCast(unit, slot.ActiveForm(this, unit), CastTarget.At(order.Point));
+                    return IssueCast(unit, ActiveForm(unit, order.AbilityIndex), CastTarget.At(order.Point));
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// The ability an order for slot <paramref name="index"/> casts now (<see cref="Ability.ActiveForm"/>);
+        /// while a recast cast through that slot runs, that recast.
+        /// </summary>
+        public Ability ActiveForm(Unit unit, int index)
+        {
+            var slot = unit.abilities[index];
+            return unit.Casting != null && unit.Casting.CastFrom == slot ? unit.Casting : slot.ActiveForm(this, unit);
         }
 
         public bool IssueMove(Unit unit, Vector2 point)
@@ -89,16 +100,28 @@ namespace Fbt.Core
             unit.FacingGoal = unit.Facing;
             unit.LastCastAbility = unit.abilities.IndexOf(ability);
             unit.LastCastTick = Tick;
+            float castTime = ability.CastTimeFor(unit);
             ability.OnCastStart(this, unit);
-            if (ability.CastTime <= 0f)
+            if (castTime <= 0f)
             {
                 Complete(unit, ability, target);
                 return true;
             }
             unit.Casting = ability;
             unit.CastTarget = target;
-            unit.CastRemaining = ability.CastTime;
+            unit.CastRemaining = castTime;
             return true;
+        }
+
+        /// <summary>
+        /// Lua DOTA_UNIT_ORDER_ATTACK_MOVE: a unit under Ikki's Combat Boost blinks toward the point
+        /// (AbilityOrderBuffer late consumer); otherwise a move, as there are no auto-attacks yet.
+        /// </summary>
+        // shortcut: no auto-attacks: attack-move is a plain move unless something consumes it.
+        public bool IssueAttackMove(Unit unit, Vector2 point)
+        {
+            if (CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
+            return IssueMove(unit, point);
         }
 
 
@@ -135,8 +158,9 @@ namespace Fbt.Core
         /// without a defense: NoDefense. Level at most the defense's: Blocked, or Parried with the
         /// surface <paramref name="normal"/> when the defense parries and the caller can bounce the
         /// attack. Stronger: Pierced, and the defense is gone. LVL 0 attacks ignore defenses.
+        /// <paramref name="targetPosition"/>: where the attacker saw the target (lag compensation), else its position.
         /// </summary>
-        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal)
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
         {
             normal = default;
             if (attackLevel <= 0) return DefenseResult.NoDefense;
@@ -157,7 +181,7 @@ namespace Fbt.Core
             }
             if (d.Parry == ParryKind.None || !canParry) return DefenseResult.Blocked;
             normal = d.Parry == ParryKind.Deflect
-                ? DeflectNormal(travel, attackPosition - target.Position, (Tick + target.Id) % 2 == 0)
+                ? DeflectNormal(travel, attackPosition - (targetPosition ?? target.Position), (Tick + target.Id) % 2 == 0)
                 : d.Angle < 360f ? target.Facing : -travel;
             // The normal is taken first, so the callback may turn the target or end the defense.
             if (d.SourceAbility >= 0) target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
@@ -265,6 +289,7 @@ namespace Fbt.Core
             ResolveDashClashes();
             FinishDashes();
             StepProjectiles();
+            RecordHistory();
         }
 
         void StepUnit(Unit unit)
@@ -325,7 +350,7 @@ namespace Fbt.Core
             if (!knocked && unit.MoveTarget is Vector2 goal)
             {
                 Face(unit, goal - unit.Position, instant: false);
-                if (MoveToward(unit, goal, unit.MoveSpeed * dt)) unit.MoveTarget = null;
+                if (MoveToward(unit, goal, unit.CurrentMoveSpeed * dt)) unit.MoveTarget = null;
             }
         }
 

@@ -19,7 +19,16 @@ namespace Fbt.Core
             MaxHealth = maxHealth;
             Health = maxHealth;
             MoveSpeed = moveSpeed;
+            for (int i = 0; i < history.Length; i++) history[i] = position;
         }
+
+        /// <summary>
+        /// Netcode (lag compensation): how many server ticks in the past this unit's player saw the others when
+        /// its last input left, 0..<see cref="Simulation.MaxRewindTicks"/>. Its hits test targets there.
+        /// </summary>
+        public float ViewLag { get; internal set; }
+        // Position at the end of each recent tick, indexed by tick modulo the length (Simulation.SeenPosition).
+        internal readonly Vector2[] history = new Vector2[Simulation.HistoryLength];
 
         public int Id { get; }
         public int Team { get; }
@@ -29,8 +38,18 @@ namespace Fbt.Core
         public float MaxHealth { get; }
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
-        /// <summary>Distance per simulated second.</summary>
+        /// <summary>Base distance per simulated second.</summary>
         public float MoveSpeed { get; set; }
+        /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/>.</summary>
+        public float CurrentMoveSpeed
+        {
+            get
+            {
+                float absolute = -1f;
+                foreach (var m in modifiers) absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
+                return absolute >= 0f ? absolute : MoveSpeed;
+            }
+        }
 
         /// <summary>Speed of this unit's clock; scales movement, casts, cooldowns and modifier lifetimes.</summary>
         // shortcut: one clock per unit; add the source's per-channel scales (cast, dash, cooldown) when a hero needs them.
@@ -50,8 +69,18 @@ namespace Fbt.Core
         public Vector2 FacingGoal { get; internal set; } = Vector2.UnitX;
         /// <summary>Dota MovementTurnRate: radians per 0.03 s.</summary>
         public float TurnRate { get; set; } = 0.6f;
-        /// <summary>Dota agility (hero attribute), scales hero damage.</summary>
-        public float Agility { get; set; }
+        /// <summary>Dota base agility (hero attribute).</summary>
+        public float BaseAgility { get; set; }
+        /// <summary>Agility with modifier bonuses; scales hero damage.</summary>
+        public float Agility
+        {
+            get
+            {
+                float agility = BaseAgility;
+                foreach (var m in modifiers) agility += m.AgilityBonus;
+                return agility;
+            }
+        }
         /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
         public float LockRemaining { get; internal set; }
         public KnockbackState Knockback { get; internal set; }
@@ -66,6 +95,9 @@ namespace Fbt.Core
         public long LastDashEndTick { get; internal set; } = -1;
         /// <summary>Tick a defense last deflected this unit's dash (parry effect).</summary>
         public long LastParriedTick { get; internal set; } = -1;
+        /// <summary>Tick of the last Combat Boost blink; the unit left <see cref="LastBlinkFrom"/>.</summary>
+        public long LastBlinkTick { get; internal set; } = -1;
+        public Vector2 LastBlinkFrom { get; internal set; }
 
         public Vector2? MoveTarget { get; internal set; }
         public Ability Casting { get; internal set; }

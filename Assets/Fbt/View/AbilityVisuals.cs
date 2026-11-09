@@ -1,4 +1,4 @@
-using Fbt.Core;
+﻿using Fbt.Core;
 using UnityEngine;
 
 namespace Fbt.View
@@ -10,6 +10,11 @@ namespace Fbt.View
     /// </summary>
     public sealed class AbilityVisual
     {
+        /// <summary>HUD: icon texture under Resources, slot name, and the tooltip text from the ability's own numbers.</summary>
+        public string Icon;
+        public string Title;
+        public System.Func<Ability, string> Describe;
+
         public string Clip;
         public float Rate = 1f;
         /// <summary>Seconds (caster's clock) the clip keeps playing after the cast completes.</summary>
@@ -46,6 +51,21 @@ namespace Fbt.View
         public string FinishEffect;
         public System.Action<VfxPlayer.Effect, Unit> SetFinishControlPoints;
 
+        /// <summary>Used instead while the caster is under Ikki's Combat Boost (F).</summary>
+        public AbilityVisual Boosted;
+        /// <summary>Kept on the unit while its Combat Boost lasts, following it (null: none yet).</summary>
+        public string BoostEffect;
+        /// <summary>At the departure point of each Combat Boost blink, facing the blink (null: none yet).</summary>
+        public string BlinkEffect;
+
+        AbilityVisual With(System.Action<AbilityVisual> change)
+        {
+            var v = (AbilityVisual)MemberwiseClone();
+            v.Boosted = null;
+            change(v);
+            return v;
+        }
+
         const string Slash = "particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf";
 
         // ikki_q.lua PlaySlashParticle: CP2 = (facing angle in degrees, 0, variant); W uses variant 0.1.
@@ -57,9 +77,15 @@ namespace Fbt.View
 
         // Staging from WC3 Trig_YH_Q: attack 2 at 1.25 from the cast, held through the 0.14 s pause, then
         // at rate 1 until an order (SetUnitTimeScale 1 at unpause); camera shake 10.5 for 0.3 s; ikki_slash.
-        // shortcut: Combat Boost's 1.5 rate and the Ikki.YH-Q sound are not played (no F, no audio yet).
+        // shortcut: the Ikki.YH-Q sound is not played (no audio yet).
         static readonly AbilityVisual IkkiQ = new AbilityVisual
         {
+            Icon = "Hud/ikki_q",
+            Title = "Удар",
+            Describe = a => a is Core.IkkiQ q
+                ? $"Удар перед Икки на {q.HitRadius:0}: ловкость × {q.DamageMultiplier:0.##} урона, оглушение {q.StunDuration:0.##} с " +
+                  $"и отталкивание. Направление — по взгляду героя."
+                : null,
             Clip = "attack_2",
             Rate = 1.25f,
             Tail = Core.IkkiQ.PostCastLock,
@@ -76,9 +102,15 @@ namespace Fbt.View
         // Ikki and spell_two, frozen after ANIMATION_FREEZE_DELAY 0.2 s of the dash; a dash that
         // completed or hit resumes it at 1.5 (WC3 Trig_YH_W_Duang) and plays it on until an order, with
         // ikki_slash and a camera shake of 8.5 for 0.3 s; a hit adds ikki_w_hit. Any other end drops the clip.
-        // shortcut: Combat Boost rates (2, recovery 0.1 s) and the Ikki.ikki_W / Ikki.YH-Q sounds are not played.
+        // shortcut: the Ikki.ikki_W / Ikki.YH-Q sounds are not played.
         static readonly AbilityVisual IkkiW = new AbilityVisual
         {
+            Icon = "Hud/ikki_w",
+            Title = "Рывок",
+            Describe = a => a is Core.IkkiW w
+                ? $"Защитная стойка {w.CastTime:0.##} с, затем рывок на {w.DashDistance:0} вперёд: ловкость × {w.DamageMultiplier:0.##} " +
+                  $"и оглушение {w.StunDuration:0.##} с. Парирование в стойке разворачивает рывок на атакующего, LVL +1."
+                : null,
             Clip = "spell_ready",
             Rate = 1.5f,
             Effect = "particles/main/heroes/ikki/ikki_w/ikki_w_maybe.vpcf",
@@ -100,6 +132,12 @@ namespace Fbt.View
         // shortcut: WC3's ghost clone running the line and the Ikki.YH-E sound are not drawn or played.
         static readonly AbilityVisual IkkiE = new AbilityVisual
         {
+            Icon = "Hud/ikki_e",
+            Title = "Метка",
+            Describe = a => a is Core.IkkiE e
+                ? $"Метка летит к курсору на {e.ProjectileDistance + e.SlowSpeed * e.SlowDuration:0}, Икки невидим {e.InvisibilityDuration:0.##} с. " +
+                  "Пока метка летит, нажмите E ещё раз, чтобы прыгнуть к ней и ударить."
+                : null,
             ProjectileEffect = "particles/main/heroes/ikki/ikki_e/ikki_e_main.vpcf",
         };
 
@@ -109,6 +147,12 @@ namespace Fbt.View
         // shortcut: WC3's afterimage at the landing and the Ikki.YH-E2 / Ikki.YH-Q sounds are not drawn or played.
         static readonly AbilityVisual IkkiEE = new AbilityVisual
         {
+            Icon = "Hud/ikki_e",
+            Title = "Прыжок",
+            Describe = a => a is Core.IkkiEE ee
+                ? $"Икки появляется на метке и бьёт вокруг клинка на {ee.HitRadius:0}: ловкость × {ee.DamageMultiplier:0.##} " +
+                  $"и оглушение {ee.StunDuration:0.##} с. Защита врага того же LVL блокирует удар."
+                : null,
             Clip = "spell_four",
             Rate = 1.5f,
             Tail = Core.IkkiEE.PostCastLock,
@@ -119,16 +163,75 @@ namespace Fbt.View
             EffectAhead = Core.IkkiEE.StrikeOffset,
         };
 
+        // Staging from WC3 Trig_YH_F: paused 1.5 s in the stance (Dota clip spell_channel at 1), then a camera
+        // noise of 30 for 0.7 s. Effects are the user's own Unity particles (DECISIONS.md): Effect at the
+        // stance end, BoostEffect while the buff lasts, BlinkEffect per blink; none exist yet.
+        // shortcut: WC3's end-of-buff 0.5 s pause and cripple are a mechanic the Dota copy dropped; not staged.
+        static readonly AbilityVisual IkkiF = new AbilityVisual
+        {
+            Icon = "Hud/ikki_f",
+            Title = "Шура",
+            Describe = a => a is Core.IkkiF f
+                ? $"Стойка {f.CastTime:0.##} с, затем на {f.Duration:0} с: +{f.BonusAgility:0} ловкости, скорость {f.MoveSpeed:0}, " +
+                  $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. A + ЛКМ — блинк до {f.TeleportRange:0} к курсору " +
+                  $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
+                : null,
+            Clip = "spell_channel",
+            Rate = 1f,
+            Shake = 30f,
+            ShakeSeconds = 0.7f,
+        };
+
+        // Combat Boost staging from WC3 (B00A branches): Q at 1.5 with a 0.12 s pause (Trig_YH_Q); W's dash
+        // end resumes at 2 with a 0.06 s pause (Trig_YH_W_Duang); E2 at 1.75 (Trig_YH_E2).
+        static AbilityVisual()
+        {
+            IkkiQ.Boosted = IkkiQ.With(v => { v.Rate = 1.5f; v.Tail = Core.IkkiQ.BoostedPostCastLock; });
+            IkkiW.Boosted = IkkiW.With(v => { v.RecoveryRate = 2f; v.PlayOutRate = 2f; v.RecoveryLock = Core.IkkiW.BoostedPostCastLock; });
+            IkkiEE.Boosted = IkkiEE.With(v => { v.Rate = 1.75f; v.PlayOutRate = 1.75f; });
+        }
+
         /// <summary>DashManager:Parry's burst at the deflected dasher.</summary>
         public const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf";
 
-        public static AbilityVisual For(Ability ability) => ability switch
+        public static AbilityVisual For(Ability ability, bool boosted = false)
         {
-            Core.IkkiQ _ => IkkiQ,
-            Core.IkkiW _ => IkkiW,
-            Core.IkkiE _ => IkkiE,
-            Core.IkkiEE _ => IkkiEE,
-            _ => null,
-        };
+            var visual = ability switch
+            {
+                Core.IkkiQ _ => IkkiQ,
+                Core.IkkiW _ => IkkiW,
+                Core.IkkiE _ => IkkiE,
+                Core.IkkiEE _ => IkkiEE,
+                Core.IkkiF _ => IkkiF,
+                _ => null,
+            };
+            return boosted && visual?.Boosted != null ? visual.Boosted : visual;
+        }
+
+        /// <summary>The look of the ability a slot casts now (E's slot shows the recast while the marker flies).</summary>
+        public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
+        {
+            shown = world.ActiveForm(unit, index);
+            return For(shown);
+        }
+
+        /// <summary>The Combat Boost look of a unit (its F's visual), or null.</summary>
+        public static AbilityVisual BoostOf(Unit unit)
+        {
+            foreach (var a in unit.Abilities) if (a is Core.IkkiF) return IkkiF;
+            return null;
+        }
+    }
+
+    /// <summary>A hero's HUD look by loadout: display name and portrait texture under Resources.</summary>
+    public sealed class HeroVisual
+    {
+        public string Name;
+        public string Portrait;
+
+        static readonly HeroVisual Ikki = new HeroVisual { Name = "КУРОГАНЭ ИККИ", Portrait = "Hud/ikki_portrait" };
+        static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ" };
+
+        public static HeroVisual For(string loadout) => loadout == Loadouts.Ikki ? Ikki : Unknown;
     }
 }

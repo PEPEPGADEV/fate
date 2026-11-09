@@ -655,7 +655,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2fbfda54ade286143b4e71d8bd686460, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Fbt.View::Fbt.View.ConnectionHud
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.GameHud
   net: {fileID: 0}
 --- !u!114 &867889903
 MonoBehaviour:

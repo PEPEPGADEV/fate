@@ -11,6 +11,10 @@ namespace Fbt.Core
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
         public float Remaining { get; internal set; }
         public virtual bool Stuns => false;
+        /// <summary>Dota MODIFIER_PROPERTY_STATS_AGILITY_BONUS.</summary>
+        public virtual float AgilityBonus => 0f;
+        /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
+        public virtual float MoveSpeedAbsolute => -1f;
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
@@ -79,6 +83,7 @@ namespace Fbt.Core
             Register<StunModifier>();
             Register<DefenseModifier>();
             Register<InvisibleModifier>();
+            Register<CombatBoostModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

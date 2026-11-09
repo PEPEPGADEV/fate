@@ -11,7 +11,7 @@ namespace Fbt.Core
         /// <summary>Dota DOTA_HULL_SIZE_HERO: every unit here is a hero.</summary>
         public const float HullRadius = 24f;
 
-        readonly List<Unit> hitCandidates = new List<Unit>();
+        readonly List<(Unit unit, Vector2 at)> hitCandidates = new List<(Unit, Vector2)>();
         readonly List<(float t, int a, int b)> clashes = new List<(float, int, int)>();
 
         /// <summary>
@@ -48,6 +48,7 @@ namespace Fbt.Core
         // Lua CombatColliderManager:Resolve for dash pairs: earliest contact first; equal LVL cancels both,
         // otherwise the lower LVL is cancelled at the contact point.
         // shortcut: no on_attack_collide hooks yet (book W); add them with the first ability that has one.
+        // shortcut: clashes are not lag-compensated (both dashers move now); revisit if dash duels feel unfair at high ping.
         void ResolveDashClashes()
         {
             clashes.Clear();
@@ -126,35 +127,37 @@ namespace Fbt.Core
             {
                 if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
                 if (!dash.Parried && other.Team == unit.Team) continue;
-                if (DistanceToSegment(other.Position, from, to) <= width) hitCandidates.Add(other);
+                // Targets where the dasher's player saw them (lag compensation).
+                var seen = SeenPosition(unit, other);
+                if (DistanceToSegment(seen, from, to) <= width) hitCandidates.Add((other, seen));
             }
             hitCandidates.Sort((x, y) =>
             {
-                float px = Progress(x.Position), py = Progress(y.Position);
-                return px != py ? px.CompareTo(py) : x.Id.CompareTo(y.Id);
+                float px = Progress(x.at), py = Progress(y.at);
+                return px != py ? px.CompareTo(py) : x.unit.Id.CompareTo(y.unit.Id);
             });
 
-            foreach (var target in hitCandidates)
+            foreach (var (target, at) in hitCandidates)
             {
-                if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, target.Position) == null) continue;
+                if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, at) == null) continue;
                 if (dash.hitIds.Contains(target.Id)) continue;
                 dash.hitIds.Add(target.Id);
 
-                var result = ResolveDefense(target, p.Level, delta, unit.Position, canParry: true, out var normal);
+                var result = ResolveDefense(target, p.Level, delta, unit.Position, canParry: true, out var normal, at);
                 if (result == DefenseResult.Parried)
                 {
-                    PlaceAtContact(unit, p, from, to, target.Position);
+                    PlaceAtContact(unit, p, from, to, at);
                     if (ParryDash(unit, dash, normal, target)) return;
                     result = DefenseResult.Blocked;
                 }
                 if (result == DefenseResult.Blocked)
                 {
-                    PlaceAtContact(unit, p, from, to, target.Position);
+                    PlaceAtContact(unit, p, from, to, at);
                     EndDash(unit, DashEnd.Blocked);
                     return;
                 }
                 // Before the hit: this step may have carried the dasher past the target.
-                if (p.StopOnHit) PlaceAtContact(unit, p, from, to, target.Position);
+                if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at);
                 if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target);
                 if (unit.Dash != dash) return;
                 if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return; }

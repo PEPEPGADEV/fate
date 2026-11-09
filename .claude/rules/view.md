@@ -10,10 +10,13 @@ paths:
 - Simulation ↔ Unity coordinates only through `WorldScale` (100 units = 1 m, sim XY →
   Unity XZ).
 - Own unit is drawn through `VisualSmoothing` (predicted, corrections fade). Others are
-  drawn through `RemoteInterpolation` (server snapshots, adaptive delay, fed by
-  `ClientPrediction.Restored`). Do not draw others from the predicted mirror: they
-  teleport at high ping (docs/DECISIONS.md).
+  drawn wholly (position, events, clips, facing, projectiles) from `ClientPrediction.Remote`
+  and its `RemoteInterpolation.World`. Do not read others from the predicted mirror: they
+  teleport at high ping and run a round trip ahead (docs/DECISIONS.md). The server's lag
+  compensation assumes others are drawn at `RemoteInterpolation.RenderTick`.
 - The HUD uses UI Toolkit; layout and styles are in `Assets/Fbt/View/Resources/Hud`.
+  Nothing hero-specific in HUD code: slots come from `Loadouts.Slots`, names, icons and
+  tooltips from `AbilityVisual` and `HeroVisual`; tooltip numbers from the ability itself.
   Its default WASD navigation conflicts with ability keys: ignore directional focus moves
   during combat; retain menu/lobby navigation, Tab focus and pointer tooltips.
   Handle navigation at the panel root: with no focus, events bypass the UIDocument root.

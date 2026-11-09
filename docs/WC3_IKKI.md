@@ -66,6 +66,17 @@ catch limit and the dash to LVL 3. The "Got you" line is a voice option (flag 39
 
 Combat Boost: E2 rate 1.75, strike 0.18, unpause 0.30.
 
+## F (A06R, Trig_YH_F 94930-95259; blink Trig_YH_F_Duang 95260-95330)
+
+| Time | WC3 | This port |
+|---|---|---|
+| 0 | Paused, facing frozen; animation index 11 at 1; buff B00A from a dummy (A06U bloodlust) | Stance 1.5 s, spell_channel at 1 |
+| 1.5 | Unpaused; effects at Ikki; camera noise 30 for 0.7 s; terrain ripple; hand trails; move speed 950 | Boost 30 s (Dota): AGI +30, speed 650, LVL +1; camera noise 30 for 0.7 s |
+| buff | Every 0.2 s while moving: an afterimage (alpha 130, frozen after 0.1 s, fades out) | Not drawn (the user's particles) |
+| buff | Attack order: blink 600 toward the point (shorter: onto it), facing it; 8 s cooldown; Q resets it | Attack-move blink 500 (Dota), 8 s, a Q hit resets it |
+| buff | W dash end: rate 2, pause 0.06 (Kurogane_Hold_1) | Same |
+| end | Paused 0.5 s, animation index 2, cripple (A06Z) | No penalty (Dota) |
+
 ## Open questions
 
 - Q's equality check (time == 0.36 after 18 float additions of 0.02): assumed to fire, as

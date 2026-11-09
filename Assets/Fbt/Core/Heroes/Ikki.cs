@@ -10,8 +10,7 @@ namespace Fbt.Core
     /// and pushed along his facing. The caster gets a short frontal deflecting defense and a post-cast
     /// control lock. The hit ignores defenses (Lua: neither blocked nor breaking one).
     /// </summary>
-    // shortcut: Combat Boost (F) and the combo time slow are not ported: no buffed cast time (0.24),
-    // animation rate 1.5, LVL bonus or combo_cooldown_reduction until Ikki F exists.
+    // shortcut: the combo time slow (ikki_g) is not ported: no combo_cooldown_reduction.
     // shortcut: TargetingPolicy filters (invulnerable, untargetable) are not ported; every live enemy is hit.
     public sealed class IkkiQ : Ability
     {
@@ -21,8 +20,12 @@ namespace Fbt.Core
         /// The Dota copy used 0.1; staging follows WC3 (DECISIONS.md).
         /// </summary>
         public const float PostCastLock = 0.14f;
+        /// <summary>Under Combat Boost, from WC3 (strike 0.24, unpause 0.36).</summary>
+        public const float BoostedPostCastLock = 0.12f;
 
         public int CombatLevel { get; set; } = 1;
+        /// <summary>Cast under Combat Boost (KV buffed_cast_time; WC3 strikes at 0.24 too).</summary>
+        public float BoostedCastTime { get; set; }
         public float DefenseDuration { get; set; }
         public float DefenseAngle { get; set; }
         public float HitRadius { get; set; }
@@ -40,6 +43,7 @@ namespace Fbt.Core
             {
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = HeroData.Value(Name, "custom_cast_time"),
+                BoostedCastTime = HeroData.Value(Name, "buffed_cast_time"),
                 Cooldown = HeroData.Value(Name, "custom_cooldown"),
                 DefenseDuration = HeroData.Value(Name, "duration"),
                 DefenseAngle = HeroData.Value(Name, "defense_angle"),
@@ -52,14 +56,19 @@ namespace Fbt.Core
             };
         }
 
+        public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedCastTime : CastTime;
+        protected override float MinCastTime => Math.Min(CastTime, BoostedCastTime);
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            sim.ApplyDefense(caster, caster, CombatLevel, DefenseDuration, DefenseAngle, ParryKind.Deflect);
-            caster.LockRemaining = PostCastLock;
+            var boost = CombatBoostModifier.Of(caster);
+            sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), DefenseDuration, DefenseAngle, ParryKind.Deflect);
+            caster.LockRemaining = boost != null ? BoostedPostCastLock : PostCastLock;
 
             var forward = IkkiCommon.Forward(caster);
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: false))
-                IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration);
+                if (IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration) > 0f)
+                    boost?.ResetBlink();
         }
     }
 
@@ -71,7 +80,6 @@ namespace Fbt.Core
     /// and frontal defense, W's damage and stun), as the WC3 original strikes at the end of every dash;
     /// then a short pause.
     /// </summary>
-    // shortcut: Combat Boost (F) is not ported: no LVL bonus, recovery 0.1 s, animation rate 2.
     // shortcut: TargetingPolicy filters are not ported; Len's CustomCastVisual takeover is not ported.
     // shortcut: the dash end does not settle the unit out of others' hulls (Lua FindClearSpaceForUnit): units overlap freely here.
     public sealed class IkkiW : Ability
@@ -82,6 +90,8 @@ namespace Fbt.Core
         /// the Dota copy used 0.16).
         /// </summary>
         public const float PostCastLock = 0.12f;
+        /// <summary>Under Combat Boost, from WC3 (Kurogane_Hold_1 after 0.06 s; the Dota copy used 0.1).</summary>
+        public const float BoostedPostCastLock = 0.06f;
         /// <summary>Stance (cast) time from the WC3 original (Trig_YH_WFunc011T: the dash starts at 0.40); the KV's custom_cast_time 0.35 is the Dota copy's.</summary>
         public const float StanceTime = 0.40f;
 
@@ -132,7 +142,7 @@ namespace Fbt.Core
         }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster) =>
-            sim.ApplyDefense(caster, caster, CombatLevel, CastTime, DefenseAngle, ParryKind.Deflect, this);
+            sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTime, DefenseAngle, ParryKind.Deflect, this);
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
 
@@ -149,7 +159,8 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             sim.RemoveDefense(caster, this);
-            int level = counter ? Math.Min(5, CombatLevel + 1) : CombatLevel;
+            int level = IkkiCommon.Level(caster, CombatLevel);
+            if (counter) level = Math.Min(5, level + 1);
             var forward = IkkiCommon.Forward(caster);
             sim.StartDash(caster, this, caster.Position + forward * DashDistance, DashSpeed, new DashParams
             {
@@ -173,8 +184,8 @@ namespace Fbt.Core
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried))
                 if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
                     IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration);
-            sim.ApplyDefense(caster, caster, CombatLevel, EndDefenseDuration, EndDefenseAngle, ParryKind.Deflect);
-            caster.LockRemaining = PostCastLock;
+            sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), EndDefenseDuration, EndDefenseAngle, ParryKind.Deflect);
+            caster.LockRemaining = IkkiCommon.Boosted(caster) ? BoostedPostCastLock : PostCastLock;
         }
     }
 
@@ -228,7 +239,6 @@ namespace Fbt.Core
     /// the cast; then an area strike around the blade: enemies within HitRadius take Agility *
     /// DamageMultiplier and a stun, unless their defense blocks it. Then a short pause.
     /// </summary>
-    // shortcut: Combat Boost (F) is not ported: no buffed cast time 0.22, recovery 0.1 s, rate 2, LVL bonus.
     // shortcut: the landing does not settle out of other hulls (Lua FindClearSpaceForUnit); TargetingPolicy filters are not ported.
     public sealed class IkkiEE : Ability
     {
@@ -237,6 +247,8 @@ namespace Fbt.Core
         public const float StrikeTime = 0.28f;
         /// <summary>Pause after the strike, from WC3 (unpause at 0.40; the Dota copy used 0.2).</summary>
         public const float PostCastLock = 0.12f;
+        /// <summary>Strike under Combat Boost, from WC3 (0.18, unpause 0.30, so the same pause; the Dota copy's buffed_cast_time is 0.22).</summary>
+        public const float BoostedStrikeTime = 0.18f;
         /// <summary>
         /// Strike centre ahead of Ikki. Lua strikes at the sword attachment of spell_four, which Core has no
         /// model for; WC3 strikes 85 ahead of the caster (DECISIONS.md).
@@ -268,6 +280,9 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             Marker != null && sim.ProjectileOf(caster, Marker) != null;
 
+        public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedStrikeTime : CastTime;
+        protected override float MinCastTime => Math.Min(CastTime, BoostedStrikeTime);
+
         // Lua OnCustomCastStarted: the marker is spent; Ikki lands on it, facing its flight.
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -275,7 +290,7 @@ namespace Fbt.Core
             sim.DestroyProjectile(p);
             caster.Position = p.Position;
             Simulation.Face(caster, p.Direction, instant: true);
-            sim.ApplyDefense(caster, caster, CombatLevel, CastTime, DefenseAngle, ParryKind.None, this);
+            sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTimeFor(caster), DefenseAngle, ParryKind.None, this);
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
@@ -286,10 +301,14 @@ namespace Fbt.Core
             caster.LockRemaining = PostCastLock;
             var origin = StrikeOrigin(caster);
             float damage = caster.Agility * DamageMultiplier;
-            foreach (var u in sim.UnitsInRadius(origin, HitRadius))
+            int level = IkkiCommon.Level(caster, CombatLevel);
+            foreach (var u in sim.Units)
             {
-                if (u.Team == caster.Team) continue;
-                if (sim.ResolveDefense(u, CombatLevel, u.Position - origin, origin, false, out _) == DefenseResult.Blocked) continue;
+                if (!u.IsAlive || u.Team == caster.Team) continue;
+                // Where Ikki's player saw the target (lag compensation).
+                var at = sim.SeenPosition(caster, u);
+                if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
+                if (sim.ResolveDefense(u, level, at - origin, origin, false, out _, at) == DefenseResult.Blocked) continue;
                 sim.ApplyDamage(caster, u, damage);
                 if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }
@@ -298,12 +317,117 @@ namespace Fbt.Core
         public static Vector2 StrikeOrigin(Unit caster) => caster.Position + IkkiCommon.Forward(caster) * StrikeOffset;
     }
 
-    /// <summary>ikki_common.lua: the Q/W strike sector and hit.</summary>
+    /// <summary>
+    /// Ikki F, Combat Boost (ikki_f.lua): a CastTime stance, then <see cref="CombatBoostModifier"/> for
+    /// Duration: BonusAgility, an absolute MoveSpeed, LevelBonus on Ikki's LVL (capped at 5), faster
+    /// Q/W/E2 (each ability's boosted timings) and attack-move blinks of up to TeleportRange every
+    /// TeleportCooldown; a Q hit makes the blink ready again.
+    /// </summary>
+    // shortcut: once per round is the 60 s custom_cooldown until rounds exist (Lua SetActivated(false) at the cast).
+    // shortcut: F-F (ikki_f_f) is not ported: only Ikki's relic item unlocks it, and there are no items.
+    // shortcut: the Ikki.ikki_F / YY-EXG sounds are not played; the boost's movespeed limit 750 is not
+    // ported (nothing else changes speed); the blink does not settle out of hulls (FindClearSpaceForUnit).
+    public sealed class IkkiF : Ability
+    {
+        public const string Name = "ikki_f";
+        /// <summary>Stance from the WC3 original (Trig_YH_F: paused 1.5 s); the KV's custom_cast_time 2 is the Dota copy's.</summary>
+        public const float StanceTime = 1.5f;
+
+        public float Duration { get; set; }
+        public float BonusAgility { get; set; }
+        public float MoveSpeed { get; set; }
+        public int LevelBonus { get; set; }
+        public float TeleportRange { get; set; }
+        public float TeleportCooldown { get; set; }
+
+        public static IkkiF FromData() => new IkkiF
+        {
+            CastTime = StanceTime,
+            Cooldown = HeroData.Value(Name, "custom_cooldown"),
+            Duration = HeroData.Value(Name, "duration"),
+            BonusAgility = HeroData.Value(Name, "bonus_agility"),
+            MoveSpeed = HeroData.Value(Name, "movespeed"),
+            LevelBonus = (int)HeroData.Value(Name, "level_bonus"),
+            TeleportRange = HeroData.Value(Name, "teleport_range"),
+            TeleportCooldown = HeroData.Value(Name, "teleport_cooldown"),
+        };
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, Duration);
+            if (boost != null) boost.SourceAbility = caster.abilities.IndexOf(this);
+        }
+    }
+
+    /// <summary>Lua modifier_ikki_combat_boost; its numbers live on the <see cref="IkkiF"/> that gave it.</summary>
+    public sealed class CombatBoostModifier : Modifier
+    {
+        /// <summary>Index of the parent's <see cref="IkkiF"/>.</summary>
+        public int SourceAbility { get; internal set; }
+        /// <summary>The blink is ready once <see cref="Modifier.Remaining"/> is at most this (Lua teleport_end_time on the modifier's clock).</summary>
+        public float BlinkReadyAt { get; internal set; } = float.PositiveInfinity;
+
+        IkkiF Boost => (IkkiF)Parent.Abilities[SourceAbility];
+        public override float AgilityBonus => Boost.BonusAgility;
+        public override float MoveSpeedAbsolute => Boost.MoveSpeed;
+        public int LevelBonus => Boost.LevelBonus;
+        public bool BlinkReady => Remaining <= BlinkReadyAt;
+
+        public static CombatBoostModifier Of(Unit unit)
+        {
+            foreach (var m in unit.modifiers) if (m is CombatBoostModifier b) return b;
+            return null;
+        }
+
+        /// <summary>Lua TryAttackMoveTeleport: the caller checked that the parent can act.</summary>
+        internal bool TryBlink(Simulation sim, Vector2 point)
+        {
+            var direction = point - Parent.Position;
+            float distance = direction.Length();
+            if (!BlinkReady || distance <= 0.001f) return false;
+            direction /= distance;
+            Parent.LastBlinkFrom = Parent.Position;
+            Parent.LastBlinkTick = sim.Tick;
+            Parent.Position += direction * Math.Min(distance, Boost.TeleportRange);
+            Parent.MoveTarget = null;
+            Simulation.Face(Parent, direction, instant: true);
+            BlinkReadyAt = Remaining - Boost.TeleportCooldown;
+            return true;
+        }
+
+        /// <summary>Lua ikki_q: a Q that dealt damage clears teleport_end_time.</summary>
+        internal void ResetBlink() => BlinkReadyAt = float.PositiveInfinity;
+
+        internal override void Write(System.IO.BinaryWriter w)
+        {
+            w.Write(SourceAbility);
+            w.Write(BlinkReadyAt);
+        }
+
+        internal override void Read(System.IO.BinaryReader r)
+        {
+            SourceAbility = r.ReadInt32();
+            BlinkReadyAt = r.ReadSingle();
+            if (SourceAbility < 0 || SourceAbility >= Parent.Abilities.Count || !(Parent.Abilities[SourceAbility] is IkkiF) || float.IsNaN(BlinkReadyAt))
+                throw new System.IO.InvalidDataException("Bad combat boost modifier.");
+        }
+    }
+
+    /// <summary>ikki_common.lua: the Q/W strike sector and hit, and Combat Boost's LVL.</summary>
     static class IkkiCommon
     {
         public static Vector2 Forward(Unit u) => u.Facing.LengthSquared() > 1e-12f ? Vector2.Normalize(u.Facing) : Vector2.UnitX;
 
-        /// <summary>ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary included).</summary>
+        public static bool Boosted(Unit u) => CombatBoostModifier.Of(u) != null;
+
+        /// <summary>GetCombatLevel: the ability's LVL, raised by Combat Boost's level_bonus, capped at LVL5.</summary>
+        public static int Level(Unit caster, int level) =>
+            CombatBoostModifier.Of(caster) is CombatBoostModifier b ? Math.Min(5, level + b.LevelBonus) : level;
+
+        /// <summary>
+        /// ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary
+        /// included), where the caster's player saw them (<see cref="Simulation.SeenPosition"/>).
+        /// </summary>
         public static List<Unit> StrikeTargets(Simulation sim, Unit caster, float radius, float angle, bool bothTeams)
         {
             var result = new List<Unit>();
@@ -312,7 +436,7 @@ namespace Fbt.Core
             foreach (var u in sim.Units)
             {
                 if (u == caster || !u.IsAlive || (!bothTeams && u.Team == caster.Team)) continue;
-                var direction = u.Position - caster.Position;
+                var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
                 if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);
             }
@@ -320,12 +444,13 @@ namespace Fbt.Core
         }
 
         /// <summary>Damage; a survivor is stunned and pushed along forward (ApplyForwardKnockback, no lift).</summary>
-        public static void Hit(Simulation sim, Unit caster, Unit target, Vector2 forward, float damage, float stun, float knockbackDistance, float knockbackDuration)
+        public static float Hit(Simulation sim, Unit caster, Unit target, Vector2 forward, float damage, float stun, float knockbackDistance, float knockbackDuration)
         {
-            sim.ApplyDamage(caster, target, damage);
-            if (!target.IsAlive) return;
+            float dealt = sim.ApplyDamage(caster, target, damage);
+            if (!target.IsAlive) return dealt;
             sim.ApplyModifier<StunModifier>(target, caster, stun);
             sim.ApplyKnockback(target, caster, forward, knockbackDistance, knockbackDuration);
+            return dealt;
         }
     }
 }
