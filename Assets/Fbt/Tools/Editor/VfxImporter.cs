@@ -21,12 +21,15 @@ namespace Fbt.Tools
     /// </summary>
     static class VfxImporter
     {
-        // The user's machine; same paths as AGENTS.md "Source project".
-        const string Addon = @"H:\mcp\fate_balance_tendency";
-        const string Cli = @"H:\mcp\source2viewer\Source2Viewer-CLI.exe";
-        const string DotaPak = @"H:\SteamLibrary\steamapps\common\dota 2 beta\game\dota\pak01_dir.vpk";
+        // Override per machine via env vars (defaults match the primary author's paths).
+        static string Env(string name, string fallback) =>
+            Environment.GetEnvironmentVariable(name) is string v && v.Length > 0 ? v : fallback;
+        static string Addon => Env("FBT_DOTA_ADDON", @"H:\mcp\fate_balance_tendency");
+        static string Cli => Env("FBT_SOURCE2VIEWER_CLI", @"H:\mcp\source2viewer\Source2Viewer-CLI.exe");
+        static string DotaDir => Env("FBT_DOTA_DIR", @"H:\SteamLibrary\steamapps\common\dota 2 beta");
+        static string DotaPak => Path.Combine(DotaDir, "game", "dota", "pak01_dir.vpk");
         // Created by ChatGPT/Codex: shared Valve flare textures live in core, outside Dota's VPK.
-        const string CorePak = @"H:\SteamLibrary\steamapps\common\dota 2 beta\game\core\pak01_dir.vpk";
+        static string CorePak => Path.Combine(DotaDir, "game", "core", "pak01_dir.vpk");
 
         const string OutRoot = "Assets/Art/Vfx/Resources/vfx";
         const string ReportPath = "Assets/Art/Vfx/coverage.txt";
@@ -35,6 +38,11 @@ namespace Fbt.Tools
         [MenuItem("Fbt/VFX/Import Particles")]
         static void Import()
         {
+            if (!Directory.Exists(Addon) || !File.Exists(Cli))
+            {
+                Debug.LogError($"VFX import: set env vars FBT_DOTA_ADDON (got '{Addon}'), FBT_SOURCE2VIEWER_CLI (got '{Cli}'), and FBT_DOTA_DIR (got '{DotaDir}').");
+                return;
+            }
             try
             {
                 EditorUtility.DisplayProgressBar("VFX import", "Decompiling particles", 0.1f);

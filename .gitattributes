@@ -1,14 +1,24 @@
 * text=auto
 
-# Unity YAML: keep text, merge as text
-*.unity      text eol=lf
-*.prefab     text eol=lf
-*.asset      text eol=lf
-*.meta       text eol=lf
-*.mat        text eol=lf
-*.anim       text eol=lf
-*.controller text eol=lf
-*.cs         text diff=csharp
+# Unity YAML & source: keep text, normalize LF
+*.unity        text eol=lf
+*.prefab       text eol=lf
+*.asset        text eol=lf
+*.meta         text eol=lf
+*.mat          text eol=lf
+*.anim         text eol=lf
+*.controller   text eol=lf
+*.cs           text eol=lf diff=csharp
+*.asmdef       text eol=lf
+*.shader       text eol=lf
+*.shadergraph  text eol=lf
+*.vfx          text eol=lf
+*.vmdl         text eol=lf
+*.vmat         text eol=lf
+*.inputactions text eol=lf
+*.json         text eol=lf
+*.md           text eol=lf
+*.txt          text eol=lf
 
 # Binary assets in LFS
 *.png filter=lfs diff=lfs merge=lfs -text

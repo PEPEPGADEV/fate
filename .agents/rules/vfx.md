@@ -7,8 +7,8 @@ Scope: `Assets/Fbt/Vfx`, `Assets/Fbt/View/Vfx`, `Assets/Fbt/Tools/Editor/VfxImpo
 - Classes are added by need: when porting an ability, list the classes its effects use
   (coverage.txt per effect) and port only the missing ones. Never pick classes by the
   overall coverage count.
-- New class: read its whole file in H:\mcp\ValveResourceFormat\ValveResourceFormat\Particles
-  (renderers: H:\mcp\ValveResourceFormat\Renderer\Particles and its shaders) plus its base
+- New class: read its whole file in <ValveResourceFormat>/ValveResourceFormat/Particles
+  (renderers: <ValveResourceFormat>/Renderer/Particles and its shaders; path in `AGENTS.local.md`) plus its base
   classes, port every field, register it in `Functions`, add a test when it has logic beyond
   a formula, regenerate coverage.txt without overwriting custom assets. The class is done only when coverage.txt's
   "Fields set in the data but not read" lists nothing for it: each field is ported or

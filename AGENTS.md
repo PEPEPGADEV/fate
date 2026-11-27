@@ -1,10 +1,10 @@
 # fbt_unity
 
-Unity port of the Dota 2 custom game `H:\mcp\fate_balance_tendency` (Fate heroes, many
+Unity port of the Dota 2 custom game fate_balance_tendency (Fate heroes, many
 ported from a WC3 map). Hero duels on skills, no creeps: closer to a fighting game than a
 MOBA. Played with friends only: one player hosts, others join.
 
-- Unity 6000.3.28f1 LTS, URP. Editor: `H:\Unity\6000.3.28f1\Editor\Unity.exe`.
+- Unity 6000.3.28f1 LTS, URP. Machine-specific paths live in `AGENTS.local.md` (gitignored).
 - FishNet 4.7.3 (git tag), host mode. Server-authoritative simulation at 60 Hz.
 
 @docs/STATUS.md
@@ -63,6 +63,9 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here).
 - Smallest change that solves the task; match existing style.
 - Every new Core mechanic gets an EditMode test.
+- Collaboration: work on feature branches (`feat/...`, `fix/...`), merge into `main` via PR/rebase;
+  avoid parallel edits to `Assets/Scenes/SampleScene.unity` (prefer prefabs); update `docs/STATUS.md`
+  when merging to `main` to avoid `/handoff` conflicts; do not commit noisy `ProjectSettings/` diffs.
 
 ## Unity editor: commands and traps
 
@@ -86,8 +89,8 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 - After a Play Mode domain reload or FishNet disposed-socket errors, restart the editor
   before entering Play again. Re-entry crashed a native job worker on 2026-11-11;
   the stack did not identify an E script. Finish asset/report imports before runtime checks.
-- Batchmode tests only with the editor closed:
-  `& 'H:\Unity\6000.3.28f1\Editor\Unity.exe' -batchmode -projectPath H:\fbt_unity -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
+- Batchmode tests (editor closed; paths from `AGENTS.local.md`):
+  `& '<Unity.exe>' -batchmode -projectPath <repo> -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
 - Multi-line commit messages: use git commit -F with a scratchpad file; piped here-strings fail.
 - Second player: Window → Multiplayer → Multiplayer Play Mode, enable Player 2, Play,
   Host in the main window, Join in Player 2. Latency: in Play Mode, Network object →
@@ -95,6 +98,7 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 
 ## Source project
 
-- Dota addon: `H:\mcp\fate_balance_tendency`; Lua: game/scripts/vscripts, KV: game/scripts/npc,
-  particles: content/particles. Its CUSTOM_API.md and docs/ABILITIES.md specify ported behavior.
-- WC3 sources and tools: `H:\jo_fbt`.
+- Paths per machine live in `AGENTS.local.md` (Dota addon: Lua in game/scripts/vscripts, KV in
+  game/scripts/npc, particles in content/particles, specs in CUSTOM_API.md & docs/ABILITIES.md;
+  WC3 sources; ValveResourceFormat). `VfxImporter` reads env vars FBT_DOTA_ADDON,
+  FBT_SOURCE2VIEWER_CLI, FBT_DOTA_DIR.
