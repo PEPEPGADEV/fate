@@ -21,7 +21,7 @@
 	[
 		{
 			_class = "C_OP_SetSimulationRate"
-			m_flSimulationScale = 
+			m_flSimulationScale =
 			{
 				m_nType = "PF_TYPE_CONTROL_POINT_COMPONENT"
 				m_nMapType = "PF_MAP_TYPE_REMAP"
@@ -128,6 +128,10 @@
 	[
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_b.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_f.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_c.vpcf"

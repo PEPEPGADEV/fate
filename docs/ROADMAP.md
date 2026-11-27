@@ -15,15 +15,42 @@ docs/STATUS.md.
 4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
    2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
    camera. 2026-11-09: UI Toolkit MOBA HUD with live HP, Q/W/E cooldowns and training menu.
+   2026-11-10: local F10 test panel: time speeds, spawn enemy hero, select control by list or left click.
    Remains: model per hero; user checks the HUD in multiplayer.
 5. [ ] VFX core + .vpcf loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
    renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
-   particles, model renderers and afterimages done (177/352 effects with Ikki E's classes). Further classes only
+   particles, model renderers and afterimages done (191/355 effects after F-F). Further classes only
    by need: the ones the effects of the ability being ported use (DECISIONS.md).
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-12: model/hitbox placement and bone locking, original hitbox import and live hidden poses.
 6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
    2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
-   2026-11-09: Ikki W, E, F (Combat Boost, no F-F). Left for Ikki: D, R (book), T, combo.
+   2026-11-09: Ikki W, E, F (Combat Boost, no F-F).
+   2026-11-10: R book Q/W/E, icons, clips and target orders; book effects are the user's.
+   2026-11-10: D passive, independent attack clocks, Dota rings and HUD cooldown.
+   2026-11-10: T heavy slash, reaction, preparation slow, delayed second hit and Dota effects.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: F-F boost dash, two moving stages, miss penalty and Dota sword/rope effects.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Dota ability audio for Ikki's current skills, with victim sounds on T and F-F.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu Q, two-hero lobby selection and a choice of training opponents.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu D reserve refill, Q mark finisher and charge HUD.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu W zigzag, local route preview and shared D finisher.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu E charged dash, first-target drag, paired lift and landing finisher.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu F route planning, release blast/preparation, routed Godspeed dash and Dota assets.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-11: Zenitsu R launch, drag-based lift, eight-point circle, final dash and original Dota assets.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-12: Zenitsu T close passes, distant zigzag/final dash, charge pulses and original Dota assets.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-12: Zenitsu G combo, protected flight, rotated edge-to-edge Q, original Dota assets/audio.
+   Left for Ikki: combo. Zenitsu visuals and multiplayer feel await user review.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)

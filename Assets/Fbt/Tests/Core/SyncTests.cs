@@ -48,7 +48,7 @@ namespace Fbt.Core.Tests
         public void Snapshot_RejectsGarbage()
         {
             var bytes = Snapshot(new Simulation());
-            bytes[12] = 0xFF; // high byte of the unit count after the 8-byte tick and the WTF flag: negative
+            bytes[16] = 0xFF; // High byte of the unit count after tick, WTF and attack sequence: negative.
             Assert.Throws<InvalidDataException>(() => Restore(new Simulation(false), bytes));
         }
 
@@ -299,7 +299,8 @@ namespace Fbt.Core.Tests
         public void InputPacket_RoundTripsNewestFrames_RejectsMalformed()
         {
             var frames = new List<InputFrame>();
-            for (uint s = 1; s <= 20; s++) frames.Add(new InputFrame(s, Order.Cast(1, new Vector2(s, -s)), s + 0.25));
+            // Created by ChatGPT/Codex: resend packets preserve the selected unit as well as the point.
+            for (uint s = 1; s <= 20; s++) frames.Add(new InputFrame(s, Order.CastOn(1, (int)s, new Vector2(s, -s)), s + 0.25));
             var bytes = InputPacket.Write(frames);
             var read = new List<InputFrame>();
             Assert.IsTrue(InputPacket.TryRead(bytes, read));
@@ -307,6 +308,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(20u, read[read.Count - 1].Seq);
             Assert.AreEqual(OrderKind.Cast, read[0].Order.Kind);
             Assert.AreEqual(1, read[0].Order.AbilityIndex);
+            Assert.AreEqual((int)read[0].Seq, read[0].Order.TargetUnitId);
             Assert.AreEqual(new Vector2(read[0].Seq, -read[0].Seq), read[0].Order.Point);
             Assert.AreEqual(read[0].Seq + 0.25, read[0].ViewTick);
 
@@ -368,6 +370,67 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(client.OnSnapshot(old, 0, u.Id, 0), "older tick");
             Assert.IsFalse(client.OnSnapshot(Snapshot(server), 0, u.Id, 0), "the same tick again");
             Assert.AreEqual(u.Position, client.OwnUnit.Position);
+        }
+
+        // Created by ChatGPT/Codex: switching a local test hero must not transfer queued movement or casts.
+        [Test]
+        public void LocalTraining_SwitchesHero_DiscardsOldOrders_AndKeepsInputSequence()
+        {
+            var server = new Simulation();
+            var home = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var enemy = server.Spawn(1, new Vector2(500f, 0f), 1000f, 300f, Loadouts.Proto);
+            var client = new ClientPrediction();
+            client.OnSnapshot(Snapshot(server), 0, home.Id, 0);
+            var queue = new ServerInputQueue();
+            var oldCast = client.Tick(Order.Cast(0, new Vector2(1000f, 0f)));
+            queue.Enqueue(oldCast);
+            var oldMove = client.Tick(Order.Move(new Vector2(500f, 1000f)));
+
+            uint discarded = client.ResetControl(Snapshot(server), enemy.Id, 0);
+            queue.DiscardThrough(discarded);
+            queue.Enqueue(oldCast);
+            queue.Enqueue(oldMove);
+            queue.ApplyTick(server, enemy);
+            Assert.AreEqual(0, client.PendingCount);
+            Assert.AreEqual(enemy.Id, client.OwnUnitId);
+            Assert.IsNull(enemy.Dash);
+            Assert.IsNull(enemy.MoveTarget);
+            Assert.AreEqual(oldMove.Seq, queue.LastApplied);
+
+            var cast = client.Tick(Order.Cast(0, new Vector2(1000f, 0f)));
+            Assert.Greater(cast.Seq, oldMove.Seq);
+            queue.Enqueue(cast);
+            queue.ApplyTick(server, enemy);
+            server.Step();
+            Assert.IsNotNull(enemy.Dash);
+            Assert.IsNull(home.Dash);
+            Assert.AreEqual(Vector2.Zero, home.Position);
+            Assert.IsTrue(client.OnSnapshot(Snapshot(server), queue.LastApplied, enemy.Id, Simulation.TickDt));
+            Assert.AreEqual(enemy.Position, client.OwnUnit.Position);
+            Assert.AreEqual(0, client.PendingCount);
+            Assert.IsFalse(client.OnSnapshot(Snapshot(server), 0, home.Id, Simulation.TickDt), "a delayed snapshot cannot revert control");
+        }
+
+        // Created by ChatGPT/Codex: an enemy spawned between network ticks is visible immediately after reset.
+        [Test]
+        public void LocalTraining_SpawnsBetweenSnapshots_AndCanSwitchBackDuringAnEnemyCast()
+        {
+            var server = new Simulation();
+            var home = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var client = new ClientPrediction();
+            var old = Snapshot(server);
+            client.OnSnapshot(old, 0, home.Id, 0);
+            var enemy = server.Spawn(1, new Vector2(500f, 0f), 1000f, 300f, Loadouts.Proto);
+            client.ResetControl(Snapshot(server), enemy.Id, 0);
+            Assert.AreEqual(2, client.World.Units.Count);
+            Assert.AreEqual(enemy.Id, client.OwnUnitId);
+            Assert.IsFalse(client.OnSnapshot(old, 0, home.Id, 0));
+            server.Apply(enemy, Order.Cast(0, Vector2.Zero));
+            server.Step();
+            client.ResetControl(Snapshot(server), home.Id, Simulation.TickDt);
+            Assert.AreEqual(home.Id, client.OwnUnitId);
+            Assert.IsNotNull(server.GetUnit(enemy.Id).Dash, "switching away must not cancel the enemy's skill");
+            Assert.IsNotNull(client.World.GetUnit(enemy.Id).Dash);
         }
 
         // Lag compensation: for every tick, the server's hit tests see the remote unit exactly where the client

@@ -50,15 +50,28 @@ namespace Fbt.Tools
             importer.importLights = false;
             importer.useFileScale = false;
             importer.globalScale = MetersPerGameUnit * model.Scale;
+            // Created by ChatGPT/Codex: model-surface particle placement reads the original mesh/skin data in builds.
+            importer.isReadable = true;
             importer.animationType = ModelImporterAnimationType.Legacy;
             importer.importAnimation = true;
+        }
+
+        // Created by ChatGPT/Codex: take metadata is available after the model has been preprocessed.
+        void OnPreprocessAnimation()
+        {
+            var model = Load(assetPath, context);
+            if (model == null) return;
+            var importer = (ModelImporter)assetImporter;
+            var clips = ClipsFrom(model, assetPath).Where(c => c.EndFrame >= 0).ToArray();
+            if (clips.Length == 0) return;
+            var take = importer.defaultClipAnimations.First();
             // shortcut: a clip running to the end of the take (end_frame -1) is skipped; none in use has one.
-            importer.clipAnimations = ClipsFrom(model, assetPath).Where(c => c.EndFrame >= 0).Select(c => new ModelImporterClipAnimation
+            importer.clipAnimations = clips.Select(c => new ModelImporterClipAnimation
             {
                 name = c.Name,
-                takeName = "Take 001",
-                firstFrame = System.Math.Max(c.StartFrame, 0),
-                lastFrame = c.EndFrame,
+                takeName = take.takeName,
+                firstFrame = take.firstFrame + System.Math.Max(c.StartFrame, 0),
+                lastFrame = take.firstFrame + c.EndFrame,
                 loopTime = c.Looping,
                 wrapMode = c.Looping ? WrapMode.Loop : WrapMode.ClampForever,
             }).ToArray();
@@ -89,6 +102,11 @@ namespace Fbt.Tools
             if (File.Exists(Path.ChangeExtension(assetPath, ".vmdl")))
             {
                 AddAttachments(root, model, ((ModelImporter)assetImporter).globalScale);
+                // Created by ChatGPT/Codex: keep ModelDoc's original boxes, rather than substituting bone bounds.
+                var hitboxes = root.AddComponent<Fbt.View.ParticleModelHitboxes>();
+                hitboxes.BoneUnitScale = ((ModelImporter)assetImporter).globalScale;
+                hitboxes.Boxes = model.Hitboxes.Select(b => new Fbt.View.ParticleModelHitboxes.Box { Set = b.Set, Bone = b.Bone,
+                    Min = new Vector3(b.Min.X, b.Min.Y, b.Min.Z), Max = new Vector3(b.Max.X, b.Max.Y, b.Max.Z) }).ToArray();
                 var fades = root.AddComponent<Fbt.View.ClipFades>();
                 fades.clips = model.Clips.Select(c => c.Name).ToArray();
                 fades.fadeIn = model.Clips.Select(c => c.FadeIn).ToArray();
@@ -124,6 +142,12 @@ namespace Fbt.Tools
             foreach (var a in model.Attachments)
             {
                 var bone = bones.FirstOrDefault(t => t.name == a.ParentBone);
+                // Created by ChatGPT/Codex: Source 2 replaces bone-name spaces that the FBX still has.
+                if (bone == null && a.ParentBone != null && a.ParentBone.Contains("_"))
+                {
+                    string fbxName = a.ParentBone.Replace('_', ' ');
+                    bone = bones.FirstOrDefault(t => t.name == fbxName);
+                }
                 if (bone == null || string.IsNullOrEmpty(a.Name)) continue;
                 var r = a.Angles * (Mathf.PI / 180f);
                 var m = System.Numerics.Matrix4x4.CreateRotationX(r.Z) * System.Numerics.Matrix4x4.CreateRotationY(r.X) * System.Numerics.Matrix4x4.CreateRotationZ(r.Y);

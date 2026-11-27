@@ -1,0 +1,625 @@
+// Created by ChatGPT/Codex.
+using System.IO;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class ZenitsuTests
+    {
+        const string Data = "Assets/Data/Resources/npc/heroes/";
+        static readonly Vector2 East = new Vector2(2000f, 0f);
+        Simulation sim;
+        Unit zenitsu;
+        ZenitsuQ Q => (ZenitsuQ)zenitsu.Abilities[0];
+        // Created by ChatGPT/Codex.
+        ZenitsuW W => (ZenitsuW)zenitsu.Abilities[2];
+        // Created by ChatGPT/Codex.
+        ZenitsuE E => (ZenitsuE)zenitsu.Abilities[3];
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void HalfE_HitsAllEnemiesWithMagicalDamageAndMinimumStun()
+        {
+            var first = sim.Spawn(1, new Vector2(360f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            var second = sim.Spawn(1, new Vector2(840f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
+            Run(1.5);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, -East)));
+            Run(0.45);
+            Assert.AreEqual(1865f, first.Health, 0.01f);
+            Assert.AreEqual(1865f, second.Health, 0.01f);
+            Assert.IsTrue(first.IsStunned && second.IsStunned);
+            Assert.AreEqual(0f, E.AirRemaining);
+            Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void UnchargedE_StillStunsForHalfASecond()
+        {
+            var target = sim.Spawn(1, new Vector2(160f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(0.1);
+            Assert.IsTrue(target.IsStunned);
+            Assert.AreEqual(1892f, target.Health, 0.01f);
+            Assert.IsFalse(ZenitsuD.Of(zenitsu).HasMark(target.Id));
+        }
+
+        // Created by ChatGPT/Codex.
+        void FinishEDash()
+        {
+            for (int i = Ticks(2); i > 0 && zenitsu.Dash != null; i--) sim.Step();
+            Assert.IsNull(zenitsu.Dash);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void FullE_DragsOnlyFirstEnemy_LiftsPair_AndBurstsAtLanding()
+        {
+            var first = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            var second = sim.Spawn(1, new Vector2(700f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            Run(0.1);
+            Assert.AreEqual(1748f, first.Health, 0.01f);
+            Assert.AreEqual(zenitsu.Position, first.Position);
+            FinishEDash();
+            Assert.IsTrue(E.Airborne);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
+            Assert.AreEqual(new Vector2(1200f, 0f), first.Position);
+            Assert.AreEqual(2000f, second.Health);
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(0.25);
+            Assert.AreEqual(800f, ZenitsuE.HeightOf(sim, zenitsu), 0.01f);
+            Assert.AreEqual(600f, ZenitsuE.HeightOf(sim, first), 0.01f);
+            Run(0.5);
+            Assert.AreEqual(1748f, first.Health, 0.01f);
+            Run(0.6);
+            Assert.AreEqual(1424f, first.Health, 0.01f);
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, zenitsu));
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, first));
+            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
+            Assert.AreEqual(sim.Tick, E.LastLandTick);
+            Assert.AreEqual(sim.Tick, ZenitsuD.Of(zenitsu).LastBurstTick);
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FullE_ExternalStunDropsPairWithoutLandingDamage(bool duringFlight)
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            if (duringFlight) { FinishEDash(); Run(0.4); }
+            else Run(0.1);
+            sim.ApplyModifier<StunModifier>(zenitsu, target, Simulation.TickDt / 3f);
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
+            if (duringFlight)
+            {
+                Assert.IsTrue(E.Interrupted);
+                Run(0.1);
+                Assert.Greater(ZenitsuE.HeightOf(sim, zenitsu), 0f);
+                Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
+            }
+            Run(1);
+            Assert.AreEqual(1748f, target.Health, 0.01f);
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
+            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
+            Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FullE_NewerTargetMotionIsNeverPulledBack(bool duringFlight)
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            if (duringFlight) { FinishEDash(); Run(0.3); }
+            else Run(0.1);
+            sim.ApplyKnockback(target, zenitsu, Vector2.UnitY, 500f, 0.1f);
+            Run(2);
+            Assert.AreEqual(500f, target.Position.Y, 0.01f);
+            Assert.AreEqual(duringFlight ? 1532f : 1748f, target.Health, 0.01f);
+            Assert.IsFalse(E.Airborne || E.OwnTarget);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void FullE_ReserveDragAndFlightReplayThroughDelayedSnapshots()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu, remoteAt: new Vector2(400f, 0f));
+            link.Tick(Order.Cast(1, East));
+            for (int i = Ticks(0.65); i > 0; i--) link.Tick(Order.None);
+            link.Tick(Order.Cast(3, East));
+            for (int i = Ticks(0.6); i > 0; i--) link.Tick(Order.None);
+            Assert.IsTrue(ZenitsuE.Of(link.Client.OwnUnit).Airborne);
+            for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(478f, link.ServerRemote.Health, 0.02f);
+            Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
+            Assert.AreEqual(link.ServerRemote.Position, link.ClientRemote.Position);
+            Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FullE_MissOrLethalFirstHitDoesNotStartFlight(bool lethalHit)
+        {
+            var victim = sim.Spawn(1, new Vector2(350f, lethalHit ? 0f : 400f), 100f, 300f);
+            var next = sim.Spawn(1, new Vector2(700f, lethalHit ? 0f : 400f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            FinishEDash();
+            Assert.AreEqual(!lethalHit, victim.IsAlive);
+            Assert.AreEqual(2000f, next.Health);
+            Assert.IsFalse(E.Airborne || E.OwnTarget || ZenitsuD.Of(zenitsu).Finishing);
+            Assert.AreEqual(0f, zenitsu.LockRemaining);
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FullE_DeathReleasesBothParticipantsWithoutBurst(bool casterDies)
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            FinishEDash();
+            Run(0.4);
+            sim.ApplyDamage(casterDies ? target : zenitsu, casterDies ? zenitsu : target, 10000f);
+            sim.Step();
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, zenitsu));
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
+            Assert.IsFalse(E.Airborne || E.OwnTarget || ZenitsuD.Of(zenitsu).Finishing);
+            Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void FullE_CasterDisplacementReleasesControlAndSurvivesSnapshotDuringNewCast()
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            FinishEDash();
+            Run(0.3);
+            sim.ApplyKnockback(zenitsu, target, Vector2.UnitY, 100f, 0.1f);
+            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            using (var stream = new MemoryStream())
+            {
+                var writer = new BinaryWriter(stream);
+                sim.WriteState(writer);
+                stream.Position = 0;
+                var restored = new Simulation();
+                restored.ReadState(new BinaryReader(stream));
+                Run(2);
+                for (int i = Ticks(2); i > 0; i--) restored.Step();
+                Assert.AreEqual(zenitsu.Position, restored.GetUnit(zenitsu.Id).Position);
+                Assert.AreEqual(target.Health, restored.GetUnit(target.Id).Health);
+            }
+            Assert.AreEqual(1748f, target.Health, 0.01f);
+            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
+        }
+
+        [OneTimeSetUp]
+        public void LoadData()
+        {
+            foreach (var path in new[] { "zenitsu/zenitsu", "zenitsu/zenitsu_abilities", "ikki/ikki", "ikki/ikki_abilities" })
+                HeroData.Load(File.ReadAllText(Data + path + ".kv.txt"));
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            sim = new Simulation();
+            zenitsu = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+        }
+
+        void Run(double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        [Test]
+        public void HalfCharge_LocksAimAndHitsMultipleEnemiesOnce_WithMagicalDamage()
+        {
+            var first = sim.Spawn(1, new Vector2(360f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var second = sim.Spawn(1, new Vector2(840f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            var ally = sim.Spawn(0, new Vector2(400f, 0f), 2000f, 300f);
+            var behind = sim.Spawn(1, new Vector2(-50f, 0f), 2000f, 300f);
+
+            // Created by ChatGPT/Codex: new abilities preserve Q/W/D indexes and physical keys.
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, 7, 1, 4, 8, 9 }, Loadouts.Slots(Loadouts.Zenitsu));
+            Assert.AreEqual(11, zenitsu.Abilities.Count);
+            Assert.AreEqual(72f, zenitsu.Agility);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(-East)));
+            Run(1.5);
+            Assert.AreSame(Q, zenitsu.Casting);
+            Assert.AreEqual(0f, Q.CooldownRemaining);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, -East)));
+            Assert.AreEqual(3050f, zenitsu.Dash.Speed, 0.03f);
+            Assert.AreEqual(2, zenitsu.Dash.Params.Level);
+            Assert.AreEqual(15f, Q.CooldownRemaining);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
+            // Ikki's D slows the first second of this dash, even though the charge is already over.
+            Run(1.3);
+            Assert.AreEqual(1200f, zenitsu.Position.X, 0.02f);
+            Assert.AreEqual(1865f, first.Health, 0.01f);
+            Assert.AreEqual(1865f, second.Health, 0.01f);
+            Assert.IsTrue(first.IsStunned && second.IsStunned);
+            Assert.AreEqual(2000f, ally.Health);
+            Assert.AreEqual(2000f, behind.Health);
+            // Created by ChatGPT/Codex: wait out the order buffer before checking normal cooldown rejection.
+            Run(ZenitsuD.FinisherDelay);
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(0, East)));
+        }
+
+        [Test]
+        public void NoCharge_UsesDefaultDashTimeBudgetAndDoesNotStun()
+        {
+            var enemy = sim.Spawn(1, new Vector2(250f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.AreEqual(700f, zenitsu.Dash.Speed);
+            Assert.AreEqual(1, zenitsu.Dash.Params.Level);
+            Run(1.05);
+            Assert.AreEqual(700f, zenitsu.Position.X, 0.02f);
+            Assert.AreEqual(1892f, enemy.Health, 0.01f);
+            Assert.IsFalse(enemy.IsStunned);
+        }
+
+        [Test]
+        public void FullCharge_ReleasesAutomatically_WithPureDamageAndTemporaryProtection()
+        {
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(3.0 - Simulation.TickDt);
+            Assert.AreSame(Q, zenitsu.Casting);
+            sim.Step();
+            Assert.IsNull(zenitsu.Casting);
+            Assert.AreEqual(5400f, zenitsu.Dash.Speed);
+            Assert.AreEqual(3, zenitsu.Dash.Params.Level);
+            Assert.IsTrue(zenitsu.IsDirectOnly);
+            Run(1.1);
+            Assert.AreEqual(1748f, enemy.Health, 0.01f);
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
+        }
+
+        [TestCase(1)]
+        [TestCase(3)]
+        [TestCase(4)]
+        public void FullCharge_ClashesOnlyWithLevelThreeAndUp(int level)
+        {
+            var enemy = sim.Spawn(1, new Vector2(700f, 180f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(3);
+            var p = DashParams.Default(200f);
+            p.Level = level;
+            sim.StartDash(enemy, null, new Vector2(-1000f, 180f), 3000f, p);
+            Run(0.3);
+            Assert.AreEqual(level >= 3 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
+            Assert.AreEqual(level != 3, enemy.Dash != null);
+            Assert.AreEqual(2000f, zenitsu.Health);
+        }
+
+        [Test]
+        public void StunDuringCharge_RejectsReleaseAndStartsCooldown()
+        {
+            var enemy = sim.Spawn(1, East, 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(0.5);
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.5f);
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(0, East)));
+            sim.Step();
+            Assert.IsNull(zenitsu.Casting);
+            Assert.IsNull(zenitsu.Dash);
+            Assert.AreEqual(15f, Q.CooldownRemaining);
+        }
+
+        [Test]
+        public void ChargeAndRelease_ResimulateThroughDelayedSnapshots()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu);
+            link.Tick(Order.Cast(0, East));
+            for (int i = Ticks(1.5) - 1; i > 0; i--) link.Tick(Order.None);
+            Assert.IsInstanceOf<ZenitsuQ>(link.Client.OwnUnit.Casting);
+            link.Tick(Order.Cast(0, -East));
+            for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(1200f, link.ServerUnit.Position.X, 0.02f);
+            Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
+            Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void HalfW_FixesAimAndStepSize_DamagesEachTargetOnceWithLegBonus()
+        {
+            var aim = new Vector2(1200f, 0f);
+            var first = sim.Spawn(1, new Vector2(150f, 240f), 2000f, 350f, Loadouts.Zenitsu);
+            var last = sim.Spawn(1, new Vector2(555f, -72f), 2000f, 350f, Loadouts.Zenitsu);
+            var route = new Vector2[W.JumpCount(0.5f)];
+            W.Route(zenitsu.Position, aim, zenitsu.Facing, route);
+            CollectionAssert.AreEqual(new[] { new Vector2(200f, 320f), new Vector2(400f, -320f), new Vector2(600f, 0f) }, route);
+
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, aim)));
+            Run(1.5);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, -aim)));
+            Assert.AreEqual(2, zenitsu.Dash.Params.Level);
+            Assert.AreEqual(route[0], zenitsu.Dash.Destination);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
+            Run(0.48);
+            Assert.AreEqual(route[2], zenitsu.Position);
+            Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
+            Assert.AreEqual(1865f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
+            Assert.AreEqual(1757f, last.Health, 0.02f);
+            Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
+            CollectionAssert.AreEquivalent(new[] { first.Id, last.Id }, ZenitsuD.Of(zenitsu).MarkedTargets);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void FullW_UsesDAndResolvesTheRealPathAcrossMultipleTurnsInATick()
+        {
+            var aim = new Vector2(1200f, 0f);
+            var first = sim.Spawn(1, new Vector2(200f, 320f), 2000f, 350f, Loadouts.Zenitsu);
+            var last = sim.Spawn(1, new Vector2(1160f, 64f), 2000f, 350f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, aim)));
+            Run(0.4);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, aim)));
+            var reserve = ZenitsuD.Of(zenitsu);
+            Assert.AreEqual(0f, reserve.StoredCharge);
+            Assert.IsNull(zenitsu.Casting);
+            Assert.IsTrue(zenitsu.IsDirectOnly);
+
+            zenitsu.TimeScale = 60f;
+            sim.Step();
+            zenitsu.TimeScale = 1f;
+            Assert.AreEqual(aim, zenitsu.Position);
+            Assert.AreEqual(Vector2.Normalize(new Vector2(200f, -320f)), zenitsu.Facing);
+            Assert.AreEqual(1748f, first.Health, 0.01f);
+            Assert.AreEqual(1388f, last.Health, 0.01f);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
+            Assert.IsTrue(reserve.Finishing);
+            Run(ZenitsuD.FinisherDelay);
+            Assert.AreEqual(1586f, first.Health, 0.01f);
+            Assert.AreEqual(1226f, last.Health, 0.01f);
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(1)]
+        [TestCase(3)]
+        [TestCase(4)]
+        public void FullW_ClashesOnTheBendOnlyWithEqualOrHigherLevel(int level)
+        {
+            var aim = new Vector2(1200f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(200f, 390f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, aim)));
+            Run(3);
+            var p = DashParams.Default(120f);
+            p.Level = level;
+            sim.StartDash(enemy, null, enemy.Position + Vector2.UnitX * 100f, 10f, p);
+            zenitsu.TimeScale = 60f;
+            sim.Step();
+
+            Assert.AreEqual(level >= 3 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
+            if (level >= 3)
+            {
+                Assert.Greater(zenitsu.Position.Y, 200f);
+                Assert.AreEqual(2000f, enemy.Health);
+                Assert.IsFalse(ZenitsuD.Of(zenitsu).Finishing);
+            }
+            Assert.AreEqual(level != 3, enemy.Dash != null);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void W_ClampsItsRoute_AndInterruptionReturnsReserve()
+        {
+            var near = new Vector2[W.MaxJumps];
+            W.Route(Vector2.Zero, Vector2.Zero, Vector2.UnitY, near);
+            Assert.AreEqual(new Vector2(0f, 300f), near[near.Length - 1]);
+            W.Route(Vector2.Zero, new Vector2(float.MaxValue, 0f), Vector2.UnitY, near);
+            Assert.AreEqual(new Vector2(2000f, 0f), near[near.Length - 1]);
+            var enemy = sim.Spawn(1, East, 2000f, 300f);
+            var reserve = ZenitsuD.Of(zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, East)));
+            Run(1);
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.2f);
+            sim.Step();
+            Assert.AreEqual(1f, reserve.StoredCharge, 0.001f);
+            Assert.AreEqual(15f, W.CooldownRemaining);
+            Assert.IsNull(zenitsu.Dash);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void ParriedW_ReflectsTheRemainingWaypoints()
+        {
+            var aim = new Vector2(1200f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(170f, 272f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, aim)));
+            Run(3);
+            sim.ApplyDefense(enemy, enemy, 3, 2f, 360f, ParryKind.Reflect);
+            for (int i = 0; i < 6 && zenitsu.Dash?.Parried != true; i++) sim.Step();
+            Assert.IsTrue(zenitsu.Dash?.Parried == true);
+            Assert.AreEqual(enemy.Id, zenitsu.Dash.IgnoreId);
+            Assert.AreEqual(2000f, enemy.Health);
+
+            var first = zenitsu.Dash.Destination;
+            var normal = Vector2.Normalize(new Vector2(200f, 320f));
+            var offset = new Vector2(400f, -320f) - zenitsu.Position;
+            var second = zenitsu.Position + offset - normal * (2f * Vector2.Dot(offset, normal));
+            for (int i = 0; i < 6 && zenitsu.Dash?.Destination == first; i++) sim.Step();
+            Assert.IsNotNull(zenitsu.Dash);
+            Assert.AreEqual(0f, Vector2.Distance(second, zenitsu.Dash.Destination), 0.02f);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void W_RouteAndMarksReplayThroughDelayedSnapshots()
+        {
+            var aim = new Vector2(1200f, 0f);
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu, remoteAt: new Vector2(200f, 320f));
+            link.Tick(Order.Cast(1, aim));
+            for (int i = Ticks(0.5); i > 0; i--) link.Tick(Order.None);
+            link.Tick(Order.Cast(2, aim));
+            for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(aim, link.ServerUnit.Position);
+            Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
+            Assert.AreEqual(586f, link.ServerRemote.Health, 0.02f);
+            Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
+            Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void D_RefillsOnlyOnCompletion_AndPaysForImmediateFullQ()
+        {
+            var d = ZenitsuD.Of(zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, East)));
+            Run(0.4 - Simulation.TickDt);
+            Assert.AreEqual(0f, d.StoredCharge);
+            Assert.IsFalse(d.Used);
+            sim.Step();
+            Assert.AreEqual(3f, d.StoredCharge);
+            Assert.IsTrue(d.Used);
+            Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(1, East)));
+
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.IsNull(zenitsu.Casting);
+            Assert.IsTrue(ZenitsuQ.IsFullDash(zenitsu));
+            Assert.AreEqual(0f, d.StoredCharge);
+            Run(0.3);
+
+            sim.Wtf = true;
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, East)));
+                Run(0.4);
+            }
+            Assert.AreEqual(10f, d.StoredCharge);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.AreEqual(7f, d.StoredCharge);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void StunCancelsActiveD_AndInterruptedQStoresItsPartialCharge()
+        {
+            var enemy = sim.Spawn(1, East, 2000f, 300f);
+            var d = ZenitsuD.Of(zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, East)));
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.2f);
+            Run(0.25);
+            Assert.IsFalse(d.Used);
+            Assert.AreEqual(0f, d.StoredCharge);
+
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(1.2);
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.2f);
+            Run(0.25);
+            Assert.AreEqual(1.2f, d.StoredCharge, 0.001f);
+            sim.Wtf = true;
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.AreEqual(1.8f, zenitsu.CastRemaining, 0.001f);
+            Assert.AreEqual(0f, d.StoredCharge);
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.2f);
+            sim.Step();
+            Assert.AreEqual(1.2f, d.StoredCharge, 0.001f, "already committed reserve is refunded once");
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(0.9, false)]
+        [TestCase(1.0, true)]
+        public void MarksRequireOneCharge(double seconds, bool expected)
+        {
+            var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(seconds);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(0.2);
+            Assert.Less(enemy.Health, 2000f);
+            Assert.AreEqual(expected, ZenitsuD.Of(zenitsu).HasMark(enemy.Id));
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void CompletedDash_BurstsEveryMark_AndReplaysOnlyTheLastOrder()
+        {
+            var d = ZenitsuD.Of(zenitsu);
+            var first = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            var second = sim.Spawn(1, new Vector2(850f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, Vector2.Zero)));
+            Run(0.4);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            for (int i = Ticks(0.3); !d.Finishing && i > 0; i--) sim.Step();
+            Assert.IsTrue(d.Used && d.Finishing);
+            Assert.IsTrue(d.HasMark(first.Id) && d.HasMark(second.Id));
+            Assert.AreEqual(1748f, first.Health, 0.001f);
+            Assert.AreEqual(1748f, second.Health, 0.001f);
+
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Move(East)));
+            Assert.IsNull(zenitsu.MoveTarget);
+            zenitsu.BaseAgility = 100f;
+            Run(ZenitsuD.FinisherDelay - Simulation.TickDt);
+            Assert.AreEqual(1748f, first.Health, 0.001f);
+            sim.Step();
+            Assert.AreEqual(1523f, first.Health, 0.001f);
+            Assert.AreEqual(1523f, second.Health, 0.001f);
+            Assert.IsTrue(first.IsStunned && second.IsStunned);
+            Assert.IsFalse(d.Finishing || d.HasMark(first.Id) || d.HasMark(second.Id));
+            CollectionAssert.AreEqual(new[] { first.Id, second.Id }, d.BurstTargets);
+            Assert.AreEqual(East, zenitsu.MoveTarget);
+            Assert.AreEqual(0f, d.StoredCharge, "the base finisher adds no reserve without the relic");
+        }
+
+        // Created by ChatGPT/Codex.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BrokenDashOrInterruptedFinisher_ClearsMarksWithoutBurst(bool duringFinisher)
+        {
+            var d = ZenitsuD.Of(zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(3);
+            Run(duringFinisher ? 0.24 : 0.1);
+            Assert.AreEqual(duringFinisher, d.Finishing);
+            Assert.IsTrue(d.HasMark(enemy.Id));
+            sim.ApplyModifier<StunModifier>(zenitsu, enemy, duringFinisher ? Simulation.TickDt / 3f : 0.25f);
+            Run(1);
+            Assert.IsFalse(d.Finishing || d.HasMark(enemy.Id));
+            Assert.AreEqual(1748f, enemy.Health, 0.001f);
+            Assert.AreEqual(-1, d.LastBurstTick);
+        }
+
+        // Created by ChatGPT/Codex.
+        [Test]
+        public void ReserveAndFinisher_ResimulateThroughDelayedSnapshots()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu, remoteAt: new Vector2(450f, 0f));
+            link.Tick(Order.Cast(1, East));
+            for (int i = Ticks(0.65); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(3f, ZenitsuD.Of(link.Client.OwnUnit).StoredCharge);
+            link.Tick(Order.Cast(0, East));
+            for (int i = Ticks(0.3); i > 0; i--) link.Tick(Order.None);
+            Assert.IsTrue(ZenitsuD.Of(link.Client.OwnUnit).Finishing);
+            link.Tick(Order.Move(East));
+            for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(586f, link.ServerRemote.Health, 0.001f);
+            Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
+            Assert.Greater(link.ServerUnit.Position.X, 1200f);
+            Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+    }
+}

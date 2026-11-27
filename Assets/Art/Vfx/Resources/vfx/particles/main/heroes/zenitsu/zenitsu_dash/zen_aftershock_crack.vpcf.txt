@@ -65,7 +65,15 @@
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_shockwave_detail.vpcf"
 		},
 		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_volume.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_totem_ground_crack.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_totem_sphere.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_dust.vpcf"

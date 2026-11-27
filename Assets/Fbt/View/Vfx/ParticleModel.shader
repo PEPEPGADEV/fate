@@ -15,6 +15,9 @@ Shader "Fbt/ParticleModel"
         _BaseMap ("Color", 2D) = "white" {}
         _MaskMap ("Translucency", 2D) = "white" {}
         _TexScaleOffset ("UV scale, offset", Vector) = (1, 1, 0, 0)
+        // Created by ChatGPT/Codex: stock model material transform and backface flag.
+        _TexRotation ("UV rotation", Float) = 0
+        [HideInInspector] _Cull ("", Float) = 2
         _Scroll ("UV scroll per second", Vector) = (0, 0, 0, 0)
         _ColorTint ("Tint", Color) = (1, 1, 1, 1)
         _Opacity ("Opacity", Float) = 1
@@ -34,7 +37,7 @@ Shader "Fbt/ParticleModel"
             Tags { "LightMode" = "SRPDefaultUnlit" }
             ColorMask 0
             ZWrite On
-            Cull Back
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma vertex Vert
@@ -49,7 +52,7 @@ Shader "Fbt/ParticleModel"
             Tags { "LightMode" = "UniversalForward" }
             Blend [_SrcBlend] [_DstBlend]
             ZWrite [_ZWrite]
-            Cull Back
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma vertex Vert
@@ -61,7 +64,7 @@ Shader "Fbt/ParticleModel"
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
             float4 _TexScaleOffset, _Scroll, _ColorTint;
-            float _Opacity, _RimPower, _Inner, _TexAlpha;
+            float _Opacity, _RimPower, _Inner, _TexAlpha, _TexRotation;
             float3 _Tint;
             float _Alpha, _AlphaTestRef;
 
@@ -101,6 +104,10 @@ Shader "Fbt/ParticleModel"
                 return half4(c * _Tint * NeutralLight(n), 1.0);
             #else
                 float2 uv = i.uv * _TexScaleOffset.xy + _TexScaleOffset.zw + _Scroll.xy * _Time.y;
+                // Created by ChatGPT/Codex.
+                float sn = sin(_TexRotation), cs = cos(_TexRotation);
+                uv -= 0.5;
+                uv = float2(cs * uv.x - sn * uv.y, sn * uv.x + cs * uv.y) + 0.5;
                 float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv);
                 float mask = SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r;
                 float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * _Alpha);

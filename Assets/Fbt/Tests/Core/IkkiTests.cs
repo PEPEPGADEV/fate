@@ -321,6 +321,8 @@ namespace Fbt.Core.Tests
         {
             var defender = Ikki(0);
             var attacker = Ikki(1, 700f);
+            // Created by ChatGPT/Codex: isolate the parry window from D's automatic attack slow.
+            IkkiD.Of(defender).Radius = IkkiD.Of(attacker).Radius = 0f;
             TurnTo(attacker, -Vector2.UnitX);
             sim.Apply(attacker, Order.Cast(1, Vector2.Zero));
             Run(0.3);
@@ -364,7 +366,8 @@ namespace Fbt.Core.Tests
             TurnTo(b, -Vector2.UnitX);
             sim.Apply(a, Order.Cast(1, Vector2.Zero));
             sim.Apply(b, Order.Cast(1, Vector2.Zero));
-            Run(0.7);
+            // Created by ChatGPT/Codex: both D passives slow the opposing W before contact.
+            Run(1.7);
 
             Assert.AreEqual((DashEnd.Collide, DashEnd.Collide), (a.LastDashEnd, b.LastDashEnd));
             Assert.AreEqual((2000f, 2000f), (a.Health, b.Health));
@@ -516,7 +519,7 @@ namespace Fbt.Core.Tests
         public void Slots_ShowWhatTheirKeyCastsNow()
         {
             var ikki = Ikki(0);
-            CollectionAssert.AreEqual(new[] { 0, 1, 2, 4 }, Loadouts.Slots(Loadouts.Ikki), "Q W E F; E's recast has no key");
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 5, 9, 4, 10 }, Loadouts.Slots(Loadouts.Ikki), "Q W E R D F T; E's recast has no key");
             var e = (IkkiE)ikki.Abilities[2];
             Assert.AreSame(e, sim.ActiveForm(ikki, 2));
             sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));

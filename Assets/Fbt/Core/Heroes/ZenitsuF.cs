@@ -1,0 +1,215 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed class ZenitsuF : Ability
+    {
+        public const float ReleaseDuration = 1.5f;
+        public float MaxCharge { get; }
+        public float MinSpeed { get; }
+        public float MaxSpeed { get; }
+        public float DamageMultiplier { get; }
+        public float MinStun { get; }
+        public float MaxStun { get; }
+        public float RouteRange { get; }
+        public int MaxSegments { get; }
+        public Vector2 Origin { get; private set; }
+        public Vector2 StrikeOrigin { get; private set; }
+        public float ChargeCastDuration { get; private set; }
+        public float ReleaseRemaining { get; private set; }
+        public bool Releasing => ReleaseRemaining > 0f;
+        public long LastReleaseTick { get; private set; } = -1;
+        public long LastStrikeTick { get; private set; } = -1;
+        public IReadOnlyList<Vector2> Points => points;
+        public IReadOnlyList<int> HitTargets => hits;
+        public ZenitsuRouteOrder RouteQ { get; internal set; }
+        public ZenitsuRouteOrder RouteW { get; internal set; }
+
+        readonly List<Vector2> points = new List<Vector2>();
+        readonly List<int> hits = new List<int>();
+        readonly float hitRadius, releaseRadius, knockbackDistance, knockbackDuration;
+        readonly int level;
+        float releaseCharge;
+
+        ZenitsuF()
+        {
+            var data = HeroData.Ability("zenitsu_f");
+            var values = Kv1.Block(data, "AbilityValues");
+            CastTime = Kv1.Float(values, "custom_cast_time");
+            ChargeCastDuration = CastTime;
+            Cooldown = Kv1.Float(values, "custom_cooldown");
+            MaxCharge = Kv1.Float(values, "charge_duration");
+            MinSpeed = Kv1.Float(values, "min_dash_speed");
+            MaxSpeed = Kv1.Float(values, "max_dash_speed");
+            DamageMultiplier = Kv1.Float(values, "max_damage_multiplier");
+            MinStun = Kv1.Float(values, "min_hit_stun_duration");
+            MaxStun = Kv1.Float(values, "max_hit_stun_duration");
+            hitRadius = Kv1.Float(values, "hit_radius");
+            releaseRadius = Kv1.Float(values, "release_radius");
+            knockbackDistance = Kv1.Float(values, "release_knockback_distance");
+            knockbackDuration = Kv1.Float(values, "release_knockback_duration");
+            level = (int)Kv1.Float(data, "CombatLevel");
+            RouteRange = HeroData.Value("zenitsu_f_q", "route_range");
+            MaxSegments = (int)HeroData.Value("zenitsu_f_q", "max_segments");
+        }
+
+        public static ZenitsuF FromData() => new ZenitsuF();
+        public static ZenitsuF Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuF)caster.Abilities[4] : null;
+        public float GatheredCharge(Unit caster) => Math.Clamp(CastTime - caster.CastRemaining, 0f, MaxCharge);
+        protected override float MinCastTime => CastTime - MaxCharge;
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            points.Clear(); hits.Clear();
+            Origin = caster.Position;
+            caster.CastRemaining -= ZenitsuD.Of(caster)?.TakeCharge(MaxCharge) ?? 0f;
+            ChargeCastDuration = caster.CastRemaining;
+        }
+
+        internal bool RouteOrder(Simulation sim, Unit caster, bool release, Vector2 target)
+        {
+            if (caster.Casting != this || !caster.IsAlive || caster.IsStunned || !Simulation.IsFinite(target)) return false;
+            if (release) { sim.CompleteCast(caster); return true; }
+            if (points.Count >= Math.Min(MaxSegments, (int)MathF.Floor(GatheredCharge(caster) + 0.001f))) return false;
+            var start = points.Count > 0 ? points[points.Count - 1] : Origin;
+            double x = (double)target.X - start.X, y = (double)target.Y - start.Y;
+            double distance = Math.Sqrt(x * x + y * y);
+            if (distance < 16f) return false;
+            if (distance > RouteRange) target = start + new Vector2((float)(x / distance), (float)(y / distance)) * RouteRange;
+            points.Add(target);
+            return true;
+        }
+
+        internal void CancelCharge(Simulation sim, Unit caster)
+        {
+            if (caster.Casting != this) return;
+            caster.Casting = null;
+            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+            OnCastInterrupted(sim, caster);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            ZenitsuD.Of(caster)?.AddCharge(GatheredCharge(caster));
+            points.Clear();
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            releaseCharge = GatheredCharge(caster);
+            if (points.Count == 0) return;
+            ReleaseRemaining = ReleaseDuration;
+            caster.LockRemaining = Math.Max(caster.LockRemaining, ReleaseDuration);
+            LastReleaseTick = sim.Tick;
+            foreach (var enemy in sim.Units)
+            {
+                if (!enemy.IsAlive || enemy.Team == caster.Team || enemy.IsDirectOnly) continue;
+                var delta = sim.SeenPosition(caster, enemy) - caster.Position;
+                if (delta.LengthSquared() <= releaseRadius * releaseRadius)
+                    sim.ApplyKnockback(enemy, caster, delta, knockbackDistance, knockbackDuration);
+            }
+        }
+
+        internal void StepRelease(Simulation sim, Unit caster, float dt)
+        {
+            if (!Releasing) return;
+            ReleaseRemaining = Math.Max(0f, ReleaseRemaining - dt);
+            if (ReleaseRemaining > 1e-4f) return;
+            ReleaseRemaining = 0f;
+            float speed = MinSpeed + (MaxSpeed - MinSpeed) * releaseCharge / MaxCharge;
+            float length = 0f;
+            var previous = caster.Position;
+            foreach (var point in points) { length += Vector2.Distance(previous, point); previous = point; }
+            var dash = DashParams.Default(hitRadius);
+            dash.Level = level;
+            dash.Duration = length / speed;
+            StrikeOrigin = caster.Position;
+            LastStrikeTick = sim.Tick;
+            sim.StartDash(caster, this, points.ToArray(), speed, dash);
+            points.Clear();
+        }
+
+        internal void CancelRelease() { ReleaseRemaining = 0f; points.Clear(); }
+
+        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
+        {
+            hits.Add(target.Id);
+            float progress = Math.Clamp((caster.Dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed), 0f, 1f);
+            float damage = caster.Agility * DamageMultiplier * progress;
+            if (progress < 1f) damage *= 1f - target.MagicResistance;
+            sim.ApplyDamage(caster, target, damage);
+            if (!target.IsAlive) return;
+            sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
+            // Unlike Q/W/E, the Dota F sets marks even below one charge.
+            var passive = ZenitsuD.Of(caster);
+            passive?.MarkTarget(target, passive.MarkMinCharge);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
+            ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write(Origin.X); w.Write(Origin.Y); w.Write(StrikeOrigin.X); w.Write(StrikeOrigin.Y);
+            w.Write(ChargeCastDuration); w.Write(ReleaseRemaining); w.Write(releaseCharge);
+            w.Write(LastReleaseTick); w.Write(LastStrikeTick);
+            w.Write(points.Count);
+            foreach (var p in points) { w.Write(p.X); w.Write(p.Y); }
+            w.Write(hits.Count);
+            foreach (int id in hits) w.Write(id);
+        }
+
+        internal void Read(BinaryReader r, Simulation sim, Unit caster)
+        {
+            Origin = new Vector2(r.ReadSingle(), r.ReadSingle());
+            StrikeOrigin = new Vector2(r.ReadSingle(), r.ReadSingle());
+            ChargeCastDuration = r.ReadSingle(); ReleaseRemaining = r.ReadSingle(); releaseCharge = r.ReadSingle();
+            LastReleaseTick = r.ReadInt64(); LastStrikeTick = r.ReadInt64();
+            if (!Simulation.IsFinite(Origin) || !Simulation.IsFinite(StrikeOrigin)
+                || !(ChargeCastDuration >= CastTime - MaxCharge && ChargeCastDuration <= CastTime)
+                || !(ReleaseRemaining >= 0f && ReleaseRemaining <= ReleaseDuration)
+                || !(releaseCharge >= 0f && releaseCharge <= MaxCharge)
+                || LastReleaseTick < -1 || LastReleaseTick > sim.Tick || LastStrikeTick < -1 || LastStrikeTick > sim.Tick)
+                throw new InvalidDataException("Bad Zenitsu F timing.");
+            points.Clear();
+            int count = r.ReadInt32();
+            if (count < 0 || count > MaxSegments) throw new InvalidDataException("Bad Zenitsu F route count.");
+            var previous = Origin;
+            for (int i = 0; i < count; i++)
+            {
+                var p = new Vector2(r.ReadSingle(), r.ReadSingle());
+                if (!Simulation.IsFinite(p) || Vector2.Distance(previous, p) > RouteRange + 0.1f)
+                    throw new InvalidDataException("Bad Zenitsu F waypoint.");
+                points.Add(p); previous = p;
+            }
+            hits.Clear(); count = r.ReadInt32();
+            if (count < 0 || count >= sim.Units.Count) throw new InvalidDataException("Bad Zenitsu F hit count.");
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                if (sim.GetUnit(id) == null || id == caster.Id || hits.Contains(id)) throw new InvalidDataException("Bad Zenitsu F hit.");
+                hits.Add(id);
+            }
+        }
+
+        internal void ValidateState(Unit caster)
+        {
+            if ((caster.Casting == this && (!caster.IsAlive || !(caster.CastRemaining > 0f && caster.CastRemaining <= ChargeCastDuration)))
+                || (Releasing && (!caster.IsAlive || caster.Casting != null || caster.Dash != null || caster.LockRemaining <= 0f || points.Count == 0))
+                || (points.Count > 0 && caster.Casting != this && !Releasing))
+                throw new InvalidDataException("Bad Zenitsu F stage.");
+        }
+    }
+
+    public sealed class ZenitsuRouteOrder : Ability
+    {
+        public ZenitsuF Owner { get; }
+        public bool IsRelease { get; }
+        internal ZenitsuRouteOrder(ZenitsuF owner, bool release) { Owner = owner; IsRelease = release; }
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.RouteOrder(sim, caster, IsRelease, target.Point);
+    }
+}

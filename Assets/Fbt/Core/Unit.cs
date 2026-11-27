@@ -38,6 +38,13 @@ namespace Fbt.Core
         public float MaxHealth { get; }
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
+        // Created by ChatGPT/Codex: TargetingPolicy:ProtectDirectOnly follows the active dash or windup.
+        public bool IsDirectOnly => IkkiBookDash.IsBackward(this) || IkkiFF.Of(this)?.Stage == BoostDashStage.Windup
+            || ZenitsuChargedDash.IsFullDash(this);
+        // Created by ChatGPT/Codex: combo protection rejects every enemy effect, including direct hits.
+        public bool IsComboProtected => ZenitsuCombo.Of(this)?.Protected == true;
+        // Created by ChatGPT/Codex: base hero magic resistance as a fraction from KV.
+        internal float MagicResistance { get; set; }
         /// <summary>Base distance per simulated second.</summary>
         public float MoveSpeed { get; set; }
         /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/>.</summary>
@@ -45,9 +52,19 @@ namespace Fbt.Core
         {
             get
             {
-                float absolute = -1f;
-                foreach (var m in modifiers) absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
-                return absolute >= 0f ? absolute : MoveSpeed;
+                float absolute = -1f, percent = 0f;
+                foreach (var m in modifiers) { absolute = Math.Max(absolute, m.MoveSpeedAbsolute); percent += m.MoveSpeedPercent; }
+                return absolute >= 0f ? absolute : MoveSpeed * Math.Max(0f, 1f + percent / 100f);
+            }
+        }
+        // Created by ChatGPT/Codex: percent turn slows never change cast or dash speeds.
+        public float CurrentTurnRate
+        {
+            get
+            {
+                float percent = 0f;
+                foreach (var m in modifiers) percent += m.TurnRatePercent;
+                return TurnRate * Math.Max(0f, 1f + percent / 100f);
             }
         }
 

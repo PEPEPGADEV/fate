@@ -24,9 +24,24 @@ namespace Fbt.View
             if (text == null) { Debug.LogWarning($"VFX: no imported effect {path}"); return null; }
             def = new ParticleSystemDefinition(path, text.text, Definition);
             def.ResolveModels(Model);
+            def.ResolveSheets(Sheet);
             if (def.Unsupported.Count > 0) Debug.Log($"VFX {path}: skipping unsupported {string.Join(", ", def.Unsupported)}");
             definitions[path] = def;
             return def;
+        }
+
+        /// <summary>Resolves and caches a TextureLayer's Unity texture directly on the layer to avoid per-draw string lookups.</summary>
+        internal static Texture2D LayerTexture(TextureLayer layer)
+        {
+            if (layer.ViewTextureResolved)
+            {
+                var cached = layer.ViewTexture as Texture2D;
+                if (cached != null || layer.ViewTexture == null) return cached;
+            }
+            var tex = layer.Gradient != null ? Gradient(layer) : Texture(layer.Texture).texture;
+            layer.ViewTexture = tex;
+            layer.ViewTextureResolved = true;
+            return tex;
         }
 
         /// <summary>Texture and its sprite sheet (null when the texture has none). Imported sRGB, repeat, trilinear.</summary>
@@ -82,11 +97,12 @@ namespace Fbt.View
         /// <summary>A gradient layer's ramp: 64x1 sRGB, bilinear, clamped or repeating as the layer says.</summary>
         public static Texture2D Gradient(TextureLayer layer)
         {
-            if (gradients.TryGetValue(layer.Gradient, out var t)) return t;
+            if (gradients.TryGetValue(layer.Gradient, out var t) && t != null) return t;
             t = new Texture2D(TextureLayer.GradientWidth, 1, TextureFormat.RGBA32, false, false)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = layer.ClampUVs ? TextureWrapMode.Clamp : TextureWrapMode.Repeat,
+                hideFlags = HideFlags.DontUnloadUnusedAsset,
                 name = "VFX gradient",
             };
             t.SetPixelData(layer.Gradient, 0);

@@ -11,6 +11,12 @@ using Vec2 = System.Numerics.Vector2;
 
 namespace Fbt.Net
 {
+    // Created by ChatGPT/Codex: a reliable, authenticated pick sent once when joining.
+    public struct HeroSelectionBroadcast : IBroadcast
+    {
+        public string Loadout;
+    }
+
     /// <summary>InputPacket bytes: the newest unacked input frames.</summary>
     public struct InputBroadcast : IBroadcast
     {
@@ -37,6 +43,8 @@ namespace Fbt.Net
         {
             public NetworkConnection Connection;
             public Unit Unit;
+            // Created by ChatGPT/Codex: local training can temporarily control a different unit.
+            public Unit HomeUnit;
             public readonly ServerInputQueue Inputs = new ServerInputQueue();
         }
 
@@ -54,6 +62,8 @@ namespace Fbt.Net
         public NetworkManager Network => network;
         /// <summary>Client mirror with the own unit predicted; null while not connected.</summary>
         public ClientPrediction Client { get; private set; }
+        // Created by ChatGPT/Codex: chosen locally in the lobby before authentication.
+        public string SelectedHero { get; set; } = Loadouts.Ikki;
 
         /// <summary>Server-side WTF mode (no cooldowns), while hosting; clients get it in the snapshot.</summary>
         public bool Wtf
@@ -74,6 +84,10 @@ namespace Fbt.Net
             get => previewSpeed;
             set
             {
+                // Created by ChatGPT/Codex: keep local slow motion within the supported tick-rate range.
+                if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.1f || value > 1f)
+                    throw new ArgumentOutOfRangeException(nameof(value));
+                if (value != 1f && !CanPreview) return;
                 previewSpeed = value;
                 Time.timeScale = value;
                 if (network != null) network.TimeManager.SetTickRate((ushort)Mathf.RoundToInt(Simulation.TickRate * value));
@@ -84,7 +98,49 @@ namespace Fbt.Net
         void Update()
         {
             if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
-            Client?.Remote.Advance(Time.realtimeSinceStartupAsDouble);
+            // Created by ChatGPT/Codex: interpolation follows the same slowed clock as the simulation and VFX.
+            Client?.Remote.Advance(Time.timeAsDouble);
+            if (!CanPreview && network != null && network.IsHostStarted)
+                foreach (var player in players)
+                    if (player.Unit != player.HomeUnit) SwitchTestHero(player, player.HomeUnit);
+        }
+
+        // Created by ChatGPT/Codex: training operations stay inside the lone local host, never client requests.
+        public bool SpawnTestEnemy(string loadout)
+        {
+            if (!CanPreview || server == null || Client?.OwnUnit == null || players.Count != 1
+                || Loadouts.HeroKey(loadout) == null) return false;
+            var home = players[0].HomeUnit;
+            var position = home.Position + new Vec2(450f, 150f * (server.Units.Count - 1));
+            var enemy = SpawnHero(home.Team + 1, position, loadout);
+            Simulation.Face(enemy, home.Position - position, instant: true);
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool SelectTestHero(int unitId)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            var unit = server.GetUnit(unitId);
+            if (unit == null || !unit.IsAlive || unit.Loadout == null) return false;
+            if (players[0].Unit != unit) SwitchTestHero(players[0], unit);
+            return true;
+        }
+
+        void SwitchTestHero(Player player, Unit unit)
+        {
+            player.Unit = unit;
+            RefreshTestControl(player);
+        }
+
+        void RefreshTestControl(Player player)
+        {
+            queuedOrder = Order.None;
+            stateBuffer.SetLength(0);
+            using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true)) server.WriteState(writer);
+            uint discarded = Client.ResetControl(stateBuffer.ToArray(), player.Unit.Id, Time.timeAsDouble);
+            player.Inputs.DiscardThrough(discarded);
+            SnapshotApplied?.Invoke();
         }
 
         void OnDisable()
@@ -109,8 +165,11 @@ namespace Fbt.Net
         /// <summary>The addon's npc KV copied under Resources/npc (server and client read the same build's copy).</summary>
         static void LoadHeroData()
         {
-            foreach (var path in new[] { "npc/heroes/ikki/ikki.kv", "npc/heroes/ikki/ikki_abilities.kv" })
+            // Created by ChatGPT/Codex.
+            foreach (var hero in new[] { Loadouts.Ikki, Loadouts.Zenitsu })
+            foreach (var file in new[] { hero, hero + "_abilities" })
             {
+                string path = $"npc/heroes/{hero}/{file}.kv";
                 var text = Resources.Load<TextAsset>(path);
                 if (text == null) throw new InvalidOperationException($"Hero data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
@@ -124,6 +183,9 @@ namespace Fbt.Net
             network.ServerManager.OnServerConnectionState += OnServerState;
             network.ServerManager.OnRemoteConnectionState += OnRemoteState;
             network.ClientManager.OnClientConnectionState += OnClientState;
+            // Created by ChatGPT/Codex: wait for authentication before sending the lobby choice.
+            network.ClientManager.OnAuthenticated += SendHeroSelection;
+            network.ServerManager.RegisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             network.TimeManager.OnTick += OnTick;
@@ -135,6 +197,9 @@ namespace Fbt.Net
             network.ServerManager.OnServerConnectionState -= OnServerState;
             network.ServerManager.OnRemoteConnectionState -= OnRemoteState;
             network.ClientManager.OnClientConnectionState -= OnClientState;
+            // Created by ChatGPT/Codex.
+            network.ClientManager.OnAuthenticated -= SendHeroSelection;
+            network.ServerManager.UnregisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             network.TimeManager.OnTick -= OnTick;
@@ -152,21 +217,32 @@ namespace Fbt.Net
 
         void OnRemoteState(NetworkConnection conn, RemoteConnectionStateArgs args)
         {
-            if (server == null) return;
-            if (args.ConnectionState == RemoteConnectionState.Started)
-            {
-                // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
-                int index = server.Units.Count;
-                // shortcut: everyone plays Ikki until hero selection exists; move speed is the old prototype's 300.
-                float health = Kv1.Float(HeroData.Hero(Loadouts.IkkiHero), "StatusHealth");
-                var unit = server.Spawn(index, new Vec2(-300f + 300f * index, 0f), health, 300f, Loadouts.Ikki);
-                players.Add(new Player { Connection = conn, Unit = unit });
-            }
-            else if (args.ConnectionState == RemoteConnectionState.Stopped)
+            if (args.ConnectionState == RemoteConnectionState.Stopped)
             {
                 // shortcut: the unit of a player who left stays in the world, idle.
                 players.RemoveAll(p => p.Connection == conn);
             }
+        }
+
+        // Created by ChatGPT/Codex.
+        void SendHeroSelection() => network.ClientManager.Broadcast(new HeroSelectionBroadcast { Loadout = SelectedHero });
+
+        // Created by ChatGPT/Codex: accept one valid pick per authenticated connection.
+        void OnHeroSelection(NetworkConnection conn, HeroSelectionBroadcast msg, Channel channel)
+        {
+            if (server == null || Loadouts.HeroKey(msg.Loadout) == null || players.Exists(p => p.Connection == conn)) return;
+            // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
+            int index = server.Units.Count;
+            var unit = SpawnHero(index, new Vec2(-300f + 300f * index, 0f), msg.Loadout);
+            players.Add(new Player { Connection = conn, Unit = unit, HomeUnit = unit });
+        }
+
+        // Created by ChatGPT/Codex: retain Ikki's prototype speed; Zenitsu uses the addon's.
+        Unit SpawnHero(int team, Vec2 position, string loadout)
+        {
+            var hero = HeroData.Hero(Loadouts.HeroKey(loadout));
+            float speed = loadout == Loadouts.Ikki ? 300f : Kv1.Float(hero, "MovementSpeed");
+            return server.Spawn(team, position, Kv1.Float(hero, "StatusHealth"), speed, loadout);
         }
 
         void OnClientState(ClientConnectionStateArgs args)
@@ -191,7 +267,7 @@ namespace Fbt.Net
         {
             if (Client == null) return;
             var state = snapshots.Add(msg.Chunk);
-            if (state != null && Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.realtimeSinceStartupAsDouble))
+            if (state != null && Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.timeAsDouble))
                 SnapshotApplied?.Invoke();
         }
 

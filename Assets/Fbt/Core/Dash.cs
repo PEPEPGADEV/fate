@@ -20,6 +20,11 @@ namespace Fbt.Core
         public int Level;
         /// <summary>The first hit ends the dash at the contact point ("stop_on_hit").</summary>
         public bool StopOnHit;
+        // Created by ChatGPT/Codex: utility dashes and the book W's local speed ramp.
+        public bool NoUnitHits, KeepFacing;
+        // Created by ChatGPT/Codex: T can hit each victim once per route leg.
+        public bool HitPerPathSegment;
+        public float AccelerationDuration, AccelerationStart;
 
         public static DashParams Default(float hitRadius) => new DashParams
         {
@@ -28,7 +33,7 @@ namespace Fbt.Core
     }
 
     /// <summary>Why a dash ended (Lua DashManager on_finish reasons).</summary>
-    public enum DashEnd : byte { Completed, Duration, Hit, Blocked, Collide, Stunned, Interrupted }
+    public enum DashEnd : byte { Completed, Duration, Hit, Blocked, Collide, Stunned, Interrupted, Parried }
 
     // An active dash: plain data so it survives a snapshot and replays the same way.
     public sealed class DashState
@@ -52,6 +57,8 @@ namespace Fbt.Core
         public float HitRadius => Params.HitRadius;
         /// <summary>Simulated seconds since the start, on the dasher's clock.</summary>
         public float Elapsed { get; internal set; }
+        // Created by ChatGPT/Codex: a slow belongs to this dash, not the whole hero.
+        public AttackClock Clock { get; internal set; }
         /// <summary>A defense deflected it (Lua DashManager:Parry): it now hits both teams except IgnoreId.</summary>
         public bool Parried { get; internal set; }
         public int IgnoreId { get; internal set; } = -1;
@@ -62,6 +69,28 @@ namespace Fbt.Core
         internal Vector2 From;
         internal bool Moved, Arrived;
         internal DashEnd? PendingEnd;
+
+        // Created by ChatGPT/Codex: only routed dashes allocate waypoints and per-tick segments.
+        internal Vector2[] Waypoints;
+        internal Vector2 RouteEndFacing;
+        internal int WaypointIndex;
+        internal List<DashSegment> Segments;
+        internal int HitSegmentIndex = -1;
+    }
+
+    // Created by ChatGPT/Codex: start and end are fractions of the current simulation tick.
+    internal readonly struct DashSegment
+    {
+        internal readonly Vector2 From, To;
+        internal readonly float Start, End;
+        internal readonly int Index;
+
+        internal DashSegment(Vector2 from, Vector2 to, float start, float end, int index)
+        {
+            From = from; To = to; Start = start; End = end; Index = index;
+        }
+
+        internal Vector2 At(float t) => End > Start ? Vector2.Lerp(From, To, (t - Start) / (End - Start)) : To;
     }
 
     /// <summary>

@@ -127,10 +127,22 @@
 	m_Children = 
 	[
 		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_b.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_f.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_c.vpcf"
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_d.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal_lightning_e.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/arc_warden_ti9_wraith_cast_lightning_sparks.vpcf"

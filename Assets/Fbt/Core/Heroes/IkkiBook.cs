@@ -1,0 +1,139 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    // Dota ikki_r.lua: R stays available while Q/W/E swap; E's marker keeps flying.
+    public sealed class IkkiR : Ability
+    {
+        public bool Open { get; internal set; }
+        public byte QueuedToggles { get; internal set; }
+        public IkkiBookDash[] Dashes { get; internal set; }
+
+        public static IkkiR Of(Unit caster)
+        {
+            foreach (var a in caster.Abilities) if (a is IkkiR book) return book;
+            return null;
+        }
+
+        internal bool Toggle(Unit caster)
+        {
+            if (!caster.IsAlive || caster.IsStunned) return false;
+            if (Open || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster))
+            {
+                Open = !Open;
+                caster.modifiers.RemoveAll(m => m is InvisibleModifier);
+            }
+            else QueuedToggles = (byte)Math.Min(2, QueuedToggles + 1);
+            return true;
+        }
+
+        internal void Step(Unit caster)
+        {
+            if (QueuedToggles == 0 || !Simulation.CanAct(caster)) return;
+            QueuedToggles--;
+            Open = !Open;
+            caster.modifiers.RemoveAll(m => m is InvisibleModifier);
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Toggle(caster);
+    }
+
+    // Dota ikki_common.lua BookDashExecute; all three are instant, harmless utility dashes.
+    public sealed class IkkiBookDash : Ability
+    {
+        public const string Q = "ikki_r_q", W = "ikki_r_w", E = "ikki_r_e";
+        public string Name { get; private set; }
+        public int CombatLevel { get; private set; }
+        public float Speed { get; private set; }
+        public float Distance { get; private set; }
+        public float AccelerationDuration { get; private set; }
+        public float AccelerationStart { get; private set; }
+        public float CastRange { get; private set; }
+        public float StopMargin { get; private set; }
+        public float InvisibilityDuration { get; private set; }
+        public override bool RequiresUnitTarget => Name == E;
+
+        public static IkkiBookDash FromData(string name) => new IkkiBookDash
+        {
+            Name = name,
+            CombatLevel = (int)Kv1.Float(HeroData.Ability(name), "CombatLevel"),
+            Cooldown = HeroData.Value(name, "custom_cooldown"),
+            Speed = HeroData.Value(name, "dash_speed"),
+            Distance = HeroData.Value(name, "dash_distance"),
+            AccelerationDuration = name == W ? HeroData.Value(name, "acceleration_duration") : 0f,
+            AccelerationStart = name == W ? HeroData.Value(name, "acceleration_start_pct") / 100f : 1f,
+            CastRange = name == E ? Kv1.Float(HeroData.Ability(name), "AbilityCastRange") : 0f,
+            StopMargin = name == E ? HeroData.Value(name, "target_stop_margin") : 0f,
+            InvisibilityDuration = name == E ? HeroData.Value(name, "invisibility_duration") : 0f,
+        };
+
+        public static bool IsBackward(Unit caster) =>
+            caster.Dash is DashState d && d.AbilityIndex >= 0 && caster.Abilities[d.AbilityIndex] is IkkiBookDash b && b.Name == W;
+
+        protected internal override bool CanCast(Simulation sim, Unit caster) => IkkiR.Of(caster)?.Open == true;
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsAlive
+                && (!target.Unit.IsInvisible || target.Unit.Team == caster.Team)
+                && Vector2.Distance(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange);
+
+        internal bool Recast(Simulation sim, Unit caster)
+        {
+            if (Name != Q || caster.Dash?.AbilityIndex != caster.abilities.IndexOf(this) || !caster.IsAlive || caster.IsStunned) return false;
+            sim.EndDash(caster, DashEnd.Interrupted);
+            IkkiR.Of(caster).Open = false;
+            CastFrom.CooldownRemaining = 0f;
+            return sim.IssueCast(caster, CastFrom, CastTarget.None);
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            var direction = IkkiCommon.Forward(caster);
+            float distance = Distance;
+            if (Name == W) direction = -direction;
+            if (Name == E)
+            {
+                if (target.Unit == null || !target.Unit.IsAlive) return;
+                caster.Abilities[0].CooldownRemaining = 0f;
+                direction = sim.SeenPosition(caster, target.Unit) - caster.Position;
+                distance = Math.Min(distance, Math.Max(0f, direction.Length() - 2f * Simulation.HullRadius - StopMargin));
+                IkkiR.Of(caster).Open = false;
+            }
+            if (distance <= 0.001f) return;
+            var p = new DashParams
+            {
+                Duration = distance / Speed + AccelerationDuration,
+                NoUnitHits = true,
+                KeepFacing = Name == W,
+                CollisionRadius = 120f, // Lua DashManager's DEFAULT_RADIUS, also used when target_type is NONE.
+                Level = Name == W ? IkkiCommon.Level(caster, CombatLevel) : 0,
+                AccelerationDuration = AccelerationDuration,
+                AccelerationStart = AccelerationStart,
+            };
+            sim.StartDash(caster, this, caster.Position + Vector2.Normalize(direction) * distance, Speed, p);
+            if (Name == E && caster.Dash != null) sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            if (Name != Q) return;
+            // shortcut: no terrain/pathing exists yet; backtrack out of live hulls until terrain is added.
+            var start = dash.Destination - caster.Facing * Distance;
+            var delta = start - caster.Position;
+            float length = delta.Length();
+            for (float step = 0f; step <= length + 8f; step += 8f)
+            {
+                var at = length <= 0.001f ? caster.Position : caster.Position + delta * (Math.Min(step, length) / length);
+                bool free = true;
+                foreach (var u in sim.Units)
+                    if (u != caster && u.IsAlive && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
+                    { free = false; break; }
+                if (!free) continue;
+                caster.Position = at;
+                return;
+            }
+        }
+    }
+}

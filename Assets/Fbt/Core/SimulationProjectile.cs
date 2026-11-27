@@ -23,6 +23,8 @@ namespace Fbt.Core
         public float Duration { get; internal set; }
         public float Traveled { get; internal set; }
         public float Elapsed { get; internal set; }
+        // Created by ChatGPT/Codex: movement and lifetime share the captured attack's clock.
+        public AttackClock Clock { get; internal set; }
         /// <summary>From this travelled distance on it moves at SlowSpeed (Lua speed_mult); negative: never.</summary>
         public float SlowAfter { get; internal set; } = -1f;
         public float SlowSpeed { get; internal set; }
@@ -39,7 +41,7 @@ namespace Fbt.Core
         public IReadOnlyList<Projectile> Projectiles => projectiles;
 
         /// <summary>Launches from the source's position. Runs on the client mirror too (predicted, like a dash).</summary>
-        public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration)
+        public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
         {
             direction = direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
             var p = new Projectile
@@ -52,8 +54,11 @@ namespace Fbt.Core
                 Speed = Math.Max(0f, speed),
                 Distance = Math.Max(0f, distance),
                 Duration = Math.Max(0f, duration),
+                Clock = new AttackClock(nextAttackId++, slowImmune),
             };
             projectiles.Add(p);
+            // Created by ChatGPT/Codex: utility and non-colliding projectiles also trigger D.
+            TrySlowAttack(p.Clock, source, p.Position);
             return p;
         }
 
@@ -76,13 +81,12 @@ namespace Fbt.Core
             {
                 var p = projectiles[i];
                 var source = GetUnit(p.SourceId);
-                float dt = Math.Min(TickDt * (source?.TimeScale ?? 1f), Math.Max(0f, p.Duration - p.Elapsed));
+                float dt = Math.Min(TickDt * (source?.TimeScale ?? 1f) * p.Clock.Advance(this), Math.Max(0f, p.Duration - p.Elapsed));
                 p.Elapsed += dt;
                 float step = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
                 p.Position += p.Direction * step;
                 p.Traveled += step;
             }
-            projectiles.RemoveAll(p => p.Distance - p.Traveled <= 1e-6f || p.Elapsed >= p.Duration - Epsilon);
         }
     }
 }

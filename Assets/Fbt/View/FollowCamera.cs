@@ -12,6 +12,29 @@ namespace Fbt.View
         Vector3 offset;
         Vector3 velocity;
         Vector3 basePosition;
+        // Created by ChatGPT/Codex: a combo temporarily owns the pose without changing the saved zoom.
+        Quaternion normalRotation, cinematicRotation;
+        Vector3 cinematicPosition;
+        bool wasCinematic;
+
+        // Created by ChatGPT/Codex: retain the last followed point so distance is adjustable in the lobby.
+        Vector3 focusPosition;
+        internal const int MinDistancePercent = 15, MaxDistancePercent = 200;
+        const string DistanceKey = "Fbt.CameraDistancePercent";
+        int distancePercent = 100;
+
+        // Created by ChatGPT/Codex: the menu and wheel update the same local preference.
+        internal int DistancePercent
+        {
+            get => distancePercent;
+            set
+            {
+                int percent = Mathf.Clamp(value, MinDistancePercent, MaxDistancePercent);
+                if (percent == distancePercent) return;
+                distancePercent = percent;
+                PlayerPrefs.SetInt(DistanceKey, percent);
+            }
+        }
 
         static float shakeAmplitude, shakeUntil;
 
@@ -31,25 +54,58 @@ namespace Fbt.View
             hud = FindFirstObjectByType<GameHud>();
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
-            basePosition = transform.position;
+            // Created by ChatGPT/Codex.
+            normalRotation = transform.rotation;
+            // Created by ChatGPT/Codex.
+            distancePercent = Mathf.Clamp(PlayerPrefs.GetInt(DistanceKey, 100), MinDistancePercent, MaxDistancePercent);
+            basePosition = offset * (distancePercent / 100f);
+            transform.position = basePosition;
         }
 
         // Mouse wheel scales the scene offset along its own direction (closer or farther, same angle).
-        const float MinZoom = 0.15f, MaxZoom = 2f, ZoomPerNotch = 0.1f;
-        float zoom = 1f;
+        const float ZoomPerNotch = 0.1f;
         GameHud hud;
 
         void LateUpdate()
         {
             var mouse = UnityEngine.InputSystem.Mouse.current;
-            if (mouse != null && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
+            // Created by ChatGPT/Codex: wheel input belongs to the combo's route while the flight is active.
+            var combo = units.OwnCombo;
+            if (combo?.Active != true && mouse != null && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
-                float notches = Mathf.Sign(mouse.scroll.ReadValue().y) * (mouse.scroll.ReadValue().y != 0f ? 1f : 0f);
-                if (notches != 0f) zoom = Mathf.Clamp(zoom * Mathf.Pow(1f - ZoomPerNotch, notches), MinZoom, MaxZoom);
+                // Created by ChatGPT/Codex.
+                float scroll = mouse.scroll.ReadValue().y;
+                if (scroll != 0f)
+                    DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
             var own = units.Own;
-            if (own != null) basePosition = Vector3.SmoothDamp(basePosition, own.position + offset * zoom, ref velocity, smoothTime);
+            // Created by ChatGPT/Codex.
+            if (own != null) focusPosition = units.RouteCamera ?? own.position;
+            // Created by ChatGPT/Codex: frame the actual arena through Unity's field of view and aspect ratio.
+            bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
+            if (cinematic)
+            {
+                if (!wasCinematic) { cinematicPosition = transform.position; cinematicRotation = transform.rotation; }
+                var camera = GetComponent<Camera>();
+                float distance = Fbt.Core.ZenitsuCombo.CameraDistance * WorldScale.MetersPerUnit;
+                if (camera != null)
+                    distance = Mathf.Max(distance, Fbt.Core.ZenitsuCombo.ArenaHalfSize * WorldScale.MetersPerUnit
+                        / (Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * Mathf.Min(1f, camera.aspect)) * 1.15f);
+                float progress = combo.Stage == Fbt.Core.ThunderComboStage.Cinematic
+                    ? Mathf.SmoothStep(0f, 1f, 1f - combo.StageRemaining / Fbt.Core.ZenitsuCombo.CameraDuration) : 1f;
+                basePosition = Vector3.Lerp(cinematicPosition, Vector3.up * distance, progress);
+                transform.SetPositionAndRotation(basePosition, Quaternion.Slerp(cinematicRotation, Quaternion.Euler(90f, 0f, 0f), progress));
+                velocity = Vector3.zero; wasCinematic = true;
+                return;
+            }
+            wasCinematic = false;
+            transform.rotation = Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-Time.deltaTime / smoothTime));
+            // Created by ChatGPT/Codex: paired airborne moves keep both participants in the ground-centred view.
+            focusPosition.y = 0f;
+            // Created by ChatGPT/Codex: every route endpoint recentres immediately, as Dota's camera anchor does.
+            if (units.RouteCamera.HasValue) { basePosition = focusPosition + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
+            else basePosition = Vector3.SmoothDamp(basePosition, focusPosition + offset * (DistancePercent / 100f), ref velocity, smoothTime);
             transform.position = Time.time < shakeUntil ? basePosition + Random.insideUnitSphere * shakeAmplitude : basePosition;
         }
     }

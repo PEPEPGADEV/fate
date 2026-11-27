@@ -27,7 +27,7 @@
 	[
 		{
 			_class = "C_OP_SetSimulationRate"
-			m_flSimulationScale = 
+			m_flSimulationScale =
 			{
 				m_nType = "PF_TYPE_CONTROL_POINT_COMPONENT"
 				m_nMapType = "PF_MAP_TYPE_REMAP"
@@ -336,5 +336,15 @@
 			}
 		},
 	]
-	m_Children = [  ]
+	m_Children = 
+	[
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/zenitsu_electricity2.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf"
+			m_bDisableChild = true
+		},
+	]
 }

@@ -1,42 +1,39 @@
+<!-- Created by ChatGPT/Codex. -->
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-11-09.
+Snapshot of the project; history is in git. Last update: 2026-11-12.
 
 ## Where we are
 
-Step 6: Ikki Q/W/E/F work; every player spawns as Ikki. The user checked E, F and the
-HUD in game. F has no effects: the user makes F's particles in Unity. The netcode was
-reworked this session (below); all EditMode tests pass, the user has not played it yet.
+Step 6: Ikki Q/W/E/F, R book, D, T and F-F work. Zenitsu has Q/W/E/R/D/F/T and G combo.
+The lobby selects the hero; F10 controls local volume, camera, speed and test opponents.
+Ikki's base F/book particles are the user's. Other current skills use Dota assets/audio.
 
-## Last session (2026-11-09)
+## Last session (2026-11-12)
 
-- Other units are drawn wholly from `RemoteInterpolation.World` (events, clips, facing,
-  projectiles), not the predicted mirror: W's end slash spawned mid-dash for a watcher.
-- Server input queue drains a standing backlog (`ServerInputQueue.DrainWindow`).
-- Lag compensation: `InputFrame.ViewTick`, `Unit.ViewLag`, `Simulation.SeenPosition` in Q/W
-  strikes, E2 and dash hits, cap `Simulation.MaxRewindTicks` (0.2 s); history in snapshots.
-- Unreliable channel: `InputPacket` resends unacked frames, `SnapshotChunks` /
-  `SnapshotAssembler` keep each packet under the MTU. Snapshots at 30 Hz over the 60 Hz sim
-  (a 30 Hz simulation was weighed and rejected).
+- Implemented CreateOnModel and LockToBone with all parsed fields: original hitboxes,
+  bones, skinned mesh sampling, velocity, lifetime fade and normal/angle rotation.
+- Imported hitbox metadata and readable mesh data; Zenitsu's 64 boxes resolve to real
+  bones. Effects share live pose providers; target effects bind their target. Hidden
+  heroes keep evaluating animation. Fixed FBX punctuation and reflected mesh winding.
+- All 24 active uses have zero unread fields. Coverage: 297/388 fully supported,
+  zero missing textures. Original effect placement and real hidden animated attachment
+  pass; skin deformation matches Unity BakeMesh. All 437 EditMode tests pass.
+- No Play/Host launch, scene or Shader Graph save. Importing the existing Nanaya FBX
+  reported NaN animation curves and native bounds assertions; Zenitsu imported cleanly.
+  Shared deferred/control-point lighting remains unsupported. Gameplay feel awaits review.
+- Earlier F Host checks passed; R's Host failed in FishNet before the ability. The
+  user chose to restart/check R. G/T and final E/F/R visuals/audio still await review.
 
 ## Not committed
 
-Nothing after the commit of this session, except the user's own files: Assets/_Recovery
-(crash scenes), Assets/New VFX.vfx, Assets/Shaders (experiments). Keep them out of commits.
+Zenitsu abilities/combo, hero selection, Ikki audio/F-F/T/D/book, training, VFX, HUD, tests and docs. No commit requested.
 
 ## Open threads, in order
 
-1. User's two-player check (Latency Simulator 100–150 ms, 5–10 % loss): enemy W slash and E
-   marker in place, hits on moving targets, getting hit "late" acceptable, no freezes.
-2. User's F particles: plug the paths into Ikki F's `AbilityVisual` (Effect, BoostEffect, BlinkEffect).
-3. Two-player check: HUD belongs to the local hero, W clash/recovery, E invisibility, F blink.
-4. Ikki D (passive slow), R (book Q/W/E), T, combo. Ask about each ability's VFX.
-   The first hitting projectile brings hits, defenses and clashes (use `Simulation.SeenPosition`).
-5. Order buffering (clicks during a cast or lock are dropped); confirm base movement speed
-   and turn rate against the source.
-6. Sounds, hero-specific models, rounds (F once per round), masters and shop.
-7. Importer: honour vtex NumMipLevels (star_flare_symmetric has none in Dota), when
-   effects are ported again.
-8. If the host's upload is short with 5–6 heroes: delta snapshots. Packet loss and clock
-   drift between client and server are tested headless only.
-9. Dash-dash clashes are not lag-compensated; revisit if they feel unfair.
+1. User checks G launch/camera/music, wheel/Q, repeated/final dash, restoration and attached particles.
+2. User checks T/R/F/E and Ikki audio/F-F/T/D/book; multiplayer visibility unchecked.
+3. Two-player selection and moving targets with 100–150 ms latency and 5–10% loss.
+4. Connect the user's F/book particles when ready; ask about Ikki combo effects.
+5. First attacking projectile with hits, defenses, clashes and book W reflection.
+6. Map/round-zone data, rounds, masters, relic gating/bonuses and general order buffering.

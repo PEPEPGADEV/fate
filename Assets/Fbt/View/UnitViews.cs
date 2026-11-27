@@ -5,7 +5,6 @@ using UnityEngine;
 
 namespace Fbt.View
 {
-    // shortcut: every unit uses one model; pick it per hero once heroes exist (roadmap step 6).
     public sealed class UnitViews : MonoBehaviour
     {
         sealed class Entry
@@ -15,7 +14,41 @@ namespace Fbt.View
             public ClipFades Fades;
             public Renderer Ring;
             public Renderer[] Renderers;
+            // Created by ChatGPT/Codex: every bound effect shares one live pose provider for this drawn hero.
+            public GameObject ModelPrefab;
+            public SceneModelObject ParticleModel;
             public bool Hidden;
+            // Created by ChatGPT/Codex: a full Q hides the mesh without hiding the unit's ground ring.
+            public string Loadout, ZenitsuEffectPath;
+            public VfxPlayer.Effect ZenitsuEffect;
+            public bool MeshHidden;
+            // Created by ChatGPT/Codex.
+            public Transform Breath;
+            public long SeenZenitsuFinisher, SeenZenitsuBurst;
+            // Created by ChatGPT/Codex.
+            public long SeenEHit, SeenEAir, SeenEDrop, SeenELand;
+            public VfxPlayer.Effect ZenitsuRise, ZenitsuFall;
+            // Created by ChatGPT/Codex: R retains every impact, including several within one drawn frame.
+            public long SeenRAir, SeenRRelease;
+            public int RHitCount;
+            public VfxPlayer.Effect RImpulse;
+            // Created by ChatGPT/Codex: T's pulse and pass effects follow the drawn sequence.
+            public VfxPlayer.Effect TPulse;
+            public long SeenDanceRelease, SeenDanceOpening;
+            public int DanceHitCount;
+            // Created by ChatGPT/Codex: combo one-shots and local music follow the drawn launch/flight timeline.
+            public int SeenComboBlink;
+            public long SeenComboBlast = -1, SeenComboLightning = -1, SeenComboCast = -1;
+            public VfxPlayer.Effect ComboPulse;
+            public AudioSource ComboMusic;
+            public bool ComboMusicStarted;
+            public ThunderComboStage ComboStage;
+            public readonly HashSet<int> HeardComboVictims = new HashSet<int>();
+            // Created by ChatGPT/Codex: route beams have the source's owner/enemy visibility and end with planning.
+            public readonly List<VfxPlayer.Effect> RouteEffects = new List<VfxPlayer.Effect>();
+            public readonly HashSet<int> HeardGodspeedVictims = new HashSet<int>();
+            public int ShownRouteCount;
+            public long SeenFRelease, SeenFStrike;
             public string Clip;
             // Cast events already shown (Unit.LastCastTick / LastExecuteTick), and the cast clip's end time.
             public long SeenCast, SeenExecute;
@@ -26,6 +59,22 @@ namespace Fbt.View
             // Combat Boost blink already shown (Unit.LastBlinkTick) and the effect kept while the boost lasts.
             public long SeenBlink;
             public VfxPlayer.Effect BoostFx;
+            // Created by ChatGPT/Codex: persistent passive ring and the two-second proc burst.
+            public VfxPlayer.Effect PassiveRing, PassiveProc;
+            public float PassiveProcRemaining;
+            public long SeenPassiveProc = -1;
+            // Created by ChatGPT/Codex: T's stage and impact events are independent of ordinary cast completions.
+            public int SeenTSwing, SeenTStrike, SeenTSecond;
+            public HeavySlashStage TStage;
+            public Transform Sword, HitLocation;
+            // Created by ChatGPT/Codex: F-F keeps one pose and its sword effect across both moving stages.
+            public Transform SwordTip;
+            public VfxPlayer.Effect BoostDashSword;
+            public BoostDashStage FFStage;
+            public int SeenFFSequence, SeenFFStrike;
+            // Created by ChatGPT/Codex: positional one-shots share the unit's drawn transform.
+            public AudioSource Audio;
+            public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
             public float ActionUntil;
             // After ActionUntil the clip plays on at this rate until an order or its end; negative: none.
             public float PlayOutRate = -1f;
@@ -48,20 +97,46 @@ namespace Fbt.View
 
         [SerializeField] GameNet net;
         [SerializeField] GameObject unitModel;
+        // Created by ChatGPT/Codex.
+        [SerializeField] GameObject zenitsuModel;
 
         // A parry burst within this many seconds of the last is the same one on a shifted client timeline.
         const float ParryRepeatSeconds = 0.3f;
 
         readonly List<Entry> entries = new List<Entry>();
+        // Created by ChatGPT/Codex: collect marks once for the bars drawn this frame.
+        readonly HashSet<int> thunderclapMarks = new HashSet<int>();
+        // Created by ChatGPT/Codex: clips are resolved on first use and shared by all units.
+        static readonly Dictionary<string, AudioClip> soundClips = new Dictionary<string, AudioClip>();
+        // Created by ChatGPT/Codex: particle RenderSound cues stay at each arena strike, rather than the hidden caster.
+        readonly List<AudioSource> worldSounds = new List<AudioSource>();
         // Effects whose CP0 follows a unit (PATTACH_ABSORIGIN_FOLLOW).
         readonly List<(VfxPlayer.Effect effect, Transform at)> follows = new List<(VfxPlayer.Effect, Transform)>();
+        // Created by ChatGPT/Codex: particle registry lifetimes run on the effect owner's ordinary clock.
+        sealed class TimedEffect
+        {
+            public VfxPlayer.Effect Effect;
+            public Transform Attachment;
+            public Unit ClockOwner;
+            // Created by ChatGPT/Codex: F-F's rope uses the strike timeline, including the release of D's slow.
+            public IkkiFF BoostDash;
+            public int TargetId;
+            public float Remaining;
+        }
+        readonly List<TimedEffect> timedEffects = new List<TimedEffect>();
         // Own unit: predicted, smoothing hides per-tick steps and corrections.
         readonly VisualSmoothing smoothing = new VisualSmoothing();
         ClientPrediction boundClient;
+        // Created by ChatGPT/Codex: a local training selection changes the prediction timeline per hero.
+        int boundUnitId = -1;
         MaterialPropertyBlock block;
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
+        // Created by ChatGPT/Codex: planning follows the last virtual endpoint instead of moving the hero.
+        public Vector3? RouteCamera { get; private set; }
+        // Created by ChatGPT/Codex: the camera reads the own predicted combo, never a remote player's flight.
+        public ZenitsuCombo OwnCombo { get; private set; }
 
         /// <summary>Drawn transform of a unit by id, null if none; hidden is true for an invisible enemy.</summary>
         public Transform Drawn(int unitId, out bool hidden)
@@ -70,6 +145,9 @@ namespace Fbt.View
             hidden = e != null && (e.Hidden || !e.Transform.gameObject.activeSelf);
             return e?.Transform;
         }
+
+        // Created by ChatGPT/Codex: marks follow the drawn caster's timeline, including local prediction.
+        public bool HasThunderclapMark(int targetId) => thunderclapMarks.Contains(targetId);
 
         /// <summary>Current interpolation delay for other units, in milliseconds.</summary>
         public double RemoteDelayMs => (boundClient?.Remote.DelayTicks ?? 0) * Simulation.TickDt * 1000.0;
@@ -108,9 +186,17 @@ namespace Fbt.View
         void Update()
         {
             var client = net.Client;
-            foreach (var e in entries) e.Transform.gameObject.SetActive(client != null);
+            // Created by ChatGPT/Codex.
+            thunderclapMarks.Clear();
+            // Created by ChatGPT/Codex: a restarted local session can contain fewer test heroes.
+            for (int i = 0; i < entries.Count; i++)
+                entries[i].Transform.gameObject.SetActive(client != null && i < client.World.Units.Count);
             Own = null;
-            if (client == null) return;
+            // Created by ChatGPT/Codex.
+            RouteCamera = null;
+            // Created by ChatGPT/Codex.
+            OwnCombo = null;
+            if (client == null) { Bind(null); return; }
             Bind(client);
 
             smoothing.Decay(Time.deltaTime);
@@ -118,11 +204,18 @@ namespace Fbt.View
             var remote = client.Remote;
             float t = (float)net.Network.TimeManager.GetTickPercentAsDouble();
             var world = client.World;
-            while (entries.Count < world.Units.Count) entries.Add(Create(entries.Count));
             var ownUnit = world.GetUnit(client.OwnUnitId);
 
             for (int i = 0; i < world.Units.Count; i++)
             {
+                // Created by ChatGPT/Codex: ids can belong to a different hero after reconnecting.
+                var loadout = world.Units[i].Loadout;
+                if (i == entries.Count) entries.Add(Create(i, loadout));
+                else if (entries[i].Loadout != loadout)
+                {
+                    Destroy(entries[i].Transform.gameObject);
+                    entries[i] = Create(i, loadout);
+                }
                 var e = entries[i];
                 bool own = world.Units[i].Id == client.OwnUnitId;
                 // Others are drawn whole from the server state at their interpolated tick: position, events, clip and
@@ -130,6 +223,9 @@ namespace Fbt.View
                 var unit = own ? world.Units[i] : remote.World.GetUnit(world.Units[i].Id);
                 if (unit == null)
                 {
+                    // Created by ChatGPT/Codex: no passive effect for a hero missing from this timeline.
+                    ClearPassive(e);
+                    ClearZenitsuEffect(e);
                     e.Transform.gameObject.SetActive(false);
                     e.Resync = true;
                     continue;
@@ -138,20 +234,52 @@ namespace Fbt.View
                     ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
                 var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
-                var delta = pos - e.Transform.position;
+                // Created by ChatGPT/Codex: vertical staging does not count as walking speed.
+                var delta = pos - new Vector3(e.Transform.position.x, 0f, e.Transform.position.z);
                 e.Transform.position = pos;
+
+                // Created by ChatGPT/Codex: flight lifts the model and bars; its target ring stays on the ground.
+                float height = ZenitsuE.HeightOf(own ? world : remote.World, unit) * WorldScale.MetersPerUnit;
+                e.Transform.position += Vector3.up * height;
+                e.Ring.transform.position = pos + Vector3.up * 0.01f;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
                 if (unit.IsAlive)
-                    e.Transform.rotation = Quaternion.RotateTowards(e.Transform.rotation,
-                        Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y)), TurnDegreesPerSecond * Time.deltaTime);
+                {
+                    // Created by ChatGPT/Codex: W's corners turn faster than the ordinary run rotation.
+                    var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
+                    bool zigzag = (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
+                        || ZenitsuR.Of(unit)?.Sequencing == true || ZenitsuT.Of(unit)?.Sequencing == true;
+                    e.Transform.rotation = zigzag ? rotation
+                        : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime);
+                }
 
                 if (e.Resync) { MarkSeen(e, unit); e.Resync = false; }
                 ShowCastEvents(e, unit, own);
+                // Created by ChatGPT/Codex: windup, swing and recovery do not masquerade as new casts.
+                ShowHeavySlash(e, unit);
+                // Created by ChatGPT/Codex: a miss preserves the frozen pose during the first part of its stun.
+                ShowBoostDash(e, unit);
+                // Created by ChatGPT/Codex: read the charge and dash from the drawn simulation timeline.
+                bool hidden = unit.IsInvisible && ownUnit != null && unit.Team != ownUnit.Team;
+                bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
+                zenitsuActing |= ShowZenitsuFinisher(e, unit, hidden);
+                // Created by ChatGPT/Codex.
+                zenitsuActing |= ShowZenitsuE(e, unit, hidden, own);
+                // Created by ChatGPT/Codex.
+                zenitsuActing |= ShowZenitsuF(e, unit, hidden, own, ownUnit);
+                // Created by ChatGPT/Codex.
+                ShowZenitsuR(e, unit, hidden);
+                // Created by ChatGPT/Codex.
+                ShowZenitsuT(e, unit, hidden);
+                // Created by ChatGPT/Codex.
+                zenitsuActing |= ShowZenitsuCombo(e, unit, hidden, own);
+                if (own) OwnCombo = ZenitsuCombo.Of(unit);
+                if (ZenitsuD.Of(unit) is ZenitsuD d) thunderclapMarks.UnionWith(d.MarkedTargets);
                 // A cast ended without completing (stun, death) drops its clip at once.
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick;
-                bool acting = unit.IsAlive && !unit.IsStunned && !interrupted && (Time.time < e.ActionUntil || PlayOut(e, unit));
-                // shortcut: clips named as in htyh2222.vmdl; map per hero once heroes have data.
+                bool acting = unit.IsAlive && (zenitsuActing || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold
+                    || (!unit.IsStunned && !interrupted && (Time.time < e.ActionUntil || PlayOut(e, unit))));
                 if (!acting)
                     Play(e, !unit.IsAlive ? "death"
                         : unit.Dash != null ? "spell_one"
@@ -163,21 +291,54 @@ namespace Fbt.View
                 if (own) Own = e.Transform;
                 // Lua modifier_custom_invisible: enemies do not see the unit.
                 // shortcut: allies see it as usual; Dota draws it translucent for them.
-                bool hidden = unit.IsInvisible && ownUnit != null && unit.Team != ownUnit.Team;
-                if (hidden != e.Hidden)
+                // Created by ChatGPT/Codex: lightning replaces the full-charge mesh, but the hero is still targetable.
+                bool meshHidden = hidden || (ZenitsuChargedDash.IsFullDash(unit) && e.ZenitsuEffect != null)
+                    || (unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
+                    // Created by ChatGPT/Codex: the combo is represented by blink and lightning particles throughout flight.
+                    || ZenitsuCombo.Of(unit)?.Hidden == true
+                    || ZenitsuE.Of(unit)?.Falling == true;
+                if (meshHidden != e.MeshHidden)
                 {
-                    e.Hidden = hidden;
-                    foreach (var r in e.Renderers) if (r != null) r.enabled = !hidden;
+                    e.MeshHidden = meshHidden;
+                    foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
+                e.Hidden = hidden || unit.IsComboProtected;
+                e.Ring.enabled = !e.Hidden;
                 block.SetColor("_BaseColor", !unit.IsAlive ? DeadColor
                     : unit.IsStunned ? StunColor
                     : own ? OwnColor
                     : EnemyColor);
                 e.Ring.SetPropertyBlock(block);
+                // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
+                ShowPassive(e, unit, hidden);
             }
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
             DrawProjectiles(remote.World, remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
+            // Created by ChatGPT/Codex: sound recordings keep their playback rate during preview slow motion.
+            for (int i = worldSounds.Count - 1; i >= 0; i--)
+                if (worldSounds[i] == null || !worldSounds[i].isPlaying)
+                {
+                    if (worldSounds[i] != null) Destroy(worldSounds[i].gameObject);
+                    worldSounds.RemoveAt(i);
+                }
+            // Created by ChatGPT/Codex: update attachments after all heroes have reached their drawn positions.
+            for (int i = timedEffects.Count - 1; i >= 0; i--)
+            {
+                var fx = timedEffects[i];
+                float scale = fx.ClockOwner.TimeScale;
+                if (fx.BoostDash != null) scale *= fx.BoostDash.Stage == BoostDashStage.Strike
+                    ? fx.ClockOwner.Dash?.Clock.Scale ?? fx.BoostDash.StrikeClockScale : fx.BoostDash.StrikeClockScale;
+                fx.Remaining -= Time.deltaTime * scale;
+                bool hidden = fx.TargetId >= 0 && (fx.TargetId >= entries.Count || entries[fx.TargetId].Hidden
+                    || !entries[fx.TargetId].Transform.gameObject.activeSelf);
+                if (!fx.Effect.IsAlive || fx.Remaining <= 0f || hidden)
+                {
+                    fx.Effect.Destroy(); timedEffects.RemoveAt(i); continue;
+                }
+                fx.Effect.TimeScale = scale;
+                if (fx.Attachment != null) fx.Effect.SetControlPoint(0, fx.Attachment.position, fx.Attachment.rotation);
+            }
 
             for (int i = follows.Count - 1; i >= 0; i--)
             {
@@ -197,6 +358,52 @@ namespace Fbt.View
             e.SeenDashAbility = unit.LastDashAbility;
             e.SeenParry = unit.LastParriedTick;
             e.SeenBlink = unit.LastBlinkTick;
+            // Created by ChatGPT/Codex.
+            e.SeenPassiveProc = IkkiD.Of(unit)?.LastProcTick ?? -1;
+            // Created by ChatGPT/Codex: joining or changing controlled heroes does not replay old T impacts.
+            var t = IkkiT.Of(unit);
+            e.SeenTSwing = t?.SwingEvent ?? 0;
+            e.SeenTStrike = t?.StrikeEvent ?? 0;
+            e.SeenTSecond = t?.SecondHitEvent ?? 0;
+            e.TStage = HeavySlashStage.None;
+            // Created by ChatGPT/Codex: don't replay old F-F bursts when joining or switching test heroes.
+            var ff = IkkiFF.Of(unit);
+            e.SeenFFSequence = ff?.SequenceId ?? 0; e.SeenFFStrike = ff?.StrikeEvent ?? 0;
+            e.FFStage = BoostDashStage.None;
+            // Created by ChatGPT/Codex: historical contacts are silent on join and when switching test heroes.
+            e.HeardFFVictims.Clear();
+            if (ff != null) e.HeardFFVictims.UnionWith(ff.HitTargetIds);
+            // Created by ChatGPT/Codex: binding to a unit is silent for already-observed finishers.
+            var d = ZenitsuD.Of(unit);
+            e.SeenZenitsuFinisher = d?.LastFinisherTick ?? -1;
+            e.SeenZenitsuBurst = d?.LastBurstTick ?? -1;
+            // Created by ChatGPT/Codex.
+            var air = ZenitsuE.Of(unit);
+            e.SeenEHit = air?.LastHitTick ?? -1;
+            e.SeenEAir = e.SeenEDrop = air?.LastAirTick ?? -1;
+            e.SeenELand = air?.LastLandTick ?? -1;
+            // Created by ChatGPT/Codex: joining does not replay R's old impacts.
+            var launch = ZenitsuR.Of(unit);
+            e.SeenRAir = launch?.LastAirTick ?? -1;
+            e.SeenRRelease = unit.LastExecuteTick;
+            e.RHitCount = launch?.HitTargets.Count ?? 0;
+            // Created by ChatGPT/Codex: historical T events stay silent when joining.
+            var dance = ZenitsuT.Of(unit);
+            e.SeenDanceRelease = dance?.LastReleaseTick ?? -1;
+            e.SeenDanceOpening = dance?.LastOpeningTick ?? -1;
+            e.DanceHitCount = dance?.HitTargets.Count ?? 0;
+            // Created by ChatGPT/Codex: joining or switching heroes does not replay combo explosions.
+            var combo = ZenitsuCombo.Of(unit);
+            e.SeenComboBlink = combo?.BlinkEvent ?? 0;
+            e.SeenComboBlast = combo?.LastBlastTick ?? -1;
+            e.SeenComboLightning = combo?.LastLightningTick ?? -1;
+            e.SeenComboCast = unit.LastCastTick;
+            // Created by ChatGPT/Codex: old release/strike sounds stay silent on join and control transfer.
+            var godspeed = ZenitsuF.Of(unit);
+            e.SeenFRelease = godspeed?.LastReleaseTick ?? -1;
+            e.SeenFStrike = godspeed?.LastStrikeTick ?? -1;
+            e.HeardGodspeedVictims.Clear();
+            if (godspeed != null) e.HeardGodspeedVictims.UnionWith(godspeed.HitTargets);
         }
 
         /// <summary>
@@ -209,6 +416,11 @@ namespace Fbt.View
             if (IsNew(unit, unit.LastCastAbility, unit.LastCastTick, ref e.SeenCastAbility, ref e.SeenCast))
             {
                 var visual = Visual(unit, unit.LastCastAbility);
+                // Created by ChatGPT/Codex: E2 plays its landing cue at cast start.
+                PlaySound(e, visual?.CastSound);
+                // Created by ChatGPT/Codex: D's breath follows the animated mouth attachment.
+                if (visual != null && unit.Abilities[unit.LastCastAbility] is ZenitsuD)
+                    SpawnTimed(ZenitsuBreath, unit, unit.Id, e.Breath, 1.6f, e.Transform.position, e.Transform.rotation);
                 if (visual?.Clip != null && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale))
                 {
                     e.ActionUntil = Time.time + (unit.Abilities[unit.LastCastAbility].CastTimeFor(unit) + visual.Tail) / unit.TimeScale;
@@ -218,6 +430,11 @@ namespace Fbt.View
             if (IsNew(unit, unit.LastExecuteAbility, unit.LastExecuteTick, ref e.SeenExecuteAbility, ref e.SeenExecute))
             {
                 var visual = Visual(unit, unit.LastExecuteAbility);
+                // Created by ChatGPT/Codex: a short dash may start and finish between two drawn frames.
+                PlaySound(e, visual?.ExecuteSound);
+                if (visual?.DashSound != null && (unit.Dash?.AbilityIndex == unit.LastExecuteAbility
+                    || (unit.LastDashAbility == unit.LastExecuteAbility && unit.LastDashEndTick >= unit.LastExecuteTick)))
+                    PlaySound(e, visual.DashSoundAlt != null && Random.Range(0, 2) == 0 ? visual.DashSoundAlt : visual.DashSound);
                 if (visual?.Effect != null) Spawn(e, unit, visual.Effect, visual.EffectFollows, visual.SetControlPoints, visual.EffectAhead);
                 if (own && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                 // The dash clip runs until the dash end event below.
@@ -228,7 +445,10 @@ namespace Fbt.View
             {
                 var visual = Visual(unit, unit.LastDashAbility);
                 bool finished = unit.LastDashEnd == DashEnd.Completed || unit.LastDashEnd == DashEnd.Hit;
-                if (visual?.DashClip != null && e.Clip == visual.DashClip)
+                // Created by ChatGPT/Codex: the closing W slash plays only on completion or hit.
+                if (finished) PlaySound(e, visual?.FinishSound);
+                // Created by ChatGPT/Codex: cancelling book W must not stop a new W stance using the same clip.
+                if (visual?.DashClip != null && e.Clip == visual.DashClip && unit.LastCastTick < unit.LastDashEndTick)
                 {
                     if (finished && unit.IsAlive)
                     {
@@ -252,6 +472,8 @@ namespace Fbt.View
             if (unit.LastBlinkTick > e.SeenBlink)
             {
                 e.SeenBlink = unit.LastBlinkTick;
+                // Created by ChatGPT/Codex: Dota emits the blink sound from the hero after teleporting.
+                PlaySound(e, boostLook?.BlinkSound);
                 if (boostLook?.BlinkEffect != null)
                 {
                     var from = WorldScale.ToWorld(unit.LastBlinkFrom);
@@ -304,11 +526,13 @@ namespace Fbt.View
                     projectileViews.Add(p.Id, view);
                 }
                 view.Seen = true;
-                float scale = source?.TimeScale ?? 1f;
+                float scale = (source?.TimeScale ?? 1f) * p.Clock.Scale;
                 float speed = p.CurrentSpeed * scale;
                 float tick = Simulation.TickDt * scale;
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
+                // Created by ChatGPT/Codex: attached particles slow with the projectile, including their lifetime.
+                view.Effect.TimeScale = scale;
                 var pos = WorldScale.ToWorld(p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled));
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var rot = Quaternion.LookRotation(dir);
@@ -335,8 +559,9 @@ namespace Fbt.View
         {
             if (!(unit.Dash is DashState d) || e.Animation == null) return;
             var visual = Visual(unit, d.AbilityIndex);
-            if (visual?.DashClip == null || e.Clip != visual.DashClip || visual.DashFreezeAt < 0f) return;
-            e.Animation[visual.DashClip].speed = d.Elapsed >= visual.DashFreezeAt ? 0f : visual.DashRate * unit.TimeScale;
+            if (visual?.DashClip == null || e.Clip != visual.DashClip) return;
+            e.Animation[visual.DashClip].speed = visual.DashFreezeAt >= 0f && d.Elapsed >= visual.DashFreezeAt
+                ? 0f : visual.DashRate * unit.TimeScale * d.Clock.Scale;
         }
 
         // WC3 staging: after its pause the action clip runs on until the next order (or its own end).
@@ -374,6 +599,8 @@ namespace Fbt.View
             var at = e.Transform.position + facing.normalized * (ahead * WorldScale.MetersPerUnit);
             var effect = VfxPlayer.Play(path, at, Quaternion.LookRotation(facing));
             if (effect == null) return;
+            // Created by ChatGPT/Codex.
+            BindParticleModel(effect, e);
             setControlPoints?.Invoke(effect, unit);
             if (follow) follows.Add((effect, e.Transform));
         }
@@ -396,6 +623,63 @@ namespace Fbt.View
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], CombatBoostModifier.Of(unit) != null) : null;
 
+        // Created by ChatGPT/Codex: Dota's EmitSoundOn translated to a one-shot on the drawn unit.
+        static void PlaySound(Entry entry, string name)
+        {
+            if (name == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
+            if (!soundClips.TryGetValue(name, out var clip))
+            {
+                // Created by ChatGPT/Codex: an impact can use Ikki's cue on another hero's emitter.
+                clip = Resources.Load<AudioClip>((name.Contains("/") ? "Audio/" : "Audio/Ikki/") + name);
+                soundClips.Add(name, clip);
+                if (clip == null) Debug.LogWarning($"Missing ability audio: {name}");
+            }
+            if (clip != null) entry.Audio.PlayOneShot(clip);
+        }
+
+        // Created by ChatGPT/Codex: matches the imported Harpy RenderSound event used by each lightning root.
+        const int MaxLightningVoices = 20;
+        readonly List<AudioSource> lightningPool = new List<AudioSource>();
+        int nextLightningVoice;
+
+        void PlayLightningSound(Vector3 position)
+        {
+            string key = "Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5);
+            if (!soundClips.TryGetValue(key, out var clip))
+            {
+                clip = Resources.Load<AudioClip>("Audio/" + key);
+                soundClips.Add(key, clip);
+            }
+            if (clip == null) return;
+            AudioSource source = null;
+            for (int i = 0; i < lightningPool.Count; i++)
+                if (lightningPool[i] != null && !lightningPool[i].isPlaying) { source = lightningPool[i]; break; }
+            if (source == null)
+            {
+                if (lightningPool.Count < MaxLightningVoices)
+                {
+                    source = new GameObject("Combo lightning sound").AddComponent<AudioSource>();
+                    source.transform.SetParent(transform);
+                    source.playOnAwake = false; source.spatialBlend = 1f; source.dopplerLevel = 0f;
+                    source.rolloffMode = AudioRolloffMode.Linear; source.minDistance = 12f; source.maxDistance = 40f;
+                    lightningPool.Add(source);
+                }
+                else
+                {
+                    source = lightningPool[nextLightningVoice++ % lightningPool.Count];
+                }
+            }
+            source.transform.position = position;
+            source.clip = clip;
+            source.Play();
+        }
+
+        // Created by ChatGPT/Codex: impacts play on the actual victim, including a lethal hit.
+        void PlayImpact(int victimId)
+        {
+            if (victimId >= 0 && victimId < entries.Count) PlaySound(entries[victimId], "YH-hit");
+        }
+
         static void Play(Entry e, string clip)
         {
             if (e.Clip == clip || e.Animation == null || e.Animation[clip] == null) return;
@@ -408,22 +692,673 @@ namespace Fbt.View
         // A new connection starts a new world: drop state from the old one.
         void Bind(ClientPrediction client)
         {
-            if (client == boundClient) return;
+            if (client == boundClient && (client?.OwnUnitId ?? -1) == boundUnitId) return;
             boundClient = client;
+            boundUnitId = client?.OwnUnitId ?? -1;
             smoothing.Clear();
+            // Created by ChatGPT/Codex: positional strike cues cannot outlive the connection or controlled hero.
+            foreach (var source in worldSounds) if (source != null) Destroy(source.gameObject);
+            worldSounds.Clear();
+            foreach (var source in lightningPool) if (source != null) source.Stop();
             foreach (var v in ownProjectiles.Values) v.Effect?.Destroy();
             foreach (var v in remoteProjectiles.Values) v.Effect?.Destroy();
             ownProjectiles.Clear();
             remoteProjectiles.Clear();
-            foreach (var e in entries) e.Resync = true;
+            // Created by ChatGPT/Codex: one-shots from the old view stop on disconnect or control transfer.
+            foreach (var e in entries)
+            {
+                e.Resync = true;
+                if (e.Audio != null) e.Audio.Stop();
+            }
+            // Created by ChatGPT/Codex: effects cannot survive a disconnected or rebound world.
+            foreach (var e in entries) ClearPassive(e);
+            // Created by ChatGPT/Codex.
+            foreach (var e in entries) ClearZenitsuEffect(e);
+            // Created by ChatGPT/Codex.
+            foreach (var e in entries) { e.BoostDashSword?.Destroy(); e.BoostDashSword = null; }
+            // Created by ChatGPT/Codex.
+            foreach (var fx in timedEffects) fx.Effect.Destroy();
+            timedEffects.Clear();
         }
 
-        Entry Create(int id)
+        // Created by ChatGPT/Codex: one uninterrupted spell_channel_two, with a separate clock per dash stage.
+        void ShowBoostDash(Entry e, Unit unit)
         {
-            var go = Instantiate(unitModel, transform);
+            var ff = IkkiFF.Of(unit);
+            if (ff == null) return;
+            var stage = ff.Stage;
+            const string clip = "spell_channel_two";
+            // Created by ChatGPT/Codex: each F-F windup is heard once across prediction corrections.
+            bool started = ff.SequenceId > e.SeenFFSequence;
+            if (started)
+            {
+                e.SeenFFSequence = ff.SequenceId;
+                e.HeardFFVictims.Clear();
+                PlaySound(e, "YH-F2");
+            }
+            if (stage != BoostDashStage.None && unit.IsAlive)
+            {
+                if (started || e.Clip != clip) PlayFromStart(e, clip, 1f);
+                float rate = stage == BoostDashStage.Windup ? IkkiFF.WindupAnimationRate
+                    : stage == BoostDashStage.Strike ? IkkiFF.StrikeAnimationRate : 0f;
+                if (e.Animation != null && e.Animation[clip] != null)
+                    e.Animation[clip].speed = rate * unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f);
+                e.ActionUntil = float.MaxValue; e.PlayOutRate = -1f;
+            }
+            else if (e.FFStage != BoostDashStage.None && e.Clip == clip) e.ActionUntil = 0f;
+            bool sword = stage == BoostDashStage.Windup || stage == BoostDashStage.Strike;
+            if (sword && e.BoostDashSword == null)
+            {
+                var at = e.SwordTip != null ? e.SwordTip : e.Transform;
+                e.BoostDashSword = VfxPlayer.Play(AbilityVisual.IkkiFFSwordEffect, at.position, at.rotation);
+                if (e.BoostDashSword != null) e.BoostDashSword.Attachment = at;
+            }
+            if (e.BoostDashSword != null)
+            {
+                if (!sword || !unit.IsAlive) { e.BoostDashSword.Destroy(); e.BoostDashSword = null; }
+                else
+                {
+                    e.BoostDashSword.TimeScale = unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f);
+                    e.BoostDashSword.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
+                }
+            }
+            if (ff.StrikeEvent > e.SeenFFStrike)
+            {
+                e.SeenFFStrike = ff.StrikeEvent;
+                // Created by ChatGPT/Codex: the attack phase shares the forward book dash cue.
+                PlaySound(e, "YH-R-Q");
+                var from = WorldScale.ToWorld(ff.StrikeOrigin) + Vector3.up * (128f * WorldScale.MetersPerUnit);
+                var forward = new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
+                var rotation = Quaternion.LookRotation(forward);
+                var rope = SpawnTimed(AbilityVisual.IkkiFFRopeEffect, unit, -1, null, 1f, from, rotation);
+                if (rope != null)
+                {
+                    rope.SetControlPoint(3, from + forward * (ff.Distance * WorldScale.MetersPerUnit), rotation);
+                    timedEffects[timedEffects.Count - 1].BoostDash = ff;
+                }
+            }
+            // Created by ChatGPT/Codex: new victims can arrive even after the dash has ended.
+            if (ff.SequenceId == e.SeenFFSequence)
+                foreach (int id in ff.HitTargetIds)
+                    if (e.HeardFFVictims.Add(id)) PlayImpact(id);
+            e.FFStage = stage;
+        }
+
+        // Created by ChatGPT/Codex: T replaces clips on stage changes, never at the strike itself.
+        void ShowHeavySlash(Entry e, Unit unit)
+        {
+            var t = IkkiT.Of(unit);
+            if (t == null) return;
+            var stage = t.Stage;
+            if (stage == HeavySlashStage.Tail && (unit.MoveTarget != null || unit.Dash != null || (unit.Casting != null && unit.Casting != t)))
+                stage = HeavySlashStage.None;
+            string clip = stage == HeavySlashStage.Windup ? "new_3"
+                : stage >= HeavySlashStage.Swing ? "spell_channel_three" : null;
+            if (clip != null)
+            {
+                if (e.Clip != clip) PlayFromStart(e, clip, 1.5f * unit.TimeScale);
+                if (e.Animation != null && e.Animation[clip] != null) e.Animation[clip].speed = 1.5f * unit.TimeScale;
+                e.ActionUntil = float.MaxValue;
+            }
+            else if (e.TStage >= HeavySlashStage.Windup && (e.Clip == "new_3" || e.Clip == "spell_channel_three"))
+                e.ActionUntil = 0f;
+            e.TStage = stage;
+            if (t.SwingEvent > e.SeenTSwing)
+            {
+                e.SeenTSwing = t.SwingEvent;
+                SpawnTimed(AbilityVisual.IkkiTSwordEffect, unit, unit.Id, e.Sword, 2f, e.Transform.position, e.Transform.rotation);
+            }
+            if (t.StrikeEvent > e.SeenTStrike)
+            {
+                e.SeenTStrike = t.StrikeEvent;
+                // Created by ChatGPT/Codex: first strike plays the T cue, the delayed strike has its own cue.
+                PlaySound(e, "ikki_T");
+                var slash = SpawnTimed(AbilityVisual.IkkiTSlashEffect, unit, -1, null, 1f, e.Transform.position, e.Transform.rotation);
+                if (slash != null) AbilityVisual.For(t).SetControlPoints?.Invoke(slash, unit);
+                ShowHeavySlashHits(unit, t.FirstHitIds);
+            }
+            if (t.SecondHitEvent > e.SeenTSecond)
+            {
+                e.SeenTSecond = t.SecondHitEvent;
+                // Created by ChatGPT/Codex: the second strike cue also plays if its targets died in the meantime.
+                PlaySound(e, "YY-R2TR");
+                foreach (int id in t.SecondHitIds) PlayImpact(id);
+                ShowHeavySlashHits(unit, t.SecondHitIds);
+            }
+        }
+
+        // Created by ChatGPT/Codex: Dota attaches red impact particles to each actual victim's hit location.
+        void ShowHeavySlashHits(Unit caster, IReadOnlyList<int> ids)
+        {
+            foreach (int id in ids)
+            {
+                if (id < 0 || id >= entries.Count) continue;
+                var e = entries[id];
+                SpawnTimed(AbilityVisual.IkkiTHitEffect, caster, id, e.HitLocation, 1f, e.Transform.position, e.Transform.rotation);
+            }
+        }
+
+        // Created by ChatGPT/Codex.
+        VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation)
+        {
+            var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
+                attachment != null ? attachment.rotation : rotation);
+            if (effect == null) return null;
+            // Created by ChatGPT/Codex: particle model inputs read the actual target entity, not the clock owner.
+            // World-origin effects (targetId < 0) carry no CP0 model, matching Dota's PATTACH_WORLDORIGIN.
+            if ((uint)targetId < entries.Count) BindParticleModel(effect, entries[targetId]);
+            effect.TimeScale = owner.TimeScale;
+            effect.Attachment = attachment;
+            timedEffects.Add(new TimedEffect { Effect = effect, ClockOwner = owner, TargetId = targetId, Attachment = attachment, Remaining = seconds });
+            return effect;
+        }
+
+        // Created by ChatGPT/Codex: supplying the model alone would leave particles following its bind pose.
+        static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
+        {
+            if (effect == null || entry.ModelPrefab == null) return;
+            if (entry.ParticleModel == null) entry.ParticleModel = new SceneModelObject(VfxLibrary.ModelOf(entry.ModelPrefab), entry.Transform.gameObject);
+            var cp = effect.System.ControlPoint(0);
+            cp.Model = entry.ParticleModel.Model; cp.ModelObject = entry.ParticleModel;
+            effect.System.SetControlPoint(0, cp);
+        }
+
+        // Created by ChatGPT/Codex: CP1.x carries the ring radius; it persists through death like Dota.
+        void ShowPassive(Entry e, Unit unit, bool hidden)
+        {
+            var passive = IkkiD.Of(unit);
+            if (passive == null || hidden)
+            {
+                ClearPassive(e);
+                e.SeenPassiveProc = passive?.LastProcTick ?? -1;
+                return;
+            }
+            if (e.PassiveRing == null)
+            {
+                e.PassiveRing = VfxPlayer.Play(AbilityVisual.IkkiDRingEffect, e.Transform.position, e.Transform.rotation);
+                if (e.PassiveRing != null) VfxPlayer.SetControlPointValue(e.PassiveRing, 1, new Vector3(passive.Radius, 0f, 0f));
+            }
+            if (passive.LastProcTick > e.SeenPassiveProc)
+            {
+                bool shifted = e.SeenPassiveProc >= 0 && passive.LastProcTick - e.SeenPassiveProc
+                    < passive.MinRecastTicks(unit.TimeScale, boundClient.World.Wtf);
+                e.SeenPassiveProc = passive.LastProcTick;
+                if (!shifted)
+                {
+                    // Created by ChatGPT/Codex: the D event has two samples in ikki_sounds.vsndevts.
+                    PlaySound(e, Random.Range(0, 2) == 0 ? "YH-D" : "YH-D2");
+                    e.PassiveProc?.Destroy();
+                    e.PassiveProc = VfxPlayer.Play(AbilityVisual.IkkiDProcEffect, e.Transform.position, e.Transform.rotation);
+                    e.PassiveProcRemaining = 2f;
+                }
+            }
+            e.PassiveProcRemaining -= Time.deltaTime * unit.TimeScale;
+            if (e.PassiveProcRemaining <= 0f) { e.PassiveProc?.Destroy(); e.PassiveProc = null; }
+            if (e.PassiveRing != null)
+            {
+                e.PassiveRing.TimeScale = unit.TimeScale;
+                e.PassiveRing.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+            }
+            if (e.PassiveProc != null)
+            {
+                e.PassiveProc.TimeScale = unit.TimeScale;
+                e.PassiveProc.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+            }
+        }
+
+        // Created by ChatGPT/Codex.
+        static void ClearPassive(Entry e)
+        {
+            e.PassiveRing?.Destroy(); e.PassiveRing = null;
+            e.PassiveProc?.Destroy(); e.PassiveProc = null;
+        }
+
+        // Created by ChatGPT/Codex.
+        const string ZenitsuBreath = "particles/main/heroes/zenitsu/zenitsu_d/zen_breath.vpcf";
+        const string ZenitsuBurst = "particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf";
+
+        // Created by ChatGPT/Codex: the hold, clear cue and bursts follow the caster's drawn simulation.
+        bool ShowZenitsuFinisher(Entry e, Unit unit, bool hidden)
+        {
+            var d = ZenitsuD.Of(unit);
+            if (d == null) return false;
+            if (NewZenitsuEvent(d.LastFinisherTick, ref e.SeenZenitsuFinisher) && !hidden && d.FinishDuration == ZenitsuD.FinisherDelay)
+                PlaySound(e, Random.Range(0, 2) == 0 ? "Zenitsu/zenitsu_d_clear" : "Zenitsu/zenitsu_d_clear2");
+            if (NewZenitsuEvent(d.LastBurstTick, ref e.SeenZenitsuBurst))
+            {
+                foreach (int id in d.BurstTargets)
+                {
+                    if (id >= entries.Count) continue;
+                    var target = entries[id];
+                    if (target.Hidden || !target.Transform.gameObject.activeSelf) continue;
+                    PlaySound(target, Random.Range(0, 2) == 0 ? "Zenitsu/zenitsu_d_mark" : "Zenitsu/zenitsu_d_mark2");
+                    SpawnTimed(ZenitsuBurst, unit, id, target.HitLocation, 0.75f, target.Transform.position, target.Transform.rotation);
+                }
+            }
+            if (!d.Finishing || d.FinishDuration != ZenitsuD.FinisherDelay) return false;
+            const string clip = "spell17";
+            float rate = ZenitsuD.FinisherRate * unit.TimeScale;
+            if (e.Animation != null && e.Animation[clip] is AnimationState state)
+            {
+                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                    state.time = (ZenitsuD.FinisherDelay - unit.LockRemaining) * ZenitsuD.FinisherRate;
+                state.speed = rate;
+            }
+            return true;
+        }
+
+        // Created by ChatGPT/Codex: a small reconciliation shift is still the same finisher event.
+        static bool NewZenitsuEvent(long tick, ref long seen)
+        {
+            if (tick <= seen) return false;
+            bool shifted = seen >= 0 && tick - seen < ZenitsuD.FinisherDelay / 2f / Simulation.TickDt;
+            seen = tick;
+            return !shifted;
+        }
+
+        // Created by ChatGPT/Codex: cues and height read the same drawn timeline as the paired motion.
+        bool ShowZenitsuE(Entry e, Unit unit, bool hidden, bool own)
+        {
+            var air = ZenitsuE.Of(unit);
+            if (air == null) return false;
+            const string root = "particles/main/heroes/zenitsu/";
+            var at = e.Transform;
+            var ground = new Vector3(at.position.x, 0f, at.position.z);
+            if (!air.Airborne || air.Interrupted || ZenitsuE.AirDuration - air.AirRemaining >= ZenitsuE.RiseDuration)
+            {
+                e.ZenitsuRise?.Destroy(); e.ZenitsuRise = null;
+            }
+            if (!air.Airborne) { e.ZenitsuFall?.Destroy(); e.ZenitsuFall = null; }
+            if (NewZenitsuEvent(air.LastHitTick, ref e.SeenEHit) && !hidden && air.TargetId >= 0 && air.TargetId < entries.Count)
+            {
+                var victim = entries[air.TargetId];
+                if (!victim.Hidden) PlaySound(victim, "Zenitsu/zenitsu_e_hit");
+            }
+            if (NewZenitsuEvent(air.LastAirTick, ref e.SeenEAir) && !hidden && air.Airborne)
+            {
+                PlaySound(e, "Zenitsu/zenitsu_e_lift");
+                var rise = SpawnTimed(root + "zenitsu_e/kez_katana_impale.vpcf", unit, unit.Id, null,
+                    ZenitsuE.RiseDuration, ground + Vector3.up * 2f, at.rotation);
+                e.ZenitsuRise = rise;
+                rise?.SetControlPoint(3, ground + Vector3.up * ((air.AirHeight + ZenitsuE.CasterHeightOffset) * WorldScale.MetersPerUnit), at.rotation);
+            }
+            if (air.Airborne && (air.Interrupted || air.AirRemaining <= ZenitsuE.FallDuration + ZenitsuE.FallEffectLead)
+                && NewZenitsuEvent(air.LastAirTick, ref e.SeenEDrop) && !hidden)
+            {
+                PlaySound(e, "Zenitsu/zenitsu_e_drop");
+                var fall = SpawnTimed(root + "zenitsu_dash/zen_lighting_impale_strike.vpcf", unit, unit.Id, null,
+                    ZenitsuE.FallDuration + ZenitsuE.FallEffectLead, at.position + Vector3.up * 2.56f, at.rotation);
+                e.ZenitsuFall = fall;
+                fall?.SetControlPoint(3, at.position - Vector3.up * 7.68f, at.rotation);
+            }
+            if (NewZenitsuEvent(air.LastLandTick, ref e.SeenELand) && !hidden)
+            {
+                SpawnTimed(root + "zenitsu_e/zen_e_dust.vpcf", unit, unit.Id, null, 1.6f, ground, at.rotation);
+                // shortcut: stock projected decals, deferred light and inherited flecks are skipped by the VFX runtime; add them when this landing needs full Source parity.
+                var crack = SpawnTimed(root + "zenitsu_dash/zen_aftershock_crack.vpcf", unit, unit.Id, null, 1.5f, ground, at.rotation);
+                crack?.SetControlPoint(1, Vector3.one * 3f, Quaternion.identity);
+                crack?.SetControlPoint(3, ground, at.rotation);
+                if (own) FollowCamera.Shake(22f, 0.4f);
+            }
+            if (!air.Airborne) return false;
+            const string clip = "1";
+            float rate = 0.7f * unit.TimeScale;
+            if (e.Animation != null && e.Animation[clip] is AnimationState state)
+            {
+                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                    state.time = (ZenitsuE.AirDuration - air.AirRemaining) * 0.7f;
+                state.speed = rate;
+            }
+            return true;
+        }
+
+        // Created by ChatGPT/Codex: mirror F's route visibility, precast, strike and per-victim sounds.
+        bool ShowZenitsuF(Entry e, Unit unit, bool hidden, bool own, Unit viewer)
+        {
+            var f = ZenitsuF.Of(unit);
+            if (own) RouteCamera = null;
+            if (f == null) return false;
+            const string root = "particles/main/heroes/zenitsu/";
+            bool planning = unit.IsAlive && unit.Casting == f;
+            int shown = planning && !hidden && (own || viewer != null && unit.Team != viewer.Team) ? f.Points.Count : 0;
+            if (shown != e.ShownRouteCount)
+            {
+                if (shown < e.ShownRouteCount)
+                {
+                    foreach (var beam in e.RouteEffects) beam.Destroy();
+                    e.RouteEffects.Clear(); e.ShownRouteCount = 0;
+                }
+                var start = WorldScale.ToWorld(e.ShownRouteCount > 0 ? f.Points[e.ShownRouteCount - 1] : f.Origin);
+                for (int i = e.ShownRouteCount; i < shown; i++)
+                {
+                    var end = WorldScale.ToWorld(f.Points[i]);
+                    var beam = VfxPlayer.Play(own ? root + "zenitsu_f/zenitsu_range.vpcf" : "particles/main/vfx/warning/zenitsu_f.vpcf", start, Quaternion.identity);
+                    if (beam != null)
+                    {
+                        beam.SetControlPoint(2, own ? start : end, Quaternion.identity);
+                        if (own)
+                        {
+                            beam.SetControlPoint(1, end, Quaternion.identity);
+                            VfxPlayer.SetControlPointValue(beam, 4, Vector3.one * 255f);
+                            VfxPlayer.SetControlPointValue(beam, 6, Vector3.right);
+                        }
+                        e.RouteEffects.Add(beam);
+                    }
+                    if (own)
+                    {
+                        var precast = VfxPlayer.Play(root + "zenitsu_f/zenitsu_precast_a.vpcf", start, Quaternion.identity);
+                        if (precast != null) { precast.SetControlPoint(2, end, Quaternion.identity); e.RouteEffects.Add(precast); }
+                    }
+                    start = end;
+                }
+                e.ShownRouteCount = shown;
+            }
+            foreach (var beam in e.RouteEffects) beam.TimeScale = unit.TimeScale;
+            if (own && planning && f.Points.Count > 0) RouteCamera = WorldScale.ToWorld(f.Points[f.Points.Count - 1]);
+            if (f.LastReleaseTick > e.SeenFRelease)
+            {
+                e.SeenFRelease = f.LastReleaseTick;
+                e.HeardGodspeedVictims.Clear();
+                if (!hidden)
+                {
+                    SpawnTimed(root + "zenitsu_g/zenitsu_g_release.vpcf", unit, -1, null, 3.5f, e.Transform.position, e.Transform.rotation);
+                    PlaySound(e, "Zenitsu/zenitsu_combo");
+                }
+            }
+            if (f.LastStrikeTick > e.SeenFStrike)
+            {
+                e.SeenFStrike = f.LastStrikeTick;
+                if (!hidden)
+                {
+                    var origin = WorldScale.ToWorld(f.StrikeOrigin) + Vector3.up * 0.5f;
+                    var strike = SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 3f, origin, Quaternion.identity);
+                    strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
+                    PlaySound(e, "Zenitsu/zenitsu_F_vfx");
+                    // Created by ChatGPT/Codex: the strike particle's original RenderSound cue is played explicitly.
+                    PlaySound(e, "Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5));
+                    if (own || viewer != null && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f)
+                        FollowCamera.Shake(12f, 1f);
+                }
+            }
+            foreach (int id in f.HitTargets)
+                if (e.HeardGodspeedVictims.Add(id) && !hidden && id < entries.Count)
+                    PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+            if (!f.Releasing || !unit.IsAlive) return false;
+            const string clip = "spell8";
+            if (e.Animation?[clip] is AnimationState state)
+            {
+                if (e.Clip != clip && PlayFromStart(e, clip, unit.TimeScale)) state.time = ZenitsuF.ReleaseDuration - f.ReleaseRemaining;
+                state.speed = unit.TimeScale;
+            }
+            return true;
+        }
+
+        // Created by ChatGPT/Codex: the impulse follows the lifted victim on the caster's clock.
+        void ShowZenitsuR(Entry e, Unit unit, bool hidden)
+        {
+            var r = ZenitsuR.Of(unit);
+            if (r == null) return;
+            if (!r.OwnTarget || hidden) { e.RImpulse?.Destroy(); e.RImpulse = null; }
+            if (NewZenitsuEvent(r.LastAirTick, ref e.SeenRAir) && !hidden && r.OwnTarget && r.TargetId < entries.Count)
+            {
+                var victim = entries[r.TargetId];
+                e.RImpulse = SpawnTimed("particles/main/vfx/vfx_hit_impulse.vpcf", unit, r.TargetId, victim.Transform,
+                    r.AirRemaining, victim.Transform.position, victim.Transform.rotation);
+            }
+            if (unit.LastExecuteAbility == 7 && NewZenitsuEvent(unit.LastExecuteTick, ref e.SeenRRelease)) e.RHitCount = 0;
+            while (e.RHitCount < r.HitTargets.Count)
+            {
+                int id = r.HitTargets[e.RHitCount++];
+                if (!hidden && id >= 0 && id < entries.Count && !entries[id].Hidden)
+                    PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+            }
+        }
+
+        // Created by ChatGPT/Codex: T has a world opening, an attached charge seal and retained final contacts.
+        void ShowZenitsuT(Entry e, Unit unit, bool hidden)
+        {
+            var t = ZenitsuT.Of(unit);
+            if (t == null) return;
+            if (NewZenitsuEvent(t.LastReleaseTick, ref e.SeenDanceRelease))
+            {
+                e.DanceHitCount = 0;
+                if (!hidden) PlaySound(e, "Zenitsu/zenitsu_t_normal");
+            }
+            if (NewZenitsuEvent(t.LastOpeningTick, ref e.SeenDanceOpening) && !hidden)
+            {
+                var ground = WorldScale.ToWorld(t.OpeningPosition);
+                var shock = SpawnTimed("particles/main/heroes/zenitsu/zenitsu_r/earthshaker_arcana_aftershock_v2.vpcf",
+                    unit, -1, null, 1.5f, ground, Quaternion.identity);
+                if (shock != null)
+                {
+                    VfxPlayer.SetControlPointValue(shock, 1, Vector3.one * t.AftershockRadius);
+                    shock.SetControlPoint(3, ground, Quaternion.identity);
+                }
+            }
+            bool pulsing = !hidden && unit.IsAlive && unit.Casting == t && t.LastPulseTick >= 0;
+            if (!pulsing) { e.TPulse?.Stop(); e.TPulse = null; }
+            else
+            {
+                if (e.TPulse == null) e.TPulse = VfxPlayer.Play("particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf",
+                    e.Transform.position, e.Transform.rotation);
+                if (e.TPulse != null)
+                {
+                    e.TPulse.TimeScale = unit.TimeScale;
+                    e.TPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                }
+            }
+            while (e.DanceHitCount < t.HitTargets.Count)
+            {
+                int id = t.HitTargets[e.DanceHitCount++];
+                if (!hidden && id >= 0 && id < entries.Count && !entries[id].Hidden)
+                    PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+            }
+        }
+
+        // Created by ChatGPT/Codex: the combo's camera remains local; its particles and impacts use the drawn timeline.
+        bool ShowZenitsuCombo(Entry e, Unit unit, bool hidden, bool own)
+        {
+            var g = ZenitsuCombo.Of(unit);
+            if (g == null) return false;
+            const string root = "particles/main/heroes/zenitsu/";
+            bool pulsing = !hidden && unit.IsAlive && unit.Casting == g && g.LastPulseTick >= 0;
+            if (!pulsing) { e.ComboPulse?.Stop(); e.ComboPulse = null; }
+            else
+            {
+                if (e.ComboPulse == null) e.ComboPulse = VfxPlayer.Play(root + "zenitsu_shared/4261000_seal.vpcf", e.Transform.position, e.Transform.rotation);
+                if (e.ComboPulse != null)
+                {
+                    e.ComboPulse.TimeScale = unit.TimeScale;
+                    e.ComboPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                }
+            }
+            if (g.LastBlastTick > e.SeenComboBlast)
+            {
+                e.SeenComboBlast = g.LastBlastTick;
+                if (!hidden)
+                {
+                    SpawnTimed(root + "zenitsu_g/zenitsu_g_release.vpcf", unit, -1, null, 3.5f,
+                        WorldScale.ToWorld(g.LaunchOrigin), e.Transform.rotation);
+                    PlaySound(e, "Zenitsu/zenitsu_combo");
+                }
+            }
+            if (g.BlinkEvent > e.SeenComboBlink)
+            {
+                e.SeenComboBlink = g.BlinkEvent;
+                if (!hidden) SpawnTimed(root + "zenitsu_g/zen_blinkv2.vpcf", unit, -1, null, 2f,
+                    WorldScale.ToWorld(g.BlinkPosition) + Vector3.up * (g.BlinkHeight * WorldScale.MetersPerUnit), Quaternion.identity);
+            }
+            if (g.LastLightningTick > e.SeenComboLightning)
+            {
+                e.SeenComboLightning = g.LastLightningTick;
+                if (!hidden)
+                    foreach (var position in g.LightningPositions)
+                    {
+                        var at = WorldScale.ToWorld(position);
+                        var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, 0.9f, at, Quaternion.identity);
+                        fx?.SetControlPoint(2, at, Quaternion.identity);
+                        PlayLightningSound(at);
+                    }
+            }
+            bool music = own && unit.IsAlive && g.Stage >= ThunderComboStage.Cinematic;
+            if (e.ComboMusic == null && music)
+            {
+                e.ComboMusic = e.Transform.gameObject.AddComponent<AudioSource>();
+                e.ComboMusic.playOnAwake = false; e.ComboMusic.spatialBlend = 0f;
+            }
+            if (!music)
+            {
+                if (e.ComboMusic != null) e.ComboMusic.Stop();
+                e.ComboMusicStarted = false;
+            }
+            else if (!e.ComboMusicStarted)
+            {
+                e.ComboMusicStarted = true;
+                e.ComboMusic.clip = Resources.Load<AudioClip>("Audio/Zenitsu/zenitsu_G_ost" + (Random.Range(0, 2) == 0 ? "" : "2"));
+                e.ComboMusic.Play();
+            }
+            if (unit.LastCastTick > e.SeenComboCast)
+            {
+                e.SeenComboCast = unit.LastCastTick;
+                if (unit.LastCastAbility == 9 && own) FollowCamera.Shake(10f, 5f);
+                if (unit.LastCastAbility == 10)
+                {
+                    e.HeardComboVictims.Clear();
+                    if (own && e.ComboMusic != null)
+                    {
+                        int sample = Random.Range(0, 3);
+                        var clip = Resources.Load<AudioClip>("Audio/Zenitsu/zenitsu_G_q" + (sample == 0 ? "" : (sample + 1).ToString()));
+                        if (clip != null) e.ComboMusic.PlayOneShot(clip);
+                    }
+                }
+            }
+            if (g.InFlight || e.ComboStage >= ThunderComboStage.Flight)
+                foreach (int id in ZenitsuD.Of(unit).MarkedTargets)
+                    if (e.HeardComboVictims.Add(id) && !hidden && id < entries.Count) PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+            string pose = g.Stage == ThunderComboStage.Overcharge ? "spell8"
+                : g.Stage == ThunderComboStage.DashPrecast ? "spell8_reserve"
+                : g.Stage == ThunderComboStage.Flight || g.Stage == ThunderComboStage.Blink ? "spell9_reserve" : null;
+            if (pose != null && !ZenitsuD.Of(unit).Finishing && e.Animation?[pose] is AnimationState state)
+            {
+                float rate = (g.Stage == ThunderComboStage.DashPrecast ? 1.2f : 1f) * unit.TimeScale;
+                if (e.ComboStage != g.Stage || e.Clip != pose) PlayFromStart(e, pose, rate);
+                state.speed = rate;
+            }
+            e.ComboStage = g.Stage;
+            return g.Active;
+        }
+
+        // Created by ChatGPT/Codex: both the pose and the effect follow the actual charge/dash lifecycle.
+        static bool ShowZenitsuChargeAndDash(Entry e, Unit unit, bool hidden)
+        {
+            bool charging = unit.IsAlive && !unit.IsStunned && (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF || unit.Casting is ZenitsuCombo);
+            // Created by ChatGPT/Codex: R's final windup reuses the charge pose without restarting the charge particle.
+            var dance = ZenitsuT.Of(unit);
+            bool preparing = unit.IsAlive && !unit.IsStunned && (ZenitsuR.Of(unit)?.Stage == ThunderLaunchStage.Windup || dance?.Preparing == true);
+            var dash = unit.Dash;
+            bool routeDash = dash != null && dash.AbilityIndex >= 0 && unit.Abilities[dash.AbilityIndex] is ZenitsuF;
+            // Created by ChatGPT/Codex: combo Q uses the original enlarged lightning tree.
+            bool comboDash = dash != null && dash.AbilityIndex >= 0 && unit.Abilities[dash.AbilityIndex] is ZenitsuComboDash;
+            bool dashing = unit.IsAlive && dash != null && dash.AbilityIndex >= 0 && (unit.Abilities[dash.AbilityIndex] is ZenitsuChargedDash || routeDash || comboDash);
+            // Created by ChatGPT/Codex: full E replaces the falling model with the same lightning as its dash.
+            bool falling = ZenitsuE.Of(unit)?.Falling == true;
+            const string root = "particles/main/heroes/zenitsu/";
+            const string chargePath = root + "zenitsu_shared/zenitsu_charge.vpcf";
+            string path = hidden ? null : charging ? chargePath
+                : comboDash ? root + "zenitsu_dash/stormspirit_orchid_ball_lightning_big.vpcf"
+                : dashing && dance?.Stage == ThunderDanceStage.Passes ? root + "zenitsu_r/zen_dash_lightning.vpcf"
+                : routeDash ? root + "zenitsu_f/stormspirit_orchid_ball_lightning_withtrails.vpcf"
+                : dashing || falling ? root + (falling || ZenitsuChargedDash.IsFullDash(unit) ? "zenitsu_dash/stormspirit_orchid_ball_lightning.vpcf"
+                    : "zenitsu_shared/stormspirit_orchid_ball_lightning_simple.vpcf") : null;
+
+            var at = e.Transform;
+            if (e.ZenitsuEffectPath != path)
+            {
+                if (e.ZenitsuEffect is VfxPlayer.Effect previous)
+                {
+                    if (hidden) previous.Destroy();
+                    else
+                    {
+                        if (e.ZenitsuEffectPath != chargePath)
+                            previous.SetControlPoint(2, at.position, at.rotation);
+                        previous.Stop();
+                    }
+                }
+                e.ZenitsuEffectPath = path;
+                e.ZenitsuEffect = path != null ? VfxPlayer.Play(path, at.position, at.rotation) : null;
+                // Created by ChatGPT/Codex.
+                BindParticleModel(e.ZenitsuEffect, e);
+            }
+
+            // Created by ChatGPT/Codex: airborne staging owns its pose but keeps its lightning attached.
+            if (!charging && !dashing && !preparing)
+            {
+                if (e.ZenitsuEffect != null)
+                {
+                    e.ZenitsuEffect.TimeScale = unit.TimeScale;
+                    e.ZenitsuEffect.SetControlPoint(2, at.position, at.rotation);
+                }
+                return false;
+            }
+            string clip = charging || preparing ? "spell9" : routeDash ? "walk" : "spell15";
+            float rate = unit.TimeScale * (dashing ? dash.Clock.Scale : 1f);
+            // Created by ChatGPT/Codex: F stretches the entire charge pose over its remaining cast after spending D.
+            float poseScale = charging && unit.Casting is ZenitsuF f && e.Animation?[clip] != null
+                ? e.Animation[clip].length / f.ChargeCastDuration
+                : charging && unit.Casting is ZenitsuT t && e.Animation?[clip] != null ? e.Animation[clip].length / t.CastTime : 1f;
+            // Created by ChatGPT/Codex: the combo charge pose spans all three seconds without consuming D's reserve.
+            if (charging && unit.Casting is ZenitsuCombo g && e.Animation?[clip] != null) poseScale = e.Animation[clip].length / g.CastTime;
+            if (e.Animation != null && e.Animation[clip] is AnimationState state)
+            {
+                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                {
+                    float elapsed = charging ? unit.Casting is ZenitsuF godspeed ? godspeed.ChargeCastDuration - unit.CastRemaining
+                        : unit.Casting.CastTime - unit.CastRemaining
+                        : preparing ? dance?.Preparing == true
+                            ? (dance.Stage == ThunderDanceStage.CloseWindup ? ZenitsuT.CloseWindupDuration : ZenitsuT.DistantWindupDuration) - dance.StageRemaining
+                            : ZenitsuR.WindupDuration - ZenitsuR.Of(unit).StageRemaining : dash.Elapsed;
+                    state.time = charging || preparing ? elapsed * poseScale : elapsed % state.length;
+                }
+                state.speed = rate * poseScale;
+            }
+            if (e.ZenitsuEffect != null)
+            {
+                e.ZenitsuEffect.TimeScale = rate;
+                e.ZenitsuEffect.SetControlPoint(charging ? 0 : 2, at.position, at.rotation);
+            }
+            return true;
+        }
+
+        // Created by ChatGPT/Codex.
+        static void ClearZenitsuEffect(Entry e)
+        {
+            // Created by ChatGPT/Codex: a rebind or disconnect stops owner-only music and charge particles.
+            e.ComboPulse?.Destroy(); e.ComboPulse = null;
+            if (e.ComboMusic != null) e.ComboMusic.Stop();
+            e.ComboMusicStarted = false; e.ComboStage = ThunderComboStage.None;
+            // Created by ChatGPT/Codex.
+            e.TPulse?.Destroy(); e.TPulse = null;
+            // Created by ChatGPT/Codex.
+            e.RImpulse?.Destroy(); e.RImpulse = null;
+            // Created by ChatGPT/Codex.
+            foreach (var beam in e.RouteEffects) beam.Destroy();
+            e.RouteEffects.Clear(); e.ShownRouteCount = 0;
+            // Created by ChatGPT/Codex.
+            e.ZenitsuRise?.Destroy(); e.ZenitsuRise = null;
+            e.ZenitsuFall?.Destroy(); e.ZenitsuFall = null;
+            e.ZenitsuEffect?.Destroy();
+            e.ZenitsuEffect = null;
+            e.ZenitsuEffectPath = null;
+        }
+
+        // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
+        Entry Create(int id, string loadout)
+        {
+            var go = Instantiate(loadout == Loadouts.Zenitsu ? zenitsuModel : unitModel, transform);
             go.name = $"Unit {id}";
             go.AddComponent<Bodygroups>();
             var anim = go.GetComponent<Animation>();
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
 
             // Ground ring: team and state at a glance (own, enemy, stunned, dead).
             var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -436,7 +1371,30 @@ namespace Fbt.View
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
-            return new Entry { Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = go.GetComponentsInChildren<Renderer>(true), Resync = true };
+            var entry = new Entry { Loadout = loadout, ModelPrefab = loadout == Loadouts.Zenitsu ? zenitsuModel : unitModel,
+                Transform = go.transform, Animation = anim, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = renderers, Resync = true };
+            // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
+            if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
+            // Created by ChatGPT/Codex: keep the Dota 3D cue local to each hero without dash Doppler shifts.
+            var audio = go.AddComponent<AudioSource>();
+            audio.playOnAwake = false;
+            audio.spatialBlend = 1f;
+            audio.dopplerLevel = 0f;
+            audio.rolloffMode = AudioRolloffMode.Linear;
+            audio.minDistance = 12f;
+            audio.maxDistance = 40f;
+            entry.Audio = audio;
+            // Created by ChatGPT/Codex: these named attachments are imported from the hero's vmdl.
+            foreach (var at in go.GetComponentsInChildren<Transform>(true))
+            {
+                if (at.name == "attach_sword") entry.Sword = at;
+                // Created by ChatGPT/Codex: F-F attaches to the sword tip; T uses attach_sword.
+                if (at.name == "attach_sword1") entry.SwordTip = at;
+                if (at.name == "attach_hitloc") entry.HitLocation = at;
+                // Created by ChatGPT/Codex.
+                if (at.name == "attach_breath") entry.Breath = at;
+            }
+            return entry;
         }
     }
 }

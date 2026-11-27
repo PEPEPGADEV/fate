@@ -13,10 +13,10 @@ Label { -unity-text-align: middle-left; }
 Button { background-color: rgb(31, 39, 44); color: rgb(227, 222, 209); border-width: 1px; border-color: rgb(81, 83, 77); border-radius: 2px; height: 40px; margin: 0; padding: 0 16px; font-size: 12px; letter-spacing: 1px; }
 Button:hover, Button:focus { background-color: rgb(57, 58, 49); border-color: rgb(207, 177, 116); color: rgb(255, 239, 206); }
 Button:active { background-color: rgb(80, 69, 45); }
-.menu-button { height: 33px; margin-top: 8px; }
 .speed-badge { position: absolute; top: 104px; left: 0; right: 0; -unity-text-align: middle-center; color: rgb(224, 191, 126); font-size: 12px; letter-spacing: 2px; }
 .bottom-anchor { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; width: 1000px; align-items: center; }
-.deck { width: 1000px; height: 154px; flex-direction: row; align-items: center; padding: 12px; border-top-width: 2px; border-top-color: rgb(168, 140, 89); }
+/* Created by ChatGPT/Codex: reserve one more ability slot. */
+.deck { width: 1270px; height: 154px; flex-direction: row; align-items: center; padding: 12px; border-top-width: 2px; border-top-color: rgb(168, 140, 89); }
 .portrait { width: 105px; height: 145px; flex-shrink: 0; margin-top: -21px; margin-right: 17px; background-size: cover; background-position: center; border-width: 1px; border-color: rgb(143, 120, 78); justify-content: flex-end; }
 .hero-info { width: 250px; margin-right: 22px; }
 .hero-name { font-size: 19px; letter-spacing: 1px; -unity-font-style: bold; }
@@ -29,6 +29,9 @@ Button:active { background-color: rgb(80, 69, 45); }
 .abilities { flex-direction: row; margin-right: 20px; }
 .ability { width: 80px; margin-right: 9px; align-items: center; }
 .ability-image { width: 78px; height: 78px; border-width: 1px; border-color: rgb(123, 115, 94); background-size: cover; overflow: hidden; }
+/* Created by ChatGPT/Codex: Zenitsu's eight skills fit inside the existing deck. */
+.eight-skills .ability { width: 70px; margin-right: 7px; }
+.eight-skills .ability-image { width: 68px; height: 68px; }
 .ability:hover .ability-image, .ability:focus .ability-image, .ability.recast .ability-image, .ability.casting .ability-image { border-color: rgb(244, 209, 128); border-width: 2px; }
 .ability.recast .ability-name { color: rgb(250, 204, 113); }
 .ability.casting .ability-name, .ability.casting .cooldown { color: rgb(130, 255, 151); }
@@ -45,7 +48,7 @@ Button:active { background-color: rgb(80, 69, 45); }
 .tooltip-title { font-size: 18px; color: rgb(227, 202, 153); -unity-font-style: bold; }
 .tooltip-body { white-space: normal; font-size: 14px; color: rgb(194, 202, 200); margin-top: 10px; }
 .overlay { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(4, 9, 14, 0.65); align-items: center; justify-content: center; }
-.lobby-card, .menu-card { width: 420px; padding: 30px; border-top-width: 3px; border-top-color: rgb(194, 163, 102); }
+.lobby-card { width: 420px; padding: 30px; border-top-width: 3px; border-top-color: rgb(194, 163, 102); }
 .lobby-title { font-size: 29px; -unity-font-style: bold; margin-top: 13px; margin-bottom: 13px; }
 .lobby-copy { color: rgb(160, 173, 176); font-size: 14px; white-space: normal; margin-bottom: 24px; }
 .primary { background-color: rgb(148, 119, 65); border-color: rgb(205, 174, 115); color: rgb(255, 245, 222); -unity-font-style: bold; height: 46px; }
@@ -54,17 +57,131 @@ Button:active { background-color: rgb(80, 69, 45); }
 #address { margin: 0 0 8px 0; height: 38px; }
 #address .unity-text-field__input { background-color: rgb(9, 15, 19); color: rgb(222, 225, 217); border-color: rgb(69, 81, 82); border-width: 1px; border-radius: 2px; padding: 0 12px; font-size: 14px; }
 .lobby-hint { color: rgb(126, 142, 146); font-size: 11px; margin-top: 20px; white-space: normal; -unity-text-align: middle-center; }
-#menu { display: none; }
-.menu-heading { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-#close-menu { height: 30px; font-size: 10px; padding: 0 10px; }
-.section-title { margin-top: 20px; margin-bottom: 10px; font-size: 11px; color: rgb(181, 163, 130); letter-spacing: 1px; }
-.speed-options { flex-direction: row; }
-.speed-options Button { flex-grow: 1; margin-right: 4px; padding: 0 8px; }
-.diagnostics { white-space: normal; font-size: 12px; color: rgb(155, 171, 175); }
-.disconnect { margin-top: 25px; color: rgb(222, 156, 145); border-color: rgb(109, 67, 62); }
-#wtf .unity-toggle__checkmark { background-color: rgb(22, 30, 32); border-width: 1px; border-color: rgb(145, 129, 93); }
+/* Created by ChatGPT/Codex: compact match drawer and its edge tab. */
+#menu {
+    position: absolute;
+    left: 0;
+    top: 106px;
+    bottom: 208px;
+    width: 284px;
+    align-items: flex-start;
+}
+#menu-panel {
+    display: none;
+    width: 258px;
+    max-height: 100%;
+    padding: 8px 10px 10px;
+    background-color: rgb(31, 36, 38);
+    border-width: 1px;
+    border-color: rgb(10, 13, 14);
+    border-top-color: rgb(82, 91, 94);
+    color: rgb(229, 234, 235);
+    font-size: 12px;
+}
+#menu.expanded #menu-panel { display: flex; }
+#menu-button {
+    position: absolute;
+    left: 0;
+    top: 27%;
+    translate: 0 -50%;
+    width: 26px;
+    height: 94px;
+    padding: 0;
+    background-color: rgb(37, 43, 45);
+    border-color: rgb(16, 21, 22);
+    border-top-color: rgb(75, 83, 86);
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+    color: rgb(226, 232, 233);
+    font-size: 25px;
+    letter-spacing: 0;
+}
+#menu.expanded #menu-button { left: 258px; }
+#menu-button:hover, #menu-button:focus { background-color: rgb(60, 71, 75); border-color: rgb(102, 119, 124); }
+.drawer-heading { flex-direction: row; justify-content: space-between; align-items: center; }
+.drawer-title { color: rgb(241, 244, 244); font-size: 11px; -unity-font-style: bold; letter-spacing: 1px; margin-bottom: 4px; }
+.drawer-heading .drawer-title { margin-bottom: 0; }
+#menu-panel > .unity-scroll-view__content-container > .drawer-heading .drawer-title { font-size: 13px; }
+.drawer-key { font-size: 10px; color: rgb(179, 193, 198); padding: 2px 5px; background-color: rgb(23, 28, 30); border-width: 1px; border-color: rgb(58, 68, 72); border-radius: 2px; }
+.drawer-section { border-top-width: 1px; border-top-color: rgb(65, 74, 77); margin-top: 6px; padding-top: 5px; }
+.drawer-hint { white-space: normal; color: rgb(170, 183, 188); font-size: 11px; margin-top: 4px; }
+#menu-panel Button {
+    height: 28px;
+    padding: 0 5px;
+    background-color: rgb(56, 67, 72);
+    border-color: rgb(33, 40, 42);
+    border-top-color: rgb(95, 109, 114);
+    color: rgb(233, 238, 240);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+}
+#menu-panel Button:hover, #menu-panel Button:focus { background-color: rgb(76, 92, 98); border-color: rgb(128, 147, 153); }
+#menu-panel Button:active { background-color: rgb(41, 51, 55); }
+#menu-panel Button.drawer-danger { background-color: rgb(118, 46, 41); border-top-color: rgb(166, 79, 69); margin-top: 5px; }
+#menu-panel Button.drawer-danger:hover, #menu-panel Button.drawer-danger:focus { background-color: rgb(150, 60, 52); border-color: rgb(181, 104, 94); }
+.drawer-create { flex-direction: row; }
+#enemy-hero { margin: 0; min-width: 0; height: 28px; flex-grow: 1; }
+#menu-panel #spawn-test-enemy { width: 62px; margin: 0 0 0 4px; flex-shrink: 0; }
+#enemy-hero .unity-base-popup-field__input {
+    background-color: rgb(44, 54, 58);
+    border-width: 1px;
+    border-color: rgb(82, 95, 100);
+    padding: 0 7px;
+}
+#enemy-hero .unity-base-popup-field__text { color: rgb(233, 238, 240); -unity-font-style: bold; }
+#enemy-hero .unity-base-popup-field__arrow {
+    width: 6px;
+    height: 6px;
+    margin-right: 4px;
+    align-self: center;
+    rotate: 45deg;
+    background-image: none;
+    border-right-width: 1px;
+    border-bottom-width: 1px;
+    border-color: rgb(207, 218, 222);
+}
+.test-heroes { max-height: 112px; }
+#menu-panel .test-heroes Button { margin-bottom: 3px; -unity-text-align: middle-left; }
+#menu-panel .test-heroes Button.selected { background-color: rgb(48, 66, 57); border-top-color: rgb(99, 126, 110); color: rgb(206, 232, 212); opacity: 1; }
+.speed-options { flex-direction: row; margin-top: 4px; }
+#speed-label { margin: 0; }
+#menu-panel .speed-options Button { flex-basis: 0; flex-grow: 1; height: 24px; margin-right: 3px; }
+#menu-panel #speed-100 { margin-right: 0; }
+#wtf { margin: 0; min-height: 22px; }
+#wtf .unity-toggle__checkmark { background-color: rgb(20, 25, 27); border-width: 1px; border-color: rgb(107, 122, 126); }
+/* Created by ChatGPT/Codex: give the numeric slider fields the same height as the other controls. */
+.drawer-slider { height: 26px; min-height: 26px; flex-shrink: 0; align-items: center; margin: 1px 0 2px; }
+.drawer-slider > .unity-base-field__label { width: 122px; min-width: 122px; margin: 0; color: rgb(196, 208, 212); font-size: 11px; }
+.drawer-slider > .unity-base-slider__input { height: 22px; min-width: 0; min-height: 0; align-items: center; }
+.drawer-slider .unity-base-slider__tracker { height: 4px; background-color: rgb(77, 89, 94); }
+.drawer-slider .unity-base-slider__dragger { height: 16px; background-color: rgb(182, 198, 203); }
+.drawer-slider .unity-base-slider__text-field { width: 35px; min-width: 35px; height: 22px; min-height: 0; margin: 0 0 0 5px; }
+.drawer-slider .unity-text-field__input {
+    min-height: 0;
+    margin: 0;
+    padding: 0 4px;
+    background-color: rgb(21, 27, 30);
+    color: rgb(224, 233, 236);
+    border-color: rgb(75, 89, 95);
+    -unity-text-align: middle-center;
+}
+/* Created by ChatGPT/Codex: match the drawer when it overflows a short viewport. */
+#menu-panel .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 4px; }
+#menu-panel .unity-scroller__low-button, #menu-panel .unity-scroller__high-button { display: none; }
+#menu-panel .unity-scroller__slider { min-width: 0; margin: 0; }
+#menu-panel .unity-scroller__slider .unity-base-slider__tracker { width: 5px; background-color: rgb(21, 27, 29); border-width: 0; }
+#menu-panel .unity-scroller__slider .unity-base-slider__dragger { width: 6px; background-color: rgb(92, 109, 115); border-width: 0; }
 #unit-bars { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .unit-bar { position: absolute; width: 72px; height: 7px; translate: -50% -100%; background-color: rgba(8, 12, 14, 0.85); border-width: 1px; border-color: rgb(20, 24, 26); }
 .unit-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(200, 200, 190); }
 .unit-bar.own .unit-bar-fill { background-color: rgb(86, 179, 105); }
 .unit-bar.enemy .unit-bar-fill { background-color: rgb(196, 68, 62); }
+
+/* Created by ChatGPT/Codex. */
+.charge-meter { display: none; margin-top: 5px; }
+.charge-meter .unity-progress-bar__background { height: 14px; background-color: rgb(28, 29, 25); }
+.charge-meter .unity-progress-bar__progress { background-color: rgb(156, 120, 49); }
+.charge-meter .unity-progress-bar__title { font-size: 10px; color: rgb(255, 236, 186); }
+.ability.spent .ability-image { opacity: 0.55; }
+.ability.spent .cooldown { font-size: 15px; }
+.thunderclap-mark { position: absolute; bottom: 9px; align-self: center; color: rgb(230, 168, 255); font-size: 10px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }

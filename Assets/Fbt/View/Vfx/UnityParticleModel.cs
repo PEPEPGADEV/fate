@@ -10,17 +10,24 @@ namespace Fbt.View
     /// C_OP_RenderModels sees it. Model space is converted to Source: Unity local (x right, y up,
     /// z forward, meters) = Source local (-y, z, x) * <see cref="WorldScale.MetersPerUnit"/>.
     /// </summary>
-    public sealed class UnityParticleModel : IParticleModel
+    public sealed partial class UnityParticleModel : IParticleModel
     {
         public readonly GameObject Prefab;
         readonly List<AnimationClip> clips = new List<AnimationClip>();
         readonly string[] names;
+        // Created by ChatGPT/Codex: stock particle models can select their original material group.
+        readonly ParticleModelSkins skins;
+        readonly string[] materialGroups;
         static readonly string[] DefaultGroups = { "default" };
         static readonly int[][] NoBodyGroups = new int[0][];
 
         public UnityParticleModel(GameObject prefab)
         {
             Prefab = prefab;
+            // Created by ChatGPT/Codex.
+            skins = prefab.GetComponent<ParticleModelSkins>();
+            materialGroups = skins != null ? new string[skins.Materials.Length] : DefaultGroups;
+            if (skins != null) for (int i = 0; i < materialGroups.Length; i++) materialGroups[i] = i.ToString();
             // Animation states exist only on an instance: read them from a copy under an inactive parent.
             var holder = new GameObject("VFX model probe");
             holder.SetActive(false);
@@ -43,9 +50,10 @@ namespace Fbt.View
         // The importer makes every hero material opaque URP Lit.
         public bool IsTranslucent => false;
         public Num.Vector3 BoundsCenter { get; }
-        // shortcut: one skin and one mesh group; bodygroups stay as the import set them. Map the vmdl's
-        // material groups and mesh groups when an effect picks a skin or a body group on a model we have.
-        public IReadOnlyList<string> MaterialGroups => DefaultGroups;
+        // shortcut: hero mesh/body groups stay as imported; map them when a particle selects another group.
+        public IReadOnlyList<string> MaterialGroups => materialGroups;
+        // Created by ChatGPT/Codex.
+        public string MaterialForSkin(int index) => skins != null && (uint)index < skins.Materials.Length ? skins.Materials[index] : null;
         public int MeshGroupCount => 1;
         public ulong DefaultMeshGroupMask => 1;
         public IReadOnlyList<int[]> BodyGroups => NoBodyGroups;

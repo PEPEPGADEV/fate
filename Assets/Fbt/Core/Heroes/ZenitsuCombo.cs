@@ -1,0 +1,347 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum ThunderComboStage : byte { None, Charging, Overcharge, Teleport, Cinematic, Flight, DashPrecast, Blink, Dash, Return }
+
+    public sealed class ZenitsuCombo : Ability
+    {
+        public const float LaunchDuration = 1.5f, TeleportDuration = 0.3f, CameraDuration = 3f;
+        public const float DashPrecastDuration = 0.25f, BlinkDuration = 0.3f, ReturnDuration = 0.1f, FallDuration = 1f;
+        // shortcut: the prototype's Ground is a 3000-unit square; replace with map data when arenas exist.
+        public const float ArenaHalfSize = 1500f;
+        public const float CameraDistance = ArenaHalfSize * 2f * (16000f / 16384f / 1.35f);
+        public const float FlightHeight = CameraDistance * (15200f / 16000f);
+        public float FlightDuration { get; }
+        public float DashCost { get; }
+        public float PulseInterval { get; }
+        public float PulseRadius { get; }
+        public float PulseDamage { get; }
+        public float PulseStun { get; }
+        public float BlastRadius { get; }
+        public float BlastDamage { get; }
+        public float BlastStun { get; }
+        public float KnockbackDistance { get; }
+        public float KnockbackDuration { get; }
+        public float LightningInterval { get; }
+        public float LightningRadius { get; }
+        public float LightningDamage { get; }
+        public float LightningStun { get; }
+        public ThunderComboStage Stage { get; private set; }
+        public float StageRemaining { get; private set; }
+        public float FlightRemaining { get; private set; }
+        public float ChargeRemaining { get; private set; }
+        public bool EndAfterDash { get; private set; }
+        public bool Active => Stage != ThunderComboStage.None;
+        public bool Protected => Stage >= ThunderComboStage.Overcharge;
+        public bool InFlight => Stage >= ThunderComboStage.Flight;
+        public bool Hidden => Stage >= ThunderComboStage.Teleport;
+        public bool Ready => Stage == ThunderComboStage.Flight && !EndAfterDash;
+        public float Height => InFlight && Stage != ThunderComboStage.Dash && Stage != ThunderComboStage.Return
+            ? FlightHeight * Math.Min(1f, FlightRemaining / FallDuration) : 0f;
+        public Vector2 LaunchOrigin { get; private set; }
+        public Vector2 RouteStart { get; private set; }
+        public Vector2 RouteEnd { get; private set; }
+        public Vector2 BlinkPosition { get; private set; }
+        public float BlinkHeight { get; private set; }
+        public long LastBlastTick { get; private set; } = -1;
+        public long LastPulseTick { get; private set; } = -1;
+        public long LastDashTick { get; private set; } = -1;
+        public long LastLightningTick { get; private set; } = -1;
+        public int BlinkEvent { get; private set; }
+        public IReadOnlyList<Vector2> LightningPositions => lightning;
+        public ZenitsuComboDash DashAbility { get; internal set; }
+        readonly List<Vector2> lightning = new List<Vector2>();
+        float nextPulse, nextLightning;
+        uint random;
+
+        ZenitsuCombo()
+        {
+            float V(string key) => HeroData.Value("zenitsu_combo", key);
+            CastTime = V("custom_cast_time"); Cooldown = V("custom_cooldown");
+            FlightDuration = V("flight_duration"); DashCost = V("combo_dash_charge_cost");
+            PulseInterval = V("charge_pulse_interval"); PulseRadius = V("charge_pulse_radius");
+            PulseDamage = V("charge_pulse_damage_multiplier"); PulseStun = V("charge_pulse_stun_duration");
+            BlastRadius = V("overcharge_radius"); BlastDamage = V("overcharge_damage_multiplier"); BlastStun = V("overcharge_stun_duration");
+            KnockbackDistance = V("overcharge_knockback_distance"); KnockbackDuration = V("overcharge_knockback_duration");
+            LightningInterval = V("zone_lightning_interval"); LightningRadius = V("zone_lightning_radius");
+            LightningDamage = V("zone_lightning_damage_multiplier"); LightningStun = V("zone_lightning_stun_duration");
+        }
+
+        // shortcut: G is available on spawn until the relic/item unlock system exists.
+        public static ZenitsuCombo FromData() => new ZenitsuCombo();
+        public static ZenitsuCombo Of(Unit unit) => unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuCombo)unit.Abilities[9] : null;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            Stage = ThunderComboStage.Charging;
+            caster.Knockback = null;
+            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+            LaunchOrigin = caster.Position;
+            nextPulse = 0f; LastPulseTick = -1;
+            random = unchecked((uint)sim.Tick * 747796405u + (uint)caster.Id * 2891336453u + 1u);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => End(sim, caster);
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            // The cooldown already started with the charge, including its elapsed three seconds.
+            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTime);
+            Stage = ThunderComboStage.Overcharge; StageRemaining = LaunchDuration;
+            LastBlastTick = sim.Tick; LaunchOrigin = caster.Position;
+            nextPulse = 0f;
+            AreaHit(sim, caster, LaunchOrigin, BlastRadius, BlastDamage, BlastStun, true);
+            nextLightning = LightningInterval;
+            StrikeLightning(sim, caster);
+        }
+
+        internal bool TryDash(Simulation sim, Unit caster, CastTarget target)
+        {
+            if (!Ready || !caster.IsAlive || caster.IsStunned || caster.LockRemaining > 0f
+                || ZenitsuD.Of(caster).Finishing || !CalculateRoute(target.Point, target.Angle, out var from, out var to)) return false;
+            if (FlightRemaining <= DashCost)
+            {
+                EndAfterDash = true;
+                FlightRemaining = Math.Max(FlightRemaining, DashPrecastDuration + BlinkDuration + DashAbility.Duration + 0.5f);
+            }
+            else { FlightRemaining -= DashCost; ChargeRemaining = FlightRemaining; }
+            RouteStart = from; RouteEnd = to;
+            Stage = ThunderComboStage.DashPrecast; StageRemaining = DashPrecastDuration;
+            caster.LastCastAbility = caster.LastExecuteAbility = caster.abilities.IndexOf(DashAbility);
+            caster.LastCastTick = caster.LastExecuteTick = sim.Tick;
+            sim.NotifyCastStarted(caster);
+            return true;
+        }
+
+        public static bool CalculateRoute(Vector2 point, float angle, out Vector2 from, out Vector2 to)
+        {
+            from = to = default;
+            if (!Simulation.IsFinite(point) || !float.IsFinite(angle)
+                || Math.Abs(point.X) >= ArenaHalfSize || Math.Abs(point.Y) >= ArenaHalfSize) return false;
+            var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            float near = float.NegativeInfinity, far = float.PositiveInfinity;
+            if (direction.X != 0f)
+            {
+                float a = (-ArenaHalfSize - point.X) / direction.X, b = (ArenaHalfSize - point.X) / direction.X;
+                near = Math.Max(near, Math.Min(a, b)); far = Math.Min(far, Math.Max(a, b));
+            }
+            if (direction.Y != 0f)
+            {
+                float a = (-ArenaHalfSize - point.Y) / direction.Y, b = (ArenaHalfSize - point.Y) / direction.Y;
+                near = Math.Max(near, Math.Min(a, b)); far = Math.Min(far, Math.Max(a, b));
+            }
+            if (!(near < 0f && far > 0f && far - near >= 128f)) return false;
+            from = Vector2.Clamp(point + direction * near, new Vector2(-ArenaHalfSize), new Vector2(ArenaHalfSize));
+            to = Vector2.Clamp(point + direction * far, new Vector2(-ArenaHalfSize), new Vector2(ArenaHalfSize));
+            return true;
+        }
+
+        internal bool AddFlightCharge(float amount)
+        {
+            if (!InFlight || EndAfterDash) return false;
+            FlightRemaining = Math.Min(FlightDuration, FlightRemaining + Math.Max(0f, amount));
+            ChargeRemaining = FlightRemaining;
+            return true;
+        }
+
+        internal void Step(Simulation sim, Unit caster, float dt)
+        {
+            if (!Active) return;
+            if (!caster.IsAlive) { End(sim, caster); return; }
+            if (Stage == ThunderComboStage.Charging)
+            {
+                if (caster.Casting != this) { End(sim, caster); return; }
+                nextPulse -= dt;
+                if (caster.CastRemaining > dt + 1e-4f)
+                    while (nextPulse <= 1e-4f)
+                    {
+                        nextPulse += PulseInterval; LastPulseTick = sim.Tick;
+                        AreaHit(sim, caster, caster.Position, PulseRadius, PulseDamage, PulseStun, false);
+                    }
+                return;
+            }
+            nextLightning -= dt;
+            while (nextLightning <= 1e-4f) { nextLightning += LightningInterval; StrikeLightning(sim, caster); }
+            if (InFlight)
+            {
+                FlightRemaining = Math.Max(0f, FlightRemaining - dt); ChargeRemaining = Math.Max(0f, ChargeRemaining - dt);
+                if (FlightRemaining <= 0.001f) { End(sim, caster); return; }
+            }
+            if (Stage == ThunderComboStage.Flight || Stage == ThunderComboStage.Dash) return;
+            StageRemaining = Math.Max(0f, StageRemaining - dt);
+            if (StageRemaining > 1e-4f) return;
+            switch (Stage)
+            {
+                case ThunderComboStage.Overcharge:
+                    Blink(caster.Position, 0f);
+                    caster.Position = Vector2.Zero; Simulation.Face(caster, Vector2.UnitY, true);
+                    Stage = ThunderComboStage.Teleport; StageRemaining = TeleportDuration;
+                    break;
+                case ThunderComboStage.Teleport:
+                    Stage = ThunderComboStage.Cinematic; StageRemaining = CameraDuration;
+                    break;
+                case ThunderComboStage.Cinematic:
+                    FlightRemaining = ChargeRemaining = FlightDuration; EndAfterDash = false;
+                    Stage = ThunderComboStage.Flight; Blink(Vector2.Zero, FlightHeight);
+                    break;
+                case ThunderComboStage.DashPrecast:
+                    Blink(caster.Position, Height);
+                    Stage = ThunderComboStage.Blink; StageRemaining = BlinkDuration;
+                    break;
+                case ThunderComboStage.Blink:
+                    Stage = ThunderComboStage.Dash; LastDashTick = sim.Tick;
+                    caster.Position = RouteStart;
+                    var p = DashParams.Default(DashAbility.Radius);
+                    p.Level = DashAbility.Level; p.FrontOnly = true;
+                    p.Duration = DashAbility.Duration + Simulation.TickDt;
+                    sim.StartDash(caster, DashAbility, RouteEnd, Vector2.Distance(RouteStart, RouteEnd) / DashAbility.Duration, p);
+                    break;
+                case ThunderComboStage.Return:
+                    if (EndAfterDash) End(sim, caster);
+                    else { caster.Position = Vector2.Zero; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; }
+                    break;
+            }
+        }
+
+        void Blink(Vector2 position, float height) { BlinkPosition = position; BlinkHeight = height; BlinkEvent++; }
+
+        internal void FinishDash(Simulation sim, Unit caster, DashEnd reason)
+        {
+            if (Stage != ThunderComboStage.Dash) return;
+            ZenitsuD.Of(caster).FinishDash(sim, caster, reason);
+            Stage = ThunderComboStage.Return;
+            StageRemaining = reason == DashEnd.Completed ? ReturnDuration : 0f;
+        }
+
+        internal void End(Simulation sim, Unit caster)
+        {
+            if (!Active) return;
+            Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = 0f;
+            EndAfterDash = false;
+            if (caster.Casting == this) caster.Casting = null;
+            if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(DashAbility)) sim.EndDash(caster, DashEnd.Interrupted);
+        }
+
+        void StrikeLightning(Simulation sim, Unit caster)
+        {
+            lightning.Clear(); LastLightningTick = sim.Tick;
+            int count = NextRandom() < 0.5f ? 3 : 4;
+            float angle = NextRandom() * MathF.PI * 2f;
+            for (int i = 0; i < count; i++)
+            {
+                float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
+                float distance = ArenaHalfSize * (0.25f + NextRandom() * 0.75f);
+                var at = new Vector2(MathF.Cos(a), MathF.Sin(a)) * distance;
+                lightning.Add(at);
+                AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false);
+            }
+        }
+
+        float NextRandom()
+        {
+            random = unchecked(random * 1664525u + 1013904223u);
+            return (random >> 8) * (1f / 16777216f);
+        }
+
+        void AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback)
+        {
+            foreach (var enemy in sim.Units)
+            {
+                if (!enemy.IsAlive || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
+                var delta = sim.SeenPosition(caster, enemy) - at;
+                if (delta.LengthSquared() > radius * radius) continue;
+                sim.ApplyDamage(caster, enemy, caster.Agility * damage * (1f - enemy.MagicResistance));
+                sim.ApplyModifier<StunModifier>(enemy, caster, stun);
+                if (knockback) sim.ApplyKnockback(enemy, caster, delta, KnockbackDistance, KnockbackDuration);
+            }
+        }
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write((byte)Stage); w.Write(StageRemaining); w.Write(FlightRemaining); w.Write(ChargeRemaining); w.Write(EndAfterDash);
+            foreach (var p in new[] { LaunchOrigin, RouteStart, RouteEnd, BlinkPosition }) { w.Write(p.X); w.Write(p.Y); }
+            w.Write(BlinkHeight); w.Write(BlinkEvent); w.Write(LastBlastTick); w.Write(LastPulseTick); w.Write(LastDashTick); w.Write(LastLightningTick);
+            w.Write(nextPulse); w.Write(nextLightning); w.Write(random);
+            w.Write(lightning.Count); foreach (var p in lightning) { w.Write(p.X); w.Write(p.Y); }
+        }
+
+        internal void Read(BinaryReader r, Simulation sim)
+        {
+            Stage = (ThunderComboStage)r.ReadByte(); StageRemaining = r.ReadSingle(); FlightRemaining = r.ReadSingle();
+            ChargeRemaining = r.ReadSingle(); EndAfterDash = r.ReadBoolean();
+            LaunchOrigin = ReadPoint(r); RouteStart = ReadPoint(r); RouteEnd = ReadPoint(r); BlinkPosition = ReadPoint(r);
+            BlinkHeight = r.ReadSingle(); BlinkEvent = r.ReadInt32(); LastBlastTick = r.ReadInt64(); LastPulseTick = r.ReadInt64();
+            LastDashTick = r.ReadInt64(); LastLightningTick = r.ReadInt64(); nextPulse = r.ReadSingle(); nextLightning = r.ReadSingle(); random = r.ReadUInt32();
+            if (Stage > ThunderComboStage.Return || !(StageRemaining >= 0f && StageRemaining <= CameraDuration)
+                || !(FlightRemaining >= 0f && FlightRemaining <= FlightDuration) || !(ChargeRemaining >= 0f && ChargeRemaining <= FlightRemaining)
+                || !(BlinkHeight >= 0f && BlinkHeight <= FlightHeight) || BlinkEvent < 0
+                || !ValidTick(LastBlastTick, sim.Tick) || !ValidTick(LastPulseTick, sim.Tick)
+                || !ValidTick(LastDashTick, sim.Tick) || !ValidTick(LastLightningTick, sim.Tick)
+                || !(nextPulse >= 0f && nextPulse <= PulseInterval + 1e-4f) || !(nextLightning >= 0f && nextLightning <= LightningInterval + 1e-4f))
+                throw new InvalidDataException("Bad Zenitsu combo timing.");
+            lightning.Clear(); int count = r.ReadInt32();
+            if (count < 0 || count > 4 || count > 0 && LastLightningTick < 0) throw new InvalidDataException("Bad combo lightning count.");
+            for (int i = 0; i < count; i++)
+            {
+                var p = ReadPoint(r);
+                if (p.Length() > ArenaHalfSize + 0.1f) throw new InvalidDataException("Bad combo lightning position.");
+                lightning.Add(p);
+            }
+        }
+
+        internal void ValidateState(Unit caster)
+        {
+            bool dash = caster.Dash?.AbilityIndex == caster.abilities.IndexOf(DashAbility);
+            if (Stage == ThunderComboStage.Charging != (caster.Casting == this)
+                || Stage == ThunderComboStage.Dash != dash || Active && !caster.IsAlive
+                || InFlight != (FlightRemaining > 0f) || EndAfterDash && Stage < ThunderComboStage.DashPrecast
+                || Protected && (LastBlastTick < 0 || caster.Casting != null)
+                || Stage >= ThunderComboStage.DashPrecast && (!Inside(RouteStart) || !Inside(RouteEnd) || Vector2.Distance(RouteStart, RouteEnd) < 128f))
+                throw new InvalidDataException("Zenitsu combo stage does not match its unit.");
+        }
+
+        static bool Inside(Vector2 p) => Math.Abs(p.X) <= ArenaHalfSize + 0.01f && Math.Abs(p.Y) <= ArenaHalfSize + 0.01f;
+        static bool ValidTick(long tick, long now) => tick >= -1 && tick <= now;
+        static Vector2 ReadPoint(BinaryReader r)
+        {
+            var p = new Vector2(r.ReadSingle(), r.ReadSingle());
+            return Simulation.IsFinite(p) ? p : throw new InvalidDataException("Bad combo point.");
+        }
+    }
+
+    public sealed class ZenitsuComboDash : Ability
+    {
+        public ZenitsuCombo Owner { get; }
+        public float Duration { get; }
+        public float Radius { get; }
+        public float DamageMultiplier { get; }
+        public float StunDuration { get; }
+        public int Level { get; }
+
+        internal ZenitsuComboDash(ZenitsuCombo owner)
+        {
+            Owner = owner;
+            Duration = HeroData.Value("zenitsu_combo_q", "dash_duration");
+            Radius = HeroData.Value("zenitsu_combo_q", "hit_radius");
+            DamageMultiplier = HeroData.Value("zenitsu_combo_q", "damage_multiplier");
+            StunDuration = HeroData.Value("zenitsu_combo_q", "max_hit_stun_duration");
+            Level = (int)Kv1.Float(HeroData.Ability("zenitsu_combo_q"), "CombatLevel");
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.TryDash(sim, caster, target);
+        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
+        {
+            sim.ApplyDamage(caster, target, caster.Agility * DamageMultiplier * (1f - target.MagicResistance));
+            if (!target.IsAlive) return;
+            sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
+            ZenitsuD.Of(caster).MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
+        }
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) => Owner.FinishDash(sim, caster, reason);
+    }
+}

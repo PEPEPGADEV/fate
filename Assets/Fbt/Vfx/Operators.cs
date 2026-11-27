@@ -109,6 +109,8 @@ namespace Fbt.Vfx
             kv.Ignore("m_bUseNewCode", "VRF does not read it; one integration path");
         }
 
+        [ThreadStatic] static Vector3[] forcesScratch;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var g = gravity.Eval(s);
@@ -117,23 +119,44 @@ namespace Fbt.Vfx
             float stepRatio = s.PreviousStep > 0f ? dt / s.PreviousStep : 1f;
             float dragFactor = stepRatio * MathF.Pow(1f - dragValue, dt * 30f);
             var b = s.Particles;
-            var forces = new Vector3[b.Count];
-            foreach (var fg in s.Definition.ForceGenerators)
-            {
-                float k = fg.Strength(s);
-                if (k <= 0f) continue;
-                fg.MovementGravity = g;
-                fg.AddForces(s, forces, k);
-            }
+            int count = b.Count;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var forceScale = b.Floats(Field.ForceScale);
-            for (int i = 0; i < b.Count; i++)
+            var forceScale = b.TryFloats(Field.ForceScale);
+            float cForceScale = b.ConstantFloats[(int)Field.ForceScale];
+            float dt2 = dt * dt;
+            if (s.Definition.ForceGenerators.Count > 0)
             {
-                var p = pos[i];
-                var step = (p - prev[i]) * dragFactor + forceScale[i] * (dt * dt * (g + forces[i]));
-                prev[i] = p;
-                pos[i] = p + step;
+                if (forcesScratch == null || forcesScratch.Length < count) forcesScratch = new Vector3[Math.Max(count, 64)];
+                else Array.Clear(forcesScratch, 0, count);
+                var forces = forcesScratch;
+                foreach (var fg in s.Definition.ForceGenerators)
+                {
+                    float k = fg.Strength(s);
+                    if (k <= 0f) continue;
+                    fg.MovementGravity = g;
+                    fg.AddForces(s, forces, k);
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    var p = pos[i];
+                    float fs = forceScale != null ? forceScale[i] : cForceScale;
+                    var step = (p - prev[i]) * dragFactor + fs * (dt2 * (g + forces[i]));
+                    prev[i] = p;
+                    pos[i] = p + step;
+                }
+            }
+            else
+            {
+                var gdt2 = dt2 * g;
+                for (int i = 0; i < count; i++)
+                {
+                    var p = pos[i];
+                    float fs = forceScale != null ? forceScale[i] : cForceScale;
+                    var step = (p - prev[i]) * dragFactor + fs * gdt2;
+                    prev[i] = p;
+                    pos[i] = p + step;
+                }
             }
             RunConstraints(s);
         }
@@ -303,7 +326,8 @@ namespace Fbt.Vfx
 
         public PositionLock(Kv kv) : base(kv)
         {
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            // Created by ChatGPT/Codex: preserve the authored CP when the compiled transform is absent.
+            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(kv.Int("m_nControlPointNumber"), true));
             startMin = kv.Float("m_flStartTime_min", 1f);
             startMax = kv.Float("m_flStartTime_max", 1f);
             startExp = PMath.TruncateToQuarterSteps(kv.Float("m_flStartTime_exp", 1f));

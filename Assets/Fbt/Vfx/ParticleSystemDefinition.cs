@@ -42,6 +42,9 @@ namespace Fbt.Vfx
         public bool RunsInCurrentPhase(ParticleSystem s) =>
             endCapState == "PARTICLE_ENDCAP_ALWAYS_ON" || s.InEndCap == (endCapState == "PARTICLE_ENDCAP_ENDCAP_ON");
 
+        // Created by ChatGPT/Codex: a restart preserves live particles and calls only functions with restart state.
+        public virtual void Restart(ParticleSystem s) { }
+
         /// <summary>
         /// How strongly the function applies this step (VRF GetOperatorRunStrength): m_flOpStrength
         /// times the fade in/out window over the function time, 0 outside its end-cap phase.
@@ -195,6 +198,8 @@ namespace Fbt.Vfx
         public readonly List<string> Unsupported = new List<string>();
         /// <summary>The parsed file, for the importer's field audit (<see cref="KvAudit"/>).</summary>
         public readonly Dictionary<string, object> Source;
+        // Created by ChatGPT/Codex: model placement falls back only when the authored system allows it.
+        public readonly bool HitboxesFallBackToRenderBounds;
         public static readonly string[] FunctionLists =
             { "m_PreEmissionOperators", "m_Emitters", "m_Initializers", "m_Operators", "m_ForceGenerators", "m_Constraints", "m_Renderers" };
 
@@ -215,6 +220,7 @@ namespace Fbt.Vfx
             Path = path;
             Source = Kv3.Parse(text);
             var kv = new Kv(Source);
+            HitboxesFallBackToRenderBounds = kv.Bool("m_bShouldHitboxesFallbackToRenderBounds", true);
             BehaviorVersion = kv.Int("m_nBehaviorVersion");
             FirstMultipleOverride = kv.Int("m_nFirstMultipleOverride_BackwardCompat", -1);
             InitialParticles = Math.Max(0, kv.Int("m_nInitialParticles"));
@@ -254,6 +260,29 @@ namespace Fbt.Vfx
                 if (child.Path != null && !child.Disabled) child.Definition = loadChild?.Invoke(child.Path);
                 Children.Add(child);
             }
+            NeedsMainThreadStep = ComputeNeedsMainThreadStep();
+        }
+
+        /// <summary>True when stepping this tree may call Unity-bound model attachment/renderer hooks.</summary>
+        public readonly bool NeedsMainThreadStep;
+
+        bool ComputeNeedsMainThreadStep()
+        {
+            foreach (var op in Operators) if (op is SetControlPointsToModelParticles) return true;
+            foreach (var r in Renderers) if (r is RenderModels) return true;
+            foreach (var c in Children) if (!c.Disabled && c.Definition != null && c.Definition.NeedsMainThreadStep) return true;
+            return false;
+        }
+
+        /// <summary>Pre-resolves sprite sheets on every renderer layer in this tree so parallel fills never load assets.</summary>
+        public void ResolveSheets(Func<string, SpriteSheet> sheetOf)
+        {
+            if (sheetOf == null) return;
+            foreach (var r in Renderers)
+                if (r is SpriteCard card)
+                    for (int l = 0; l < card.Layers.Length; l++) card.Layers[l].ResolveSheet(sheetOf);
+            foreach (var c in Children)
+                if (!c.Disabled && c.Definition != null) c.Definition.ResolveSheets(sheetOf);
         }
 
         /// <summary>VRF ParticleBuffer.CreateConstants.</summary>
@@ -293,7 +322,6 @@ namespace Fbt.Vfx
         static void IgnoreSystemFields(Kv kv)
         {
             kv.Ignore("m_controlPointConfigurations", "editor preview setups of the control points");
-            kv.Ignore("m_bShouldHitboxesFallbackToRenderBounds", "hitbox queries; units here have no hitboxes for effects");
             kv.Ignore("m_BoundingBoxMin", "visibility bounds padding; the view draws without culling");
             kv.Ignore("m_BoundingBoxMax", "visibility bounds padding; the view draws without culling");
             kv.Ignore("m_flCullRadius", "engine culling");

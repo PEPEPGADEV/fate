@@ -194,7 +194,6 @@ namespace Fbt.Core
     /// sends a marker along that line: ProjectileDistance at ProjectileSpeed, then SlowDuration more at
     /// SlowSpeed. While it flies, the E key casts <see cref="Recast"/> (ikki_e_e). It hits nothing.
     /// </summary>
-    // shortcut: the Ikki.YH-E sound is not played (no audio yet).
     public sealed class IkkiE : Ability
     {
         public const string Name = "ikki_e";
@@ -278,7 +277,8 @@ namespace Fbt.Core
         }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            Marker != null && sim.ProjectileOf(caster, Marker) != null;
+            // Created by ChatGPT/Codex: a hidden recast cannot bypass the open book through a raw order.
+            Marker != null && IkkiR.Of(caster)?.Open != true && sim.ProjectileOf(caster, Marker) != null;
 
         public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedStrikeTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, BoostedStrikeTime);
@@ -304,7 +304,8 @@ namespace Fbt.Core
             int level = IkkiCommon.Level(caster, CombatLevel);
             foreach (var u in sim.Units)
             {
-                if (!u.IsAlive || u.Team == caster.Team) continue;
+                // Created by ChatGPT/Codex: book W ignores area strikes.
+                if (!u.IsAlive || u.Team == caster.Team || u.IsDirectOnly) continue;
                 // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
@@ -324,9 +325,8 @@ namespace Fbt.Core
     /// TeleportCooldown; a Q hit makes the blink ready again.
     /// </summary>
     // shortcut: once per round is the 60 s custom_cooldown until rounds exist (Lua SetActivated(false) at the cast).
-    // shortcut: F-F (ikki_f_f) is not ported: only Ikki's relic item unlocks it, and there are no items.
-    // shortcut: the Ikki.ikki_F / YY-EXG sounds are not played; the boost's movespeed limit 750 is not
-    // ported (nothing else changes speed); the blink does not settle out of hulls (FindClearSpaceForUnit).
+    // shortcut: the boost's movespeed limit 750 is not ported (nothing else changes speed).
+    // The blink does not settle out of hulls (FindClearSpaceForUnit).
     public sealed class IkkiF : Ability
     {
         public const string Name = "ikki_f";
@@ -339,6 +339,9 @@ namespace Fbt.Core
         public int LevelBonus { get; set; }
         public float TeleportRange { get; set; }
         public float TeleportCooldown { get; set; }
+        // Created by ChatGPT/Codex: F's second press uses its own cooldown while the buff lasts.
+        public IkkiFF Dash { get; internal set; }
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) => IkkiCommon.Boosted(caster) && Dash != null ? Dash : this;
 
         public static IkkiF FromData() => new IkkiF
         {
@@ -385,6 +388,8 @@ namespace Fbt.Core
             var direction = point - Parent.Position;
             float distance = direction.Length();
             if (!BlinkReady || distance <= 0.001f) return false;
+            // Created by ChatGPT/Codex.
+            ZenitsuE.Displace(sim, Parent);
             direction /= distance;
             Parent.LastBlinkFrom = Parent.Position;
             Parent.LastBlinkTick = sim.Tick;
@@ -435,7 +440,8 @@ namespace Fbt.Core
             float minDot = MathF.Cos(angle * MathF.PI / 360f);
             foreach (var u in sim.Units)
             {
-                if (u == caster || !u.IsAlive || (!bothTeams && u.Team == caster.Team)) continue;
+                // Created by ChatGPT/Codex: book W ignores area strikes.
+                if (u == caster || !u.IsAlive || u.IsDirectOnly || (!bothTeams && u.Team == caster.Team)) continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
                 if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);

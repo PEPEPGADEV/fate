@@ -12,21 +12,45 @@ namespace Fbt.Core
         /// <summary>Ikki's entry in ikki.kv.</summary>
         public const string IkkiHero = "npc_dota_hero_juggernaut_template";
 
+        // Created by ChatGPT/Codex.
+        public const string Zenitsu = "zenitsu";
+        public const string ZenitsuHero = "npc_dota_hero_zuus_template";
+
+        // Created by ChatGPT/Codex: the playable hero keys are also used to validate lobby picks.
+        public static string HeroKey(string loadout) => loadout switch
+        {
+            Ikki => IkkiHero,
+            Zenitsu => ZenitsuHero,
+            _ => null,
+        };
+
         static readonly int[] NoSlots = new int[0];
         static readonly int[] ProtoSlots = { 0 };
-        // Q W E F: E's recast (3) is cast through E's slot, so it has none.
-        static readonly int[] IkkiSlots = { 0, 1, 2, 4 };
+        // Created by ChatGPT/Codex: Q W E R D F T; hidden recasts keep their existing indexes.
+        static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10 };
+        // Created by ChatGPT/Codex: new skills are appended to preserve existing input indexes.
+        static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
 
-        /// <summary>Ability index behind each key slot, in key order (the view binds keys and draws icons by it).</summary>
+        /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
         public static System.Collections.Generic.IReadOnlyList<int> Slots(string loadout) => loadout switch
         {
             Proto => ProtoSlots,
             Ikki => IkkiSlots,
+            Zenitsu => ZenitsuSlots,
             _ => NoSlots,
         };
 
         internal static void Apply(Unit unit)
         {
+            // Created by ChatGPT/Codex: hero stats are reconstructed from the same KV on both peers.
+            string key = HeroKey(unit.Loadout);
+            if (key != null)
+            {
+                var hero = HeroData.Hero(key);
+                unit.BaseAgility = Kv1.Float(hero, "AttributeBaseAgility");
+                unit.MagicResistance = Kv1.Float(hero, "MagicalResistance", 0f) / 100f;
+            }
+
             switch (unit.Loadout)
             {
                 case null:
@@ -35,8 +59,6 @@ namespace Fbt.Core
                     unit.AddAbility(new LinearDash { Cooldown = 2f });
                     return;
                 case Ikki:
-                    // shortcut: base attributes only; hero levels and stat gains come with rounds.
-                    unit.BaseAgility = Kv1.Float(HeroData.Hero(IkkiHero), "AttributeBaseAgility");
                     unit.AddAbility(IkkiQ.FromData());
                     unit.AddAbility(IkkiW.FromData());
                     // Slot 2 is E; its recast lives in slot 3 and is cast through E's slot (IkkiE.ActiveForm).
@@ -44,8 +66,47 @@ namespace Fbt.Core
                     e.Recast = unit.AddAbility(IkkiEE.FromData());
                     e.Recast.Marker = e;
                     e.Recast.CastFrom = e;
-                    // Slot 4 is F (Combat Boost); D (slot 4 in the addon's order) is not ported yet.
+                    // Slot 4 is F (Combat Boost).
                     unit.AddAbility(IkkiF.FromData());
+                    // Created by ChatGPT/Codex: book dashes cast through the original Q/W/E slots.
+                    var book = unit.AddAbility(new IkkiR());
+                    book.Dashes = new[]
+                    {
+                        unit.AddAbility(IkkiBookDash.FromData(IkkiBookDash.Q)),
+                        unit.AddAbility(IkkiBookDash.FromData(IkkiBookDash.W)),
+                        unit.AddAbility(IkkiBookDash.FromData(IkkiBookDash.E)),
+                    };
+                    for (int i = 0; i < book.Dashes.Length; i++) book.Dashes[i].CastFrom = unit.Abilities[i];
+                    // Created by ChatGPT/Codex: append D to preserve existing input indexes.
+                    unit.AddAbility(IkkiD.FromData());
+                    // Created by ChatGPT/Codex: T is available in both regular and book panels.
+                    unit.AddAbility(IkkiT.FromData());
+                    // Created by ChatGPT/Codex: append F-F without changing existing input indexes.
+                    var boost = (IkkiF)unit.Abilities[4];
+                    boost.Dash = unit.AddAbility(IkkiFF.FromData());
+                    boost.Dash.CastFrom = boost;
+                    return;
+                // Created by ChatGPT/Codex.
+                case Zenitsu:
+                    unit.AddAbility(ZenitsuQ.FromData());
+                    unit.AddAbility(ZenitsuD.FromData());
+                    unit.AddAbility(ZenitsuW.FromData());
+                    // Created by ChatGPT/Codex.
+                    unit.AddAbility(ZenitsuE.FromData());
+                    // Created by ChatGPT/Codex: route helpers swap Q/W only during F's charge.
+                    var godspeed = unit.AddAbility(ZenitsuF.FromData());
+                    godspeed.RouteQ = unit.AddAbility(new ZenitsuRouteOrder(godspeed, false));
+                    godspeed.RouteW = unit.AddAbility(new ZenitsuRouteOrder(godspeed, true));
+                    godspeed.RouteQ.CastFrom = unit.Abilities[0];
+                    godspeed.RouteW.CastFrom = unit.Abilities[2];
+                    // Created by ChatGPT/Codex: append R after F's hidden route actions.
+                    unit.AddAbility(ZenitsuR.FromData());
+                    // Created by ChatGPT/Codex: T follows R without shifting existing orders.
+                    unit.AddAbility(ZenitsuT.FromData());
+                    // Created by ChatGPT/Codex: G and its hidden Q retain all previous ability indexes.
+                    var combo = unit.AddAbility(ZenitsuCombo.FromData());
+                    combo.DashAbility = unit.AddAbility(new ZenitsuComboDash(combo));
+                    combo.DashAbility.CastFrom = unit.Abilities[0];
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

@@ -13,11 +13,9 @@ MonoBehaviour:
   m_Name: models
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxModelTable
   entries:
-  - path: models/heroes/cunzheng1/cunzheng1.vmdl
-    model: {fileID: 919132149155446097, guid: bbec659468805994b8018080fdc2bb6a, type: 3}
   - path: models/heroes/ikki/htyh2222.vmdl
     model: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
-  - path: models/heroes/qiye1/qiye1.vmdl
-    model: {fileID: 919132149155446097, guid: 69d487337b280f747a3a21c86aa10159, type: 3}
   - path: models/heroes/zenitsu/herogmzenitsu.vmdl
     model: {fileID: 919132149155446097, guid: 470d7f71567cc5e4780685d840582208, type: 3}
+  - path: models/particle/sphere.vmdl
+    model: {fileID: 4724861953703688885, guid: d1e6ba3a491074841a08f5e28465aefd, type: 3}

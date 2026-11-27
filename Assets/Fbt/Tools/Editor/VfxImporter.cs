@@ -21,10 +21,12 @@ namespace Fbt.Tools
     /// </summary>
     static class VfxImporter
     {
-        // The user's machine; same paths as CLAUDE.md "Source project".
+        // The user's machine; same paths as AGENTS.md "Source project".
         const string Addon = @"H:\mcp\fate_balance_tendency";
         const string Cli = @"H:\mcp\source2viewer\Source2Viewer-CLI.exe";
         const string DotaPak = @"H:\SteamLibrary\steamapps\common\dota 2 beta\game\dota\pak01_dir.vpk";
+        // Created by ChatGPT/Codex: shared Valve flare textures live in core, outside Dota's VPK.
+        const string CorePak = @"H:\SteamLibrary\steamapps\common\dota 2 beta\game\core\pak01_dir.vpk";
 
         const string OutRoot = "Assets/Art/Vfx/Resources/vfx";
         const string ReportPath = "Assets/Art/Vfx/coverage.txt";
@@ -40,6 +42,18 @@ namespace Fbt.Tools
                 if (Directory.Exists(particleCache)) Directory.Delete(particleCache, true);
                 RunCli($"-i \"{Path.Combine(Addon, "game", "particles")}\" --recursive -d -o \"{particleCache}\" --threads 8");
 
+                // Created by ChatGPT/Codex: vpcf66 text is already canonical; preserve edits newer than the compiled addon.
+                string contentRoot = Path.Combine(Addon, "content");
+                foreach (string source in Directory.GetFiles(Path.Combine(contentRoot, "particles"), "*.vpcf", SearchOption.AllDirectories))
+                {
+                    string text = File.ReadAllText(source);
+                    int headerEnd = text.IndexOf('\n');
+                    if (headerEnd < 0 || !text.StartsWith("<!-- kv3 ") || !text.Substring(0, headerEnd).Contains("format:vpcf66:")) continue;
+                    string destination = Path.Combine(Cache, source.Substring(contentRoot.Length + 1).ToLowerInvariant());
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    File.WriteAllText(destination, text);
+                }
+
                 var (effects, missing) = Closure(particleCache);
                 EditorUtility.DisplayProgressBar("VFX import", $"Copying {effects.Count} effects", 0.3f);
                 if (Directory.Exists(OutRoot)) Directory.Delete(OutRoot, true);
@@ -51,8 +65,8 @@ namespace Fbt.Tools
                 }
 
                 var textures = effects
-                    .SelectMany(p => Regex.Matches(File.ReadAllText(Path.Combine(Cache, p)), "resource:\"([^\"]+\\.vtex)\"").Cast<Match>())
-                    .Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().ToList();
+                    .SelectMany(p => TextureDependencies(File.ReadAllText(Path.Combine(Cache, p))))
+                    .Distinct().ToList();
                 EditorUtility.DisplayProgressBar("VFX import", $"Extracting {textures.Count} textures", 0.5f);
                 var missingTextures = ExtractTextures(textures);
 
@@ -70,6 +84,15 @@ namespace Fbt.Tools
             {
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        // Created by ChatGPT/Codex: renderer defaults are real dependencies even when omitted from the vpcf.
+        static IEnumerable<string> TextureDependencies(string text)
+        {
+            var definition = new ParticleSystemDefinition("import textures", text, null);
+            var explicitPaths = Regex.Matches(text, "resource:\"([^\"]+\\.vtex)\"").Cast<Match>().Select(m => m.Groups[1].Value);
+            return explicitPaths.Concat(definition.Renderers.OfType<SpriteCard>().SelectMany(r => r.Layers).Select(l => l.Texture))
+                .Where(p => !string.IsNullOrEmpty(p)).Select(p => p.ToLowerInvariant()).Distinct();
         }
 
         /// <summary>Effects the scripts name, plus their children, as lowercase "particles/....vpcf".</summary>
@@ -152,6 +175,14 @@ namespace Fbt.Tools
                 string path = source.Substring(content.Length + 1).Replace('\\', '/').ToLowerInvariant();
                 table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx) });
             }
+            // Created by ChatGPT/Codex: converted stock meshes keep their explicit Source path.
+            foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                var stock = prefab.GetComponent<Fbt.View.ParticleModelSkins>();
+                if (stock != null && !string.IsNullOrEmpty(stock.SourcePath))
+                    table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = stock.SourcePath, model = prefab });
+            }
             AssetDatabase.DeleteAsset(ModelTablePath);
             AssetDatabase.CreateAsset(table, ModelTablePath);
             return table;
@@ -176,6 +207,15 @@ namespace Fbt.Tools
             // One call per batch keeps the command line short.
             for (int k = 0; k < fromDota.Count; k += 40)
                 RunCli($"-i \"{DotaPak}\" -f \"{string.Join(",", fromDota.Skip(k).Take(40))}\" -d -o \"{texCache}\"");
+
+            // Created by ChatGPT/Codex: retry unresolved stock dependencies in the engine's shared package.
+            var fromCore = fromDota.Where(t =>
+            {
+                string stem = Path.Combine(texCache, t.Substring(0, t.Length - ".vtex_c".Length));
+                return !File.Exists(stem + ".png") && !File.Exists(stem + ".tga") && !File.Exists(stem + ".mks");
+            }).ToList();
+            for (int k = 0; k < fromCore.Count; k += 40)
+                RunCli($"-i \"{CorePak}\" -f \"{string.Join(",", fromCore.Skip(k).Take(40))}\" -d -o \"{texCache}\"");
 
             var missing = new List<string>();
             foreach (var t in textures)
@@ -205,6 +245,9 @@ namespace Fbt.Tools
                 ? RunCliOutput($"-i \"{compiled}\" --block DATA")
                 : RunCliOutput($"-i \"{DotaPak}\" --vpk_filepath \"{vtexPath}_c\" --block DATA");
             var sheet = ParseSheetDump(dump, out int width, out int height);
+            // Created by ChatGPT/Codex: core can also supply animated sprite sheets.
+            if (sheet.Count == 0 && !File.Exists(compiled))
+                sheet = ParseSheetDump(RunCliOutput($"-i \"{CorePak}\" --vpk_filepath \"{vtexPath}_c\" --block DATA"), out width, out height);
             if (sheet.Count == 0) { Debug.LogWarning($"VFX: no sheet data in {vtexPath}"); return; }
 
             // Frame files per sequence, in .mks order (the order of the sheet's sequences); "sequence N" carries the id.

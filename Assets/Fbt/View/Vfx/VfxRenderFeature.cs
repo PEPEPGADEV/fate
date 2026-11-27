@@ -15,24 +15,35 @@ namespace Fbt.View
     {
         sealed class Pass : ScriptableRenderPass
         {
-            sealed class Data { public System.Collections.Generic.List<VfxPlayer.DrawCall> Draws; }
+            sealed class Data
+            {
+                public System.Collections.Generic.List<VfxPlayer.DrawCall> Draws;
+                public VfxPlayer.CameraGlobals Globals;
+            }
 
             public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
             {
                 var camera = frameData.Get<UniversalCameraData>();
-                var draws = VfxPlayer.Collect(camera.camera);
+                var draws = VfxPlayer.Collect(camera.camera, out var globals);
                 if (draws == null || draws.Count == 0) return;
                 var resources = frameData.Get<UniversalResourceData>();
                 using var builder = renderGraph.AddRasterRenderPass<Data>("Fbt VFX", out var data);
                 data.Draws = draws;
+                data.Globals = globals;
                 builder.SetRenderAttachment(resources.activeColorTexture, 0);
                 builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
                 builder.UseAllGlobalTextures(true);
+                builder.AllowGlobalStateModification(true);
                 builder.AllowPassCulling(false);
                 builder.SetRenderFunc((Data d, RasterGraphContext ctx) =>
                 {
-                    foreach (var draw in d.Draws)
+                    VfxPlayer.BindGlobals(ctx.cmd, d.Globals);
+                    for (int i = 0; i < d.Draws.Count; i++)
+                    {
+                        var draw = d.Draws[i];
+                        ctx.cmd.SetGlobalFloat(VfxPlayer.IdRecordBase, draw.RecordBase);
                         ctx.cmd.DrawProcedural(Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                    }
                 });
             }
         }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -10,6 +11,8 @@ namespace Fbt.Core
         {
             w.Write(Tick);
             w.Write(wtf);
+            // Created by ChatGPT/Codex: preserve moving-attack creation order across snapshots.
+            w.Write(nextAttackId);
             w.Write(units.Count);
             foreach (var u in units)
             {
@@ -59,9 +62,31 @@ namespace Fbt.Core
                 w.Write(u.CastRemaining);
                 Write(w, u.CastTarget.Point);
                 w.Write(u.CastTarget.Unit?.Id ?? -1);
+                // Created by ChatGPT/Codex.
+                w.Write(u.CastTarget.Angle);
 
                 w.Write(u.abilities.Count);
                 foreach (var a in u.abilities) w.Write(a.CooldownRemaining);
+                // Created by ChatGPT/Codex: replay book swaps and queued toggles with the same state.
+                if (IkkiR.Of(u) is IkkiR book) { w.Write(book.Open); w.Write(book.QueuedToggles); }
+                // Created by ChatGPT/Codex: passive proc events do not replace cast events.
+                if (IkkiD.Of(u) is IkkiD passive) w.Write(passive.LastProcTick);
+                // Created by ChatGPT/Codex: sequence stages, cast slows, buffered orders and surviving delayed hits.
+                IkkiT.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: F-F phases and effect events survive prediction replay.
+                IkkiFF.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: Zenitsu's reserve and pending marks travel with the loadout.
+                ZenitsuD.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: E's drag, paired flight and presentation events.
+                ZenitsuE.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: F's recorded route, release timer and presentation events.
+                ZenitsuF.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: R's launch, circle, windup and vertical ownership.
+                ZenitsuR.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: T retains the target, charge, phases and events.
+                ZenitsuT.Of(u)?.Write(w);
+                // Created by ChatGPT/Codex: combo clocks, route, random stream and view events.
+                ZenitsuCombo.Of(u)?.Write(w);
 
                 w.Write(u.Dash != null);
                 if (u.Dash != null)
@@ -78,11 +103,27 @@ namespace Fbt.Core
                     w.Write(p.CollisionRadius);
                     w.Write(p.Level);
                     w.Write(p.StopOnHit);
+                    w.Write(p.NoUnitHits);
+                    w.Write(p.KeepFacing);
+                    // Created by ChatGPT/Codex: repeated route hits resume at the same leg after correction.
+                    w.Write(p.HitPerPathSegment);
+                    if (p.HitPerPathSegment) w.Write(d.HitSegmentIndex);
+                    w.Write(p.AccelerationDuration);
+                    w.Write(p.AccelerationStart);
                     w.Write(d.Elapsed);
+                    d.Clock.Write(w);
                     w.Write(d.Parried);
                     w.Write(d.IgnoreId);
                     w.Write(u.Dash.hitIds.Count);
                     foreach (var id in u.Dash.hitIds) w.Write(id);
+                    // Created by ChatGPT/Codex: resume W at its current waypoint after reconciliation.
+                    if (d.Waypoints != null)
+                    {
+                        w.Write(d.Waypoints.Length);
+                        w.Write(d.WaypointIndex);
+                        Write(w, d.RouteEndFacing);
+                        foreach (var point in d.Waypoints) Write(w, point);
+                    }
                 }
 
                 w.Write(u.modifiers.Count);
@@ -109,6 +150,7 @@ namespace Fbt.Core
                 w.Write(p.Duration);
                 w.Write(p.Traveled);
                 w.Write(p.Elapsed);
+                p.Clock.Write(w);
                 w.Write(p.SlowAfter);
                 w.Write(p.SlowSpeed);
             }
@@ -119,6 +161,9 @@ namespace Fbt.Core
         {
             Tick = r.ReadInt64();
             wtf = r.ReadBoolean();
+            // Created by ChatGPT/Codex: network ids and attack clocks are validated before use.
+            nextAttackId = r.ReadInt32();
+            if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
             int count = r.ReadInt32();
             if (count < units.Count || count > 4096) throw new InvalidDataException($"Bad unit count {count}.");
             for (int i = 0; i < count; i++)
@@ -145,7 +190,7 @@ namespace Fbt.Core
                 u.LastExecuteTick = r.ReadInt64();
                 u.LastDashAbility = ReadAbilityIndex(r, u);
                 byte dashEnd = r.ReadByte();
-                u.LastDashEnd = dashEnd <= (byte)DashEnd.Interrupted ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
+                u.LastDashEnd = dashEnd <= (byte)DashEnd.Parried ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
                 u.LastDashEndTick = r.ReadInt64();
                 u.LastParriedTick = r.ReadInt64();
                 u.LastBlinkTick = r.ReadInt64();
@@ -172,11 +217,44 @@ namespace Fbt.Core
                 int casting = r.ReadInt32();
                 u.CastRemaining = r.ReadSingle();
                 var castPoint = ReadVector(r);
-                u.CastTarget = new CastTarget(castPoint, GetUnit(r.ReadInt32()));
+                var castUnit = GetUnit(r.ReadInt32());
+                // Created by ChatGPT/Codex: snapshots cross the same finite-angle boundary as orders.
+                float castAngle = r.ReadSingle();
+                if (!float.IsFinite(castAngle)) throw new InvalidDataException("Bad cast angle.");
+                u.CastTarget = new CastTarget(castPoint, castUnit, castAngle);
                 u.Casting = casting < 0 ? null : u.abilities[CheckIndex(casting, u.abilities.Count)];
 
                 CheckCount(r.ReadInt32(), u.abilities.Count);
                 foreach (var a in u.abilities) a.CooldownRemaining = r.ReadSingle();
+                // Created by ChatGPT/Codex: reject invalid queued counts from a snapshot.
+                if (IkkiR.Of(u) is IkkiR book)
+                {
+                    book.Open = r.ReadBoolean();
+                    book.QueuedToggles = r.ReadByte();
+                    if (book.QueuedToggles > 2) throw new InvalidDataException("Bad book toggle queue.");
+                }
+                // Created by ChatGPT/Codex.
+                if (IkkiD.Of(u) is IkkiD passive)
+                {
+                    passive.LastProcTick = r.ReadInt64();
+                    if (passive.LastProcTick < -1 || passive.LastProcTick > Tick) throw new InvalidDataException("Bad passive proc tick.");
+                }
+                // Created by ChatGPT/Codex.
+                IkkiT.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                IkkiFF.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuD.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuE.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuF.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuR.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuT.Of(u)?.Read(r, this, u);
+                // Created by ChatGPT/Codex.
+                ZenitsuCombo.Of(u)?.Read(r, this);
 
                 u.Dash = null;
                 if (r.ReadBoolean())
@@ -188,14 +266,51 @@ namespace Fbt.Core
                     {
                         Duration = r.ReadSingle(), HitRadius = r.ReadSingle(), ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
                         CollisionRadius = r.ReadSingle(), Level = r.ReadInt32(), StopOnHit = r.ReadBoolean(),
+                        NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
                     };
-                    if (!IsFinite(destination) || !(speed > 0f) || float.IsNaN(p.Duration) || p.Level < 0 || p.Level > 6)
+                    // Created by ChatGPT/Codex.
+                    p.HitPerPathSegment = r.ReadBoolean();
+                    int hitSegment = p.HitPerPathSegment ? r.ReadInt32() : -1;
+                    if (p.HitPerPathSegment && (ability < 0 || !(u.abilities[ability] is ZenitsuT tRoute) || tRoute.Stage != ThunderDanceStage.Passes))
+                        throw new InvalidDataException("Repeated hits without a T route.");
+                    p.AccelerationDuration = r.ReadSingle(); p.AccelerationStart = r.ReadSingle();
+                    if (!IsFinite(destination) || !(speed > 0f) || float.IsNaN(p.Duration) || p.Level < 0 || p.Level > 6
+                        || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
+                        || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f))
                         throw new InvalidDataException("Bad dash.");
-                    var dash = new DashState(destination, speed, ability, p) { Elapsed = r.ReadSingle(), Parried = r.ReadBoolean() };
+                    var dash = new DashState(destination, speed, ability, p) { Elapsed = r.ReadSingle(), HitSegmentIndex = hitSegment };
+                    dash.Clock = AttackClock.Read(r, this, nextAttackId);
+                    dash.Parried = r.ReadBoolean();
                     int ignore = r.ReadInt32();
                     dash.IgnoreId = ignore == -1 || GetUnit(ignore) != null ? ignore : throw new InvalidDataException("Bad dash ignore.");
                     int hits = CheckCount(r.ReadInt32(), -1);
                     for (int i = 0; i < hits; i++) dash.hitIds.Add(r.ReadInt32());
+                    // Created by ChatGPT/Codex.
+                    if (ability >= 0 && (u.abilities[ability] is ZenitsuW || u.abilities[ability] is ZenitsuF
+                        || u.abilities[ability] is ZenitsuR launch && launch.Stage == ThunderLaunchStage.Circle
+                        || u.abilities[ability] is ZenitsuT dance && dance.Routed))
+                    {
+                        int pointCount = r.ReadInt32(), index = r.ReadInt32();
+                        var facing = ReadVector(r);
+                        int maxPoints = u.abilities[ability] is ZenitsuW zigzag ? zigzag.MaxJumps
+                            : u.abilities[ability] is ZenitsuF route ? route.MaxSegments
+                            : u.abilities[ability] is ZenitsuT t ? t.MaxRoutePoints : ZenitsuR.CirclePoints;
+                        if (pointCount < 1 || pointCount > maxPoints || index < 0 || index >= pointCount || !IsFinite(facing))
+                            throw new InvalidDataException("Bad W route.");
+                        dash.Waypoints = new Vector2[pointCount];
+                        // Created by ChatGPT/Codex: a contact history cannot refer to a future route leg.
+                        if (p.HitPerPathSegment && (hitSegment < -1 || hitSegment > index))
+                            throw new InvalidDataException("Bad dash hit segment.");
+                        dash.WaypointIndex = index;
+                        dash.RouteEndFacing = facing;
+                        dash.Segments = new List<DashSegment>();
+                        for (int i = 0; i < pointCount; i++)
+                        {
+                            var point = ReadVector(r);
+                            dash.Waypoints[i] = IsFinite(point) ? point : throw new InvalidDataException("Bad W waypoint.");
+                        }
+                        if (dash.Waypoints[index] != destination) throw new InvalidDataException("Bad W destination.");
+                    }
                     u.Dash = dash;
                 }
 
@@ -210,6 +325,20 @@ namespace Fbt.Core
                     m.Read(r);
                     u.modifiers.Add(m);
                 }
+                // Created by ChatGPT/Codex: reject phantom F-F windups/protection without the matching dash.
+                IkkiFF.Of(u)?.ValidateState(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuD.Of(u)?.ValidateDash(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuE.Of(u)?.ValidateState(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuF.Of(u)?.ValidateState(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuR.Of(u)?.ValidateState(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuT.Of(u)?.ValidateState(u);
+                // Created by ChatGPT/Codex.
+                ZenitsuCombo.Of(u)?.ValidateState(u);
             }
 
             nextProjectileId = r.ReadInt32();
@@ -228,6 +357,7 @@ namespace Fbt.Core
                 p.Duration = r.ReadSingle();
                 p.Traveled = r.ReadSingle();
                 p.Elapsed = r.ReadSingle();
+                p.Clock = AttackClock.Read(r, this, nextAttackId);
                 p.SlowAfter = r.ReadSingle();
                 p.SlowSpeed = r.ReadSingle();
                 if (!IsFinite(p.Position) || !(p.Speed >= 0f) || !(p.Distance >= 0f) || !(p.Duration >= 0f) || float.IsNaN(p.Traveled)

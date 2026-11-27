@@ -12,28 +12,72 @@ namespace Fbt.View
         readonly UnityParticleModel model;
         readonly Transform instance;
         readonly Animation animation;
+        // Created by ChatGPT/Codex: bind the live skeleton once; read its evaluated transforms on each particle step.
+        readonly Transform[] bones;
+        // Per-frame snapshot captured on the main thread so parallel particle stepping reads pure C# data.
+        int snapshotFrame = -1;
+        bool useSnapshot;
+        System.Numerics.Matrix4x4 cachedTransform;
+        System.Numerics.Matrix4x4[] cachedBonePose;
+        float cachedScale, cachedSequenceRate;
+        int cachedSequenceIndex;
+
+        public IParticleModel Model => model;
+        public System.Numerics.Matrix4x4 Transform => useSnapshot ? cachedTransform : UnityParticleModel.SourceTransform(instance);
+        public void GetBonePose(System.Numerics.Matrix4x4[] pose)
+        {
+            if (useSnapshot && cachedBonePose != null && cachedBonePose.Length == pose.Length)
+                System.Array.Copy(cachedBonePose, pose, pose.Length);
+            else
+                model.GetPose(instance, bones, pose);
+        }
 
         public SceneModelObject(UnityParticleModel model, GameObject instance)
         {
             this.model = model;
             this.instance = instance.transform;
             animation = instance.GetComponent<Animation>();
+            bones = model.FindBones(this.instance);
         }
 
-        public float Scale
+        /// <summary>Captures transform, pose and animation state once per frame on the main thread for worker-thread reads.</summary>
+        internal void BeginFrame(int frame)
         {
-            get
+            if (snapshotFrame == frame) return;
+            snapshotFrame = frame;
+            useSnapshot = true;
+            cachedTransform = UnityParticleModel.SourceTransform(instance);
+            cachedScale = ReadScale();
+            if (Active(out var state))
             {
-                var s = instance.lossyScale;
-                var p = model.Prefab.transform.localScale;
-                float prefab = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
-                return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefab > 0f ? prefab : 1f);
+                cachedSequenceIndex = IndexOf(state.clip);
+                cachedSequenceRate = animation.enabled ? state.speed : 0f;
             }
+            else
+            {
+                cachedSequenceIndex = -1;
+                cachedSequenceRate = 1f;
+            }
+            int boneCount = model.Geometry.BindPose.Length;
+            if (cachedBonePose == null || cachedBonePose.Length != boneCount) cachedBonePose = new System.Numerics.Matrix4x4[boneCount];
+            model.GetPose(instance, bones, cachedBonePose);
         }
 
-        public int SequenceIndex => Active(out var state) ? IndexOf(state.clip) : -1;
+        internal void EndFrame() => useSnapshot = false;
 
-        public float SequenceRate => !Active(out var state) ? 1f : animation.enabled ? state.speed : 0f;
+        public float Scale => useSnapshot ? cachedScale : ReadScale();
+
+        float ReadScale()
+        {
+            var s = instance.lossyScale;
+            var p = model.Prefab.transform.localScale;
+            float prefab = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
+            return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefab > 0f ? prefab : 1f);
+        }
+
+        public int SequenceIndex => useSnapshot ? cachedSequenceIndex : (Active(out var state) ? IndexOf(state.clip) : -1);
+
+        public float SequenceRate => useSnapshot ? cachedSequenceRate : (!Active(out var state) ? 1f : animation.enabled ? state.speed : 0f);
 
         // The playing state with the most weight, as VRF reads the controller's active animation.
         bool Active(out AnimationState active)

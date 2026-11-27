@@ -134,6 +134,12 @@
 			}
 		},
 		{
+			_class = "C_INIT_PositionOffset"
+			m_OffsetMin = [ 0.0, 0.0, 5.0 ]
+			m_OffsetMax = [ 0.0, 0.0, 5.0 ]
+			m_bDisableOperator = true
+		},
+		{
 			_class = "C_INIT_InitFloat"
 			m_InputValue = 
 			{
@@ -252,13 +258,27 @@
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_streaks.vpcf"
 		},
 		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_groundmodel.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_out.vpcf"
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_electric.vpcf"
 		},
 		{
+			m_ChildRef = resource:"particles/econ/items/earthshaker/baron_minotaur/baron_minotaur_fissure_ground.vpcf"
+			m_flDelay = 0.1
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_release_rocks.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_g/zenitsu_g_release_streaks.vpcf"
+			m_flDelay = 0.1
+			m_bDisableChild = true
 		},
 	]
 }

@@ -5,6 +5,16 @@ namespace Fbt.Core.Tests
 {
     public class VmdlModelTests
     {
+        // Created by ChatGPT/Codex: hitboxes stay in source bone coordinates; the view applies FBX units once.
+        [Test]
+        public void Parse_ReadsNamedHitboxSetsAndTheirBoneBounds()
+        {
+            var model = VmdlModel.Parse(@"{ children = [ { _class = ""HitboxSet"" name = ""head"" children = [
+                { _class = ""Hitbox"" parent_bone = ""Bip_Head"" hitbox_mins = [-1,-2,-3] hitbox_maxs = [4,5,6] } ] } ] }");
+            Assert.AreEqual(1,model.Hitboxes.Count); Assert.AreEqual("head",model.Hitboxes[0].Set); Assert.AreEqual("Bip_Head",model.Hitboxes[0].Bone);
+            Assert.AreEqual(new System.Numerics.Vector3(-1,-2,-3),model.Hitboxes[0].Min);
+            Assert.AreEqual(new System.Numerics.Vector3(4,5,6),model.Hitboxes[0].Max);
+        }
         // Trimmed from htyh2222.vmdl, same structure.
         const string Sample = @"<!-- kv3 encoding:text:version{e21c7f3c} format:modeldoc41:version{12fc9d44} -->
 {

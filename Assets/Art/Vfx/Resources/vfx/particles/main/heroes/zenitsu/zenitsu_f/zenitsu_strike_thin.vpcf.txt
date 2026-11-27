@@ -32,7 +32,7 @@
 	[
 		{
 			_class = "C_OP_SetSimulationRate"
-			m_flSimulationScale = 
+			m_flSimulationScale =
 			{
 				m_nType = "PF_TYPE_CONTROL_POINT_COMPONENT"
 				m_nMapType = "PF_MAP_TYPE_REMAP"
@@ -66,6 +66,12 @@
 			{
 				m_nEndControlPointNumber = 1
 			}
+		},
+		{
+			_class = "C_INIT_RandomColor"
+			m_ColorMin = [ 255, 205, 65, 255 ]
+			m_ColorMax = [ 255, 252, 220, 255 ]
+			m_bDisableOperator = true
 		},
 		{
 			_class = "C_INIT_InitFloat"

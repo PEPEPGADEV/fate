@@ -28,6 +28,9 @@ namespace Fbt.View
             public GameObject Root;
             public Animation Animation;
             public Renderer[] Renderers;
+            // Created by ChatGPT/Codex.
+            public int Skin = -1;
+            public Material[][] DefaultMaterials;
             public readonly Dictionary<int, PosedModelObject> Objects = new Dictionary<int, PosedModelObject>();
         }
 
@@ -106,11 +109,19 @@ namespace Fbt.View
         /// <summary>A pooled copy as the object a control point is bound to: its scale and the sequence it is posed in.</summary>
         sealed class PosedModelObject : IParticleModelObject
         {
+            // Created by ChatGPT/Codex: a pooled, sampled model also exposes the pose its particles follow.
+            readonly UnityParticleModel model;
+            readonly Transform[] bones;
+            public IParticleModel Model => model;
+            public System.Numerics.Matrix4x4 Transform => UnityParticleModel.SourceTransform(root);
+            public void GetBonePose(System.Numerics.Matrix4x4[] pose) => model.GetPose(root, bones, pose);
             readonly Transform root;
             readonly float prefabScale;
             public PosedModelObject(Transform root, IParticleModel model, int sequence)
             {
                 this.root = root;
+                this.model = (UnityParticleModel)model;
+                bones = this.model.FindBones(root);
                 var p = (model as UnityParticleModel)?.Prefab.transform.localScale ?? Vector3.one;
                 prefabScale = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
                 SequenceIndex = sequence;
@@ -137,6 +148,15 @@ namespace Fbt.View
             var copy = copies[used];
             copy.Root.SetActive(true);
             SetTransform(copy.Root.transform, instance.Transform);
+            // Created by ChatGPT/Codex: a selected Source skin replaces the prefab's own material.
+            if (renderer.OverrideMaterial == null && copy.Skin != instance.Skin)
+            {
+                copy.Skin = instance.Skin;
+                string path = model.MaterialForSkin(instance.Skin);
+                for (int i = 0; i < copy.Renderers.Length; i++)
+                    if (path != null) copy.Renderers[i].sharedMaterial = Override(path).Material;
+                    else copy.Renderers[i].sharedMaterials = copy.DefaultMaterials[i];
+            }
 
             if (instance.Sequence >= 0 && copy.Animation != null)
             {
@@ -193,7 +213,10 @@ namespace Fbt.View
                 if (renderer.DisableShadows) r.shadowCastingMode = ShadowCastingMode.Off;
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            return new Copy { Root = root, Animation = anim, Renderers = renderers };
+            // Created by ChatGPT/Codex: restore own materials when switching from a mapped skin to the default.
+            var defaults = new Material[renderers.Length][];
+            for (int i = 0; i < renderers.Length; i++) defaults[i] = renderers[i].sharedMaterials;
+            return new Copy { Root = root, Animation = anim, Renderers = renderers, DefaultMaterials = defaults };
         }
 
         /// <summary>
@@ -245,6 +268,9 @@ namespace Fbt.View
             var scale = V("g_vTexCoordScale", new Vector4(1f, 1f, 0f, 0f));
             var offset = V("g_vTexCoordOffset", Vector4.zero);
             m.SetVector("_TexScaleOffset", new Vector4(scale.x, scale.y, offset.x, offset.y));
+            // Created by ChatGPT/Codex: the stock sphere's shield skin rotates UVs and draws both faces.
+            m.SetFloat("_TexRotation", F("g_flTexCoordRotation", 0f) * Mathf.Deg2Rad);
+            m.SetFloat("_Cull", On("F_RENDER_BACKFACES") ? 0f : 2f);
 
             if (vfx != null && vfx.StartsWith("hero") && On("F_ALPHA_TEST"))
             {
@@ -257,7 +283,7 @@ namespace Fbt.View
                 var dyn = Regex.Match(text, "g_flAlphaTestReference\\s+\"return\\s+(1\\s*-\\s*)?(\\$\\w+)\\s*;\"");
                 if (dyn.Success) { o.ThresholdVariable = dyn.Groups[2].Value; o.ThresholdInverted = dyn.Groups[1].Success; }
             }
-            else if (vfx != null && vfx.StartsWith("global_lit_simple") && On("F_TRANSLUCENT"))
+            else if (vfx != null && (vfx.StartsWith("global_lit_simple") || vfx.StartsWith("hero")) && On("F_TRANSLUCENT"))
             {
                 m.EnableKeyword("_MODE_TEXTURED");
                 m.SetTexture("_BaseMap", Tex("TextureColor"));

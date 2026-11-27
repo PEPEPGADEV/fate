@@ -57,6 +57,16 @@ namespace Fbt.Core
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
         public IReadOnlyList<InputFrame> Pending => pending;
 
+        // Created by ChatGPT/Codex: local training changes control without replaying the previous hero's orders.
+        public uint ResetControl(byte[] state, int ownUnitId, double now)
+        {
+            uint discardThrough = nextSeq - 1;
+            pending.Clear();
+            lastSnapshotTick = -1;
+            OnSnapshot(state, discardThrough, ownUnitId, now);
+            return discardThrough;
+        }
+
         /// <param name="ackSeq">Last input seq the server applied before writing this state.</param>
         /// <param name="now">Local time in seconds of the arrival (interpolation clock).</param>
         /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
@@ -108,6 +118,16 @@ namespace Fbt.Core
 
         /// <summary>Seq of the last applied frame; send it with the snapshot.</summary>
         public uint LastApplied { get; private set; }
+
+        // Created by ChatGPT/Codex: also reject old resend packets after a local control switch.
+        public void DiscardThrough(uint seq)
+        {
+            frames.Clear();
+            lastQueued = Math.Max(lastQueued, seq);
+            LastApplied = Math.Max(LastApplied, seq);
+            windowTicks = 0;
+            windowMin = int.MaxValue;
+        }
 
         public void Enqueue(InputFrame frame)
         {

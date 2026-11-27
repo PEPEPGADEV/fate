@@ -17,6 +17,8 @@ namespace Fbt.View
         sealed class Bar
         {
             public VisualElement Root, Fill;
+            // Created by ChatGPT/Codex.
+            public Label ThunderclapMark;
             public float ShownFraction = -1f;
         }
 
@@ -50,6 +52,8 @@ namespace Fbt.View
                 bar.Root.style.top = point.y;
                 bar.Root.EnableInClassList("own", own != null && unit.Id == own.Id);
                 bar.Root.EnableInClassList("enemy", own != null && unit.Team != own.Team);
+                // Created by ChatGPT/Codex: mark visibility uses the same timeline as its caster.
+                bar.ThunderclapMark.style.display = views.HasThunderclapMark(unit.Id) ? DisplayStyle.Flex : DisplayStyle.None;
                 float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
                 if (fraction != bar.ShownFraction)
                 {
@@ -65,6 +69,10 @@ namespace Fbt.View
             bar.Root.AddToClassList("unit-bar");
             bar.Fill.AddToClassList("unit-bar-fill");
             bar.Root.Add(bar.Fill);
+            // Created by ChatGPT/Codex.
+            bar.ThunderclapMark = new Label("МЕТКА") { pickingMode = PickingMode.Ignore };
+            bar.ThunderclapMark.AddToClassList("thunderclap-mark");
+            bar.Root.Add(bar.ThunderclapMark);
             container.Add(bar.Root);
             return bar;
         }

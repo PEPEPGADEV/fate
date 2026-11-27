@@ -402,7 +402,34 @@ namespace Fbt.Vfx
             static byte Ch(byte a, byte b, float t) => (byte)(int)((b - a) * t + a);
         }
 
-        public bool HasSheet(RenderContext ctx) => Texture != null && ctx.SheetOf(Texture) is SpriteSheet s && s.Sequences.Count > 0;
+        Func<string, SpriteSheet> cachedSheetOf;
+        SpriteSheet cachedSheet;
+        /// <summary>Cached view-layer texture handle owned by VfxPlayer to avoid per-draw path lookups.</summary>
+        public object ViewTexture;
+        public bool ViewTextureResolved;
+
+        public void ResolveSheet(Func<string, SpriteSheet> sheetOf)
+        {
+            if (Texture == null || ReferenceEquals(cachedSheetOf, sheetOf)) return;
+            cachedSheet = sheetOf(Texture);
+            cachedSheetOf = sheetOf;
+        }
+
+        public SpriteSheet Sheet(RenderContext ctx)
+        {
+            if (Texture == null) return null;
+            var fn = ctx.SheetOf;
+            if (ReferenceEquals(cachedSheetOf, fn)) return cachedSheet;
+            var sheet = fn(Texture);
+            cachedSheet = sheet;
+            cachedSheetOf = fn;
+            return sheet;
+        }
+
+        public bool HasSheet(RenderContext ctx) => Sheet(ctx) is SpriteSheet s && s.Sequences.Count > 0;
+
+        internal bool HasStaticUniforms => Blend.IsLiteral && ScaleU.IsLiteral && ScaleV.IsLiteral
+            && OffsetU.IsLiteral && OffsetV.IsLiteral && Distortion.IsLiteral && ZoomScale.IsLiteral && Rotation.IsLiteral;
     }
 
     /// <summary>The spritecard shader's uniforms for one draw, named as in VRF particle_spritecard.*.slang.</summary>
@@ -528,28 +555,65 @@ namespace Fbt.Vfx
         protected Vector3 BiasTowardCamera(Vector3 position, Vector3 camera) =>
             CameraBias == 0f ? position : position + SafeNormalize(camera - position) * CameraBias;
 
-        protected float Alpha2(ParticleSystem s, int i) =>
-            Alpha2Field == Field.NoneDisabled || (int)Alpha2Field < 0 || !Fields.IsScalar(Alpha2Field) ? 1f : s.Particles.Floats(Alpha2Field)[i];
+        protected float Alpha2(ParticleSystem s, int i)
+        {
+            if (Alpha2Field == Field.NoneDisabled || (int)Alpha2Field < 0 || !Fields.IsScalar(Alpha2Field)) return 1f;
+            var arr = s.Particles.TryFloats(Alpha2Field);
+            return arr != null ? arr[i] : s.Particles.ConstantFloats[(int)Alpha2Field];
+        }
 
-        protected Vector4 BlendColor(Vector3 color, float alpha, float alpha2, in Scales scales, float alphaPrescale = 1f) =>
-            ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alphaPrescale * alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
+        protected Vector4 BlendColor(Vector3 color, float alpha, float alpha2, in Scales scales, float alphaPrescale = 1f)
+        {
+            if (ColorBlendType == ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY)
+            {
+                float r = color.X <= 0f ? 0f : color.X >= 1f ? scales.Color.X : color.X * scales.Color.X;
+                float g = color.Y <= 0f ? 0f : color.Y >= 1f ? scales.Color.Y : color.Y * scales.Color.Y;
+                float b = color.Z <= 0f ? 0f : color.Z >= 1f ? scales.Color.Z : color.Z * scales.Color.Z;
+                float a = alphaPrescale * alpha * alpha2 * scales.VisibleAlpha;
+                a = a <= 0f ? 0f : a >= 1f ? scales.Color.W : a * scales.Color.W;
+                return new Vector4(r <= 0f ? 0f : r >= 1f ? 1f : r, g <= 0f ? 0f : g >= 1f ? 1f : g, b <= 0f ? 0f : b >= 1f ? 1f : b, a <= 0f ? 0f : a >= 1f ? 1f : a);
+            }
+            return ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alphaPrescale * alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
+        }
 
         protected bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
+
+        [ThreadStatic] static ulong[] sortKeys;
+        [ThreadStatic] static int[] sortOrder;
 
         /// <summary>Particle indices, farthest from the camera first, ties by index (VRF SortBackToFront).</summary>
         protected static int[] SortBackToFront(ParticleSystem s, Vector3 camera)
         {
             var b = s.Particles;
-            var pos = b.Vectors(Field.Position);
-            var keys = new ulong[b.Count];
-            for (int i = 0; i < keys.Length; i++)
+            int count = b.Count;
+            var pos = b.TryVectors(Field.Position);
+            if (sortKeys == null || sortKeys.Length < count)
             {
-                float d = Vector3.DistanceSquared(pos[i], camera);
-                keys[i] = ((ulong)~(uint)BitConverter.SingleToInt32Bits(d) << 32) | (uint)i;
+                int cap = Math.Max(count, 64);
+                sortKeys = new ulong[cap];
+                sortOrder = new int[cap];
             }
-            Array.Sort(keys);
-            var order = new int[keys.Length];
-            for (int i = 0; i < order.Length; i++) order[i] = (int)(uint)keys[i];
+            var keys = sortKeys;
+            var order = sortOrder;
+            float cx = camera.X, cy = camera.Y, cz = camera.Z;
+            if (pos != null)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float dx = pos[i].X - cx, dy = pos[i].Y - cy, dz = pos[i].Z - cz;
+                    float d = dx * dx + dy * dy + dz * dz;
+                    keys[i] = ((ulong)~(uint)BitConverter.SingleToInt32Bits(d) << 32) | (uint)i;
+                }
+            }
+            else
+            {
+                var p = b.ConstantVectors[(int)Field.Position];
+                float dx = p.X - cx, dy = p.Y - cy, dz = p.Z - cz;
+                uint bits = ~(uint)BitConverter.SingleToInt32Bits(dx * dx + dy * dy + dz * dz);
+                for (int i = 0; i < count; i++) keys[i] = ((ulong)bits << 32) | (uint)i;
+            }
+            Array.Sort(keys, 0, count);
+            for (int i = 0; i < count; i++) order[i] = (int)(uint)keys[i];
             return order;
         }
 
@@ -591,6 +655,14 @@ namespace Fbt.Vfx
         readonly float startFadeDot, endFadeDot;
         readonly ParticleSequenceCropOverride cropOverride;
         public readonly TextureLayer[] Layers;
+        /// <summary>True when Uniforms() produces identical values for every instance of this renderer.</summary>
+        public bool HasStaticUniforms { get; protected set; }
+        protected virtual bool IsOpaque => false;
+        /// <summary>True when multiple instances of this renderer can merge into one draw call (commutative blend, static uniforms).</summary>
+        public bool CanBatch => HasStaticUniforms && !Refract && !IsOpaque
+            && (BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD
+                || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN
+                || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X);
 
         protected SpriteCard(Kv kv, string defaultTexture) : base(kv)
         {
@@ -648,6 +720,16 @@ namespace Fbt.Vfx
             bool rawMod2xBase = BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X;
             Layers = TextureLayer.Build(kv, defaultTexture, texturesAreColor, texturesAreColor && !rawMod2xBase);
             cropOverride = kv.Enum("m_nCropTextureOverride", ParticleSequenceCropOverride.PARTICLE_SEQUENCE_CROP_OVERRIDE_DEFAULT);
+            bool staticUniforms = HsvShiftControlPoint < 0
+                && overbright.IsLiteral && addSelfAmount.IsLiteral && diffuseAmount.IsLiteral
+                && selfIllumAmount.IsLiteral && desaturation.IsLiteral && alphaMapToZero.IsLiteral
+                && alphaMapToOne.IsLiteral && depthBias.IsLiteral
+                && (!WantsSceneDepth || (featheringMinDist.IsLiteral && featheringMaxDist.IsLiteral))
+                && featheringFilter.IsLiteral
+                && (!Refract || refractAmount.IsLiteral)
+                && (perParticleAlphaReference == SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE || alphaReferenceSoftness.IsLiteral);
+            for (int l = 0; l < Layers.Length && staticUniforms; l++) staticUniforms &= Layers[l].HasStaticUniforms;
+            HasStaticUniforms = staticUniforms;
         }
 
         /// <summary>m_nOutputBlendMode, or the older m_bAdditive / m_bMod2X flags it replaced.</summary>
@@ -683,24 +765,28 @@ namespace Fbt.Vfx
             _ => s.ParticleAge(i),
         };
 
-        protected SpriteSheet BaseSheet(RenderContext ctx) => Layers[0].Texture != null ? ctx.SheetOf(Layers[0].Texture) : null;
+        protected SpriteSheet BaseSheet(RenderContext ctx) => Layers[0].Sheet(ctx);
 
         /// <summary>VRF SequenceLane: rounded, then looked up as a sequence id of the first layer's sheet (unknown ids play 0).</summary>
-        protected float SequenceLane(float sequenceNumber, bool rawIndices, RenderContext ctx)
+        protected static float SequenceLane(float sequenceNumber, bool rawIndices, SpriteSheet sheet)
         {
             int number = (int)MathF.Round(sequenceNumber);
-            var sheet = BaseSheet(ctx);
             if (rawIndices || sheet == null) return (short)number;
             return Math.Max(sheet.GetSequenceIndex(number), 0);
         }
 
-        protected int OverrideSequence(float sequenceOverride, RenderContext ctx)
+        protected float SequenceLane(float sequenceNumber, bool rawIndices, RenderContext ctx) =>
+            SequenceLane(sequenceNumber, rawIndices, BaseSheet(ctx));
+
+        protected static int OverrideSequence(float sequenceOverride, SpriteSheet sheet)
         {
             int number = (int)sequenceOverride;
-            var sheet = BaseSheet(ctx);
             if (number == -1 || sheet == null) return -1;
             return Math.Max(sheet.GetSequenceIndex(number), 0);
         }
+
+        protected int OverrideSequence(float sequenceOverride, RenderContext ctx) =>
+            OverrideSequence(sequenceOverride, BaseSheet(ctx));
 
         bool CropsFrames => cropOverride switch
         {
@@ -758,6 +844,7 @@ namespace Fbt.Vfx
             u.uAnimateInFps = animateInFps;
             u.uOutline = false;
             u.uEdgeSoftness = new Vector2(1000f, -1000f);
+            u.Opaque = false;
             DrawUniforms(s, ctx, u);
         }
 
@@ -788,7 +875,7 @@ namespace Fbt.Vfx
                 if (l == 0) frameZoom.X = Saturate(1f / zoom);
                 else if (l == 1) frameZoom.Y = Saturate(1f / zoom);
 
-                var sheet = layer.Texture != null ? ctx.SheetOf(layer.Texture) : null;
+                var sheet = layer.Sheet(ctx);
                 var (firstRow, count) = ctx.Sheets.GetRows(sheet);
                 bool hasSheet = count > 0;
                 anySheet |= hasSheet;
@@ -909,6 +996,8 @@ namespace Fbt.Vfx
                 foreach (var k in new[] { "m_OutlineColor", "m_nOutlineAlpha", "m_flOutlineStart0", "m_flOutlineEnd0", "m_flOutlineStart1", "m_flOutlineEnd1" })
                     kv.Ignore(k, "read only with m_bOutline");
             }
+            HasStaticUniforms &= minSize.IsLiteral && maxSize.IsLiteral && startFadeSize.IsLiteral && endFadeSize.IsLiteral
+                && CenterXOffset.IsLiteral && CenterYOffset.IsLiteral;
         }
 
         static float SrgbToLinear(float c) => c > 0.04045f ? MathF.Pow((c + 0.055f) / 1.055f, 2.4f) : c / 12.92f;
@@ -966,47 +1055,110 @@ namespace Fbt.Vfx
             bool screenSpace = ctx.ScreenSpaceView.HasValue;
             var scales = EvaluateScales(s, ctx, true);
             if (scales.Radius == 0f || scales.Alpha == 0f) return;
-            int overrideSequence = OverrideSequence(sequenceOverride.Eval(s), ctx);
+            var baseSheet = BaseSheet(ctx);
+            int overrideSequence = OverrideSequence(sequenceOverride.Eval(s), baseSheet);
             bool zeroYaw = NormalAligned && !useYawWithNormalAligned;
             var extent = screenSpace && Orientation == ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED
                 ? RenderView.ScreenAlignedExtentScale(view.WindowSize) : Vector2.One;
             var b = s.Particles;
             int count = b.Count;
+            if (into.Capacity < count) into.Capacity = count;
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, ctx.Camera.Location) : null;
-            var pos = b.Vectors(Field.Position);
-            var normals = b.Vectors(Field.Normal);
-            var colors = b.Vectors(Field.Color);
-            var radii = b.Floats(Field.Radius);
-            var alphas = b.Floats(Field.Alpha);
-            var rolls = b.Floats(Field.Roll);
-            var yaws = b.Floats(Field.Yaw);
-            var pitches = b.Floats(Field.Pitch);
-            var extra1 = b.Floats(Field.ShaderExtraData1);
-            var extra2 = b.Floats(Field.ShaderExtraData2);
-            var seq = b.Floats(Field.SequenceNumber);
-            var seq2 = b.Floats(Field.SecondSequenceNumber);
+            var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
+            var normals = b.TryVectors(Field.Normal); var cNormal = b.ConstantVectors[(int)Field.Normal];
+            var colors = b.TryVectors(Field.Color); var cColor = b.ConstantVectors[(int)Field.Color];
+            var radii = b.TryFloats(Field.Radius); float cRadius = b.ConstantFloats[(int)Field.Radius];
+            var alphas = b.TryFloats(Field.Alpha); float cAlpha = b.ConstantFloats[(int)Field.Alpha];
+            var rolls = b.TryFloats(Field.Roll); float cRoll = b.ConstantFloats[(int)Field.Roll];
+            var yaws = b.TryFloats(Field.Yaw); float cYaw = b.ConstantFloats[(int)Field.Yaw];
+            var pitches = b.TryFloats(Field.Pitch); float cPitch = b.ConstantFloats[(int)Field.Pitch];
+            var extra1 = b.TryFloats(Field.ShaderExtraData1); float cExtra1 = b.ConstantFloats[(int)Field.ShaderExtraData1];
+            var extra2 = b.TryFloats(Field.ShaderExtraData2); float cExtra2 = b.ConstantFloats[(int)Field.ShaderExtraData2];
+            var seq = b.TryFloats(Field.SequenceNumber); float cSeq = b.ConstantFloats[(int)Field.SequenceNumber];
+            var seq2 = b.TryFloats(Field.SecondSequenceNumber); float cSeq2 = b.ConstantFloats[(int)Field.SecondSequenceNumber];
+            var created = b.TryFloats(Field.CreationTime); float cCreated = b.ConstantFloats[(int)Field.CreationTime];
+            var life = AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_FIT_LIFETIME ? b.TryFloats(Field.LifeDuration) : null;
+            float cLife = b.ConstantFloats[(int)Field.LifeDuration];
+            var manualFrame = AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES ? b.TryFloats(Field.ManualAnimationFrame) : null;
+            float cManual = b.ConstantFloats[(int)Field.ManualAnimationFrame];
+            var ids = b.TryFloats(Field.ParticleId); float cId = b.ConstantFloats[(int)Field.ParticleId];
+            bool hasAlpha2 = Alpha2Field != Field.NoneDisabled && (int)Alpha2Field >= 0 && Fields.IsScalar(Alpha2Field);
+            var alpha2Arr = hasAlpha2 ? b.TryFloats(Alpha2Field) : null;
+            float cAlpha2 = hasAlpha2 ? b.ConstantFloats[(int)Alpha2Field] : 1f;
+            float sysAge = s.Age;
+            bool screenAligned = Orientation == ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED;
+            float vrX = view.Right.X, vrY = view.Right.Y, vrZ = view.Right.Z;
+            float vuX = view.Up.X, vuY = view.Up.Y, vuZ = view.Up.Z;
+            float exX = extent.X, exY = extent.Y;
+            float camBias = CameraBias;
+            float camX = view.Location.X, camY = view.Location.Y, camZ = view.Location.Z;
+            var constSequences = overrideSequence >= 0 ? new Vector2(overrideSequence)
+                : seq == null && seq2 == null ? new Vector2(SequenceLane(cSeq, sequenceNumbersAreRawIndices, baseSheet), SequenceLane(cSeq2, sequenceNumbersAreRawIndices, baseSheet))
+                : default;
+            bool useConstSeq = overrideSequence >= 0 || (seq == null && seq2 == null);
             // shortcut: drawn at the step's end; VRF blends back when m_flMinimumTimeStep overshoots, and no effect here sets it.
             for (int n = 0; n < count; n++)
             {
                 int i = sorted ? order[n] : count - 1 - n;
-                var color = BlendColor(colors[i], alphas[i], Alpha2(s, i), scales);
+                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
                 if (color.W < 1f / 255f) continue;
-                float roll = rolls[i] * scales.Roll;
-                float yaw = zeroYaw ? 0f : yaws[i];
-                var (right, up) = Basis(Orientation, view, normals[i], roll, yaw, pitches[i]);
-                var sequences = overrideSequence >= 0 ? new Vector2(overrideSequence)
-                    : new Vector2(SequenceLane(seq[i], sequenceNumbersAreRawIndices, ctx), SequenceLane(seq2[i], sequenceNumbersAreRawIndices, ctx));
+                float roll = (rolls != null ? rolls[i] : cRoll) * scales.Roll;
+                float yaw = zeroYaw ? 0f : (yaws != null ? yaws[i] : cYaw);
+                float pitch = pitches != null ? pitches[i] : cPitch;
+                var normal = normals != null ? normals[i] : cNormal;
+                Vector3 axisU, axisV;
+                if (screenAligned && yaw == 0f)
+                {
+                    if (roll == 0f)
+                    {
+                        axisU = new Vector3(vrX * exX, vrY * exX, vrZ * exX);
+                        axisV = new Vector3(vuX * exY, vuY * exY, vuZ * exY);
+                    }
+                    else
+                    {
+                        float cs = MathF.Cos(roll), sn = MathF.Sin(roll);
+                        axisU = new Vector3((vrX * cs + vuX * sn) * exX, (vrY * cs + vuY * sn) * exX, (vrZ * cs + vuZ * sn) * exX);
+                        axisV = new Vector3((vuX * cs - vrX * sn) * exY, (vuY * cs - vrY * sn) * exY, (vuZ * cs - vrZ * sn) * exY);
+                    }
+                }
+                else
+                {
+                    var (right, up) = Basis(Orientation, view, normal, roll, yaw, pitch);
+                    axisU = new Vector3(right.X * exX, right.Y * exX, right.Z * exX);
+                    axisV = new Vector3(up.X * exY, up.Y * exY, up.Z * exY);
+                }
+                var sequences = useConstSeq ? constSequences
+                    : new Vector2(SequenceLane(seq != null ? seq[i] : cSeq, sequenceNumbersAreRawIndices, baseSheet),
+                        SequenceLane(seq2 != null ? seq2[i] : cSeq2, sequenceNumbersAreRawIndices, baseSheet));
+                var p = pos != null ? pos[i] : cPos;
+                if (camBias != 0f)
+                {
+                    float dx = camX - p.X, dy = camY - p.Y, dz = camZ - p.Z;
+                    float l2 = dx * dx + dy * dy + dz * dz;
+                    if (l2 > 0f) { float inv = camBias / MathF.Sqrt(l2); p = new Vector3(p.X + dx * inv, p.Y + dy * inv, p.Z + dz * inv); }
+                }
+                float pAge = sysAge - (created != null ? created[i] : cCreated);
+                float sheetAge;
+                if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_FIT_LIFETIME)
+                {
+                    float l = life != null ? life[i] : cLife;
+                    sheetAge = l > 0f ? pAge / l : 0f;
+                }
+                else if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES)
+                    sheetAge = manualFrame != null ? manualFrame[i] : cManual;
+                else sheetAge = pAge;
+                int pid = (int)(ids != null ? ids[i] : cId);
                 into.Add(new CardInstance
                 {
-                    Position = BiasTowardCamera(pos[i], view.Location),
-                    AxisU = right * extent.X,
-                    AxisV = up * extent.Y,
+                    Position = p,
+                    AxisU = axisU,
+                    AxisV = axisV,
                     Color = color,
-                    SheetInputs = new Vector4(ParticleRandom(s, i), extra1[i], SheetAge(s, i), extra2[i]),
+                    SheetInputs = new Vector4(s.Random.ForParticle(pid, 235), extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2),
                     Sequences = sequences,
-                    RotationRadius = new Vector4(roll, yaw, pitches[i], radii[i] * scales.Radius),
-                    FacingAxis = normals[i],
+                    RotationRadius = new Vector4(roll, yaw, pitch, (radii != null ? radii[i] : cRadius) * scales.Radius),
+                    FacingAxis = normal,
                 });
             }
         }

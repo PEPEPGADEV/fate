@@ -110,10 +110,29 @@ namespace Fbt.Vfx
         readonly Vector3 biasAbs;
         readonly bool localCoords;
         readonly Field output, velocity;
+        // Created by ChatGPT/Codex: legacy sphere fields are upgraded as in VRF's vpcf26/49/61 steps.
+        readonly bool legacy;
+        readonly int scaleCp = -1;
 
-        public CreateWithinSphereTransform(Kv kv) : base(kv)
+        public CreateWithinSphereTransform(Kv kv, bool legacy = false) : base(kv)
         {
             transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            // Created by ChatGPT/Codex.
+            this.legacy = legacy;
+            if (legacy)
+            {
+                int cp = Math.Max(0, kv.Int("m_nControlPointNumber"));
+                int high = kv.Int("m_nControlPointNumberMax");
+                bool highest = kv.Bool("m_bUseHighestEndCP"), range = kv.Bool("m_bDistributeInCPRange");
+                transform = new TransformInput(new Kv(new Dictionary<string, object>
+                {
+                    ["m_nType"] = range || highest ? "PT_TYPE_CONTROL_POINT_RANGE" : "PT_TYPE_CONTROL_POINT",
+                    ["m_nControlPoint"] = (double)cp,
+                    ["m_nControlPointRangeMax"] = (double)(highest ? ParticleSystem.MaxControlPoints - 1 : high),
+                    ["m_flEndCPGrowthTime"] = (double)kv.Float("m_flEndCPGrowthTime"),
+                }));
+                scaleCp = kv.Int("m_nScaleCP", -1);
+            }
             radiusMin = kv.FloatInput("m_fRadiusMin", 0f);
             radiusMax = kv.FloatInput("m_fRadiusMax", 0f);
             speedMin = kv.FloatInput("m_fSpeedMin", 0f);
@@ -152,14 +171,19 @@ namespace Fbt.Vfx
                 var direction = Init.SafeNormalize(random * bias);
                 var t = transform.AtTime(s, created[i]);
                 if (localCoords && (bias != Vector3.One || biasAbs != Vector3.Zero)) direction = Vector3.TransformNormal(direction, t);
-                float distance = Functions.Lerp(radiusMin.Eval(s, i), radiusMax.Eval(s, i), radiusFraction);
+                // Created by ChatGPT/Codex: the old scale CP independently scales radius, speed and local velocity.
+                var scale = scaleCp >= 0 ? s.ControlPoint(scaleCp).Position : Vector3.One;
+                float distance = Functions.Lerp(radiusMin.Eval(s, i), radiusMax.Eval(s, i), radiusFraction) * scale.X;
                 var world = t.Translation + direction * distance;
                 if (outputs != null) outputs[i] = world;
                 if (!writesVelocity) continue;
 
-                float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), MathF.Pow(s.Random.Next01(), speedRandExp));
+                float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), MathF.Pow(s.Random.Next01(), speedRandExp)) * scale.Y;
                 Vector3 lmin = localSpeedMin.Eval(s, i), lmax = localSpeedMax.Eval(s, i);
                 var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z));
+                // Created by ChatGPT/Codex: vpcf62 reverses the old local Y convention.
+                local *= scale.Z;
+                if (legacy) local.Y = -local.Y;
                 var v = -(direction * speed) - Vector3.TransformNormal(local, t);
                 if (velocity == Field.PositionPrevious) v *= s.PreviousStep;
                 else if (previous != null) previous[i] = world;
@@ -179,7 +203,8 @@ namespace Fbt.Vfx
         {
             min = kv.VectorInput("m_OffsetMin", Vector3.Zero);
             max = kv.VectorInput("m_OffsetMax", Vector3.Zero);
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            // Created by ChatGPT/Codex: vpcf49's CP becomes the fallback transform (VRF vpcf49→50).
+            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nControlPointNumber")), true));
             localCoords = kv.Bool("m_bLocalCoords");
             proportional = kv.Bool("m_bProportional");
             sampler = new Init.RangeSampler(kv);
@@ -656,7 +681,8 @@ namespace Fbt.Vfx
             absVal = kv.Vec("m_vecAbsVal");
             absValInv = kv.Vec("m_vecAbsValInv");
             ignoreDt = kv.Bool("m_bIgnoreDt");
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Identity);
+            // Created by ChatGPT/Codex: legacy local velocity uses CP0 orientation, as an explicit transform does.
+            transform = kv.TransformInput("m_TransformInput", kv.Bool("m_bLocalSpace") ? TransformInput.Cp0 : TransformInput.Identity);
         }
 
         public override ulong WrittenFields => Mask(Field.PositionPrevious);
@@ -696,6 +722,8 @@ namespace Fbt.Vfx
     /// <summary>Remaps how many particles this initializer has seen (not the slot) to a scalar.</summary>
     sealed class InitRemapParticleCountToScalar : Initializer
     {
+        // Created by ChatGPT/Codex: per-burst count remaps restart with their emitter.
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
         readonly Field output;
         readonly long inputMin, inputMax;
         readonly float outputMin, outputMax, bias;

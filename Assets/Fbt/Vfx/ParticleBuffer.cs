@@ -30,7 +30,7 @@ namespace Fbt.Vfx
             _ => false,
         };
 
-        /// <summary>Float or integer attributes (VRF ScalarFields); pointer fields and bones hold no value.</summary>
+        /// <summary>Float or integer attributes (VRF ScalarFields); pointers and packed bone indices are separate.</summary>
         public static bool IsScalar(Field f) => (uint)f < Count && !IsVector(f) && f switch
         {
             Field.NoneDisabled or Field.SceneObjectPointer or Field.ModelHelperPointer or Field.SceneObjectPointer2
@@ -66,11 +66,20 @@ namespace Fbt.Vfx
         public readonly int Capacity;
         public int Count { get; private set; }
 
+        int allocated;
         readonly float[][] floats = new float[Fields.Count][];
         readonly Vector3[][] vectors = new Vector3[Fields.Count][];
         readonly float[][] initialFloats = new float[Fields.Count][];
         readonly Vector3[][] initialVectors = new Vector3[Fields.Count][];
+        readonly int[] activeFloats = new int[Fields.Count];
+        readonly int[] activeVectors = new int[Fields.Count];
+        int activeFloatCount, activeVectorCount;
         readonly List<int> kills = new List<int>();
+        // Created by ChatGPT/Codex: four 16-bit bone indices cannot be stored losslessly in a float.
+        ulong[] boneIndices, initialBoneIndices;
+        public ulong[] BoneIndices => boneIndices ?? (boneIndices = NewBoneIndices());
+        public ulong[] InitialBoneIndices => initialBoneIndices ?? (initialBoneIndices = NewBoneIndices());
+        ulong[] NewBoneIndices() { EnsureAllocated(); var values = new ulong[allocated]; Array.Fill(values, ulong.MaxValue); return values; }
 
         /// <summary>Values a new particle starts with (the system's m_flConstant* fields).</summary>
         public readonly float[] ConstantFloats = new float[Fields.Count];
@@ -79,18 +88,42 @@ namespace Fbt.Vfx
         public ParticleBuffer(int capacity)
         {
             Capacity = Math.Max(1, capacity);
-            for (int f = 0; f < Fields.Count; f++)
+        }
+
+        void EnsureAllocated()
+        {
+            if (allocated == 0) allocated = Math.Min(Capacity, 16);
+        }
+
+        void Grow()
+        {
+            int old = allocated;
+            int next = Math.Min(Capacity, Math.Max(old * 2, 16));
+            allocated = next;
+            for (int a = 0; a < activeFloatCount; a++)
             {
-                if (Fields.IsVector((Field)f))
-                {
-                    vectors[f] = new Vector3[Capacity];
-                    initialVectors[f] = new Vector3[Capacity];
-                }
-                else
-                {
-                    floats[f] = new float[Capacity];
-                    initialFloats[f] = new float[Capacity];
-                }
+                int f = activeFloats[a];
+                Array.Resize(ref floats[f], next);
+                Array.Resize(ref initialFloats[f], next);
+                float c = ConstantFloats[f];
+                if (c != 0f) { Array.Fill(floats[f], c, old, next - old); Array.Fill(initialFloats[f], c, old, next - old); }
+            }
+            for (int a = 0; a < activeVectorCount; a++)
+            {
+                int f = activeVectors[a];
+                Array.Resize(ref vectors[f], next);
+                Array.Resize(ref initialVectors[f], next);
+                var c = ConstantVectors[f];
+                if (c != Vector3.Zero) { Array.Fill(vectors[f], c, old, next - old); Array.Fill(initialVectors[f], c, old, next - old); }
+            }
+            if (boneIndices != null) { Array.Resize(ref boneIndices, next); Array.Fill(boneIndices, ulong.MaxValue, old, next - old); }
+            if (initialBoneIndices != null) { Array.Resize(ref initialBoneIndices, next); Array.Fill(initialBoneIndices, ulong.MaxValue, old, next - old); }
+            for (int c = 0; c < columns.Count; c++)
+            {
+                var (values, initial) = columns[c];
+                Array.Resize(ref values, next);
+                if (initial != 0f) Array.Fill(values, initial, old, next - old);
+                columns[c] = (values, initial);
             }
         }
 
@@ -102,40 +135,94 @@ namespace Fbt.Vfx
         /// </summary>
         public int AddColumn(float initial)
         {
-            var values = new float[Capacity];
-            Array.Fill(values, initial);
+            EnsureAllocated();
+            var values = new float[allocated];
+            if (initial != 0f) Array.Fill(values, initial);
             columns.Add((values, initial));
             return columns.Count - 1;
         }
 
         public float[] Column(int index) => columns[index].values;
 
-        public float[] Floats(Field f) => floats[(int)f] ?? throw new ArgumentException($"{f} is a vector field");
-        public Vector3[] Vectors(Field f) => vectors[(int)f] ?? throw new ArgumentException($"{f} is a scalar field");
-        public float[] InitialFloats(Field f) => initialFloats[(int)f];
-        public Vector3[] InitialVectors(Field f) => initialVectors[(int)f];
+        public bool HasField(Field f) => floats[(int)f] != null || vectors[(int)f] != null;
+        public float[] TryFloats(Field f) => floats[(int)f];
+        public Vector3[] TryVectors(Field f) => vectors[(int)f];
+
+        float[] EnsureFloat(Field f)
+        {
+            int idx = (int)f;
+            var arr = floats[idx];
+            if (arr != null) return arr;
+            if (Fields.IsVector(f)) throw new ArgumentException($"{f} is a vector field");
+            EnsureAllocated();
+            arr = new float[allocated];
+            var init = new float[allocated];
+            float c = ConstantFloats[idx];
+            if (c != 0f) { Array.Fill(arr, c); Array.Fill(init, c); }
+            floats[idx] = arr;
+            initialFloats[idx] = init;
+            activeFloats[activeFloatCount++] = idx;
+            return arr;
+        }
+
+        Vector3[] EnsureVector(Field f)
+        {
+            int idx = (int)f;
+            var arr = vectors[idx];
+            if (arr != null) return arr;
+            if (!Fields.IsVector(f)) throw new ArgumentException($"{f} is a scalar field");
+            EnsureAllocated();
+            arr = new Vector3[allocated];
+            var init = new Vector3[allocated];
+            var c = ConstantVectors[idx];
+            if (c != Vector3.Zero) { Array.Fill(arr, c); Array.Fill(init, c); }
+            vectors[idx] = arr;
+            initialVectors[idx] = init;
+            activeVectors[activeVectorCount++] = idx;
+            return arr;
+        }
+
+        public float[] Floats(Field f) => floats[(int)f] ?? EnsureFloat(f);
+        public Vector3[] Vectors(Field f) => vectors[(int)f] ?? EnsureVector(f);
+        public float[] InitialFloats(Field f) { int idx = (int)f; if (initialFloats[idx] == null) EnsureFloat(f); return initialFloats[idx]; }
+        public Vector3[] InitialVectors(Field f) { int idx = (int)f; if (initialVectors[idx] == null) EnsureVector(f); return initialVectors[idx]; }
 
         /// <summary>Adds a particle holding the constants; returns its index or -1 when full.</summary>
         public int Add()
         {
             if (Count >= Capacity) return -1;
+            if (Count >= allocated) Grow();
             int i = Count++;
-            for (int f = 0; f < Fields.Count; f++)
+            if (boneIndices != null) boneIndices[i] = ulong.MaxValue;
+            for (int a = 0; a < activeFloatCount; a++)
             {
-                if (floats[f] != null) floats[f][i] = ConstantFloats[f];
-                else vectors[f][i] = ConstantVectors[f];
+                int f = activeFloats[a];
+                floats[f][i] = ConstantFloats[f];
             }
-            foreach (var (values, initial) in columns) values[i] = initial;
+            for (int a = 0; a < activeVectorCount; a++)
+            {
+                int f = activeVectors[a];
+                vectors[f][i] = ConstantVectors[f];
+            }
+            for (int c = 0; c < columns.Count; c++) columns[c].values[i] = columns[c].initial;
             return i;
         }
 
         /// <summary>Takes the current state of particles [first, Count) as their initial state.</summary>
         public void SaveInitial(int first)
         {
-            for (int f = 0; f < Fields.Count; f++)
+            int len = Count - first;
+            if (len <= 0) return;
+            if (boneIndices != null) Array.Copy(boneIndices, first, InitialBoneIndices, first, len);
+            for (int a = 0; a < activeFloatCount; a++)
             {
-                if (floats[f] != null) Array.Copy(floats[f], first, initialFloats[f], first, Count - first);
-                else Array.Copy(vectors[f], first, initialVectors[f], first, Count - first);
+                int f = activeFloats[a];
+                Array.Copy(floats[f], first, initialFloats[f], first, len);
+            }
+            for (int a = 0; a < activeVectorCount; a++)
+            {
+                int f = activeVectors[a];
+                Array.Copy(vectors[f], first, initialVectors[f], first, len);
             }
         }
 
@@ -177,22 +264,31 @@ namespace Fbt.Vfx
             Count = 0;
         }
 
+        /// <summary>Resets for pooled reuse while keeping allocated field arrays intact.</summary>
+        public void Reset()
+        {
+            kills.Clear();
+            columns.Clear();
+            Count = 0;
+        }
+
         void Move(int from, int to)
         {
-            for (int f = 0; f < Fields.Count; f++)
+            if (boneIndices != null) boneIndices[to] = boneIndices[from];
+            if (initialBoneIndices != null) initialBoneIndices[to] = initialBoneIndices[from];
+            for (int a = 0; a < activeFloatCount; a++)
             {
-                if (floats[f] != null)
-                {
-                    floats[f][to] = floats[f][from];
-                    initialFloats[f][to] = initialFloats[f][from];
-                }
-                else
-                {
-                    vectors[f][to] = vectors[f][from];
-                    initialVectors[f][to] = initialVectors[f][from];
-                }
+                int f = activeFloats[a];
+                floats[f][to] = floats[f][from];
+                initialFloats[f][to] = initialFloats[f][from];
             }
-            foreach (var (values, _) in columns) values[to] = values[from];
+            for (int a = 0; a < activeVectorCount; a++)
+            {
+                int f = activeVectors[a];
+                vectors[f][to] = vectors[f][from];
+                initialVectors[f][to] = initialVectors[f][from];
+            }
+            for (int c = 0; c < columns.Count; c++) columns[c].values[to] = columns[c].values[from];
         }
     }
 }

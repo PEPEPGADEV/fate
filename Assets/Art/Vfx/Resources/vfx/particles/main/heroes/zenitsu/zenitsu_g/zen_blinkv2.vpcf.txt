@@ -31,7 +31,7 @@
 	[
 		{
 			_class = "C_OP_SetSimulationRate"
-			m_flSimulationScale = 
+			m_flSimulationScale =
 			{
 				m_nType = "PF_TYPE_CONTROL_POINT_COMPONENT"
 				m_nMapType = "PF_MAP_TYPE_REMAP"
@@ -48,10 +48,18 @@
 	m_Children = 
 	[
 		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_ground.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_dust.vpcf"
 		},
 		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_ground_rays.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_smoke_dark.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_flek.vpcf"
@@ -64,6 +72,22 @@
 		},
 		{
 			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_flare.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_glyph.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_halo.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_beam.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_blink_start_v2_stars.vpcf"
+			m_bDisableChild = true
 		},
 	]
 }

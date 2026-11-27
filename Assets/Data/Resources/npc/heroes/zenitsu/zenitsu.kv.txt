@@ -1,0 +1,37 @@
+"DOTAHeroes"
+{
+
+	//=================================================================================================================
+	// HERO: Zeus
+	// Q/W/E = charged dashes, D = passive finisher, F = route planning, R = knock-up dash, T = previous R
+	//=================================================================================================================
+	"npc_dota_hero_zuus_template"
+	{
+		"override_hero"				"npc_dota_hero_zuus"
+		"Model"						"models/other/box/invinsible.vmdl"
+		"TrueModel"					"models/heroes/zenitsu/HeroGmZenitsu.vmdl"
+		// "Ability4"					"zenitsu_f"
+		"Ability1"					"zenitsu_q"
+		"Ability2"					"zenitsu_w"
+		"Ability3"					"zenitsu_e"
+		"Ability4"					"zenitsu_d_passive"
+		"Ability5"					"zenitsu_f"
+		"Ability6"					"zenitsu_r_dash"
+		"Ability7"					"zenitsu_t"
+		"Ability8"					"zenitsu_combo"
+		"AttributeBaseStrength"		"52"
+		"AttributeBaseAgility"		"72"
+		"AttributeBaseIntelligence"	"54"
+		"AttributeStrengthGain"		"0"
+		"AttributeAgilityGain"		"0"
+		"AttributeIntelligenceGain"	"0"
+		"StatusMana"				"0"
+		"StatusManaRegen"			"0"
+		"StatusHealth"				"2000"
+		"MagicalResistance"		"25"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"350"
+		"AttackCapabilities"		"DOTA_UNIT_CAP_MELEE_ATTACK"
+		"AttackRange"				"150"
+	}
+}

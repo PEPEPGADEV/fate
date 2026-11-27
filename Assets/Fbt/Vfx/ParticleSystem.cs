@@ -52,10 +52,19 @@ namespace Fbt.Vfx
 
         public ParticleRandom(int seed) { Seed = seed & 0xFFF; }
 
+        public void Reset(int seed)
+        {
+            Seed = seed & 0xFFF;
+            OperatorOffset = 0;
+            queryCount = 0;
+        }
+
         public void ResetOperatorOffset() => OperatorOffset = 0;
         public void AdvanceOperatorOffset() => OperatorOffset += OperatorStride;
 
         public float Next01() => At(queryCount++ + Seed);
+        // Created by ChatGPT/Codex: VRF PositionWarp displaces the random-table slot by the seed twice.
+        public float NextSeededTwice() => At(queryCount++ + Seed + Seed);
         public float Between(float a, float b) => a + (b - a) * Next01();
         public int NextIndex(int count) => (int)(count * Next01());
         /// <summary>VRF NextOrSeeded: a non-zero authored seed draws from the caller's own counter, leaving the shared sequence alone.</summary>
@@ -112,6 +121,7 @@ namespace Fbt.Vfx
         readonly ControlPoint[] previousPoints = new ControlPoint[MaxControlPoints];
         readonly Dictionary<object, object> state = new Dictionary<object, object>();
         readonly float startDelay;
+        readonly int childSlot;
         bool firstFramePending = true;
         int particleIdCounter, preSimFrames;
         bool frozen;
@@ -139,23 +149,92 @@ namespace Fbt.Vfx
         public ulong InitializedFields { get; private set; }
         public int ParticleId(int i) => (int)Particles.Floats(Field.ParticleId)[i];
 
-        public ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild = false, float startDelay = 0f)
+        public ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild = false, float startDelay = 0f, int childSlot = 0)
         {
             Definition = definition;
             IsEndCapChild = isEndCapChild;
             this.startDelay = startDelay;
+            this.childSlot = childSlot;
             Random = new ParticleRandom(seed);
             Particles = new ParticleBuffer(definition.MaxParticles);
             definition.ApplyConstants(Particles);
-            for (int i = 0; i < MaxControlPoints; i++) previousPoints[i] = controlPoints[i] = Vfx.ControlPoint.At(Vector3.Zero);
+            InitControlPoints();
             for (int slot = 0; slot < definition.Children.Count; slot++)
             {
                 var child = definition.Children[slot];
                 if (child.Definition == null || child.Disabled) continue;
-                var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay) { Parent = this };
+                var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay, slot) { Parent = this };
                 c.Age = c.IsEndCapChild ? float.MinValue : -c.startDelay;
                 Children.Add(c);
             }
+        }
+
+        void InitControlPoints()
+        {
+            for (int i = 0; i < MaxControlPoints; i++)
+            {
+                previousPoints[i] = controlPoints[i] = Vfx.ControlPoint.At(Vector3.Zero);
+                controlPointSet[i] = false;
+                controlPointChangeTime[i] = -1f;
+                changePending[i] = false;
+            }
+            // Created by ChatGPT/Codex: VRF's default scale CP is identity until the caller writes it.
+            foreach (var initializer in Definition.Initializers)
+                if (initializer is PositionWarp warp && warp.ScaleControlPoint >= 0 && warp.ScaleControlPoint < MaxControlPoints)
+                    previousPoints[warp.ScaleControlPoint] = controlPoints[warp.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
+        }
+
+        /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
+        public void Reset(int seed)
+        {
+            Random.Reset(seed);
+            Particles.Reset();
+            state.Clear();
+            killEvents.Clear();
+            indexById.Clear();
+            firstFramePending = true;
+            particleIdCounter = 0;
+            preSimFrames = 0;
+            frozen = false;
+            Age = IsEndCapChild ? float.MinValue : -startDelay;
+            FrameTime = 0f;
+            PreviousStep = FirstFrameStep;
+            StepStartAge = 1e23f;
+            OperatorTimeBase = 0f;
+            InEndCap = false;
+            EndCapStart = float.MinValue;
+            EmissionStopped = false;
+            SimulationRate = 1f;
+            Disabled = false;
+            EmitterEventCount = 0;
+            InitializedFields = 0;
+            CallStamp = 0;
+            InitializingFirst = -1;
+            particleNumberBase = 0;
+            particlesCreated = 0;
+            particlesCreatedThisFrame = 0;
+            spawnIndexBase = 0;
+            HighestControlPoint = 0;
+            stepping = false;
+            InitControlPoints();
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                c.Reset(seed + 129 * (c.childSlot + 1));
+            }
+        }
+
+        /// <summary>Drops control point model/object references so pooled systems never retain destroyed scene objects.</summary>
+        public void ClearControlPointModels()
+        {
+            for (int i = 0; i <= HighestControlPoint; i++)
+            {
+                controlPoints[i].Model = null;
+                controlPoints[i].ModelObject = null;
+                previousPoints[i].Model = null;
+                previousPoints[i].ModelObject = null;
+            }
+            for (int i = 0; i < Children.Count; i++) Children[i].ClearControlPointModels();
         }
 
         public ref ControlPoint ControlPoint(int index) => ref controlPoints[Math.Clamp(index, 0, MaxControlPoints - 1)];
@@ -260,6 +339,25 @@ namespace Fbt.Vfx
             return (T)s;
         }
 
+        // Created by ChatGPT/Codex: per-function state can reset without losing other functions' random draws.
+        internal void ResetState(object owner) => state.Remove(owner);
+
+        public void Restart()
+        {
+            preSimFrames = 0;
+            if (IsEndCapChild) { Age = float.MinValue; OperatorTimeBase = 0f; }
+            else OperatorTimeBase = Age;
+            InEndCap = EmissionStopped = false;
+            foreach (var f in Definition.PreEmissionOperators) f.Restart(this);
+            foreach (var f in Definition.Emitters) f.Restart(this);
+            foreach (var f in Definition.Initializers) f.Restart(this);
+            foreach (var f in Definition.Operators) f.Restart(this);
+            foreach (var f in Definition.ForceGenerators) f.Restart(this);
+            foreach (var f in Definition.Constraints) f.Restart(this);
+            foreach (var f in Definition.Renderers) f.Restart(this);
+            foreach (var child in Children) child.Restart();
+        }
+
         /// <summary>Counts function calls (VRF ParticleRandom.BeginFunctionCall): varying random inputs draw once per call.</summary>
         public long CallStamp { get; private set; }
         void BeginFunctionCall() => CallStamp++;
@@ -295,7 +393,8 @@ namespace Fbt.Vfx
 
         public float NormalizedAge(int i)
         {
-            float life = Particles.Floats(Field.LifeDuration)[i];
+            var lives = Particles.TryFloats(Field.LifeDuration);
+            float life = lives != null ? lives[i] : Particles.ConstantFloats[(int)Field.LifeDuration];
             return life > 0f ? Math.Clamp(ParticleAge(i) / life, 0f, 1f) : 1f;
         }
 
@@ -566,6 +665,7 @@ namespace Fbt.Vfx
             bool built = false;
             foreach (var child in Children)
             {
+                if (child.Particles.Count == 0 || !child.Particles.HasField(Field.ParentParticleId)) continue;
                 var ids = child.Particles.Floats(Field.ParentParticleId);
                 var indices = child.Particles.Floats(Field.ParentParticleIndex);
                 for (int i = 0; i < child.Particles.Count; i++)

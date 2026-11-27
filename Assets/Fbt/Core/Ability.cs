@@ -6,11 +6,14 @@ namespace Fbt.Core
     {
         public readonly Vector2 Point;
         public readonly Unit Unit;
+        // Created by ChatGPT/Codex.
+        public readonly float Angle;
 
-        internal CastTarget(Vector2 point, Unit unit)
+        internal CastTarget(Vector2 point, Unit unit, float angle = 0f)
         {
             Point = point;
             Unit = unit;
+            Angle = angle;
         }
 
         public static CastTarget None => default;
@@ -26,6 +29,11 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
+        // Created by ChatGPT/Codex: passive slots show cooldowns but never accept cast orders.
+        public virtual bool IsPassive => false;
+        // Created by ChatGPT/Codex: unit-target orders are validated before starting a cast.
+        public virtual bool RequiresUnitTarget => false;
+        protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
         public Ability CastFrom { get; internal set; }
 

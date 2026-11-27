@@ -1,3 +1,4 @@
+<!-- Created by ChatGPT/Codex: updated ability-key hints for the book. -->
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <Style src="GameHud.uss" />
     <ui:VisualElement name="hud-root" picking-mode="Ignore">
@@ -5,7 +6,7 @@
         <ui:VisualElement class="top-row" picking-mode="Ignore">
             <ui:VisualElement class="brand panel"><ui:Label text="FBT" class="brand-title" /><ui:VisualElement class="brand-copy"><ui:Label text="FATE BALANCE TENDENCY" class="eyebrow" /><ui:Label text="АРЕНА ГЕРОЕВ" class="muted" /></ui:VisualElement></ui:VisualElement>
             <ui:VisualElement class="match panel"><ui:Label text="СВОБОДНЫЙ БОЙ" class="eyebrow" /><ui:Label name="clock" text="00:00" class="clock" /></ui:VisualElement>
-            <ui:VisualElement class="session"><ui:Label name="connection" text="НЕ В СЕТИ" class="eyebrow" /><ui:Button name="menu-button" text="МЕНЮ   F10" class="menu-button" /></ui:VisualElement>
+            <ui:VisualElement class="session"><ui:Label name="connection" text="НЕ В СЕТИ" class="eyebrow" /></ui:VisualElement>
         </ui:VisualElement>
         <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
         <ui:VisualElement class="bottom-anchor" picking-mode="Ignore">
@@ -15,25 +16,68 @@
                 <ui:VisualElement class="hero-info">
                     <ui:Label name="hero-name" class="hero-name" /><ui:Label name="hero-state" text="НЕ ПОДКЛЮЧЁН" class="hero-state" />
                     <ui:VisualElement class="health-track"><ui:VisualElement name="health-fill" /><ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" /></ui:VisualElement><ui:Label name="stats" class="stats" />
+                    <!-- Created by ChatGPT/Codex. -->
+                    <ui:ProgressBar name="zenitsu-charge" class="charge-meter" />
                 </ui:VisualElement>
                 <ui:VisualElement class="abilities" />
-                <ui:VisualElement class="controls"><ui:Label text="УПРАВЛЕНИЕ" class="eyebrow" /><ui:Label text="ПКМ   Движение" /><ui:Label text="Q W E F   Способности" /><ui:Label text="A + ЛКМ   Атака-движение" /><ui:Label text="Колесо   Масштаб" class="muted" /></ui:VisualElement>
+                <ui:VisualElement class="controls"><ui:Label text="УПРАВЛЕНИЕ" class="eyebrow" /><ui:Label text="ПКМ   Движение" /><ui:Label text="Q W E R F T G   Способности" /><ui:Label text="A + ЛКМ   Атака-движение" /><ui:Label text="Колесо   Масштаб / линия комбо" class="muted" /></ui:VisualElement>
             </ui:VisualElement>
             <ui:Label text="Наведи курсор на способность, чтобы узнать больше" class="bottom-hint" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:VisualElement name="lobby" class="overlay"><ui:VisualElement class="lobby-card panel">
             <ui:Label text="FATE / BALANCE TENDENCY" class="eyebrow" /><ui:Label text="ВЫХОД НА АРЕНУ" class="lobby-title" />
             <ui:Label text="Создайте матч&#10;или подключитесь к другу." class="lobby-copy" />
+            <!-- Created by ChatGPT/Codex. -->
+            <ui:DropdownField name="lobby-hero" label="ГЕРОЙ" />
             <ui:Button name="host" text="СОЗДАТЬ МАТЧ" class="primary" /><ui:Label text="АДРЕС ХОСТА" class="eyebrow address-label" />
             <ui:TextField name="address" value="localhost" max-length="253" /><ui:Button name="join" text="ПОДКЛЮЧИТЬСЯ" />
-            <ui:Label text="Q / W / E / F — способности   ·   ПКМ — движение   ·   A + ЛКМ — атака-движение" class="lobby-hint" />
+            <ui:Label text="Q / W / E / R / F / T — способности   ·   ПКМ — движение   ·   A + ЛКМ — атака-движение" class="lobby-hint" />
         </ui:VisualElement></ui:VisualElement>
-        <ui:VisualElement name="menu" class="overlay"><ui:VisualElement class="menu-card panel">
-            <ui:VisualElement class="menu-heading"><ui:Label text="МЕНЮ МАТЧА" class="tooltip-title" /><ui:Button name="close-menu" text="ЗАКРЫТЬ" /></ui:VisualElement>
-            <ui:VisualElement name="host-options"><ui:Label text="ТРЕНИРОВКА" class="section-title" /><ui:Toggle name="wtf" text="WTF — без перезарядки" /></ui:VisualElement>
-            <ui:VisualElement name="preview-options"><ui:Label name="speed-label" class="section-title" /><ui:VisualElement class="speed-options"><ui:Button name="speed-10" text="0.1x" /><ui:Button name="speed-25" text="0.25x" /><ui:Button name="speed-50" text="0.5x" /><ui:Button name="speed-100" text="1x" /></ui:VisualElement></ui:VisualElement>
-            <ui:Label text="СОЕДИНЕНИЕ" class="section-title" /><ui:Label name="diagnostics" class="diagnostics" /><ui:Button name="disconnect" text="ПОКИНУТЬ МАТЧ" class="disconnect" />
-            <ui:Label text="Меню не останавливает матч" class="lobby-hint" />
-        </ui:VisualElement></ui:VisualElement>
+        <!-- Created by ChatGPT/Codex. -->
+        <ui:VisualElement name="menu" picking-mode="Ignore">
+            <ui:ScrollView name="menu-panel" mode="Vertical" horizontal-scroller-visibility="Hidden">
+                <ui:VisualElement class="drawer-heading">
+                    <ui:Label text="МЕНЮ МАТЧА" class="drawer-title" />
+                    <ui:Label text="F10" class="drawer-key" />
+                </ui:VisualElement>
+                <ui:VisualElement name="preview-options">
+                    <ui:VisualElement class="drawer-section">
+                        <ui:Label text="СОЗДАТЬ" class="drawer-title" />
+                        <ui:VisualElement class="drawer-create">
+                            <ui:DropdownField name="enemy-hero" tooltip="Вражеский герой" />
+                            <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-danger" tooltip="Создать вражеского героя" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="drawer-section">
+                        <ui:Label text="УПРАВЛЕНИЕ ГЕРОЕМ" class="drawer-title" tooltip="Героя также можно выбрать ЛКМ на арене." />
+                        <ui:ScrollView name="test-heroes" class="test-heroes" mode="Vertical" horizontal-scroller-visibility="Hidden" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="host-options" class="drawer-section">
+                    <ui:VisualElement class="drawer-heading">
+                        <ui:Label text="ТРЕНИРОВКА" class="drawer-title" />
+                        <ui:Label name="speed-label" class="drawer-hint" tooltip="Скорость времени" />
+                    </ui:VisualElement>
+                    <ui:Toggle name="wtf" text="WTF — без перезарядки" />
+                    <ui:VisualElement name="preview-speed" class="speed-options">
+                        <ui:Button name="speed-10" text="0.1x" />
+                        <ui:Button name="speed-25" text="0.25x" />
+                        <ui:Button name="speed-50" text="0.5x" />
+                        <ui:Button name="speed-100" text="1x" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="drawer-section">
+                    <ui:Label text="НАСТРОЙКИ" class="drawer-title" />
+                    <ui:SliderInt name="master-volume" class="drawer-slider" label="Громкость, %" low-value="0" high-value="100" value="100" show-input-field="true" />
+                    <ui:SliderInt name="camera-distance" class="drawer-slider" label="Камера, %" tooltip="Отдаление камеры" show-input-field="true" />
+                </ui:VisualElement>
+                <ui:VisualElement class="drawer-section">
+                    <ui:Label text="СОЕДИНЕНИЕ" class="drawer-title" />
+                    <ui:Label name="diagnostics" class="drawer-hint" />
+                    <ui:Button name="disconnect" text="ПОКИНУТЬ МАТЧ" class="drawer-danger" />
+                </ui:VisualElement>
+            </ui:ScrollView>
+            <ui:Button name="menu-button" text="›" tooltip="Открыть меню (F10)" />
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

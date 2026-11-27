@@ -1,0 +1,181 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    public sealed class ParticleModelGeometry
+    {
+        public Vector3 BoundsMin, BoundsMax;
+        public Matrix4x4[] BindPose = Array.Empty<Matrix4x4>();
+        public readonly Dictionary<string, ModelHitbox[]> HitboxSets = new Dictionary<string, ModelHitbox[]>(StringComparer.OrdinalIgnoreCase);
+        public ParticleMesh[] Meshes = Array.Empty<ParticleMesh>();
+        public int TriangleCount
+        {
+            get { int count = 0; foreach (var mesh in Meshes) count += mesh.Triangles.Length / 3; return count; }
+        }
+        public void Triangle(int index, out ParticleMesh mesh, out int first)
+        {
+            foreach (var candidate in Meshes)
+            {
+                int count = candidate.Triangles.Length / 3;
+                if (index < count) { mesh = candidate; first = index * 3; return; }
+                index -= count;
+            }
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+    }
+
+    public readonly struct ModelHitbox
+    {
+        public readonly int Bone;
+        public readonly Vector3 Min, Max;
+        public ModelHitbox(int bone, Vector3 min, Vector3 max) { Bone = bone; Min = min; Max = max; }
+    }
+
+    public sealed class ParticleMesh
+    {
+        public Vector3[] Positions = Array.Empty<Vector3>();
+        public int[] Triangles = Array.Empty<int>();
+        public ulong[] Bones = Array.Empty<ulong>();
+        public Vector4[] Weights = Array.Empty<Vector4>();
+        public Matrix4x4[] InverseBindPose = Array.Empty<Matrix4x4>();
+    }
+
+    public static class PackedBones
+    {
+        public const int None = 0xffff;
+        public static int Get(ulong bones, int slot) => (int)((bones >> (16 * slot)) & None);
+        public static ulong Pack(int bone, int slot) => (ulong)(ushort)bone << (16 * slot);
+    }
+
+    readonly struct ParticleHitbox
+    {
+        public readonly Vector3 Min, Max, Position;
+        public readonly Quaternion Rotation;
+        public readonly float Scale, Volume;
+        public ParticleHitbox(Matrix4x4 transform, Vector3 min, Vector3 max, float volume)
+        {
+            Min = min; Max = max; Volume = volume; Position = transform.Translation;
+            var x = new Vector3(transform.M11, transform.M12, transform.M13);
+            var y = new Vector3(transform.M21, transform.M22, transform.M23);
+            var z = new Vector3(transform.M31, transform.M32, transform.M33);
+            Scale = MathF.Max(x.Length(), MathF.Max(y.Length(), z.Length()));
+            x = SafeNormal(x); y = SafeNormal(y); z = SafeNormal(z);
+            var rotation = new Matrix4x4(x.X,x.Y,x.Z,0, y.X,y.Y,y.Z,0, z.X,z.Y,z.Z,0, 0,0,0,1);
+            Rotation = Scale > 0f ? Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(rotation)) : Quaternion.Identity;
+        }
+        public Vector3 PointAt(Vector3 fraction) => Position + Vector3.Transform(Min + (Max - Min) * fraction, Rotation) * Scale;
+        static Vector3 SafeNormal(Vector3 v) => v.LengthSquared() > 0f ? Vector3.Normalize(v) : Vector3.Zero;
+    }
+
+    // Shared per control point: the first function at an age chooses the set, as HitBoxCache does in VRF.
+    sealed class ModelHitboxCache
+    {
+        static readonly object[] keys = Keys();
+        static object[] Keys() { var k = new object[ParticleSystem.MaxControlPoints]; for (int i = 0; i < k.Length; i++) k[i] = new object(); return k; }
+        public ParticleHitbox[] Current = Array.Empty<ParticleHitbox>(), Previous = Array.Empty<ParticleHitbox>();
+        public int Count, PreviousCount;
+        public float Time = -1f, PreviousTime = -1f, TotalVolume;
+        Matrix4x4[] pose = Array.Empty<Matrix4x4>();
+        public bool Stable => Count > 0 && Count == PreviousCount;
+
+        public static ModelHitboxCache Refresh(ParticleSystem s, int cp, string set, bool bones, bool volumes = false)
+        {
+            if ((uint)cp >= ParticleSystem.MaxControlPoints) return null;
+            var cache = s.State<ModelHitboxCache>(keys[cp]);
+            if (cache.Time != s.Age) cache.Update(s, cp, set, bones, volumes);
+            return cache;
+        }
+
+        void Update(ParticleSystem s, int index, string set, bool bones, bool volumes)
+        {
+            PreviousCount = Count; PreviousTime = Time; Time = s.Age; Count = 0; TotalVolume = 0f;
+            (Current, Previous) = (Previous, Current);
+            var cp = s.ControlPoint(index);
+            var model = cp.ModelObject?.Model ?? cp.Model;
+            var geometry = model?.Geometry;
+            var transform = cp.ModelObject?.Transform ?? cp.Transform;
+            if (geometry != null)
+            {
+                if (pose.Length != geometry.BindPose.Length) pose = new Matrix4x4[geometry.BindPose.Length];
+                if (cp.ModelObject != null) cp.ModelObject.GetBonePose(pose); else Array.Copy(geometry.BindPose, pose, pose.Length);
+                if (bones)
+                {
+                    Ensure(Math.Max(1, pose.Length));
+                    if (pose.Length == 0) Current[Count++] = new ParticleHitbox(transform, new Vector3(-8f), new Vector3(8f), 1f);
+                    else foreach (var bone in pose) Current[Count++] = new ParticleHitbox(bone * transform, new Vector3(-8f), new Vector3(8f), 1f);
+                    TotalVolume = Count;
+                    return;
+                }
+                if (!geometry.HitboxSets.TryGetValue(set, out var boxes)) geometry.HitboxSets.TryGetValue("default", out boxes);
+                if (boxes != null)
+                {
+                    Ensure(boxes.Length);
+                    foreach (var box in boxes)
+                    {
+                        float volume = volumes ? Volume(box.Max - box.Min) : 1f;
+                        var world = (uint)box.Bone < pose.Length ? pose[box.Bone] * transform : transform;
+                        Current[Count++] = new ParticleHitbox(world, box.Min, box.Max, volume); TotalVolume += volume;
+                    }
+                }
+            }
+            if (bones || Count != 0 || !s.Definition.HitboxesFallBackToRenderBounds) return;
+            Ensure(1);
+            var min = geometry?.BoundsMin ?? Vector3.Zero; var max = geometry?.BoundsMax ?? Vector3.Zero;
+            float weight = volumes ? Volume(max - min) : 1f;
+            Current[Count++] = new ParticleHitbox(model != null ? transform : Matrix4x4.Identity, min, max, weight); TotalVolume = weight;
+        }
+        void Ensure(int count) { if (Current.Length < count) Array.Resize(ref Current, count); }
+        static float Volume(Vector3 size) => size.X * size.Y * size.Z;
+
+        public (Vector3 Position, Vector3 Fraction, int Index) RandomPoint(ParticleSystem s, Vector3 origin, int tries, int desired,
+            Vector3 scale, Vector3 bias, float shell, bool even, bool volumes, ref int halton)
+        {
+            if (Count == 0) return (origin, Vector3.Zero, 0);
+            var low = new Vector3(0.5f) - scale * 0.5f; var high = new Vector3(0.5f) + scale * 0.5f;
+            if (Math.Abs(bias.X) >= 1e-4f || Math.Abs(bias.Y) >= 1e-4f || Math.Abs(bias.Z) >= 1e-4f) tries = Math.Max(tries, 5);
+            int first = desired >= 0 ? Math.Min(desired, Count - 1) : 0, range = desired >= 0 ? 1 : Count;
+            float best = -1e20f;
+            var result = (Position: origin, Fraction: Vector3.Zero, Index: 0);
+            for (int candidate = 0; candidate <= Math.Max(tries, 0); candidate++)
+            {
+                int index = Math.Min(first + (int)(range * s.Random.Next01()), Count - 1);
+                if (volumes)
+                {
+                    float left = s.Random.Next01() * TotalVolume; index = Count - 1;
+                    for (int j = 0; j < Count; j++) { left -= Current[j].Volume; if (left <= 0f) { index = j; break; } }
+                }
+                Vector3 fraction;
+                if (even)
+                {
+                    int sample = (s.Random.Seed + halton++) & int.MaxValue;
+                    var h = new Vector3(RadicalInverse(sample, 2), RadicalInverse(sample, 3), RadicalInverse(sample, 5));
+                    fraction = low + (high - low) * h;
+                }
+                else fraction = low + (high - low) * new Vector3(s.Random.NextSeededTwice(), s.Random.NextSeededTwice(), s.Random.NextSeededTwice());
+                if (shell != 1f)
+                {
+                    int axis = Math.Min((int)(s.Random.Next01() * 3f), 2);
+                    float sign = (int)(s.Random.Next01() * 2f) == 1 ? 1f : -1f;
+                    float value = Component(scale, axis) * shell * 0.5f * s.Random.Next01() * sign + Component(sign >= 0f ? low : high, axis);
+                    if (axis == 0) fraction.X = value; else if (axis == 1) fraction.Y = value; else fraction.Z = value;
+                }
+                var position = Current[index].PointAt(fraction);
+                float score = tries > 1 ? Vector3.Dot(position - origin, bias) + s.Random.Next01() * 72f : float.MaxValue;
+                if (score > best) { best = score; result = (position, fraction, index); }
+            }
+            return result;
+        }
+        public Vector3? Velocity(int index) => (uint)index < Count && (uint)index < PreviousCount && PreviousTime != -1f && Time > PreviousTime
+            ? (Current[index].Position - Previous[index].Position) / (Time - PreviousTime) : (Vector3?)null;
+        static float Component(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;
+        static float RadicalInverse(int value, int basis)
+        {
+            float inv = 1f / basis, digit = inv, result = 0f;
+            while (value > 0) { result += (value % basis) * digit; value /= basis; digit *= inv; }
+            return result;
+        }
+    }
+}

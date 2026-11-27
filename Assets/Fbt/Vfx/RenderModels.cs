@@ -10,6 +10,8 @@ namespace Fbt.Vfx
     /// </summary>
     public interface IParticleModel
     {
+        // Created by ChatGPT/Codex: source-space hitboxes, bind pose and render mesh for model-bound particles.
+        ParticleModelGeometry Geometry { get; }
         /// <summary>Sequence names, in the model's order (VRF ModelElements.SequenceNames).</summary>
         IReadOnlyList<string> Sequences { get; }
         bool IsLooping(int sequence);
@@ -42,6 +44,10 @@ namespace Fbt.Vfx
     /// </summary>
     public interface IParticleModelObject
     {
+        // Created by ChatGPT/Codex: the evaluated pose includes hidden renderers and current animation blending.
+        IParticleModel Model { get; }
+        Matrix4x4 Transform { get; }
+        void GetBonePose(Matrix4x4[] pose);
         /// <summary>Largest axis scale of its transform (VRF Transform.MaxAxisScale).</summary>
         float Scale { get; }
         /// <summary>Index of the sequence it plays among the model's sequences, -1 for none.</summary>

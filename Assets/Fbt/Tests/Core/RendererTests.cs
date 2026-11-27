@@ -105,6 +105,8 @@ namespace Fbt.Core.Tests
 
         sealed class FakeModel : IParticleModel
         {
+            // Created by ChatGPT/Codex: rendering tests use no model-bound particle geometry.
+            public ParticleModelGeometry Geometry => new ParticleModelGeometry();
             public bool Looping = true;
             public IReadOnlyList<string> Sequences { get; } = new[] { "idle", "run" };
             public bool IsLooping(int sequence) => Looping;

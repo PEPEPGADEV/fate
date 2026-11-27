@@ -18,7 +18,7 @@ namespace Fbt.Core.Tests
 
         static readonly Regex Backticked = new Regex("`([^`\\n]+)`");
         static readonly Regex Identifier = new Regex(@"^[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*$");
-        static readonly Regex RepoPath = new Regex(@"^(Assets|Packages|ProjectSettings|docs|\.claude)/[^*{}<>\s]+$");
+        static readonly Regex RepoPath = new Regex(@"^(Assets|Packages|ProjectSettings|docs|\.agents)/[^*{}<>\s]+$");
 
         const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic |
                                        BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
@@ -27,8 +27,8 @@ namespace Fbt.Core.Tests
 
         static IEnumerable<string> DocFiles()
         {
-            yield return Path.Combine(Root, "CLAUDE.md");
-            foreach (var dir in new[] { "docs", Path.Combine(".claude", "rules") })
+            yield return Path.Combine(Root, "AGENTS.md");
+            foreach (var dir in new[] { "docs", Path.Combine(".agents", "rules") })
             {
                 var full = Path.Combine(Root, dir);
                 if (!Directory.Exists(full)) continue;

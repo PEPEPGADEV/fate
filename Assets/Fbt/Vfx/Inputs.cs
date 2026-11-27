@@ -463,6 +463,7 @@ namespace Fbt.Vfx
 
         VectorInput(Vector3 value) { kind = Kind.Literal; literal = value; }
         public static VectorInput Literal(Vector3 value) => new VectorInput(value);
+        public bool IsLiteral => kind == Kind.Literal;
 
         public VectorInput(Kv kv)
         {

@@ -1,0 +1,216 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc28:version{fb63b6ca-f435-4aa0-a2c7-c66ddc651dca} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "BoneMarkupList"
+				children = [  ]
+				bone_cull_type = "None"
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "sphere_model"
+						filename = "models/particle/sphere_sphere_model.dmx"
+					},
+				]
+			},
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						name = "0"
+						remaps = [  ]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "1"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_blood.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "2"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_fire2.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "3"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_electric1.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "4"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_frozen.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "5"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_wavy_1.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "6"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_solid_1.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "7"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_warp1.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "8"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_cloak.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "9"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_lightglow.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "10"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_lightglow_addself.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "11"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_lightglow_refractblr.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "12"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_shield.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "13"
+						remaps = 
+						[
+							{
+								_class = "BaseMaterialRemap"
+								from = "materials/models/particle/sphere_hotblue2.vmat"
+								to = "materials/models/particle/sphere_hotblue3.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "HitboxSetList"
+				children = 
+				[
+					{
+						_class = "HitboxSet"
+						name = "default"
+						children = 
+						[
+							{
+								_class = "Hitbox"
+								hitbox_mins = [ -7.94487, -7.923126, -7.919968 ]
+								hitbox_maxs = [ 7.94487, 7.923126, 7.888017 ]
+								name = "0"
+								parent_bone = ""
+								surface_property = "default"
+								translation_only = false
+								group_id = 0
+							},
+						]
+					},
+				]
+			},
+		]
+	}
+}

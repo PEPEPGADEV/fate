@@ -1,0 +1,295 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum ThunderLaunchStage : byte { None, Approach, Pause, Circle, Windup, Final }
+
+    public sealed class ZenitsuR : ZenitsuChargedDash
+    {
+        public const int CirclePoints = 8;
+        public const float CircleDelay = 0.3f, CircleStep = 0.1f, WindupDuration = 0.6f;
+        public const float FlightDuration = 2f, RiseDuration = 0.82f;
+        public const float AirDuration = CircleDelay + CirclePoints * CircleStep + WindupDuration + 0.4f;
+        public float KnockupCharge { get; }
+        public float KnockupMinSpeed { get; }
+        public float KnockupMaxSpeed { get; }
+        public float StopDistance { get; }
+        public float CircleRadius { get; }
+        public float AirHeight { get; }
+        public float FinalStun { get; }
+        public ThunderLaunchStage Stage { get; private set; }
+        public float StageRemaining { get; private set; }
+        public int TargetId { get; private set; } = -1;
+        public float AirRemaining { get; private set; }
+        public bool OwnTarget { get; private set; }
+        public long LastAirTick { get; private set; } = -1;
+        public IReadOnlyList<int> HitTargets => hits;
+        public bool Sequencing => Stage != ThunderLaunchStage.None;
+        public float ChargeProgress { get; private set; }
+        Vector2 origin, direction;
+        float airDuration, startHeight, arcA, arcScale;
+        int level;
+        readonly List<int> hits = new List<int>();
+
+        ZenitsuR() : base("zenitsu_r_dash")
+        {
+            KnockupCharge = HeroData.Value("zenitsu_r_dash", "knockup_min_charge");
+            KnockupMinSpeed = HeroData.Value("zenitsu_r_dash", "knockup_min_dash_speed");
+            KnockupMaxSpeed = HeroData.Value("zenitsu_r_dash", "knockup_max_dash_speed");
+            StopDistance = HeroData.Value("zenitsu_r_dash", "stop_distance");
+            CircleRadius = HeroData.Value("zenitsu_r_dash", "circle_radius");
+            AirHeight = HeroData.Value("zenitsu_r_dash", "air_height");
+            FinalStun = HeroData.Value("zenitsu_r_dash", "final_hit_stun_duration");
+        }
+
+        public static ZenitsuR FromData() => new ZenitsuR();
+        public static ZenitsuR Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuR)caster.Abilities[7] : null;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
+        protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= KnockupCharge - 1e-4f;
+
+        float ChargedSpeed => KnockupMinSpeed + (KnockupMaxSpeed - KnockupMinSpeed)
+            * Math.Clamp((ChargeProgress * CastTime - KnockupCharge) / (CastTime - KnockupCharge), 0f, 1f);
+
+        protected override void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash)
+        {
+            ChargeProgress = progress;
+            hits.Clear();
+            TargetId = -1;
+            level = dash.Level;
+            origin = caster.Position;
+            direction = caster.Facing;
+            Stage = ThunderLaunchStage.Approach;
+            if (ProtectedDash(null)) speed = ChargedSpeed;
+            dash.Duration = (Distance + StopDistance) / speed;
+            sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
+        }
+
+        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
+        {
+            if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return;
+            hits.Add(target.Id);
+            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
+            float damage = caster.Agility * multiplier * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
+            bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash);
+            if (launch)
+            {
+                TargetId = target.Id;
+                float along = Vector2.Dot(sim.SeenPosition(caster, target) - origin, direction) + StopDistance;
+                caster.Dash.Destination = origin + direction * along;
+                caster.Dash.Arrived = false;
+            }
+            sim.ApplyDamage(caster, target, damage);
+            if (!target.IsAlive) return;
+            if (launch && ZenitsuCombo.Of(target)?.Active != true)
+            {
+                startHeight = ZenitsuE.HeightOf(sim, target);
+                ZenitsuE.Displace(sim, target);
+                target.Knockback = null;
+                OwnTarget = true;
+                airDuration = AirDuration + StopDistance / ChargedSpeed;
+                AirRemaining = airDuration;
+                LastAirTick = sim.Tick;
+                SolveArc();
+                sim.ApplyModifier<StunModifier>(target, caster, airDuration);
+            }
+            else
+            {
+                sim.ApplyModifier<StunModifier>(target, caster,
+                    Stage == ThunderLaunchStage.Final ? FinalStun : MaxStunDuration * ChargeProgress);
+                ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
+            }
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned)
+            {
+                Cancel(sim, caster);
+                ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
+                return;
+            }
+            if (Stage == ThunderLaunchStage.Approach && OwnTarget && sim.GetUnit(TargetId)?.IsAlive == true)
+            {
+                Stage = ThunderLaunchStage.Pause;
+                StageRemaining = CircleDelay;
+                caster.LockRemaining = CircleDelay;
+                FaceTarget(sim, caster);
+            }
+            else if (Stage == ThunderLaunchStage.Circle)
+            {
+                Stage = ThunderLaunchStage.Windup;
+                StageRemaining = WindupDuration;
+                caster.LockRemaining = WindupDuration;
+                FaceTarget(sim, caster);
+            }
+            else
+            {
+                Stage = ThunderLaunchStage.None;
+                caster.LockRemaining = 0f;
+                ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
+            }
+        }
+
+        internal void Step(Simulation sim, Unit caster, float dt)
+        {
+            if (AirRemaining > 0f)
+            {
+                AirRemaining = Math.Max(0f, AirRemaining - dt);
+                if (AirRemaining <= 1e-4f || sim.GetUnit(TargetId)?.IsAlive != true) { AirRemaining = 0f; OwnTarget = false; }
+            }
+            if (!Sequencing) return;
+            if (!caster.IsAlive || caster.IsStunned || (Stage != ThunderLaunchStage.Approach && Stage != ThunderLaunchStage.Final
+                && TargetId >= 0 && sim.GetUnit(TargetId)?.IsAlive != true))
+            { Cancel(sim, caster); return; }
+            if (Stage != ThunderLaunchStage.Pause && Stage != ThunderLaunchStage.Windup) return;
+            FaceTarget(sim, caster);
+            StageRemaining = Math.Max(0f, StageRemaining - dt);
+            if (StageRemaining > 1e-4f) return;
+            StageRemaining = 0f;
+            var target = sim.GetUnit(TargetId);
+            var center = sim.SeenPosition(caster, target);
+            var p = DashParams.Default(HeroData.Value("zenitsu_r_dash", "hit_radius"));
+            p.Level = level;
+            if (Stage == ThunderLaunchStage.Pause)
+            {
+                var from = caster.Position;
+                float angle = MathF.Atan2(from.Y - center.Y, from.X - center.X);
+                var points = new Vector2[CirclePoints];
+                for (int i = 0; i < CirclePoints - 1; i++)
+                {
+                    float a = angle + 2f * MathF.PI * (i + 1) / CirclePoints;
+                    points[i] = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * CircleRadius;
+                }
+                points[CirclePoints - 1] = from;
+                Stage = ThunderLaunchStage.Circle;
+                p.NoUnitHits = true;
+                float speed = 2f * CircleRadius * MathF.Sin(MathF.PI / CirclePoints) / CircleStep;
+                float length = 0f;
+                var previous = from;
+                foreach (var point in points) { length += Vector2.Distance(previous, point); previous = point; }
+                p.Duration = length / speed + Simulation.TickDt;
+                sim.StartDash(caster, this, points, speed, p);
+            }
+            else
+            {
+                Stage = ThunderLaunchStage.Final;
+                var destination = center + caster.Facing * StopDistance;
+                p.FrontOnly = true;
+                p.Duration = Vector2.Distance(caster.Position, destination) / ChargedSpeed + Simulation.TickDt;
+                sim.StartDash(caster, this, destination, ChargedSpeed, p);
+            }
+        }
+
+        void FaceTarget(Simulation sim, Unit caster) => Simulation.Face(caster,
+            Aim(caster.Position, sim.SeenPosition(caster, sim.GetUnit(TargetId)), caster.Facing, out _), instant: true);
+
+        internal void Cancel(Simulation sim, Unit caster)
+        {
+            if (!Sequencing) return;
+            Stage = ThunderLaunchStage.None;
+            StageRemaining = 0f;
+            caster.LockRemaining = 0f;
+            if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this)) sim.EndDash(caster, DashEnd.Interrupted);
+        }
+
+        internal static void Displace(Simulation sim, Unit unit, Ability source)
+        {
+            foreach (var owner in sim.Units)
+            {
+                var r = Of(owner);
+                if (r == null) continue;
+                if (r.TargetId == unit.Id) r.OwnTarget = false;
+                if (owner == unit && source != r) r.Cancel(sim, owner);
+            }
+        }
+
+        public static bool BlocksKnockback(Simulation sim, Unit unit)
+        {
+            foreach (var owner in sim.Units)
+                if (Of(owner) is ZenitsuR r && r.TargetId == unit.Id && r.OwnTarget) return true;
+            return false;
+        }
+
+        public static float HeightOf(Simulation sim, Unit unit)
+        {
+            foreach (var owner in sim.Units)
+                if (Of(owner) is ZenitsuR r && r.TargetId == unit.Id && r.OwnTarget) return r.Height();
+            return 0f;
+        }
+
+        // Quadratic air drag: solve both halves for the authored apex and landing time.
+        void SolveArc()
+        {
+            double low = 0d, high = Math.PI / (2d * RiseDuration), fall = FlightDuration - RiseDuration;
+            for (int i = 0; i < 50; i++)
+            {
+                double a = (low + high) / 2d;
+                if (Math.Cosh(a * fall) * Math.Cos(a * RiseDuration) > 1d) low = a;
+                else high = a;
+            }
+            arcA = (float)((low + high) / 2d);
+            arcScale = (float)(AirHeight / Math.Log(Math.Cosh(arcA * fall)));
+        }
+
+        float Height()
+        {
+            float t = Math.Clamp(airDuration - AirRemaining, 0f, FlightDuration);
+            double h = t < RiseDuration
+                ? arcScale * Math.Log(Math.Cos(arcA * (RiseDuration - t)) / Math.Cos(arcA * RiseDuration))
+                : AirHeight - arcScale * Math.Log(Math.Cosh(arcA * (t - RiseDuration)));
+            return Math.Max(0f, (float)h) + startHeight * (1f - t / FlightDuration);
+        }
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write((byte)Stage); w.Write(StageRemaining); w.Write(TargetId); w.Write(OwnTarget);
+            w.Write(AirRemaining); w.Write(airDuration); w.Write(startHeight); w.Write(ChargeProgress); w.Write(level);
+            w.Write(origin.X); w.Write(origin.Y); w.Write(direction.X); w.Write(direction.Y);
+            w.Write(LastAirTick); w.Write(hits.Count);
+            foreach (int id in hits) w.Write(id);
+        }
+
+        internal void Read(BinaryReader r, Simulation sim, Unit caster)
+        {
+            Stage = (ThunderLaunchStage)r.ReadByte(); StageRemaining = r.ReadSingle(); TargetId = r.ReadInt32(); OwnTarget = r.ReadBoolean();
+            AirRemaining = r.ReadSingle(); airDuration = r.ReadSingle(); startHeight = r.ReadSingle(); ChargeProgress = r.ReadSingle(); level = r.ReadInt32();
+            origin = new Vector2(r.ReadSingle(), r.ReadSingle()); direction = new Vector2(r.ReadSingle(), r.ReadSingle());
+            LastAirTick = r.ReadInt64();
+            hits.Clear();
+            int count = r.ReadInt32();
+            if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad Zenitsu R hit count.");
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                if (id == caster.Id || sim.GetUnit(id) == null) throw new InvalidDataException("Bad Zenitsu R hit target.");
+                hits.Add(id);
+            }
+            if (Stage > ThunderLaunchStage.Final || !(StageRemaining >= 0f && StageRemaining <= WindupDuration)
+                || !(airDuration >= 0f && airDuration <= AirDuration + StopDistance / KnockupMinSpeed)
+                || !(AirRemaining >= 0f && AirRemaining <= airDuration) || !(startHeight >= 0f) || float.IsInfinity(startHeight)
+                || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 3
+                || !Simulation.IsFinite(origin) || !Simulation.IsFinite(direction)
+                || (TargetId != -1 && (TargetId == caster.Id || sim.GetUnit(TargetId) == null))
+                || (OwnTarget && (TargetId < 0 || AirRemaining <= 0f || LastAirTick < 0))
+                || (AirRemaining > 0f && (TargetId < 0 || airDuration < FlightDuration || LastAirTick < 0))
+                || (Sequencing && (level < 1 || Math.Abs(direction.LengthSquared() - 1f) > 0.001f))
+                || LastAirTick < -1 || LastAirTick > sim.Tick)
+                throw new InvalidDataException("Bad Zenitsu R state.");
+            if (airDuration > 0f) SolveArc();
+        }
+
+        internal void ValidateState(Unit caster)
+        {
+            bool dashStage = Stage == ThunderLaunchStage.Approach || Stage == ThunderLaunchStage.Circle || Stage == ThunderLaunchStage.Final;
+            bool ownDash = caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this);
+            if (dashStage != ownDash || (Sequencing && (!caster.IsAlive || caster.Casting != null))
+                || (Sequencing && Stage != ThunderLaunchStage.Approach && TargetId < 0)
+                || (Sequencing && !dashStage && (StageRemaining <= 0f || caster.LockRemaining <= 0f)))
+                throw new InvalidDataException("Bad Zenitsu R sequence.");
+        }
+    }
+}

@@ -33,10 +33,10 @@ ModelImporter:
     clipAnimations:
     - serializedVersion: 16
       name: 1_reserve1
-      takeName: Take 001
-      internalID: 1827226128182048838
-      firstFrame: 15
-      lastFrame: 23
+      takeName: Scene
+      internalID: -623603649343465320
+      firstFrame: 1127
+      lastFrame: 1135
       wrapMode: 2
       orientationOffsetY: 0
       level: 0

@@ -17,12 +17,17 @@ entry. Read before re-opening a settled question.
 
 ## Agent workflow and knowledge
 
+<!-- Created by ChatGPT/Codex: persistent attribution preference. -->
+- 2026-11-10 — The user requested a ChatGPT/Codex attribution comment at the start
+  of new source files and new independent code blocks. Saved in the global Codex
+  AGENTS.md as well; existing code is not relabelled as our creation.
+
 - 2026-11-08 — The agent makes design decisions and edits the roadmap itself; it asks only
   when unsure or when a choice is hard to undo. The user's call, to keep work moving.
   VFX design (step 5) still needs agreement.
 - 2026-11-08 — Knowledge for future agent sessions lives in the repo, one place per fact:
-  code and tests (behavior), docs/STATUS.md imported by CLAUDE.md (where we are),
-  .claude/rules/ scoped by path (layer contracts and traps), docs/ARCHITECTURE.md (current
+  code and tests (behavior), docs/STATUS.md imported by AGENTS.md (where we are),
+  .agents/rules/ scoped by path (layer contracts and traps), docs/ARCHITECTURE.md (current
   systems), this file (why), git via a session-start hook (uncommitted work). /handoff
   refreshes them; `DocsFreshnessTests` fails when docs name code that no longer exists.
   Always-loaded text stays small. (Agent auto memory: outside the repo, unstructured.
@@ -30,6 +35,55 @@ entry. Read before re-opening a settled question.
   grep handles. Chat transcripts: decisions mixed with discarded options.)
 
 ## Code structure
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Play the Dota addon's original Ikki clips from the drawn units. Reuse
+  the existing visual events and keep F-F's successful contacts in its snapshot state
+  to play the original victim sounds even if a render frame misses the end of the dash.
+  Preserve the sample pitch and volume. Adapt Dota's 3D attenuation to the arena's Unity
+  scale and camera height. D's proc audio follows the same visibility check as its burst.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — F-F follows current Dota Lua/KV, including its 5-second cooldown and
+  forward reach 120 (the addon's prose is older). F alone unlocks it in the prototype;
+  defer relic gating until items exist. Append the hidden ability without changing
+  input indexes. Separate windup/strike dash clocks: only the strike can be slowed by D,
+  which releases its factor from the rope once the dash ends.
+  Share direct-only targeting with book W and serialize F-F's own two-order soft buffer.
+  Preserve the single animation across stages and the miss's short frozen pose during stun.
+  Use current vpcf66 text where compiled addon particles are stale; keep their data intact
+  and preserve imported GUIDs. Full imports also prefer canonical vpcf66 text. Port only
+  the two active missing initializer classes; disabled functions do not need a port.
+  Base F's effects remain the user's, while F-F's imported glow uses the original core texture.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-10 — T uses the current Dota Lua's explicit stage timings and KV numbers;
+  the addon's prose has older damage/cooldown values. Keep preparation, post-cast
+  sequence and delayed second hits separate: only the first two cancel on stun/death.
+  Register casts before notifying T, preserve ordinary instant-cast completion, and
+  snapshot a local two-order queue for T's soft lock. Keep existing indexes; append T.
+  Particle assets/operators already support T. Import its original glow/ray textures
+  from the engine's core VPK. Rejected: runtime aliases to Dota glow/ray textures;
+  the originals existed outside the Dota package, so aliases were unnecessary.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-10 — D follows the Dota passive and, at the user's request, its two particles.
+  Each moving attack owns a small clock; D's temporary factor stays separate from other
+  multipliers, so expiry cannot overwrite them. Avoid scaling the whole enemy: its
+  unrelated casts, cooldowns and movement must continue normally. Keep old ability indexes,
+  append D and expose Q/W/E/R/D/F. Passive cast orders are rejected before book-W cancellation.
+  Existing imported effects/textures are reused; add only their two missing VRF operators.
+
+<!-- Created by ChatGPT/Codex: Ikki book scope and simulation choices. -->
+- 2026-11-10 — Ikki R follows the Dota addon for both mechanics and staging, explicitly
+  requested by the user; Warcraft was not consulted for this ability. Keep existing
+  Q/W/E/F indexes, append R and its hidden dashes, expose Q/W/E/R/F through the slot map.
+  Reuse the dash runtime with no-hit, facing and speed-ramp parameters. Integrate W's
+  linear ramp over each tick so clock-scale changes do not change the acceleration curve.
+- 2026-11-10 — Book particles will be made by the user in Unity, like F's particles.
+  Imported only the Dota icons and connected existing animation clips. Unit-target
+  quick-casts pick from drawn transforms and send the id, not a fresh server-side
+  nearest-unit search, so book E keeps the player's selected target under latency.
 
 - 2026-11-08 — Simulation in pure C# (`Fbt.Core`) separate from Unity: cheap world
   resimulation for prediction, per-unit time scales, headless tests, deterministic
@@ -120,7 +174,7 @@ entry. Read before re-opening a settled question.
   rate 1.75 (Dota: E2 0.22, pauses 0.1, rates 2). F's effects are the user's own Unity
   particles; the view has empty hooks (`AbilityVisual.BoostEffect`, `AbilityVisual.BlinkEffect`).
   Attack-move is its own order kind (`OrderKind.AttackMove`, A + left click), a plain move
-  while nothing consumes it. F-F is not ported (relic item only). Stats from buffs come from
+  while nothing consumes it. F-F swaps into F while boosted (see its own decision). Stats from buffs come from
   modifiers (`Modifier.AgilityBonus`, `Modifier.MoveSpeedAbsolute`); a boosted cast time comes
   from `Ability.CastTimeFor`. (Changing the ability's numbers while the buff lasts: needs
   undoing on every way the buff ends, and the mirror would disagree.)
@@ -220,6 +274,15 @@ entry. Read before re-opening a settled question.
   in per-field arrays; Burst for hot operators if profiling asks. Rendering is on the GPU
   as usual. (GPU simulation: wins only at 100k+ particles; parent/child spawning, ordered
   trails, bone-bound control points and per-effect operator stacks are hard there.)
+- 2026-11-27 — Keep our own C# particle runtime and optimize it in place (shared streaming
+  buffers, Parallel.For on `ParticleSystem.Step` and Fill, `ParticleSystem.Reset` pooling,
+  frustum culling, cached static property blocks with global per-draw record offsets, and
+  batching commutative `SpriteCard.CanBatch` draws after non-commutative alpha draws) rather
+  than wrapping ValveResourceFormat's renderer DLL. VRF's renderer targets OpenGL/Silk.NET
+  on its own scene graph and has the same single-threaded CPU simulation model, so bridging
+  it into Unity URP would cost more and still need our parallel/pooling/batching work.
+  Clamp sprite-sheet mip LOD to 2 in `Fbt/ParticleSpritecard` to match Source 2's 1–3 mip
+  levels on sprite sheets and prevent high-mip bleed on tiled ropes.
 - 2026-11-08 — Operator behaviour and defaults come from Source2Viewer's open-source
   particle code (ValveResourceFormat, MIT), then by-eye comparison with Dota Workshop
   Tools. Ghidra on particles.dll only for one operator that visibly differs with no open
@@ -292,6 +355,151 @@ entry. Read before re-opening a settled question.
   so Ikki E keeps its original trajectory and particle parameters. Restricted to one
   connection because FishNet does not synchronize runtime tick-rate changes; normal speed
   is restored when another player joins, the host stops, or the HUD is disabled.
+<!-- Created by ChatGPT/Codex: expand the existing preview controls into the requested local test panel. -->
+- 2026-11-10 — Local testing adds enemy hero creation and control selection in F10 or
+  by left-clicking a visible hero. Reuse the existing player ownership, HUD, camera and
+  ability keys. Keep simulation teams
+  unchanged when selecting an enemy, so offensive/defensive interactions stay real.
+  Clear pending inputs on both sides with an input-sequence cutoff when switching;
+  already-running skills continue. Training is limited to the local host alone and
+  restores its home hero when another connection joins. The interpolation clock now
+  uses scaled Unity time, matching the slowed simulation and effects.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Add Zenitsu with Q only. First Q captures aim, as WC3's Q does at the
+  start of its staged action. Retain Dota's up-to-three-second releaseable charge and
+  dash behavior in place of WC3's preset charge branches, swaps, and camera shake.
+  Existing cast time, facing and dash speed carry the charge through snapshots.
+  Use the original Dota samples and existing charge and lightning assets.
+  shortcut: those assets use unsupported noise emission, speed remapping, vector
+  oscillation, deferred lights and end-cap lerp. Port the operators if visual review needs them.
+  Lobby hero selection is a reliable pick after authentication, shared by Host and Join.
+  F10 picks an opposing hero independently.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Add Zenitsu D using Dota's 0.4-second reserve refill and passive
+  dash finisher. WC3's D instead channels a repeating mana drain with a breath pulse,
+  so use the Dota spell7 and attach_breath staging to match the short refill.
+  The current free-for-all gives one active use per spawned hero. Store marks on the
+  source, where the dash and finisher own their lifetime. Q uses existing cast
+  remaining time to carry the spent reserve through prediction. Use already imported
+  breath and burst particles with the addon's original sound samples.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Add Zenitsu W from the current Dota KV and Lua. WC3 uses separate
+  mana-gated W sequences, including the first branch's animation index 10 at 2×.
+  Keep Dota's shared charge and dash poses because the route scales continuously
+  with the reserve and elapsed charge. Use Dota's hold-to-aim timing and its
+  original target point for the route. Predict and draw from the same route calculation.
+  Check clashes on the actual segments through a turn. The Unity view already draws
+  the position, pose and particles on the same timeline, so end the emission on that
+  timeline and let the trail die naturally.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Add Zenitsu E using current Dota mechanics: partial-charge multi-hit,
+  full-charge first-target drag, paired lift and pure landing damage before D bursts.
+  Reuse the charged-dash lifecycle and append the ability to preserve Q/W/D indexes.
+  WC3 E/E2 switches between fixed mana-gated sequences (indexes 10, 8 and 13) with
+  repeated scripted strikes. Keep Dota's paired timing and the existing model's
+  imported 1 clip at 0.7× because that staging fits continuous charge and a single
+  landing hit; do not add WC3's extra hits or engine pause helpers. Keep the ground
+  ring and camera focus grounded so both airborne models remain readable.
+  E owns the target only until a newer motion displaces it. A stun starts a short
+  hard-locked fall; a caster displacement releases control and cancels damage/burst.
+  Derive height from serialized E state instead of adding a general vertical-motion system.
+  The user explicitly chose the Dota particles. Import the current E closure and
+  original hit/lift/drop audio, adding vector oscillation and normal locking only.
+  shortcut: retain the stock aftershock's existing unsupported projected decals,
+  and deferred light. Upgrade those
+  when the landing needs full Source parity; original flare textures are imported from core.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Resolve the missing E animation in the shared model importer. Its
+  animation-only FBX uses take Scene at frame 1113; forcing Take 001 at frame zero
+  produced an existing but empty clip. Select actual take metadata during
+  OnPreprocessAnimation and offset relative vmdl ranges by the take's first frame.
+  Check movement of the rendered mesh's bones, rather than clip existence alone.
+  Import shared flare textures from core after addon/Dota lookups; preserve original
+  resource paths and remove the substitute aliases. The four former missing texture
+  dependencies now load directly, with regression tests for the E clip and textures.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Zenitsu F follows only current Dota Lua/KV and particles, as the user
+  explicitly requested; do not compare or import Warcraft staging for this skill.
+  Append F and its route actions, preserve existing ability indexes, and reuse W's
+  routed dash instead of adding a second movement system. Q/W are non-interrupting
+  actions while F charges; other orders cancel and refund. Keep a separate 1.5-second
+  release timer because the Dota timer survives stun and preserves absolute points.
+  F stays unprotected even at full charge. Retain the source's owner-only route,
+  enemy-only warnings, camera anchors, stretched charge pose and original audio.
+  Import canonical particle sources and their actual textures without aliases;
+  port the 23 missing path/remap/noise/inheritance functions needed by the active tree.
+  Keep existing dynamic-light rendering limitations explicit in the
+  particle README. Play its Harpy RenderSound cue explicitly; general particle sound
+  rendering remains absent. Rejected: treating F as a protected Q/W charged dash;
+  a straight substitute path; using compiled particles older than the addon's sources.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-11 — Zenitsu R continues the current Dota-only port. Reuse charged-dash
+  reserve/release and W/F's routed movement; retain charge separately because the
+  circle uses a fixed chord speed. Protection begins at 3 charge, pure damage at 6.
+  Keep the first charged hit separate from final dash marks and D's finisher. Use
+  the exact quadratic-drag arc instead of a generic parabola. R's lift keeps running
+  after interruption/death, as the source modifier does; newer forced motion releases
+  only its ownership. Legacy vpcf45 sphere and offset fields are interpreted through
+  the existing transform initializer using VRF's upgrade rules. Original textures
+  are imported at their source paths. Deferred particle lights remain an explicit
+  renderer limit; no replacement particles. Rejected: Q's speed-based progress for
+  R's second hit/circle, full-charge-only protection, an approximate knock-up arc.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-12 — Zenitsu T continues the user's Dota-only staging choice; Warcraft is
+  excluded. Append index 8 and reuse charged-dash reserve/release, routed movement and
+  D's finisher. Keep current Lua and KV authoritative where the addon's prose is stale:
+  initial/pass damage is 1.5 × agility, pulses 0.5 × agility, initial target range 3000.
+  Use one per-leg hit history rather than separate dashes, preserving travel left in
+  each tick and the reflected route. Keep target identity through charging; release
+  chooses the branch using current lag-compensated position. Only final attacks carry
+  direct context; the opening and passes remain area effects. Read and port all eight
+  missing particle functions from VRF, including restart lifecycle needed by the seal.
+  Reuse exact imported textures; copy canonical pass/endcap sources. Retain the shared
+  aftershock's projected/light/shake limits explicitly. Import the missing original
+  sphere from the stock VPK, preserving topology, game scale and its used skin rather
+  than substituting Unity geometry. Register stock prefabs alongside addon FBX models.
+  Keep the existing neutral-light material approximation explicit. Rejected: guaranteed distant
+  damage, damage on the approach, D marks on every pass, restarting the pose each leg.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-12 — Collect texture dependencies from effective SpriteCard layers as well
+  as authored resource strings. An omitted texture uses the renderer's stock default;
+  regex-only checks falsely reported no missing textures. Import original base_sprite
+  and base_trail from the Dota VPK, and test both dependency discovery and runtime load.
+  Rejected: substituting a generic texture or adding default paths to individual effects.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-12 — Zenitsu combo follows current Dota Lua/KV and original assets, as the
+  user requested. Append G/hidden Q without shifting prior input indexes. Use staged
+  Core state instead of view timers: the early charge resists stun/displacement but
+  takes damage; launch/flight reject enemy effects. Preserve full Q's LVL clash floor
+  even under combo protection, as Dota's collider policy does. Keep the last low-charge
+  dash alive and finish where it stops. Serialize a per-combo random stream for arena
+  lightning and carry the wheel angle in orders rather than a separate mutable network
+  message. Use the actual 3000-unit Ground bounds until maps/round zones exist; fit the
+  top-down camera to Unity FOV/aspect rather than blindly copying Dota's camera distance.
+  Reuse existing particle implementations for legacy CP aliases and local noise flags,
+  verified against compiled upgrades. Import original glyph textures and all music/cue
+  samples; handle the shared Harpy RenderSound cue explicitly. Shared deferred lights
+  and control-point light remain named renderer limits. Model placement and bone
+  locking now read the original hitboxes and live skeleton (see the decision below).
+  Rejected: Warcraft staging, a new map/pathing system, texture substitutes, moving the
+  hero along the cursor line before spending flight charge, unconditional pure Q damage.
+
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-12 — Implement CreateOnModel/LockToBone at the user's request, including
+  every parsed field. Keep geometry in the pure VFX model interface, import authored
+  ModelDoc hitboxes and readable skin data, and read evaluated Unity bones through
+  the existing model-object interface. Cache one live provider per drawn hero; target
+  effects use the target's provider. Keep animations evaluating while renderers are hidden.
+  Source sanitizes FBX punctuation as underscores; converting Unity mesh coordinates
+  reflects an axis and requires reversed triangle winding. Packed bone indices use
+  ulong storage, preserving all four ushorts across initial snapshots and compaction.
+  Rejected: retaining skipped model/bone flecks, generic bounds in place of original
+  hitboxes, frozen bind poses, sampling clips again instead of the drawn skeleton.
+
 - 2026-11-09 — Replace the connection IMGUI with a UI Toolkit MOBA HUD, retaining the
   scene component and network reference. UXML/USS separate layout from live data. Reuse the
   addon's Q/W/E icons and render a portrait from Ikki's existing model; display only the

@@ -15,11 +15,28 @@ namespace Fbt.Vfx
             // Pre-emission
             ["C_OP_SetSimulationRate"] = (kv, v) => new SetSimulationRate(kv),
             ["C_OP_SetSingleControlPointPosition"] = (kv, v) => new SetSingleControlPointPosition(kv),
+            // Created by ChatGPT/Codex: the original T seal and fading pass trail.
+            ["C_OP_RemapSpeedtoCP"] = (kv, v) => new RemapSpeedtoCP(kv),
+            ["C_OP_SetControlPointOrientation"] = (kv, v) => new SetControlPointOrientation(kv),
+            ["C_OP_MaintainEmitter"] = (kv, v) => new MaintainEmitter(kv),
+            ["C_OP_SetPerChildControlPoint"] = (kv, v) => new SetPerChildControlPoint(kv),
+            ["C_OP_RestartAfterDuration"] = (kv, v) => new RestartAfterDuration(kv),
+            ["C_OP_PinParticleToCP"] = (kv, v) => new PinParticleToCP(kv),
+            ["C_OP_RadiusDecay"] = (kv, v) => new RadiusDecay(kv),
+            ["C_OP_RemapCPtoScalar"] = (kv, v) => new RemapCPtoScalar(kv),
             // Emitters
             ["C_OP_InstantaneousEmitter"] = (kv, v) => new InstantaneousEmitter(kv),
             ["C_OP_ContinuousEmitter"] = (kv, v) => new ContinuousEmitter(kv, v),
             // Initializers
+            // Created by ChatGPT/Codex: original model placement and animated hitbox/bone following.
+            ["C_INIT_CreateOnModel"] = (kv, v) => new CreateOnModel(kv),
+            ["C_OP_LockToBone"] = (kv, v) => new LockToBone(kv),
             ["C_INIT_CreateWithinSphereTransform"] = (kv, v) => new CreateWithinSphereTransform(kv),
+            // Created by ChatGPT/Codex: vpcf45 sources retain the pre-transform sphere spelling.
+            ["C_INIT_CreateWithinSphere"] = (kv, v) => new CreateWithinSphereTransform(kv, legacy: true),
+            // Created by ChatGPT/Codex: F-F's path-spanning ropes and flashes.
+            ["C_INIT_CreateSequentialPathV2"] = (kv, v) => new CreateSequentialPathV2(kv),
+            ["C_INIT_PositionWarp"] = (kv, v) => new PositionWarp(kv),
             ["C_INIT_PositionOffset"] = (kv, v) => new PositionOffset(kv),
             ["C_INIT_InitFloat"] = (kv, v) => new InitFloat(kv),
             ["C_INIT_InitVec"] = (kv, v) => new InitVec(kv),
@@ -37,6 +54,38 @@ namespace Fbt.Vfx
             ["C_INIT_InitialSequenceFromModel"] = (kv, v) => new InitialSequenceFromModel(kv),
             ["C_INIT_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCP(kv),
             ["C_OP_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCPOperator(kv),
+            // Created by ChatGPT/Codex: Godspeed's authored route and lightning paths.
+            ["C_INIT_CreateSequentialPath"] = (kv, v) => new CreateSequentialPath(kv),
+            ["C_INIT_CreateAlongPath"] = (kv, v) => new CreateAlongPath(kv),
+            ["C_INIT_PointList"] = (kv, v) => new PointList(kv),
+            ["C_OP_MaintainSequentialPath"] = (kv, v) => new MaintainSequentialPath(kv),
+            ["C_OP_LockToSavedSequentialPath"] = (kv, v) => new LockToSavedSequentialPath(kv, false),
+            ["C_OP_LockToSavedSequentialPathV2"] = (kv, v) => new LockToSavedSequentialPath(kv, true),
+            ["C_OP_DampenToCP"] = (kv, v) => new DampenToCP(kv),
+            // Created by ChatGPT/Codex: lightning sizes, endcap fades and inherited spark streams.
+            ["C_INIT_DistanceToCPInit"] = (kv, v) => new DistanceToCPInit(kv),
+            ["C_INIT_RandomSecondSequence"] = (kv, v) => new RandomSecondSequence(kv),
+            ["C_INIT_InheritFromParentParticles"] = (kv, v) => new InheritParentInitializer(kv, v),
+            ["C_OP_InheritFromParentParticles"] = (kv, v) => new InheritParentOperator(kv),
+            // Created by ChatGPT/Codex: V2 keeps a stable parent binding between frames.
+            ["C_OP_InheritFromParentParticlesV2"] = (kv, v) => new InheritParentOperatorV2(kv),
+            ["C_OP_DistanceBetweenCPsToCP"] = (kv, v) => new DistanceBetweenCPsToCP(kv),
+            ["C_OP_DistanceBetweenTransforms"] = (kv, v) => new DistanceRemap(kv, true),
+            // Created by ChatGPT/Codex: authored Source files retain the pre-transform operator names.
+            ["C_OP_DistanceBetweenCPs"] = (kv, v) => new DistanceRemap(kv, true),
+            ["C_OP_DistanceToTransform"] = (kv, v) => new DistanceRemap(kv, false),
+            ["C_OP_RemapSpeed"] = (kv, v) => new RemapSpeed(kv),
+            ["C_OP_LerpEndCapScalar"] = (kv, v) => new LerpEndCapScalar(kv),
+            // Created by ChatGPT/Codex: beam endpoints, lightning arc noise and curve offsets.
+            ["C_INIT_RemapTransformToVector"] = (kv, v) => new RemapTransformToVector(kv),
+            ["C_OP_RemapCPtoVector"] = (kv, v) => new RemapCPtoVector(kv),
+            ["C_INIT_CreationNoise"] = (kv, v) => new CreationNoise(kv),
+            ["C_INIT_CreateInEpitrochoid"] = (kv, v) => new CreateInEpitrochoid(kv),
+            ["C_OP_SetRandomControlPointPosition"] = (kv, v) => new SetRandomControlPointPosition(kv),
+            ["C_OP_PercentageBetweenTransforms"] = (kv, v) => new PercentageBetweenTransforms(kv),
+            // Created by ChatGPT/Codex.
+            ["C_OP_PercentageBetweenCPs"] = (kv, v) => new PercentageBetweenTransforms(kv),
+            ["C_OP_NoiseEmitter"] = (kv, v) => new NoiseEmitter(kv, v),
             // Operators
             ["C_OP_Decay"] = (kv, v) => new Decay(kv),
             ["C_OP_BasicMovement"] = (kv, v) => new BasicMovement(kv),
@@ -45,6 +94,9 @@ namespace Fbt.Vfx
             ["C_OP_FadeOutSimple"] = (kv, v) => new FadeOutSimple(kv),
             ["C_OP_ColorInterpolate"] = (kv, v) => new ColorInterpolate(kv),
             ["C_OP_PositionLock"] = (kv, v) => new PositionLock(kv),
+            // Created by ChatGPT/Codex: Ikki D's persistent ring follows CP0 and rests on the ground.
+            ["C_OP_SetToCP"] = (kv, v) => new SetToCP(kv),
+            ["C_OP_MovementPlaceOnGround"] = (kv, v) => new MovementPlaceOnGround(kv),
             ["C_OP_SpinUpdate"] = (kv, v) => new SpinUpdate(kv),
             ["C_OP_Spin"] = (kv, v) => new Spin(kv, Field.Roll),
             ["C_OP_SpinYaw"] = (kv, v) => new Spin(kv, Field.Yaw),
@@ -62,6 +114,11 @@ namespace Fbt.Vfx
             ["C_OP_SetVec"] = (kv, v) => new SetVec(kv),
             ["C_OP_OscillateScalarSimple"] = (kv, v) => new OscillateScalarSimple(kv),
             ["C_OP_OscillateScalar"] = (kv, v) => new OscillateScalar(kv),
+            // Created by ChatGPT/Codex: E's rising embers and vertical streak normals.
+            ["C_OP_OscillateVector"] = (kv, v) => new OscillateVector(kv),
+            ["C_OP_NormalLock"] = (kv, v) => new NormalLock(kv),
+            // Created by ChatGPT/Codex: radial normals in the original landing shockwave.
+            ["C_OP_RemapDirectionToCPToVector"] = (kv, v) => new RemapDirectionToCPToVector(kv),
             ["C_OP_LerpScalar"] = (kv, v) => new LerpScalar(kv),
             ["C_OP_ClampScalar"] = (kv, v) => new ClampScalar(kv),
             ["C_OP_SetChildControlPoints"] = (kv, v) => new SetChildControlPoints(kv),
@@ -90,12 +147,14 @@ namespace Fbt.Vfx
 
         internal static int TransformCp(Kv kv, string key = "m_TransformInput") => kv.Sub(key).Int("m_nControlPoint");
 
-        internal static float Apply(string method, float value, float initial, float current) => method switch
+        internal static float Apply(string method, float value, float initial, float current, float dt) => method switch
         {
             "PARTICLE_SET_SCALE_INITIAL_VALUE" => initial * value,
             "PARTICLE_SET_ADD_TO_INITIAL_VALUE" => initial + value,
             "PARTICLE_SET_SCALE_CURRENT_VALUE" => current * value,
             "PARTICLE_SET_ADD_TO_CURRENT_VALUE" => current + value,
+            // Created by ChatGPT/Codex: scalar remaps ramp on the particle clock, like vector remaps.
+            "PARTICLE_SET_RAMP_CURRENT_VALUE" => current + value * dt,
             _ => value,
         };
 
@@ -178,7 +237,7 @@ namespace Fbt.Vfx
         readonly FloatInput count, startTime, parentParticleScale;
         readonly int maxPerFrame;
         readonly float initFromKilledParent;
-        sealed class State { public int Remaining; public float EmitTime = -1f; public bool BurstComputed, EventBurstSettled, Stopped; }
+        sealed class State { public int Remaining; public float EmitTime = -1f, TimeBase; public bool BurstComputed, EventBurstSettled, Stopped; }
 
         public InstantaneousEmitter(Kv kv) : base(kv)
         {
@@ -202,6 +261,13 @@ namespace Fbt.Vfx
 
         public override void StopEmission(ParticleSystem s) => s.State<State>(this).Stopped = true;
 
+        // Created by ChatGPT/Codex: restarting a lightning child emits a new burst without deleting its old particles.
+        public override void Restart(ParticleSystem s)
+        {
+            s.ResetState(this);
+            s.State<State>(this).TimeBase = s.IsEndCapChild ? 0f : s.Age;
+        }
+
         void Update(ParticleSystem s, State st)
         {
             float time = s.Age;
@@ -213,7 +279,7 @@ namespace Fbt.Vfx
                 if (count.IsLiteral && time > 0f) st.EventBurstSettled = true;
                 return;
             }
-            st.EmitTime = startTime.Eval(s);
+            st.EmitTime = st.TimeBase + startTime.Eval(s);
             if (st.EmitTime > time || st.BurstComputed) return;
             float scale = 1f;
             if (s.Parent != null)
@@ -252,7 +318,7 @@ namespace Fbt.Vfx
         readonly int limitPerUpdate;
         readonly bool steadyRateCanBePositive = true;
         readonly float steadyTime;
-        sealed class State { public double Accumulator; public long Emitted; public float WindowStart = -1f, Duration; public bool Stopped, ForcePending; }
+        sealed class State { public double Accumulator; public long Emitted; public float WindowStart = -1f, Duration, TimeBase; public bool Stopped, ForcePending; }
 
         public ContinuousEmitter(Kv kv, int behaviorVersion) : base(kv)
         {
@@ -285,6 +351,15 @@ namespace Fbt.Vfx
 
         State Get(ParticleSystem s) => s.State<State>(this);
 
+        // Created by ChatGPT/Codex: finite emission windows restart at the current age; continuous streams keep their phase.
+        public override void Restart(ParticleSystem s)
+        {
+            var st = Get(s);
+            st.Duration = duration.Eval(s);
+            if (!IsFinite(st)) return;
+            st.WindowStart = s.Age + startTime.Eval(s); st.Accumulator = 0d; st.Emitted = 0; st.TimeBase = s.Age;
+        }
+
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
             var st = Get(s);
@@ -299,7 +374,7 @@ namespace Fbt.Vfx
         {
             var st = Get(s);
             st.Duration = duration.Eval(s);
-            float start = startTime.Eval(s);
+            float start = st.TimeBase + startTime.Eval(s);
             st.WindowStart = start;
             float time = s.Age, step = s.FrameTime;
             if (start > time) return;

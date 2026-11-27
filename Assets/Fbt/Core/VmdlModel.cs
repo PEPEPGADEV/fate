@@ -42,6 +42,13 @@ namespace Fbt.Core
         }
 
         public readonly List<Clip> Clips = new List<Clip>();
+        // Created by ChatGPT/Codex: model-space hitboxes retain their source bone coordinates for VFX.
+        public sealed class Hitbox
+        {
+            public string Set, Bone;
+            public System.Numerics.Vector3 Min, Max;
+        }
+        public readonly List<Hitbox> Hitboxes = new List<Hitbox>();
         // shortcut: weighted attachments (several influences) take their first bone only; no hero model has one.
         public readonly List<Attachment> Attachments = new List<Attachment>();
         /// <summary>Uniform scale from ModelModifier_ScaleAndMirror, on top of the FBX units.</summary>
@@ -111,6 +118,12 @@ namespace Fbt.Core
 
             foreach (var mod in Kv3.FindClass(root, "ModelModifier_ScaleAndMirror"))
                 if (mod.TryGetValue("scale", out var s) && s is double scale) model.Scale *= (float)scale;
+
+            // Created by ChatGPT/Codex.
+            foreach (var set in Kv3.FindClass(root, "HitboxSet"))
+                foreach (var box in Kv3.FindClass(set, "Hitbox"))
+                    model.Hitboxes.Add(new Hitbox { Set = Str(set, "name") ?? "default", Bone = Str(box, "parent_bone"),
+                        Min = Vector(box, "hitbox_mins"), Max = Vector(box, "hitbox_maxs") });
 
             foreach (var group in Kv3.FindClass(root, "DefaultMaterialGroup"))
                 if (group.TryGetValue("remaps", out var r) && r is List<object> remaps)

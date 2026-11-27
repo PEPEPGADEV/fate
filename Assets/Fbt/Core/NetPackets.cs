@@ -16,7 +16,7 @@ namespace Fbt.Core
     {
         /// <summary>~1/8 s of frames: a loss burst shorter than that loses no input.</summary>
         public const int MaxFrames = Simulation.TickRate / 8;
-        const int FrameBytes = 4 + 1 + 8 + 4 + 8;
+        const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4 + 8;
 
         /// <param name="frames">Oldest first; the last <see cref="MaxFrames"/> are written.</param>
         public static byte[] Write(IReadOnlyList<InputFrame> frames)
@@ -34,6 +34,10 @@ namespace Fbt.Core
                     w.Write(f.Order.Point.X);
                     w.Write(f.Order.Point.Y);
                     w.Write(f.Order.AbilityIndex);
+                    // Created by ChatGPT/Codex: preserve the selected target when inputs are resent.
+                    w.Write(f.Order.TargetUnitId);
+                    // Created by ChatGPT/Codex: retain the independently rotated combo line.
+                    w.Write(f.Order.Angle);
                     w.Write(f.ViewTick);
                 }
             }
@@ -54,7 +58,9 @@ namespace Fbt.Core
                     var kind = (OrderKind)r.ReadByte();
                     var point = new Vector2(r.ReadSingle(), r.ReadSingle());
                     int ability = r.ReadInt32();
-                    into.Add(new InputFrame(seq, new Order(kind, point, ability), r.ReadDouble()));
+                    int target = r.ReadInt32();
+                    float angle = r.ReadSingle();
+                    into.Add(new InputFrame(seq, new Order(kind, point, ability, target, angle), r.ReadDouble()));
                 }
             return true;
         }

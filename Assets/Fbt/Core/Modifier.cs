@@ -15,6 +15,9 @@ namespace Fbt.Core
         public virtual float AgilityBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
         public virtual float MoveSpeedAbsolute => -1f;
+        // Created by ChatGPT/Codex: T slows movement and turning independently of action clocks.
+        public virtual float MoveSpeedPercent => 0f;
+        public virtual float TurnRatePercent => 0f;
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
@@ -84,6 +87,8 @@ namespace Fbt.Core
             Register<DefenseModifier>();
             Register<InvisibleModifier>();
             Register<CombatBoostModifier>();
+            // Created by ChatGPT/Codex: append to preserve existing network ids.
+            Register<HeavySlashSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

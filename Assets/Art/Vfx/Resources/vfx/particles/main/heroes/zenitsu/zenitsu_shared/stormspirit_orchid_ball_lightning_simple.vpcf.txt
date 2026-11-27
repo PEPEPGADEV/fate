@@ -32,7 +32,7 @@
 	[
 		{
 			_class = "C_OP_SetSimulationRate"
-			m_flSimulationScale = 
+			m_flSimulationScale =
 			{
 				m_nType = "PF_TYPE_CONTROL_POINT_COMPONENT"
 				m_nMapType = "PF_MAP_TYPE_REMAP"
@@ -581,13 +581,58 @@
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_ground_scorch.vpcf"
 		},
 		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_ground.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_sphere.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_glow.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_light.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_lrg.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_swirl.vpcf"
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_cloud.vpcf"
 		},
 		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_base.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_bEndCap = true
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_end.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_base_lgt.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_base_elec.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_hat_arc.vpcf"
+			m_bDisableChild = true
+		},
+		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_trail_petal.vpcf"
+		},
+		{
+			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_light_end.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/zen_sword_rays.vpcf"

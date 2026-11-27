@@ -98,7 +98,7 @@
 			m_InputValue = 
 			{
 				m_nType = "PF_TYPE_RANDOM_UNIFORM"
-				m_flRandomMin = 0.784314
+				m_flRandomMin = 0.78431374
 				m_flRandomMax = 1.0
 				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
 			}
@@ -180,5 +180,15 @@
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
 		},
 	]
-	m_Children = [  ]
+	m_Children = 
+	[
+		{
+			m_ChildRef = resource:"particles/econ/events/ti5/teleport_end_ground_drop_ti5.vpcf"
+			m_bDisableChild = true
+		},
+		{
+			m_ChildRef = resource:"particles/econ/events/ti5/teleport_end_ground_glow_ti5.vpcf"
+			m_bDisableChild = true
+		},
+	]
 }

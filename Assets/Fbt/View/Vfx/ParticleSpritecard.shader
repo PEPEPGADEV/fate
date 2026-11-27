@@ -63,6 +63,7 @@ Shader "Fbt/ParticleSpritecard"
             float _VfxMetersPerUnit;
             float _VfxScreenSpace;
             float4x4 _VfxScreenViewProj; // Source screen-space view to clip
+            float _RecordBase;           // First record index in the shared streaming _Records buffer
 
             // ---------------- Vertex uniforms ----------------
             float uGammaCorrectVertexColors, uDepthBias, uSizeClampAndFade, uViewAngleFade, uClampV;
@@ -515,24 +516,25 @@ Shader "Fbt/ParticleSpritecard"
 
             void LoadRecord(uint vertexId)
             {
+                uint recordBase = (uint)_RecordBase;
             #if S_PARTICLE_INSTANCED
                 // Six vertices per instance over VRF's four-vertex strip: (0,1,2) (2,1,3).
                 static const uint strip[6] = { 0, 1, 2, 2, 1, 3 };
                 uint corner = strip[vertexId % 6];
                 IN.corner = float2(float(corner / 2) * 2.0 - 1.0, 1.0 - float(corner % 2) * 2.0);
                 #if S_PARTICLE_INSTANCED == 1
-                    CardInstance r = _Records[vertexId / 6];
+                    CardInstance r = _Records[recordBase + vertexId / 6];
                     IN.position = r.Position; IN.axisU = float4(r.AxisU, 0); IN.axisV = float4(r.AxisV, 0); IN.color = r.Color;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.texcoord3 = r.RotationRadius; IN.normal = r.FacingAxis;
                 #else
-                    TrailInstance r = _Records[vertexId / 6];
+                    TrailInstance r = _Records[recordBase + vertexId / 6];
                     IN.positionW = r.CenterTailAlpha; IN.color = r.ColorHead; IN.trailUvCrop = r.UvCrop; IN.axisU = r.AxisU; IN.axisV = r.AxisV;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.normal = r.FacingAxis;
                 #endif
             #else
                 // VRF's shared quad indices: (0,1,2) (0,2,3).
                 static const uint quad[6] = { 0, 1, 2, 0, 2, 3 };
-                RopeVertex r = _Records[(vertexId / 6) * 4 + quad[vertexId % 6]];
+                RopeVertex r = _Records[recordBase + (vertexId / 6) * 4 + quad[vertexId % 6]];
                 IN.position = r.Position; IN.color = r.Color; IN.sheetInputs = r.SheetInputs; IN.texcoord1 = r.CornerV;
                 IN.texcoord3 = r.RotationRadius; IN.axisU = float4(r.WidthAxis, 0); IN.normal = r.FacingAxis; IN.segmentAlphaRadius = r.SegmentAlphaRadius;
                 IN.corner = r.CornerV.xy;
@@ -586,7 +588,25 @@ Shader "Fbt/ParticleSpritecard"
             float4 SampleTexture(Texture2D t, int layer, float2 uv)
             {
                 float2 unityUv = float2(uv.x, 1.0 - uv.y); // Source v runs down the texture
-                float4 c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp, unityUv) : t.Sample(sampler_trilinear_repeat, unityUv);
+                float4 c;
+                if (LayerHasSheet(layer))
+                {
+                    // Source 2 sprite sheets cap NumMipLevels at 1-3 so tile interiors/neighbours never bleed across mip levels.
+                    if (uLayerClamp[layer] > 0.5)
+                    {
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_clamp, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_clamp, unityUv, lod);
+                    }
+                    else
+                    {
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_repeat, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_repeat, unityUv, lod);
+                    }
+                }
+                else
+                {
+                    c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp, unityUv) : t.Sample(sampler_trilinear_repeat, unityUv);
+                }
                 // Textures are imported sRGB; a layer VRF reads as stored is re-encoded.
                 if (uLayerRaw[layer] > 0.5) c.rgb = SrgbLinearToGamma(c.rgb);
                 return c;
