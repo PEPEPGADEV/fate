@@ -522,7 +522,7 @@ namespace Fbt.View
                 {
                     SlotIndex = i,
                     AbilityIndex = abilityIndex,
-                    Key = GameSettings.FormatKey(GameSettings.Current.GetSlotKey(i)),
+                    Key = FormatSlotKey(i),
                 };
 
                 if (isCombo && comboBanner != null)
@@ -589,14 +589,20 @@ namespace Fbt.View
             for (int i = 0; i < slots.Count; i++)
             {
                 var slot = slots[i];
-                var label = GameSettings.FormatKey(GameSettings.Current.GetSlotKey(slot.SlotIndex));
+                var label = FormatSlotKey(slot.SlotIndex);
                 if (label != slot.Key) slot.Keycap.text = slot.Key = label;
             }
             if (comboSlot != null)
             {
-                var label = GameSettings.FormatKey(GameSettings.Current.GetSlotKey(comboSlot.SlotIndex));
+                var label = FormatSlotKey(comboSlot.SlotIndex);
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
             }
+        }
+
+        static string FormatSlotKey(int slot)
+        {
+            string s = GameSettings.Current.GetSlotBind(slot).FormatShort();
+            return string.IsNullOrEmpty(s) ? "—" : s;
         }
 
         void UpdateSlot(Slot slot, float now)

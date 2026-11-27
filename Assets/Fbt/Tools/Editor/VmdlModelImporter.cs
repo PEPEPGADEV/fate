@@ -17,6 +17,9 @@ namespace Fbt.Tools
     {
         const float MetersPerGameUnit = 0.01f; // same scale as Fbt.View.WorldScale
         const float SourceFps = 30f; // vmdl framerate -1 means the FBX take rate; all hero FBX are 30
+        const string UrpLitShaderPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
+
+        public override uint GetVersion() => 1;
 
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
@@ -169,7 +172,10 @@ namespace Fbt.Tools
         {
             var model = Load(assetPath, context);
             if (model == null) return;
-            material.shader = Shader.Find("Universal Render Pipeline/Lit");
+            context.DependsOnArtifact(UrpLitShaderPath);
+            var lit = AssetDatabase.LoadAssetAtPath<Shader>(UrpLitShaderPath) ?? Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) return;
+            material.shader = lit;
             if (!model.Materials.TryGetValue(description.materialName.ToLowerInvariant(), out var vmat)) return;
 
             string dir = Path.GetDirectoryName(assetPath);
@@ -180,7 +186,7 @@ namespace Fbt.Tools
             var m = Regex.Match(File.ReadAllText(vmatPath), "TextureColor\\s+\"([^\"]+)\"");
             if (!m.Success) return;
             string texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
-            context.DependsOnSourceAsset(texPath);
+            context.DependsOnArtifact(texPath);
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
             if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); return; }
             material.SetTexture("_BaseMap", tex);

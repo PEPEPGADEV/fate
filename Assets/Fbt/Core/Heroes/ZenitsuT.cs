@@ -73,6 +73,7 @@ namespace Fbt.Core
         public static ZenitsuT Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuT)caster.Abilities[8] : null;
         public override bool RequiresUnitTarget => true;
         public override float RangeHint => CastRange;
+        public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
             || target.Unit != null && target.Unit != caster && target.Unit.IsAlive && !target.Unit.IsInvisible && target.Unit.Team != caster.Team

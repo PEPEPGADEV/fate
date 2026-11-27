@@ -165,97 +165,34 @@
 
         <ui:VisualElement name="settings-overlay" class="overlay settings-overlay">
             <ui:VisualElement class="settings-window panel">
-                <ui:VisualElement class="settings-header">
+                <ui:VisualElement class="settings-sidebar">
                     <ui:Label text="НАСТРОЙКИ" class="settings-title" />
-                    <ui:Button name="settings-close-x" text="✕" class="settings-close-x" tooltip="Закрыть (Esc)" />
+                    <ui:VisualElement name="settings-tabs" class="settings-tabs">
+                        <ui:Button name="tab-control" class="settings-tab-btn active" />
+                        <ui:Button name="tab-keys" class="settings-tab-btn" />
+                        <ui:Button name="tab-camera" class="settings-tab-btn" />
+                        <ui:Button name="tab-selection" class="settings-tab-btn" />
+                        <ui:Button name="tab-graphics" class="settings-tab-btn" />
+                        <ui:Button name="tab-sound" class="settings-tab-btn" />
+                        <ui:Button name="tab-music" class="settings-tab-btn" />
+                        <ui:Button name="tab-interface" class="settings-tab-btn" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-sidebar-spacer" />
+                    <ui:Button name="settings-close" text="ГОТОВО" class="primary settings-done" />
                 </ui:VisualElement>
-                <ui:VisualElement class="settings-tabs">
-                    <ui:Button name="tab-controls" text="УПРАВЛЕНИЕ" class="settings-tab active" />
-                    <ui:Button name="tab-game" text="КАМЕРА И ИГРА" class="settings-tab" />
-                    <ui:Button name="tab-audio" text="АУДИО" class="settings-tab" />
-                    <ui:Button name="tab-video" text="ВИДЕО" class="settings-tab" />
-                </ui:VisualElement>
-                <ui:ScrollView name="settings-body" class="settings-body" mode="Vertical" horizontal-scroller-visibility="Hidden">
-                    <ui:VisualElement name="page-controls" class="settings-page">
-                        <ui:VisualElement class="settings-section">
-                            <ui:Label text="СПОСОБНОСТИ" class="settings-section-title" />
-                            <ui:VisualElement class="bind-row">
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 1 (Q)" class="bind-slot-label" /><ui:Button name="bind-slot-0" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 2 (W)" class="bind-slot-label" /><ui:Button name="bind-slot-1" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 3 (E)" class="bind-slot-label" /><ui:Button name="bind-slot-2" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card bind-card-last"><ui:Label text="СЛОТ 4 (R)" class="bind-slot-label" /><ui:Button name="bind-slot-3" class="bind-btn" /></ui:VisualElement>
-                            </ui:VisualElement>
-                            <ui:VisualElement class="bind-row">
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 5 (D)" class="bind-slot-label" /><ui:Button name="bind-slot-4" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 6 (F)" class="bind-slot-label" /><ui:Button name="bind-slot-5" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 7 (T)" class="bind-slot-label" /><ui:Button name="bind-slot-6" class="bind-btn" /></ui:VisualElement>
-                                <ui:VisualElement class="bind-card bind-card-last"><ui:Label text="КОМБО (G)" class="bind-slot-label" /><ui:Button name="bind-slot-7" class="bind-btn" /></ui:VisualElement>
-                            </ui:VisualElement>
-                        </ui:VisualElement>
-                        <ui:VisualElement class="settings-section">
-                            <ui:Label text="ДЕЙСТВИЯ" class="settings-section-title" />
-                            <ui:VisualElement class="settings-row">
-                                <ui:Label text="Атака-движение / Блинк Шуры" class="settings-row-label" />
-                                <ui:Button name="bind-attack-move" class="bind-btn action-bind-btn" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="settings-row">
-                                <ui:Label text="Меню матча" class="settings-row-label" />
-                                <ui:Button name="bind-match-menu" class="bind-btn action-bind-btn" />
-                            </ui:VisualElement>
-                            <ui:Label name="bind-hint" class="bind-hint" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="settings-section settings-section-last">
-                            <ui:Label text="ПАРАМЕТРЫ ВВОДА" class="settings-section-title" />
-                            <ui:Toggle name="opt-auto-repeat-rmb" class="settings-toggle" label="Повтор движения при удержании ПКМ" />
-                            <ui:Toggle name="opt-wheel-zoom" class="settings-toggle" label="Масштаб камеры колёсиком мыши" />
+                <ui:VisualElement class="settings-main">
+                    <ui:VisualElement class="settings-header">
+                        <ui:Label name="settings-tab-title" text="УПРАВЛЕНИЕ" class="settings-tab-title" />
+                        <ui:VisualElement class="settings-header-actions">
+                            <ui:Button name="settings-reset-tab" text="СБРОСИТЬ РАЗДЕЛ" class="settings-reset" />
+                            <ui:Button name="settings-reset" text="СБРОСИТЬ ВСЁ" class="settings-reset settings-reset-all" />
+                            <ui:Button name="settings-close-x" text="✕" class="settings-close-x" tooltip="Закрыть (Esc)" />
                         </ui:VisualElement>
                     </ui:VisualElement>
-                    <ui:VisualElement name="page-game" class="settings-page">
-                        <ui:VisualElement class="settings-section">
-                            <ui:Label text="КАМЕРА" class="settings-section-title" />
-                            <ui:SliderInt name="opt-camera-distance" class="settings-slider" label="Отдаление камеры, %" low-value="15" high-value="200" show-input-field="true" />
-                            <ui:SliderInt name="opt-camera-smooth" class="settings-slider" label="Плавность камеры, %" low-value="0" high-value="100" show-input-field="true" />
-                            <ui:Toggle name="opt-camera-shake" class="settings-toggle" label="Тряска камеры при эффектах" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="settings-section settings-section-last">
-                            <ui:Label text="ИНТЕРФЕЙС" class="settings-section-title" />
-                            <ui:Toggle name="opt-health-bars" class="settings-toggle" label="Полоски здоровья над героями" />
-                            <ui:Toggle name="opt-controls-hint" class="settings-toggle" label="Подсказки управления в углу экрана" />
-                            <ui:Toggle name="opt-perf-stats" class="settings-toggle" label="Показывать FPS и сетевую задержку" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
-                    <ui:VisualElement name="page-audio" class="settings-page">
-                        <ui:VisualElement class="settings-section">
-                            <ui:Label text="ГРОМКОСТЬ" class="settings-section-title" />
-                            <ui:SliderInt name="opt-master-volume" class="settings-slider" label="Общая громкость, %" low-value="0" high-value="100" show-input-field="true" />
-                            <ui:SliderInt name="opt-sfx-volume" class="settings-slider" label="Эффекты и способности, %" low-value="0" high-value="100" show-input-field="true" />
-                            <ui:SliderInt name="opt-music-volume" class="settings-slider" label="Музыка, %" low-value="0" high-value="100" show-input-field="true" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="settings-section settings-section-last">
-                            <ui:Label text="ДОПОЛНИТЕЛЬНО" class="settings-section-title" />
-                            <ui:Toggle name="opt-audio-bg" class="settings-toggle" label="Воспроизводить звук в фоновом окне" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
-                    <ui:VisualElement name="page-video" class="settings-page">
-                        <ui:VisualElement class="settings-section">
-                            <ui:Label text="ЭКРАН" class="settings-section-title" />
-                            <ui:DropdownField name="opt-display-mode" class="settings-dropdown" label="Режим экрана" />
-                            <ui:DropdownField name="opt-resolution" class="settings-dropdown" label="Разрешение" />
-                            <ui:Toggle name="opt-vsync" class="settings-toggle" label="Вертикальная синхронизация (VSync)" />
-                            <ui:DropdownField name="opt-fps-limit" class="settings-dropdown" label="Ограничение FPS" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="settings-section settings-section-last">
-                            <ui:Label text="КАЧЕСТВО" class="settings-section-title" />
-                            <ui:DropdownField name="opt-texture-quality" class="settings-dropdown" label="Качество текстур" />
-                            <ui:DropdownField name="opt-aa" class="settings-dropdown" label="Сглаживание" />
-                            <ui:Toggle name="opt-shadows" class="settings-toggle" label="Тени" />
-                            <ui:Toggle name="opt-post-processing" class="settings-toggle" label="Постобработка" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
-                </ui:ScrollView>
-                <ui:VisualElement class="settings-footer">
-                    <ui:Button name="settings-reset" text="ПО УМОЛЧАНИЮ" class="settings-reset" />
-                    <ui:Button name="settings-close" text="ЗАКРЫТЬ" class="primary settings-close" />
+                    <ui:Label name="settings-note" class="settings-note" />
+                    <ui:ScrollView name="settings-body" class="settings-body" mode="Vertical" horizontal-scroller-visibility="Hidden">
+                        <ui:VisualElement name="settings-content" class="settings-content" />
+                    </ui:ScrollView>
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

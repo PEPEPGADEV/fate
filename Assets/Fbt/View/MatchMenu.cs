@@ -49,7 +49,7 @@ namespace Fbt.View
             menuButton = root.Q<Button>("menu-button");
             drawerKey = root.Q<Label>(className: "drawer-key");
             previewSpeed = root.Q("preview-speed");
-            menuButton.clicked += () => Show(!IsOpen);
+            menuButton.clicked += () => { GameAudioManager.PlayUiClick(); Show(!IsOpen); };
             menuPanel.RegisterCallback<GeometryChangedEvent>(e =>
             {
                 if (IsOpen && e.newRect.height > 0f) menuButton.style.top = e.newRect.height * 0.5f;
@@ -67,39 +67,45 @@ namespace Fbt.View
             var lobbyHero = HeroPicker(root, "lobby-hero", playable);
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
             root.Q<Button>("spawn-test-enemy").clicked += () =>
+            {
+                GameAudioManager.PlayUiClick();
                 net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]);
+            };
 
             var restore = root.Q<Button>("restore-heroes");
-            if (restore != null) restore.clicked += () => net.RestoreTestHeroes();
+            if (restore != null) restore.clicked += () => { GameAudioManager.PlayUiClick(); net.RestoreTestHeroes(); };
 
             root.Q<Button>("host").clicked += () =>
             {
+                GameAudioManager.PlayUiClick();
                 net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
                 if (net.Network.ServerManager.StartConnection()) net.Network.ClientManager.StartConnection();
             };
             root.Q<Button>("join").clicked += () =>
             {
+                GameAudioManager.PlayUiClick();
                 net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
                 net.Network.ClientManager.StartConnection(address.value.Trim());
             };
             var lobbySettings = root.Q<Button>("lobby-settings");
-            if (lobbySettings != null) lobbySettings.clicked += () => openSettings?.Invoke();
+            if (lobbySettings != null) lobbySettings.clicked += () => { GameAudioManager.PlayUiClick(); openSettings?.Invoke(); };
             var drawerSettings = root.Q<Button>("open-settings");
-            if (drawerSettings != null) drawerSettings.clicked += () => { Show(false); openSettings?.Invoke(); };
+            if (drawerSettings != null) drawerSettings.clicked += () => { GameAudioManager.PlayUiClick(); Show(false); openSettings?.Invoke(); };
             root.Q<Button>("disconnect").clicked += () =>
             {
+                GameAudioManager.PlayUiClick();
                 net.Network.ClientManager.StopConnection();
                 if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
                 net.PreviewSpeed = 1f;
                 Show(false);
             };
-            wtf.RegisterValueChangedCallback(e => net.Wtf = e.newValue);
+            wtf.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.Wtf = e.newValue; });
             for (int i = 0; i < SpeedChoices.Length; i++)
             {
                 var (name, speed) = SpeedChoices[i];
                 var btn = root.Q<Button>(name);
                 speedButtons[i] = btn;
-                if (btn != null) btn.clicked += () => net.PreviewSpeed = speed;
+                if (btn != null) btn.clicked += () => { GameAudioManager.PlayUiClick(); net.PreviewSpeed = speed; };
             }
             RefreshKeyLabels();
             Show(false);
@@ -117,7 +123,7 @@ namespace Fbt.View
 
         public void RefreshKeyLabels()
         {
-            var key = GameSettings.FormatKey(GameSettings.Current.MatchMenuKey);
+            var key = GameSettings.Current.GetActionBind(ActionBinding.MatchMenu).FormatDisplay();
             if (drawerKey != null) drawerKey.text = key;
             menuButton.tooltip = IsOpen ? $"Свернуть меню ({key})" : $"Открыть меню ({key})";
         }

@@ -9,8 +9,8 @@ namespace Fbt.View
     /// <summary>
     /// The UI Toolkit HUD (layout and styles in Resources/Hud): owns the document and the top row, drives
     /// <see cref="MatchMenu"/>, <see cref="SettingsMenu"/>, and <see cref="HeroPanel"/> in <see cref="Update"/>,
-    /// and projects world-space overlays (<see cref="UnitBars"/>, dash routes, ground range circles) in
-    /// <see cref="LateUpdate"/> after <see cref="FollowCamera"/> has moved the camera.
+    /// and projects world-space overlays (<see cref="UnitBars"/>, dash routes, ground range/AoE/hover rings)
+    /// in <see cref="LateUpdate"/> after <see cref="FollowCamera"/> has moved the camera.
     /// </summary>
     [DefaultExecutionOrder(10)]
     public sealed class GameHud : MonoBehaviour
@@ -19,6 +19,7 @@ namespace Fbt.View
 
         [SerializeField] GameNet net;
         UIDocument document;
+        PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
         VisualElement root, controlsPanel, worldOverlay;
@@ -36,10 +37,27 @@ namespace Fbt.View
         readonly List<System.Numerics.Vector2> dashRouteSimPoints = new List<System.Numerics.Vector2>();
         readonly List<Vector2> projectedRoutePoints = new List<Vector2>();
         readonly List<Vector2> projectedCirclePoints = new List<Vector2>(RangeCircleSegments + 1);
+        readonly List<Vector2> projectedCursorPoints = new List<Vector2>(RangeCircleSegments + 1);
+        readonly List<Vector2> projectedHoverPoints = new List<Vector2>(RangeCircleSegments + 1);
+
         bool hasRangeCircle;
         System.Numerics.Vector2 rangeCircleOrigin;
         float rangeCircleRadius;
         Color rangeCircleColor;
+
+        bool hasCursorRing;
+        System.Numerics.Vector2 cursorRingOrigin;
+        float cursorRingRadius;
+        Color cursorRingColor;
+
+        bool hasHoverRing;
+        System.Numerics.Vector2 hoverRingOrigin;
+        float hoverRingRadius;
+        Color hoverRingColor;
+
+        bool hasAimReticle;
+        Vector2 aimReticleScreen;
+
         bool hadProjectedOverlay;
 
         void Awake()
@@ -47,8 +65,15 @@ namespace Fbt.View
             if (net == null) net = FindFirstObjectByType<GameNet>();
             views = FindFirstObjectByType<UnitViews>();
             playerInput = FindFirstObjectByType<PlayerInput>();
+            GameAudioManager.Ensure(gameObject);
             document = gameObject.AddComponent<UIDocument>();
-            document.panelSettings = Resources.Load<PanelSettings>("Hud/Panel");
+            var basePanel = Resources.Load<PanelSettings>("Hud/Panel");
+            if (basePanel != null)
+            {
+                runtimePanelSettings = Instantiate(basePanel);
+                runtimePanelSettings.name = "RuntimeHudPanel";
+                document.panelSettings = runtimePanelSettings;
+            }
             document.visualTreeAsset = Resources.Load<VisualTreeAsset>("Hud/GameHud");
         }
 
@@ -90,6 +115,7 @@ namespace Fbt.View
             {
                 topSettings.clicked += () =>
                 {
+                    GameAudioManager.PlayUiClick();
                     hero?.HideTooltip();
                     settingsMenu.Show(!settingsMenu.IsOpen);
                 };
@@ -113,6 +139,12 @@ namespace Fbt.View
                 if (root.panel != null) UnregisterPanelNavigation(root.panel);
             }
             if (document != null) document.enabled = false;
+        }
+
+        void OnDestroy()
+        {
+            if (runtimePanelSettings != null)
+                Destroy(runtimePanelSettings);
         }
 
         void OnAttachToPanel(AttachToPanelEvent e) => RegisterPanelNavigation(e.destinationPanel);
@@ -141,10 +173,7 @@ namespace Fbt.View
             for (int i = 0; i < route.Length; i++) dashRouteSimPoints.Add(route[i]);
         }
 
-        internal void ClearDashRoute()
-        {
-            dashRouteSimPoints.Clear();
-        }
+        internal void ClearDashRoute() => dashRouteSimPoints.Clear();
 
         internal void ShowRangeCircle(System.Numerics.Vector2 origin, float radius, Color color)
         {
@@ -154,10 +183,35 @@ namespace Fbt.View
             rangeCircleColor = color;
         }
 
-        internal void ClearRangeCircle()
+        internal void ClearRangeCircle() => hasRangeCircle = false;
+
+        internal void ShowCursorRing(System.Numerics.Vector2 origin, float radius, Color color)
         {
-            hasRangeCircle = false;
+            hasCursorRing = radius > 0f;
+            cursorRingOrigin = origin;
+            cursorRingRadius = radius;
+            cursorRingColor = color;
         }
+
+        internal void ClearCursorRing() => hasCursorRing = false;
+
+        internal void ShowHoverRing(System.Numerics.Vector2 origin, float radius, Color color)
+        {
+            hasHoverRing = radius > 0f;
+            hoverRingOrigin = origin;
+            hoverRingRadius = radius;
+            hoverRingColor = color;
+        }
+
+        internal void ClearHoverRing() => hasHoverRing = false;
+
+        internal void ShowAimReticle(Vector2 screenPos)
+        {
+            hasAimReticle = true;
+            aimReticleScreen = screenPos;
+        }
+
+        internal void ClearAimReticle() => hasAimReticle = false;
 
         void ProjectWorldOverlays()
         {
@@ -165,6 +219,8 @@ namespace Fbt.View
             var cam = Camera.main;
             projectedRoutePoints.Clear();
             projectedCirclePoints.Clear();
+            projectedCursorPoints.Clear();
+            projectedHoverPoints.Clear();
 
             if (cam != null && !LobbyBlocking)
             {
@@ -172,8 +228,7 @@ namespace Fbt.View
                 {
                     for (int i = 0; i < dashRouteSimPoints.Count; i++)
                     {
-                        var worldPos = WorldScale.ToWorld(dashRouteSimPoints[i]);
-                        var screen = cam.WorldToScreenPoint(worldPos);
+                        var screen = cam.WorldToScreenPoint(WorldScale.ToWorld(dashRouteSimPoints[i]));
                         if (screen.z <= 0f) { projectedRoutePoints.Clear(); break; }
                         var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(screen.x, Screen.height - screen.y));
                         projectedRoutePoints.Add(worldOverlay.WorldToLocal(panel));
@@ -181,21 +236,18 @@ namespace Fbt.View
                 }
 
                 if (hasRangeCircle && rangeCircleRadius > 0f)
-                {
-                    float step = Mathf.PI * 2f / RangeCircleSegments;
-                    for (int i = 0; i <= RangeCircleSegments; i++)
-                    {
-                        float a = i * step;
-                        var simPt = rangeCircleOrigin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rangeCircleRadius;
-                        var screen = cam.WorldToScreenPoint(WorldScale.ToWorld(simPt));
-                        if (screen.z <= 0f) { projectedCirclePoints.Clear(); break; }
-                        var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(screen.x, Screen.height - screen.y));
-                        projectedCirclePoints.Add(worldOverlay.WorldToLocal(panel));
-                    }
-                }
+                    ProjectCircle(cam, rangeCircleOrigin, rangeCircleRadius, projectedCirclePoints);
+                if (hasCursorRing && cursorRingRadius > 0f)
+                    ProjectCircle(cam, cursorRingOrigin, cursorRingRadius, projectedCursorPoints);
+                if (hasHoverRing && hoverRingRadius > 0f)
+                    ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);
             }
 
-            bool hasOverlay = projectedRoutePoints.Count >= 2 || projectedCirclePoints.Count >= 3;
+            bool hasOverlay = projectedRoutePoints.Count >= 2
+                || projectedCirclePoints.Count >= 3
+                || projectedCursorPoints.Count >= 3
+                || projectedHoverPoints.Count >= 3
+                || (hasAimReticle && !LobbyBlocking);
             if (hasOverlay || hadProjectedOverlay)
             {
                 hadProjectedOverlay = hasOverlay;
@@ -203,32 +255,51 @@ namespace Fbt.View
             }
         }
 
+        void ProjectCircle(Camera cam, System.Numerics.Vector2 origin, float radius, List<Vector2> dest)
+        {
+            float step = Mathf.PI * 2f / RangeCircleSegments;
+            for (int i = 0; i <= RangeCircleSegments; i++)
+            {
+                float a = i * step;
+                var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                var screen = cam.WorldToScreenPoint(WorldScale.ToWorld(simPt));
+                if (screen.z <= 0f) { dest.Clear(); return; }
+                var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(screen.x, Screen.height - screen.y));
+                dest.Add(worldOverlay.WorldToLocal(panel));
+            }
+        }
+
         void DrawWorldOverlay(MeshGenerationContext context)
         {
             var painter = context.painter2D;
-            if (projectedCirclePoints.Count >= 3)
-            {
-                painter.lineWidth = 1.8f;
-                painter.lineJoin = LineJoin.Round;
-                painter.strokeColor = rangeCircleColor;
-                painter.BeginPath();
-                painter.MoveTo(projectedCirclePoints[0]);
-                for (int i = 1; i < projectedCirclePoints.Count; i++)
-                    painter.LineTo(projectedCirclePoints[i]);
-                painter.Stroke();
-            }
+            DrawPolyline(painter, projectedHoverPoints, hoverRingColor, 2.0f);
+            DrawPolyline(painter, projectedCirclePoints, rangeCircleColor, 1.8f);
+            DrawPolyline(painter, projectedCursorPoints, cursorRingColor, 2.0f);
+            DrawPolyline(painter, projectedRoutePoints, new Color(1f, 0.82f, 0.28f, 0.88f), 2.6f);
 
-            if (projectedRoutePoints.Count >= 2)
+            if (hasAimReticle && worldOverlay?.panel != null && !LobbyBlocking)
             {
-                painter.lineWidth = 2.6f;
-                painter.lineJoin = LineJoin.Round;
-                painter.strokeColor = new Color(1f, 0.82f, 0.28f, 0.88f);
+                var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(aimReticleScreen.x, Screen.height - aimReticleScreen.y));
+                var center = worldOverlay.WorldToLocal(panel);
+                painter.lineWidth = 2.0f;
+                painter.strokeColor = new Color(0.95f, 0.82f, 0.45f, 0.92f);
                 painter.BeginPath();
-                painter.MoveTo(projectedRoutePoints[0]);
-                for (int i = 1; i < projectedRoutePoints.Count; i++)
-                    painter.LineTo(projectedRoutePoints[i]);
+                painter.Arc(center, 14f, 0f, 360f);
                 painter.Stroke();
             }
+        }
+
+        static void DrawPolyline(Painter2D painter, List<Vector2> pts, Color color, float width)
+        {
+            if (pts.Count < 2) return;
+            painter.lineWidth = width;
+            painter.lineJoin = LineJoin.Round;
+            painter.strokeColor = color;
+            painter.BeginPath();
+            painter.MoveTo(pts[0]);
+            for (int i = 1; i < pts.Count; i++)
+                painter.LineTo(pts[i]);
+            painter.Stroke();
         }
 
         void OnApplicationFocus(bool hasFocus)
@@ -239,20 +310,37 @@ namespace Fbt.View
         void OnSettingsChanged()
         {
             var settings = GameSettings.Current;
+            ApplyUiScale(settings);
             hero?.RefreshKeyLabels();
             menu?.RefreshKeyLabels();
             if (controlsPanel != null)
                 controlsPanel.style.display = settings.ShowControlsHint ? DisplayStyle.Flex : DisplayStyle.None;
             if (controlsAbilities != null)
             {
-                var keys = settings.SlotKeys;
-                controlsAbilities.text =
-                    $"{GameSettings.FormatKey(keys[0])} {GameSettings.FormatKey(keys[1])} {GameSettings.FormatKey(keys[2])} {GameSettings.FormatKey(keys[3])} {GameSettings.FormatKey(keys[4])} {GameSettings.FormatKey(keys[5])} {GameSettings.FormatKey(keys[6])} {GameSettings.FormatKey(keys[7])} — Способности";
+                var parts = new string[GameSettings.SlotCount];
+                for (int i = 0; i < GameSettings.SlotCount; i++)
+                {
+                    string s = settings.GetSlotBind(i).FormatShort();
+                    parts[i] = string.IsNullOrEmpty(s) ? "—" : s;
+                }
+                controlsAbilities.text = string.Join(" ", parts) + " — Способности";
             }
             if (controlsAttack != null)
-                controlsAttack.text = $"{GameSettings.FormatKey(settings.AttackMoveKey)} + ЛКМ — Атака / Блинк";
+            {
+                string atk = settings.GetActionBind(ActionBinding.AttackMove).FormatShort();
+                controlsAttack.text = $"{(string.IsNullOrEmpty(atk) ? "—" : atk)} + ЛКМ — Атака / Блинк";
+            }
             if (perfStats != null)
                 perfStats.style.display = settings.ShowPerformanceStats ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void ApplyUiScale(GameSettings settings)
+        {
+            if (runtimePanelSettings == null) return;
+            float scale = Mathf.Clamp(settings.UiScale, 0.7f, 1.5f);
+            runtimePanelSettings.referenceResolution = new Vector2Int(
+                Mathf.Max(320, Mathf.RoundToInt(1600f / scale)),
+                Mathf.Max(240, Mathf.RoundToInt(900f / scale)));
         }
 
         // UI Toolkit's WASD navigation would open tooltips during combat; menus and Tab keep it.
@@ -293,12 +381,13 @@ namespace Fbt.View
         }
 
         internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true;
-        internal bool EditingMenuText => menu?.EditingText == true;
+        internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || EditingMenuText;
 
         void Update()
         {
             var kb = Keyboard.current;
+            var mouse = Mouse.current;
             var settings = GameSettings.Current;
             if (kb != null)
             {
@@ -311,7 +400,7 @@ namespace Fbt.View
                     }
                 }
                 else if (!settingsMenu.IsOpen && !EditingMenuText
-                    && settings.MatchMenuKey != Key.None && kb[settings.MatchMenuKey].wasPressedThisFrame)
+                    && settings.GetActionBind(ActionBinding.MatchMenu).WasPressedThisFrame(kb, mouse))
                 {
                     menu.Show(!menu.IsOpen);
                 }
@@ -320,6 +409,7 @@ namespace Fbt.View
 
             var nm = net.Network;
             menu.Update();
+            GameAudioManager.Instance?.SetMatchActive(net.Client != null);
 
             int connState = nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
             int clientCount = connState == 3 ? nm.ServerManager.Clients.Count : 0;

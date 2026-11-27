@@ -154,6 +154,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => Distance;
+        public override float AreaHint => HitRadius;
         public override bool AimOnHudClick => true;
         public override int QueuedOrderCount(Unit caster, int abilityIndex)
         {

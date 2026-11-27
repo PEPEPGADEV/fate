@@ -370,5 +370,164 @@ namespace Fbt.Core.Tests
             swJump.Stop();
             Assert.Less(swJump.Elapsed.TotalMilliseconds, 120.0, $"50 cross-map unreachable Order.Move jumps took {swJump.Elapsed.TotalMilliseconds:F2} ms");
         }
+
+        [Test]
+        public void OffMapClicksMoveInClickDirectionWithoutDetouring()
+        {
+            // 10x7 grid: protruding wings at rows 0 and 6 (cols 6..9), recessed bay on rows 1..5 (cols 6..9 exterior).
+            // Interior tree at (2, 3) between hero and west edge; cliff at row 5 (cols 0..4 at z=0, row 6 at z=128)
+            // with distant stairs only at col 9.
+            var nav = BuildGrid(10, 7, configure: (flags, zones, heights, hw, _) =>
+            {
+                for (int r = 1; r <= 5; r++)
+                {
+                    for (int c = 6; c <= 9; c++)
+                    {
+                        flags[r * 10 + c] = 0;
+                        zones[r * 10 + c] = MapNavGrid.ZoneOutside;
+                    }
+                }
+                // Interior tree at (2, 3)
+                flags[3 * 10 + 2] = MapNavGrid.NavWalkable | MapNavGrid.NavTree;
+                // High ground strip along row 6 (cols 0..9) connected only via stairs at col 9? Wait: col 9 rows 1..5 are exterior,
+                // so put stairs at col 5, row 5..6? Wait: hero is at (1, 5) clicking North; let's connect row 6 via stairs at col 5 (x=5)
+                // wait: from (1,5) to (1,6) via (5,5) is 4+1+4=9 cells vs direct 1 cell -> >1.5x+4? 9 <= 1.5+4=5.5 -> true, >5.5!
+                for (int c = 0; c <= 9; c++) SetCellHeight(heights, hw, c, 6, 128f);
+                SetCellHeight(heights, hw, 5, 5, 40f);
+                SetCellHeight(heights, hw, 5, 6, 84f);
+            });
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+
+            // 1. Recessed bay: hero at (5, 3) clicks straight East off-map -> does not detour to wings at row 0 or 6.
+            var bayHero = sim.Spawn(0, nav.CellCenter(5, 3), 1000f, 400f);
+            Assert.IsTrue(sim.Apply(bayHero, Order.Move(new Vec2(5000f, nav.CellCenter(5, 3).Y))));
+            for (int i = 0; i < 60 && bayHero.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Less(Vec2.Distance(bayHero.Position, nav.CellCenter(5, 3)), nav.Cell);
+
+            // 2. Diagonal off-map click from (3, 1) toward (1200, -500) -> moves toward south edge intersection, not SE corner.
+            var diagHero = sim.Spawn(0, nav.CellCenter(3, 1), 1000f, 400f);
+            var diagStart = diagHero.Position;
+            var diagGoal = new Vec2(1200f, -500f);
+            Assert.IsTrue(sim.Apply(diagHero, Order.Move(diagGoal)));
+            for (int i = 0; i < 120 && diagHero.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Less(diagHero.Position.Y, nav.Cell * 0.5f);
+            float tSouth = (0f - diagStart.Y) / (diagGoal.Y - diagStart.Y);
+            float expectedX = diagStart.X + (diagGoal.X - diagStart.X) * tSouth;
+            Assert.Less(MathF.Abs(diagHero.Position.X - expectedX), nav.Cell);
+
+            // 3. Interior tree between (3, 3) and west edge: clicking far West routes around tree to west edge at row 3.
+            var treeHero = sim.Spawn(0, nav.CellCenter(3, 3), 1000f, 400f);
+            Assert.IsTrue(sim.Apply(treeHero, Order.Move(new Vec2(-2000f, nav.CellCenter(3, 3).Y))));
+            for (int i = 0; i < 120 && treeHero.MoveTarget.HasValue; i++)
+            {
+                sim.Step();
+                Assert.IsTrue(nav.IsWalkablePoint(treeHero.Position.X, treeHero.Position.Y));
+            }
+            Assert.Less(treeHero.Position.X, nav.Cell * 0.5f);
+            Assert.Less(MathF.Abs(treeHero.Position.Y - nav.CellCenter(3, 3).Y), nav.Cell);
+
+            // 4. Cliff near north edge at (1, 5): clicking straight North off-map stops at cliff instead of detouring via col 5 stairs.
+            var cliffHero = sim.Spawn(0, nav.CellCenter(1, 5), 1000f, 400f);
+            sim.Apply(cliffHero, Order.Move(new Vec2(nav.CellCenter(1, 5).X, 5000f)));
+            for (int i = 0; i < 120 && cliffHero.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Less(cliffHero.Position.Y, nav.Cell * 6f);
+            Assert.Less(MathF.Abs(cliffHero.Position.X - nav.CellCenter(1, 5).X), nav.Cell);
+        }
+
+        [Test]
+        public void FuyukiOffMapClicksWalkTowardEdgeWithoutDetouring()
+        {
+            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
+            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
+            var nav = new MapNavGrid();
+            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+
+            // 1. Right Spawn clicking East off-map: walks straight East toward edge without detouring NE to (7968, 4704).
+            var rightSpawn = new Vec2(7295.885f, 4160.0347f);
+            var h1 = sim.Spawn(0, nav.NearestFree(rightSpawn, MapNavGrid.ZoneArena), 1000f, 650f);
+            Assert.IsTrue(sim.Apply(h1, Order.Move(new Vec2(9500f, 4160.0347f))));
+            for (int i = 0; i < 180 && h1.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Greater(h1.Position.X, rightSpawn.X + 200f);
+            Assert.Less(MathF.Abs(h1.Position.Y - rightSpawn.Y), 80f);
+
+            // 2. NW recessed edge clicking North off-map: stays near edge instead of detouring 1500u east.
+            var nwEdge = nav.NearestFree(new Vec2(-7968f, 6112f), MapNavGrid.ZoneArena);
+            var h2 = sim.Spawn(0, nwEdge, 1000f, 650f);
+            sim.Apply(h2, Order.Move(new Vec2(-7968f, 7612f)));
+            for (int i = 0; i < 120 && h2.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Less(Vec2.Distance(h2.Position, nwEdge), 128f);
+
+            // 3. SE harbor edge clicking South off-map: stays north of y=350 instead of detouring across the bay.
+            var seEdge = nav.NearestFree(new Vec2(7648f, 608f), MapNavGrid.ZoneArena);
+            var h3 = sim.Spawn(0, seEdge, 1000f, 650f);
+            sim.Apply(h3, Order.Move(new Vec2(7648f, -892f)));
+            for (int i = 0; i < 120 && h3.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Greater(h3.Position.Y, 350f);
+
+            // 4. North cliff at (-352, 6624) clicking North off-map: stops straight at cliff without generating a cross-map path.
+            var northCliff = nav.NearestFree(new Vec2(-352f, 6624f), MapNavGrid.ZoneArena);
+            var h4 = sim.Spawn(0, northCliff, 1000f, 650f);
+            sim.Apply(h4, Order.Move(new Vec2(-352f, 8000f)));
+            Assert.AreEqual(0, h4.MoveWaypoints.Count);
+            for (int i = 0; i < 120 && h4.MoveTarget.HasValue; i++) sim.Step();
+            Assert.Less(MathF.Abs(h4.Position.X - northCliff.X), 80f);
+        }
+
+        [Test]
+        public void FuyukiBareGrassSlopesAreBlockedAndRouteViaStairs()
+        {
+            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
+            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
+            var nav = new MapNavGrid();
+            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+
+            // Stair_08a_SouthRiverWestSouth is passable, while flanking bare grass slopes are blocked.
+            Assert.IsTrue(nav.LineFree(new Vec2(-1150f, -800f), new Vec2(-550f, -800f)), "Stair_08a must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-1200f, -1200f), new Vec2(-500f, -1200f)), "South flanking bare grass slope must block.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-1200f, -400f), new Vec2(-500f, -400f)), "North flanking bare grass slope must block.");
+
+            // Walking between the flanking sides crosses the plateau step strictly via Stair_08a.
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var start = new Vec2(-1200f, -1200f);
+            var goal = new Vec2(-500f, -1200f);
+            var hero = sim.Spawn(0, start, 1000f, 650f);
+            Assert.IsTrue(sim.Apply(hero, Order.Move(goal)));
+            Assert.IsTrue(hero.MoveTarget.HasValue);
+
+            float prevH = nav.GroundHeight(hero.Position.X, hero.Position.Y);
+            bool crossedViaStair = false;
+            for (int i = 0; i < 600 && hero.MoveTarget.HasValue; i++)
+            {
+                sim.Step();
+                float h = nav.GroundHeight(hero.Position.X, hero.Position.Y);
+                Assert.LessOrEqual(MathF.Abs(h - prevH), MapNavGrid.MaxStepHeight + 1f);
+                if (hero.Position.Y >= -1000f && hero.Position.Y <= -600f && h > 140f && h < 240f)
+                    crossedViaStair = true;
+                prevH = h;
+            }
+            Assert.IsNull(hero.MoveTarget);
+            Assert.LessOrEqual(Vec2.Distance(hero.Position, goal), 2f);
+            Assert.IsTrue(crossedViaStair, "Route must descend via Stair_08a rather than the bare grass slope.");
+
+            // Stair_09_SouthRiverEastSouth is passable, while its south grass flank is blocked.
+            Assert.IsTrue(nav.LineFree(new Vec2(1650f, -950f), new Vec2(2220f, -950f)), "Stair_09 must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(1600f, -1350f), new Vec2(2300f, -1350f)), "Stair_09 south grass flank must block.");
+
+            // Previously blocked stairways & Ryuudou Temple share the main arena connected component.
+            var leftSpawn = new Vec2(-5357.255f, 504.23538f);
+            ushort mainComp = nav.ComponentId(leftSpawn.X, leftSpawn.Y);
+            Assert.AreNotEqual(0, mainComp);
+
+            Assert.IsTrue(nav.LineFree(new Vec2(100f, 5024f), new Vec2(-540f, 5024f)), "ParkBridgeWest native stair must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-1632f, 7040f), new Vec2(-1632f, 6300f)), "ParkNorth native stair must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-5780f, 1960f), new Vec2(-5260f, 1640f)), "Stair_10_SchoolBack must be passable.");
+
+            Assert.AreEqual(mainComp, nav.ComponentId(-1550f, 7050f), "Park North must connect to main arena.");
+            Assert.AreEqual(mainComp, nav.ComponentId(-7700f, 2400f), "Ryuudou Temple top must connect to main arena.");
+            Assert.AreEqual(mainComp, nav.ComponentId(-6200f, 2400f), "Ryuudou mid approach must connect to main arena.");
+        }
     }
 }

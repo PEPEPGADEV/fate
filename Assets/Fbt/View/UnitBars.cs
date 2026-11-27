@@ -18,8 +18,9 @@ namespace Fbt.View
         {
             public VisualElement Root, Fill;
             // Created by ChatGPT/Codex.
-            public Label ThunderclapMark;
+            public Label HpText, ThunderclapMark;
             public float ShownFraction = -1f;
+            public int ShownHp = -1;
         }
 
         readonly VisualElement container;
@@ -33,12 +34,14 @@ namespace Fbt.View
 
         public void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views)
         {
-            bool enabled = GameSettings.Current.ShowHealthBars;
+            var settings = GameSettings.Current;
+            bool enabled = settings.ShowHealthBars;
             container.style.display = enabled ? DisplayStyle.Flex : DisplayStyle.None;
             if (!enabled) return;
             var cam = Camera.main;
             int count = world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
             while (bars.Count < count) bars.Add(Create());
+            bool showNumbers = settings.ShowBarNumbers;
             for (int i = 0; i < bars.Count; i++)
             {
                 var bar = bars[i];
@@ -60,6 +63,18 @@ namespace Fbt.View
                 bar.Root.EnableInClassList("own", isOwn);
                 bar.Root.EnableInClassList("ally", !isOwn && !isEnemy);
                 bar.Root.EnableInClassList("enemy", isEnemy);
+
+                bar.HpText.style.display = showNumbers ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showNumbers)
+                {
+                    int hp = Mathf.CeilToInt(unit.Health);
+                    if (hp != bar.ShownHp)
+                    {
+                        bar.ShownHp = hp;
+                        bar.HpText.text = hp.ToString();
+                    }
+                }
+
                 // Created by ChatGPT/Codex: mark visibility uses the same timeline as its caster.
                 bar.ThunderclapMark.style.display = views.HasThunderclapMark(unit.Id) ? DisplayStyle.Flex : DisplayStyle.None;
                 float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
@@ -77,6 +92,9 @@ namespace Fbt.View
             bar.Root.AddToClassList("unit-bar");
             bar.Fill.AddToClassList("unit-bar-fill");
             bar.Root.Add(bar.Fill);
+            bar.HpText = new Label { pickingMode = PickingMode.Ignore };
+            bar.HpText.AddToClassList("unit-bar-hp");
+            bar.Root.Add(bar.HpText);
             // Created by ChatGPT/Codex.
             bar.ThunderclapMark = new Label("МЕТКА") { pickingMode = PickingMode.Ignore };
             bar.ThunderclapMark.AddToClassList("thunderclap-mark");

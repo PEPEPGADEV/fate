@@ -232,6 +232,7 @@ namespace Fbt.Core
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             Recast != null && caster.HasAbility(Recast) && sim.ProjectileOf(caster, this) != null ? Recast : this;
         public override float RangeHint => ProjectileDistance + SlowSpeed * SlowDuration;
+        public override float AreaHint => Recast != null ? Recast.HitRadius : 0f;
         public override bool AimOnHudClick => true;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 2 ? b.Dashes[2] : null;

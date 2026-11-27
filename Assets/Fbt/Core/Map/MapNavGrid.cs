@@ -88,6 +88,7 @@ namespace Fbt.Core
         byte[] zones = Array.Empty<byte>();
         float[] heights = Array.Empty<float>();
         byte[] stepMask = Array.Empty<byte>();
+        byte[] exteriorMask = Array.Empty<byte>();
         ushort[] componentIds = Array.Empty<ushort>();
         readonly CellBounds[] zoneBounds = new CellBounds[4];
         CellBounds allWalkBounds;
@@ -199,6 +200,7 @@ namespace Fbt.Core
         {
             int count = Width * Height;
             stepMask = new byte[count];
+            exteriorMask = new byte[count];
             componentIds = new ushort[count];
             allWalkBounds = default;
             for (int z = 0; z < zoneBounds.Length; z++) zoneBounds[z] = default;
@@ -261,6 +263,44 @@ namespace Fbt.Core
                 boundsList[cid] = bounds;
             }
             compBounds = boundsList.ToArray();
+
+            for (byte z = 1; z < zoneBounds.Length; z++)
+            {
+                if (!zoneBounds[z].Valid) continue;
+                byte bit = (byte)(1 << z);
+                int qh = 0, qt = 0;
+
+                for (int r = 0; r < Height; r++)
+                {
+                    int cStep = (r == 0 || r == Height - 1) ? 1 : Math.Max(1, Width - 1);
+                    for (int c = 0; c < Width; c += cStep)
+                    {
+                        int idx = r * Width + c;
+                        if (zones[idx] == z && IsCellFlagTraversable(idx)) continue;
+                        if ((exteriorMask[idx] & bit) != 0) continue;
+                        exteriorMask[idx] |= bit;
+                        queue[qt++] = idx;
+                    }
+                }
+
+                while (qh < qt)
+                {
+                    int node = queue[qh++];
+                    int col = node % Width;
+                    int row = node / Width;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nc = col + StepDirs[d].Dx;
+                        int nr = row + StepDirs[d].Dy;
+                        if (nc < 0 || nr < 0 || nc >= Width || nr >= Height) continue;
+                        int nIdx = nr * Width + nc;
+                        if ((exteriorMask[nIdx] & bit) != 0) continue;
+                        if (zones[nIdx] == z && IsCellFlagTraversable(nIdx)) continue;
+                        exteriorMask[nIdx] |= bit;
+                        queue[qt++] = nIdx;
+                    }
+                }
+            }
         }
 
         public bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
@@ -475,6 +515,102 @@ namespace Fbt.Core
             if (requiredComponent > 0 && requiredComponent < compBounds.Length && compBounds[requiredComponent].Valid)
                 return FindNearestCell(pos, requiredComponent: requiredComponent, requiredZone: fallbackZone);
             return NearestFree(pos, fallbackZone);
+        }
+
+        public bool IsExterior(float x, float y, byte zone)
+        {
+            if (!IsLoaded || zone == ZoneOutside || zone >= zoneBounds.Length || !zoneBounds[zone].Valid)
+                return false;
+            int idx = CellIndex(x, y);
+            if (idx < 0) return true;
+            return (exteriorMask[idx] & (1 << zone)) != 0;
+        }
+
+        public Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
+        {
+            isExterior = false;
+            if (!IsLoaded) return desired;
+            if (IsTraversableInZone(desired.X, desired.Y, zone)
+                && (requiredComponent == 0 || ComponentId(desired.X, desired.Y) == requiredComponent))
+                return desired;
+            if (zone != ZoneOutside && IsExterior(desired.X, desired.Y, zone))
+            {
+                isExterior = true;
+                return RayToBoundary(start, desired, requiredComponent, zone);
+            }
+            return requiredComponent != 0
+                ? NearestFreeInComponent(desired, requiredComponent, zone)
+                : NearestFree(desired, zone);
+        }
+
+        Vector2 RayToBoundary(Vector2 start, Vector2 goal, ushort requiredComponent, byte zone)
+        {
+            double ddx = (double)goal.X - start.X;
+            double ddy = (double)goal.Y - start.Y;
+            double totalDistD = Math.Sqrt(ddx * ddx + ddy * ddy);
+            if (!double.IsFinite(totalDistD) || totalDistD <= 1e-4) return start;
+
+            float dirX = (float)(ddx / totalDistD);
+            float dirY = (float)(ddy / totalDistD);
+
+            CellBounds bounds = requiredComponent > 0 && requiredComponent < compBounds.Length && compBounds[requiredComponent].Valid
+                ? compBounds[requiredComponent]
+                : zoneBounds[zone];
+            if (!bounds.Valid) return start;
+
+            float tx = dirX > 1e-6f ? (bounds.WorldMax.X + Cell - start.X) / dirX
+                : (dirX < -1e-6f ? (bounds.WorldMin.X - Cell - start.X) / dirX : float.PositiveInfinity);
+            float ty = dirY > 1e-6f ? (bounds.WorldMax.Y + Cell - start.Y) / dirY
+                : (dirY < -1e-6f ? (bounds.WorldMin.Y - Cell - start.Y) / dirY : float.PositiveInfinity);
+            float maxDist = MathF.Min((float)Math.Min(totalDistD, (double)float.MaxValue), MathF.Max(0f, MathF.Min(tx, ty)));
+
+            CellOf(start.X, start.Y, out int col, out int row);
+            if (col < 0 || row < 0 || col >= Width || row >= Height) return start;
+
+            int stepX = dirX > 1e-6f ? 1 : (dirX < -1e-6f ? -1 : 0);
+            int stepY = dirY > 1e-6f ? 1 : (dirY < -1e-6f ? -1 : 0);
+
+            float tMaxX = stepX > 0 ? MathF.Max(0f, (OriginX + (col + 1) * Cell - start.X) / dirX)
+                : (stepX < 0 ? MathF.Max(0f, (OriginX + col * Cell - start.X) / dirX) : float.PositiveInfinity);
+            float tDeltaX = stepX != 0 ? MathF.Abs(Cell / dirX) : float.PositiveInfinity;
+
+            float tMaxY = stepY > 0 ? MathF.Max(0f, (OriginY + (row + 1) * Cell - start.Y) / dirY)
+                : (stepY < 0 ? MathF.Max(0f, (OriginY + row * Cell - start.Y) / dirY) : float.PositiveInfinity);
+            float tDeltaY = stepY != 0 ? MathF.Abs(Cell / dirY) : float.PositiveInfinity;
+
+            byte extBit = (byte)(1 << zone);
+            int lastCol = col, lastRow = row;
+            float lastTExit = 0f;
+
+            for (int iter = 0; iter < Width + Height + 4; iter++)
+            {
+                float tNext = MathF.Min(tMaxX, tMaxY);
+                float tCellExit = MathF.Min(tNext, maxDist);
+                int idx = row * Width + col;
+                if (requiredComponent != 0 ? componentIds[idx] == requiredComponent : (IsCellFlagTraversable(idx) && zones[idx] == zone))
+                {
+                    lastCol = col;
+                    lastRow = row;
+                    lastTExit = tCellExit;
+                }
+                if (tNext >= maxDist) break;
+
+                if (tMaxX <= tMaxY)
+                {
+                    tMaxX += tDeltaX;
+                    col += stepX;
+                }
+                else
+                {
+                    tMaxY += tDeltaY;
+                    row += stepY;
+                }
+
+                if (col < 0 || row < 0 || col >= Width || row >= Height) break;
+                if ((exteriorMask[row * Width + col] & extBit) != 0) break;
+            }
+
+            return ClampPointInCell(lastCol, lastRow, new Vector2(start.X + dirX * lastTExit, start.Y + dirY * lastTExit));
         }
 
         // Created by ChatGPT/Codex: AABB-projected O(R) perimeter search so far/unreachable clicks never scan O(R^3) grids.

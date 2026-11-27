@@ -528,14 +528,25 @@ entry. Read before re-opening a settled question.
 - 2026-11-09 — Directional UI navigation is confined to the lobby and open menus.
   UI Toolkit also maps W to navigation up, which focused Q and opened its tooltip while
   W cast normally. Ignore those focus moves during combat; retain Tab focus and hover.
-- 2026-11-27 — Standard MOBA settings live in `GameSettings` + `SettingsMenu` (centered
-  4-tab modal in UI Toolkit: Controls, Camera & Game, Audio, Video), opened via Esc, the
-  top-right button, the lobby, or the F10 training drawer. Preserve existing PlayerPrefs
-  keys (Fbt.MasterVolumePercent, Fbt.CameraDistancePercent). Key rebinds swap conflicts
-  so no slot is accidentally unbound. Video options apply only to runtime `Screen`,
-  `QualitySettings`, `Application.targetFrameRate` and `UniversalAdditionalCameraData`
-  (never mutating `PC_RPAsset.asset` on disk). Every exposed control is wired to live
-  behavior; unimplemented systems (voice chat, minimap, normal-cast targeting) are omitted.
+- 2026-11-27 — Port the `fate-standalone` 8-tab settings modal (`SettingsMenu`, `GameSettings`,
+  `MusicPanelView`, `MusicLibrary`, `GameAudioManager`, `NativeFilePicker`) into UI Toolkit:
+  Control (Normal/Quick/QuickRelease `CastMode`, right-click aim cancel, hold-RMB move),
+  Keys (rich `InputBind` with Ctrl/Alt/Shift + `BindMouseButton` middle/side/wheel, RMB unbind,
+  conflict clearing with displaced action banner, and per-slot `CastMode`), Camera (follow lock,
+  edge pan, edge width, free camera speed, wheel zoom, smoothing, shake), Selection & Cursor
+  (hover highlight, hover/aim range circles, AoE cursor rings via `Ability.AreaHint`, selection
+  rings, pick radius, bar HP numbers), Graphics (display mode, resolution, VSync, FPS cap,
+  render scale, texture quality, FXAA/SMAA/MSAA, shadow quality, SSAO, post-processing), Sound
+  (master/SFX/music/interface volumes, UI click feedback, background audio), Music (playlists,
+  custom mp3/ogg/wav import via `NativeFilePicker`, ID3v2 tags, per-track 0–200% volume, live
+  preview seek), and Interface (`GameSettings.UiScale` via runtime `PanelSettings` clone, controls hint,
+  FPS/delay readout). Preserve legacy PlayerPrefs keys (Fbt.MasterVolumePercent,
+  Fbt.CameraDistancePercent, Fbt.Bind.*) and snapshot/restore runtime URP asset fields
+  (`renderScale`, `msaaSampleCount`, `shadowDistance`, SSAO feature) on Play Mode exit so
+  `PC_RPAsset.asset`, `PC_Renderer.asset` and `Panel.asset` on disk are never mutated.
+  `shortcut:` standalone settings for unimplemented game systems (items/shop/quick-buy/auto-transfer,
+  Master seals/panel, summons box-select, mana bar, minimap side, chat, scoreboard, English/Chinese
+  localization, voice volume bus, prematch BGM 0) are omitted until those systems exist.
 - 2026-11-27 — MOBA HUD overhaul (Phases 1–2): replace hero-specific `Zenitsu*`/`Ikki*`
   checks in `HeroPanel` and `MatchMenu` with polymorphic `Ability`/`Simulation` HUD contracts
   (`ResourceBarState`, `Ability.EffectiveCombatLevel`, `Ability.DamageKind`,
@@ -578,3 +589,20 @@ entry. Read before re-opening a settled question.
   finishers, unlike clash `DashEnd.Collide`), clamp blinks across cliffs onto valid ground via
   `MapNavGrid.ClampBlink`, and drive `ZenitsuCombo` bounds/camera from the active zone's walkable
   bounds while retaining the 3000-unit fallback when `Simulation.Nav` is null.
+- 2026-11-27 — Narrow stair-only plateau passages in `FuyukiNavBaker`: reject bare grass terrain
+  slopes (`H >= 120`, subcell span > 12u or off-level > 20u) outside authored stairs (`steps_*`,
+  `extra_stairs`, AddedStairs_Steps plus `FuyukiStairsBuilder.Flights` carved landing aprons),
+  roads/sidewalks, and bridges so plateau transitions funnel strictly through staircases rather than
+  grass embankments. Suppress `jp_river_banks` steep-face blocking inside `FuyukiStairsBuilder.Flights`
+  landing corridors (Stair_06_ParkBridgeWest, Stair_07_ParkNorth), raise `o_jp_ryuudou_gate`
+  obstacle `loPad` to 24u so its threshold step stays walkable into Ryuudou Temple, and allow a 56u
+  subcell span on authored stairs for Stair_10_SchoolBack's carved landing. (Widening every stair
+  across the entire slope: user prefers narrow stair chokepoints matching the visual steps.)
+- 2026-11-27 — Directional off-map move target resolution: precompute a per-zone exterior mask
+  (`MapNavGrid.IsExterior`) via 4-connected BFS from the grid border so clicks outside the map
+  or across bays/other zones resolve via `MapNavGrid.ResolveMoveGoal` along the click ray to the
+  zone boundary instead of Euclidean `MapNavGrid.NearestFreeInComponent` (which snapped clicks on
+  diagonal edges, concave bays, and coastal cliffs 700–1700u sideways). Cap A* detours for
+  exterior goals (`1.5×` straight distance + 4 cells), falling back to `MapNavGrid.TraceSegment`
+  in the click direction so small interior houses/trees are navigated around while cliff walls
+  stop straight ahead. (Pure Euclidean clamping: caused backwards/sideways edge detours.)

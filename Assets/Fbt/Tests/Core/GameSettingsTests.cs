@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Xml.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -24,28 +25,44 @@ namespace Fbt.Core.Tests
         sealed class MemoryStore
         {
             public readonly Dictionary<string, int> Data = new Dictionary<string, int>();
+            public readonly Dictionary<string, string> Strings = new Dictionary<string, string>();
             public int SaveCount;
             public int GetInt(string key, int def) => Data.TryGetValue(key, out int v) ? v : def;
             public void SetInt(string key, int val) => Data[key] = val;
+            public string GetString(string key, string def) => Strings.TryGetValue(key, out string v) ? v : def;
+            public void SetString(string key, string val) => Strings[key] = val;
             public void Save() => SaveCount++;
         }
 
-        static (object settings, MemoryStore store) CreateSettings(Dictionary<string, int> seed = null)
+        static (object settings, MemoryStore store) CreateSettings(
+            Dictionary<string, int> seed = null,
+            Dictionary<string, string> stringSeed = null)
         {
             var settingsType = FindViewType("Fbt.View.GameSettings");
             var store = new MemoryStore();
             if (seed != null)
                 foreach (var kv in seed) store.Data[kv.Key] = kv.Value;
+            if (stringSeed != null)
+                foreach (var kv in stringSeed) store.Strings[kv.Key] = kv.Value;
 
             var ctor = settingsType.GetConstructor(
                 BindingFlags.Instance | BindingFlags.NonPublic,
                 null,
-                new[] { typeof(Func<string, int, int>), typeof(Action<string, int>), typeof(Action) },
+                new[]
+                {
+                    typeof(Func<string, int, int>),
+                    typeof(Action<string, int>),
+                    typeof(Func<string, string, string>),
+                    typeof(Action<string, string>),
+                    typeof(Action),
+                },
                 null);
             var settings = ctor.Invoke(new object[]
             {
                 (Func<string, int, int>)store.GetInt,
                 (Action<string, int>)store.SetInt,
+                (Func<string, string, string>)store.GetString,
+                (Action<string, string>)store.SetString,
                 (Action)store.Save,
             });
             return (settings, store);
@@ -58,17 +75,40 @@ namespace Fbt.Core.Tests
         {
             var (s, _) = CreateSettings();
             var t = s.GetType();
+            var castModeType = FindViewType("Fbt.View.CastMode");
 
             Assert.AreEqual(100, t.GetProperty("MasterVolumePercent").GetValue(s));
             Assert.AreEqual(100, t.GetProperty("SfxVolumePercent").GetValue(s));
             Assert.AreEqual(100, t.GetProperty("MusicVolumePercent").GetValue(s));
+            Assert.AreEqual(80, t.GetProperty("InterfaceVolumePercent").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("UiClicksEnabled").GetValue(s));
             Assert.AreEqual(100, t.GetProperty("CameraDistancePercent").GetValue(s));
             Assert.AreEqual(40, t.GetProperty("CameraSmoothPercent").GetValue(s));
             Assert.AreEqual(0.08f, (float)t.GetProperty("CameraSmoothTime").GetValue(s), 0.0001f);
             Assert.AreEqual(true, t.GetProperty("CameraShake").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("CameraLock").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("EdgePan").GetValue(s));
+            Assert.AreEqual(8, t.GetProperty("EdgePanWidth").GetValue(s));
+            Assert.AreEqual(3000, t.GetProperty("FreeCameraSpeed").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("AutoRepeatRightMouse").GetValue(s));
+            Assert.AreEqual(false, t.GetProperty("RightClickCancelsAim").GetValue(s));
+            Assert.AreEqual(Enum.Parse(castModeType, "Quick"), t.GetProperty("DefaultCastMode").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("HoverHighlight").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("RangeOnHover").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("RangeOnAim").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("AoeOnAim").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("SelectionRings").GetValue(s));
+            Assert.AreEqual(60, t.GetProperty("PickRadius").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowHealthBars").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("ShowBarNumbers").GetValue(s));
             Assert.AreEqual(false, t.GetProperty("ShowPerformanceStats").GetValue(s));
+            Assert.AreEqual(100, t.GetProperty("RenderScalePercent").GetValue(s));
+            Assert.AreEqual(2, t.GetProperty("ShadowQuality").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("Ssao").GetValue(s));
+            Assert.AreEqual(100, t.GetProperty("UiScalePercent").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("MusicEnabled").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("MusicShuffle").GetValue(s));
+            Assert.AreEqual(false, t.GetProperty("MusicRepeat").GetValue(s));
 
             t.GetProperty("MasterVolumePercent").SetValue(s, 999);
             Assert.AreEqual(100, t.GetProperty("MasterVolumePercent").GetValue(s));
@@ -80,36 +120,111 @@ namespace Fbt.Core.Tests
             t.GetProperty("CameraDistancePercent").SetValue(s, 500);
             Assert.AreEqual(200, t.GetProperty("CameraDistancePercent").GetValue(s));
 
+            t.GetProperty("RenderScalePercent").SetValue(s, 10);
+            Assert.AreEqual(50, t.GetProperty("RenderScalePercent").GetValue(s));
+            t.GetProperty("UiScalePercent").SetValue(s, 200);
+            Assert.AreEqual(150, t.GetProperty("UiScalePercent").GetValue(s));
+
             t.GetProperty("FpsLimit").SetValue(s, 77);
             Assert.AreEqual(0, t.GetProperty("FpsLimit").GetValue(s));
             t.GetProperty("FpsLimit").SetValue(s, 144);
             Assert.AreEqual(144, t.GetProperty("FpsLimit").GetValue(s));
+            t.GetProperty("FpsLimit").SetValue(s, 240);
+            Assert.AreEqual(240, t.GetProperty("FpsLimit").GetValue(s));
         }
 
         [Test]
-        public void Rebinding_SwapsConflictsAndRejectsEscape()
+        public void InputBind_ParsesFormatsModifiersAndMouse()
         {
-            var (s, _) = CreateSettings();
+            var bindType = FindViewType("Fbt.View.InputBind");
+            var mouseType = FindViewType("Fbt.View.BindMouseButton");
+            var fromKey = bindType.GetMethod("FromKey");
+            var fromMouse = bindType.GetMethod("FromMouse");
+            var tryParse = bindType.GetMethod("TryParse");
+            var formatDisplay = bindType.GetMethod("FormatDisplay");
+            var formatShort = bindType.GetMethod("FormatShort");
+
+            var altQ = fromKey.Invoke(null, new[] { KeyValue("Q"), (object)false, true, false });
+            Assert.AreEqual("Alt+Q", altQ.ToString());
+            Assert.AreEqual("Alt+Q", formatDisplay.Invoke(altQ, null));
+            Assert.AreEqual("A-Q", formatShort.Invoke(altQ, null));
+
+            var mouse4Ctrl = fromMouse.Invoke(null, new[] { Enum.Parse(mouseType, "Back"), (object)true, false, false });
+            Assert.AreEqual("Ctrl+Mouse4", mouse4Ctrl.ToString());
+            Assert.AreEqual("C-M4", formatShort.Invoke(mouse4Ctrl, null));
+
+            var wheelUp = fromMouse.Invoke(null, new[] { Enum.Parse(mouseType, "WheelUp"), (object)false, false, true });
+            Assert.AreEqual("Shift+WheelUp", wheelUp.ToString());
+            Assert.AreEqual("S-WU", formatShort.Invoke(wheelUp, null));
+
+            var args = new object[] { "Ctrl+Alt+Mouse5", null };
+            Assert.IsTrue((bool)tryParse.Invoke(null, args));
+            Assert.AreEqual("Ctrl+Alt+Mouse5", args[1].ToString());
+            Assert.AreEqual("C-A-M5", formatShort.Invoke(args[1], null));
+
+            var empty = bindType.GetField("Empty").GetValue(null);
+            Assert.AreEqual("—", formatDisplay.Invoke(empty, null));
+            Assert.AreEqual("", formatShort.Invoke(empty, null));
+        }
+
+        [Test]
+        public void Rebinding_RichConflictClearingCastModesAndResetTab()
+        {
+            var (s, store) = CreateSettings();
             var t = s.GetType();
+            var bindType = FindViewType("Fbt.View.InputBind");
+            var castModeType = FindViewType("Fbt.View.CastMode");
+            var actionType = FindViewType("Fbt.View.ActionBinding");
+
+            var fromKey = bindType.GetMethod("FromKey");
+            var emptyBind = bindType.GetField("Empty").GetValue(null);
+            var setSlotBind = t.GetMethod("SetSlotBind");
+            var getSlotBind = t.GetMethod("GetSlotBind");
+            var setActionBind = t.GetMethod("SetActionBind");
+            var getActionBind = t.GetMethod("GetActionBind");
             var rebindSlot = t.GetMethod("RebindSlot");
             var rebindAction = t.GetMethod("RebindAction");
             var getSlot = t.GetMethod("GetSlotKey");
-            var actionType = FindViewType("Fbt.View.ActionBinding");
 
+            // Legacy RebindSlot / RebindAction still swap conflicts and reject Escape/None.
             Assert.IsFalse((bool)rebindSlot.Invoke(s, new[] { (object)0, KeyValue("Escape") }));
             Assert.IsFalse((bool)rebindSlot.Invoke(s, new[] { (object)0, KeyValue("None") }));
             Assert.AreEqual(KeyValue("Q"), getSlot.Invoke(s, new object[] { 0 }));
-
-            // Rebinding slot 0 (Q) to W swaps slot 1 to Q.
             Assert.IsTrue((bool)rebindSlot.Invoke(s, new[] { (object)0, KeyValue("W") }));
             Assert.AreEqual(KeyValue("W"), getSlot.Invoke(s, new object[] { 0 }));
             Assert.AreEqual(KeyValue("Q"), getSlot.Invoke(s, new object[] { 1 }));
 
-            // Rebinding AttackMove (A) to slot 0's current key (W) swaps slot 0 to A.
             var attackMove = Enum.Parse(actionType, "AttackMove");
             Assert.IsTrue((bool)rebindAction.Invoke(s, new[] { attackMove, KeyValue("W") }));
             Assert.AreEqual(KeyValue("W"), t.GetProperty("AttackMoveKey").GetValue(s));
             Assert.AreEqual(KeyValue("A"), getSlot.Invoke(s, new object[] { 0 }));
+
+            // Rich SetSlotBind clears conflicting holder and returns displaced label.
+            var spaceBind = fromKey.Invoke(null, new[] { KeyValue("Space"), (object)false, false, false });
+            string displaced = (string)setSlotBind.Invoke(s, new[] { (object)2, spaceBind });
+            Assert.AreEqual("Камера на героя", displaced);
+            Assert.AreEqual(spaceBind, getSlotBind.Invoke(s, new object[] { 2 }));
+            Assert.AreEqual(emptyBind, getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "CameraCenter") }));
+
+            // Unbind slot 2 with Empty.
+            Assert.AreEqual("", (string)setSlotBind.Invoke(s, new[] { (object)2, emptyBind }));
+            Assert.AreEqual(emptyBind, getSlotBind.Invoke(s, new object[] { 2 }));
+
+            // Per-slot cast mode inheritance.
+            var normal = Enum.Parse(castModeType, "Normal");
+            var quickRelease = Enum.Parse(castModeType, "QuickRelease");
+            t.GetProperty("DefaultCastMode").SetValue(s, normal);
+            Assert.AreEqual(normal, t.GetMethod("GetEffectiveSlotCastMode").Invoke(s, new object[] { 0 }));
+            t.GetMethod("SetCastMode").Invoke(s, new[] { (object)0, quickRelease });
+            Assert.AreEqual(quickRelease, t.GetMethod("GetEffectiveSlotCastMode").Invoke(s, new object[] { 0 }));
+
+            // ResetTab resets only the requested tab.
+            t.GetProperty("MasterVolumePercent").SetValue(s, 35);
+            t.GetMethod("ResetTab").Invoke(s, new object[] { "keys" });
+            Assert.AreEqual("Q", getSlotBind.Invoke(s, new object[] { 0 }).ToString());
+            Assert.AreEqual("Space", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "CameraCenter") }).ToString());
+            Assert.AreEqual(35, t.GetProperty("MasterVolumePercent").GetValue(s));
+            Assert.GreaterOrEqual(store.SaveCount, 1);
         }
 
         [Test]
@@ -131,7 +246,7 @@ namespace Fbt.Core.Tests
             t.GetMethod("RebindSlot").Invoke(s, new[] { (object)0, KeyValue("Digit1") });
 
             // Reload from the same backing store.
-            var (reloaded, _) = CreateSettings(store.Data);
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
             Assert.AreEqual(45, t.GetProperty("SfxVolumePercent").GetValue(reloaded));
             Assert.AreEqual(true, t.GetProperty("ShowPerformanceStats").GetValue(reloaded));
             Assert.AreEqual(KeyValue("Digit1"), t.GetMethod("GetSlotKey").Invoke(reloaded, new object[] { 0 }));
@@ -142,6 +257,111 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(100, t.GetProperty("CameraDistancePercent").GetValue(s));
             Assert.AreEqual(KeyValue("Q"), t.GetMethod("GetSlotKey").Invoke(s, new object[] { 0 }));
             Assert.GreaterOrEqual(store.SaveCount, 1);
+        }
+
+        [Test]
+        public void MusicLibrary_PlaylistsNaturalSortId3AndVolumes()
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "fbt_music_test_" + Guid.NewGuid().ToString("N"));
+            string srcDir = Path.Combine(tempRoot, "src");
+            Directory.CreateDirectory(srcDir);
+
+            try
+            {
+                // Create synthetic mp3 files (track10, track2 with ID3v2.3 TIT2/TPE1) and an invalid .txt file.
+                string mp3Two = Path.Combine(srcDir, "track2.mp3");
+                string mp3Ten = Path.Combine(srcDir, "track10.mp3");
+                string badTxt = Path.Combine(srcDir, "notes.txt");
+                WriteFakeId3Mp3(mp3Two, "Thunder Theme", "Hero Band");
+                File.WriteAllBytes(mp3Ten, new byte[] { 0xFF, 0xFB, 0x90, 0x00 });
+                File.WriteAllText(badTxt, "not audio");
+
+                var libType = FindViewType("Fbt.View.MusicLibrary");
+                var trackType = FindViewType("Fbt.View.MusicTrackEntry");
+                var delegateType = typeof(Func<>).MakeGenericType(typeof(IEnumerable<>).MakeGenericType(trackType));
+                var ctor = libType.GetConstructor(
+                    BindingFlags.Instance | BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(string), delegateType },
+                    null);
+                var lib = ctor.Invoke(new object[] { Path.Combine(tempRoot, "lib"), null });
+                libType.GetMethod("Ensure").Invoke(lib, null);
+
+                // Default playlist exists and cannot be removed.
+                var playlists = (System.Collections.IList)libType.GetProperty("Playlists").GetValue(lib);
+                Assert.AreEqual(1, playlists.Count);
+                libType.GetMethod("Remove").Invoke(lib, new object[] { "default" });
+                Assert.AreEqual(1, playlists.Count);
+
+                // Add files: 2 added, 1 skipped.
+                var addResult = libType.GetMethod("AddFiles").Invoke(lib, new object[] { new[] { mp3Ten, mp3Two, badTxt } });
+                Assert.AreEqual(2, addResult.GetType().GetProperty("Added").GetValue(addResult));
+                var skipped = (System.Collections.IList)addResult.GetType().GetProperty("Skipped").GetValue(addResult);
+                Assert.AreEqual(1, skipped.Count);
+
+                // Natural sort puts track2 before track10 and reads ID3 tags.
+                var catalog = (System.Collections.IList)libType.GetProperty("Catalog").GetValue(lib);
+                Assert.AreEqual(2, catalog.Count);
+                Assert.AreEqual("user:track2.mp3", trackType.GetProperty("Id").GetValue(catalog[0]));
+                Assert.AreEqual("Thunder Theme", trackType.GetProperty("Title").GetValue(catalog[0]));
+                Assert.AreEqual("Hero Band", trackType.GetProperty("Artist").GetValue(catalog[0]));
+                Assert.AreEqual("user:track10.mp3", trackType.GetProperty("Id").GetValue(catalog[1]));
+
+                // Create/rename playlist, set volume, reload from disk.
+                string listId = (string)libType.GetMethod("Create").Invoke(lib, new object[] { "Duel Mix" });
+                libType.GetMethod("Rename").Invoke(lib, new object[] { listId, "Boss Mix" });
+                libType.GetMethod("SetVolume").Invoke(lib, new object[] { "user:track2.mp3", 150f });
+                Assert.AreEqual(150f, (float)libType.GetMethod("GetVolume").Invoke(lib, new object[] { "user:track2.mp3" }), 0.01f);
+
+                var libReloaded = ctor.Invoke(new object[] { Path.Combine(tempRoot, "lib"), null });
+                libType.GetMethod("Ensure").Invoke(libReloaded, null);
+                Assert.AreEqual(listId, libType.GetProperty("Active").GetValue(libReloaded));
+                Assert.AreEqual(150f, (float)libType.GetMethod("GetVolume").Invoke(libReloaded, new object[] { "user:track2.mp3" }), 0.01f);
+
+                // Remove custom track deletes file and playlist membership.
+                libType.GetMethod("RemoveCustom").Invoke(libReloaded, new object[] { "user:track10.mp3" });
+                var reloadedCatalog = (System.Collections.IList)libType.GetProperty("Catalog").GetValue(libReloaded);
+                Assert.AreEqual(1, reloadedCatalog.Count);
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+
+        static void WriteFakeId3Mp3(string path, string title, string artist)
+        {
+            byte[] Frame(string id, string text)
+            {
+                byte[] utf8 = Encoding.UTF8.GetBytes(text);
+                byte[] frame = new byte[10 + 1 + utf8.Length];
+                Encoding.ASCII.GetBytes(id, 0, 4, frame, 0);
+                int size = 1 + utf8.Length;
+                frame[4] = (byte)((size >> 24) & 0xFF);
+                frame[5] = (byte)((size >> 16) & 0xFF);
+                frame[6] = (byte)((size >> 8) & 0xFF);
+                frame[7] = (byte)(size & 0xFF);
+                frame[10] = 3; // UTF-8
+                Buffer.BlockCopy(utf8, 0, frame, 11, utf8.Length);
+                return frame;
+            }
+
+            byte[] f1 = Frame("TIT2", title);
+            byte[] f2 = Frame("TPE1", artist);
+            int payloadLen = f1.Length + f2.Length;
+            byte[] header = new byte[10];
+            header[0] = (byte)'I'; header[1] = (byte)'D'; header[2] = (byte)'3';
+            header[3] = 3; // ID3v2.3
+            header[6] = (byte)((payloadLen >> 21) & 0x7F);
+            header[7] = (byte)((payloadLen >> 14) & 0x7F);
+            header[8] = (byte)((payloadLen >> 7) & 0x7F);
+            header[9] = (byte)(payloadLen & 0x7F);
+
+            using var fs = File.Create(path);
+            fs.Write(header, 0, header.Length);
+            fs.Write(f1, 0, f1.Length);
+            fs.Write(f2, 0, f2.Length);
+            fs.Write(new byte[] { 0xFF, 0xFB, 0x90, 0x00 }, 0, 4);
         }
 
         [Test]
@@ -158,18 +378,11 @@ namespace Fbt.Core.Tests
             {
                 "settings-button", "perf-stats", "lobby-settings", "open-settings",
                 "controls-panel", "controls-abilities", "controls-attack",
-                "settings-overlay", "settings-close-x", "settings-reset", "settings-close",
-                "tab-controls", "tab-game", "tab-audio", "tab-video",
-                "page-controls", "page-game", "page-audio", "page-video",
-                "bind-slot-0", "bind-slot-1", "bind-slot-2", "bind-slot-3",
-                "bind-slot-4", "bind-slot-5", "bind-slot-6", "bind-slot-7",
-                "bind-attack-move", "bind-match-menu", "bind-hint",
-                "opt-auto-repeat-rmb", "opt-wheel-zoom",
-                "opt-camera-distance", "opt-camera-smooth", "opt-camera-shake",
-                "opt-health-bars", "opt-controls-hint", "opt-perf-stats",
-                "opt-master-volume", "opt-sfx-volume", "opt-music-volume", "opt-audio-bg",
-                "opt-display-mode", "opt-resolution", "opt-vsync", "opt-fps-limit",
-                "opt-texture-quality", "opt-aa", "opt-shadows", "opt-post-processing",
+                "settings-overlay", "settings-tabs", "settings-tab-title", "settings-note",
+                "settings-body", "settings-content",
+                "settings-reset-tab", "settings-reset", "settings-close", "settings-close-x",
+                "tab-control", "tab-keys", "tab-camera", "tab-selection",
+                "tab-graphics", "tab-sound", "tab-music", "tab-interface",
             };
 
             var missing = required.Where(r => !names.Contains(r)).ToArray();

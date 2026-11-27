@@ -125,6 +125,7 @@ namespace Fbt.Core
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
         public virtual DamageKind DamageKind => DamageKind.None;
         public virtual float RangeHint => 0f;
+        public virtual float AreaHint => 0f;
         public virtual bool IsCombo => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;

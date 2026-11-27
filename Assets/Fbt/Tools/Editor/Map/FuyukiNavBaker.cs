@@ -21,7 +21,11 @@ namespace Fbt.Tools
         const float Unhit = -1e9f;
         const float WaterMaxWalkZ = 42f;
         const float MaxSubcellSpan = 46f;
+        const float MaxStairSubcellSpan = 56f;
         const float MaxNeighborStep = 48f;
+        const float BareSlopeMinHeight = 120f;
+        const float MaxBareTerrainSpan = 12f;
+        const float MaxBareTerrainOffLevel = 20f;
         const float ObstacleLow = 16f;
         const float ObstacleHigh = 96f;
 
@@ -33,6 +37,8 @@ namespace Fbt.Tools
             public float LoPad;
             public float MaxSrcZ;
             public float MinNy;
+            public bool IsPassage;
+            public bool IsStair;
         }
 
         [MenuItem("Fbt/Map/Bake Nav & Heights from Scene")]
@@ -77,6 +83,8 @@ namespace Fbt.Tools
             var hgrid = new float[hcells];
             Array.Fill(hgrid, Unhit);
             var hhit = new byte[hcells];
+            var passageH = new byte[hcells];
+            var stairH = new byte[hcells];
 
             int ncells = navW * navH;
             var waterMask = new byte[ncells];
@@ -93,8 +101,12 @@ namespace Fbt.Tools
             CollectRiver(map.River, arenaWalkMeshes, arenaBlockMeshes);
             CollectCityDress(map.CityDress, arenaWalkMeshes, arenaBlockMeshes);
 
+            var nativeRiverStairs = CollectNativeRiverStairCorridors(map.River);
+
             foreach (var e in arenaWalkMeshes)
-                RasterizeHeightsMesh(e.Filter, e.OnlySurface, ox, oy, hw, hh, hcell, e.MinNy, e.MaxSrcZ, hgrid, hhit);
+                RasterizeHeightsMesh(e.Filter, e.OnlySurface, ox, oy, hw, hh, hcell, e.MinNy, e.MaxSrcZ, hgrid, hhit,
+                    e.IsPassage ? passageH : null, e.IsStair ? stairH : null);
+            StampAddedStairPassageSubcells(ox, oy, hw, hh, hcell, passageH, nativeRiverStairs);
 
             var aotkBlock = new List<MeshEntry>();
             var ubwBlock = new List<MeshEntry>();
@@ -147,8 +159,10 @@ namespace Fbt.Tools
             var rawHhit = (byte[])hhit.Clone();
             FillMissingHeights(hgrid, hhit, hw, hh);
 
+            var addedStairCorridor = BuildAddedStairCorridorMask(ox, oy, navW, navH, cell, nativeRiverStairs);
             foreach (var e in arenaBlockMeshes)
-                RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena);
+                RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena,
+                    e.OnlySurface == -2 ? addedStairCorridor : null);
             foreach (var e in aotkBlock)
                 RasterizeObstacles(e.Filter, -1, 0f, ObstacleLow, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedAotk);
             foreach (var e in ubwBlock)
@@ -161,7 +175,8 @@ namespace Fbt.Tools
                 ? new Vector2(meta.LeftSpawns[0].x, meta.LeftSpawns[0].y)
                 : new Vector2(-5266.7f, 594.7f);
 
-            var arenaCands = BuildCandidates(arenaWalk, blockedArena, waterMask, ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false);
+            var arenaCands = BuildCandidates(arenaWalk, blockedArena, waterMask, ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false,
+                passageH, stairH, blockBareSlopes: true);
             var arenaIsland = FloodIsland(arenaCands, arenaSeed, ox, oy, navW, navH, cell, hw, hgrid);
 
             var aotkCands = BuildCandidates(aotkWalk, blockedAotk, Array.Empty<byte>(), ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false);
@@ -253,7 +268,7 @@ namespace Fbt.Tools
                 else if (IsArenaBaseGround(nm))
                 {
                     float maxZ = nm.StartsWith("o_unnamed_7226_7_hammer_mesh_4", StringComparison.Ordinal) ? 400f : 4000f;
-                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.45f, MaxSrcZ = maxZ });
+                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.45f, MaxSrcZ = maxZ, IsPassage = true });
                 }
                 else if (!IsIgnoredArenaMesh(nm))
                 {
@@ -276,10 +291,12 @@ namespace Fbt.Tools
                     continue;
                 }
                 string nm = mf.gameObject.name;
-                if (nm.StartsWith("relief_", StringComparison.Ordinal) || nm.StartsWith("steps_", StringComparison.Ordinal))
+                if (nm.StartsWith("relief_", StringComparison.Ordinal))
                     walk.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.35f, MaxSrcZ = 4000f });
+                else if (nm.StartsWith("steps_", StringComparison.Ordinal))
+                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
                 else if (nm == "extra_stairs")
-                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = 0, MinNy = 0.45f, MaxSrcZ = 4000f });
+                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = 0, MinNy = 0.45f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
                 else if (nm.StartsWith("walls_", StringComparison.Ordinal))
                     block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = ObstacleLow });
             }
@@ -300,7 +317,7 @@ namespace Fbt.Tools
                 string nm = mf.gameObject.name;
                 if (nm == "jp_stone_bridge")
                 {
-                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = 0, MinNy = 0.45f, MaxSrcZ = 400f });
+                    walk.Add(new MeshEntry { Filter = mf, OnlySurface = 0, MinNy = 0.45f, MaxSrcZ = 400f, IsPassage = true });
                     for (int s = 1; s < mf.sharedMesh.subMeshCount; s++)
                         block.Add(new MeshEntry { Filter = mf, OnlySurface = s, LoPad = ObstacleLow });
                 }
@@ -310,6 +327,10 @@ namespace Fbt.Tools
                 }
                 else if (nm == "jp_river_banks")
                 {
+                    if (mf.sharedMesh.subMeshCount > 9)
+                        walk.Add(new MeshEntry { Filter = mf, OnlySurface = 9, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
+                    if (mf.sharedMesh.subMeshCount > 11)
+                        walk.Add(new MeshEntry { Filter = mf, OnlySurface = 11, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
                     block.Add(new MeshEntry { Filter = mf, OnlySurface = -2, MinTriH = 40f, LoPad = ObstacleLow });
                 }
             }
@@ -327,8 +348,10 @@ namespace Fbt.Tools
                     AddByRole(mf, role.Role, walk, null, block);
                     continue;
                 }
-                if (mf.gameObject.name == "poles_and_wires") continue;
-                block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = ObstacleLow });
+                string nm = mf.gameObject.name;
+                if (nm == "poles_and_wires") continue;
+                float loPad = nm == "o_jp_ryuudou_gate" ? 24f : ObstacleLow;
+                block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad });
             }
         }
 
@@ -337,7 +360,10 @@ namespace Fbt.Tools
             switch (role)
             {
                 case MapSurfaceKind.WalkableGround:
-                    walk?.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.35f, MaxSrcZ = 4000f });
+                    string nm = mf.gameObject.name;
+                    bool isStair = nm.IndexOf("stair", StringComparison.OrdinalIgnoreCase) >= 0
+                        || nm.StartsWith("steps_", StringComparison.Ordinal);
+                    walk?.Add(new MeshEntry { Filter = mf, OnlySurface = -1, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = isStair });
                     break;
                 case MapSurfaceKind.Water:
                     water?.Add(new MeshEntry { Filter = mf, OnlySurface = -1 });
@@ -378,7 +404,8 @@ namespace Fbt.Tools
         }
 
         static void RasterizeHeightsMesh(MeshFilter mf, int onlySurf, float ox, float oy,
-            int hw, int hh, float hcell, float minNy, float maxSrcZ, float[] hgrid, byte[] hhit)
+            int hw, int hh, float hcell, float minNy, float maxSrcZ, float[] hgrid, byte[] hhit,
+            byte[] passageH = null, byte[] stairH = null)
         {
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
@@ -418,13 +445,14 @@ namespace Fbt.Tools
                     float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
                     float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
                     if (Mathf.Max(z0, Mathf.Max(z1, z2)) > maxSrcZ) continue;
-                    StampHeightTri(x0, y0, z0, x1, y1, z1, x2, y2, z2, ox, oy, hw, hh, hcell, hgrid, hhit);
+                    StampHeightTri(x0, y0, z0, x1, y1, z1, x2, y2, z2, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
                 }
             }
         }
 
         static void StampHeightTri(float x0, float y0, float z0, float x1, float y1, float z1,
-            float x2, float y2, float z2, float ox, float oy, int hw, int hh, float hcell, float[] hgrid, byte[] hhit)
+            float x2, float y2, float z2, float ox, float oy, int hw, int hh, float hcell,
+            float[] hgrid, byte[] hhit, byte[] passageH, byte[] stairH)
         {
             float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
             float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
@@ -455,15 +483,18 @@ namespace Fbt.Tools
                         float pz = z0 * l0 + z1 * l1 + z2 * l2;
                         int idx = rowOff + c;
                         if (pz > hgrid[idx]) { hgrid[idx] = pz; hhit[idx] = 1; }
+                        if (passageH != null) passageH[idx] = 1;
+                        if (stairH != null) stairH[idx] = 1;
                     }
                 }
             }
-            StampVertex(x0, y0, z0, ox, oy, hw, hh, hcell, hgrid, hhit);
-            StampVertex(x1, y1, z1, ox, oy, hw, hh, hcell, hgrid, hhit);
-            StampVertex(x2, y2, z2, ox, oy, hw, hh, hcell, hgrid, hhit);
+            StampVertex(x0, y0, z0, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
+            StampVertex(x1, y1, z1, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
+            StampVertex(x2, y2, z2, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
         }
 
-        static void StampVertex(float vx, float vy, float vz, float ox, float oy, int hw, int hh, float hcell, float[] hgrid, byte[] hhit)
+        static void StampVertex(float vx, float vy, float vz, float ox, float oy, int hw, int hh, float hcell,
+            float[] hgrid, byte[] hhit, byte[] passageH, byte[] stairH)
         {
             int vc = Mathf.FloorToInt((vx - ox) / hcell);
             int vr = Mathf.FloorToInt((vy - oy) / hcell);
@@ -471,6 +502,8 @@ namespace Fbt.Tools
             {
                 int idx = vr * hw + vc;
                 if (vz > hgrid[idx]) { hgrid[idx] = vz; hhit[idx] = 1; }
+                if (passageH != null) passageH[idx] = 1;
+                if (stairH != null) stairH[idx] = 1;
             }
         }
 
@@ -499,9 +532,174 @@ namespace Fbt.Tools
             }
         }
 
+        struct NativeStairCorridor
+        {
+            public Rect PassageXZ;
+            public Rect IgnoreXZ;
+        }
+
+        static List<NativeStairCorridor> CollectNativeRiverStairCorridors(Transform riverRoot)
+        {
+            var result = new List<NativeStairCorridor>();
+            if (riverRoot == null) return result;
+
+            MeshFilter banksMf = null;
+            foreach (var mf in riverRoot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.gameObject.name == "jp_river_banks")
+                {
+                    banksMf = mf;
+                    break;
+                }
+            }
+            if (banksMf == null || banksMf.sharedMesh == null || !banksMf.sharedMesh.isReadable)
+                return result;
+
+            var mesh = banksMf.sharedMesh;
+            if (mesh.subMeshCount <= 11) return result;
+
+            var verts = mesh.vertices;
+            var xf = banksMf.transform.localToWorldMatrix;
+            var tris = mesh.GetTriangles(11);
+            var boxes = new List<Rect>();
+
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = xf.MultiplyPoint3x4(verts[tris[t]]);
+                Vector3 b = xf.MultiplyPoint3x4(verts[tris[t + 1]]);
+                Vector3 c = xf.MultiplyPoint3x4(verts[tris[t + 2]]);
+                float minX = Mathf.Min(a.x, Mathf.Min(b.x, c.x));
+                float maxX = Mathf.Max(a.x, Mathf.Max(b.x, c.x));
+                float minZ = Mathf.Min(a.z, Mathf.Min(b.z, c.z));
+                float maxZ = Mathf.Max(a.z, Mathf.Max(b.z, c.z));
+                boxes.Add(Rect.MinMaxRect(minX, minZ, maxX, maxZ));
+            }
+
+            const float MergeGap = 0.8f;
+            bool merged = true;
+            while (merged)
+            {
+                merged = false;
+                for (int i = 0; i < boxes.Count; i++)
+                {
+                    Rect ri = boxes[i];
+                    Rect riPad = Rect.MinMaxRect(ri.xMin - MergeGap, ri.yMin - MergeGap, ri.xMax + MergeGap, ri.yMax + MergeGap);
+                    for (int j = i + 1; j < boxes.Count; j++)
+                    {
+                        if (!riPad.Overlaps(boxes[j])) continue;
+                        boxes[i] = Rect.MinMaxRect(
+                            Mathf.Min(ri.xMin, boxes[j].xMin),
+                            Mathf.Min(ri.yMin, boxes[j].yMin),
+                            Mathf.Max(ri.xMax, boxes[j].xMax),
+                            Mathf.Max(ri.yMax, boxes[j].yMax));
+                        boxes.RemoveAt(j);
+                        merged = true;
+                        break;
+                    }
+                    if (merged) break;
+                }
+            }
+
+            foreach (var r in boxes)
+            {
+                bool climbAlongX = r.width >= r.height;
+                float passPadX = climbAlongX ? 3.20f : 0.60f;
+                float passPadZ = climbAlongX ? 0.60f : 3.20f;
+                result.Add(new NativeStairCorridor
+                {
+                    PassageXZ = Rect.MinMaxRect(r.xMin - passPadX, r.yMin - passPadZ, r.xMax + passPadX, r.yMax + passPadZ),
+                    IgnoreXZ = Rect.MinMaxRect(r.xMin - 0.60f, r.yMin - 0.60f, r.xMax + 0.60f, r.yMax + 0.60f),
+                });
+            }
+
+            return result;
+        }
+
+        static void StampAddedStairPassageSubcells(float ox, float oy, int hw, int hh, float hcell, byte[] passageH, List<NativeStairCorridor> nativeStairs)
+        {
+            float u = WorldScale.MetersPerUnit;
+            for (int r = 0; r < hh; r++)
+            {
+                float wz = (oy + (r + 0.5f) * hcell) * u;
+                int rowOff = r * hw;
+                for (int c = 0; c < hw; c++)
+                {
+                    float wx = (ox + (c + 0.5f) * hcell) * u;
+                    bool hit = false;
+                    foreach (var f in FuyukiStairsBuilder.Flights)
+                    {
+                        Vector2 dir = f.Dir;
+                        Vector2 right = new Vector2(dir.y, -dir.x);
+                        Vector2 rel = new Vector2(wx - f.BottomXZ.x, wz - f.BottomXZ.y);
+                        float s = Vector2.Dot(rel, dir);
+                        float t = Mathf.Abs(Vector2.Dot(rel, right));
+                        if (s >= -0.80f && s <= f.Length + 0.95f && t <= f.Width * 0.5f)
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (!hit && nativeStairs != null)
+                    {
+                        foreach (var ns in nativeStairs)
+                        {
+                            if (ns.PassageXZ.Contains(new Vector2(wx, wz)))
+                            {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) passageH[rowOff + c] = 1;
+                }
+            }
+        }
+
+        static byte[] BuildAddedStairCorridorMask(float ox, float oy, int nw, int nh, float cell, List<NativeStairCorridor> nativeStairs)
+        {
+            var mask = new byte[nw * nh];
+            float u = WorldScale.MetersPerUnit;
+            for (int r = 0; r < nh; r++)
+            {
+                float wz = (oy + (r + 0.5f) * cell) * u;
+                int rowOff = r * nw;
+                for (int c = 0; c < nw; c++)
+                {
+                    float wx = (ox + (c + 0.5f) * cell) * u;
+                    bool hit = false;
+                    foreach (var f in FuyukiStairsBuilder.Flights)
+                    {
+                        Vector2 dir = f.Dir;
+                        Vector2 right = new Vector2(dir.y, -dir.x);
+                        Vector2 rel = new Vector2(wx - f.BottomXZ.x, wz - f.BottomXZ.y);
+                        float s = Vector2.Dot(rel, dir);
+                        float t = Mathf.Abs(Vector2.Dot(rel, right));
+                        if (s >= -0.90f && s <= f.Length + 0.90f && t <= f.Width * 0.5f)
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (!hit && nativeStairs != null)
+                    {
+                        foreach (var ns in nativeStairs)
+                        {
+                            if (ns.IgnoreXZ.Contains(new Vector2(wx, wz)))
+                            {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) mask[rowOff + c] = 1;
+                }
+            }
+            return mask;
+        }
+
         static void RasterizeObstacles(MeshFilter mf, int onlySurf, float minTriH, float loPad,
             float ox, float oy, int nw, int nh, float cell, int hw, int hh, float hcell,
-            float[] hgrid, byte[] blocked)
+            float[] hgrid, byte[] blocked, byte[] ignoreMask = null)
         {
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
@@ -563,7 +761,7 @@ namespace Fbt.Tools
                         int hr1 = Mathf.Min(hr + 1, hh - 1);
                         for (int c = c0; c <= c1; c++)
                         {
-                            if (blocked[rowOff + c] != 0) continue;
+                            if (blocked[rowOff + c] != 0 || (ignoreMask != null && ignoreMask[rowOff + c] != 0)) continue;
                             float cx0 = ox + c * cell;
                             float cx1 = cx0 + cell;
                             if (!TriOverlapsRect(x0, y0, x1, y1, x2, y2, cx0, cy0, cx1, cy1)) continue;
@@ -643,7 +841,8 @@ namespace Fbt.Tools
         }
 
         static byte[] BuildCandidates(Rect walk, byte[] blocked, byte[] waterMask, float ox, float oy,
-            int nw, int nh, float cell, int hw, float[] hgrid, byte[] rawHhit, bool checkWater)
+            int nw, int nh, float cell, int hw, float[] hgrid, byte[] rawHhit, bool checkWater,
+            byte[] passageH = null, byte[] stairH = null, bool blockBareSlopes = false)
         {
             var cands = new byte[nw * nh];
             bool hasWater = waterMask != null && waterMask.Length > 0;
@@ -661,8 +860,20 @@ namespace Fbt.Tools
                     int hc = c * 2;
                     if (rawHhit[hr * hw + hc] == 0 && rawHhit[hr * hw + hc + 1] == 0
                         && rawHhit[(hr + 1) * hw + hc] == 0 && rawHhit[(hr + 1) * hw + hc + 1] == 0) continue;
+                    int pSub = 0, sSub = 0;
+                    if (passageH != null)
+                        pSub = passageH[hr * hw + hc] + passageH[hr * hw + hc + 1] + passageH[(hr + 1) * hw + hc] + passageH[(hr + 1) * hw + hc + 1];
+                    if (stairH != null)
+                        sSub = stairH[hr * hw + hc] + stairH[hr * hw + hc + 1] + stairH[(hr + 1) * hw + hc] + stairH[(hr + 1) * hw + hc + 1];
+
+                    float maxSpan = sSub >= 2 ? MaxStairSubcellSpan : MaxSubcellSpan;
                     var (avgH, span) = CellHeightStats(c, r, hw, hgrid);
-                    if (span > MaxSubcellSpan) continue;
+                    if (span > maxSpan) continue;
+                    if (blockBareSlopes && pSub < 2 && avgH >= BareSlopeMinHeight)
+                    {
+                        float offLevel = Mathf.Abs(avgH - Mathf.Round(avgH / 128f) * 128f);
+                        if (span > MaxBareTerrainSpan || offLevel > MaxBareTerrainOffLevel) continue;
+                    }
                     if (checkWater && hasWater && waterMask[idx] != 0 && avgH < WaterMaxWalkZ) continue;
                     cands[idx] = 1;
                 }

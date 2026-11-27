@@ -175,6 +175,31 @@ Shader "Fbt/Map/FuyukiGround"
                     c = lerp(c, float3(0.38, 0.37, 0.35), seam);
                     return float4(c, mid);
                 }
+                if (kind == 9)
+                {
+                    // Dark urban courtyard asphalt / commercial slate concrete (style 4)
+                    float2 g = p / 3.2;
+                    float h = Hash21(floor(g));
+                    float3 baseCol = lerp(float3(0.41, 0.42, 0.44), float3(0.48, 0.49, 0.51), soft * 0.6 + h * 0.4);
+                    baseCol *= 0.96 + 0.08 * fine;
+                    baseCol = lerp(baseCol, baseCol * 0.88, smoothstep(0.58, 0.85, mid) * 0.45);
+                    float seam = Grout(g, 0.008);
+                    baseCol = lerp(baseCol, float3(0.28, 0.29, 0.31), seam * 0.75);
+                    return float4(baseCol, mid * 0.5 + fine * 0.5);
+                }
+                if (kind == 10)
+                {
+                    // Dark Gothic weathered flagstones for church & graveyard (style 5)
+                    float2 g = p / float2(0.85, 0.55);
+                    g.x += 0.5 * fmod(floor(g.y), 2.0);
+                    float h = Hash21(floor(g));
+                    float3 c = lerp(float3(0.36, 0.37, 0.39), float3(0.48, 0.48, 0.46), h) * (0.94 + 0.09 * fine);
+                    float moss = smoothstep(0.62, 0.86, soft * 0.75 + mid * 0.25);
+                    c = lerp(c, float3(0.27, 0.32, 0.25), moss * 0.32);
+                    float seam = Grout(g, 0.045);
+                    c = lerp(c, float3(0.21, 0.22, 0.23), seam);
+                    return float4(c, mid * 0.6 + fine * 0.4);
+                }
                 if (kind == 5)
                 {
                     float strata = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, float2(p.x / 9.0, p.y / 2.2)).r;
@@ -203,6 +228,16 @@ Shader "Fbt/Map/FuyukiGround"
                 return (int)round(SAMPLE_TEXTURE2D_LOD(_GroundStyle, sampler_GroundStyle, uv, 0).g * 255.0 / _StyleStep);
             }
 
+            int StyleToKind(int s)
+            {
+                if (s == 1) return 4;
+                if (s == 2) return 7;
+                if (s == 3) return 8;
+                if (s == 4) return 9;
+                if (s >= 5) return 10;
+                return 3;
+            }
+
             float3 SamplePaving(float2 p, float2 uv)
             {
                 float2 texSize = max(_GroundStyle_TexelSize.zw, float2(1.0, 1.0));
@@ -214,15 +249,15 @@ Shader "Fbt/Map/FuyukiGround"
                 int s10 = DecodeStyle(baseUv + float2(stepUv.x, 0.0));
                 int s01 = DecodeStyle(baseUv + float2(0.0, stepUv.y));
                 int s11 = DecodeStyle(baseUv + stepUv);
-                int k00 = s00 == 1 ? 4 : (s00 == 2 ? 7 : (s00 == 3 ? 8 : 3));
+                int k00 = StyleToKind(s00);
                 float3 c00 = GroundLayer(k00, p).rgb;
                 if (s10 == s00 && s01 == s00 && s11 == s00)
                 {
                     return c00;
                 }
-                float3 c10 = (s10 == s00) ? c00 : GroundLayer(s10 == 1 ? 4 : (s10 == 2 ? 7 : (s10 == 3 ? 8 : 3)), p).rgb;
-                float3 c01 = (s01 == s00) ? c00 : GroundLayer(s01 == 1 ? 4 : (s01 == 2 ? 7 : (s01 == 3 ? 8 : 3)), p).rgb;
-                float3 c11 = (s11 == s00) ? c00 : ((s11 == s10) ? c10 : ((s11 == s01) ? c01 : GroundLayer(s11 == 1 ? 4 : (s11 == 2 ? 7 : (s11 == 3 ? 8 : 3)), p).rgb));
+                float3 c10 = (s10 == s00) ? c00 : GroundLayer(StyleToKind(s10), p).rgb;
+                float3 c01 = (s01 == s00) ? c00 : GroundLayer(StyleToKind(s01), p).rgb;
+                float3 c11 = (s11 == s00) ? c00 : ((s11 == s10) ? c10 : ((s11 == s01) ? c01 : GroundLayer(StyleToKind(s11), p).rgb));
                 float2 w = smoothstep(0.15, 0.85, f);
                 return lerp(lerp(c00, c10, w.x), lerp(c01, c11, w.x), w.y);
             }

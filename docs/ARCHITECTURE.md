@@ -53,8 +53,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - Movement: straight line to `Unit.MoveTarget` at `Unit.CurrentMoveSpeed` (the highest
   `Modifier.MoveSpeedAbsolute`, else `Unit.MoveSpeed`) when `Simulation.Nav` is null;
   otherwise `NavPathfinder` runs binary-heap A* with line-of-sight smoothing (`Unit.MoveWaypoints`
-  serialized in snapshots), `MapNavGrid.NearestFree` clamps clicks inside blocked walls/sea/trees
-  to the unit's current zone, and walking, ground dashes (`DashEnd.Completed` on terrain stop)
+  serialized in snapshots), `MapNavGrid.ResolveMoveGoal` casts a directional ray to the zone
+  boundary for exterior clicks (with detour-capped A* fallback to `MapNavGrid.TraceSegment`) and
+  `MapNavGrid.NearestFree` clamps interior blocked clicks to the unit's current zone, and walking, ground dashes (`DashEnd.Completed` on terrain stop)
   and knockbacks sweep `MapNavGrid.TraceSegment` against obstacles and cliff jumps above
   `MapNavGrid.MaxStepHeight`. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
   faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned; a cast
@@ -296,12 +297,21 @@ On the Game View scene object:
   deduplicates impacts per victim and cast. Rebinding stops old sounds and marks existing
   events as seen. Slow motion affects cue timing through the simulation and leaves the
   recordings at their original playback rate.
-- `GameSettings` holds persisted local preferences (rebindable ability and action hotkeys,
-  auto-repeat right-click, wheel zoom, camera distance/smoothing/shake, HUD health bars,
-  controls panel, FPS/delay stats, master/SFX/music/background audio, and runtime display/URP
-  camera video options) without mutating project render assets. `SettingsMenu` drives the
-  centered 4-tab MOBA modal (opened via Esc, top-right button, lobby or F10 drawer) and
-  captures key rebinds with automatic conflict swapping.
+- `GameSettings` holds persisted local preferences: cast mode (`CastMode`: normal, quick,
+  quick-release, with per-slot overrides), right-click aim cancel, auto-repeat right-click,
+  rich `InputBind` hotkeys (keyboard + `BindMouseButton` middle/side/wheel + Ctrl/Alt/Shift),
+  camera follow lock/edge-pan/free speed/distance/smoothing/shake/wheel zoom, selection/cursor
+  overlays (hover highlight, hover/aim range circles, AoE cursor rings via `Ability.AreaHint`,
+  selection rings, pick radius, bar HP numbers), runtime graphics (display mode, resolution,
+  VSync, FPS limit, render scale, texture quality, FXAA/SMAA/MSAA, shadow quality, SSAO, post
+  processing with automatic URP asset snapshot/restore on Play exit), audio (master/SFX/music/UI
+  volumes, UI click feedback, background audio), music options, and `GameSettings.UiScale` via a runtime
+  `PanelSettings` clone.
+  `SettingsMenu` drives the standalone-style 2-column 8-tab modal (Control, Keys, Camera,
+  Selection, Graphics, Sound, Music, Interface), opened via Esc, top-right button,
+  lobby or F10 drawer, with per-tab reset, conflict clearing + notice banner, and embedded
+  `MusicPanelView` backed by `MusicLibrary` (playlists, custom mp3/ogg/wav import via
+  `NativeFilePicker`, ID3v2 tags, 0–200% per-track volume) and `GameAudioManager`.
 <!-- Created by ChatGPT/Codex. -->
 - F-F's single spell_channel_two clip changes rate without restarting, then freezes in
   its end hold, including during self-stun. Sword rays follow attach_sword1 with CP1
@@ -310,32 +320,37 @@ On the Game View scene object:
   when the dash ends. A control-selection rebind destroys attached sword effects.
 - `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
 <!-- Created by ChatGPT/Codex. -->
-- `FollowCamera` (on Main Camera) follows `UnitViews.Own` with smoothing from
-  `GameSettings.CameraSmoothTime`. The settings slider and mouse wheel (when
-  `GameSettings.WheelCameraZoom` is on) scale the scene offset along its own direction.
-  `FollowCamera.Shake` adds WC3-style camera noise when `GameSettings.CameraShake` is on.
-- `PlayerInput`: hold (or click, per `GameSettings.AutoRepeatRightMouse`) right mouse to move;
-  `PlayerInput.SlotKeys` (backed by `GameSettings.SlotKeys`, default Q W E R D F T G; D is
-  passive) cast the ability behind each slot of the own loadout (`Loadouts.Slots`) at the
-  cursor point; `GameSettings.AttackMoveKey` then left click attack-moves. In a lone local
-  host, an unarmed left click selects a test hero for control. `Ability.RequiresUnitTarget`
-  selects the visible hero nearest the cursor using `UnitViews.Drawn`; `Order.TargetUnitId`
-  is serialized by `InputPacket` and checked against the authoritative world (book E also
-  checks range and visibility).
+- `FollowCamera` (on Main Camera) follows `UnitViews.Own` when `GameSettings.CameraLock` is on
+  or `ActionBinding.CameraCenter` is held, and supports free camera panning (arrow keys,
+  `GameSettings.EdgePan`, middle-mouse drag, `ActionBinding.CameraToggle`) clamped by
+  `MapWorld.SoftenFocus`. Smoothing uses `GameSettings.CameraSmoothTime`; mouse wheel (when
+  `GameSettings.WheelCameraZoom` is on and not consumed by a wheel hotkey) scales distance;
+  `FollowCamera.Shake` adds WC3-style noise when `GameSettings.CameraShake` is on.
+- `PlayerInput`: hold (or click, per `GameSettings.AutoRepeatRightMouse`) right mouse to move
+  (or cancel aim first when `GameSettings.RightClickCancelsAim` is on); `GameSettings.GetSlotBind`
+  (default Q W E R D F T G; D is passive) casts or aims according to `CastMode`;
+  `ActionBinding.AttackMove` then left click attack-moves. In a lone local host, an unarmed
+  left click selects a test hero for control. `Ability.RequiresUnitTarget` selects the visible
+  hero nearest the cursor within `GameSettings.PickRadius` using `UnitViews.Drawn`;
+  `Order.TargetUnitId` is serialized by `InputPacket` and checked against the authoritative
+  world (book E also checks range and visibility).
 - The game scene (SampleScene) has a `VfxPlayer` for ability effects.
 - HUD (UI Toolkit, layout and styles in `Assets/Fbt/View/Resources/Hud`). `GameHud`
-  (`[DefaultExecutionOrder(10)]`) owns the document and top row (connection, clock, preview
-  badge, settings button, optional FPS/delay readout), updates HUD widgets in `Update`, and
-  projects world-space overlays (`UnitBars`, dash routes, ground range circles) in
-  `LateUpdate` after `FollowCamera` has moved the camera:
+  (`[DefaultExecutionOrder(10)]`) owns the document, clones `Panel.asset` at runtime for
+  `GameSettings.UiScale`, ensures `GameAudioManager`, drives the top row (connection, clock,
+  preview badge, settings button, optional FPS/delay readout), updates `MatchMenu`,
+  `SettingsMenu` and `HeroPanel` in `Update`, and projects world-space overlays (`UnitBars`
+  with optional `GameSettings.ShowBarNumbers`, dash routes, ground range/AoE/hover rings and
+  aiming reticle) in `LateUpdate` after `FollowCamera` has moved the camera:
   <!-- Created by ChatGPT/Codex. -->
   - `MatchMenu`: lobby (Host / Join, populated from `Loadouts.PlayableHeroes`) and a
-    scrollable obsidian-gold drawer at the left edge (`GameSettings.MatchMenuKey`, default
+    scrollable obsidian-gold drawer at the left edge (`ActionBinding.MatchMenu`, default
     F10). Contains WTF (`GameNet.Wtf`), solo-host preview speed (`GameNet.PreviewSpeed`),
     enemy creation, `GameNet.RestoreTestHeroes`, hero selection, diagnostics, leave and a
     shortcut to `SettingsMenu`.
-  - `SettingsMenu`: centered MOBA modal with Controls, Camera & Game, Audio and Video tabs.
-    Esc cancels an armed order or key capture first, else toggles the modal.
+  - `SettingsMenu`: centered 8-tab modal with sidebar navigation, schema-driven option cards,
+    rich `InputBind` + per-slot `CastMode` editor, and `MusicPanelView`. Esc cancels an armed
+    order or key capture first, else toggles the modal.
   - `HeroPanel`: MOBA bottom deck with a square hero portrait and 6-stat grid (`Unit.Agility`,
     `Unit.BaseStrength`, `Unit.BaseIntelligence`, `Unit.CurrentMoveSpeed`,
     `Unit.MagicResistance`, `Unit.CurrentTurnRate`), circular buff/debuff row above the deck
@@ -570,9 +585,9 @@ reasons: docs/DECISIONS.md.
 
 ## Map (`Assets/Fbt/View/Map`, `Assets/Fbt/Core/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
-- `MapNavGrid` (`Fbt.Core`, pure C#): reads and writes FNAV v1 binary grids (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`), exposing bilinear `MapNavGrid.GroundHeight` (32u height grid), walkability/tree flags (`MapNavGrid.IsTraversable`, `MapNavGrid.HasTree`, 64u grid), zone IDs (`arena`, `aotk`, `ubw`), zone walk bounds (`MapNavGrid.TryGetZoneWalkBounds`), precomputed connected components (`MapNavGrid.ComponentId`), and cliff-aware (`MapNavGrid.MaxStepHeight`) / hull-margin (`MapNavGrid.WallMargin`) queries (`MapNavGrid.IsWalkablePoint`, `MapNavGrid.NearestFree`, `MapNavGrid.NearestFreeInComponent`, `MapNavGrid.TraceSegment`, `MapNavGrid.LineFree`, `MapNavGrid.ClampBlink`). `NavPathfinder` runs per-`Simulation` A* with collinear turn compression and LOS waypoint smoothing.
+- `MapNavGrid` (`Fbt.Core`, pure C#): reads and writes FNAV v1 binary grids (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`), exposing bilinear `MapNavGrid.GroundHeight` (32u height grid), walkability/tree flags (`MapNavGrid.IsTraversable`, `MapNavGrid.HasTree`, 64u grid), zone IDs (`arena`, `aotk`, `ubw`), zone walk bounds (`MapNavGrid.TryGetZoneWalkBounds`), precomputed connected components (`MapNavGrid.ComponentId`), per-zone exterior flood masks (`MapNavGrid.IsExterior`, `MapNavGrid.ResolveMoveGoal`), and cliff-aware (`MapNavGrid.MaxStepHeight`) / hull-margin (`MapNavGrid.WallMargin`) queries (`MapNavGrid.IsWalkablePoint`, `MapNavGrid.NearestFree`, `MapNavGrid.NearestFreeInComponent`, `MapNavGrid.TraceSegment`, `MapNavGrid.LineFree`, `MapNavGrid.ClampBlink`). `NavPathfinder` runs per-`Simulation` A* with collinear turn compression and LOS waypoint smoothing.
 - `FuyukiImporter` and `Tools/FuyukiExport/export_fuyuki_for_unity.gd`: export the baked Fuyuki map from `fate-standalone` (`0.0254` m/u, `-Z` North, CW winding) into `fate-unity` (`WorldScale.MetersPerUnit = 0.01`, `+Z` North, CW winding) as editable native Unity assets under `Assets/Art/Maps/Fuyuki` (8 Layer Prefabs, 9 reusable arena Tree Prefabs with `FuyukiTreeInstance` GPU-instanced `MaterialPropertyBlock` tints, deduplicated URP Lit and custom `Fbt/Map/*` URP HLSL materials, `MapMetadata`, 4 `MapSkyPreset` assets, `FuyukiMap.prefab`, and `Assets/Scenes/Fuyuki.unity`).
-- `FuyukiNavBaker`: native Unity Editor baker (`Fbt/Map/Bake Nav & Heights from Scene` and `MapWorld` Inspector button) that rasterizes walkable ground meshes, obstacle meshes, `FuyukiTreeInstance` positions, and `MapSurfaceRole` overrides from the edited Unity scene directly into `Assets/Data/Resources/Maps/fuyuki.nav.bytes` and syncs `MapMetadata` spawn points.
+- `FuyukiNavBaker`: native Unity Editor baker (`Fbt/Map/Bake Nav & Heights from Scene` and `MapWorld` Inspector button) that rasterizes walkable ground meshes, obstacle meshes, `FuyukiTreeInstance` positions, and `MapSurfaceRole` overrides from the edited Unity scene directly into `Assets/Data/Resources/Maps/fuyuki.nav.bytes` (blocking bare grass terrain slopes outside authored stairs, roads, and bridges so plateau transitions funnel through staircases) and syncs `MapMetadata` spawn points.
 - `MapWorld`: loads `MapNavGrid` and publishes `GameNet.ActiveNav` for both the authoritative `Simulation` and `ClientPrediction`, provides `MapWorld.RayGround` (3D ray-march + bisection), `MapWorld.GroundHeightWorld`, `MapWorld.SoftenFocus` camera bounds clamping, zone switching (`MapWorld.ShowZone`), `GameNet.SpawnResolver` team spawn lookup, and camera-to-hero occluder fading for `o_*` buildings (`ShadowCastingMode.ShadowsOnly` shadow twins + alpha-fade material copies). `SampleScene.unity` retains flat `y = 0` and unbounded movement fallback when `MapWorld.Current` is null.
 - `MapSky` (`Assets/Fbt/View/Map/MapSky.cs`): drives `Directional Light` rotation/color/intensity, flat ambient, exponential fog, camera background color, `MapNightLight` point lights, and night-aware material `_Glow` / emission across `day`, `sunset`, `night`, and `dawn` presets (`MapSky.Apply`, `MapSky.PresetForRound`).
 - Runtime integration: `WorldScale.ToWorld` / `WorldScale.GroundY`, `PlayerInput` ground raycast, `FollowCamera` ground focus + `MapWorld.SoftenFocus` + `MapWorld.UpdateView` + zone-aware `ZenitsuCombo` framing, `UnitViews` horizontal move-delta & ground rings, `VfxPlayer` `ParticleSystem.SetGroundHeight`, `Simulation.Nav`, `IkkiEE` / `CombatBoostModifier.TryBlink` (`MapNavGrid.ClampBlink`), `IkkiBookDash` hull/terrain backtrack, and `ZenitsuCombo` active zone bounds all read `MapWorld.Current` / `Simulation.Nav` when present.

@@ -218,9 +218,7 @@ namespace Fbt.Core
                     }
                     var clampedStart = Nav.NearestFree(unit.Position, zone);
                     ushort startComp = Nav.ComponentId(clampedStart.X, clampedStart.Y);
-                    var clampedGoal = startComp != 0
-                        ? Nav.NearestFreeInComponent(point, startComp, zone)
-                        : Nav.NearestFree(point, zone);
+                    var clampedGoal = Nav.ResolveMoveGoal(clampedStart, point, startComp, zone, out _);
                     var currentFinalGoal = unit.moveWaypoints[unit.moveWaypoints.Count - 1];
                     if (Vector2.DistanceSquared(currentFinalGoal, clampedGoal) <= 16f * 16f
                         && Nav.LineFree(unit.Position, curTarget))

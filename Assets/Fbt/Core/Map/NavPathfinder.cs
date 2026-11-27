@@ -109,9 +109,7 @@ namespace Fbt.Core
 
             var clampedStart = grid.NearestFree(startPos, zone);
             ushort startComp = grid.ComponentId(clampedStart.X, clampedStart.Y);
-            var clampedGoal = startComp != 0
-                ? grid.NearestFreeInComponent(goalPos, startComp, zone)
-                : grid.NearestFree(goalPos, zone);
+            var clampedGoal = grid.ResolveMoveGoal(clampedStart, goalPos, startComp, zone, out bool isExterior);
 
             if (grid.LineFree(startPos, clampedGoal))
             {
@@ -160,6 +158,9 @@ namespace Fbt.Core
             int best = start;
             int bestGap = Math.Abs(startCol - goalCol) + Math.Abs(startRow - goalRow);
             int visited = 0;
+            float maxExteriorCost = isExterior
+                ? Vector2.Distance(clampedStart, clampedGoal) / grid.Cell * 1.5f + 4f
+                : float.PositiveInfinity;
 
             while (heapSize > 0)
             {
@@ -197,16 +198,30 @@ namespace Fbt.Core
                     if (seen && closedArr[nextNode] != 0) continue;
                     if (!seen || total < gArr[nextNode])
                     {
+                        int hdx = Math.Abs(nextCol - goalCol);
+                        int hdy = Math.Abs(nextRow - goalRow);
+                        float octile = Math.Max(hdx, hdy) + (Sqrt2 - 1f) * Math.Min(hdx, hdy);
+                        if (isExterior && total + octile > maxExteriorCost) continue;
                         stampArr[nextNode] = gen;
                         closedArr[nextNode] = 0;
                         gArr[nextNode] = total;
                         cameArr[nextNode] = node;
-                        int hdx = Math.Abs(nextCol - goalCol);
-                        int hdy = Math.Abs(nextRow - goalRow);
-                        float h = (Math.Max(hdx, hdy) + (Sqrt2 - 1f) * Math.Min(hdx, hdy)) * HeuristicWeight;
+                        float h = octile * HeuristicWeight;
                         HeapPush(nextNode, total + h);
                     }
                 }
+            }
+
+            if (isExterior && (best != goal || gArr[goal] > maxExteriorCost))
+            {
+                Vector2 traceEnd = goalPos;
+                if (Simulation.TryDirection(clampedStart, goalPos, out var rayDir, out double rayDist))
+                {
+                    float maxRay = (grid.Width + grid.Height) * grid.Cell;
+                    if (rayDist > maxRay) traceEnd = clampedStart + rayDir * maxRay;
+                }
+                grid.TraceSegment(clampedStart, traceEnd, out firstTarget);
+                return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
             }
 
             if (best == start)

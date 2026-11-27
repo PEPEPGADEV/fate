@@ -203,8 +203,10 @@ namespace Fbt.View
             RouteCamera = null;
             // Created by ChatGPT/Codex.
             OwnCombo = null;
-            if (client == null) { Bind(null); return; }
+            if (client == null) { GameAudioManager.SuppressMatchMusic = false; Bind(null); return; }
             Bind(client);
+
+            bool ownComboMusicPlaying = false;
 
             smoothing.Decay(Time.deltaTime);
             // Others: server snapshots, slightly in the past, adaptive delay (advanced by GameNet each frame).
@@ -329,7 +331,8 @@ namespace Fbt.View
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
                 e.Hidden = hidden || unit.IsComboProtected;
-                e.Ring.enabled = !e.Hidden;
+                e.Ring.enabled = !e.Hidden && GameSettings.Current.SelectionRings;
+                if (own && e.ComboMusic != null && e.ComboMusic.isPlaying) ownComboMusicPlaying = true;
                 block.SetColor("_BaseColor", !unit.IsAlive ? DeadColor
                     : unit.IsStunned ? StunColor
                     : own ? OwnColor
@@ -338,6 +341,7 @@ namespace Fbt.View
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
                 ShowPassive(e, unit, hidden);
             }
+            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
             DrawProjectiles(remote.World, remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
