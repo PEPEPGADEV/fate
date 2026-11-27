@@ -35,6 +35,7 @@ namespace Fbt.View
         CameraCenter,
         CameraToggle,
         MatchMenu,
+        SwitchControl,
     }
 
     /// <summary>
@@ -296,6 +297,7 @@ namespace Fbt.View
         public static readonly InputBind DefaultCameraCenterBind = InputBind.FromKey(Key.Space);
         public static readonly InputBind DefaultCameraToggleBind = InputBind.FromKey(Key.Y);
         public static readonly InputBind DefaultMatchMenuBind = InputBind.FromKey(Key.F10);
+        public static readonly InputBind DefaultSwitchControlBind = InputBind.FromKey(Key.Tab);
 
         public static readonly int[] FpsLimitChoices = { 0, 60, 120, 144, 240 };
 
@@ -306,6 +308,7 @@ namespace Fbt.View
         const string KeySlotPrefix = "Fbt.Bind.Slot";
         const string KeyAttackMove = "Fbt.Bind.AttackMove";
         const string KeyMatchMenu = "Fbt.Bind.MatchMenu";
+        const string KeySwitchControl = "Fbt.Bind.SwitchControl";
 
         const string KeySlotBindStrPrefix = "Fbt.BindStr.Slot";
         const string KeySlotCastPrefix = "Fbt.CastMode.Slot";
@@ -313,6 +316,7 @@ namespace Fbt.View
         const string KeyCameraCenterStr = "Fbt.BindStr.CameraCenter";
         const string KeyCameraToggleStr = "Fbt.BindStr.CameraToggle";
         const string KeyMatchMenuStr = "Fbt.BindStr.MatchMenu";
+        const string KeySwitchControlStr = "Fbt.BindStr.SwitchControl";
 
         const string KeyDefaultCastMode = "Fbt.Input.DefaultCastMode";
         const string KeyRightClickCancelsAim = "Fbt.Input.RightClickCancelsAim";
@@ -335,6 +339,7 @@ namespace Fbt.View
         const string KeyBarNumbers = "Fbt.Sel.BarNumbers";
 
         const string KeyHealthBars = "Fbt.Hud.HealthBars";
+        const string KeyCombatText = "Fbt.Hud.CombatText";
         const string KeyControlsHint = "Fbt.Hud.ControlsHint";
         const string KeyPerfStats = "Fbt.Hud.PerfStats";
         const string KeyUiScale = "Fbt.Hud.UiScalePercent";
@@ -385,6 +390,7 @@ namespace Fbt.View
         public Key[] SlotKeys => slotKeys;
         public Key AttackMoveKey { get; private set; }
         public Key MatchMenuKey { get; private set; }
+        public Key SwitchControlKey { get; private set; }
 
         CastMode defaultCastMode;
         public CastMode DefaultCastMode
@@ -527,6 +533,13 @@ namespace Fbt.View
         {
             get => showHealthBars;
             set => SetBool(ref showHealthBars, value, KeyHealthBars);
+        }
+
+        bool showCombatText;
+        public bool ShowCombatText
+        {
+            get => showCombatText;
+            set => SetBool(ref showCombatText, value, KeyCombatText);
         }
 
         bool showControlsHint;
@@ -730,7 +743,7 @@ namespace Fbt.View
             set => SetBool(ref postProcessing, value, KeyPostProcessing);
         }
 
-        InputBind attackMoveBind, cameraCenterBind, cameraToggleBind, matchMenuBind;
+        InputBind attackMoveBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind;
         bool lastFocused = true;
 
         // URP runtime asset snapshot (restored automatically when Play Mode exits).
@@ -797,6 +810,7 @@ namespace Fbt.View
             cameraCenterBind = LoadActionBind(KeyCameraCenterStr, null, Key.None, DefaultCameraCenterBind);
             cameraToggleBind = LoadActionBind(KeyCameraToggleStr, null, Key.None, DefaultCameraToggleBind);
             matchMenuBind = LoadActionBind(KeyMatchMenuStr, KeyMatchMenu, Key.F10, DefaultMatchMenuBind);
+            switchControlBind = LoadActionBind(KeySwitchControlStr, KeySwitchControl, Key.Tab, DefaultSwitchControlBind);
             SyncLegacyKeyFields();
 
             defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
@@ -821,6 +835,7 @@ namespace Fbt.View
             showBarNumbers = getInt(KeyBarNumbers, 1) != 0;
 
             showHealthBars = getInt(KeyHealthBars, 1) != 0;
+            showCombatText = getInt(KeyCombatText, 1) != 0;
             showControlsHint = getInt(KeyControlsHint, 1) != 0;
             showPerformanceStats = getInt(KeyPerfStats, 0) != 0;
             uiScalePercent = SnapStep(Mathf.Clamp(getInt(KeyUiScale, 100), MinUiScale, MaxUiScale), 5);
@@ -869,6 +884,7 @@ namespace Fbt.View
                 slotKeys[i] = ToLegacyKey(slotBinds[i]);
             AttackMoveKey = ToLegacyKey(attackMoveBind);
             MatchMenuKey = ToLegacyKey(matchMenuBind);
+            SwitchControlKey = ToLegacyKey(switchControlBind);
         }
 
         static Key ToLegacyKey(InputBind bind) =>
@@ -886,6 +902,7 @@ namespace Fbt.View
             ActionBinding.CameraCenter => cameraCenterBind,
             ActionBinding.CameraToggle => cameraToggleBind,
             ActionBinding.MatchMenu => matchMenuBind,
+            ActionBinding.SwitchControl => switchControlBind,
             _ => InputBind.Empty,
         };
 
@@ -929,6 +946,7 @@ namespace Fbt.View
             ActionBinding.CameraCenter => "Камера на героя",
             ActionBinding.CameraToggle => "Привязка камеры",
             ActionBinding.MatchMenu => "Меню матча",
+            ActionBinding.SwitchControl => "Переключение Герой / Мастер",
             _ => action.ToString(),
         };
 
@@ -1019,6 +1037,11 @@ namespace Fbt.View
                     setString(KeyMatchMenuStr, bind.ToString());
                     setInt(KeyMatchMenu, (int)ToLegacyKey(bind));
                     break;
+                case ActionBinding.SwitchControl:
+                    switchControlBind = bind;
+                    setString(KeySwitchControlStr, bind.ToString());
+                    setInt(KeySwitchControl, (int)ToLegacyKey(bind));
+                    break;
             }
         }
 
@@ -1059,82 +1082,12 @@ namespace Fbt.View
 
         public void ResetTab(string tabId)
         {
-            switch (tabId)
-            {
-                case "control":
-                    defaultCastMode = CastMode.Quick; setInt(KeyDefaultCastMode, (int)defaultCastMode);
-                    rightClickCancelsAim = false; setInt(KeyRightClickCancelsAim, 0);
-                    autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
-                    break;
-                case "keys":
-                    for (int i = 0; i < SlotCount; i++)
-                    {
-                        slotBinds[i] = DefaultSlotBinds[i];
-                        PersistSlotBind(i, slotBinds[i]);
-                        slotCastModes[i] = CastMode.Inherit;
-                        setInt(KeySlotCastPrefix + i, (int)CastMode.Inherit);
-                    }
-                    WriteActionBind(ActionBinding.AttackMove, DefaultAttackMoveBind);
-                    WriteActionBind(ActionBinding.CameraCenter, DefaultCameraCenterBind);
-                    WriteActionBind(ActionBinding.CameraToggle, DefaultCameraToggleBind);
-                    WriteActionBind(ActionBinding.MatchMenu, DefaultMatchMenuBind);
-                    SyncLegacyKeyFields();
-                    break;
-                case "camera":
-                    cameraDistancePercent = 100; setInt(KeyCameraDistance, 100);
-                    cameraLock = true; setInt(KeyCameraLock, 1);
-                    wheelCameraZoom = true; setInt(KeyWheelZoom, 1);
-                    edgePan = true; setInt(KeyEdgePan, 1);
-                    edgePanWidth = 8; setInt(KeyEdgePanWidth, 8);
-                    freeCameraSpeed = 3000; setInt(KeyFreeCameraSpeed, 3000);
-                    cameraSmoothPercent = 40; setInt(KeyCameraSmooth, 40);
-                    cameraShake = true; setInt(KeyCameraShake, 1);
-                    break;
-                case "selection":
-                    hoverHighlight = true; setInt(KeyHoverHighlight, 1);
-                    rangeOnHover = true; setInt(KeyRangeOnHover, 1);
-                    rangeOnAim = true; setInt(KeyRangeOnAim, 1);
-                    aoeOnAim = true; setInt(KeyAoeOnAim, 1);
-                    selectionRings = true; setInt(KeySelectionRings, 1);
-                    pickRadius = 60; setInt(KeyPickRadius, 60);
-                    showHealthBars = true; setInt(KeyHealthBars, 1);
-                    showBarNumbers = true; setInt(KeyBarNumbers, 1);
-                    break;
-                case "graphics":
-                    displayMode = FullScreenMode.FullScreenWindow; setInt(KeyDisplayMode, (int)displayMode);
-                    resolutionWidth = 0; setInt(KeyResWidth, 0);
-                    resolutionHeight = 0; setInt(KeyResHeight, 0);
-                    vSync = false; setInt(KeyVSync, 0);
-                    fpsLimit = 0; setInt(KeyFpsLimit, 0);
-                    renderScalePercent = 100; setInt(KeyRenderScale, 100);
-                    textureQuality = 0; setInt(KeyTextureQuality, 0);
-                    antiAliasing = 0; setInt(KeyAntiAliasing, 0);
-                    shadowQuality = 2; setInt(KeyShadowQuality, 2); setInt(KeyShadows, 1);
-                    ssao = true; setInt(KeySsao, 1);
-                    postProcessing = true; setInt(KeyPostProcessing, 1);
-                    break;
-                case "sound":
-                    masterVolumePercent = 100; setInt(KeyMasterVolume, 100);
-                    sfxVolumePercent = 100; setInt(KeySfxVolume, 100);
-                    interfaceVolumePercent = 80; setInt(KeyInterfaceVolume, 80);
-                    uiClicksEnabled = true; setInt(KeyUiClicks, 1);
-                    audioInBackground = true; setInt(KeyAudioBg, 1);
-                    ApplyAudio(lastFocused);
-                    break;
-                case "music":
-                    musicVolumePercent = 100; setInt(KeyMusicVolume, 100);
-                    musicEnabled = true; setInt(KeyMusicEnabled, 1);
-                    musicShuffle = true; setInt(KeyMusicShuffle, 1);
-                    musicRepeat = false; setInt(KeyMusicRepeat, 0);
-                    break;
-                case "interface":
-                    uiScalePercent = 100; setInt(KeyUiScale, 100);
-                    showControlsHint = true; setInt(KeyControlsHint, 1);
-                    showPerformanceStats = false; setInt(KeyPerfStats, 0);
-                    break;
-                default:
-                    return;
-            }
+            if (! new HashSet<string>(StringComparer.Ordinal)
+                { "control", "keys", "camera", "selection", "graphics", "sound", "music", "interface" }.Contains(tabId))
+                return;
+
+            ResetTabSilent(tabId);
+            if (tabId == "sound") ApplyAudio(lastFocused);
             saveStore();
             Changed?.Invoke();
         }
@@ -1169,6 +1122,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.CameraCenter, DefaultCameraCenterBind);
                     WriteActionBind(ActionBinding.CameraToggle, DefaultCameraToggleBind);
                     WriteActionBind(ActionBinding.MatchMenu, DefaultMatchMenuBind);
+                    WriteActionBind(ActionBinding.SwitchControl, DefaultSwitchControlBind);
                     SyncLegacyKeyFields();
                     break;
                 case "camera":
@@ -1190,6 +1144,7 @@ namespace Fbt.View
                     pickRadius = 60; setInt(KeyPickRadius, 60);
                     showHealthBars = true; setInt(KeyHealthBars, 1);
                     showBarNumbers = true; setInt(KeyBarNumbers, 1);
+                    showCombatText = true; setInt(KeyCombatText, 1);
                     break;
                 case "graphics":
                     displayMode = FullScreenMode.FullScreenWindow; setInt(KeyDisplayMode, (int)displayMode);

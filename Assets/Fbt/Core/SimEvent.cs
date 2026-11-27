@@ -2,7 +2,17 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
-    public enum SimEventKind : byte { CastStart, CastExecute, DashEnd, Parry, Blink }
+    public enum SimEventKind : byte
+    {
+        CastStart,
+        CastExecute,
+        DashEnd,
+        Parry,
+        Blink,
+        DefenseBlocked,
+        DefenseParried,
+        DefensePierced,
+    }
 
     /// <summary>
     /// Recent gameplay event retained in snapshots for <see cref="Simulation.EventRetentionTicks"/> ticks so

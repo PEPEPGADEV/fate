@@ -42,7 +42,6 @@ namespace Fbt.Core
     public sealed partial class Simulation
     {
         int nextAttackId = 1;
-        readonly List<(AttackClock clock, Unit source, Vector2 position)> movingAttacks = new List<(AttackClock, Unit, Vector2)>();
 
         bool HasSlowedAttack(int owner)
         {
@@ -51,13 +50,13 @@ namespace Fbt.Core
             return false;
         }
 
-        void TrySlowAttack(AttackClock clock, Unit source, Vector2 position)
+        void TrySlowAttack(AttackClock clock, int team, Vector2 position)
         {
             if (clock.SlowImmune || clock.SlowOwnerId >= 0) return;
             foreach (var u in units)
             {
                 var d = IkkiD.Of(u);
-                if (d == null || !u.IsAlive || u.Team == source.Team || !d.IsReady || clock.capturedBy.Contains(u.Id)
+                if (d == null || !u.IsAlive || u.ArePassivesDisabled || u.Team == team || !d.IsReady || clock.capturedBy.Contains(u.Id)
                     || Vector2.DistanceSquared(u.Position, position) > d.Radius * d.Radius || HasSlowedAttack(u.Id)) continue;
                 clock.SlowOwnerId = u.Id;
                 clock.capturedBy.Add(u.Id);
@@ -78,13 +77,15 @@ namespace Fbt.Core
         }
 
         // Lua's watched list is in creation order, including non-colliding utility attacks.
+        readonly List<(AttackClock clock, int team, Vector2 position)> movingAttacks = new List<(AttackClock, int, Vector2)>();
+
         void CheckMovingAttacks()
         {
             movingAttacks.Clear();
-            foreach (var u in units) if (u.Dash is DashState dash) movingAttacks.Add((dash.Clock, u, u.Position));
-            foreach (var p in projectiles) movingAttacks.Add((p.Clock, GetUnit(p.SourceId), p.Position));
+            foreach (var u in units) if (u.Dash is DashState dash) movingAttacks.Add((dash.Clock, u.Team, u.Position));
+            foreach (var p in projectiles) movingAttacks.Add((p.Clock, p.Team, p.Position));
             movingAttacks.Sort((a, b) => a.clock.Id.CompareTo(b.clock.Id));
-            foreach (var attack in movingAttacks) TrySlowAttack(attack.clock, attack.source, attack.position);
+            foreach (var attack in movingAttacks) TrySlowAttack(attack.clock, attack.team, attack.position);
         }
     }
 }

@@ -102,6 +102,7 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
+        internal override bool IsComboAnchoredActive(Unit caster) => Active;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) => owner == unit && Active ? Height : 0f;
 
@@ -251,7 +252,7 @@ namespace Fbt.Core
                     Stage = ThunderComboStage.Dash; LastDashTick = sim.Tick;
                     caster.Position = RouteStart;
                     var p = DashParams.Default(DashAbility.Radius);
-                    p.Level = DashAbility.Level; p.FrontOnly = true;
+                    p.Level = DashAbility.EffectiveCombatLevel(caster); p.FrontOnly = true;
                     p.Duration = DashAbility.Duration + Simulation.TickDt;
                     sim.StartDash(caster, DashAbility, RouteEnd, Vector2.Distance(RouteStart, RouteEnd) / DashAbility.Duration, p);
                     break;
@@ -321,7 +322,7 @@ namespace Fbt.Core
         {
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsAlive || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
+                if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
                 var delta = (rewind ? sim.SeenPosition(caster, enemy) : enemy.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
                 sim.ApplyDamage(caster, enemy, caster.Agility * damage * (1f - enemy.MagicResistance));
@@ -425,6 +426,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.TryDash(sim, caster, target);
         public override int BaseCombatLevel => Level;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, Level);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool AimOnHudClick => true;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
@@ -435,7 +437,7 @@ namespace Fbt.Core
         {
             float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
             sim.ApplyDamage(caster, target, damage);
-            if (!sim.WouldSurvive(target, damage)) return;
+            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             ZenitsuD.Of(caster)?.MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
         }

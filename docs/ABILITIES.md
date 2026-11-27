@@ -20,6 +20,29 @@ also play YH-hit from each affected victim.
 | R book | YH-R-Q for Q/E dashes, YH-R-W for W. Opening and closing are silent |
 | D | One of YH-D / YH-D2 at a visible proc |
 | T | ikki_T on the first strike, YY-R2TR on the second, YH-hit on its victims |
+| G | YH-G at cast start (stopped on abort), YH-G_ost / YH_G_ost2 during the time slow |
+
+### G — Combo (`IkkiCombo`, `IkkiComboTimeSlowModifier`, ikki_g.lua)
+
+- Requires active `CombatBoostModifier` (F); refreshes F's duration on cast start. Cooldown
+  400 s starts on cast start (`custom_cooldown_on_start`); cast 5 s on Ikki's clock.
+- During the 5 s cast, `Unit.IsComboAnchored` resists stun and forced movement while still
+  taking damage; every 0.1 s enemies within 500 are pushed outward by 60 over 0.15 s.
+  Death aborts the cast, stops YH-G and drops the rings immediately.
+- Execution applies `IkkiComboTimeSlowModifier` for 20 s: pins Ikki's own clock
+  (`Unit.TimeScale`), slows `Simulation.GlobalTimeScale` for all other units up to 99%
+  proportionally to Ikki's missing HP (1% HP = 99% slow), drains 1.5% max HP per second
+  (non-lethal, clamped to 1 HP), and sets `Unit.HealingDisabled`.
+- While the time slow is active, a damaging `IkkiQ` hit reduces all of Ikki's other
+  running cooldowns by 3 s once per Q cast. Expiry or `IkkiFF` completion removes both the
+  time slow and `CombatBoostModifier`, restoring `Simulation.GlobalTimeScale`.
+- View: spell_channel during cast with ikki_g_rings2 + child ikki_g_wind following
+  Ikki (using ported `StopAfterCPDuration`, `NormalAlignToCP`,
+  `SetVectorAttributeToVectorExpression`); owner-only screen-space ikki_g_red_overlay
+  and YH-G_ost / YH_G_ost2 music during the slow.
+- shortcut: ikki_g_red_wave uses C_OP_RenderProjected (unsupported projected decal);
+  the owner-only screen-space ikki_g_red_overlay starts directly instead. Relic/round
+  gating awaits its systems.
 
 <!-- Created by ChatGPT/Codex: T mechanic, staging and effects from the current Dota sources. -->
 ### T — Heavy Slash (`IkkiT`, ikki_t.lua)
@@ -233,9 +256,9 @@ also play YH-hit from each affected victim.
   and invisible enemy targets are rejected before spending cooldown.
 - View: Dota icons; dash clips spell_one / spell_ready / walk at rate 1, stopped at
   dash end. The user makes book effects in Unity. No Warcraft reference was used.
-- Not ported: projectile deflection (no attacking projectiles exist yet), terrain
-  checks during Q backtracking (no terrain/pathing yet), the general buffered-order
-  system for Q/E (as with the existing skills). R's toggle queue is implemented.
+- Not ported: terrain checks during Q backtracking (no terrain/pathing yet), the general
+  buffered-order system for Q/E (as with the existing skills). R's toggle queue and book W
+  projectile deflection are implemented.
 
 <!-- Created by ChatGPT/Codex. -->
 ## Zenitsu
@@ -449,3 +472,106 @@ also play YH-hit from each affected victim.
   marks appear above affected health bars. The cast uses spell7, breath at attach_breath
   and Zenitsu.D. The finisher plays spell17 at 0.75× and either Zenitsu.D.Clear.
   Each burst uses the Dota particle at the victim and one Zenitsu.D.Mark sample.
+
+<!-- Created by ChatGPT/Codex. -->
+## Masters and Command Seals
+
+Each hero spawns with a paired Master support unit (`UnitKind.Master`, `MasterCore`,
+`MasterCoreAbility`) in `MasterState.Parked` at `MasterCore.HoldingOrigin` (`1000` HP,
+non-lethal floor at `1` HP). Switching control (`ActionBinding.SwitchControl`, default Tab,
+or clicking the HUD Master card) swaps `HeroPanel` to the Master (`Q / W / E / D / F` +
+passive `MasterProvisionPassive` and `ManaRestoreAbility`) and sends orders with
+`Order.ForMaster` (`InputPacket` bit `0x80`). `ManaRestoreAbility` restores `+1` Seal on
+the hero's clock every `90` s (`45` s on `Loadouts.Ilyasviel`) and ignores `Simulation.Wtf`.
+Active Masters taking damage to `<= 1` HP enter `MasterState.Downed` (blocking Seals and
+Master abilities) until `Simulation.OnRoundStart` parks them and restores `+50%` max HP
+and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal costs by `1`
+(min `0`) and upgrade each Common Seal below.
+
+### Common Command Seals (`Assets/Fbt/Core/Masters/MasterSeals.cs`)
+
+- **Q — Delayed Return** (`SealDelayedTeleport`): `1` Seal (`0` empowered), `60` s cooldown
+  (`30` s on `Loadouts.Ilyasviel`), `3` s delay on the hero's clock, clamped to `3000`
+  from the hero (global when empowered). Cancelled if the hero dies or is stunned before
+  arrival. Spawns `q_seal_fadein` at destination and `q_w_seal` on arrival (CommandSeal.Q).
+- **W — Short Return** (`SealShortTeleport`): `1` Seal (`0` empowered), `30` s cooldown,
+  instant basic debuff dispel (`Simulation.Dispel`; strong dispel clearing `ZenitsuD` marks
+  when empowered), interrupts ordinary hero casts/dashes/sequences, and blinks up to `1100`
+  (`2200` empowered). Rejected while `Unit.IsAnchored` or `Unit.IsComboProtected`.
+- **E — Recovery Burst** (`SealRecoveryBurst`): `2` Seals (`1` empowered), `45` s cooldown,
+  basic debuff dispel (strong when empowered), heals `25%` (`50%` empowered) of the hero's
+  missing HP (`Simulation.Heal`), grants `RecoveryStatsModifier` (`+15` / `+30` STR, AGI,
+  INT for `10` s, unpurgable), and stuns (`0.5` s) + knocks back (`300` over `0.3` s)
+  enemies within `400`. Spawns `e_seal_release` (CommandSeal.E).
+- **D — Protection** (`SealProtection`): `2` Seals (`1` empowered), `45` s cooldown, grants
+  `ProtectionModifier` (`Unit.IsProtected`) for `0.5` s (`1.0` s empowered), blocking enemy
+  damage, modifiers, knockbacks, dashes and projectiles (`obsidian_destroyer_loadout`,
+  CommandSeal.D).
+
+### Kiritsugu (`Loadouts.Kiritsugu`, `KiritsuguShot`)
+
+- `5` max Seals (`90` s restore). **F — Kiritsugu's Shot** (`0.4` s cast, `30` s cooldown,
+  LVL 6, requires hero unstunned): manifests `200` behind the hero, fires a `1200`-speed /
+  `1200`-range Origin Bullet (`kiritsugu_bullet`). Strong-dispels enemy buffs before damage
+  (`CombatBoostModifier`, `ProtectionModifier`, `IlyasvielBlessingModifier`, `DefenseModifier`,
+  `InvisibleModifier`), deals `3 × INT` magical damage, stuns `2.0` s, and applies `1.5` s
+  unpurgable `KiritsuguBulletModifier` (`-99%` move/turn speed, `Unit.IsSilenced`,
+  `Unit.ArePassivesDisabled`) plus `RevokeModifier` (blocks Common Seals Q/W/E/D while
+  leaving Master abilities available).
+- **Upgraded** (`Unit.MasterUpgraded`): pierces hero `ProtectionModifier`, adds `25%` max HP
+  pure damage, extends `KiritsuguBulletModifier` and `RevokeModifier` to `3.0` s without
+  stun, and triggers **Ambush** when aimed within `600` of a visible active enemy Master
+  within `1200` of the hero (`0.9` s cast `135` behind that Master, slowing its clock to
+  `0.1×` and dealing `100%` max HP pure damage to down it).
+
+### Rin (`Loadouts.Rin`, `RinBarrage`)
+
+- `7` max Seals (`90` s restore). **F — Rin's Barrage** (`1.4` s cast, `25` s cooldown,
+  requires hero unstunned): manifests at the hero, hops `250` backward over `0.2` s
+  (parabolic height `80`), and fires `4` Gandr shots at `0.45 / 0.70 / 0.95 / 1.20` s
+  (`1500` speed, `1200` range, LVL 1 / upgraded LVL 2) curving `±5..15°` over `1` s via
+  `Simulation.TweenProjectileDirection`, each dealing `2 × INT` magical damage + `40`
+  knockback and `0.15` s stun (`rin_projectile`).
+- **Upgraded close aim** (`<= 350` from hero): `0.55` s cast (`rin_stones`) releasing a
+  `6`-stone fan (`-25°..+25°`, step `10°`, LVL 1, `500` range, `1500` speed, `2.5 × INT`
+  magical damage + `80` knockback / `0.15` s stun, `rin_explosion_explode_cracker_intact`).
+
+### Ilyasviel (`Loadouts.Ilyasviel`, `IlyasvielBlessing`, `HeraclesCharge`)
+
+- `10` max Seals (`45` s restore) and `-50%` cooldown on Common Seals Q/W/E/D.
+- **F — Ilyasviel's Blessing** (`1.0` s cast, `45` s cooldown, usable while hero is stunned):
+  grants `30` s `IlyasvielBlessingModifier` (`+1` Combat LVL capped at `5` via
+  `Simulation.BoostCombatLevel`, `+15%` / `+25%` outgoing damage, `+25%` / `+35%` Zenitsu
+  charge/reserve gain; upgraded also strong-dispels hero debuffs; `illya_buff_v2`).
+- **Upgraded Q — Heracles' Charge** (`HeraclesCharge`, `1` Seal not discounted by Empowered,
+  `30` s cooldown not halved, LVL 3, requires hero unstunned): manifests Ilyasviel (`1.95` s
+  lock) and spawns invulnerable `Loadouts.HeraclesSummon` (`HeraclesStage`: `0.75` s
+  `heracles_fire_appereance` → `1.0` s `heracles_roar` with `10` pulses of `0.5 × STR`
+  magical damage + `25` push / `0.1` s stun in `400` → `2000`-speed / `2000`-max LVL 3 dash
+  carrying the first enemy `120` ahead → `500` AoE `heracles_hit` slam after `0.75 / 0.9` s
+  if carried for `(3 + 2) × STR` magical + `2.0` s stun, or `0.43 / 0.9` s if empty for
+  `3 × STR` magical without stun → `1.0` s linger).
+
+### Len (`Loadouts.Len`, `LenDream`, `LenCatDash`, `LenSwap`)
+
+- `5` max Seals (`90` s restore). **Provision**: Move, AttackMove and Cast orders cancel
+  ordinary non-combo hero casts without starting cooldown (`Simulation.HasLenOrderCancel`,
+  refunding `ZenitsuChargedDash` / `ZenitsuF` charge to `ZenitsuD`), and lethal damage on an
+  active Len triggers `1.5` s **Last Dream** (`MasterState.LenLastStand`: `spell14` at
+  `0.6×`, `Unit.IsDirectOnly`, stun/displacement immune, Common Seals usable; returns to
+  `MasterState.Parked` unless hit by direct unit-target damage).
+- **F — Len's Dream** (`LenDream`, `30` s cooldown, requires hero unstunned): summons
+  controllable invisible cat (`Unit.MasterIsLenCat`) `200` ahead for `15` s (`25` s
+  upgraded). Issuing `OrderKind.AttackMove` on the cat triggers `LenCatDash`: LVL 1 `500`
+  pounce at `1995` speed stopping on first hit (`3 × AGI` magical + `1.0` s stun) → `0.5` s
+  human `spell1` pause → when upgraded and pounce hit, chains LVL 2 `650` carry dash at
+  `640` speed leaving up to `3` stationary `1.5` s `len_clone` traps (`r = 128`,
+  `1.5 × AGI` magical + `1.5` s stun) that launch and re-lift victims along `LenJuggleModifier`
+  (`speed = 1000 / 2.17`, `0.9` s parabolic arc, `+130` height).
+- **Upgraded F while active — Len's Swap** (`LenSwap`, `5` s cooldown): blocked while hero
+  is stunned, locked or in a combo/sequence; spawns a `3.0` s targetable `Loadouts.HeroDecoy`
+  at the hero (continuing an interrupted cast pose with cooldown or walking `2000` ahead),
+  teleports the hero to the cat with `1.5` s `InvisibleModifier`, parks the cat, and if the
+  decoy expires alive, manifests Len there in `MasterState.LenLastStand` keeping her HP.
+- Deferred out of scope: Shiro, `item_zelretch_sword`, Black Market auction UI and Round 6
+  Holy Grail board; Master selection and upgrade/empowered toggles live in `MatchMenu` (F10).

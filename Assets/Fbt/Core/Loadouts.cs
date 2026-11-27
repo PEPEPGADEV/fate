@@ -16,7 +16,23 @@ namespace Fbt.Core
         public const string Zenitsu = "zenitsu";
         public const string ZenitsuHero = "npc_dota_hero_zuus_template";
 
+        // Created by ChatGPT/Codex: Masters & companion summons.
+        public const string Kiritsugu = "kiritsugu";
+        public const string Rin = "rin";
+        public const string Ilyasviel = "ilyasviel";
+        public const string Len = "len";
+        public const string HeraclesSummon = "heracles_summon";
+        public const string HeroDecoy = "hero_decoy";
+
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len };
+
+        public static bool IsMaster(string loadout) =>
+            loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len;
+
+        public static bool IsKnownLoadout(string loadout) =>
+            HeroKey(loadout) != null || IsMaster(loadout)
+            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy;
 
         // Created by ChatGPT/Codex: the playable hero keys are also used to validate lobby picks.
         public static string HeroKey(string loadout) => loadout switch
@@ -28,10 +44,12 @@ namespace Fbt.Core
 
         static readonly int[] NoSlots = new int[0];
         static readonly int[] ProtoSlots = { 0 };
-        // Created by ChatGPT/Codex: Q W E R D F T; hidden recasts keep their existing indexes.
-        static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10 };
+        // Created by ChatGPT/Codex: Q W E R D F T G; hidden recasts keep their existing indexes.
+        static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
         // Created by ChatGPT/Codex: new skills are appended to preserve existing input indexes.
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
+        // Created by ChatGPT/Codex: Q W E [skip R] D F + passive Provision & ManaRestore.
+        static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
         /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
         public static System.Collections.Generic.IReadOnlyList<int> Slots(string loadout) => loadout switch
@@ -39,6 +57,7 @@ namespace Fbt.Core
             Proto => ProtoSlots,
             Ikki => IkkiSlots,
             Zenitsu => ZenitsuSlots,
+            Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             _ => NoSlots,
         };
 
@@ -89,6 +108,8 @@ namespace Fbt.Core
                     var boost = (IkkiF)unit.Abilities[4];
                     boost.Dash = unit.AddAbility(IkkiFF.FromData());
                     boost.Dash.CastFrom = boost;
+                    // Append G combo at index 12 without shifting existing input indexes.
+                    unit.AddAbility(IkkiCombo.FromData());
                     return;
                 // Created by ChatGPT/Codex.
                 case Zenitsu:
@@ -111,6 +132,44 @@ namespace Fbt.Core
                     var combo = unit.AddAbility(ZenitsuCombo.FromData());
                     combo.DashAbility = unit.AddAbility(new ZenitsuComboDash(combo));
                     combo.DashAbility.CastFrom = unit.Abilities[0];
+                    return;
+                case Kiritsugu:
+                case Rin:
+                case Ilyasviel:
+                case Len:
+                    var q = unit.AddAbility(SealDelayedTeleport.FromData());
+                    unit.AddAbility(SealShortTeleport.FromData());
+                    unit.AddAbility(SealRecoveryBurst.FromData());
+                    unit.AddAbility(SealProtection.FromData());
+                    Ability masterF = unit.Loadout switch
+                    {
+                        Kiritsugu => KiritsuguShot.FromData(),
+                        Rin => RinBarrage.FromData(),
+                        Ilyasviel => IlyasvielBlessing.FromData(),
+                        _ => LenDream.FromData(),
+                    };
+                    unit.AddAbility(masterF);
+                    unit.AddAbility(new MasterProvisionPassive(unit.Loadout));
+                    unit.AddAbility(ManaRestoreAbility.FromData(unit.Loadout));
+                    unit.AddAbility(new MasterCoreAbility());
+                    if (unit.Loadout == Ilyasviel)
+                    {
+                        q.UpgradedQ = unit.AddAbility(HeraclesCharge.FromData());
+                        q.UpgradedQ.CastFrom = q;
+                    }
+                    else if (unit.Loadout == Len)
+                    {
+                        unit.AddAbility(new LenCatDash());
+                        var dream = (LenDream)masterF;
+                        dream.Swap = unit.AddAbility(LenSwap.FromData());
+                        dream.Swap.CastFrom = dream;
+                    }
+                    unit.MasterMaxMana = MasterCore.DefaultMaxMana(unit.Loadout);
+                    return;
+                case HeraclesSummon:
+                    unit.AddAbility(new HeraclesDashAbility());
+                    return;
+                case HeroDecoy:
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

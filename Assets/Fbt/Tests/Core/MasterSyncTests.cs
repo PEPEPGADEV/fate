@@ -1,0 +1,173 @@
+// Created by ChatGPT/Codex.
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class MasterSyncTests
+    {
+        [OneTimeSetUp]
+        public void LoadData() => MasterSealsTests.LoadAllMasterAndHeroData();
+
+        static byte[] Snapshot(Simulation sim, bool includeHistory = true)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) sim.WriteState(w, includeHistory);
+            return ms.ToArray();
+        }
+
+        static void Restore(Simulation sim, byte[] bytes)
+        {
+            using var r = new BinaryReader(new MemoryStream(bytes));
+            sim.ReadState(r);
+        }
+
+        [Test]
+        public void InputPacket_RoundTripsForMasterFlag_AcrossAllOrderKinds()
+        {
+            var frames = new List<InputFrame>
+            {
+                new InputFrame(1, Order.Move(new Vector2(100f, -200f)).WithMaster(), 10.5),
+                new InputFrame(2, Order.AttackMove(new Vector2(300f, 400f)).WithMaster(), 11.5),
+                new InputFrame(3, Order.Cast(4, new Vector2(500f, 600f)).WithMaster(), 12.5),
+                new InputFrame(4, Order.CastOn(2, 7, new Vector2(-50f, 25f)).WithMaster(), 13.5),
+                new InputFrame(5, Order.CastLine(0, new Vector2(10f, 20f), 1.25f).WithMaster(), 14.5),
+                new InputFrame(6, Order.Cast(1, new Vector2(99f, 88f)), 15.5),
+            };
+            var bytes = InputPacket.Write(frames);
+            var decoded = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(bytes, decoded));
+            Assert.AreEqual(frames.Count, decoded.Count);
+            for (int i = 0; i < frames.Count; i++)
+            {
+                Assert.AreEqual(frames[i].Order.Kind, decoded[i].Order.Kind);
+                Assert.AreEqual(frames[i].Order.ForMaster, decoded[i].Order.ForMaster);
+                Assert.AreEqual(frames[i].Order.AbilityIndex, decoded[i].Order.AbilityIndex);
+                Assert.AreEqual(frames[i].Order.TargetUnitId, decoded[i].Order.TargetUnitId);
+                Assert.AreEqual(frames[i].Order.Point, decoded[i].Order.Point);
+                Assert.AreEqual(frames[i].Order.Angle, decoded[i].Order.Angle, 1e-5f);
+            }
+        }
+
+        [Test]
+        public void Snapshot_RoundTripsActiveMastersHeraclesCurvingProjectilesJuggleAndDecoy()
+        {
+            var server = new Simulation();
+            var h0 = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var m0 = server.SpawnMaster(h0, Loadouts.Ilyasviel);
+            m0.MasterUpgraded = true;
+
+            var h1 = server.Spawn(1, new Vector2(500f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            var m1 = server.SpawnMaster(h1, Loadouts.Len);
+            m1.MasterUpgraded = true;
+
+            var h2 = server.Spawn(0, new Vector2(0f, 800f), 2000f, 300f, Loadouts.Ikki);
+            var m2 = server.SpawnMaster(h2, Loadouts.Rin);
+            m2.MasterUpgraded = true;
+
+            var h3 = server.Spawn(1, new Vector2(600f, 1600f), 2000f, 300f, Loadouts.Ikki);
+            var m3 = server.SpawnMaster(h3, Loadouts.Kiritsugu);
+            m3.MasterUpgraded = true;
+
+            // Trigger HeraclesCharge on m0, LenCatDash juggle on h0 from m1, RinBarrage curving shots on m2, KiritsuguShot on m3.
+            server.Apply(h0, Order.Cast(0, new Vector2(600f, 0f)).WithMaster());
+            server.Apply(h1, Order.Cast(4, Vector2.Zero).WithMaster());
+            server.Apply(h1, Order.AttackMove(Vector2.Zero).WithMaster());
+            server.Apply(h2, Order.Cast(4, new Vector2(600f, 800f)).WithMaster());
+            server.Apply(h3, Order.Cast(4, new Vector2(0f, 1600f)).WithMaster());
+
+            for (int i = 0; i < Ticks(0.95); i++) server.Step();
+
+            var bytes = Snapshot(server);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror), "Full Master/Summon/Projectile/Modifier state must serialize byte-identically");
+
+            for (int i = 0; i < 10; i++)
+            {
+                server.Step();
+                mirror.Step();
+            }
+            Assert.AreEqual(server.GetUnit(m2.Id).Position.X, mirror.GetUnit(m2.Id).Position.X, 0.05f);
+        }
+
+        [Test]
+        public void ClientPrediction_ForMasterSealsAndMovement_MatchesServerUnderLatency()
+        {
+            var server = new Simulation();
+            var sHero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var sMaster = server.SpawnMaster(sHero, Loadouts.Len);
+            var eHero = server.Spawn(1, new Vector2(800f, 0f), 2000f, 300f, Loadouts.Ikki);
+            server.SpawnMaster(eHero, Loadouts.Rin);
+
+            var client = new ClientPrediction();
+            var queue = new ServerInputQueue();
+            client.OnSnapshot(Snapshot(server, includeHistory: false), 0, sHero.Id, 0);
+
+            const int delay = 4;
+            var up = new List<(int at, byte[] pkt)>();
+            var down = new List<(int at, byte[] state, uint ack)>();
+            var recv = new List<InputFrame>();
+            int now = 0;
+
+            void StepLink(Order order)
+            {
+                now++;
+                foreach (var (_, state, ack) in down.FindAll(d => d.at <= now))
+                    client.OnSnapshot(state, ack, sHero.Id, now * (double)Simulation.TickDt);
+                down.RemoveAll(d => d.at <= now);
+
+                client.Remote.Advance(now * (double)Simulation.TickDt);
+                client.Tick(order);
+                up.Add((now + delay, InputPacket.Write(client.Pending)));
+
+                foreach (var (_, pkt) in up.FindAll(u => u.at <= now))
+                {
+                    Assert.IsTrue(InputPacket.TryRead(pkt, recv));
+                    foreach (var f in recv) queue.Enqueue(f);
+                }
+                up.RemoveAll(u => u.at <= now);
+
+                queue.ApplyTick(server, sHero);
+                server.Step();
+                if (server.Tick % SnapshotChunks.TicksPerSnapshot == 0)
+                    down.Add((now + delay, Snapshot(server, includeHistory: false), queue.LastApplied));
+            }
+
+            for (int i = 0; i < 10; i++) StepLink(Order.None);
+
+            // Predict Seal W short blink on hero via Master!
+            StepLink(Order.Cast(1, new Vector2(400f, 0f)).WithMaster());
+            Assert.AreEqual(400f, client.OwnUnit.Position.X, 0.01f, "Client predicted Seal W blink immediately");
+
+            // Summon Len cat via Master F and walk cat to (600, 200).
+            StepLink(Order.Cast(4, Vector2.Zero).WithMaster());
+            StepLink(Order.Move(new Vector2(600f, 200f)).WithMaster());
+            for (int i = 0; i < Ticks(1.0); i++) StepLink(Order.None);
+
+            var cMaster = client.World.GetMaster(client.OwnUnit);
+            Assert.AreEqual(sHero.Position.X, client.OwnUnit.Position.X, 0.01f);
+            Assert.AreEqual(sMaster.MasterState, cMaster.MasterState);
+            Assert.AreEqual(sMaster.Position.X, cMaster.Position.X, 0.05f);
+            Assert.AreEqual(sMaster.Position.Y, cMaster.Position.Y, 0.05f);
+        }
+
+        [Test]
+        public void NetworkSnapshot_TwoDuelistsWithMasters_FitsInSingleMtuChunk()
+        {
+            var sim = new Simulation();
+            var h0 = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            sim.SpawnMaster(h0, Loadouts.Ilyasviel);
+            var h1 = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            sim.SpawnMaster(h1, Loadouts.Len);
+            sim.Step();
+
+            var bytes = Snapshot(sim, includeHistory: false);
+            var chunks = SnapshotChunks.Split(bytes, 1282 - 64);
+            Assert.AreEqual(1, chunks.Count, $"2 heroes + 2 Masters should fit in 1 MTU chunk, got {bytes.Length} bytes");
+        }
+    }
+}

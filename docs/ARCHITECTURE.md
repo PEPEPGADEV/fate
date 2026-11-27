@@ -26,9 +26,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.UnitsInRadius`, `Simulation.Step`.
 - Units: distances in game units (100 = 1 m), durations and speeds in simulated seconds.
 - Unit clock: each timer is a remaining value reduced by `Simulation.TickDt` ×
-  `Unit.TimeScale`, so a scale change never makes a running timer jump. Scale is clamped
-  to ≥ 0.0001; NaN or infinity throws. One clock per unit; per-channel scales (cast, dash,
-  cooldown, as in the source) are added when a hero needs them.
+  `Unit.TimeScale`, so a scale change never makes a running timer jump. `Unit.BaseTimeScale`
+  is scaled by `Simulation.GlobalTimeScale` (product of active `IkkiComboTimeSlowModifier`
+  factors), while a unit holding `IkkiComboTimeSlowModifier` stays pinned to its captured
+  scale. Scale is clamped to ≥ 0.0001; NaN or infinity throws. One clock per unit;
+  per-channel scales (cast, dash, cooldown, as in the source) are added when a hero needs them.
 <!-- Created by ChatGPT/Codex: independent moving-attack timelines for Ikki D. -->
 - `AttackClock` belongs to one dash/projectile. Its multiplier and D slow scale movement
   and lifetime together; slow expiry uses the capturing Ikki's clock even after death.
@@ -98,25 +100,50 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   Routed dashes retain one attack clock and a hit list. With DashParams.HitPerPathSegment,
   the hit list resets at each route leg; its last hit-segment index is serialized. They keep the waypoint index
   in snapshots and test each leg traversed within a tick. A parry reflects the remaining route.
-- Projectile (`Projectile`, SimulationProjectile.cs; Lua ProjectileManagerEx linear): flies
-  straight on its source's clock, optionally slower after a distance
-  (`Projectile.SlowAfter`), until its distance or lifetime runs out; moved after the
-  dashes, in launch order; dies with its source. `Simulation.ProjectileOf`,
-  `Simulation.DestroyProjectile`. No hits, defenses or clashes yet (only Ikki's marker uses it).
+- Projectile (`Projectile`, `ProjectileParams`, SimulationProjectile.cs; Lua ProjectileManagerEx):
+  linear (`Simulation.LaunchProjectile`) or unit-tracking (`Simulation.LaunchTrackingProjectile`),
+  moving on its `AttackClock` (optionally slower after `Projectile.SlowAfter`) until distance,
+  duration, hit, block, clash or lost target ends it. Moved after dashes, checked by `IkkiD`,
+  clashed against enemy dashes and projectiles in `Simulation` by LVL (with `IkkiBookDash` W
+  deflecting equal/lower LVL projectiles 90° aside or re-homing tracking ones on their sender,
+  ending W on equal LVL and passing higher LVL through), then unit hits resolve swept
+  segments/ellipses with lag-compensated `Simulation.SeenPosition`, `Simulation.ResolveDefense`
+  block/parry/pierce, `Ability.OnProjectileHit`, `Ability.OnProjectileParried` and
+  `Ability.OnProjectileFinish`. `Simulation.ProjectileOf`, `Simulation.DestroyProjectile`.
 - Modifiers: `Modifier` with `Modifier.Remaining` on the parent's clock. Re-applying the
   same type from the same caster keeps the later deadline. `StunModifier`,
   `InvisibleModifier` (ends when its unit starts a cast or deals damage),
-  `CombatBoostModifier` exist; `ModifierTypes` gives each class its network id. Stat
-  bonuses are modifier properties read live: `Modifier.AgilityBonus` into `Unit.Agility`
-  (over `Unit.BaseAgility`), `Modifier.MoveSpeedAbsolute`.
-- Damage: `Simulation.ApplyDamage` returns damage dealt. At 0 HP the unit dies: modifiers,
-  cast, dash and move order are cleared; dead units are skipped by the step and targeting.
-  No damage types, armor or invulnerability yet.
-- `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`); the key
-  travels in snapshots. Numbers come from `HeroData`.
+  `CombatBoostModifier`, `HeavySlashSlowModifier`, `IkkiComboTimeSlowModifier`,
+  `RecoveryStatsModifier`, `ProtectionModifier`, `KiritsuguBulletModifier`,
+  `RevokeModifier`, `IlyasvielBlessingModifier` and `LenJuggleModifier` exist;
+  `ModifierTypes` gives each class its network id. Stat bonuses and flags are modifier
+  properties read live (`Unit.Strength`, `Unit.Agility`, `Unit.Intelligence`,
+  `Unit.CurrentMoveSpeed`, `Unit.CurrentTurnRate`, `Unit.IsSilenced`,
+  `Unit.ArePassivesDisabled`, `Unit.OutgoingDamageMultiplier`, `Unit.ResourceGainMultiplier`,
+  `Unit.CombatLevelBonus`). `Simulation.Dispel` purges basic/strong buffs or debuffs, and
+  `Simulation.Heal` restores HP unless `Unit.HealingDisabled`.
+- Damage: `Simulation.ApplyDamage` returns damage dealt (respecting `Unit.IsComboProtected`
+  and `Unit.IsProtected`, unless `bypassInvulnerability` pierces hero `ProtectionModifier`).
+  Hero/Decoy units die at `0` HP; `UnitKind.Master` clamps at `1` HP and transitions through
+  `MasterCoreAbility` (`MasterState.Downed` or `MasterState.LenLastStand`).
+<!-- Created by ChatGPT/Codex. -->
+- Masters and Command Seals (`Assets/Fbt/Core/Masters`): each hero spawns with a paired
+  `UnitKind.Master` (`Simulation.SpawnMaster`, `Simulation.GetMaster`, `Simulation.GetHero`)
+  at `MasterCore.HoldingOrigin` (`MasterState.Parked`, `MasterState.Active`,
+  `MasterState.Downed`, `MasterState.LenLastStand`).
+  `Order.ForMaster` (`InputPacket` wire bit `0x80`) routes commands to the player's Master
+  inside `Simulation.Apply` on both server and `ClientPrediction`. Master ability cooldowns,
+  `SealDelayedTeleport`, `ManaRestoreAbility` (exempt from `Simulation.Wtf`) and `LenSwap`
+  decoy timers advance on the hero's clock; active Master movement, casts, `HeraclesCharge`
+  (`Loadouts.HeraclesSummon`) and `LenCatDash` advance on the Master's clock.
+  `Simulation.TweenProjectileDirection` curves `RinBarrage` projectiles, and
+  `Simulation.OnRoundStart` resets downed/active Masters between rounds.
+- `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`,
+  `Loadouts.Zenitsu`, `Loadouts.PlayableMasters`); the key travels in snapshots. Numbers
+  come from `HeroData` (DOTAUnits and DOTAHeroes blocks).
 - Heroes: under Core/Heroes. `IkkiQ`, `IkkiW`, `IkkiE`, `IkkiEE`, `IkkiF` (Ikki.cs),
   `IkkiR` and `IkkiBookDash` (IkkiBook.cs), `IkkiD` (IkkiD.cs), `IkkiT` (IkkiT.cs),
-  `IkkiFF` (IkkiFF.cs): see docs/ABILITIES.md.
+  `IkkiFF` (IkkiFF.cs), `IkkiCombo` and `IkkiComboTimeSlowModifier` (IkkiCombo.cs): see docs/ABILITIES.md.
 <!-- Created by ChatGPT/Codex. -->
 - `IkkiFF` keeps `BoostDashStage`, captured direction, hold timer, hit flag, sequence/strike
   events and a two-order queue. Preparation is a slow-immune harmless dash; its end creates
@@ -173,7 +200,7 @@ the tick rate from `Simulation.TickRate`.
 
 | Broadcast | Direction | Content |
 |---|---|---|
-| `HeroSelectionBroadcast` | client → server, reliable once after authentication | chosen loadout |
+| `HeroSelectionBroadcast` | client → server, reliable once after authentication | chosen hero and Master loadouts |
 | `InputBroadcast` | client → server, every tick | `InputPacket`: the newest unacked frames (seq, order, view tick) |
 | `SnapshotBroadcast` | server → each client, every `SnapshotChunks.TicksPerSnapshot` ticks (30 Hz) | one `SnapshotChunks` chunk of the full state, ack, own unit id |
 
@@ -224,7 +251,7 @@ On the Game View scene object:
   (`FollowCamera.Shake`). All from `AbilityVisual`, per ability
   type; under Ikki's Combat Boost its `AbilityVisual.Boosted` variant (faster rates, shorter
   pauses). Combat Boost blinks (`Unit.LastBlinkTick`) and the boost itself have effect
-  hooks (`AbilityVisual.BlinkEffect`, `AbilityVisual.BoostEffect`), empty until the user's particles exist. Predicted events re-simulate the same ticks, so each shows once. A ground ring per unit: green own, red enemy, yellow stunned, gray dead.
+  hooks (`AbilityVisual.BlinkEffect`, `AbilityVisual.BoostEffect`), empty until the user's particles exist. Predicted events re-simulate the same ticks, so each shows once. A ground ring per unit keeps team identity (green own, blue ally, red enemy, gray dead), and `UnitViews.TryGetHudAnchor` / `UnitViews.ConsumeCallouts` feed measured head anchors and `CombatCallout` cues (`SimEventKind.DefenseBlocked`, `SimEventKind.DefenseParried`, `SimEventKind.DefensePierced`, dash clashes) to the HUD.
   Projectiles draw their `AbilityVisual.ProjectileEffect` from the world their caster is drawn from; one that
   ran out ends its effect, one removed early drops it. Invisible enemies are not drawn.
   `UnitViews.Own` is the drawn own unit.
@@ -299,17 +326,18 @@ On the Game View scene object:
   recordings at their original playback rate.
 - `GameSettings` holds persisted local preferences: cast mode (`CastMode`: normal, quick,
   quick-release, with per-slot overrides), right-click aim cancel, auto-repeat right-click,
-  rich `InputBind` hotkeys (keyboard + `BindMouseButton` middle/side/wheel + Ctrl/Alt/Shift),
-  camera follow lock/edge-pan/free speed/distance/smoothing/shake/wheel zoom, selection/cursor
-  overlays (hover highlight, hover/aim range circles, AoE cursor rings via `Ability.AreaHint`,
-  selection rings, pick radius, bar HP numbers), runtime graphics (display mode, resolution,
-  VSync, FPS limit, render scale, texture quality, FXAA/SMAA/MSAA, shadow quality, SSAO, post
-  processing with automatic URP asset snapshot/restore on Play exit), audio (master/SFX/music/UI
-  volumes, UI click feedback, background audio), music options, and `GameSettings.UiScale` via a runtime
-  `PanelSettings` clone.
+  rich `InputBind` hotkeys (keyboard + `BindMouseButton` middle/side/wheel + Ctrl/Alt/Shift,
+  including `ActionBinding.SwitchControl` default Tab), camera follow lock/edge-pan/free
+  speed/distance/smoothing/shake/wheel zoom, selection/cursor overlays (hover highlight,
+  hover/aim range circles, AoE cursor rings via `Ability.AreaHint`, selection rings, pick
+  radius, bar HP numbers, `GameSettings.ShowCombatText`), runtime graphics (display mode,
+  resolution, VSync, FPS limit, render scale, texture quality, FXAA/SMAA/MSAA, shadow quality,
+  SSAO, post processing with automatic URP asset snapshot/restore on Play exit), audio
+  (master/SFX/music/UI volumes, UI click feedback, background audio), music options, and
+  `GameSettings.UiScale` via a runtime `PanelSettings` clone.
   `SettingsMenu` drives the standalone-style 2-column 8-tab modal (Control, Keys, Camera,
-  Selection, Graphics, Sound, Music, Interface), opened via Esc, top-right button,
-  lobby or F10 drawer, with per-tab reset, conflict clearing + notice banner, and embedded
+  Selection, Graphics, Sound, Music, Interface), opened via Esc, top-right button, lobby or
+  F10 drawer, with per-tab reset, conflict clearing + notice banner, and embedded
   `MusicPanelView` backed by `MusicLibrary` (playlists, custom mp3/ogg/wav import via
   `NativeFilePicker`, ID3v2 tags, 0–200% per-track volume) and `GameAudioManager`.
 <!-- Created by ChatGPT/Codex. -->
@@ -337,22 +365,35 @@ On the Game View scene object:
 - The game scene (SampleScene) has a `VfxPlayer` for ability effects.
 - HUD (UI Toolkit, layout and styles in `Assets/Fbt/View/Resources/Hud`). `GameHud`
   (`[DefaultExecutionOrder(10)]`) owns the document, clones `Panel.asset` at runtime for
-  `GameSettings.UiScale`, ensures `GameAudioManager`, drives the top row (connection, clock,
-  preview badge, settings button, optional FPS/delay readout), updates `MatchMenu`,
+  `GameSettings.UiScale`, ensures `GameAudioManager`, drives the top row, updates `MatchMenu`,
   `SettingsMenu` and `HeroPanel` in `Update`, and projects world-space overlays (`UnitBars`
-  with optional `GameSettings.ShowBarNumbers`, dash routes, ground range/AoE/hover rings and
-  aiming reticle) in `LateUpdate` after `FollowCamera` has moved the camera:
+  with optional `GameSettings.ShowBarNumbers` and `GameSettings.ShowCombatText`, ground
+  `Unit.Facing` chevrons and `DefenseModifier` frontal arcs, dash routes, ground
+  range/AoE/hover rings and aiming reticle) in `GameHud.LateUpdate` after `FollowCamera` has
+  moved the camera:
   <!-- Created by ChatGPT/Codex. -->
-  - `MatchMenu`: lobby (Host / Join, populated from `Loadouts.PlayableHeroes`) and a
-    scrollable obsidian-gold drawer at the left edge (`ActionBinding.MatchMenu`, default
-    F10). Contains WTF (`GameNet.Wtf`), solo-host preview speed (`GameNet.PreviewSpeed`),
-    enemy creation, `GameNet.RestoreTestHeroes`, hero selection, diagnostics, leave and a
-    shortcut to `SettingsMenu`.
+  - `DuelTopBar`: MOBA duel top header flanking the central match clock and alive-team
+    counters with ally/own and enemy hero cards (`HeroVisual.TopBannerTexture`), bottom HP
+    strips, ally/own G combo readiness diamonds, competitive fog protection on invisible
+    enemies (freezing last-seen HP and hiding stun changes), and click-to-control in solo
+    training (`GameNet.CanPreview` → `GameNet.SelectTestHero`).
+  - `MatchMenu`: lobby (Host / Join, populated from `Loadouts.PlayableHeroes` and
+    `Loadouts.PlayableMasters`) and a scrollable obsidian-gold drawer at the left edge
+    (`ActionBinding.MatchMenu`, default F10). Contains WTF (`GameNet.Wtf`), solo-host
+    preview speed (`GameNet.PreviewSpeed`), enemy creation, `GameNet.RestoreTestHeroes`,
+    hero and Master selection (`GameNet.SetTestMaster`, `GameNet.SetTestMasterUpgraded`,
+    `GameNet.SetTestSealsEmpowered`), diagnostics, leave and a shortcut to `SettingsMenu`.
   - `SettingsMenu`: centered 8-tab modal with sidebar navigation, schema-driven option cards,
-    rich `InputBind` + per-slot `CastMode` editor, and `MusicPanelView`. Esc cancels an armed
-    order or key capture first, else toggles the modal.
-  - `HeroPanel`: MOBA bottom deck with a square hero portrait and 6-stat grid (`Unit.Agility`,
-    `Unit.BaseStrength`, `Unit.BaseIntelligence`, `Unit.CurrentMoveSpeed`,
+    rich `InputBind` + per-slot `CastMode` editor (including `ActionBinding.SwitchControl`,
+    default Tab), and `MusicPanelView`. Esc cancels an armed order or key capture first, else
+    toggles the modal.
+  - `HeroPanel` and Master Status Card (`GameHud`): `ActionBinding.SwitchControl` (or clicking
+    the compact Master card beside the bottom deck) toggles control between the player's hero
+    and paired Master, swapping `HeroPanel` to the Master's portrait, `1000`-HP bar,
+    `ResourceBarStyle.Seals` bar and `Q / W / E / D / F` + passive slots while the side card
+    shows the paired unit's portrait, Seal count + `ManaRestoreAbility` timer, HP and state.
+    MOBA bottom deck has a square portrait and 6-stat grid (`Unit.Agility`,
+    `Unit.Strength`, `Unit.Intelligence`, `Unit.CurrentMoveSpeed`,
     `Unit.MagicResistance`, `Unit.CurrentTurnRate`), circular buff/debuff row above the deck
     (`HudModifiers.Collect`), regular ability row (`Loadouts.Slots`), dedicated G combo
     banner (`HeroVisual.TopBanner` eye cut-in when `Ability.IsCombo` is present), full-width
@@ -366,9 +407,12 @@ On the Game View scene object:
     `Ability.AimOnHudClick`), rejected casts flash the slot and toast, and hover/focus opens a
     slot-anchored structured tooltip with live agility damage (`AbilityVisual.GetDescription`)
     and LVL badges.
-  - `UnitBars`: a health bar over each live unit at its drawn head (`UnitViews.Drawn`),
-    green own, blue ally, red enemy, none for invisible enemies; positioned via GPU-friendly
-    `translate`/`scale` and toggled by `GameSettings.ShowHealthBars`.
+  - `UnitBars`: expanded MOBA overhead bars at each visible hero's measured head anchor
+    (`UnitViews.TryGetHudAnchor`), with 250/1000-HP tick marks, delayed damage trail,
+    decreasing white stun bar, cast/own-resource micro-bar, defense/invulnerability/dodge
+    pills and polymorphic `Ability.HasTargetMark` badges (`GameSettings.ShowHealthBars`), plus
+    pooled floating damage numbers and block/parry/pierce/clash callouts
+    (`GameSettings.ShowCombatText`).
   <!-- Created by ChatGPT/Codex. -->
   Directional UI navigation and `NavigationSubmitEvent` are suppressed during combat and
   enabled for the lobby, `SettingsMenu` or a focused drawer control. `GameHud.BlocksWorldInput`
@@ -411,8 +455,14 @@ original bone-local bounds in `VmdlModel.Hitboxes`. `VmdlModelImporter` attaches
 `ParticleModelHitboxes` to the main FBX and enables readable mesh/skin data.
 
 <!-- Created by ChatGPT/Codex. -->
-The SampleScene Game View stores the Ikki and Zenitsu FBX references on `UnitViews`.
-The lobby and training opponent picker use their shared HUD names and portraits.
+The SampleScene Game View stores the Ikki, Zenitsu and six Master/Summon FBX references
+(`Assets/Art/Masters`) on `UnitViews`. `VmdlModel` and `VmdlModelImporter` also parse
+AnimAddOffset, custom per-clip `framerate`, `VmdlModel.PrimaryMeshSource` (when the `.vmdl` filename
+differs from its main FBX, as on Rin/Kiritsugu/Ilyasviel) and AE_CL_CREATE_PARTICLE_EFFECT.
+`MasterOperators.cs` implements the 16 Source 2 particle operators used by Master and Seal
+effects, and `VfxImporter` extracts the stock VPK particles, override `.vmat` materials and
+converted glTF meshes (`Assets/Art/Vfx/Models`) into
+`VfxModelTable` without deleting or overwriting customized hero VFX assets.
 
 ## Data
 

@@ -1,0 +1,42 @@
+"DOTAAbilities"
+{
+	"player_support_rin_master_ability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "1"
+		"ScriptFile"                                "abilities/masters/rin/rin_f"
+		"AbilityTextureName"                        "custom/master/rin/rin_f"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "1.4"
+			"custom_cooldown"                           "20"
+			"stones_cast_time"                          "0.55"
+			"int_multiplier"                            "2"
+			"stones_int_multiplier"                     "2.5"
+			"upgraded_combat_level"                     "2"
+			"stones_range"                              "350"
+			"stones_count"                              "6"
+			"stones_angle_step"                         "10"
+			"stones_distance"                           "500"
+			"stones_speed"                              "1500"
+			"stones_radius"                             "64"
+			"stones_knockback_distance"                 "80"
+			"stones_knockback_duration"                 "0.15"
+		}
+	}
+	"player_support_rin_passive"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/rin/rin_passive"
+		"AbilityTextureName"                        "custom/master/rin/rin_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityManaCost"                           "0"
+	}
+}

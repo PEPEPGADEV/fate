@@ -119,6 +119,7 @@ namespace Fbt.Vfx
         public readonly ParticleRandom Random;
         public readonly List<ParticleSystem> Children = new List<ParticleSystem>();
         public ParticleSystem Parent { get; private set; }
+        public ParticleSystem Root { get { var r = this; while (r.Parent != null) r = r.Parent; return r; } }
         readonly ControlPoint[] controlPoints = new ControlPoint[MaxControlPoints];
         readonly ControlPoint[] previousPoints = new ControlPoint[MaxControlPoints];
         readonly Dictionary<object, object> state = new Dictionary<object, object>();
@@ -200,6 +201,9 @@ namespace Fbt.Vfx
                 else if (initializer is CreateWithinSphereTransform sphere && (uint)sphere.ScaleControlPoint < MaxControlPoints)
                     previousPoints[sphere.ScaleControlPoint] = controlPoints[sphere.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
             }
+            foreach (var op in Definition.Operators)
+                if (op is CycleScalar cs && (uint)cs.ScaleControlPoint < MaxControlPoints)
+                    previousPoints[cs.ScaleControlPoint] = controlPoints[cs.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
         }
 
         /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
@@ -440,7 +444,7 @@ namespace Fbt.Vfx
         /// <summary>VRF PlayEndCap: stops emission and starts end-cap behaviour and end-cap children.</summary>
         public void EndCap() => StopEmission(removeAllParticles: false, playEndCap: true);
 
-        void StopEmission(bool removeAllParticles, bool playEndCap)
+        internal void StopEmission(bool removeAllParticles, bool playEndCap)
         {
             if (frozen)
             {
@@ -468,6 +472,28 @@ namespace Fbt.Vfx
         {
             InEndCap = true;
             foreach (var child in Children) child.EnterEndCap();
+        }
+
+        /// <summary>VRF HasFinishedEmitting: no emitter can create more and (unless <paramref name="emissionEndIsEnough"/>) every particle dies this step.</summary>
+        public bool HasFinishedEmitting(bool emissionEndIsEnough, bool includeChildren)
+        {
+            if (IsEndCapChild) return true;
+            foreach (var e in Definition.Emitters)
+                if (e.MayCreateMoreParticles(this)) return false;
+            if (!emissionEndIsEnough && Particles.Count > 0)
+            {
+                var created = Particles.Floats(Field.CreationTime);
+                var lives = Particles.Floats(Field.LifeDuration);
+                int dying = 0;
+                for (int i = 0; i < Particles.Count; i++)
+                    if (Age - created[i] + FrameTime > lives[i]) dying++;
+                if (dying < Particles.Count) return false;
+            }
+            if (includeChildren)
+                foreach (var child in Children)
+                    if (!child.Disabled && !child.HasFinishedEmitting(emissionEndIsEnough, includeChildren: true))
+                        return false;
+            return true;
         }
 
         /// <summary>VRF IsFinished: nothing alive in the tree and no emitter may create more.</summary>

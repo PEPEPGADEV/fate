@@ -10,7 +10,8 @@ namespace Fbt.Core
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         Vector2? moveTarget;
-        float timeScale = 1f;
+        float baseTimeScale = 1f;
+        float effectiveTimeScale = 1f;
 
         internal Unit(int id, int team, Vector2 position, float maxHealth, float moveSpeed, string loadout)
         {
@@ -34,16 +35,33 @@ namespace Fbt.Core
 
         public int Id { get; }
         public int Team { get; }
+        public UnitKind Kind { get; internal set; }
+        public int OwnerUnitId { get; internal set; } = -1;
+        public int MasterUnitId { get; internal set; } = -1;
+        public MasterState MasterState { get; internal set; }
+        public int MasterMana { get; set; }
+        public int MasterMaxMana { get; set; }
+        public bool MasterUpgraded { get; set; }
+        public bool MasterEmpowered { get; set; }
+        public bool MasterIsLenCat { get; internal set; }
+        public bool MasterCastFacingLocked { get; internal set; }
         /// <summary>Key in <see cref="Loadouts"/>, or null.</summary>
-        public string Loadout { get; }
+        public string Loadout { get; private set; }
+        internal void SetLoadout(string loadout) => Loadout = loadout;
         public Vector2 Position { get; internal set; }
-        public float MaxHealth { get; }
+        public float MaxHealth { get; internal set; }
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
+        public bool IsTargetable =>
+            IsAlive && Kind != UnitKind.Summon
+            && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
+        public bool IsProtected => ProtectionModifier.Of(this) != null;
+        public bool IsAnchored => IsComboAnchored || (Kind == UnitKind.Master && MasterState != MasterState.Active);
         public bool IsDirectOnly
         {
             get
             {
+                if (Kind == UnitKind.Master && MasterState == MasterState.LenLastStand) return true;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsDirectOnlyActive(this)) return true;
                 return false;
@@ -58,6 +76,18 @@ namespace Fbt.Core
                 return false;
             }
         }
+        /// <summary>True while a combo window anchors the unit against stun and forced movement (modifier_combo_window).</summary>
+        public bool IsComboAnchored
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsComboAnchoredActive(this)) return true;
+                return false;
+            }
+        }
+        // shortcut: no healing abilities exist yet; expose the Lua GetDisableHealing flag for future healers.
+        public bool HealingDisabled => IkkiComboTimeSlowModifier.Of(this) != null;
         // Created by ChatGPT/Codex: base hero magic resistance as a fraction from KV.
         public float MagicResistance { get; internal set; }
         public float BaseStrength { get; set; }
@@ -85,24 +115,47 @@ namespace Fbt.Core
             }
         }
 
-        /// <summary>Speed of this unit's clock; scales movement, casts, cooldowns and modifier lifetimes.</summary>
-        // shortcut: one clock per unit; add the source's per-channel scales (cast, dash, cooldown) when a hero needs them.
-        public float TimeScale
+        /// <summary>Unmodified per-unit clock scale before global time slows.</summary>
+        public float BaseTimeScale
         {
-            get => timeScale;
+            get => baseTimeScale;
             set
             {
                 if (float.IsNaN(value) || float.IsInfinity(value))
                     throw new ArgumentOutOfRangeException(nameof(value), value, "Time scale must be finite.");
-                timeScale = Math.Max(value, 0.0001f);
+                baseTimeScale = Math.Max(value, 0.0001f);
             }
         }
+
+        /// <summary>Effective speed of this unit's clock; scales movement, casts, cooldowns and modifier lifetimes.</summary>
+        // shortcut: one clock per unit; add the source's per-channel scales (cast, dash, cooldown) when a hero needs them.
+        public float TimeScale
+        {
+            get => effectiveTimeScale;
+            set
+            {
+                BaseTimeScale = value;
+                effectiveTimeScale = baseTimeScale;
+            }
+        }
+
+        internal void SetEffectiveTimeScale(float value) => effectiveTimeScale = Math.Max(value, 0.0001f);
 
         /// <summary>Unit vector the unit faces; turns toward <see cref="FacingGoal"/> at <see cref="TurnRate"/>.</summary>
         public Vector2 Facing { get; internal set; } = Vector2.UnitX;
         public Vector2 FacingGoal { get; internal set; } = Vector2.UnitX;
         /// <summary>Dota MovementTurnRate: radians per 0.03 s.</summary>
         public float TurnRate { get; set; } = 0.6f;
+        /// <summary>Strength with modifier bonuses; scales strength-based Master abilities (Heracles).</summary>
+        public float Strength
+        {
+            get
+            {
+                float v = BaseStrength;
+                foreach (var m in modifiers) v += m.StrengthBonus;
+                return v;
+            }
+        }
         /// <summary>Dota base agility (hero attribute).</summary>
         public float BaseAgility { get; set; }
         /// <summary>Agility with modifier bonuses; scales hero damage.</summary>
@@ -113,6 +166,16 @@ namespace Fbt.Core
                 float agility = BaseAgility;
                 foreach (var m in modifiers) agility += m.AgilityBonus;
                 return agility;
+            }
+        }
+        /// <summary>Intelligence with modifier bonuses; scales intelligence-based Master abilities (Kiritsugu, Rin).</summary>
+        public float Intelligence
+        {
+            get
+            {
+                float v = BaseIntelligence;
+                foreach (var m in modifiers) v += m.IntelligenceBonus;
+                return v;
             }
         }
         /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
@@ -132,6 +195,8 @@ namespace Fbt.Core
         /// <summary>Tick of the last Combat Boost blink; the unit left <see cref="LastBlinkFrom"/>.</summary>
         public long LastBlinkTick { get; internal set; } = -1;
         public Vector2 LastBlinkFrom { get; internal set; }
+        /// <summary>Tick of the last instant teleport (Command Seals, Master manifest/park, Len Swap).</summary>
+        public long LastTeleportTick { get; internal set; } = -1;
 
         public Vector2? MoveTarget
         {
@@ -180,6 +245,61 @@ namespace Fbt.Core
                 foreach (var m in modifiers)
                     if (m is InvisibleModifier) return true;
                 return false;
+            }
+        }
+
+        public bool IsSilenced
+        {
+            get
+            {
+                foreach (var m in modifiers)
+                    if (m.Silences) return true;
+                return false;
+            }
+        }
+
+        public bool ArePassivesDisabled
+        {
+            get
+            {
+                foreach (var m in modifiers)
+                    if (m.DisablesPassives) return true;
+                return false;
+            }
+        }
+
+        public bool AreSealsRevoked => IsComboProtected || IsComboAnchored || RevokeModifier.Of(this) != null;
+
+        public bool AreMasterAbilitiesRevoked =>
+            IsComboProtected || IsComboAnchored || (RevokeModifier.Of(this) is RevokeModifier r && r.BlocksMasterAbilities);
+
+        public float OutgoingDamageMultiplier
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.OutgoingDamagePercent;
+                return Math.Max(0f, 1f + pct / 100f);
+            }
+        }
+
+        public float ResourceGainMultiplier
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.ResourceGainPercent;
+                return Math.Max(0f, 1f + pct / 100f);
+            }
+        }
+
+        public int CombatLevelBonus
+        {
+            get
+            {
+                int bonus = 0;
+                foreach (var m in modifiers) bonus += m.CombatLevelBonus;
+                return bonus;
             }
         }
 

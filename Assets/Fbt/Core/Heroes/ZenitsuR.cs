@@ -94,7 +94,7 @@ namespace Fbt.Core
             }
             sim.ApplyDamage(caster, target, damage);
             if (!sim.WouldSurvive(target, damage)) return;
-            if (launch && ZenitsuCombo.Of(target)?.Active != true)
+            if (launch && !target.IsComboAnchored)
             {
                 startHeight = ZenitsuE.HeightOf(sim, target);
                 ZenitsuE.Displace(sim, target);

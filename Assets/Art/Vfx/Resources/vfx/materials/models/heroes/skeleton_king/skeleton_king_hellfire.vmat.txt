@@ -1,0 +1,9 @@
+"Layer0"
+{
+	"shader"	"global_lit_simple.vfx"
+	"TextureColor"	"materials/models/heroes/skeleton_king/skeleton_king_hellfire_color.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/models/heroes/skeleton_king/skeleton_king_hellfire_color_psd_3a506b5c.vtex"
+	}
+}

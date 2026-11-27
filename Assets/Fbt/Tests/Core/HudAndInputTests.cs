@@ -193,12 +193,51 @@ namespace Fbt.Core.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "GameHud.cs", "MatchMenu.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "GameHud.cs", "MatchMenu.cs", "UnitBars.cs", "DuelTopBar.cs" })
             {
                 string code = File.ReadAllText(Path.Combine(viewDir, file));
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
                 Assert.IsFalse(code.Contains("Zenitsu"), $"{file} should not reference hero-specific Zenitsu identifiers.");
             }
+        }
+
+        [Test]
+        public void DefenseTelemetryEvents_EmitBlockParryPierceAndRoundTripSnapshots()
+        {
+            var sim = new Simulation();
+            var defender = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+
+            sim.ApplyDefense(defender, defender, level: 2, duration: 2f, angle: 180f, parry: ParryKind.None);
+            Assert.AreEqual(DefenseResult.Blocked,
+                sim.ResolveDefense(defender, attackLevel: 2, travel: new Vector2(-1f, 0f),
+                    attackPosition: new Vector2(120f, 0f), canParry: true, out _));
+            Assert.IsTrue(sim.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefenseBlocked));
+
+            sim.Step();
+            sim.ApplyDefense(defender, defender, level: 3, duration: 2f, angle: 180f, parry: ParryKind.Deflect);
+            Assert.AreEqual(DefenseResult.Parried,
+                sim.ResolveDefense(defender, attackLevel: 2, travel: new Vector2(-1f, 0f),
+                    attackPosition: new Vector2(120f, 0f), canParry: true, out _));
+            Assert.IsTrue(sim.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefenseParried));
+
+            sim.Step();
+            Assert.AreEqual(DefenseResult.Pierced,
+                sim.ResolveDefense(defender, attackLevel: 4, travel: new Vector2(-1f, 0f),
+                    attackPosition: new Vector2(120f, 0f), canParry: true, out _));
+            Assert.IsTrue(sim.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefensePierced));
+
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                sim.WriteState(w, includeHistory: false);
+            ms.Position = 0;
+
+            var copy = new Simulation(isAuthority: false);
+            using (var r = new BinaryReader(ms))
+                copy.ReadState(r);
+
+            Assert.IsTrue(copy.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefenseBlocked));
+            Assert.IsTrue(copy.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefenseParried));
+            Assert.IsTrue(copy.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefensePierced));
         }
     }
 }

@@ -59,7 +59,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (oncePerRound && !sim.Wtf) Used = true;
-            if (!caster.IsStunned) AddCharge(ChargeGain);
+            if (!caster.IsStunned) AddCharge(ChargeGain * caster.ResourceGainMultiplier);
         }
 
         internal void AddCharge(float charge) => StoredCharge = Math.Min(MaxCharge, StoredCharge + charge);
@@ -71,8 +71,9 @@ namespace Fbt.Core
             return spent;
         }
 
-        // shortcut: marks belong to the caster's dash; strong dispel can remove a target id when the dispel system exists.
         public bool HasMark(int targetId) => marks.Contains(targetId);
+
+        internal void RemoveMark(int targetId) => marks.Remove(targetId);
 
         internal void MarkTarget(Unit target, float charge)
         {
@@ -110,12 +111,13 @@ namespace Fbt.Core
             foreach (int id in marks)
             {
                 var target = sim.GetUnit(id);
-                if (!target.IsAlive) continue;
+                if (target == null || !target.IsTargetable || target.IsProtected) continue;
                 burstTargets.Add(id);
                 if (target.IsDirectOnly) continue;
                 float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
+                float gain = markChargeGain * caster.ResourceGainMultiplier;
                 // Created by ChatGPT/Codex: a proc refills the active combo before falling back to the reserve.
-                if (sim.PredictDamageHit(caster, target, damage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(markChargeGain) != true) AddCharge(markChargeGain);
+                if (sim.PredictDamageHit(caster, target, damage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddCharge(gain);
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             }
             marks.Clear();

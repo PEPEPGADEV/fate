@@ -107,7 +107,7 @@ namespace Fbt.Core
             LastReleaseTick = sim.Tick;
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsAlive || enemy.Team == caster.Team || enemy.IsDirectOnly) continue;
+                if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly) continue;
                 var delta = sim.SeenPosition(caster, enemy) - caster.Position;
                 if (delta.LengthSquared() <= releaseRadius * releaseRadius)
                     sim.ApplyKnockback(enemy, caster, delta, knockbackDistance, knockbackDuration);
@@ -126,7 +126,7 @@ namespace Fbt.Core
             var previous = caster.Position;
             foreach (var point in points) { length += Vector2.Distance(previous, point); previous = point; }
             var dash = DashParams.Default(hitRadius);
-            dash.Level = level;
+            dash.Level = Simulation.BoostCombatLevel(caster, level);
             dash.Duration = length / speed;
             StrikeOrigin = caster.Position;
             LastStrikeTick = sim.Tick;
@@ -143,7 +143,7 @@ namespace Fbt.Core
             float damage = caster.Agility * DamageMultiplier * progress;
             if (progress < 1f) damage *= 1f - target.MagicResistance;
             sim.ApplyDamage(caster, target, damage);
-            if (!sim.WouldSurvive(target, damage)) return;
+            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
             var passive = ZenitsuD.Of(caster);
@@ -156,6 +156,7 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) => Releasing;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
         public override int BaseCombatLevel => level;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, level);
         public override DamageKind DamageKind => DamageKind.Adaptive;
         public override float RangeHint => RouteRange;
         public override bool CastCountsUp => true;

@@ -12,6 +12,7 @@ namespace Fbt.Core
         const byte EvDashEnd = 1 << 2;
         const byte EvParry = 1 << 3;
         const byte EvBlink = 1 << 4;
+        const byte EvTeleport = 1 << 5;
 
         // Wire history modes: 0 = omitted (client fills from RemoteInterpolation), 1 = stationary (all == Position), 2 = full ring.
         const byte HistoryOmitted = 0;
@@ -28,6 +29,8 @@ namespace Fbt.Core
             w.Write(units.Count);
             foreach (var u in units)
             {
+                w.Write((byte)u.Kind);
+                w.Write(u.OwnerUnitId);
                 w.Write(u.Team);
                 w.Write(u.Loadout ?? "");
                 w.Write(u.MaxHealth);
@@ -37,11 +40,26 @@ namespace Fbt.Core
                 Write(w, u.Position);
                 w.Write(u.Health);
                 w.Write(u.MoveSpeed);
-                w.Write(u.TimeScale);
+                w.Write(u.BaseTimeScale);
                 Write(w, u.Facing);
                 Write(w, u.FacingGoal);
                 w.Write(u.TurnRate);
+                w.Write(u.BaseStrength);
                 w.Write(u.BaseAgility);
+                w.Write(u.BaseIntelligence);
+                w.Write(u.MagicResistance);
+                w.Write(u.MasterUnitId);
+                if (u.Kind == UnitKind.Master)
+                {
+                    byte mFlags = (byte)u.MasterState;
+                    if (u.MasterUpgraded) mFlags |= 1 << 2;
+                    if (u.MasterEmpowered) mFlags |= 1 << 3;
+                    if (u.MasterIsLenCat) mFlags |= 1 << 4;
+                    if (u.MasterCastFacingLocked) mFlags |= 1 << 5;
+                    w.Write(mFlags);
+                    w.Write((short)u.MasterMana);
+                    w.Write((short)u.MasterMaxMana);
+                }
                 w.Write(u.LockRemaining);
 
                 byte evMask = 0;
@@ -50,12 +68,14 @@ namespace Fbt.Core
                 if (u.LastDashEndTick >= 0) evMask |= EvDashEnd;
                 if (u.LastParriedTick >= 0) evMask |= EvParry;
                 if (u.LastBlinkTick >= 0) evMask |= EvBlink;
+                if (u.LastTeleportTick >= 0) evMask |= EvTeleport;
                 w.Write(evMask);
                 if ((evMask & EvCast) != 0) { w.Write((sbyte)u.LastCastAbility); w.Write(u.LastCastTick); }
                 if ((evMask & EvExecute) != 0) { w.Write((sbyte)u.LastExecuteAbility); w.Write(u.LastExecuteTick); }
                 if ((evMask & EvDashEnd) != 0) { w.Write((sbyte)u.LastDashAbility); w.Write((byte)u.LastDashEnd); w.Write(u.LastDashEndTick); }
                 if ((evMask & EvParry) != 0) w.Write(u.LastParriedTick);
                 if ((evMask & EvBlink) != 0) { w.Write(u.LastBlinkTick); Write(w, u.LastBlinkFrom); }
+                if ((evMask & EvTeleport) != 0) w.Write(u.LastTeleportTick);
 
                 w.Write(u.ViewLag);
                 if (!includeHistory) w.Write(HistoryOmitted);
@@ -167,7 +187,7 @@ namespace Fbt.Core
                 w.Write((byte)ev.Kind);
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) w.Write((byte)ev.DashEnd);
-                else if (ev.Kind == SimEventKind.Blink) Write(w, ev.Position);
+                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry) Write(w, ev.Position);
             }
 
             w.Write(nextProjectileId);
@@ -187,6 +207,36 @@ namespace Fbt.Core
                 p.Clock.Write(w);
                 w.Write(p.SlowAfter);
                 w.Write(p.SlowSpeed);
+                var pr = p.Params;
+                bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
+                    || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f;
+                w.Write(combat);
+                if (combat)
+                {
+                    w.Write(p.Team);
+                    w.Write(pr.Radius);
+                    w.Write(pr.ForwardRadius);
+                    w.Write(pr.CollisionRadius);
+                    w.Write((byte)pr.Level);
+                    byte flags = 0;
+                    if (pr.FrontOnly) flags |= 1 << 0;
+                    if (pr.CollideWithAttacks) flags |= 1 << 1;
+                    if (pr.HitUnits) flags |= 1 << 2;
+                    if (pr.DestroyOnHit) flags |= 1 << 3;
+                    if (pr.DirectOnly) flags |= 1 << 4;
+                    if (pr.DieWithSource) flags |= 1 << 5;
+                    if (p.Parried) flags |= 1 << 6;
+                    if (pr.BypassInvulnerability) flags |= 1 << 7;
+                    w.Write(flags);
+                    w.Write(pr.RehitDelay);
+                    w.Write(p.SenderId);
+                    w.Write(p.TargetUnitId);
+                    bool turning = p.TurnRemaining > 0f;
+                    w.Write(turning);
+                    if (turning) { w.Write(p.TurnRateRad); w.Write(p.TurnRemaining); }
+                    w.Write(p.hitTimes.Count);
+                    foreach (var kv in p.hitTimes) { w.Write(kv.Key); w.Write(kv.Value); }
+                }
             }
         }
 
@@ -202,13 +252,42 @@ namespace Fbt.Core
             if (count < units.Count || count > 4096) throw new InvalidDataException($"Bad unit count {count}.");
             for (int i = 0; i < count; i++)
             {
+                byte kindByte = r.ReadByte();
+                int ownerId = r.ReadInt32();
                 int team = r.ReadInt32();
                 string loadout = r.ReadString();
                 float maxHealth = r.ReadSingle();
+                if (kindByte > (byte)UnitKind.Decoy) throw new InvalidDataException("Bad unit kind.");
                 if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
-                if (loadout.Length > 0 && Loadouts.HeroKey(loadout) == null && loadout != Loadouts.Proto)
+                string normLoadout = loadout.Length == 0 ? null : loadout;
+                if (normLoadout != null && !Loadouts.IsKnownLoadout(normLoadout))
                     throw new InvalidDataException($"Bad loadout {loadout}.");
-                if (i >= units.Count) Spawn(team, default, maxHealth, 0f, loadout.Length == 0 ? null : loadout);
+                var kind = (UnitKind)kindByte;
+                if (i >= units.Count)
+                {
+                    var spawned = Spawn(team, default, maxHealth, 0f, normLoadout);
+                    spawned.Kind = kind;
+                    spawned.OwnerUnitId = ownerId;
+                }
+                else
+                {
+                    var existing = units[i];
+                    existing.Kind = kind;
+                    existing.OwnerUnitId = ownerId;
+                    existing.MaxHealth = maxHealth;
+                    if (existing.Loadout != normLoadout)
+                    {
+                        existing.abilities.Clear();
+                        existing.SetLoadout(normLoadout);
+                        Loadouts.Apply(existing);
+                    }
+                }
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                int owner = units[i].OwnerUnitId;
+                if (owner < -1 || owner >= units.Count || owner == i)
+                    throw new InvalidDataException("Bad unit owner.");
             }
             foreach (var u in units)
             {
@@ -217,11 +296,35 @@ namespace Fbt.Core
                 u.MoveSpeed = ReadFiniteNonNegative(r, "move speed");
                 float ts = r.ReadSingle();
                 if (!(ts > 0f) || float.IsInfinity(ts)) throw new InvalidDataException("Bad time scale.");
-                u.TimeScale = ts;
+                u.BaseTimeScale = ts;
                 u.Facing = ReadDirection(r);
                 u.FacingGoal = ReadDirection(r);
                 u.TurnRate = ReadFiniteNonNegative(r, "turn rate");
+                u.BaseStrength = ReadFiniteNonNegative(r, "strength");
                 u.BaseAgility = ReadFiniteNonNegative(r, "agility");
+                u.BaseIntelligence = ReadFiniteNonNegative(r, "intelligence");
+                float mr = r.ReadSingle();
+                if (!float.IsFinite(mr) || mr < -1f || mr > 1f) throw new InvalidDataException("Bad magic resistance.");
+                u.MagicResistance = mr;
+                int masterId = r.ReadInt32();
+                if (masterId < -1 || masterId >= units.Count) throw new InvalidDataException("Bad master id.");
+                u.MasterUnitId = masterId;
+                if (u.Kind == UnitKind.Master)
+                {
+                    byte mFlags = r.ReadByte();
+                    byte mState = (byte)(mFlags & 0x3);
+                    if (mState > (byte)MasterState.LenLastStand) throw new InvalidDataException("Bad master state.");
+                    u.MasterState = (MasterState)mState;
+                    u.MasterUpgraded = (mFlags & (1 << 2)) != 0;
+                    u.MasterEmpowered = (mFlags & (1 << 3)) != 0;
+                    u.MasterIsLenCat = (mFlags & (1 << 4)) != 0;
+                    u.MasterCastFacingLocked = (mFlags & (1 << 5)) != 0;
+                    int mana = r.ReadInt16(), maxMana = r.ReadInt16();
+                    if (maxMana < 0 || maxMana > 100 || mana < 0 || mana > maxMana)
+                        throw new InvalidDataException("Bad master mana.");
+                    u.MasterMana = mana;
+                    u.MasterMaxMana = maxMana;
+                }
                 u.LockRemaining = ReadFiniteNonNegative(r, "lock");
 
                 byte evMask = r.ReadByte();
@@ -240,6 +343,7 @@ namespace Fbt.Core
                 u.LastParriedTick = (evMask & EvParry) != 0 ? ReadEventTick(r) : -1;
                 if ((evMask & EvBlink) != 0) { u.LastBlinkTick = ReadEventTick(r); u.LastBlinkFrom = ReadFiniteVector(r, "blink origin"); }
                 else { u.LastBlinkTick = -1; u.LastBlinkFrom = default; }
+                u.LastTeleportTick = (evMask & EvTeleport) != 0 ? ReadEventTick(r) : -1;
 
                 float lag = r.ReadSingle();
                 u.ViewLag = lag >= 0f && lag <= MaxRewindTicks ? lag : throw new InvalidDataException("Bad view lag.");
@@ -392,7 +496,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.Blink)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.DefensePierced)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 int ability = ReadAbilityIndexByte(r, units[unitId]);
@@ -404,7 +508,7 @@ namespace Fbt.Core
                     if (de > (byte)DashEnd.Parried) throw new InvalidDataException("Bad event dash end.");
                     dashEnd = (DashEnd)de;
                 }
-                else if (kind == SimEventKind.Blink) pos = ReadFiniteVector(r, "event blink");
+                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry) pos = ReadFiniteVector(r, "event position");
                 events.Add(new SimEvent(id, evTick, unitId, kind, ability, dashEnd, pos));
             }
 
@@ -419,6 +523,7 @@ namespace Fbt.Core
                 p.SourceId = source.Id;
                 p.AbilityIndex = ReadAbilityIndex(r, source);
                 p.Position = ReadFiniteVector(r, "projectile position");
+                p.From = p.Position;
                 p.Direction = ReadDirection(r);
                 p.Speed = r.ReadSingle();
                 p.Distance = r.ReadSingle();
@@ -432,8 +537,62 @@ namespace Fbt.Core
                     || !(p.Duration >= 0f) || float.IsInfinity(p.Duration) || float.IsNaN(p.Traveled) || float.IsNaN(p.Elapsed)
                     || float.IsNaN(p.SlowAfter) || float.IsNaN(p.SlowSpeed) || p.Id >= nextProjectileId)
                     throw new InvalidDataException("Bad projectile.");
+                if (r.ReadBoolean())
+                {
+                    p.Team = r.ReadInt32();
+                    var pr = new ProjectileParams
+                    {
+                        Radius = ReadFiniteNonNegative(r, "projectile radius"),
+                        ForwardRadius = r.ReadSingle(),
+                        CollisionRadius = r.ReadSingle(),
+                        Level = r.ReadByte(),
+                    };
+                    byte flags = r.ReadByte();
+                    pr.FrontOnly = (flags & (1 << 0)) != 0;
+                    pr.CollideWithAttacks = (flags & (1 << 1)) != 0;
+                    pr.HitUnits = (flags & (1 << 2)) != 0;
+                    pr.DestroyOnHit = (flags & (1 << 3)) != 0;
+                    pr.DirectOnly = (flags & (1 << 4)) != 0;
+                    pr.DieWithSource = (flags & (1 << 5)) != 0;
+                    p.Parried = (flags & (1 << 6)) != 0;
+                    pr.BypassInvulnerability = (flags & (1 << 7)) != 0;
+                    pr.RehitDelay = r.ReadSingle();
+                    p.SenderId = r.ReadInt32();
+                    p.TargetUnitId = r.ReadInt32();
+                    pr.TargetUnitId = p.TargetUnitId;
+                    if (r.ReadBoolean())
+                    {
+                        p.TurnRateRad = r.ReadSingle();
+                        p.TurnRemaining = r.ReadSingle();
+                        if (!float.IsFinite(p.TurnRateRad) || !(p.TurnRemaining >= 0f && p.TurnRemaining <= 60f))
+                            throw new InvalidDataException("Bad projectile turn.");
+                    }
+                    if (!float.IsFinite(pr.ForwardRadius) || !float.IsFinite(pr.CollisionRadius) || pr.Level > 6
+                        || !float.IsFinite(pr.RehitDelay)
+                        || (p.SenderId != -1 && GetUnit(p.SenderId) == null)
+                        || (p.TargetUnitId != -1 && GetUnit(p.TargetUnitId) == null))
+                        throw new InvalidDataException("Bad projectile combat state.");
+                    p.Params = pr;
+                    int hitCount = CheckCount(r.ReadInt32(), -1);
+                    if (hitCount > units.Count) throw new InvalidDataException("Bad projectile hit count.");
+                    for (int h = 0; h < hitCount; h++)
+                    {
+                        int hitId = r.ReadInt32();
+                        float hitTime = ReadFiniteNonNegative(r, "projectile hit time");
+                        if (GetUnit(hitId) == null) throw new InvalidDataException("Bad projectile hit unit.");
+                        p.hitTimes[hitId] = hitTime;
+                    }
+                }
+                else
+                {
+                    p.Team = source.Team;
+                    p.SenderId = source.Id;
+                    p.TargetUnitId = -1;
+                    p.Params = ProjectileParams.Marker;
+                }
                 projectiles.Add(p);
             }
+            SyncTimeScales();
         }
 
         /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>
@@ -441,7 +600,7 @@ namespace Fbt.Core
         {
             foreach (var u in units)
             {
-                if (u.Id == ownUnitId)
+                if (u.Id == ownUnitId || (ownUnitId >= 0 && GetHero(u)?.Id == ownUnitId))
                 {
                     u.history[HistorySlot(Tick)] = u.Position;
                     continue;

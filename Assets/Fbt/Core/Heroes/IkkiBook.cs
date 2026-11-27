@@ -112,7 +112,7 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) => IkkiR.Of(caster)?.Open == true;
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
-            !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsAlive
+            !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsTargetable
                 && (!target.Unit.IsInvisible || target.Unit.Team == caster.Team)
                 && Vector2.Distance(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange);
 
@@ -167,7 +167,7 @@ namespace Fbt.Core
                 bool free = sim.Nav == null || !sim.Nav.IsLoaded || sim.Nav.IsTraversableInZone(at.X, at.Y, zone);
                 if (free)
                     foreach (var u in sim.Units)
-                        if (u != caster && u.IsAlive && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
+                        if (u != caster && u.IsTargetable && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
                         { free = false; break; }
                 if (!free) continue;
                 caster.Position = at;

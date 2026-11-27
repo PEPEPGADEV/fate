@@ -12,7 +12,28 @@ namespace Fbt.Core
         public const float HullRadius = 24f;
 
         readonly List<(Unit unit, Vector2 at)> hitCandidates = new List<(Unit, Vector2)>();
-        readonly List<(float t, int a, int b)> clashes = new List<(float, int, int)>();
+        readonly List<MovingAttack> clashAttacks = new List<MovingAttack>();
+        readonly List<(float t, int lowId, int highId, int a, int b)> clashes = new List<(float, int, int, int, int)>();
+
+        readonly struct MovingAttack
+        {
+            public readonly bool IsProjectile;
+            public readonly int Index;
+            public readonly int AttackId;
+            public readonly int Team;
+            public readonly int Level;
+            public readonly float CollisionRadius;
+
+            public MovingAttack(bool isProjectile, int index, int attackId, int team, int level, float collisionRadius)
+            {
+                IsProjectile = isProjectile;
+                Index = index;
+                AttackId = attackId;
+                Team = team;
+                Level = level;
+                CollisionRadius = collisionRadius;
+            }
+        }
 
         /// <summary>
         /// Lua DashManager:CreateLinear: moves the unit in a straight line to the destination, facing it.
@@ -30,7 +51,7 @@ namespace Fbt.Core
         {
             if (!unit.IsAlive || speed <= 0f || waypoints == null && Vector2.Distance(unit.Position, destination) <= Epsilon) return;
             // Created by ChatGPT/Codex: the combo charge is anchored and flight owns its own dash.
-            if (ZenitsuCombo.Of(unit) is ZenitsuCombo combo && combo.Active && source != combo.DashAbility) return;
+            if (unit.IsComboAnchored && source != ZenitsuCombo.Of(unit)?.DashAbility) return;
             // Created by ChatGPT/Codex: a newer dash releases an older E's movement claim.
             DisplaceUnit(unit, source);
             unit.MoveTarget = null;
@@ -45,7 +66,7 @@ namespace Fbt.Core
             }
             // Created by ChatGPT/Codex: attacks born inside D's radius slow before their first move.
             unit.Dash.Clock = new AttackClock(nextAttackId++, slowImmune);
-            TrySlowAttack(unit.Dash.Clock, unit, unit.Position);
+            TrySlowAttack(unit.Dash.Clock, unit.Team, unit.Position);
             if (!p.KeepFacing) Face(unit, destination - unit.Position, instant: true);
         }
 
@@ -143,37 +164,151 @@ namespace Fbt.Core
             if (end < 1f) dash.Segments.Add(new DashSegment(unit.Position, unit.Position, end, 1f, -1));
         }
 
-        // Lua CombatColliderManager:Resolve for dash pairs: earliest contact first; equal LVL cancels both,
-        // otherwise the lower LVL is cancelled at the contact point.
-        // shortcut: clashes are not lag-compensated (both dashers move now); revisit if dash duels feel unfair at high ping.
-        void ResolveDashClashes()
+        // Lua CombatColliderManager:Resolve across all active dashes and attacking projectiles:
+        // earliest contact first; Book W deflects equal/lower LVL dashes and projectiles without losing to higher LVL;
+        // otherwise equal LVL cancels both and higher LVL cancels only the lower.
+        // shortcut: clashes are not lag-compensated (both attacks move now); revisit if duels feel unfair at high ping.
+        void ResolveAttackClashes()
         {
-            clashes.Clear();
+            clashAttacks.Clear();
             for (int i = 0; i < units.Count; i++)
-            for (int j = i + 1; j < units.Count; j++)
             {
-                var a = units[i];
-                var b = units[j];
-                if (a.Dash == null || b.Dash == null || a.Team == b.Team) continue;
-                if (a.Dash.Params.Level <= 0 || b.Dash.Params.Level <= 0) continue;
-                float radius = Math.Max(a.Dash.Params.CollisionRadius, b.Dash.Params.CollisionRadius) + HullRadius + 1f;
-                if (DashContactTime(a, b, radius) is float t) clashes.Add((t, i, j));
+                var d = units[i].Dash;
+                if (d != null && d.Params.Level > 0 && d.PendingEnd == null)
+                    clashAttacks.Add(new MovingAttack(false, i, d.Clock.Id, units[i].Team, d.Params.Level, d.Params.CollisionRadius));
             }
-            clashes.Sort((x, y) => x.t != y.t ? x.t.CompareTo(y.t) : x.a != y.a ? x.a.CompareTo(y.a) : x.b.CompareTo(y.b));
-            foreach (var (t, i, j) in clashes)
+            for (int i = 0; i < projectiles.Count; i++)
             {
-                var a = units[i];
-                var b = units[j];
-                if (a.Dash == null || b.Dash == null || a.Dash.PendingEnd != null || b.Dash.PendingEnd != null) continue;
-                int la = a.Dash.Params.Level, lb = b.Dash.Params.Level;
-                // Created by ChatGPT/Codex: a fully charged Zenitsu dash only clashes with its own LVL or higher.
-                if ((la < lb && ZenitsuChargedDash.IsFullDash(b)) || (lb < la && ZenitsuChargedDash.IsFullDash(a))) continue;
-                // Created by ChatGPT/Codex: book W deflects without losing a clash to a stronger attack.
-                // Check higher-LVL Book W first so two clashing Book Ws are symmetric regardless of Unit.Id.
-                if (la >= lb ? (BookParry(a, b, t) || BookParry(b, a, t)) : (BookParry(b, a, t) || BookParry(a, b, t))) continue;
-                if (la <= lb) CancelAtContact(a, t);
-                if (lb <= la) CancelAtContact(b, t);
+                var p = projectiles[i];
+                if (p.Params.CollideWithAttacks && p.Params.Level > 0 && p.PendingEnd == null)
+                    clashAttacks.Add(new MovingAttack(true, i, p.Clock.Id, p.Team, p.Params.Level, p.EffectiveCollisionRadius));
             }
+
+            clashes.Clear();
+            for (int i = 0; i < clashAttacks.Count; i++)
+            for (int j = i + 1; j < clashAttacks.Count; j++)
+            {
+                var a = clashAttacks[i];
+                var b = clashAttacks[j];
+                if (a.Team == b.Team) continue;
+                if (AttackContactTime(a, b) is float t)
+                {
+                    int low = Math.Min(a.AttackId, b.AttackId);
+                    int high = Math.Max(a.AttackId, b.AttackId);
+                    clashes.Add((t, low, high, i, j));
+                }
+            }
+            clashes.Sort((x, y) => x.t != y.t ? x.t.CompareTo(y.t) : x.lowId != y.lowId ? x.lowId.CompareTo(y.lowId) : x.highId.CompareTo(y.highId));
+
+            foreach (var (t, _, _, ai, bi) in clashes)
+            {
+                var a = clashAttacks[ai];
+                var b = clashAttacks[bi];
+                if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
+                if (teamA == teamB) continue;
+
+                // Full-charge Zenitsu dashes only clash with attacks of their own LVL or higher.
+                if ((!a.IsProjectile && la > lb && ZenitsuChargedDash.IsFullDash(units[a.Index]))
+                    || (!b.IsProjectile && lb > la && ZenitsuChargedDash.IsFullDash(units[b.Index]))) continue;
+
+                // Book W deflects dashes and projectiles without losing a clash to a stronger attack.
+                if (!a.IsProjectile && !b.IsProjectile)
+                {
+                    var ua = units[a.Index];
+                    var ub = units[b.Index];
+                    if (la >= lb ? (BookParry(ua, ub, t) || BookParry(ub, ua, t)) : (BookParry(ub, ua, t) || BookParry(ua, ub, t))) continue;
+                }
+                else if (!a.IsProjectile && b.IsProjectile)
+                {
+                    if (BookParryProjectile(units[a.Index], projectiles[b.Index], t)) continue;
+                }
+                else if (a.IsProjectile && !b.IsProjectile)
+                {
+                    if (BookParryProjectile(units[b.Index], projectiles[a.Index], t)) continue;
+                }
+
+                if (la <= lb) CancelAttackAtContact(a, t);
+                if (lb <= la) CancelAttackAtContact(b, t);
+            }
+        }
+
+        bool IsAttackActive(MovingAttack m, out int team, out int level)
+        {
+            if (m.IsProjectile)
+            {
+                var p = projectiles[m.Index];
+                team = p.Team;
+                level = p.Params.Level;
+                return p.PendingEnd == null;
+            }
+            var u = units[m.Index];
+            team = u.Team;
+            level = u.Dash?.Params.Level ?? 0;
+            return u.Dash != null && u.Dash.PendingEnd == null;
+        }
+
+        float? AttackContactTime(MovingAttack a, MovingAttack b)
+        {
+            if (!a.IsProjectile && !b.IsProjectile)
+                return DashContactTime(units[a.Index], units[b.Index], Math.Max(a.CollisionRadius, b.CollisionRadius) + HullRadius + 1f);
+            if (a.IsProjectile && b.IsProjectile)
+            {
+                var pa = projectiles[a.Index];
+                var pb = projectiles[b.Index];
+                return ContactTime(pa.From, pa.Position, pb.From, pb.Position, a.CollisionRadius + b.CollisionRadius);
+            }
+            var dashUnit = a.IsProjectile ? units[b.Index] : units[a.Index];
+            var proj = a.IsProjectile ? projectiles[a.Index] : projectiles[b.Index];
+            // Lua combat_collision.lua: a projectile meets the dashing body, not the dash's wider hit reach.
+            return DashProjectileContactTime(dashUnit, proj, proj.EffectiveCollisionRadius + HullRadius + 1f);
+        }
+
+        static float? DashProjectileContactTime(Unit dashUnit, Projectile proj, float radius)
+        {
+            var segments = dashUnit.Dash.Segments;
+            if (segments == null || segments.Count == 0)
+                return ContactTime(dashUnit.Dash.From, dashUnit.Position, proj.From, proj.Position, radius);
+            var pDelta = proj.Position - proj.From;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                var pStart = proj.From + pDelta * seg.Start;
+                var pEnd = proj.From + pDelta * seg.End;
+                if (ContactTime(seg.From, seg.To, pStart, pEnd, radius) is float t)
+                    return seg.Start + (seg.End - seg.Start) * t;
+            }
+            return null;
+        }
+
+        void CancelAttackAtContact(MovingAttack m, float t)
+        {
+            if (m.IsProjectile)
+            {
+                var p = projectiles[m.Index];
+                p.PendingEnd = ProjectileEnd.Collide;
+                p.Position = p.From + (p.Position - p.From) * t;
+            }
+            else CancelAtContact(units[m.Index], t);
+        }
+
+        // Lua ikki_common.lua on_attack_collide: Book W deflects enemy projectiles of its LVL or lower 90 deg aside
+        // (or re-homes tracking projectiles on their sender), ending W on equal LVL and passing higher LVL through.
+        bool BookParryProjectile(Unit defender, Projectile proj, float t)
+        {
+            if (!IkkiBookDash.IsBackward(defender)) return false;
+            var own = defender.Dash;
+            if (proj.Params.Level > own.Params.Level) return true;
+            var projAt = proj.From + (proj.Position - proj.From) * t;
+            var defAt = DashPositionAt(defender, t);
+            var normal = DeflectNormal(proj.Direction, projAt - defAt, (Tick + defender.Id) % 2 == 0);
+            proj.Position = projAt;
+            if (ParryProjectile(proj, defender.Team, normal, defender))
+            {
+                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+                if (proj.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
+                return true;
+            }
+            return proj.Params.Level < own.Params.Level;
         }
 
         // Created by ChatGPT/Codex: the W protection stays until FinishDashes, including an equal-LVL parry.
@@ -190,6 +325,7 @@ namespace Fbt.Core
             var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
             if (ParryDash(attacker, other, normal, defender))
             {
+                EmitEvent(defender.Id, SimEventKind.DefenseParried);
                 if (other.Params.Level == own.Params.Level) own.PendingEnd = DashEnd.Parried;
                 return true;
             }
@@ -299,7 +435,7 @@ namespace Fbt.Core
             hitCandidates.Clear();
             foreach (var other in units)
             {
-                if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
+                if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
                 // Created by ChatGPT/Codex: protected casters cannot block, parry or absorb enemy contacts.
                 if (other.IsComboProtected) continue;
                 // Created by ChatGPT/Codex: book W accepts only effects aimed directly at its unit.

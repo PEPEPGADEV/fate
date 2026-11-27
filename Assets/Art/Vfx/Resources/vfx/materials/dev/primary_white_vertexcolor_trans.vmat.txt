@@ -1,0 +1,15 @@
+"Layer0"
+{
+	"shader"	"global_lit_simple.vfx"
+	"F_TRANSLUCENT"	"1"
+	"g_flOpacityScale"	"1"
+	"g_vColorTint"	"[1.000000 1.000000 1.000000 0.000000]"
+	"g_vTexCoordOffset"	"[0.000000 0.000000 0.000000 0.000000]"
+	"g_vTexCoordScale"	"[1.000000 1.000000 0.000000 0.000000]"
+	"TextureColor"	"materials/dev/primary_white_color.png"
+	"TextureTranslucency"	"materials/dev/primary_white_4d83ef8c_trans.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/dev/primary_white_color_tga_4d83ef8c.vtex"
+	}
+}

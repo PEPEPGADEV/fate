@@ -27,6 +27,7 @@ namespace Fbt.View
         {
             public GameObject Root;
             public Animation Animation;
+            public Bodygroups Bodygroups;
             public Renderer[] Renderers;
             // Created by ChatGPT/Codex.
             public int Skin = -1;
@@ -188,6 +189,7 @@ namespace Fbt.View
                 var state = copy.Animation[clip.name];
                 if (state != null)
                 {
+                    copy.Bodygroups?.ApplyAt(clip, instance.Time);
                     state.enabled = true;
                     state.weight = 1f;
                     state.time = instance.Time;
@@ -197,7 +199,8 @@ namespace Fbt.View
             }
 
             bool draw = instance.Visible && instance.Alpha > 0.001f;
-            for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
+            if (copy.Bodygroups != null) copy.Bodygroups.SetMeshHidden(!draw, copy.Renderers);
+            else for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
             if (!draw) return copy;
 
             string activeOverride = renderer.OverrideMaterial ?? skinPath;
@@ -228,9 +231,11 @@ namespace Fbt.View
             root.name = "VFX model " + model.Prefab.name;
             var anim = root.GetComponent<Animation>();
             if (anim != null) { anim.playAutomatically = false; anim.Stop(); }
-            // Clips carry bodygroup events; sampling fires none, but a receiver keeps a stray one quiet.
-            if (root.GetComponent<Bodygroups>() == null) root.AddComponent<Bodygroups>();
-            var renderers = root.GetComponentsInChildren<Renderer>();
+            // Clips carry bodygroup events; ApplyAt drives visibility while keeping stray animation events quiet.
+            var bg = root.GetComponent<Bodygroups>();
+            if (bg == null) bg = root.AddComponent<Bodygroups>();
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            bg.Init(renderers);
             var material = renderer.OverrideMaterial != null ? Override(renderer.OverrideMaterial) : null;
             foreach (var r in renderers)
             {
@@ -246,7 +251,7 @@ namespace Fbt.View
             // Created by ChatGPT/Codex: restore own materials when switching from a mapped skin to the default.
             var defaults = new Material[renderers.Length][];
             for (int i = 0; i < renderers.Length; i++) defaults[i] = renderers[i].sharedMaterials;
-            return new Copy { Root = root, Animation = anim, Renderers = renderers, DefaultMaterials = defaults };
+            return new Copy { Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, DefaultMaterials = defaults };
         }
 
         /// <summary>
@@ -325,6 +330,16 @@ namespace Fbt.View
                 m.SetFloat("_Opacity", F("g_flOpacityScale", 1f));
                 bool additive = On("F_ADDITIVE_BLEND");
                 Blend(m, BlendMode.One, additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
+            }
+            // Created by ChatGPT/Codex: opaque override materials (e.g. Rin's gem, Charlie bullet) draw their base texture and fade with particle alpha.
+            else if (vfx != null && (vfx.StartsWith("global_lit_simple") || vfx.StartsWith("hero")) && Tex("TextureColor") is Texture2D baseMap)
+            {
+                m.EnableKeyword("_MODE_TEXTURED");
+                m.SetTexture("_BaseMap", baseMap);
+                m.SetColor("_ColorTint", (Color)V("g_vColorTint", Vector4.one));
+                m.SetFloat("_TexAlpha", 0f);
+                Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
+                m.SetShaderPassEnabled("SRPDefaultUnlit", true);
             }
             else
             {

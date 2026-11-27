@@ -1,0 +1,23 @@
+"Layer0"
+{
+	"shader"	"global_lit_simple.vfx"
+	"F_ADDITIVE_BLEND"	"1"
+	"F_DO_NOT_REFLECT"	"1"
+	"F_SCROLL_UV"	"1"
+	"F_TRANSLUCENT"	"1"
+	"g_flOpacityScale"	"1"
+	"g_flOverbrightFactor"	"12"
+	"g_flScrollUvSpeed"	"1"
+	"g_vColorTint"	"[1.000000 1.000000 1.000000 0.000000]"
+	"g_vScrollUvDirection"	"[0.000000 1.000000 0.000000 0.000000]"
+	"g_vTexCoordOffset"	"[0.000000 0.000000 0.000000 0.000000]"
+	"g_vTexCoordScale"	"[3.000000 1.000000 0.000000 0.000000]"
+	"TextureScrollSpeed"	"[1.000000 1.000000 1.000000 0.000000]"
+	"TextureColor"	"models/items/faceless_void/faceless_void_arcana/debut/materials/particle/tile_noise_01.png"
+	"TextureTranslucency"	"materials/particle/sphere_dome_trans.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"models/items/faceless_void/faceless_void_arcana/debut/materials/particle/tile_noise_01_png_ae3ffb16.vtex"
+		"g_tScrollSpeed"	"materials/particle/sphere_dome_trans_psd_fb6b6c79.vtex"
+	}
+}

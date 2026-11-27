@@ -5,6 +5,28 @@ using UnityEngine;
 
 namespace Fbt.View
 {
+    public enum CombatCalloutKind : byte
+    {
+        Block,
+        Parry,
+        Pierce,
+        Clash,
+    }
+
+    public readonly struct CombatCallout
+    {
+        public readonly int UnitId;
+        public readonly Vector3 WorldPosition;
+        public readonly CombatCalloutKind Kind;
+
+        public CombatCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
+        {
+            UnitId = unitId;
+            WorldPosition = worldPosition;
+            Kind = kind;
+        }
+    }
+
     [DefaultExecutionOrder(-50)]
     public sealed class UnitViews : MonoBehaviour
     {
@@ -20,6 +42,11 @@ namespace Fbt.View
             public GameObject ModelPrefab;
             public SceneModelObject ParticleModel;
             public bool Hidden;
+            public bool HiddenByInvisibility;
+            public bool HiddenInSky;
+            public float HeadHeight = 2.25f;
+            public long SeenDefenseTick = -1;
+            public SimEventKind SeenDefenseKind;
             // Created by ChatGPT/Codex: a full Q hides the mesh without hiding the unit's ground ring.
             public string Loadout, ZenitsuEffectPath;
             public VfxPlayer.Effect ZenitsuEffect;
@@ -76,6 +103,22 @@ namespace Fbt.View
             public VfxPlayer.Effect BoostDashSword;
             public BoostDashStage FFStage;
             public int SeenFFSequence, SeenFFStrike;
+            // Ikki G combo cast rings, owner-only screen overlay, and music state.
+            public VfxPlayer.Effect IkkiComboRings, IkkiComboOverlay;
+            public int SeenIkkiComboCast, SeenIkkiComboActivate;
+            public bool IkkiComboCasting, IkkiComboMusicStarted;
+            // Master & Seal VFX state and event high-water marks.
+            public Transform Gun, HandHit;
+            public VfxPlayer.Effect SealQPreview, KiritsuguMark, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx, HeraclesChargeFx;
+            public int SeenSealQPreview, SeenSealQArrival, SeenSealW, SeenSealE, SeenSealD;
+            public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
+            public float KiritsuguHideUntil;
+            public int SeenRinStart, SeenRinShot, SeenRinStones, SeenRinHit;
+            public int SeenRinAnimCycle = -1;
+            public int SeenIlyaStart, SeenIlyaComplete;
+            public int SeenHeraclesSummon, SeenHeraclesRoar, SeenHeraclesSlam;
+            public HeraclesStage SeenHeraclesStage;
+            public int SeenLenSummon, SeenLenCatDash, SeenLenCatHit, SeenLenPause, SeenLenCarry, SeenLenTrapHit, SeenLenSwap;
             // Created by ChatGPT/Codex: positional one-shots share the unit's drawn transform.
             public AudioSource Audio;
             public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
@@ -97,19 +140,27 @@ namespace Fbt.View
         const float RingDiameter = 1.2f;
 
         static readonly Color OwnColor = new Color(0.2f, 0.8f, 0.3f);
+        static readonly Color AllyColor = new Color(0.28f, 0.65f, 0.92f);
         static readonly Color EnemyColor = new Color(0.85f, 0.25f, 0.2f);
-        static readonly Color StunColor = Color.yellow;
         static readonly Color DeadColor = Color.gray;
 
         [SerializeField] GameNet net;
         [SerializeField] GameObject unitModel;
         // Created by ChatGPT/Codex.
         [SerializeField] GameObject zenitsuModel;
+        [SerializeField] GameObject kiritsuguModel;
+        [SerializeField] GameObject rinModel;
+        [SerializeField] GameObject ilyasvielModel;
+        [SerializeField] GameObject berserkerCarModel;
+        [SerializeField] GameObject lenModel;
+        [SerializeField] GameObject lenCatModel;
+        PlayerInput playerInput;
 
         // A parry burst within this many seconds of the last is the same one on a shifted client timeline.
         const float ParryRepeatSeconds = 0.3f;
 
         readonly List<Entry> entries = new List<Entry>();
+        readonly List<CombatCallout> pendingCallouts = new List<CombatCallout>(16);
         readonly HashSet<string> precachedLoadouts = new HashSet<string>();
         // Created by ChatGPT/Codex: collect marks once for the bars drawn this frame.
         readonly HashSet<int> thunderclapMarks = new HashSet<int>();
@@ -153,6 +204,33 @@ namespace Fbt.View
             return e?.Transform;
         }
 
+        public bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
+        {
+            var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
+            if (e == null || !e.Transform.gameObject.activeSelf || e.HiddenByInvisibility || e.HiddenInSky)
+            {
+                groundPosition = headPosition = default;
+                return false;
+            }
+            groundPosition = e.Ring != null ? e.Ring.transform.position : e.Transform.position;
+            headPosition = e.Transform.position + Vector3.up * e.HeadHeight;
+            return true;
+        }
+
+        public void ConsumeCallouts(List<CombatCallout> target)
+        {
+            target.Clear();
+            if (pendingCallouts.Count == 0) return;
+            target.AddRange(pendingCallouts);
+            pendingCallouts.Clear();
+        }
+
+        void AddCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
+        {
+            if (pendingCallouts.Count >= 24) pendingCallouts.RemoveAt(0);
+            pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
+        }
+
         // Created by ChatGPT/Codex: marks follow the drawn caster's timeline, including local prediction.
         public bool HasThunderclapMark(int targetId) => thunderclapMarks.Contains(targetId);
 
@@ -162,7 +240,55 @@ namespace Fbt.View
         void Awake()
         {
             if (net == null) net = FindFirstObjectByType<GameNet>();
+            playerInput = FindFirstObjectByType<PlayerInput>();
             block = new MaterialPropertyBlock();
+        }
+
+        static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
+            ownUnitId >= 0 && unit != null && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId);
+
+        GameObject ResolveModelPrefab(Simulation world, Unit unit)
+        {
+            if (unit == null) return unitModel;
+            return unit.Loadout switch
+            {
+                Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
+                Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
+                Loadouts.Rin => rinModel != null ? rinModel : unitModel,
+                Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
+                Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
+                Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null
+                    ? lenCatModel
+                    : (lenModel != null ? lenModel : unitModel),
+                Loadouts.HeroDecoy => world?.GetHero(unit)?.Loadout == Loadouts.Zenitsu && zenitsuModel != null
+                    ? zenitsuModel
+                    : unitModel,
+                _ => unitModel,
+            };
+        }
+
+        static void CopyMasterCounters(Entry from, Entry to)
+        {
+            to.SeenEventId = from.SeenEventId;
+            to.SeenCast = from.SeenCast;
+            to.SeenExecute = from.SeenExecute;
+            to.SeenCastAbility = from.SeenCastAbility;
+            to.SeenExecuteAbility = from.SeenExecuteAbility;
+            to.SeenDashEnd = from.SeenDashEnd;
+            to.SeenDashAbility = from.SeenDashAbility;
+            to.SeenSealQPreview = from.SeenSealQPreview;
+            to.SeenSealQArrival = from.SeenSealQArrival;
+            to.SeenSealW = from.SeenSealW;
+            to.SeenSealE = from.SeenSealE;
+            to.SeenSealD = from.SeenSealD;
+            to.SeenLenSummon = from.SeenLenSummon;
+            to.SeenLenCatDash = from.SeenLenCatDash;
+            to.SeenLenCatHit = from.SeenLenCatHit;
+            to.SeenLenPause = from.SeenLenPause;
+            to.SeenLenCarry = from.SeenLenCarry;
+            to.SeenLenTrapHit = from.SeenLenTrapHit;
+            to.SeenLenSwap = from.SeenLenSwap;
+            to.Resync = false;
         }
 
         void OnEnable()
@@ -214,37 +340,52 @@ namespace Fbt.View
             float t = (float)net.Network.TimeManager.GetTickPercentAsDouble();
             var world = client.World;
             var ownUnit = world.GetUnit(client.OwnUnitId);
+            var ownMaster = world.GetMaster(ownUnit);
+            var ownHeracles = HeraclesCharge.Of(ownMaster);
             var ownE = ZenitsuE.Of(ownUnit);
 
             for (int i = 0; i < world.Units.Count; i++)
             {
-                // Created by ChatGPT/Codex: ids can belong to a different hero after reconnecting.
-                var loadout = world.Units[i].Loadout;
-                if (i == entries.Count) entries.Add(Create(i, loadout));
-                else if (entries[i].Loadout != loadout)
+                var predicted = world.Units[i];
+                bool ownHeroUnit = predicted.Id == client.OwnUnitId;
+                bool localOwned = IsLocalOwned(world, predicted, client.OwnUnitId);
+                // Keep a unit paired with the own hero in Zenitsu E or Heracles grab on the same predicted timeline until remote catches up.
+                bool pairedWithOwn = !localOwned && ownUnit != null
+                    && ((ownE != null && ownE.OwnTarget && ownE.TargetId == predicted.Id)
+                        || (ownHeracles != null && ownHeracles.GrabOwned && ownHeracles.GrabbedUnitId == predicted.Id)
+                        || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id));
+                if (i < entries.Count)
                 {
-                    CleanupEntry(entries[i], i, dropTimed: true);
-                    Destroy(entries[i].Transform.gameObject);
-                    entries[i] = Create(i, loadout);
+                    if (pairedWithOwn) { entries[i].WasPairedWithOwn = true; entries[i].PredictedUntilTick = world.Tick; }
+                    else if (entries[i].WasPairedWithOwn)
+                    {
+                        entries[i].WasPairedWithOwn = false;
+                        entries[i].PredictedUntilTick = world.Tick + SnapshotChunks.TicksPerSnapshot;
+                    }
+                }
+                bool usePredicted = localOwned || pairedWithOwn
+                    || (i < entries.Count && !double.IsNaN(remote.RenderTick) && remote.RenderTick < entries[i].PredictedUntilTick);
+                var drawnWorld = usePredicted ? world : remote.World;
+                var unit = usePredicted ? predicted : remote.World.GetUnit(predicted.Id);
+
+                var loadout = (unit ?? predicted).Loadout;
+                var desiredPrefab = ResolveModelPrefab(drawnWorld, unit ?? predicted);
+                if (i == entries.Count)
+                {
+                    entries.Add(Create(i, loadout, desiredPrefab));
+                }
+                else if (entries[i].Loadout != loadout || entries[i].ModelPrefab != desiredPrefab)
+                {
+                    var prev = entries[i];
+                    bool sameLoadoutVariant = prev.Loadout == loadout && !prev.Resync;
+                    CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant);
+                    Destroy(prev.Transform.gameObject);
+                    var next = Create(i, loadout, desiredPrefab);
+                    if (sameLoadoutVariant) CopyMasterCounters(prev, next);
+                    entries[i] = next;
                 }
                 var e = entries[i];
-                var predicted = world.Units[i];
-                bool own = predicted.Id == client.OwnUnitId;
-                // Keep a unit paired with the own hero in Zenitsu E on the same predicted timeline until remote catches up.
-                bool pairedWithOwn = !own && ownUnit != null
-                    && ((ownE != null && ownE.OwnTarget && ownE.TargetId == predicted.Id)
-                        || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id));
                 if (pairedWithOwn) { e.WasPairedWithOwn = true; e.PredictedUntilTick = world.Tick; }
-                else if (e.WasPairedWithOwn)
-                {
-                    e.WasPairedWithOwn = false;
-                    e.PredictedUntilTick = world.Tick + SnapshotChunks.TicksPerSnapshot;
-                }
-                bool usePredicted = own || pairedWithOwn
-                    || (!double.IsNaN(remote.RenderTick) && remote.RenderTick < e.PredictedUntilTick);
-                // Others are drawn whole from the server state at their interpolated tick: position, events, clip and
-                // facing on one timeline. (The predicted mirror runs them a round trip ahead of where they are drawn.)
-                var unit = usePredicted ? predicted : remote.World.GetUnit(predicted.Id);
                 if (unit == null)
                 {
                     // Created by ChatGPT/Codex: no passive effect for a hero missing from this timeline.
@@ -265,61 +406,83 @@ namespace Fbt.View
                 bool drawnHeight = usePredicted
                     ? smoothing.TryGetHeight(unit.Id, t, out var h)
                     : remote.TryGetHeight(unit.Id, out h);
-                float height = (drawnHeight ? h : (usePredicted ? world : remote.World).UnitHeight(unit)) * WorldScale.MetersPerUnit;
+                float height = (drawnHeight ? h : drawnWorld.UnitHeight(unit)) * WorldScale.MetersPerUnit;
                 e.Transform.position += Vector3.up * height;
                 e.Ring.transform.position = pos + Vector3.up * 0.02f;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
-                if (unit.IsAlive)
+                if (unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
-                    // Created by ChatGPT/Codex: W's corners turn faster than the ordinary run rotation.
+                    // Created by ChatGPT/Codex: W's corners and Master manifestations turn without lag.
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
-                    bool zigzag = (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
+                    bool snapTurn = unit.Kind != UnitKind.Hero
+                        || (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
                         || ZenitsuR.Of(unit)?.Sequencing == true || ZenitsuT.Of(unit)?.Sequencing == true;
-                    e.Transform.rotation = zigzag ? rotation
+                    e.Transform.rotation = snapTurn ? rotation
                         : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime);
                 }
 
-                var drawnWorld = usePredicted ? world : remote.World;
                 if (e.Resync) { MarkSeen(e, drawnWorld, unit); e.Resync = false; }
-                bool hidden = unit.IsInvisible && ownUnit != null && unit.Team != ownUnit.Team;
-                ShowCastEvents(e, drawnWorld, unit, own, hidden);
+                bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
+                bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy) && !unit.IsAlive;
+                bool hidden = parkedMaster || despawnedCompanion || (unit.IsInvisible && ownUnit != null && unit.Team != ownUnit.Team);
+
+                ShowCastEvents(e, drawnWorld, unit, localOwned, hidden);
                 // Created by ChatGPT/Codex: windup, swing and recovery do not masquerade as new casts.
                 ShowHeavySlash(e, unit, hidden);
                 // Created by ChatGPT/Codex: a miss preserves the frozen pose during the first part of its stun.
                 ShowBoostDash(e, unit, hidden);
+                ShowIkkiCombo(e, unit, hidden, ownHeroUnit);
+                bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, speed);
+                ShowKiritsuguMark(e, unit, hidden);
                 // Created by ChatGPT/Codex: read the charge and dash from the drawn simulation timeline.
                 bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
                 zenitsuActing |= ShowZenitsuFinisher(e, unit, hidden);
                 // Created by ChatGPT/Codex.
-                zenitsuActing |= ShowZenitsuE(e, unit, hidden, own);
+                zenitsuActing |= ShowZenitsuE(e, unit, hidden, ownHeroUnit);
                 // Created by ChatGPT/Codex.
-                zenitsuActing |= ShowZenitsuF(e, unit, hidden, own, ownUnit);
+                zenitsuActing |= ShowZenitsuF(e, unit, hidden, ownHeroUnit, ownUnit);
                 // Created by ChatGPT/Codex.
                 ShowZenitsuR(e, unit, hidden);
                 // Created by ChatGPT/Codex.
                 ShowZenitsuT(e, unit, hidden);
                 // Created by ChatGPT/Codex.
-                zenitsuActing |= ShowZenitsuCombo(e, unit, hidden, own);
-                if (own) OwnCombo = ZenitsuCombo.Of(unit);
+                zenitsuActing |= ShowZenitsuCombo(e, unit, hidden, ownHeroUnit);
+                if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
                 if (ZenitsuD.Of(unit) is ZenitsuD d) thunderclapMarks.UnionWith(d.MarkedTargets);
                 // A cast ended without completing (stun, death) drops its clip at once.
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick;
-                bool acting = unit.IsAlive && (zenitsuActing || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold
+                bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
+                bool acting = unit.IsAlive && !downedMaster && (masterActing || zenitsuActing || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold
                     || (!unit.IsStunned && !interrupted && (Time.time < e.ActionUntil || PlayOut(e, unit))));
-                if (!acting)
-                    Play(e, !unit.IsAlive ? "death"
+                if (!acting && !parkedMaster && !despawnedCompanion)
+                    Play(e, (!unit.IsAlive || downedMaster) ? "death"
                         : unit.Dash != null ? "spell_one"
                         : !unit.IsStunned && speed > RunThreshold ? "walk"
-                        : "stand");
+                        : "stand", unit.IsAlive && !downedMaster ? unit.TimeScale : 1f);
+                else if ((parkedMaster || despawnedCompanion) && e.Clip != null)
+                {
+                    if (e.Animation != null) e.Animation.Stop();
+                    e.Clip = null;
+                }
 
                 FreezeDashClip(e, unit);
 
-                if (own) Own = e.Transform;
-                // Lua modifier_custom_invisible: enemies do not see the unit.
-                // shortcut: allies see it as usual; Dota draws it translucent for them.
-                // Created by ChatGPT/Codex: lightning replaces the full-charge mesh, but the hero is still targetable.
-                bool meshHidden = hidden || (ZenitsuChargedDash.IsFullDash(unit) && e.ZenitsuEffect != null)
+                if (localOwned && unit.Kind == UnitKind.Master && playerInput?.ControllingMaster == true
+                    && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
+                {
+                    Own = e.Transform;
+                }
+                else if (ownHeroUnit && Own == null)
+                {
+                    Own = e.Transform;
+                }
+
+                bool heraclesHidden = unit.Loadout == Loadouts.HeraclesSummon
+                    && HeraclesCharge.Of(drawnWorld.GetUnit(unit.OwnerUnitId))?.Stage == HeraclesStage.Appear;
+                bool kiritsuguDashHidden = unit.Loadout == Loadouts.Kiritsugu && Time.time < e.KiritsuguHideUntil;
+                bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden
+                    || (ZenitsuChargedDash.IsFullDash(unit) && e.ZenitsuEffect != null)
                     || (unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     // Created by ChatGPT/Codex: the combo is represented by blink and lightning particles throughout flight.
                     || ZenitsuCombo.Of(unit)?.Hidden == true
@@ -330,12 +493,15 @@ namespace Fbt.View
                     if (e.Bodygroups != null) e.Bodygroups.SetMeshHidden(meshHidden, e.Renderers);
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
-                e.Hidden = hidden || unit.IsComboProtected;
-                e.Ring.enabled = !e.Hidden && GameSettings.Current.SelectionRings;
-                if (own && e.ComboMusic != null && e.ComboMusic.isPlaying) ownComboMusicPlaying = true;
-                block.SetColor("_BaseColor", !unit.IsAlive ? DeadColor
-                    : unit.IsStunned ? StunColor
-                    : own ? OwnColor
+                e.HiddenByInvisibility = hidden;
+                e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
+                e.Hidden = hidden || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
+                e.Ring.enabled = !hidden && !e.HiddenInSky && unit.Kind != UnitKind.Summon && !downedMaster && GameSettings.Current.SelectionRings;
+                if (ownHeroUnit && e.ComboMusic != null && e.ComboMusic.isPlaying) ownComboMusicPlaying = true;
+                bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
+                block.SetColor("_BaseColor", (!unit.IsAlive || downedMaster) ? DeadColor
+                    : ownHeroUnit ? OwnColor
+                    : sameTeam ? AllyColor
                     : EnemyColor);
                 e.Ring.SetPropertyBlock(block);
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
@@ -395,6 +561,7 @@ namespace Fbt.View
             e.SeenDashAbility = unit.LastDashAbility;
             e.SeenParry = unit.LastParriedTick;
             e.SeenBlink = unit.LastBlinkTick;
+            e.SeenDefenseTick = drawnWorld.Tick;
             // Created by ChatGPT/Codex.
             e.SeenPassiveProc = IkkiD.Of(unit)?.LastProcTick ?? -1;
             // Created by ChatGPT/Codex: joining or changing controlled heroes does not replay old T impacts.
@@ -407,6 +574,10 @@ namespace Fbt.View
             var ff = IkkiFF.Of(unit);
             e.SeenFFSequence = ff?.SequenceId ?? 0; e.SeenFFStrike = ff?.StrikeEvent ?? 0;
             e.FFStage = BoostDashStage.None;
+            var ikkiG = IkkiCombo.Of(unit);
+            e.SeenIkkiComboCast = ikkiG?.CastEvent ?? 0;
+            e.SeenIkkiComboActivate = ikkiG?.ActivateEvent ?? 0;
+            e.IkkiComboCasting = false;
             // Created by ChatGPT/Codex: historical contacts are silent on join and when switching test heroes.
             e.HeardFFVictims.Clear();
             if (ff != null) e.HeardFFVictims.UnionWith(ff.HitTargetIds);
@@ -442,6 +613,46 @@ namespace Fbt.View
             e.SeenFStrike = godspeed?.LastStrikeTick ?? -1;
             e.HeardGodspeedVictims.Clear();
             if (godspeed != null) e.HeardGodspeedVictims.UnionWith(godspeed.HitTargets);
+
+            e.SeenSealQPreview = SealDelayedTeleport.Of(unit)?.PreviewEvent ?? 0;
+            e.SeenSealQArrival = SealDelayedTeleport.Of(unit)?.ArrivalEvent ?? 0;
+            e.SeenSealW = SealShortTeleport.Of(unit)?.TeleportEvent ?? 0;
+            e.SeenSealE = SealRecoveryBurst.Of(unit)?.BurstEvent ?? 0;
+            e.SeenSealD = SealProtection.Of(unit)?.ProtectEvent ?? 0;
+
+            var ks = KiritsuguShot.Of(unit);
+            e.SeenKiritsuguDash = ks?.DashEvent ?? 0;
+            e.SeenKiritsuguShot = ks?.ShotEvent ?? 0;
+            e.SeenKiritsuguHit = ks?.HitEvent ?? 0;
+            e.KiritsuguHideUntil = 0f;
+
+            var rb = RinBarrage.Of(unit);
+            e.SeenRinStart = rb?.CastStartEvent ?? 0;
+            e.SeenRinShot = rb?.ShotEvent ?? 0;
+            e.SeenRinStones = rb?.StonesReleaseEvent ?? 0;
+            e.SeenRinHit = rb?.HitEvent ?? 0;
+            e.SeenRinAnimCycle = -1;
+
+            var ib = IlyasvielBlessing.Of(unit);
+            e.SeenIlyaStart = ib?.CastStartEvent ?? 0;
+            e.SeenIlyaComplete = ib?.CompleteEvent ?? 0;
+
+            var hc = HeraclesCharge.Of(unit);
+            e.SeenHeraclesSummon = hc?.SummonEvent ?? 0;
+            e.SeenHeraclesRoar = hc?.RoarEvent ?? 0;
+            e.SeenHeraclesSlam = hc?.SlamEvent ?? 0;
+            e.SeenHeraclesStage = hc?.Stage ?? HeraclesStage.None;
+
+            var ld = LenDream.Of(unit);
+            var lcd = LenCatDash.Of(unit);
+            var ls = LenSwap.Of(unit);
+            e.SeenLenSummon = ld?.SummonEvent ?? 0;
+            e.SeenLenCatDash = lcd?.CatDashEvent ?? 0;
+            e.SeenLenCatHit = lcd?.CatHitEvent ?? 0;
+            e.SeenLenPause = lcd?.PauseEvent ?? 0;
+            e.SeenLenCarry = lcd?.CarryDashEvent ?? 0;
+            e.SeenLenTrapHit = lcd?.TrapHitEvent ?? 0;
+            e.SeenLenSwap = ls?.SwapEvent ?? 0;
         }
 
         /// <summary>
@@ -500,6 +711,17 @@ namespace Fbt.View
                             {
                                 bool shifted = e.SeenBlink >= 0 && ev.Tick - e.SeenBlink < 6;
                                 e.SeenBlink = ev.Tick;
+                                if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
+                            }
+                            break;
+                        case SimEventKind.DefenseBlocked:
+                        case SimEventKind.DefenseParried:
+                        case SimEventKind.DefensePierced:
+                            if (ev.Tick > e.SeenDefenseTick || ev.Kind != e.SeenDefenseKind)
+                            {
+                                bool shifted = ev.Kind == e.SeenDefenseKind && e.SeenDefenseTick >= 0 && ev.Tick - e.SeenDefenseTick < 6;
+                                e.SeenDefenseTick = ev.Tick;
+                                e.SeenDefenseKind = ev.Kind;
                                 if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
                             }
                             break;
@@ -569,13 +791,33 @@ namespace Fbt.View
                         }
                         else e.ActionUntil = 0f;
                     }
+                    if (!hidden && ev.DashEnd == DashEnd.Collide)
+                        AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.65f), CombatCalloutKind.Clash);
                     if (!hidden && ev.DashEnd == DashEnd.Hit && visual?.HitEffect != null) Spawn(e, unit, visual.HitEffect, true, null);
                     if (!hidden && finished && visual?.FinishEffect != null) Spawn(e, unit, visual.FinishEffect, false, visual.SetFinishControlPoints);
                     if (finished && own && visual != null && visual.FinishShake > 0f) FollowCamera.Shake(visual.FinishShake, visual.FinishShakeSeconds);
                     break;
                 }
                 case SimEventKind.Parry:
-                    if (!hidden) Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
+                    if (!hidden)
+                    {
+                        if (ev.Position != default)
+                            VfxPlayer.Play(AbilityVisual.ParryEffect, WorldScale.ToWorld(ev.Position), Quaternion.identity);
+                        else Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
+                    }
+                    break;
+                case SimEventKind.DefenseBlocked:
+                    if (!hidden) AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.72f), CombatCalloutKind.Block);
+                    break;
+                case SimEventKind.DefenseParried:
+                    if (!hidden)
+                    {
+                        Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
+                        AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Parry);
+                    }
+                    break;
+                case SimEventKind.DefensePierced:
+                    if (!hidden) AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Pierce);
                     break;
                 case SimEventKind.Blink:
                     if (!hidden)
@@ -595,7 +837,9 @@ namespace Fbt.View
         sealed class ProjectileView
         {
             public VfxPlayer.Effect Effect;
-            public bool NearEnd, Seen;
+            public Vector3 LastPos;
+            public Quaternion LastRot = Quaternion.identity;
+            public bool NearEnd, Seen, StopOnDestroy, IsRinShot;
         }
 
         // Separate maps: ids are the same counter in both worlds, a round trip apart, so they can collide.
@@ -613,12 +857,33 @@ namespace Fbt.View
             foreach (var v in projectileViews.Values) v.Seen = false;
             foreach (var p in world.Projectiles)
             {
-                if ((p.SourceId == ownUnitId) != own) continue;
                 var source = world.GetUnit(p.SourceId);
+                if (IsLocalOwned(world, source, ownUnitId) != own) continue;
+                var visual = source != null ? Visual(source, p.AbilityIndex) : null;
+                float heightOffset = (visual?.ProjectileHeight ?? 0f) * WorldScale.MetersPerUnit;
                 if (!projectileViews.TryGetValue(p.Id, out var view))
                 {
-                    var path = source != null ? Visual(source, p.AbilityIndex)?.ProjectileEffect : null;
-                    view = new ProjectileView { Effect = path != null ? VfxPlayer.Play(path, WorldScale.ToWorld(p.Position), Quaternion.identity) : null };
+                    string path = visual?.ProjectileEffect;
+                    bool isRinShot = false;
+                    if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.Abilities.Count
+                        && source.Abilities[p.AbilityIndex] is RinBarrage rb)
+                    {
+                        bool stone = Mathf.Abs(p.Params.Radius - rb.StonesRadius) < 0.5f;
+                        path = stone ? AbilityVisual.RinStoneEffect : AbilityVisual.RinShotEffect;
+                        isRinShot = !stone;
+                    }
+                    var spawnPos = WorldScale.ToWorld(p.Position) + Vector3.up * heightOffset;
+                    var spawnDir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                    var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
+                    var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
+                    view = new ProjectileView
+                    {
+                        Effect = fx,
+                        LastPos = spawnPos,
+                        LastRot = spawnRot,
+                        StopOnDestroy = visual?.ProjectileStopOnDestroy == true,
+                        IsRinShot = isRinShot,
+                    };
                     projectileViews.Add(p.Id, view);
                 }
                 view.Seen = true;
@@ -628,15 +893,16 @@ namespace Fbt.View
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
                 // Created by ChatGPT/Codex: attached particles slow with the projectile, including their lifetime.
                 view.Effect.TimeScale = scale;
-                var pos = WorldScale.ToWorld(p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled));
+                var pos = WorldScale.ToWorld(p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled))
+                    + Vector3.up * heightOffset;
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
-                var rot = Quaternion.LookRotation(dir);
-                // CP0 only at the spawn (VfxPlayer.Play): an effect may bind it to a model it draws (ikki_e_main's
-                // ghost sword, C_OP_SetControlPointsToModelParticles); Lua also sets it each tick, assumed to lose to that binding in Dota.
-                // TimeScale already scales the particle step dt, so CP1/CP2 keep unscaled p.CurrentSpeed.
+                var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
+                view.LastPos = pos;
+                view.LastRot = rot;
+                float visualSpeed = visual != null && visual.ProjectileVisualSpeed > 0f ? visual.ProjectileVisualSpeed : p.CurrentSpeed;
                 view.Effect.SetControlPoint(3, pos, rot);
-                view.Effect.SetControlPoint(1, pos + dir * (Mathf.Max(p.CurrentSpeed, 1f) * WorldScale.MetersPerUnit), rot);
-                VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed, 0f, 0f));
+                view.Effect.SetControlPoint(1, pos + dir * (Mathf.Max(visualSpeed, 1f) * WorldScale.MetersPerUnit), rot);
+                VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(visualSpeed, 0f, 0f));
             }
             deadProjectiles.Clear();
             foreach (var kv in projectileViews)
@@ -645,7 +911,10 @@ namespace Fbt.View
                 deadProjectiles.Add(kv.Key);
                 var effect = kv.Value.Effect;
                 if (effect == null || !effect.IsAlive) continue;
-                if (kv.Value.NearEnd) effect.Stop(); else effect.Destroy();
+                if (kv.Value.IsRinShot && !kv.Value.NearEnd)
+                    effect.SetControlPoint(4, kv.Value.LastPos, kv.Value.LastRot);
+                if (kv.Value.NearEnd || kv.Value.StopOnDestroy) effect.Stop();
+                else effect.Destroy();
             }
             for (int i = 0; i < deadProjectiles.Count; i++) projectileViews.Remove(deadProjectiles[i]);
         }
@@ -684,6 +953,7 @@ namespace Fbt.View
             e.PlayingOut = false;
             state.speed = speed;
             state.time = 0f;
+            e.Bodygroups?.ApplyAt(state.clip, 0f);
             e.Animation.CrossFade(clip, Fade(e));
             e.Clip = clip;
             return true;
@@ -777,13 +1047,22 @@ namespace Fbt.View
             if (victimId >= 0 && victimId < entries.Count && !entries[victimId].Hidden) PlaySound(entries[victimId], "YH-hit");
         }
 
-        static void Play(Entry e, string clip)
+        static void Play(Entry e, string clip, float speed = 1f)
         {
-            if (e.Clip == clip || e.Animation == null || e.Animation[clip] == null) return;
-            float fade = Fade(e);
-            e.Clip = clip;
-            e.Animation[clip].speed = 1f;
-            e.Animation.CrossFade(clip, fade);
+            if (e.Animation == null) return;
+            if (e.Animation[clip] == null)
+            {
+                if (clip != "stand" && e.Animation["stand"] != null) clip = "stand";
+                else return;
+            }
+            if (e.Clip != clip)
+            {
+                float fade = Fade(e);
+                e.Clip = clip;
+                e.Bodygroups?.ApplyAt(e.Animation[clip].clip, 0f);
+                e.Animation.CrossFade(clip, fade);
+            }
+            e.Animation[clip].speed = speed;
         }
 
         void CleanupEntry(Entry e, int id, bool dropTimed)
@@ -793,6 +1072,22 @@ namespace Fbt.View
             ClearZenitsuEffect(e);
             e.BoostDashSword?.Destroy(); e.BoostDashSword = null;
             e.BoostFx?.Destroy(); e.BoostFx = null;
+            e.IkkiComboRings?.Destroy(); e.IkkiComboRings = null;
+            e.IkkiComboOverlay?.Destroy(); e.IkkiComboOverlay = null;
+            e.SealQPreview?.Destroy(); e.SealQPreview = null;
+            e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
+            e.IlyaCastFx?.Destroy(); e.IlyaCastFx = null;
+            e.HeraclesAppearFx?.Destroy(); e.HeraclesAppearFx = null;
+            e.HeraclesRoarFx?.Destroy(); e.HeraclesRoarFx = null;
+            e.HeraclesChargeFx?.Destroy(); e.HeraclesChargeFx = null;
+            e.KiritsuguHideUntil = 0f;
+            e.SeenRinAnimCycle = -1;
+            e.IkkiComboCasting = false;
+            if (e.IkkiComboMusicStarted)
+            {
+                if (e.ComboMusic != null) e.ComboMusic.Stop();
+                e.IkkiComboMusicStarted = false;
+            }
             e.ActionUntil = 0f;
             e.PlayOutRate = -1f;
             e.PlayingOut = false;
@@ -835,6 +1130,114 @@ namespace Fbt.View
             }
             foreach (var fx in timedEffects) fx.Effect.Destroy();
             timedEffects.Clear();
+        }
+
+        // Ikki G (ikki_g.lua): cast rings/wind following Ikki, owner-only screen-space red overlay, and combo music.
+        // shortcut: ikki_g_red_wave uses C_OP_RenderProjected (projected decals unsupported); start screen-space ikki_g_red_overlay directly.
+        void ShowIkkiCombo(Entry e, Unit unit, bool hidden, bool own)
+        {
+            var g = IkkiCombo.Of(unit);
+            if (g == null) return;
+            if (g.CastEvent < e.SeenIkkiComboCast) e.SeenIkkiComboCast = g.CastEvent;
+            if (g.ActivateEvent < e.SeenIkkiComboActivate) e.SeenIkkiComboActivate = g.ActivateEvent;
+
+            bool casting = !hidden && unit.IsAlive && unit.Casting == g;
+            if (g.CastEvent > e.SeenIkkiComboCast)
+            {
+                e.SeenIkkiComboCast = g.CastEvent;
+                if (e.IkkiComboMusicStarted)
+                {
+                    if (e.ComboMusic != null) e.ComboMusic.Stop();
+                    e.IkkiComboMusicStarted = false;
+                }
+            }
+
+            if (casting)
+            {
+                if (e.IkkiComboRings == null || !e.IkkiComboRings.IsAlive)
+                    e.IkkiComboRings = VfxPlayer.Play(AbilityVisual.IkkiComboRingsEffect, e.Transform.position, e.Transform.rotation);
+                if (e.IkkiComboRings != null)
+                {
+                    e.IkkiComboRings.TimeScale = unit.TimeScale;
+                    e.IkkiComboRings.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                }
+                if (e.Animation != null && e.Clip == "spell_channel" && e.Animation["spell_channel"] != null)
+                    e.Animation["spell_channel"].speed = unit.TimeScale;
+            }
+            else if (e.IkkiComboRings != null)
+            {
+                bool abort = g.LastCastAborted || !unit.IsAlive || hidden;
+                if (abort)
+                {
+                    e.IkkiComboRings.Destroy();
+                    if (e.IkkiComboCasting && e.Audio != null) e.Audio.Stop();
+                }
+                else e.IkkiComboRings.Stop();
+                e.IkkiComboRings = null;
+            }
+            e.IkkiComboCasting = casting;
+
+            var slow = unit.IsAlive ? IkkiComboTimeSlowModifier.Of(unit) : null;
+            bool music = slow != null && !hidden;
+            if (e.ComboMusic == null && music)
+            {
+                e.ComboMusic = e.Transform.gameObject.AddComponent<AudioSource>();
+                e.ComboMusic.playOnAwake = false;
+                e.ComboMusic.spatialBlend = 0f;
+            }
+            if (e.ComboMusic != null && e.IkkiComboMusicStarted)
+                e.ComboMusic.volume = GameSettings.Current.MusicVolume;
+
+            bool activated = g.ActivateEvent > e.SeenIkkiComboActivate;
+            if (activated) e.SeenIkkiComboActivate = g.ActivateEvent;
+
+            if (!music)
+            {
+                if (e.IkkiComboMusicStarted)
+                {
+                    if (e.ComboMusic != null) e.ComboMusic.Stop();
+                    e.IkkiComboMusicStarted = false;
+                }
+            }
+            else if (!e.IkkiComboMusicStarted || activated)
+            {
+                e.IkkiComboMusicStarted = true;
+                string ostKey = Random.Range(0, 2) == 0 ? "Ikki/YH-G_ost" : "Ikki/YH_G_ost2";
+                if (!soundClips.TryGetValue(ostKey, out var ostClip))
+                    soundClips[ostKey] = ostClip = Resources.Load<AudioClip>("Audio/" + ostKey);
+                if (ostClip != null)
+                {
+                    e.ComboMusic.clip = ostClip;
+                    e.ComboMusic.volume = GameSettings.Current.MusicVolume;
+                    e.ComboMusic.Play();
+                }
+            }
+
+            bool showOverlay = own && slow != null;
+            if (showOverlay)
+            {
+                if (activated && e.IkkiComboOverlay != null)
+                {
+                    e.IkkiComboOverlay.Destroy();
+                    e.IkkiComboOverlay = null;
+                }
+                if (e.IkkiComboOverlay == null || !e.IkkiComboOverlay.IsAlive)
+                {
+                    e.IkkiComboOverlay = VfxPlayer.Play(AbilityVisual.IkkiComboRedOverlayEffect, Vector3.zero, Quaternion.identity);
+                    if (e.IkkiComboOverlay != null)
+                    {
+                        float realDuration = Mathf.Max(slow.Remaining / Mathf.Max(0.0001f, unit.TimeScale), 0.1f);
+                        VfxPlayer.SetControlPointValue(e.IkkiComboOverlay, 1, Vector3.zero);
+                        VfxPlayer.SetControlPointValue(e.IkkiComboOverlay, 2, new Vector3(realDuration, 0f, 0f));
+                        e.IkkiComboOverlay.TimeScale = 1f;
+                    }
+                }
+            }
+            else if (e.IkkiComboOverlay != null)
+            {
+                e.IkkiComboOverlay.Stop();
+                e.IkkiComboOverlay = null;
+            }
         }
 
         // Created by ChatGPT/Codex: one uninterrupted spell_channel_two, with a separate clock per dash stage.
@@ -1501,15 +1904,585 @@ namespace Fbt.View
             e.ZenitsuEffectPath = null;
         }
 
-        // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
-        Entry Create(int id, string loadout)
+        void ShowKiritsuguMark(Entry e, Unit unit, bool hidden)
         {
-            var go = Instantiate(loadout == Loadouts.Zenitsu ? zenitsuModel : unitModel, transform);
+            bool marked = !hidden && unit.IsTargetable && KiritsuguBulletModifier.Of(unit) != null;
+            if (marked)
+            {
+                var overhead = e.Transform.position + Vector3.up * (e.HeadHeight + 0.35f);
+                if (e.KiritsuguMark == null || !e.KiritsuguMark.IsAlive)
+                    e.KiritsuguMark = VfxPlayer.Play(AbilityVisual.KiritsuguMarkEffect, overhead, Quaternion.identity);
+                if (e.KiritsuguMark != null)
+                {
+                    e.KiritsuguMark.TimeScale = unit.TimeScale;
+                    e.KiritsuguMark.SetControlPoint(0, overhead, Quaternion.identity);
+                }
+            }
+            else if (e.KiritsuguMark != null)
+            {
+                if (hidden || !unit.IsAlive) e.KiritsuguMark.Destroy();
+                else e.KiritsuguMark.Stop();
+                e.KiritsuguMark = null;
+            }
+        }
+
+        bool ShowMasterAndCompanions(Entry e, Simulation drawnWorld, Unit unit, bool localOwned, bool hidden, Unit viewer, float speed)
+        {
+            if (unit.Kind == UnitKind.Summon && unit.Loadout == Loadouts.HeraclesSummon)
+                return ShowHeraclesSummon(e, drawnWorld, unit, localOwned, hidden);
+            if (unit.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy)
+                return ShowHeroDecoy(e, drawnWorld, unit, hidden, speed);
+            if (unit.Kind != UnitKind.Master) return false;
+
+            var hero = drawnWorld.GetHero(unit);
+            var heroEntry = hero != null && hero.Id >= 0 && hero.Id < entries.Count ? entries[hero.Id] : null;
+            bool heroVisible = heroEntry != null && !heroEntry.HiddenByInvisibility && heroEntry.Transform.gameObject.activeSelf;
+
+            // Common Command Seals (Q, W, E, D)
+            if (SealDelayedTeleport.Of(unit) is SealDelayedTeleport sq)
+            {
+                if (sq.PreviewEvent < e.SeenSealQPreview) e.SeenSealQPreview = sq.PreviewEvent;
+                if (sq.ArrivalEvent < e.SeenSealQArrival) e.SeenSealQArrival = sq.ArrivalEvent;
+                bool allyView = viewer != null && unit.Team == viewer.Team;
+                if (sq.PreviewEvent > e.SeenSealQPreview)
+                {
+                    e.SeenSealQPreview = sq.PreviewEvent;
+                    e.SealQPreview?.Destroy();
+                    e.SealQPreview = null;
+                    if (allyView && sq.PendingRemaining > 0f && heroEntry != null)
+                    {
+                        var dest = WorldScale.ToWorld(sq.Destination);
+                        var fwd = new Vector3(sq.PreviewFacing.X, 0f, sq.PreviewFacing.Y);
+                        var rot = fwd.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(fwd) : Quaternion.identity;
+                        var fx = VfxPlayer.Play(AbilityVisual.SealQPreviewEffect, dest, rot);
+                        if (fx != null)
+                        {
+                            BindParticleModel(fx, heroEntry);
+                            fx.SetControlPoint(0, dest, rot);
+                            fx.SetControlPoint(1, dest, rot);
+                            VfxPlayer.SetControlPointValue(fx, 2, Vector3.one * 255f);
+                            VfxPlayer.SetControlPointValue(fx, 4, new Vector3(1f, 0f, 0f));
+                            fx.SetControlPoint(5, dest, rot);
+                            e.SealQPreview = fx;
+                        }
+                    }
+                }
+                if (sq.PendingRemaining <= 0f && e.SealQPreview != null)
+                {
+                    e.SealQPreview.Stop();
+                    e.SealQPreview = null;
+                }
+                if (sq.ArrivalEvent > e.SeenSealQArrival)
+                {
+                    e.SeenSealQArrival = sq.ArrivalEvent;
+                    if (heroVisible)
+                        SpawnTimed(AbilityVisual.SealQWEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                }
+            }
+
+            if (SealShortTeleport.Of(unit) is SealShortTeleport sw)
+            {
+                if (sw.TeleportEvent < e.SeenSealW) e.SeenSealW = sw.TeleportEvent;
+                if (sw.TeleportEvent > e.SeenSealW)
+                {
+                    e.SeenSealW = sw.TeleportEvent;
+                    if (heroVisible)
+                        SpawnTimed(AbilityVisual.SealQWEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                }
+            }
+
+            if (SealRecoveryBurst.Of(unit) is SealRecoveryBurst se)
+            {
+                if (se.BurstEvent < e.SeenSealE) e.SeenSealE = se.BurstEvent;
+                if (se.BurstEvent > e.SeenSealE)
+                {
+                    e.SeenSealE = se.BurstEvent;
+                    if (heroVisible)
+                    {
+                        PlaySound(heroEntry, "Masters/e_seal");
+                        SpawnTimed(AbilityVisual.SealEEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                    }
+                }
+            }
+
+            if (SealProtection.Of(unit) is SealProtection sd)
+            {
+                if (sd.ProtectEvent < e.SeenSealD) e.SeenSealD = sd.ProtectEvent;
+                if (sd.ProtectEvent > e.SeenSealD)
+                {
+                    e.SeenSealD = sd.ProtectEvent;
+                    if (heroVisible)
+                    {
+                        var hitAt = heroEntry.HitLocation != null ? heroEntry.HitLocation : heroEntry.Transform;
+                        var fx = SpawnTimed(AbilityVisual.SealDEffect, hero, hero.Id, hitAt, 2f, hitAt.position, hitAt.rotation, boneAttachment: heroEntry.HitLocation != null);
+                        fx?.SetControlPoint(1, hitAt.position, hitAt.rotation);
+                    }
+                }
+            }
+
+            // Kiritsugu
+            if (KiritsuguShot.Of(unit) is KiritsuguShot ks)
+            {
+                if (ks.DashEvent < e.SeenKiritsuguDash) e.SeenKiritsuguDash = ks.DashEvent;
+                if (ks.ShotEvent < e.SeenKiritsuguShot) e.SeenKiritsuguShot = ks.ShotEvent;
+                if (ks.HitEvent < e.SeenKiritsuguHit) e.SeenKiritsuguHit = ks.HitEvent;
+
+                if (ks.DashEvent > e.SeenKiritsuguDash)
+                {
+                    e.SeenKiritsuguDash = ks.DashEvent;
+                    if (!hidden)
+                    {
+                        // kiritsugu_f.lua KIRITSUGU_DASH_HIDE_SOURCE: hide caster mesh 0.03s so the afterimage trail leads his arrival.
+                        e.KiritsuguHideUntil = Time.time + 0.03f;
+                        PlaySound(e, "Masters/kiritsugu_f");
+                        var dashFx = SpawnTimed(AbilityVisual.KiritsuguDashEffect, unit, unit.Id, e.Transform, 1.0f, e.Transform.position, e.Transform.rotation);
+                        if (dashFx != null)
+                        {
+                            BindParticleModel(dashFx, e);
+                            dashFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                            dashFx.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
+                        }
+                        if (!ks.IsAmbush) PlayFromStart(e, "spell_5", (1.33f / 1.1f) * unit.TimeScale);
+                        else PlayFromStart(e, "spell_7", 0f);
+                    }
+                }
+                if (ks.ShotEvent > e.SeenKiritsuguShot)
+                {
+                    e.SeenKiritsuguShot = ks.ShotEvent;
+                    if (!hidden)
+                    {
+                        var gun = e.Gun != null ? e.Gun : e.Transform;
+                        var flash = SpawnTimed(AbilityVisual.KiritsuguBulletStartEffect, unit, unit.Id, gun, 0.8f, gun.position, e.Transform.rotation, boneAttachment: e.Gun != null);
+                        flash?.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
+                        if (e.Clip == "spell_7" && e.Animation?["spell_7"] is AnimationState ambSt) ambSt.speed = unit.TimeScale;
+                    }
+                }
+                if (ks.HitEvent > e.SeenKiritsuguHit)
+                {
+                    e.SeenKiritsuguHit = ks.HitEvent;
+                    if (ks.LastHitUnitId >= 0 && ks.LastHitUnitId < entries.Count)
+                    {
+                        var vic = entries[ks.LastHitUnitId];
+                        if (!vic.Hidden && vic.Transform.gameObject.activeSelf)
+                        {
+                            var hitPos = vic.HitLocation != null ? vic.HitLocation.position : vic.Transform.position + Vector3.up * 1.1f;
+                            var back = new Vector3(-ks.LastHitDirection.X, 0f, -ks.LastHitDirection.Y);
+                            var hitRot = back.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(back) : Quaternion.identity;
+                            var blood = SpawnTimed(AbilityVisual.KiritsuguHitEffect, unit, -1, null, 2f, hitPos, hitRot);
+                            blood?.SetControlPoint(1, hitPos, hitRot);
+                        }
+                    }
+                }
+                if (unit.MasterState == MasterState.Active && !unit.IsStunned
+                    && (unit.Casting == ks || MasterCoreAbility.Of(unit)?.HasReturnTimer == true))
+                {
+                    if (unit.Casting == ks && ks.IsAmbush)
+                    {
+                        if (e.Clip != "spell_7") PlayFromStart(e, "spell_7", 0f);
+                        if (e.Animation?["spell_7"] is AnimationState st) { st.time = 0f; st.speed = 0f; }
+                        return true;
+                    }
+                    string kClip = e.Clip == "spell_7" ? "spell_7" : "spell_5";
+                    float kRate = (kClip == "spell_5" ? 1.33f / 1.1f : 1f) * unit.TimeScale;
+                    if (e.Animation?[kClip] is AnimationState kSt)
+                    {
+                        if (e.Clip != kClip) PlayFromStart(e, kClip, kRate);
+                        kSt.speed = kRate;
+                        return true;
+                    }
+                }
+            }
+
+            // Rin
+            if (RinBarrage.Of(unit) is RinBarrage rb)
+            {
+                if (rb.CastStartEvent < e.SeenRinStart) e.SeenRinStart = rb.CastStartEvent;
+                if (rb.ShotEvent < e.SeenRinShot) e.SeenRinShot = rb.ShotEvent;
+                if (rb.StonesReleaseEvent < e.SeenRinStones) e.SeenRinStones = rb.StonesReleaseEvent;
+                if (rb.HitEvent < e.SeenRinHit) e.SeenRinHit = rb.HitEvent;
+
+                if (rb.CastStartEvent > e.SeenRinStart)
+                {
+                    e.SeenRinStart = rb.CastStartEvent;
+                    e.SeenRinAnimCycle = -1;
+                    if (!hidden)
+                    {
+                        PlaySound(e, rb.StonesMode ? "Masters/rin_f_gem_voice" : "Masters/rin_f_voice");
+                        PlayFromStart(e, "rin2", 0.8f * unit.TimeScale);
+                    }
+                }
+                if (rb.ShotEvent > e.SeenRinShot)
+                {
+                    e.SeenRinShot = rb.ShotEvent;
+                    if (!hidden)
+                    {
+                        PlaySound(e, "Masters/rin_f");
+                        var gun = e.Gun != null ? e.Gun : e.Transform;
+                        var flash = SpawnTimed(AbilityVisual.RinShotStartEffect, unit, -1, gun, 0.5f, gun.position, e.Transform.rotation, boneAttachment: e.Gun != null);
+                        flash?.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
+                    }
+                }
+                if (rb.StonesReleaseEvent > e.SeenRinStones)
+                {
+                    e.SeenRinStones = rb.StonesReleaseEvent;
+                    if (!hidden) PlaySound(e, "Masters/rin_f_gem");
+                }
+                if (rb.HitEvent > e.SeenRinHit)
+                {
+                    e.SeenRinHit = rb.HitEvent;
+                    if (rb.LastHitUnitId >= 0 && rb.LastHitUnitId < entries.Count && !entries[rb.LastHitUnitId].Hidden)
+                        PlaySound(entries[rb.LastHitUnitId], "Masters/rin_f_hit");
+                }
+                if (unit.MasterState == MasterState.Active && unit.Casting == rb)
+                {
+                    float total = rb.StonesMode ? rb.StonesCastTime : rb.CastTime;
+                    float elapsed = Mathf.Max(0f, total - unit.CastRemaining);
+                    if (elapsed < RinBarrage.JumpDuration)
+                    {
+                        e.SeenRinAnimCycle = -1;
+                        Play(e, "rin2", 0.8f * unit.TimeScale);
+                    }
+                    else if (rb.StonesMode)
+                    {
+                        float stonesWindow = Mathf.Max(0.05f, rb.StonesCastTime - RinBarrage.JumpDuration);
+                        float stonesRate = (RinBarrage.StonesReleaseTime / stonesWindow) * unit.TimeScale;
+                        if (e.SeenRinAnimCycle != 10 || e.Clip != "rin_stones")
+                        {
+                            e.SeenRinAnimCycle = 10;
+                            PlayFromStart(e, "rin_stones", stonesRate);
+                        }
+                        else Play(e, "rin_stones", stonesRate);
+                    }
+                    else
+                    {
+                        // rin_f.lua: shot 1 primes at 0.20s (rate 1.0); shots 2, 3, 4 restart rin_shot at 0.48s, 0.73s, 0.98s (rate 25/22).
+                        const float firstRestart = 0.48f, shotInterval = 0.25f;
+                        int cycle = elapsed < firstRestart ? 0
+                            : Mathf.Min(3, 1 + Mathf.FloorToInt((elapsed - firstRestart) / shotInterval));
+                        float shotRate = (cycle == 0 ? 1f : 25f / 22f) * unit.TimeScale;
+                        if (e.SeenRinAnimCycle != cycle || e.Clip != "rin_shot")
+                        {
+                            e.SeenRinAnimCycle = cycle;
+                            PlayFromStart(e, "rin_shot", shotRate);
+                        }
+                        else if (e.Animation?["rin_shot"] is AnimationState rs)
+                        {
+                            rs.speed = shotRate;
+                        }
+                    }
+                    return true;
+                }
+                e.SeenRinAnimCycle = -1;
+            }
+
+            // Ilyasviel
+            if (IlyasvielBlessing.Of(unit) is IlyasvielBlessing ib)
+            {
+                if (ib.CastStartEvent < e.SeenIlyaStart) e.SeenIlyaStart = ib.CastStartEvent;
+                if (ib.CompleteEvent < e.SeenIlyaComplete) e.SeenIlyaComplete = ib.CompleteEvent;
+                float clipLen = e.Animation?["iliya_spell"] != null ? e.Animation["iliya_spell"].length : 0.7f;
+                // ilyasviel_f.lua: rate_multiplier = math.max(0.1, clip_duration / cast_duration - 0.15).
+                float ilyaRate = Mathf.Max(0.1f, clipLen / Mathf.Max(0.1f, ib.CastTime) - 0.15f) * unit.TimeScale;
+
+                if (ib.CastStartEvent > e.SeenIlyaStart)
+                {
+                    e.SeenIlyaStart = ib.CastStartEvent;
+                    if (!hidden) PlayFromStart(e, "iliya_spell", ilyaRate);
+                }
+                bool fxOn = ib.CastFxActive && heroVisible;
+                if (fxOn)
+                {
+                    if (e.IlyaCastFx == null || !e.IlyaCastFx.IsAlive)
+                        e.IlyaCastFx = VfxPlayer.Play(AbilityVisual.IlyaCastEffect, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                    if (e.IlyaCastFx != null)
+                    {
+                        e.IlyaCastFx.TimeScale = unit.TimeScale;
+                        e.IlyaCastFx.SetControlPoint(0, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                    }
+                }
+                else if (e.IlyaCastFx != null)
+                {
+                    if (ib.CompleteEvent > e.SeenIlyaComplete) e.IlyaCastFx.Stop();
+                    else e.IlyaCastFx.Destroy();
+                    e.IlyaCastFx = null;
+                }
+                if (ib.CompleteEvent > e.SeenIlyaComplete)
+                {
+                    e.SeenIlyaComplete = ib.CompleteEvent;
+                    if (heroVisible)
+                        SpawnTimed(AbilityVisual.IlyaCompleteEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                }
+                if (unit.MasterState == MasterState.Active && unit.Casting == ib)
+                {
+                    Play(e, "iliya_spell", ilyaRate);
+                    return true;
+                }
+            }
+
+            if (HeraclesCharge.Of(unit) is HeraclesCharge hc)
+            {
+                if (hc.SummonEvent < e.SeenHeraclesSummon) e.SeenHeraclesSummon = hc.SummonEvent;
+                if (hc.SummonEvent > e.SeenHeraclesSummon)
+                {
+                    e.SeenHeraclesSummon = hc.SummonEvent;
+                    if (!hidden) PlaySound(e, "Masters/iliya_q");
+                }
+            }
+
+            // Len
+            if (unit.Loadout == Loadouts.Len)
+            {
+                if (LenDream.Of(unit) is LenDream ld)
+                {
+                    if (ld.SummonEvent < e.SeenLenSummon) e.SeenLenSummon = ld.SummonEvent;
+                    if (ld.SummonEvent > e.SeenLenSummon)
+                    {
+                        e.SeenLenSummon = ld.SummonEvent;
+                        if (!hidden) PlaySound(e, "Masters/len_f");
+                    }
+                }
+                if (LenSwap.Of(unit) is LenSwap ls)
+                {
+                    if (ls.SwapEvent < e.SeenLenSwap) e.SeenLenSwap = ls.SwapEvent;
+                    if (ls.SwapEvent > e.SeenLenSwap) e.SeenLenSwap = ls.SwapEvent;
+                }
+                if (unit.MasterState == MasterState.LenLastStand)
+                {
+                    Play(e, "spell14", MasterCore.LenLastStandRate * unit.TimeScale);
+                    return true;
+                }
+                if (LenCatDash.Of(unit) is LenCatDash lcd)
+                {
+                    if (lcd.CatDashEvent < e.SeenLenCatDash) e.SeenLenCatDash = lcd.CatDashEvent;
+                    if (lcd.CatHitEvent < e.SeenLenCatHit) e.SeenLenCatHit = lcd.CatHitEvent;
+                    if (lcd.PauseEvent < e.SeenLenPause) e.SeenLenPause = lcd.PauseEvent;
+                    if (lcd.CarryDashEvent < e.SeenLenCarry) e.SeenLenCarry = lcd.CarryDashEvent;
+                    if (lcd.TrapHitEvent < e.SeenLenTrapHit) e.SeenLenTrapHit = lcd.TrapHitEvent;
+
+                    if (lcd.CatDashEvent > e.SeenLenCatDash)
+                    {
+                        e.SeenLenCatDash = lcd.CatDashEvent;
+                        if (!hidden)
+                        {
+                            var startPos = WorldScale.ToWorld(lcd.DashStartPosition);
+                            var dir = new Vector3(lcd.Direction.X, 0f, lcd.Direction.Y);
+                            var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : e.Transform.rotation;
+                            SpawnTimed(AbilityVisual.LenDashEffect, unit, -1, null, 2f, startPos, rot);
+                        }
+                    }
+                    if (lcd.CatHitEvent > e.SeenLenCatHit)
+                    {
+                        e.SeenLenCatHit = lcd.CatHitEvent;
+                        if (!hidden)
+                        {
+                            PlaySound(e, "Masters/len_f_attack_6");
+                            PlaySound(e, "Masters/len_f_attack_7");
+                        }
+                    }
+                    if (lcd.PauseEvent > e.SeenLenPause)
+                    {
+                        e.SeenLenPause = lcd.PauseEvent;
+                        if (!hidden)
+                        {
+                            PlayFromStart(e, "spell1", unit.TimeScale);
+                            SpawnTimed(AbilityVisual.LenSweepEffect, unit, unit.Id, e.Transform, 1.5f, e.Transform.position, e.Transform.rotation);
+                        }
+                    }
+                    if (lcd.CarryDashEvent > e.SeenLenCarry)
+                    {
+                        e.SeenLenCarry = lcd.CarryDashEvent;
+                        if (!hidden)
+                        {
+                            PlaySound(e, Random.Range(0, 2) == 0 ? "Masters/len_f_attack_1" : "Masters/len_f_attack_2");
+                            PlaySound(e, "Masters/len_f_attack_3");
+                            PlayFromStart(e, "spell14", 0.5f * unit.TimeScale);
+                        }
+                    }
+                    if (lcd.TrapHitEvent > e.SeenLenTrapHit)
+                    {
+                        e.SeenLenTrapHit = lcd.TrapHitEvent;
+                        if (lcd.LastTrapHitUnitId >= 0 && lcd.LastTrapHitUnitId < entries.Count)
+                        {
+                            var vic = entries[lcd.LastTrapHitUnitId];
+                            if (!vic.Hidden && vic.Transform.gameObject.activeSelf)
+                            {
+                                PlaySound(vic, "Masters/len_f_attack_clones");
+                                var at = vic.HitLocation != null ? vic.HitLocation : vic.Transform;
+                                SpawnTimed(AbilityVisual.LenHitImpulseEffect, unit, lcd.LastTrapHitUnitId, at, 2f, at.position, at.rotation, boneAttachment: vic.HitLocation != null);
+                            }
+                        }
+                    }
+                    if (unit.MasterState == MasterState.Active && lcd.Stage != LenDashStage.None)
+                    {
+                        float dashScale = unit.Dash?.Clock.Scale ?? 1f;
+                        if (lcd.Stage == LenDashStage.CatDash) Play(e, "walk", 0.5f * unit.TimeScale * dashScale);
+                        else if (lcd.Stage == LenDashStage.Pause) Play(e, "spell1", unit.TimeScale);
+                        else Play(e, "spell14", 0.5f * unit.TimeScale * dashScale);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        bool ShowHeraclesSummon(Entry e, Simulation drawnWorld, Unit heracles, bool localOwned, bool hidden)
+        {
+            var master = drawnWorld.GetUnit(heracles.OwnerUnitId);
+            var hc = HeraclesCharge.Of(master);
+            if (hc == null || !heracles.IsAlive || hc.Stage == HeraclesStage.None)
+            {
+                e.HeraclesAppearFx?.Destroy(); e.HeraclesAppearFx = null;
+                e.HeraclesRoarFx?.Destroy(); e.HeraclesRoarFx = null;
+                e.HeraclesChargeFx?.Destroy(); e.HeraclesChargeFx = null;
+                e.SeenHeraclesStage = HeraclesStage.None;
+                return false;
+            }
+            if (hc.RoarEvent < e.SeenHeraclesRoar) e.SeenHeraclesRoar = hc.RoarEvent;
+            if (hc.SlamEvent < e.SeenHeraclesSlam) e.SeenHeraclesSlam = hc.SlamEvent;
+
+            if (hc.Stage == HeraclesStage.Appear)
+            {
+                if (!hidden && (e.HeraclesAppearFx == null || !e.HeraclesAppearFx.IsAlive))
+                {
+                    e.HeraclesAppearFx = VfxPlayer.Play(AbilityVisual.HeraclesAppearEffect, e.Transform.position, e.Transform.rotation);
+                    BindParticleModel(e.HeraclesAppearFx, e);
+                }
+                if (e.HeraclesAppearFx != null)
+                {
+                    e.HeraclesAppearFx.TimeScale = heracles.TimeScale;
+                    e.HeraclesAppearFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                }
+                Play(e, "stand", heracles.TimeScale);
+                e.SeenHeraclesStage = hc.Stage;
+                return true;
+            }
+
+            if (e.HeraclesAppearFx != null)
+            {
+                e.HeraclesAppearFx.Stop();
+                e.HeraclesAppearFx = null;
+            }
+
+            if (hc.RoarEvent > e.SeenHeraclesRoar)
+            {
+                e.SeenHeraclesRoar = hc.RoarEvent;
+                if (!hidden)
+                {
+                    PlaySound(e, Random.Range(0, 2) == 0 ? "Masters/pupugus_rage_1" : "Masters/pupugus_rage_2");
+                    PlayFromStart(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale);
+                    e.HeraclesRoarFx?.Destroy();
+                    e.HeraclesRoarFx = VfxPlayer.Play(AbilityVisual.HeraclesRoarEffect, e.Transform.position, e.Transform.rotation);
+                    if (localOwned) FollowCamera.Shake(16f, 0.8f);
+                }
+            }
+            if (hc.Stage == HeraclesStage.Roar)
+            {
+                if (e.HeraclesRoarFx != null)
+                {
+                    e.HeraclesRoarFx.TimeScale = heracles.TimeScale;
+                    e.HeraclesRoarFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                }
+                Play(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale);
+                e.SeenHeraclesStage = hc.Stage;
+                return true;
+            }
+            if (e.HeraclesRoarFx != null) { e.HeraclesRoarFx.Stop(); e.HeraclesRoarFx = null; }
+
+            if (hc.Stage == HeraclesStage.Charge)
+            {
+                Play(e, "spell_two", heracles.TimeScale * (heracles.Dash?.Clock.Scale ?? 1f));
+                e.SeenHeraclesStage = hc.Stage;
+                return true;
+            }
+
+            string slamClip = hc.Carried ? "spell_five" : "spell_three";
+            if (e.SeenHeraclesStage != hc.Stage && hc.Stage == HeraclesStage.StrikeWindup)
+            {
+                PlayFromStart(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale);
+                if (!hidden && hc.Carried)
+                {
+                    e.HeraclesChargeFx?.Destroy();
+                    e.HeraclesChargeFx = VfxPlayer.Play(AbilityVisual.HeraclesChargeEffect, e.Transform.position, e.Transform.rotation);
+                }
+            }
+            if (hc.Stage == HeraclesStage.StrikeWindup && e.HeraclesChargeFx != null)
+            {
+                e.HeraclesChargeFx.TimeScale = heracles.TimeScale;
+                e.HeraclesChargeFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+            }
+            else if (e.HeraclesChargeFx != null)
+            {
+                e.HeraclesChargeFx.Stop();
+                e.HeraclesChargeFx = null;
+            }
+
+            if (hc.SlamEvent > e.SeenHeraclesSlam)
+            {
+                e.SeenHeraclesSlam = hc.SlamEvent;
+                if (!hidden)
+                {
+                    PlaySound(e, "Masters/pupugus_hit");
+                    var hitWorld = !hc.Carried && e.HandHit != null
+                        ? new Vector3(e.HandHit.position.x, WorldScale.GroundY(e.HandHit.position.x, e.HandHit.position.z), e.HandHit.position.z)
+                        : WorldScale.ToWorld(hc.HitPosition);
+                    SpawnTimed(AbilityVisual.HeraclesHitEffect, heracles, -1, null, 2f, hitWorld, Quaternion.identity);
+                    if (localOwned) FollowCamera.Shake(22f, 0.45f);
+                }
+            }
+
+            if (e.Animation?[slamClip] is AnimationState sState)
+            {
+                if (e.Clip != slamClip) Play(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale);
+                sState.speed = HeraclesCharge.StrikeAnimRate * heracles.TimeScale;
+            }
+            e.SeenHeraclesStage = hc.Stage;
+            return true;
+        }
+
+        bool ShowHeroDecoy(Entry e, Simulation drawnWorld, Unit decoy, bool hidden, float speed)
+        {
+            if (!decoy.IsAlive || hidden) return false;
+            var master = drawnWorld.GetUnit(decoy.OwnerUnitId);
+            var hero = drawnWorld.GetHero(decoy);
+            var swap = LenSwap.Of(master);
+            if (swap != null && hero != null && swap.DecoyCastAbilityIndex >= 0 && swap.DecoyCastAbilityIndex < hero.Abilities.Count)
+            {
+                var ability = hero.Abilities[swap.DecoyCastAbilityIndex];
+                bool boosted = CombatBoostModifier.Of(hero) != null;
+                var vis = AbilityVisual.For(ability, boosted);
+                string clip = ability is ZenitsuChargedDash || ability is ZenitsuF ? "spell9" : vis?.Clip;
+                if (clip != null && e.Animation?[clip] is AnimationState st)
+                {
+                    float poseScale = ability is ZenitsuF f && f.ChargeCastDuration > 0.01f ? st.length / f.ChargeCastDuration
+                        : ability is ZenitsuT zt && zt.CastTime > 0.01f ? st.length / zt.CastTime
+                        : ability is ZenitsuCombo zg && zg.CastTime > 0.01f ? st.length / zg.CastTime
+                        : vis?.Rate ?? 1f;
+                    float rate = poseScale * decoy.TimeScale;
+                    if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                    {
+                        float elapsed = swap.DecoyCastElapsed + Mathf.Max(0f, swap.DecoyDuration - swap.DecoyRemaining);
+                        st.time = Mathf.Min(elapsed * poseScale, Mathf.Max(0f, st.length - 0.01f));
+                        e.Bodygroups?.ApplyAt(st.clip, st.time);
+                    }
+                    st.speed = rate;
+                    return true;
+                }
+            }
+            Play(e, speed > RunThreshold ? "walk" : "stand", decoy.TimeScale);
+            return true;
+        }
+
+        // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
+        Entry Create(int id, string loadout, GameObject modelPrefab)
+        {
+            var prefab = modelPrefab != null ? modelPrefab : unitModel;
+            var go = Instantiate(prefab, transform);
             go.name = $"Unit {id}";
             var bg = go.AddComponent<Bodygroups>();
             var anim = go.GetComponent<Animation>();
             var renderers = go.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
+            if (anim?.clip != null) bg.ApplyAt(anim.clip, 0f);
 
             // Ground ring: team and state at a glance (own, enemy, stunned, dead).
             var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -1522,8 +2495,27 @@ namespace Fbt.View
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
-            var entry = new Entry { Loadout = loadout, ModelPrefab = loadout == Loadouts.Zenitsu ? zenitsuModel : unitModel,
+            var entry = new Entry { Loadout = loadout, ModelPrefab = prefab,
                 Transform = go.transform, Animation = anim, Bodygroups = bg, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = renderers, Resync = true };
+            float baseY = go.transform.position.y;
+            float maxTop = baseY + 1.65f;
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                if (renderers[r] == null || renderers[r] == ringRenderer || !renderers[r].enabled) continue;
+                var b = renderers[r].bounds;
+                // Ignore Blender 100x-scaled rootBone SMR world bounds (e.g. rin2.fbx, iliya.fbx) and fall back to skeleton height.
+                if (b.size.sqrMagnitude > 0.001f && b.size.y <= 5f)
+                    maxTop = Mathf.Max(maxTop, b.max.y);
+            }
+            if (maxTop <= baseY + 1.66f)
+            {
+                foreach (var bt in go.GetComponentsInChildren<Transform>(true))
+                {
+                    float by = bt.position.y;
+                    if (by > baseY && by - baseY <= 4f) maxTop = Mathf.Max(maxTop, by + 0.15f);
+                }
+            }
+            entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
             if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
             if (precachedLoadouts.Add(loadout ?? "")) VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
             // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
@@ -1546,6 +2538,8 @@ namespace Fbt.View
                 if (at.name == "attach_hitloc") entry.HitLocation = at;
                 // Created by ChatGPT/Codex.
                 if (at.name == "attach_breath") entry.Breath = at;
+                if (at.name == "attach_gun") entry.Gun = at;
+                if (at.name == "attach_hand_hit") entry.HandHit = at;
             }
             return entry;
         }

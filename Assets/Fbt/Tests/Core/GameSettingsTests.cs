@@ -101,6 +101,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(60, t.GetProperty("PickRadius").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowHealthBars").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowBarNumbers").GetValue(s));
+            Assert.AreEqual(true, t.GetProperty("ShowCombatText").GetValue(s));
             Assert.AreEqual(false, t.GetProperty("ShowPerformanceStats").GetValue(s));
             Assert.AreEqual(100, t.GetProperty("RenderScalePercent").GetValue(s));
             Assert.AreEqual(2, t.GetProperty("ShadowQuality").GetValue(s));

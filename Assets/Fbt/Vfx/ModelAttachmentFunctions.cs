@@ -135,7 +135,7 @@ namespace Fbt.Vfx
             return Vector3.Cross(mesh.Positions[mesh.Triangles[i + 1]] - mesh.Positions[mesh.Triangles[i]],
                 mesh.Positions[mesh.Triangles[i + 2]] - mesh.Positions[mesh.Triangles[i]]).Length() * 0.5f;
         }
-        static bool Skin(ParticleMesh mesh, int vertex, Matrix4x4[] pose, Matrix4x4 transform, out Vector3 point)
+        internal static bool Skin(ParticleMesh mesh, int vertex, Matrix4x4[] pose, Matrix4x4 transform, out Vector3 point)
         {
             point = Vector3.Zero;
             if ((uint)vertex >= mesh.Positions.Length) return false;

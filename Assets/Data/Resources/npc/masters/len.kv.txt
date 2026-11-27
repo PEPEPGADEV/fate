@@ -1,0 +1,75 @@
+"DOTAAbilities"
+{
+	"player_support_len_master_ability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "1"
+		"ScriptFile"                                "abilities/masters/len/len_f"
+		"AbilityTextureName"                        "custom/master/len/len_f"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"len_manifest_duration"                       "15"
+			"custom_cooldown"                           "30"
+			"upgraded_manifest_duration"                  "25"
+			"len_spawn_distance"                          "200"
+			"len_active_vision"                           "800"
+			"dash_agi_multiplier"                       "3"
+			"clone_agi_multiplier"                      "1.5"
+			"second_dash_combat_level"                  "2"
+			"dash_distance"                             "500"
+			"carry_distance"                            "650"
+			"dash_speed"                                "1995"
+			"carry_speed"                               "640"
+			"dash_radius"                               "128"
+			"dash_stun_duration"                        "1"
+			"trap_radius"                               "128"
+			"trap_stun_duration"                        "1.5"
+		}
+	}
+	// Upgraded Len: decoy swap while the cat is out. Lua hides it until the upgrade.
+	"player_support_len_swap"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/len/len_f"
+		"AbilityTextureName"                        "custom/master/len/len_f2"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"decoy_duration"                            "3"
+			"custom_cooldown"                           "5"
+			"invisibility_duration"                     "1.5"
+		}
+	}
+	// Cat Len's dash: native point cast so the engine turns her first. Not HIDDEN (orders to hidden
+	// abilities are rejected); custom_settings.js removes its HUD button.
+	"player_support_len_cat_dash"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/len/len_cat_dash"
+		"AbilityTextureName"                        "custom/master/len/len_f2"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+	}
+	"player_support_len_passive"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/len/len_passive"
+		"AbilityTextureName"                        "custom/master/len/len_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityManaCost"                           "0"
+	}
+}

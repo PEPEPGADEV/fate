@@ -1,0 +1,92 @@
+"DOTAAbilities"
+{
+	"player_support_teleport_delayed"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/player_support_teleports"
+		"AbilityTextureName"                        "custom/cmd_seal_1"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "1"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "60"
+			"delay"                                     "3"
+			"max_distance"                              "3000"
+		}
+	}
+	"player_support_teleport_short"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/player_support_teleports"
+		"AbilityTextureName"                        "custom/cmd_seal_2"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "1"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "90"
+			"max_distance"                              "1100"
+		}
+	}
+	"player_support_recovery_burst"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/player_support_recovery_burst"
+		"AbilityTextureName"                        "custom/cmd_seal_3"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "2"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "120"
+			"missing_health_pct"                        "25"
+			"stat_bonus"                                "15"
+			"stat_duration"                             "10"
+			"radius"                                    "300"
+			"knockback_distance"                        "300"
+			"knockback_duration"                        "0.2"
+			"stun_duration"                             "0.75"
+		}
+	}
+	"player_support_invulnerability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/player_support_invulnerability"
+		"AbilityTextureName"                        "custom/master/master_intervention"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "2"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "150"
+			"duration"                                  "0.5"
+		}
+	}
+	"player_support_mana_restore"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/player_support_unit"
+		"AbilityTextureName"                        "custom/cmd_seal_4"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			// Seconds per +1 mana; a master type's mana_interval (player_support_unit SUPPORT_TYPES) overrides it.
+			"interval"                                  "90"
+		}
+	}
+}

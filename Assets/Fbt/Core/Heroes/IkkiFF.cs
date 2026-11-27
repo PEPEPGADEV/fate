@@ -9,7 +9,7 @@ namespace Fbt.Core
     public enum BoostDashStage : byte { None, Windup, Strike, Hold }
 
     // ikki_f.lua: one animation and control lock across two separate dash clocks.
-    // shortcut: F-F is unlocked by F alone until the relic/item system exists; no combo slow yet.
+    // shortcut: F-F is unlocked by F alone until the relic/item system exists.
     public sealed class IkkiFF : Ability
     {
         public const string Name = "ikki_f_f";
@@ -93,7 +93,7 @@ namespace Fbt.Core
                 sim.StartDash(caster, this, caster.Position + Direction * Distance, Speed, new DashParams
                 {
                     Duration = Distance / Speed, HitRadius = HitRadius, ForwardRadius = ForwardRadius,
-                    FrontOnly = true, CollisionRadius = HitRadius, Level = CombatLevel, StopOnHit = false,
+                    FrontOnly = true, CollisionRadius = HitRadius, Level = Simulation.BoostCombatLevel(caster, CombatLevel), StopOnHit = false,
                 });
                 if (caster.Dash == null) Cancel(caster);
                 else StrikeEvent++;
@@ -119,7 +119,8 @@ namespace Fbt.Core
                 }
             }
             else Cancel(caster);
-            caster.modifiers.RemoveAll(m => m is CombatBoostModifier);
+            caster.modifiers.RemoveAll(m => m is CombatBoostModifier || m is IkkiComboTimeSlowModifier);
+            sim.SyncTimeScales();
         }
 
         internal void StepHold(Unit caster, float dt)
@@ -152,6 +153,7 @@ namespace Fbt.Core
         internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
         public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => Distance;
         public override float AreaHint => HitRadius;

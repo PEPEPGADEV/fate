@@ -47,8 +47,10 @@ namespace Fbt.View
         readonly BarTicks healthTicks, resourceTicks;
         readonly VisualElement resourceTrack, resourceReserveFill, resourceFill;
         readonly VisualElement comboBanner, comboArt, comboCurtain;
+        readonly VisualElement masterCard, masterCardArt, masterCardHp;
         readonly VisualElement tooltip, tooltipMeta;
         readonly Label heroName, stateLabel, statusLabel, healthLabel, resourceLabel, castToast;
+        readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals;
         readonly Label statAgi, statStr, statInt, statSpd, statMr, statTurn;
         readonly Label comboKeycap, comboTitle, comboStatus;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
@@ -63,15 +65,18 @@ namespace Fbt.View
 
         string loadout;
         Simulation world;
+        Unit ownHero;
         Unit unit;
 
         int shownHp = -1, shownMaxHp = -1;
         float damageTrailFraction = 1f;
         float peakLockDuration;
-        int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownInt = -1, shownSpd = -1, shownMr = -1, shownTurn = -1;
+        int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
         int shownResTenths = -1, shownResMaxTenths = -1;
         ResourceBarStyle shownResStyle;
         string shownState;
+        Texture2D shownCardPortrait;
+        string shownCardName, shownCardState, shownCardSeals;
         float toastUntil;
         float nextTooltipRefresh;
 
@@ -153,6 +158,24 @@ namespace Fbt.View
             tooltipCast = root.Q<Label>("tooltip-cast");
             tooltipCd = root.Q<Label>("tooltip-cd");
             tooltipBody = root.Q<Label>("tooltip-body");
+
+            masterCard = root.Q("master-card");
+            masterCardArt = root.Q("master-card-art");
+            masterCardHp = root.Q("master-card-hp");
+            masterCardKey = root.Q<Label>("master-card-key");
+            masterCardState = root.Q<Label>("master-card-state");
+            masterCardName = root.Q<Label>("master-card-name");
+            masterCardSeals = root.Q<Label>("master-card-seals");
+            if (masterCard != null)
+            {
+                masterCard.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (e.button != 0) return;
+                    e.StopPropagation();
+                    this.playerInput?.ToggleMasterControl();
+                });
+            }
+            RefreshKeyLabels();
         }
 
         public void HideTooltip()
@@ -179,9 +202,10 @@ namespace Fbt.View
             }
         }
 
-        public void Update(Simulation world, Unit unit, bool suppressTooltip = false)
+        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false)
         {
             this.world = world;
+            this.ownHero = ownHero;
             this.unit = unit;
             if (unit?.Loadout != loadout) Build(unit?.Loadout);
 
@@ -189,14 +213,18 @@ namespace Fbt.View
             if (castToast != null && castToast.style.display == DisplayStyle.Flex && now >= toastUntil)
                 castToast.style.display = DisplayStyle.None;
 
-            bool dead = unit != null && !unit.IsAlive;
-            deck.EnableInClassList("unavailable", unit == null || dead || unit.IsStunned);
+            bool isMaster = unit != null && unit.Kind == UnitKind.Master;
+            bool dead = unit != null && (!unit.IsAlive || (isMaster && unit.MasterState == MasterState.Downed));
+            bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (ownHero == null || !ownHero.IsAlive));
+            deck.EnableInClassList("master-mode", isMaster);
+            deck.EnableInClassList("unavailable", unavailable);
             deck.EnableInClassList("dead", dead);
 
             UpdateHealthAndStatus(unit);
-            UpdateStats(unit);
+            UpdateStats(unit, ownHero);
             UpdateResourceBar(world, unit);
             UpdateBuffBar(world, unit);
+            UpdateMasterCard(world, ownHero, unit);
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
             if (comboSlot != null) UpdateComboBanner(comboSlot, now);
@@ -283,7 +311,9 @@ namespace Fbt.View
                 statusBar.style.display = DisplayStyle.None;
             }
 
-            static string deadText(Unit u, int h, int m) => u.IsAlive ? $"{h} / {m}" : $"ПОГИБ  (0 / {m})";
+            static string deadText(Unit u, int h, int m) =>
+                u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed ? $"ПОВЕРЖЕН  (1 / {m})"
+                : u.IsAlive ? $"{h} / {m}" : $"ПОГИБ  (0 / {m})";
         }
 
         static string StateBadge(Unit u, out bool danger, out bool buffed)
@@ -292,13 +322,23 @@ namespace Fbt.View
             buffed = false;
             if (u == null) return "ОЖИДАНИЕ";
             if (!u.IsAlive) { danger = true; return "ПОГИБ"; }
-            if (u.IsComboProtected) { buffed = true; return "НЕУЯЗВИМ"; }
+            if (u.Kind == UnitKind.Master)
+            {
+                if (u.MasterState == MasterState.Downed) { danger = true; return "ПОВЕРЖЕН"; }
+                if (u.MasterState == MasterState.LenLastStand) { buffed = true; return "СОН"; }
+                if (u.IsStunned) { danger = true; return "СТАН"; }
+                if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
+                if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
+                return u.MasterState == MasterState.Active ? "В БОЮ" : "В ЗАПАСЕ";
+            }
+            if (u.IsComboProtected || u.IsProtected) { buffed = true; return "НЕУЯЗВИМ"; }
             if (u.IsStunned) { danger = true; return "СТАН"; }
+            if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
             if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
             return null;
         }
 
-        void UpdateStats(Unit unit)
+        void UpdateStats(Unit unit, Unit heroRef)
         {
             if (unit == null)
             {
@@ -310,8 +350,9 @@ namespace Fbt.View
                 return;
             }
 
-            int baseAgi = Mathf.RoundToInt(unit.BaseAgility);
-            int totalAgi = Mathf.RoundToInt(unit.Agility);
+            var attrUnit = unit.Kind == UnitKind.Master && heroRef != null ? heroRef : unit;
+            int baseAgi = Mathf.RoundToInt(attrUnit.BaseAgility);
+            int totalAgi = Mathf.RoundToInt(attrUnit.Agility);
             int bonusAgi = totalAgi - baseAgi;
             if (totalAgi != shownAgi || bonusAgi != shownAgiBonus)
             {
@@ -321,11 +362,27 @@ namespace Fbt.View
                 statAgi.EnableInClassList("buffed", bonusAgi > 0);
             }
 
-            int str = Mathf.RoundToInt(unit.BaseStrength);
-            if (str != shownStr) { shownStr = str; statStr.text = str.ToString(); }
+            int baseStr = Mathf.RoundToInt(attrUnit.BaseStrength);
+            int totalStr = Mathf.RoundToInt(attrUnit.Strength);
+            int bonusStr = totalStr - baseStr;
+            if (totalStr != shownStr || bonusStr != shownStrBonus)
+            {
+                shownStr = totalStr;
+                shownStrBonus = bonusStr;
+                statStr.text = bonusStr > 0 ? $"{totalStr} (+{bonusStr})" : totalStr.ToString();
+                statStr.EnableInClassList("buffed", bonusStr > 0);
+            }
 
-            int intel = Mathf.RoundToInt(unit.BaseIntelligence);
-            if (intel != shownInt) { shownInt = intel; statInt.text = intel.ToString(); }
+            int baseIntel = Mathf.RoundToInt(attrUnit.BaseIntelligence);
+            int totalIntel = Mathf.RoundToInt(attrUnit.Intelligence);
+            int bonusIntel = totalIntel - baseIntel;
+            if (totalIntel != shownInt || bonusIntel != shownIntBonus)
+            {
+                shownInt = totalIntel;
+                shownIntBonus = bonusIntel;
+                statInt.text = bonusIntel > 0 ? $"{totalIntel} (+{bonusIntel})" : totalIntel.ToString();
+                statInt.EnableInClassList("buffed", bonusIntel > 0);
+            }
 
             int spd = Mathf.RoundToInt(unit.CurrentMoveSpeed);
             int baseSpd = Mathf.RoundToInt(unit.MoveSpeed);
@@ -365,6 +422,7 @@ namespace Fbt.View
                 shownResStyle = res.Style;
                 resourceTrack.EnableInClassList("style-overcharge", res.Style == ResourceBarStyle.Overcharge);
                 resourceTrack.EnableInClassList("style-combo", res.Style == ResourceBarStyle.ComboFlight);
+                resourceTrack.EnableInClassList("style-seals", res.Style == ResourceBarStyle.Seals);
             }
 
             float fillPct = Mathf.Clamp01(res.Value / res.Max) * 100f;
@@ -379,10 +437,72 @@ namespace Fbt.View
             {
                 shownResTenths = valTenths;
                 shownResMaxTenths = maxTenths;
-                string prefix = res.Style == ResourceBarStyle.ComboFlight ? "ПОЛЁТ"
-                    : res.Style == ResourceBarStyle.Overcharge ? "КОМБО-ЗАРЯД" : "ЗАРЯД";
-                resourceLabel.text = $"{prefix}   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#}";
+                if (res.Style == ResourceBarStyle.Seals)
+                {
+                    resourceLabel.text = $"КОМАНДНЫЕ ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else
+                {
+                    string prefix = res.Style == ResourceBarStyle.ComboFlight ? "ПОЛЁТ"
+                        : res.Style == ResourceBarStyle.Overcharge ? "КОМБО-ЗАРЯД" : "ЗАРЯД";
+                    resourceLabel.text = $"{prefix}   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#}";
+                }
             }
+        }
+
+        void UpdateMasterCard(Simulation world, Unit ownHero, Unit controlled)
+        {
+            if (masterCard == null) return;
+            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            if (master == null || ownHero == null)
+            {
+                masterCard.style.display = DisplayStyle.None;
+                return;
+            }
+            masterCard.style.display = DisplayStyle.Flex;
+            bool inMaster = controlled != null && controlled.Kind == UnitKind.Master;
+            masterCard.EnableInClassList("master-active", inMaster);
+            bool downed = master.MasterState == MasterState.Downed || (inMaster && !ownHero.IsAlive);
+            masterCard.EnableInClassList("downed", downed);
+
+            var cardUnit = inMaster ? ownHero : master;
+            var look = HeroVisual.For(cardUnit.Loadout);
+            var tex = look.PortraitTexture;
+            if (tex != shownCardPortrait && masterCardArt != null)
+            {
+                shownCardPortrait = tex;
+                masterCardArt.style.backgroundImage = tex != null
+                    ? new StyleBackground(tex)
+                    : new StyleBackground(StyleKeyword.None);
+            }
+
+            string name = look.ShortName ?? look.Name;
+            if (name != shownCardName && masterCardName != null)
+                masterCardName.text = shownCardName = name;
+
+            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
+            if (!cardUnit.IsAlive) hpFrac = 0f;
+            if (masterCardHp != null) masterCardHp.style.width = Length.Percent(hpFrac * 100f);
+
+            string st = inMaster
+                ? (!ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
+                : (master.MasterState == MasterState.Downed ? "ПОВЕРЖЕН"
+                    : master.MasterState == MasterState.LenLastStand ? "СОН"
+                    : master.MasterState == MasterState.Active ? "В БОЮ" : "ЗАПАС");
+            if (masterCardState != null)
+            {
+                if (st != shownCardState) masterCardState.text = shownCardState = st;
+                masterCardState.EnableInClassList("danger", st == "ПОВЕРЖЕН" || st == "ПОГИБ" || st == "СТАН");
+                masterCardState.EnableInClassList("live", st == "В БОЮ" || st == "СЛУГА");
+            }
+
+            var restore = ManaRestoreAbility.Of(master);
+            int regenSec = restore != null && restore.CooldownRemaining > 0f ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
+            string seals = master.MasterMana < master.MasterMaxMana && regenSec > 0
+                ? $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana} · {regenSec}с"
+                : $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana}";
+            if (seals != shownCardSeals && masterCardSeals != null)
+                masterCardSeals.text = shownCardSeals = seals;
         }
 
         void UpdateBuffBar(Simulation world, Unit unit)
@@ -597,6 +717,11 @@ namespace Fbt.View
                 var label = FormatSlotKey(comboSlot.SlotIndex);
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
             }
+            if (masterCardKey != null)
+            {
+                string sw = GameSettings.Current.GetActionBind(ActionBinding.SwitchControl).FormatShort();
+                masterCardKey.text = string.IsNullOrEmpty(sw) ? "—" : sw;
+            }
         }
 
         static string FormatSlotKey(int slot)
@@ -638,7 +763,8 @@ namespace Fbt.View
             }
 
             float remaining = ability.CooldownRemaining;
-            float cdFraction = ability.Cooldown > 0f ? remaining / ability.Cooldown : 0f;
+            float cdTotal = ability is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(unit) : ability.Cooldown;
+            float cdFraction = cdTotal > 0f ? remaining / cdTotal : 0f;
             float castFraction = casting ? ability.CastFraction(unit) : -1f;
             float activeWindow = ability.ActiveWindowFraction(world, unit, out _);
             slot.Progress.SetProgress(cdFraction, castFraction, activeWindow);
@@ -701,20 +827,23 @@ namespace Fbt.View
 
             float rem = ability.CooldownRemaining;
             bool casting = unit.Casting == ability;
-            bool active = unit.IsComboProtected;
+            float activeWin = ability.ActiveWindowFraction(world, unit, out float activeRem);
+            bool active = unit.IsComboProtected || activeWin >= 0f;
+            bool canCastNow = ability.CanUseInCurrentState(world, unit);
             float curtainPct = ability.Cooldown > 0f && rem > 0f ? Mathf.Clamp01(rem / ability.Cooldown) * 100f : 0f;
             comboCurtain.style.width = Length.Percent(curtainPct);
 
-            comboBanner.EnableInClassList("ready", rem <= 0f && !active && unit.IsAlive);
-            comboBanner.EnableInClassList("cooling", rem > 0f);
+            comboBanner.EnableInClassList("ready", rem <= 0f && !active && unit.IsAlive && canCastNow);
+            comboBanner.EnableInClassList("cooling", rem > 0f || (!active && !casting && !canCastNow));
             comboBanner.EnableInClassList("active", active || casting);
             comboBanner.EnableInClassList("rejected", now < slot.RejectUntil);
 
-            comboStatus.text = active ? "АКТИВНО"
+            comboStatus.text = active ? (activeRem > 0f ? FormatTenths(activeRem) + " с" : "АКТИВНО")
                 : casting ? FormatTenths(ability.CastDisplayValue(unit)) + " с"
                 : rem >= 1f ? Mathf.CeilToInt(rem) + " с"
                 : rem > 0f ? FormatTenths(rem) + " с"
-                : "ГОТОВО";
+                : canCastNow ? "ГОТОВО"
+                : "НУЖНА F";
         }
 
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
@@ -748,17 +877,21 @@ namespace Fbt.View
             tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
 
             float castTime = ability.CastTimeFor(unit);
-            tooltipCast.text = castTime > 0f
-                ? (ability.CastCountsUp ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
-                : "";
-            tooltipCast.style.display = castTime > 0f ? DisplayStyle.Flex : DisplayStyle.None;
+            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(unit) : 0;
+            string castMeta = manaCost > 0
+                ? (castTime > 0f ? $"Печати: {manaCost} · Каст: {castTime:0.##} с" : $"Печати: {manaCost}")
+                : castTime > 0f
+                    ? (ability.CastCountsUp ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
+                    : "";
+            tooltipCast.text = castMeta;
+            tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
 
-            float cd = ability.Cooldown;
+            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(unit) : ability.Cooldown;
             bool exhausted = ability.IsExhausted(world, unit);
             string cdText = exhausted ? "Исчерпано на матч"
                 : cd > 0f ? (ability.CooldownRemaining > 0f
-                    ? $"КД: {ability.Cooldown:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
-                    : $"КД: {ability.Cooldown:0.#} с")
+                    ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
+                    : $"КД: {cd:0.#} с")
                 : "";
             tooltipCd.text = cdText;
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;

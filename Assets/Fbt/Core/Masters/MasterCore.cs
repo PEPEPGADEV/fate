@@ -1,0 +1,459 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum UnitKind : byte
+    {
+        Hero,
+        Master,
+        Summon,
+        Decoy,
+    }
+
+    public enum MasterState : byte
+    {
+        Parked,
+        Active,
+        Downed,
+        LenLastStand,
+    }
+
+    /// <summary>Shared rules and lifecycle for a hero's paired Master support unit (player_support_unit.lua).</summary>
+    public static class MasterCore
+    {
+        public const string UnitKey = "master_unit";
+        public const string SummonUnitKey = "invulnerable_unit";
+        public const string ManaRestoreKey = "player_support_mana_restore";
+        public const float LenLastStandDuration = 1.5f;
+        public const float LenLastStandRate = 0.6f;
+
+        public static int DefaultMaxMana(string loadout) => loadout switch
+        {
+            Loadouts.Rin => 7,
+            Loadouts.Kiritsugu => 5,
+            Loadouts.Ilyasviel => 10,
+            Loadouts.Len => 5,
+            _ => 5,
+        };
+
+        public static float ManaInterval(string loadout) =>
+            loadout == Loadouts.Ilyasviel ? 45f : HeroData.HasAbility(ManaRestoreKey) ? HeroData.Value(ManaRestoreKey, "interval") : 90f;
+
+        public static Vector2 HoldingOrigin(int slot, int team) =>
+            new Vector2(-2400f + (slot % 5) * 64f, (team == 0 ? -2400f : 2400f) + (slot / 5) * 64f);
+
+        public static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback)
+        {
+            if (Simulation.TryDirection(from, to, out var dir, out _)) return dir;
+            return fallback.LengthSquared() > 1e-6f ? Vector2.Normalize(fallback) : Vector2.UnitX;
+        }
+
+        public static Vector2 SafeForward(Unit unit) =>
+            unit != null && unit.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX;
+
+        public static Vector2 ClampTeleportLocation(Unit hero, Vector2 target, float maxDistance)
+        {
+            if (Vector2.Distance(hero.Position, target) <= maxDistance) return target;
+            return hero.Position + SafeDirection(hero.Position, target, SafeForward(hero)) * maxDistance;
+        }
+
+        public static bool TryTeleportHero(Simulation sim, Unit hero, Vector2 destination)
+        {
+            if (hero == null || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            destination = sim.ClampBlink(hero.Position, destination);
+            sim.DisplaceUnit(hero);
+            hero.LastTeleportTick = sim.Tick;
+            hero.Position = destination;
+            hero.MoveTarget = null;
+            return true;
+        }
+
+        public static bool Activate(Simulation sim, Unit master, float? duration, Vector2 destination)
+        {
+            if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked) return false;
+            var hero = sim.GetHero(master);
+            if (hero == null || !hero.IsAlive) return false;
+
+            var core = MasterCoreAbility.Of(master);
+            if (core == null) return false;
+
+            var anchor = sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
+                ? destination
+                : hero.Position;
+            destination = sim.ClampBlink(anchor, destination);
+
+            master.MasterState = MasterState.Active;
+            master.MasterCastFacingLocked = false;
+            master.MoveTarget = null;
+            SnapUnit(sim, master, destination);
+            core.SetReturnTimer(duration);
+            return true;
+        }
+
+        public static bool Manifest(Simulation sim, Unit master, float duration, Vector2 destination)
+        {
+            if (master == null || master.Kind != UnitKind.Master) return false;
+            if (master.MasterState == MasterState.Downed || master.MasterState == MasterState.LenLastStand) return false;
+            var hero = sim.GetHero(master);
+            if (hero == null || !hero.IsAlive) return false;
+
+            if (master.MasterState == MasterState.Parked)
+                return Activate(sim, master, duration, destination);
+
+            var anchor = sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
+                ? destination
+                : hero.Position;
+            SnapUnit(sim, master, sim.ClampBlink(anchor, destination));
+            var core = MasterCoreAbility.Of(master);
+            if (core != null && core.HasReturnTimer)
+                core.ExtendReturnTimer(duration);
+            return true;
+        }
+
+        public static void DelayReturn(Unit master, float extraDuration)
+        {
+            var core = MasterCoreAbility.Of(master);
+            if (master == null || master.MasterState != MasterState.Active || core == null || !core.HasReturnTimer) return;
+            core.AddReturnDelay(extraDuration);
+        }
+
+        public static void ReturnWhenFree(Unit master)
+        {
+            var core = MasterCoreAbility.Of(master);
+            if (master == null || master.MasterState != MasterState.Active || core == null || !core.HasReturnTimer) return;
+            core.ExpireReturnNow();
+        }
+
+        public static bool ReturnToHolding(Simulation sim, Unit master)
+        {
+            if (master == null || master.Kind != UnitKind.Master || master.MasterState == MasterState.Downed) return false;
+            var core = MasterCoreAbility.Of(master);
+            if (core == null) return false;
+
+            core.ClearTimers();
+            StopMasterActions(sim, master);
+            if (sim.IsAuthority) sim.Dispel(master, strong: true, buffs: true, debuffs: true);
+            else master.modifiers.RemoveAll(m => m is InvisibleModifier);
+            master.MasterState = MasterState.Parked;
+            SnapUnit(sim, master, core.HoldingPosition);
+            return true;
+        }
+
+        public static void DownMaster(Simulation sim, Unit master)
+        {
+            if (master == null || master.Kind != UnitKind.Master) return;
+            var core = MasterCoreAbility.Of(master);
+            core?.ClearTimers();
+            if (master.Casting != null) sim.CancelCast(master, startCooldown: true);
+            StopMasterActions(sim, master);
+            if (sim.IsAuthority)
+            {
+                sim.Dispel(master, strong: true, buffs: true, debuffs: true);
+                master.modifiers.Clear();
+            }
+            master.Health = 1f;
+            master.MasterState = MasterState.Downed;
+            core?.RecordFall(sim.Tick);
+        }
+
+        public static void StartLenLastStand(Simulation sim, Unit master, bool keepsHealth)
+        {
+            if (master == null || master.Kind != UnitKind.Master) return;
+            var core = MasterCoreAbility.Of(master);
+            if (core == null) return;
+
+            if (master.Casting != null) sim.CancelCast(master, startCooldown: true);
+            StopMasterActions(sim, master);
+            if (sim.IsAuthority) sim.Dispel(master, strong: true, buffs: true, debuffs: true);
+            master.MasterState = MasterState.LenLastStand;
+            core.BeginLastStand(LenLastStandDuration, keepsHealth, sim.Tick);
+        }
+
+        public static bool StartLenLastStandAt(Simulation sim, Unit master, Vector2 position, Vector2 forward)
+        {
+            if (!Activate(sim, master, null, position)) return false;
+            Simulation.Face(master, forward, instant: true);
+            StartLenLastStand(sim, master, keepsHealth: true);
+            return true;
+        }
+
+        public static void StopMasterActions(Simulation sim, Unit master)
+        {
+            if (master.Dash != null) sim.EndDash(master, DashEnd.Interrupted);
+            LenCatDash.Of(master)?.ResetCombo();
+            master.MoveTarget = null;
+            master.Knockback = null;
+            master.LockRemaining = 0f;
+            master.MasterIsLenCat = false;
+            master.MasterCastFacingLocked = false;
+            master.modifiers.RemoveAll(m => m is InvisibleModifier);
+        }
+
+        internal static void SnapUnit(Simulation sim, Unit unit, Vector2 position)
+        {
+            sim.DisplaceUnit(unit);
+            unit.LastTeleportTick = sim.Tick;
+            unit.Position = position;
+            for (int i = 0; i < unit.history.Length; i++) unit.history[i] = position;
+        }
+    }
+
+    /// <summary>Base class for Master abilities and Command Seals.</summary>
+    public abstract class MasterAbilityBase : Ability
+    {
+        public int BaseManaCost { get; set; }
+        public virtual bool IsCommonSeal => false;
+        public virtual bool RequiresHeroUnstunned => false;
+        public virtual bool BypassesMasterBusy => false;
+        public override bool CenterRangeOnOwnerHero => false;
+
+        public int ManaCost(Unit master) =>
+            IsCommonSeal && master != null && master.MasterEmpowered ? Math.Max(0, BaseManaCost - 1) : BaseManaCost;
+
+        public float EffectiveCooldown(Unit master) =>
+            IsCommonSeal && master?.Loadout == Loadouts.Ilyasviel ? Cooldown * 0.5f : Cooldown;
+
+        internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f) =>
+            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, EffectiveCooldown(master) - elapsed);
+
+        protected internal override bool CanCast(Simulation sim, Unit caster)
+        {
+            if (caster == null || caster.Kind != UnitKind.Master) return false;
+            if (caster.MasterState == MasterState.Downed || caster.IsSilenced) return false;
+            if (!IsCommonSeal && caster.MasterState == MasterState.LenLastStand) return false;
+            var hero = sim.GetHero(caster);
+            if (hero == null || !hero.IsAlive) return false;
+            if (IsCommonSeal ? hero.AreSealsRevoked : hero.AreMasterAbilitiesRevoked) return false;
+            if (RequiresHeroUnstunned && hero.IsStunned) return false;
+            if (!sim.Wtf && caster.MasterMana < ManaCost(caster)) return false;
+            return ExtraCanCast(sim, caster, hero);
+        }
+
+        protected virtual bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) => true;
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster)
+        {
+            if (caster == null || !IsReady || !CanCast(sim, caster)) return false;
+            if (caster.IsStunned) return false;
+            if (BypassesMasterBusy) return true;
+            return Simulation.CanAct(caster);
+        }
+    }
+
+    /// <summary>Shared base for F-slot Master abilities with a cast timeline and immediate cooldown on start.</summary>
+    public abstract class MasterCastAbility : MasterAbilityBase
+    {
+        protected internal override void OnCastStart(Simulation sim, Unit caster) =>
+            StartMasterCooldown(sim, caster);
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
+            MasterCore.ReturnWhenFree(caster);
+    }
+
+    /// <summary>Provision slot (passive) that also exposes the Master's Command Seal mana bar to the HUD.</summary>
+    public sealed class MasterProvisionPassive : Ability
+    {
+        public string MasterType { get; }
+        public override bool IsPassive => true;
+
+        public MasterProvisionPassive(string masterType)
+        {
+            MasterType = masterType;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (caster == null || caster.Kind != UnitKind.Master || caster.MasterMaxMana <= 0)
+            {
+                state = default;
+                return false;
+            }
+            state = new ResourceBarState(ResourceBarStyle.Seals, caster.MasterMana, caster.MasterMana, caster.MasterMaxMana, stepTick: 1f);
+            return true;
+        }
+    }
+
+    /// <summary>Periodic +1 Command Seal mana timer on the hero's clock; exempt from WTF mode.</summary>
+    public sealed class ManaRestoreAbility : Ability
+    {
+        public override bool IsPassive => true;
+
+        public static ManaRestoreAbility FromData(string masterLoadout)
+        {
+            float interval = MasterCore.ManaInterval(masterLoadout);
+            return new ManaRestoreAbility { Cooldown = interval, CooldownRemaining = interval };
+        }
+
+        public static ManaRestoreAbility Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is ManaRestoreAbility mr) return mr;
+            return null;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        {
+            if (Cooldown <= 0f) return;
+            if (CooldownRemaining <= 0f) CooldownRemaining = Cooldown;
+            CooldownRemaining -= heroDt;
+            while (CooldownRemaining <= 1e-4f)
+            {
+                if (master.MasterMana < master.MasterMaxMana)
+                    master.MasterMana = Math.Min(master.MasterMaxMana, master.MasterMana + 1);
+                CooldownRemaining += Cooldown;
+            }
+        }
+    }
+
+    /// <summary>Hidden state holder on a Master unit: parking origin, active return timer, and Len's Last Dream.</summary>
+    public sealed class MasterCoreAbility : Ability
+    {
+        public override bool IsPassive => true;
+        public Vector2 HoldingPosition { get; internal set; }
+        public bool HasReturnTimer { get; private set; }
+        public float ReturnRemaining { get; private set; }
+        public float LastStandRemaining { get; private set; }
+        public bool KeepsHealth { get; private set; }
+        public long LastFallTick { get; private set; } = -1;
+
+        public static MasterCoreAbility Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is MasterCoreAbility c) return c;
+            return null;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        internal void SetReturnTimer(float? duration)
+        {
+            HasReturnTimer = duration.HasValue;
+            ReturnRemaining = duration ?? 0f;
+        }
+
+        internal void ExtendReturnTimer(float duration) =>
+            ReturnRemaining = Math.Max(ReturnRemaining, duration);
+
+        internal void AddReturnDelay(float extra) =>
+            ReturnRemaining = Math.Max(0f, ReturnRemaining + extra);
+
+        internal void ExpireReturnNow() => ReturnRemaining = 0f;
+
+        internal void BeginLastStand(float duration, bool keepsHealth, long tick)
+        {
+            HasReturnTimer = false;
+            ReturnRemaining = 0f;
+            LastStandRemaining = duration;
+            KeepsHealth = keepsHealth;
+            LastFallTick = tick;
+        }
+
+        internal void RecordFall(long tick) => LastFallTick = tick;
+
+        internal void ClearTimers()
+        {
+            HasReturnTimer = false;
+            ReturnRemaining = 0f;
+            LastStandRemaining = 0f;
+            KeepsHealth = false;
+        }
+
+        internal void OnMasterDamaged(Simulation sim, Unit master)
+        {
+            if (master.MasterState == MasterState.LenLastStand)
+            {
+                if (!KeepsHealth || master.Health <= 1.0001f)
+                    MasterCore.DownMaster(sim, master);
+            }
+            else if (master.MasterState == MasterState.Active && master.Health <= 1.0001f)
+            {
+                if (master.Loadout == Loadouts.Len)
+                    MasterCore.StartLenLastStand(sim, master, keepsHealth: false);
+                else
+                    MasterCore.DownMaster(sim, master);
+            }
+        }
+
+        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        {
+            if (master.MasterState == MasterState.LenLastStand)
+            {
+                LastStandRemaining -= masterDt;
+                if (LastStandRemaining <= 1e-4f)
+                    MasterCore.ReturnToHolding(sim, master);
+                return;
+            }
+
+            if (master.MasterState == MasterState.Active && HasReturnTimer)
+            {
+                ReturnRemaining = Math.Max(0f, ReturnRemaining - masterDt);
+                if (ReturnRemaining <= 1e-4f && master.Casting == null && !master.IsStunned)
+                    MasterCore.ReturnToHolding(sim, master);
+            }
+        }
+
+        internal void OnRoundStart(Simulation sim, Unit master)
+        {
+            if (master.MasterState == MasterState.Downed)
+            {
+                master.MasterState = MasterState.Parked;
+                ClearTimers();
+                MasterCore.SnapUnit(sim, master, HoldingPosition);
+            }
+            else if (master.MasterState == MasterState.Active || master.MasterState == MasterState.LenLastStand)
+            {
+                if (master.Casting != null) sim.CancelCast(master, startCooldown: false);
+                MasterCore.ReturnToHolding(sim, master);
+            }
+            master.Health = Math.Min(master.MaxHealth, master.Health + master.MaxHealth * 0.5f);
+            master.MasterMana = Math.Min(master.MasterMaxMana, master.MasterMana + 1);
+        }
+
+        internal override bool HasSnapshotState => HoldingPosition != default || HasReturnTimer || ReturnRemaining != 0f
+            || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write(HoldingPosition.X);
+            w.Write(HoldingPosition.Y);
+            w.Write(HasReturnTimer);
+            w.Write(ReturnRemaining);
+            w.Write(LastStandRemaining);
+            w.Write(KeepsHealth);
+            w.Write(LastFallTick);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            HoldingPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            HasReturnTimer = r.ReadBoolean();
+            ReturnRemaining = r.ReadSingle();
+            LastStandRemaining = r.ReadSingle();
+            KeepsHealth = r.ReadBoolean();
+            LastFallTick = r.ReadInt64();
+            if (!Simulation.IsFinite(HoldingPosition)
+                || !(ReturnRemaining >= 0f) || float.IsInfinity(ReturnRemaining)
+                || !(LastStandRemaining >= 0f && LastStandRemaining <= MasterCore.LenLastStandDuration + 0.1f)
+                || LastFallTick < -1 || LastFallTick > sim.Tick)
+                throw new InvalidDataException("Bad master core state.");
+        }
+
+        internal override void ResetSnapshotState()
+        {
+            HasReturnTimer = false;
+            ReturnRemaining = 0f;
+            LastStandRemaining = 0f;
+            KeepsHealth = false;
+            LastFallTick = -1;
+        }
+    }
+}

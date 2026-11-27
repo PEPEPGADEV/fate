@@ -20,7 +20,14 @@ namespace Fbt.Core
         {
             // The order runs in the next step, so the lag is counted from that step's tick.
             double lag = Tick + 1 - frame.ViewTick;
-            unit.ViewLag = frame.ViewTick >= 0 && !double.IsInfinity(frame.ViewTick) ? (float)Math.Clamp(lag, 0, MaxRewindTicks) : 0f;
+            float viewLag = frame.ViewTick >= 0 && !double.IsInfinity(frame.ViewTick) ? (float)Math.Clamp(lag, 0, MaxRewindTicks) : 0f;
+            unit.ViewLag = viewLag;
+            if (GetMaster(unit) is Unit master)
+            {
+                master.ViewLag = viewLag;
+                for (int i = 0; i < units.Count; i++)
+                    if (units[i].OwnerUnitId == master.Id) units[i].ViewLag = viewLag;
+            }
             return Apply(unit, frame.Order);
         }
 

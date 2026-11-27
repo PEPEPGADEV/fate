@@ -20,14 +20,17 @@ namespace Fbt.Core
         public readonly int TargetUnitId;
         // Created by ChatGPT/Codex: the combo line keeps its wheel-selected world angle through replay.
         public readonly float Angle;
+        // Created by ChatGPT/Codex: routes this command to the hero's paired Master support unit.
+        public readonly bool ForMaster;
 
-        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f)
+        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false)
         {
             Kind = kind;
             Point = point;
             AbilityIndex = abilityIndex;
             TargetUnitId = targetUnitId;
             Angle = angle;
+            ForMaster = forMaster;
         }
 
         public static Order None => default;
@@ -38,6 +41,8 @@ namespace Fbt.Core
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         // Created by ChatGPT/Codex.
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
+        public Order WithMaster(bool forMaster = true) =>
+            Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster);
     }
 
     /// <summary>

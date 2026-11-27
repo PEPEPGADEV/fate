@@ -54,6 +54,7 @@ namespace Fbt.View
         static readonly ActionBinding[] ActionOrder =
         {
             ActionBinding.AttackMove,
+            ActionBinding.SwitchControl,
             ActionBinding.CameraCenter,
             ActionBinding.CameraToggle,
             ActionBinding.MatchMenu,
@@ -510,6 +511,10 @@ namespace Fbt.View
             AddToggleRow("Числа здоровья над полосками", null,
                 settings.ShowBarNumbers,
                 v => settings.ShowBarNumbers = v);
+
+            AddToggleRow("Всплывающий урон и статусы боя", null,
+                settings.ShowCombatText,
+                v => settings.ShowCombatText = v);
         }
 
         void BuildGraphicsTab()

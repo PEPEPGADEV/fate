@@ -25,7 +25,8 @@ namespace Fbt.View
         readonly Button menuButton;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Label diagnostics, speedLabel, drawerKey;
-        readonly Toggle wtf;
+        readonly Toggle wtf, masterUpgraded, sealsEmpowered;
+        readonly DropdownField testMaster;
         readonly TextField address;
         readonly VisualElement testHeroes;
         readonly List<Button> heroButtons = new List<Button>();
@@ -64,8 +65,29 @@ namespace Fbt.View
             testHeroes = root.Q("test-heroes");
 
             var playable = Loadouts.PlayableHeroes;
+            var masters = Loadouts.PlayableMasters;
             var lobbyHero = HeroPicker(root, "lobby-hero", playable);
+            var lobbyMaster = HeroPicker(root, "lobby-master", masters);
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
+            testMaster = HeroPicker(root, "test-master", masters);
+            if (testMaster != null)
+            {
+                testMaster.RegisterValueChangedCallback(_ =>
+                {
+                    if (testMaster.index >= 0 && testMaster.index < masters.Count)
+                    {
+                        GameAudioManager.PlayUiClick();
+                        net.SetTestMaster(masters[testMaster.index]);
+                    }
+                });
+            }
+            masterUpgraded = root.Q<Toggle>("master-upgraded");
+            if (masterUpgraded != null)
+                masterUpgraded.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestMasterUpgraded(e.newValue); });
+            sealsEmpowered = root.Q<Toggle>("seals-empowered");
+            if (sealsEmpowered != null)
+                sealsEmpowered.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestSealsEmpowered(e.newValue); });
+
             root.Q<Button>("spawn-test-enemy").clicked += () =>
             {
                 GameAudioManager.PlayUiClick();
@@ -79,12 +101,14 @@ namespace Fbt.View
             {
                 GameAudioManager.PlayUiClick();
                 net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
+                if (lobbyMaster != null) net.SelectedMaster = masters[Mathf.Clamp(lobbyMaster.index, 0, masters.Count - 1)];
                 if (net.Network.ServerManager.StartConnection()) net.Network.ClientManager.StartConnection();
             };
             root.Q<Button>("join").clicked += () =>
             {
                 GameAudioManager.PlayUiClick();
                 net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
+                if (lobbyMaster != null) net.SelectedMaster = masters[Mathf.Clamp(lobbyMaster.index, 0, masters.Count - 1)];
                 net.Network.ClientManager.StartConnection(address.value.Trim());
             };
             var lobbySettings = root.Q<Button>("lobby-settings");
@@ -114,6 +138,7 @@ namespace Fbt.View
         static DropdownField HeroPicker(VisualElement root, string name, IReadOnlyList<string> heroes)
         {
             var field = root.Q<DropdownField>(name);
+            if (field == null) return null;
             var choices = new List<string>(heroes.Count);
             for (int i = 0; i < heroes.Count; i++) choices.Add(HeroVisual.For(heroes[i]).Name);
             field.choices = choices;
@@ -168,6 +193,19 @@ namespace Fbt.View
         {
             if (net.Client == null) return;
             var world = net.Client.World;
+            var ownHero = world.GetUnit(net.Client.OwnUnitId);
+            var ownMaster = world.GetMaster(ownHero);
+            if (ownMaster != null)
+            {
+                var masters = Loadouts.PlayableMasters;
+                int mIdx = -1;
+                for (int i = 0; i < masters.Count; i++)
+                    if (masters[i] == ownMaster.Loadout) { mIdx = i; break; }
+                if (testMaster != null && mIdx >= 0 && mIdx < testMaster.choices.Count)
+                    testMaster.SetValueWithoutNotify(testMaster.choices[mIdx]);
+                masterUpgraded?.SetValueWithoutNotify(ownMaster.MasterUpgraded);
+                sealsEmpowered?.SetValueWithoutNotify(ownMaster.MasterEmpowered);
+            }
             while (heroButtons.Count < world.Units.Count)
             {
                 int id = heroButtons.Count;
@@ -179,8 +217,9 @@ namespace Fbt.View
             {
                 var unit = world.GetUnit(i);
                 var button = heroButtons[i];
-                button.style.display = unit != null ? DisplayStyle.Flex : DisplayStyle.None;
-                if (unit == null) continue;
+                bool show = unit != null && unit.Kind == UnitKind.Hero;
+                button.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!show) continue;
                 bool selected = unit.Id == net.Client.OwnUnitId;
                 string deadSuffix = unit.IsAlive ? "" : " (погиб)";
                 button.text = $"{(selected ? "▶ " : "")}{HeroVisual.For(unit.Loadout).ShortName} #{unit.Id + 1} · К{unit.Team + 1}{deadSuffix}";

@@ -45,7 +45,8 @@ namespace Fbt.Core
         }
 
         readonly Dictionary<int, List<SamplePoint>> history = new Dictionary<int, List<SamplePoint>>();
-        readonly Dictionary<int, (long blinkTick, int comboBlink)> lastBlinks = new Dictionary<int, (long, int)>();
+        readonly Dictionary<int, (long blinkTick, long teleportTick, int comboBlink)> lastBlinks =
+            new Dictionary<int, (long, long, int)>();
         // Server states as received, oldest first; World is read from the newest one at or before RenderTick.
         readonly List<(long tick, byte[] state)> states = new List<(long, byte[])>();
         // Arrival time minus the tick's nominal time; its spread is the jitter.
@@ -108,11 +109,12 @@ namespace Fbt.Core
                     var prev = samples[samples.Count - 1];
                     lastBlinks.TryGetValue(u.Id, out var prevBlinks);
                     teleported = u.LastBlinkTick > prevBlinks.blinkTick
+                        || u.LastTeleportTick > prevBlinks.teleportTick
                         || comboBlink > prevBlinks.comboBlink
                         || Vector2.DistanceSquared(prev.Position, u.Position) > TeleportDistanceSq
                         || MathF.Abs(height - prev.Height) > TeleportHeightDelta;
                 }
-                lastBlinks[u.Id] = (u.LastBlinkTick, comboBlink);
+                lastBlinks[u.Id] = (u.LastBlinkTick, u.LastTeleportTick, comboBlink);
                 samples.Add(new SamplePoint(world.Tick, u.Position, height, teleported));
                 if (samples.Count > HistoryLength) samples.RemoveAt(0);
             }

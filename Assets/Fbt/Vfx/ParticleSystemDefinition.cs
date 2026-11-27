@@ -375,8 +375,8 @@ namespace Fbt.Vfx
             DepthSortBias = kv.Float("m_flDepthSortBias");
             SortOverridePositionControlPoint = kv.Int("m_nSortOverridePositionCP", -1);
             InfiniteBounds = kv.Bool("m_bInfiniteBounds");
-            kv.Ignore("m_hSnapshot", "read only by snapshot functions, none ported (coverage lists them)");
-            kv.Ignore("m_nSnapshotControlPoint", "read only by snapshot functions, none ported (coverage lists them)");
+            kv.Ignore("m_hSnapshot", "skinned snapshot functions read vertices from the model bound to m_nSnapshotControlPointNumber");
+            kv.Ignore("m_nSnapshotControlPoint", "skinned snapshot functions read vertices from the model bound to m_nSnapshotControlPointNumber");
         }
 
         static float N(object o) => o is double d ? (float)d : 0f;

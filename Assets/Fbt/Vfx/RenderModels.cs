@@ -111,7 +111,7 @@ namespace Fbt.Vfx
         readonly RenderModelSubModelFieldType subModelFieldType;
         readonly bool animatedAuthored, scaleAnimationRate, forceLoopingAnimation, resetAnimationOnStop, manualAnimationFrame;
         readonly bool doNotDrawInParticlePass, drawInterleavedAuthored;
-        readonly string sequenceName;
+        readonly string sequenceName, activityName;
         /// <summary>m_MaterialVars: material variable names, each read from a particle field.</summary>
         public readonly List<(string Name, Field Field)> MaterialVars = new List<(string, Field)>();
         /// <summary>The values of <see cref="MaterialVars"/> for the instances of the last <see cref="Fill"/>.</summary>
@@ -141,6 +141,11 @@ namespace Fbt.Vfx
                     var path = entry.Str("m_model");
                     list.Add((string.IsNullOrEmpty(path) ? null : path.ToLowerInvariant(), entry.Float("m_flRelativeProbabilityOfSpawn", 1f)));
                 }
+            }
+            else
+            {
+                kv.Ignore("m_modelInput", "bloom/water-only model pass is skipped");
+                kv.Ignore("m_ModelList", "bloom/water-only model pass is skipped");
             }
 
             ignoreNormal = kv.Bool("m_bIgnoreNormal");
@@ -175,6 +180,7 @@ namespace Fbt.Vfx
             animationField = kv.Field("m_nAnimationField", Field.SecondSequenceNumber);
             manualFrameField = kv.Field("m_nManualFrameField", Field.CreationTime);
             sequenceName = kv.Str("m_SequenceName", "");
+            activityName = kv.Str("m_ActivityName", "");
             doNotDrawInParticlePass = kv.Bool("m_bDoNotDrawInParticlePass");
             drawInterleavedAuthored = kv.Bool("m_bForceDrawInterlevedWithSiblings");
             RenderAttributeCombo = ParseRenderAttributeCombo(kv.Str("m_szRenderAttribute", ""));
@@ -187,7 +193,6 @@ namespace Fbt.Vfx
             }
 
             DisableShadows = kv.Bool("m_bDisableShadows");
-            kv.Ignore("m_ActivityName", "activities are not resolved to sequences (VRF neither); the animation field picks the sequence");
             kv.Ignore("m_bUseRawMeshGroup", "not read by VRF; mesh groups come from the sub-model field");
             kv.Ignore("m_nModelCP", "older field the current schema replaced with m_modelInput; VRF does not read it");
             kv.Ignore("m_bAcceptsDecals", "no decals in this game");
@@ -389,7 +394,10 @@ namespace Fbt.Vfx
                 for (int n = 0; n < names.Count; n++) if (names[n] == sequenceName) return n;
             if (names.Count == 0) return -1;
             int sequence = IsReadable(animationField) ? (int)b.Floats(animationField)[i] : -1;
-            return (uint)sequence < (uint)names.Count ? sequence : 0;
+            if ((uint)sequence < (uint)names.Count) return sequence;
+            if (activityName == "ACT_DOTA_IDLE")
+                for (int n = 0; n < names.Count; n++) if (names[n] == "stand") return n;
+            return 0;
         }
 
         static bool IsReadable(Field f) => f != Field.NoneDisabled && Fields.IsScalar(f);

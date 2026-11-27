@@ -1,0 +1,3473 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc41:version{12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "imported material 1.vmat"
+								to = "materials/models/heroes/qs/mr_war3_yf_notrans.vmat"
+							},
+							{
+								from = "imported material 2.vmat"
+								to = "materials/models/heroes/qs/mr_war3_l_notrans.vmat"
+							},
+							{
+								from = "imported material 3.vmat"
+								to = "materials/models/heroes/qs/mr_war3_tf_notrans.vmat"
+							},
+							{
+								from = "imported material 4.vmat"
+								to = "materials/models/heroes/qs/mr_war3_bj_notrans.vmat"
+							},
+							{
+								from = "imported material 5.vmat"
+								to = "materials/models/heroes/qs/mr_war3_q_notrans.vmat"
+							},
+							{
+								from = "imported material 7.vmat"
+								to = "materials/models/heroes/qs/mr_war3_q_notrans.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = ""
+					},
+					{
+						_class = "MaterialGroup"
+						name = "trans"
+						remaps = 
+						[
+							{
+								from = "materials/models/heroes/qs/mr_war3_bj_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_bj.vmat"
+							},
+							{
+								from = "materials/models/heroes/qs/mr_war3_l_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_l.vmat"
+							},
+							{
+								from = "materials/models/heroes/qs/mr_war3_tf_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_tf.vmat"
+							},
+							{
+								from = "materials/models/heroes/qs/mr_war3_yf_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_yf.vmat"
+							},
+							{
+								from = "materials/models/heroes/qs/mr_war3_q_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_q.vmat"
+							},
+							{
+								from = "materials/models/heroes/qs/mr_war3_tf_2_notrans.vmat"
+								to = "materials/models/heroes/qs/mr_war3_tf_2.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "character"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"Geoset_5",
+								"Geoset_7",
+								"Geoset_8",
+								"Geoset_9",
+								"Geoset_10",
+								"Geoset_11",
+								"Geoset_12",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset5_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_5",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset7_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_7",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset8_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_8",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset9_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_9",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset10_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_10",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "geoset11_mesh"
+						filename = "models/masters/kiritsugu/qs.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Geoset_11",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "AnimationList"
+				children = 
+				[
+					{
+						_class = "AnimFile"
+						name = "stand_ready"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 10
+						end_frame = 115
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "attack_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 130
+						end_frame = 163
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 183
+						end_frame = 222
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 242
+						end_frame = 290
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 310
+						end_frame = 359
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_3"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 3
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 57
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 379
+						end_frame = 436
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_4"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 33
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 456
+						end_frame = 489
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_5"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_CL_CREATE_PARTICLE_EFFECT"
+								event_frame = 39
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = resource:"particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet_start.vpcf"
+									detach_from_owner = false
+									always_run = false
+									aggregate = false
+									stop_on_seq_change = false
+									stop_immediately = false
+									use_layer_sequence = false
+									tags = null
+									attachment_point = "attach_gun"
+									attachment_type = "point_follow"
+									attachment_point_cp1 = null
+									attachment_type_cp1 = "absorigin_follow"
+								}
+							},
+							{
+								_class = "AnimOffset"
+								disabled = true
+								translation = [ 0.0, 0.0, 0.0 ]
+								rotation_xyz = [ 0.0, 0.0, 0.0 ]
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_CL_PLAYSOUND"
+								event_frame = 39
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = soundevent:"item_gunpowder_gauntlet"
+									stop_on_seq_change = false
+									use_layer_sequence = false
+									tags = null
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_CL_PLAYSOUND"
+								event_frame = 9
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = soundevent:"Hero_Sniper.Pick"
+									stop_on_seq_change = false
+									use_layer_sequence = false
+									tags = null
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 509
+						end_frame = 584
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_6"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 604
+						end_frame = 645
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_one"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 36
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 665
+						end_frame = 701
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_8"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 7
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 721
+						end_frame = 757
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "walk"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_RUN"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 777
+						end_frame = 797
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "death"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_DIE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 817
+						end_frame = 867
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_IDLE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 887
+						end_frame = 948
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_9"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 75
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 69
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 69
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 968
+						end_frame = 1044
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_throw"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1064
+						end_frame = 1133
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_slam_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 4
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 73
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 7
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 62
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1153
+						end_frame = 1226
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_slam_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 6
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 57
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1246
+						end_frame = 1313
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_slam_3"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1333
+						end_frame = 1370
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1390
+						end_frame = 1406
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_two"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1426
+						end_frame = 1456
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1476
+						end_frame = 1491
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_3"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1511
+						end_frame = 1526
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "stand_hit_4"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1546
+						end_frame = 1561
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "sleepy_one"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1581
+						end_frame = 1582
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "sleepy_two"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1601
+						end_frame = 1602
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "sleepy_three"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1621
+						end_frame = 1622
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "sleepy_four"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1641
+						end_frame = 1653
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "sleepy_five"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 7
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 1673
+						end_frame = 1688
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "spell_7"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset5"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset7"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset8"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset9"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset10"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "geoset11"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_CL_CREATE_PARTICLE_EFFECT"
+								event_frame = 1
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = resource:"particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet_start.vpcf"
+									detach_from_owner = false
+									always_run = false
+									aggregate = false
+									stop_on_seq_change = false
+									stop_immediately = false
+									use_layer_sequence = false
+									tags = null
+									attachment_point = "attach_gun"
+									attachment_type = "point_follow"
+									attachment_point_cp1 = null
+									attachment_type_cp1 = "absorigin_follow"
+								}
+							},
+							{
+								_class = "AnimOffset"
+								disabled = true
+								translation = [ 0.0, 0.0, 0.0 ]
+								rotation_xyz = [ 0.0, 0.0, 90.0 ]
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_CL_PLAYSOUND"
+								event_frame = 1
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = soundevent:"item_gunpowder_gauntlet"
+									stop_on_seq_change = false
+									use_layer_sequence = false
+									tags = null
+								}
+							},
+							{
+								_class = "AnimEvent"
+								disabled = true
+								event_class = "AE_CL_CREATE_PARTICLE_EFFECT"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									name = resource:"particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_dash.vpcf"
+									detach_from_owner = false
+									always_run = false
+									aggregate = false
+									stop_on_seq_change = false
+									stop_immediately = false
+									use_layer_sequence = false
+									tags = null
+									attachment_point = null
+									attachment_type = "absorigin_follow"
+									attachment_point_cp1 = null
+									attachment_type_cp1 = "absorigin_follow"
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/kiritsugu/qs.fbx"
+						import_bone_scales = false
+						start_frame = 547
+						end_frame = 584
+						framerate = -1.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+				]
+				default_root_bone_name = ""
+			},
+			{
+				_class = "BodyGroupList"
+				children = 
+				[
+					{
+						_class = "BodyGroup"
+						name = "geoset5"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset5_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset7"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset7_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset8"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset8_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset9"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset9_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset10"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset10_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "geoset11"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"geoset11_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+				]
+			},
+			{
+				_class = "ModelModifierList"
+				children = 
+				[
+					{
+						_class = "ModelModifier_ScaleAndMirror"
+						scale = 1.5
+						mirror_x = false
+						mirror_y = false
+						mirror_z = false
+						flip_bone_forward = false
+						swap_left_and_right_bones = false
+					},
+				]
+			},
+			{
+				_class = "AttachmentList"
+				children = 
+				[
+					{
+						_class = "Attachment"
+						name = "attach_gun"
+						parent_bone = "bone_new37"
+						relative_origin = [ -2.3443985, -14.323757, -28.155571 ]
+						relative_angles = [ 4.95, 0.0, -12.99 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		document_sub_type = "ModelDocSubType_None"
+	}
+}

@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals }
 
     public readonly struct ResourceBarState
     {
@@ -97,6 +97,15 @@ namespace Fbt.Core
         /// <summary>A dash started by this ability ended (Lua DashManager on_finish).</summary>
         protected internal virtual void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) { }
 
+        /// <summary>An attacking projectile launched by this ability touched a target (Lua on_hit).</summary>
+        protected internal virtual void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target) { }
+
+        /// <summary>A projectile launched by this ability was parried (Lua on_parry); return true to destroy it ("parried").</summary>
+        protected internal virtual bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier) => false;
+
+        /// <summary>A projectile launched by this ability ended (Lua on_finish).</summary>
+        protected internal virtual void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason) { }
+
         /// <summary>The cast started (Lua OnCustomCastStarted), on both the server and the client mirror.</summary>
         protected internal virtual void OnCastStart(Simulation sim, Unit caster) { }
 
@@ -117,15 +126,20 @@ namespace Fbt.Core
         internal virtual bool TryBufferOrder(Unit caster, Order order) => false;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
+        internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;
         internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }
+        internal virtual void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt) { }
+        internal virtual void FollowMasterMotion(Simulation sim, Unit master) { }
 
         public virtual int BaseCombatLevel => 0;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
         public virtual DamageKind DamageKind => DamageKind.None;
         public virtual float RangeHint => 0f;
         public virtual float AreaHint => 0f;
+        public virtual float RangeHintFor(Unit caster) => RangeHint;
+        public virtual bool CenterRangeOnOwnerHero => false;
         public virtual bool IsCombo => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;

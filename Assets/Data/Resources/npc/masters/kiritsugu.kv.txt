@@ -1,0 +1,50 @@
+"DOTAAbilities"
+{
+	"player_support_kiritsugu_master_ability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "6"
+		"ScriptFile"                                "abilities/masters/kiritsugu/kiritsugu_f"
+		"AbilityTextureName"                        "custom/master/kiritsugu/kiritsugu_f"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                            "1.0"
+			"ambush_cast_time"                          "1.0"
+			"custom_cooldown"                           "50"
+			"int_multiplier"                            "3"
+			"upgraded_max_health_pct"                   "25"
+			"stun_duration"                             "2"
+			"revoke_duration"                           "1.5"
+			"upgraded_revoke_duration"                  "3"
+			"projectile_radius"                         "96"
+			"hit_radius"                                "48"
+			"hit_forward_radius"                        "96"
+			"ambush_radius"                             "600"
+			"ambush_range"                              "1200"
+			"ambush_time_scale"                         "0.1"
+		}
+	}
+	"player_support_kiritsugu_passive"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/kiritsugu/kiritsugu_passive"
+		"AbilityTextureName"                        "custom/master/kiritsugu/kiritsugu_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+	}
+	"player_support_kiritsugu_black_market"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/kiritsugu/kiritsugu_black_market"
+		"AbilityTextureName"                        "custom/master/kiritsugu/kiritsugu_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityManaCost"                           "0"
+	}
+}

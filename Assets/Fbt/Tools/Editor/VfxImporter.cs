@@ -63,12 +63,11 @@ namespace Fbt.Tools
                 }
 
                 var (effects, missing) = Closure(particleCache);
-                var preservedStock = BackupStockSkinAssets();
                 EditorUtility.DisplayProgressBar("VFX import", $"Copying {effects.Count} effects", 0.3f);
-                if (Directory.Exists(OutRoot)) Directory.Delete(OutRoot, true);
                 foreach (var path in effects)
                 {
                     string dst = Path.Combine(OutRoot, path + ".txt");
+                    if (File.Exists(dst)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
                     File.Copy(Path.Combine(Cache, path), dst);
                 }
@@ -80,8 +79,8 @@ namespace Fbt.Tools
                 var missingTextures = ExtractTextures(textures);
 
                 EditorUtility.DisplayProgressBar("VFX import", "Models and override materials", 0.8f);
+                ImportStockModels();
                 var missingMaterials = CopyOverrideMaterials(effects);
-                RestoreStockSkinAssets(preservedStock);
                 AssetDatabase.Refresh();
                 var table = WriteModelTable();
 
@@ -105,7 +104,61 @@ namespace Fbt.Tools
                 .Where(p => !string.IsNullOrEmpty(p)).Select(p => p.ToLowerInvariant()).Distinct();
         }
 
-        /// <summary>Effects the scripts name, plus their children, as lowercase "particles/....vpcf".</summary>
+        static readonly string[] StockParticlePrefixes =
+        {
+            "particles/units/heroes/hero_obsidian_destroyer/",
+            "particles/units/heroes/hero_ringmaster/",
+            "particles/units/heroes/hero_abaddon/",
+            "particles/items2_fx/teleport_",
+            "particles/econ/events/fall_2021/teleport_",
+        };
+
+        // Created by ChatGPT/Codex: incrementally extracts missing stock Dota child particles and their textures into OutRoot.
+        internal static int ImportMissingStockParticles()
+        {
+            if (!File.Exists(Cli) || !File.Exists(DotaPak) || !Directory.Exists(OutRoot)) return 0;
+            var queue = new Queue<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.GetFiles(OutRoot, "*.vpcf.txt", SearchOption.AllDirectories))
+                foreach (Match m in Regex.Matches(File.ReadAllText(f), "m_ChildRef = resource:\"([^\"]+)\""))
+                    queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
+
+            var added = new List<string>();
+            while (queue.Count > 0)
+            {
+                string p = queue.Dequeue();
+                if (!seen.Add(p)) continue;
+                string dst = Path.Combine(OutRoot, p + ".txt");
+                if (File.Exists(dst))
+                {
+                    foreach (Match m in Regex.Matches(File.ReadAllText(dst), "m_ChildRef = resource:\"([^\"]+)\""))
+                        queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
+                    continue;
+                }
+                if (!StockParticlePrefixes.Any(prefix => p.StartsWith(prefix, StringComparison.Ordinal))) continue;
+                string cached = Path.Combine(Cache, p);
+                if (!File.Exists(cached))
+                    RunCli($"-i \"{DotaPak}\" -f \"{p}_c\" -d -o \"{Cache}\"");
+                if (!File.Exists(cached)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(cached, dst, true);
+                added.Add(dst);
+                foreach (Match m in Regex.Matches(File.ReadAllText(dst), "m_ChildRef = resource:\"([^\"]+)\""))
+                    queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
+            }
+            if (added.Count > 0)
+            {
+                var textures = added
+                    .SelectMany(f => TextureDependencies(File.ReadAllText(f)))
+                    .Where(t => !File.Exists(Path.Combine(OutRoot, t.Substring(0, t.Length - ".vtex".Length) + ".png")))
+                    .Distinct().ToList();
+                if (textures.Count > 0) ExtractTextures(textures);
+                AssetDatabase.Refresh();
+            }
+            return added.Count;
+        }
+
+        /// <summary>Effects the scripts and vmdl anim events name, plus their children, as lowercase "particles/....vpcf".</summary>
         static (List<string> found, List<string> missing) Closure(string particleCache)
         {
             var scripts = Directory.GetFiles(Path.Combine(Addon, "game", "scripts"), "*.*", SearchOption.AllDirectories)
@@ -115,6 +168,13 @@ namespace Fbt.Tools
                 foreach (Match m in Regex.Matches(File.ReadAllText(f), @"particles/[\w/\.\-]+\.vpcf"))
                     queue.Enqueue(m.Value.ToLowerInvariant());
 
+            // Created by ChatGPT/Codex: scan non-disabled AE_CL_CREATE_PARTICLE_EFFECT events inside .vmdl models.
+            string modelsDir = Path.Combine(Addon, "content", "models");
+            if (Directory.Exists(modelsDir))
+                foreach (var vmdl in Directory.GetFiles(modelsDir, "*.vmdl", SearchOption.AllDirectories))
+                    foreach (var ev in Fbt.Core.VmdlModel.Parse(File.ReadAllText(vmdl)).ParticleEvents)
+                        if (!string.IsNullOrEmpty(ev.Particle)) queue.Enqueue(ev.Particle.ToLowerInvariant());
+
             var seen = new HashSet<string>();
             var found = new List<string>();
             var missing = new List<string>();
@@ -123,6 +183,8 @@ namespace Fbt.Tools
                 string p = queue.Dequeue();
                 if (!seen.Add(p)) continue;
                 string file = Path.Combine(Cache, p);
+                if (!File.Exists(file) && File.Exists(DotaPak) && StockParticlePrefixes.Any(prefix => p.StartsWith(prefix, StringComparison.Ordinal)))
+                    RunCli($"-i \"{DotaPak}\" -f \"{p}_c\" -d -o \"{Cache}\"");
                 if (!File.Exists(file)) { missing.Add(p); continue; }
                 found.Add(p);
                 foreach (Match m in Regex.Matches(File.ReadAllText(file), "m_ChildRef = resource:\"([^\"]+)\""))
@@ -134,28 +196,50 @@ namespace Fbt.Tools
         }
 
         /// <summary>
-        /// Copies each m_hOverrideMaterial .vmat the addon has (as name.vmat.txt) with the textures it
-        /// names, for the model renderer; returns the ones it does not have (drawn as the ghost stand-in).
+        /// Copies each m_hOverrideMaterial .vmat the addon or Dota VPK has (as name.vmat.txt) with the textures it
+        /// names, for the model renderer; returns the ones neither has (drawn as the ghost stand-in).
         /// </summary>
         static List<string> CopyOverrideMaterials(List<string> effects)
         {
             var paths = effects
                 .SelectMany(p => Regex.Matches(File.ReadAllText(Path.Combine(Cache, p)), "m_hOverrideMaterial = resource:\"([^\"]+)\"").Cast<Match>())
                 .Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().OrderBy(p => p).ToList();
+            string vmatCache = Path.Combine(Cache, "override_vmats");
+            if (Directory.Exists(vmatCache)) Directory.Delete(vmatCache, true);
+            Directory.CreateDirectory(vmatCache);
+
+            var fromDota = paths.Where(v => !File.Exists(Path.Combine(Addon, "content", v))).Select(v => v + "_c").ToList();
+            if (fromDota.Count > 0 && File.Exists(DotaPak))
+                for (int k = 0; k < fromDota.Count; k += 40)
+                    RunCli($"-i \"{DotaPak}\" -f \"{string.Join(",", fromDota.Skip(k).Take(40))}\" -d -o \"{vmatCache}\"");
+
             var missing = new List<string>();
             foreach (var vmat in paths)
             {
                 string src = Path.Combine(Addon, "content", vmat);
+                bool fromPak = false;
+                if (!File.Exists(src))
+                {
+                    src = Path.Combine(vmatCache, vmat);
+                    fromPak = true;
+                }
                 if (!File.Exists(src)) { missing.Add(vmat); continue; }
                 string text = File.ReadAllText(src);
                 string dst = Path.Combine(OutRoot, vmat + ".txt");
                 Directory.CreateDirectory(Path.GetDirectoryName(dst));
                 File.WriteAllText(dst, text);
+                string pakDir = Path.GetDirectoryName(src);
                 foreach (Match t in Regex.Matches(text, "\"?Texture\\w+\"?\\s+\"([^\"]+\\.(png|tga|jpg))\""))
                 {
                     string tex = t.Groups[1].Value.ToLowerInvariant();
+                    if (tex.StartsWith("materials/default/", StringComparison.Ordinal)) continue;
                     string texSrc = Path.Combine(Addon, "content", tex);
-                    if (!File.Exists(texSrc)) continue; // materials/default/* textures: the shader's defaults stand in
+                    if (!File.Exists(texSrc) && fromPak)
+                    {
+                        texSrc = Path.Combine(vmatCache, tex);
+                        if (!File.Exists(texSrc)) texSrc = Path.Combine(pakDir, Path.GetFileName(tex));
+                    }
+                    if (!File.Exists(texSrc)) continue;
                     string texDst = Path.Combine(OutRoot, tex);
                     Directory.CreateDirectory(Path.GetDirectoryName(texDst));
                     File.Copy(texSrc, texDst, true);
@@ -217,7 +301,7 @@ namespace Fbt.Tools
         const string ModelTablePath = OutRoot + "/models.asset";
 
         /// <summary>
-        /// Maps the Source path of every model imported under Assets/Art (an FBX with its .vmdl beside it)
+        /// Maps the Source path of every model imported under Assets/Art (a .vmdl with its primary FBX beside it)
         /// to its asset, found by the vmdl's name among the addon's content/models.
         /// </summary>
         static Fbt.View.VfxModelTable WriteModelTable()
@@ -227,13 +311,22 @@ namespace Fbt.Tools
                 .GroupBy(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
                 .ToDictionary(g => g.Key, g => g.First());
             var table = ScriptableObject.CreateInstance<Fbt.View.VfxModelTable>();
-            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/Art" }))
+            var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var vmdlFile in Directory.GetFiles("Assets/Art", "*.vmdl", SearchOption.AllDirectories))
             {
-                string fbx = AssetDatabase.GUIDToAssetPath(guid);
-                if (!File.Exists(Path.ChangeExtension(fbx, ".vmdl"))) continue;
-                if (!addonModels.TryGetValue(Path.GetFileNameWithoutExtension(fbx).ToLowerInvariant(), out var source)) continue;
+                string stem = Path.GetFileNameWithoutExtension(vmdlFile).ToLowerInvariant();
+                if (!addonModels.TryGetValue(stem, out var source)) continue;
+                var parsed = Fbt.Core.VmdlModel.Parse(File.ReadAllText(vmdlFile));
+                string dir = Path.GetDirectoryName(vmdlFile);
+                string fbx = Path.ChangeExtension(vmdlFile, ".fbx");
+                if (!File.Exists(fbx) && !string.IsNullOrEmpty(parsed.PrimaryMeshSource))
+                    fbx = Path.Combine(dir, parsed.PrimaryMeshSource);
+                fbx = fbx.Replace('\\', '/');
+                var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
+                if (modelAsset == null) continue;
                 string path = source.Substring(content.Length + 1).Replace('\\', '/').ToLowerInvariant();
-                table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx) });
+                if (addedPaths.Add(path))
+                    table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = modelAsset });
             }
             // Created by ChatGPT/Codex: converted stock meshes keep their explicit Source path.
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
@@ -241,12 +334,203 @@ namespace Fbt.Tools
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
                 if (prefab == null) continue;
                 var stock = prefab.GetComponent<Fbt.View.ParticleModelSkins>();
-                if (stock != null && !string.IsNullOrEmpty(stock.SourcePath))
+                if (stock != null && !string.IsNullOrEmpty(stock.SourcePath) && addedPaths.Add(stock.SourcePath.ToLowerInvariant()))
                     table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = stock.SourcePath.ToLowerInvariant(), model = prefab });
             }
             AssetDatabase.DeleteAsset(ModelTablePath);
             AssetDatabase.CreateAsset(table, ModelTablePath);
             return table;
+        }
+
+        // Created by ChatGPT/Codex: exports missing stock Dota VPK particle meshes (Rin gem, Kiritsugu bullet, Heracles rock)
+        // with the exact SourceSphere conversion: undo 0.0254 glTF scale, apply 0.01 game scale, reflect X, flip V, reverse winding.
+        internal static void ImportStockModelsAndTable()
+        {
+            ImportStockModels();
+            AssetDatabase.Refresh();
+            WriteModelTable();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
+        static void ImportStockModels()
+        {
+            if (!File.Exists(DotaPak)) return;
+            var specs = new (string Folder, string SourcePath, int MeshLimit)[]
+            {
+                ("GemLina", "models/events/crownfall/match3/gems/gem_lina.vmdl", 2),
+                ("CharlieBullet", "models/items/sniper/machine_gun_charlie/machine_gun_charlie_bullet.vmdl", 1),
+                ("LandRock", "models/props_rock/land_rock002a.vmdl", 1),
+                ("EffigyPedestal", "models/heroes/pedestal/effigy_aghs_standard_pedestal.vmdl", 4),
+            };
+            string gltfRoot = Path.Combine(Cache, "stock_gltf");
+            bool anyMissing = specs.Any(s => !File.Exists($"Assets/Art/Vfx/Models/{s.Folder}/{Path.GetFileNameWithoutExtension(s.SourcePath)}.prefab"));
+            if (!anyMissing) return;
+            if (Directory.Exists(gltfRoot)) Directory.Delete(gltfRoot, true);
+            Directory.CreateDirectory(gltfRoot);
+            RunCli($"-i \"{DotaPak}\" -f \"{string.Join(",", specs.Select(s => s.SourcePath + "_c"))}\" -d --gltf_export_format gltf --gltf_export_materials -o \"{gltfRoot}\"");
+
+            const float GltfToUnity = 0.01f / 0.0254f;
+            foreach (var (folder, sourcePath, meshLimit) in specs)
+            {
+                string stem = Path.GetFileNameWithoutExtension(sourcePath);
+                string dstDir = $"Assets/Art/Vfx/Models/{folder}";
+                string prefabPath = $"{dstDir}/{stem}.prefab";
+                if (File.Exists(prefabPath)) continue;
+
+                string gltfPath = Path.Combine(gltfRoot, Path.ChangeExtension(sourcePath, ".gltf"));
+                if (!File.Exists(gltfPath)) continue;
+                Directory.CreateDirectory(dstDir);
+
+                RunCli($"-i \"{DotaPak}\" -f \"{sourcePath}_c\" -d -o \"{gltfRoot}/vmdl\"");
+                string vmdlSrc = Path.Combine(gltfRoot, "vmdl", sourcePath);
+                if (File.Exists(vmdlSrc)) File.Copy(vmdlSrc, $"{dstDir}/{stem}.vmdl", true);
+
+                string gltfDir = Path.GetDirectoryName(gltfPath);
+                string json = File.ReadAllText(gltfPath);
+                string binPath = Path.Combine(gltfDir, stem + ".bin");
+                if (!File.Exists(binPath)) continue;
+                byte[] bin = File.ReadAllBytes(binPath);
+
+                Texture2D baseTex = null;
+                var imgMatch = Regex.Match(json, "\"uri\"\\s*:\\s*\"([^\"]+\\.png)\"");
+                if (imgMatch.Success)
+                {
+                    string pngName = imgMatch.Groups[1].Value;
+                    string pngSrc = Path.Combine(gltfDir, pngName);
+                    if (File.Exists(pngSrc))
+                    {
+                        string pngDst = $"{dstDir}/{pngName}";
+                        File.Copy(pngSrc, pngDst, true);
+                        AssetDatabase.ImportAsset(pngDst);
+                        baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>(pngDst);
+                    }
+                }
+
+                var mesh = BuildMeshFromGltf(json, bin, stem, meshLimit, GltfToUnity);
+                if (mesh == null) continue;
+                string meshAssetPath = $"{dstDir}/{stem}.asset";
+                AssetDatabase.CreateAsset(mesh, meshAssetPath);
+
+                var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = stem };
+                if (baseTex != null) mat.SetTexture("_BaseMap", baseTex);
+                mat.SetColor("_BaseColor", Color.white);
+                mat.SetFloat("_Smoothness", 0f);
+                string matPath = $"{dstDir}/{stem}.mat";
+                AssetDatabase.CreateAsset(mat, matPath);
+
+                var go = new GameObject(stem);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                var skins = go.AddComponent<Fbt.View.ParticleModelSkins>();
+                skins.SourcePath = sourcePath;
+                skins.Materials = Array.Empty<string>();
+                PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Serializable]
+        sealed class GltfDoc { public GltfAccessor[] accessors; public GltfBufferView[] bufferViews; public GltfMesh[] meshes; }
+        [Serializable]
+        sealed class GltfAccessor { public int bufferView; public int byteOffset; public int count; public int componentType = 5126; }
+        [Serializable]
+        sealed class GltfBufferView { public int byteOffset; public int byteStride; }
+        [Serializable]
+        sealed class GltfMesh { public GltfPrimitive[] primitives; }
+        [Serializable]
+        sealed class GltfPrimitive { public GltfAttributes attributes; public int indices = -1; }
+        [Serializable]
+        sealed class GltfAttributes { public int POSITION = -1; public int NORMAL = -1; public int TEXCOORD_0 = -1; }
+
+        static Mesh BuildMeshFromGltf(string json, byte[] bin, string name, int meshLimit, float scale)
+        {
+            var root = JsonUtility.FromJson<GltfDoc>(json);
+            if (root?.accessors == null || root.bufferViews == null || root.meshes == null) return null;
+
+            (int offset, int stride, int count, int compType) Accessor(int idx)
+            {
+                var a = root.accessors[idx];
+                var bv = root.bufferViews[a.bufferView];
+                return (bv.byteOffset + a.byteOffset, bv.byteStride, a.count, a.componentType != 0 ? a.componentType : 5126);
+            }
+
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            int takeMeshes = Math.Min(root.meshes.Length, meshLimit);
+            for (int m = 0; m < takeMeshes; m++)
+            {
+                var prims = root.meshes[m]?.primitives;
+                if (prims == null) continue;
+                foreach (var primObj in prims)
+                {
+                    var attrs = primObj?.attributes;
+                    if (attrs == null || attrs.POSITION < 0) continue;
+                    int baseVertex = verts.Count;
+                    var (pOff, pStride, vCount, _) = Accessor(attrs.POSITION);
+                    if (pStride == 0) pStride = 12;
+                    for (int i = 0; i < vCount; i++)
+                    {
+                        int o = pOff + i * pStride;
+                        float gx = BitConverter.ToSingle(bin, o), gy = BitConverter.ToSingle(bin, o + 4), gz = BitConverter.ToSingle(bin, o + 8);
+                        verts.Add(new Vector3(-gx * scale, gy * scale, gz * scale));
+                    }
+                    if (attrs.NORMAL >= 0)
+                    {
+                        var (nOff, nStride, nCount, _) = Accessor(attrs.NORMAL);
+                        if (nStride == 0) nStride = 12;
+                        for (int i = 0; i < nCount; i++)
+                        {
+                            int o = nOff + i * nStride;
+                            float nx = BitConverter.ToSingle(bin, o), ny = BitConverter.ToSingle(bin, o + 4), nz = BitConverter.ToSingle(bin, o + 8);
+                            norms.Add(new Vector3(-nx, ny, nz));
+                        }
+                    }
+                    else for (int i = 0; i < vCount; i++) norms.Add(Vector3.up);
+
+                    if (attrs.TEXCOORD_0 >= 0)
+                    {
+                        var (uOff, uStride, uCount, _) = Accessor(attrs.TEXCOORD_0);
+                        if (uStride == 0) uStride = 8;
+                        for (int i = 0; i < uCount; i++)
+                        {
+                            int o = uOff + i * uStride;
+                            float u = BitConverter.ToSingle(bin, o), v = BitConverter.ToSingle(bin, o + 4);
+                            uvs.Add(new Vector2(u, 1f - v));
+                        }
+                    }
+                    else for (int i = 0; i < vCount; i++) uvs.Add(Vector2.zero);
+
+                    if (primObj.indices >= 0)
+                    {
+                        var (iOff, iStride, iCount, ct) = Accessor(primObj.indices);
+                        int elemSize = ct == 5123 ? 2 : ct == 5121 ? 1 : 4;
+                        if (iStride == 0) iStride = elemSize;
+                        int ReadIdx(int k)
+                        {
+                            int o = iOff + k * iStride;
+                            return ct == 5123 ? BitConverter.ToUInt16(bin, o) : ct == 5121 ? bin[o] : (int)BitConverter.ToUInt32(bin, o);
+                        }
+                        for (int k = 0; k + 2 < iCount; k += 3)
+                        {
+                            tris.Add(baseVertex + ReadIdx(k));
+                            tris.Add(baseVertex + ReadIdx(k + 2));
+                            tris.Add(baseVertex + ReadIdx(k + 1));
+                        }
+                    }
+                }
+            }
+            if (verts.Count == 0 || tris.Count == 0) return null;
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>Writes each texture as png (sprite sheets packed into one atlas plus a .sheet.txt); returns those not found.</summary>

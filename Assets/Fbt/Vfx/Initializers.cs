@@ -46,7 +46,7 @@ namespace Fbt.Vfx
         }
 
         /// <summary>VRF EntityTransformHelper.ToEulerAngles: pitch, yaw, roll in degrees, gimbal lock into yaw.</summary>
-        static Vector3 ToEulerAngles(Quaternion q)
+        internal static Vector3 ToEulerAngles(Quaternion q)
         {
             float fx = 1 - 2 * (q.Y * q.Y + q.Z * q.Z), fy = 2 * (q.X * q.Y + q.W * q.Z), fz = 2 * (q.X * q.Z - q.W * q.Y);
             float xy = MathF.Sqrt(fx * fx + fy * fy);

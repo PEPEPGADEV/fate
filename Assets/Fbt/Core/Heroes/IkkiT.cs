@@ -84,7 +84,7 @@ namespace Fbt.Core
         internal void React(Simulation sim, Unit caster, Unit enemy)
         {
             if ((Stage != HeavySlashStage.Preparing && Stage != HeavySlashStage.Windup)
-                || !caster.IsAlive || caster.IsStunned || !enemy.IsAlive || enemy.Team == caster.Team
+                || !caster.IsAlive || caster.IsStunned || !enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team
                 || Vector2.DistanceSquared(caster.Position, enemy.Position) > ReactionRadius * ReactionRadius) return;
             if (caster.Casting == this)
             {
@@ -172,7 +172,7 @@ namespace Fbt.Core
                 foreach (int id in hit.Targets)
                 {
                     var target = sim.GetUnit(id);
-                    if (target == null || !target.IsAlive || target.IsDirectOnly) continue;
+                    if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly) continue;
                     secondHitIds.Add(id);
                     sim.ApplyDamage(caster, target, caster.Agility * SecondDamageMultiplier);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
@@ -180,6 +180,8 @@ namespace Fbt.Core
                 pending.RemoveAt(i);
             }
         }
+
+        internal void ClearBufferedOrders() => buffered.Clear();
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => Cancel(sim, caster);
         internal void Cancel(Simulation sim, Unit caster)

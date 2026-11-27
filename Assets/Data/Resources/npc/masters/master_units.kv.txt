@@ -1,0 +1,105 @@
+"DOTAUnits"
+{
+
+	"master_unit"
+	{
+		"BaseClass"					"npc_dota_creature"
+		"Model"						"models/other/box/invinsible.vmdl"
+		"TrueModel"
+		{
+			"Default"				"kiritsugu"
+			"rin"
+			{
+				"Model"				"models/masters/rin/rin.vmdl"
+			}
+			"shiro"
+			{
+				"Model"				"models/masters/shiro/shirou.vmdl"
+			}
+			"kiritsugu"
+			{
+				"Model"				"models/masters/kiritsugu/qs.vmdl"
+			}
+			"ilyasviel"
+			{
+				"Model"				"models/masters/ilyasviel/ilya.vmdl"
+			}
+			"len"
+			{
+				"Model"				"models/masters/len/len.vmdl"
+			}
+			"lencat"
+			{
+				// No DefaultAnimation: props mirror the box's stand/walk, so every master model needs those names.
+				"Model"				"models/masters/len/lencat.vmdl"
+			}
+		}
+		// Server wearable (alchemist goblin head): owner of the CustomModel additional_wearable,
+		// so the visible model fades with native invisibility. CustomModel hides the wearable itself.
+		"Creature"
+		{
+			"AttachWearables"
+			{
+				"1"
+				{
+					"ItemDef"			"123"
+				}
+			}
+		}
+		"ModelScale"					"1"
+		"Level"						"1"
+
+		"Ability1"					"player_support_teleport_delayed"
+		"Ability2"					"player_support_teleport_short"
+		"Ability3"					"player_support_recovery_burst"
+		"Ability4"					"player_support_invulnerability"
+		"Ability5"					"player_support_kiritsugu_master_ability"
+		"HasInventory"					"0"
+
+		"StatusHealth"				"1000"
+		"StatusHealthRegen"			"0"
+		"StatusMana"					"0"		// Max mana comes from modifier_player_support_unit (MANA_BONUS).
+		"StatusManaRegen"			"0"
+		"ArmorPhysical"				"0"
+		"MagicalResistance"			"0"
+
+		// Attack-capable so A-click reaches the order filter (Len's dash); modifier_player_support_unit disarms.
+		"AttackCapabilities"			"DOTA_UNIT_CAP_MELEE_ATTACK"
+		"MovementCapabilities"		"DOTA_UNIT_CAP_MOVE_GROUND"
+		"MovementSpeed"				"300"
+		"BoundsHullName"				"DOTA_HULL_SIZE_HERO"
+		"RingRadius"					"40"
+		"HealthBarOffset"			"170"
+		"VisionDaytimeRange"			"0"
+		"VisionNighttimeRange"		"0"
+		"BountyXP"					"0"
+		"BountyGoldMin"				"0"
+		"BountyGoldMax"				"0"
+		"UnitRelationshipClass"		"DOTA_NPC_UNIT_RELATIONSHIP_TYPE_DEFAULT"
+	}
+
+	// Shared invulnerable unit; Lua sets its visible model via CustomModel:Attach(unit, { model = ... }).
+	"invulnerable_unit"
+	{
+		"BaseClass"					"npc_dota_creature"
+		"Model"						"models/other/box/invinsible.vmdl"
+		"ModelScale"					"1"
+		"Level"						"1"
+		"HasInventory"					"0"
+
+		"StatusHealth"				"1000"
+		"StatusHealthRegen"			"0"
+		"StatusMana"					"0"
+		"StatusManaRegen"			"0"
+
+		"AttackCapabilities"			"DOTA_UNIT_CAP_NO_ATTACK"
+		"MovementCapabilities"		"DOTA_UNIT_CAP_MOVE_NONE"
+		"BoundsHullName"				"DOTA_HULL_SIZE_HERO"
+		"VisionDaytimeRange"			"1200"
+		"VisionNighttimeRange"		"1200"
+		"BountyXP"					"0"
+		"BountyGoldMin"				"0"
+		"BountyGoldMax"				"0"
+		"UnitRelationshipClass"		"DOTA_NPC_UNIT_RELATIONSHIP_TYPE_DEFAULT"
+	}
+}

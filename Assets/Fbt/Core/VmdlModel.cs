@@ -17,10 +17,22 @@ namespace Fbt.Core
             public string Source;
             /// <summary>-1 in the vmdl: start of the take / whole take.</summary>
             public int StartFrame, EndFrame;
+            /// <summary>Explicit playback rate from the vmdl, or -1 to keep the FBX take's rate.</summary>
+            public float Framerate = -1f;
             public bool Looping;
             /// <summary>Seconds of blend into and out of the clip (vmdl fade_in_time, fade_out_time; default 0.2).</summary>
             public float FadeIn, FadeOut;
+            // Created by ChatGPT/Codex: active AnimOffset turns/shifts clips authored in a different root orientation.
+            public bool HasAnimOffset;
+            public System.Numerics.Vector3 OffsetTranslation, OffsetRotationXyz;
             public List<BodygroupSet> Bodygroups = new List<BodygroupSet>();
+        }
+
+        // Created by ChatGPT/Codex: non-disabled AE_CL_CREATE_PARTICLE_EFFECT events referenced inside the vmdl.
+        public sealed class ParticleEvent
+        {
+            public string Clip, Particle, Attachment0, AttachmentType0, Attachment1, AttachmentType1;
+            public int Frame;
         }
 
         /// <summary>At <see cref="Frame"/> of the clip, show or hide FBX nodes <see cref="Nodes"/>.</summary>
@@ -41,7 +53,10 @@ namespace Fbt.Core
             public bool IgnoreRotation;
         }
 
+        /// <summary>File name of the first RenderMeshFile (e.g. "rin2.fbx" for "rin.vmdl").</summary>
+        public string PrimaryMeshSource;
         public readonly List<Clip> Clips = new List<Clip>();
+        public readonly List<ParticleEvent> ParticleEvents = new List<ParticleEvent>();
         // Created by ChatGPT/Codex: model-space hitboxes retain their source bone coordinates for VFX.
         public sealed class Hitbox
         {
@@ -54,10 +69,23 @@ namespace Fbt.Core
         /// <summary>Uniform scale from ModelModifier_ScaleAndMirror, on top of the FBX units.</summary>
         // shortcut: mirror flags are ignored; no hero model sets them.
         public float Scale = 1f;
-        /// <summary>FBX nodes not drawn by default (they belong to a bodygroup).</summary>
+        /// <summary>FBX nodes not drawn by default (excluded from the base mesh; some belong to a bodygroup, others are permanently excluded).</summary>
         public readonly List<string> HiddenNodes = new List<string>();
+        /// <summary>FBX nodes imported as selectable bodygroup meshes (exclude_by_default = true).</summary>
+        public readonly HashSet<string> BodygroupNodes = new HashSet<string>();
         /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name without folder.</summary>
         public readonly Dictionary<string, string> Materials = new Dictionary<string, string>();
+
+        /// <summary>ModelDoc names Blender multi-mesh nodes "&lt;node&gt;_mesh0003" while Unity imports "&lt;node&gt;".</summary>
+        public static string StripMeshSuffix(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return name;
+            int idx = name.LastIndexOf("_mesh", StringComparison.OrdinalIgnoreCase);
+            if (idx <= 0) return name;
+            for (int i = idx + 5; i < name.Length; i++)
+                if (!char.IsDigit(name[i])) return name;
+            return name.Substring(0, idx);
+        }
 
         public static VmdlModel Parse(string text)
         {
@@ -68,10 +96,15 @@ namespace Fbt.Core
             var meshNodes = new Dictionary<string, string[]>();
             foreach (var mesh in Kv3.FindClass(root, "RenderMeshFile"))
             {
+                if (string.IsNullOrEmpty(model.PrimaryMeshSource))
+                    model.PrimaryMeshSource = FileName(Str(mesh, "filename") ?? "");
                 if (!(mesh.TryGetValue("import_filter", out var f) && f is Dictionary<string, object> filter)) continue;
                 var nodes = Strings(filter, "exception_list");
                 if (filter.TryGetValue("exclude_by_default", out var ex) && ex is true)
+                {
                     meshNodes[Str(mesh, "name")] = nodes;
+                    foreach (var n in nodes) model.BodygroupNodes.Add(n);
+                }
                 else
                     model.HiddenNodes.AddRange(nodes);
             }
@@ -90,18 +123,48 @@ namespace Fbt.Core
                 {
                     Name = Str(anim, "name"),
                     Source = FileName(Str(anim, "source_filename") ?? ""),
-                    StartFrame = Int(anim, "start_frame"),
-                    EndFrame = Int(anim, "end_frame"),
+                    StartFrame = Int(anim, "start_frame", -1),
+                    EndFrame = Int(anim, "end_frame", -1),
+                    Framerate = Float(anim, "framerate", -1f),
                     Looping = anim.TryGetValue("looping", out var loop) && loop is true,
                     FadeIn = Float(anim, "fade_in_time", 0.2f),
                     FadeOut = Float(anim, "fade_out_time", 0.2f),
                 };
+                foreach (var ao in Kv3.FindClass(anim, "AnimOffset"))
+                {
+                    if (ao.TryGetValue("disabled", out var dis) && dis is true) continue;
+                    var tr = Vector(ao, "translation");
+                    var rot = Vector(ao, "rotation_xyz");
+                    if (tr == default && rot == default) continue;
+                    clip.HasAnimOffset = true;
+                    clip.OffsetTranslation = tr;
+                    clip.OffsetRotationXyz = rot;
+                }
                 foreach (var ev in Kv3.FindClass(anim, "AnimEvent"))
                 {
-                    if (Str(ev, "event_class") != "AE_BODYGROUP_SET_VALUE") continue;
+                    if (ev.TryGetValue("disabled", out var dis) && dis is true) continue;
+                    string evClass = Str(ev, "event_class");
                     if (!(ev.TryGetValue("event_keys", out var k) && k is Dictionary<string, object> keys)) continue;
-                    if (!groupNodes.TryGetValue(Str(keys, "bodygroup"), out var nodes)) continue;
-                    clip.Bodygroups.Add(new BodygroupSet { Frame = Int(ev, "event_frame"), Nodes = nodes, Visible = Int(keys, "value") != 0 });
+                    if (evClass == "AE_BODYGROUP_SET_VALUE")
+                    {
+                        if (!groupNodes.TryGetValue(Str(keys, "bodygroup"), out var nodes)) continue;
+                        clip.Bodygroups.Add(new BodygroupSet { Frame = Int(ev, "event_frame"), Nodes = nodes, Visible = Int(keys, "value") != 0 });
+                    }
+                    else if (evClass == "AE_CL_CREATE_PARTICLE_EFFECT")
+                    {
+                        string pfx = Str(keys, "name");
+                        if (!string.IsNullOrEmpty(pfx))
+                            model.ParticleEvents.Add(new ParticleEvent
+                            {
+                                Clip = clip.Name,
+                                Frame = Int(ev, "event_frame"),
+                                Particle = pfx,
+                                Attachment0 = Str(keys, "attachment_point"),
+                                AttachmentType0 = Str(keys, "attachment_type"),
+                                Attachment1 = Str(keys, "attachment_point_cp1"),
+                                AttachmentType1 = Str(keys, "attachment_type_cp1"),
+                            });
+                    }
                 }
                 model.Clips.Add(clip);
             }
@@ -143,7 +206,7 @@ namespace Fbt.Core
         }
 
         static string Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
-        static int Int(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) && v is double n ? (int)n : 0;
+        static int Int(Dictionary<string, object> d, string key, int def = 0) => d.TryGetValue(key, out var v) && v is double n ? (int)n : def;
         static float Float(Dictionary<string, object> d, string key, float def) => d.TryGetValue(key, out var v) && v is double n ? (float)n : def;
         static System.Numerics.Vector3 Vector(Dictionary<string, object> d, string key) =>
             d.TryGetValue(key, out var v) && v is List<object> l && l.Count >= 3 && l[0] is double x && l[1] is double y && l[2] is double z

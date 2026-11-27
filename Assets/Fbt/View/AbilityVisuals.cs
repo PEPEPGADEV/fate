@@ -107,6 +107,26 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case IkkiComboTimeSlowModifier timeSlow:
+                    {
+                        var gVis = timeSlow.SourceAbility >= 0 && timeSlow.SourceAbility < unit.Abilities.Count
+                            ? AbilityVisual.For(unit.Abilities[timeSlow.SourceAbility])
+                            : null;
+                        var icon = gVis?.IconTexture;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "ikki-combo-slow",
+                            Kind = HudBuffKind.Parry,
+                            Icon = icon,
+                            Glyph = icon == null ? "G" : null,
+                            Badge = $"-{timeSlow.SlowPercentRounded}%",
+                            Remaining = timeSlow.Remaining,
+                            Fraction = timeSlow.TotalDuration > 0f ? Mathf.Clamp01(timeSlow.Remaining / timeSlow.TotalDuration) : -1f,
+                            Title = gVis?.Title ?? "Замедление времени",
+                            Description = $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно), исцеление отключено. Попадание Q сокращает КД других умений.",
+                        });
+                        break;
+                    }
                     case DefenseModifier def:
                     {
                         var srcVis = def.SourceAbility >= 0 && def.SourceAbility < unit.Abilities.Count
@@ -140,10 +160,127 @@ namespace Fbt.View
                             Remaining = inv.Remaining,
                             Fraction = -1f,
                             Title = "Невидимость",
-                            Description = "Враги не видят героя. Раскрывается при начале применения способности или нанесении урона.",
+                            Description = "Враги не видят юнита. Раскрывается при начале применения способности или нанесении урона.",
                         });
                         break;
                     }
+                    case RecoveryStatsModifier stats:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "seal-recovery-stats",
+                            Kind = HudBuffKind.Buff,
+                            Icon = AbilityVisual.SealEIcon,
+                            Glyph = AbilityVisual.SealEIcon == null ? "+СТАТ" : null,
+                            Badge = $"+{Mathf.RoundToInt(stats.Bonus)}",
+                            Remaining = stats.Remaining,
+                            Fraction = stats.TotalDuration > 0f ? Mathf.Clamp01(stats.Remaining / stats.TotalDuration) : -1f,
+                            Title = "Всплеск восстановления",
+                            Description = $"+{stats.Bonus:0} к Силе, Ловкости и Интеллекту героя.",
+                        });
+                        break;
+                    }
+                    case ProtectionModifier prot:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "seal-protection",
+                            Kind = HudBuffKind.Parry,
+                            Icon = AbilityVisual.SealDIcon,
+                            Glyph = AbilityVisual.SealDIcon == null ? "ЗАЩИТА" : null,
+                            Badge = "ЗАЩИТА",
+                            Remaining = prot.Remaining,
+                            Fraction = prot.TotalDuration > 0f ? Mathf.Clamp01(prot.Remaining / prot.TotalDuration) : -1f,
+                            Title = "Защита Командной Печати",
+                            Description = "Герой неуязвим для вражеского урона и контроля; полоска здоровья скрыта.",
+                        });
+                        break;
+                    }
+                    case IlyasvielBlessingModifier bless:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "ilya-blessing",
+                            Kind = HudBuffKind.Buff,
+                            Icon = AbilityVisual.IlyaFIcon,
+                            Glyph = AbilityVisual.IlyaFIcon == null ? "LVL+1" : null,
+                            Badge = "LVL +1",
+                            Remaining = bless.Remaining,
+                            Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
+                            Title = "Благословение Иллии",
+                            Description = $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост заряда и ресурсов +{bless.GainPct:0}%.",
+                        });
+                        break;
+                    }
+                    case KiritsuguBulletModifier bullet:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "kiritsugu-bullet",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.KiritsuguFIcon,
+                            Glyph = AbilityVisual.KiritsuguFIcon == null ? "ПУЛЯ" : null,
+                            Badge = "ПУЛЯ",
+                            Remaining = bullet.Remaining,
+                            Fraction = bullet.TotalDuration > 0f ? Mathf.Clamp01(bullet.Remaining / bullet.TotalDuration) : -1f,
+                            Title = "Пуля Истока",
+                            Description = "Безмолвие, отключение пассивных способностей, скорость движения и поворота −99%.",
+                        });
+                        break;
+                    }
+                    case RevokeModifier revoke:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "seal-revoke",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.SealQIcon,
+                            Glyph = AbilityVisual.SealQIcon == null ? "БЛОК" : null,
+                            Badge = "ПЕЧАТЬ✕",
+                            Remaining = revoke.Remaining,
+                            Fraction = revoke.TotalDuration > 0f ? Mathf.Clamp01(revoke.Remaining / revoke.TotalDuration) : -1f,
+                            Title = "Блокировка печатей",
+                            Description = revoke.BlocksMasterAbilities
+                                ? "Командные печати и способности мастера заблокированы."
+                                : "Командные печати Q / W / E / D заблокированы.",
+                        });
+                        break;
+                    }
+                }
+            }
+
+            if (unit.Kind == UnitKind.Master)
+            {
+                if (unit.MasterUpgraded)
+                {
+                    var pTex = HeroVisual.For(unit.Loadout).PortraitTexture;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "master-upgraded",
+                        Kind = HudBuffKind.Parry,
+                        Icon = pTex,
+                        Glyph = pTex == null ? "АПГР" : null,
+                        Badge = "АПГР",
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Улучшение мастера",
+                        Description = "Персональные способности мастера усилены.",
+                    });
+                }
+                if (unit.MasterEmpowered)
+                {
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "seals-empowered",
+                        Kind = HudBuffKind.Buff,
+                        Icon = AbilityVisual.ManaRestoreIcon,
+                        Glyph = AbilityVisual.ManaRestoreIcon == null ? "ПЕЧАТИ" : null,
+                        Badge = "-1 ПЕЧ",
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Усиленные печати",
+                        Description = "Стоимость печатей Q/W/E/D снижена на 1; дальность, исцеление, статы и длительность усилены вдвое, диспел усилен до сильного.",
+                    });
                 }
             }
 
@@ -194,6 +331,23 @@ namespace Fbt.View
                     Fraction = -1f,
                     Title = "Оглушение",
                     Description = "Герой не может двигаться, поворачиваться и применять способности.",
+                });
+            }
+
+            if (world.GlobalTimeScale < 0.999f && IkkiComboTimeSlowModifier.Of(unit) == null)
+            {
+                int slowPct = Mathf.RoundToInt((1f - world.GlobalTimeScale) * 100f);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "global-time-slow",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = AbilityVisual.IkkiComboIcon,
+                    Glyph = AbilityVisual.IkkiComboIcon == null ? "ВРЕМЯ" : null,
+                    Badge = $"-{slowPct}%",
+                    Remaining = 0f,
+                    Fraction = -1f,
+                    Title = "Замедление времени",
+                    Description = $"Скорость течения времени для героя снижена на {slowPct}%.",
                 });
             }
 
@@ -295,6 +449,9 @@ namespace Fbt.View
         public float EffectAhead;
         /// <summary>Drawn on each projectile this ability launches (Lua particle_name: CP0/CP3 position, CP1 ahead, CP2 speed).</summary>
         public string ProjectileEffect;
+        public float ProjectileHeight;
+        public float ProjectileVisualSpeed;
+        public bool ProjectileStopOnDestroy;
         /// <summary>Sets the effect's control points beyond CP0 (position and facing).</summary>
         public System.Action<VfxPlayer.Effect, Unit> SetControlPoints;
 
@@ -494,6 +651,22 @@ namespace Fbt.View
 
         public const string IkkiFFSwordEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_pin_rays.vpcf";
         public const string IkkiFFRopeEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_rope.vpcf";
+        public const string IkkiComboRingsEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_rings2.vpcf";
+        public const string IkkiComboRedOverlayEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_red_overlay.vpcf";
+
+        static readonly AbilityVisual IkkiCombo = new AbilityVisual
+        {
+            Icon = "Hud/ikki_g",
+            Title = "Итто Шура",
+            Clip = "spell_channel",
+            Rate = 1f,
+            CastSound = "YH-G",
+            Describe = a => a is Core.IkkiCombo g
+                ? $"Требует активную Шуру (F) и обновляет её длительность. Каст {g.CastTime:0.#} с с иммунитетом к контролю и отталкиванием врагов в радиусе {g.PushRadius:0}. " +
+                  $"Затем на {g.BuffDuration:0} с замедляет время для всех остальных до {g.MaxSlowPct:0}% (пропорционально потерянному HP Икки), тратит {g.HealthLossPctPerSecond:0.#}% макс. HP/с (до 1 HP) и отключает лечение. " +
+                  "Попадание Q сокращает КД остальных способностей на 3 с. По окончании снимает Шуру."
+                : null,
+        };
 
         // Created by ChatGPT/Codex: T's later stages are drawn from its serialized sequence.
         static readonly AbilityVisual IkkiT = new AbilityVisual
@@ -553,7 +726,7 @@ namespace Fbt.View
             DashClip = "spell_ready",
             DashSound = "YH-R-W",
             Describe = a => a is IkkiBookDash bd
-                ? $"Рывок назад на {bd.Distance:0} с ускорением. Удары по площади не попадают. Отражает рывки своего LVL и ниже; равный LVL завершает отступление."
+                ? $"Рывок назад на {bd.Distance:0} с ускорением. Удары по площади не попадают. Отражает рывки и снаряды своего LVL и ниже; равный LVL завершает отступление."
                 : null,
         };
         static readonly AbilityVisual IkkiRE = new AbilityVisual
@@ -698,9 +871,200 @@ namespace Fbt.View
 
         internal static Texture2D InvisibilityIcon => IkkiE.IconTexture;
         internal static Texture2D HeavySlashIcon => IkkiT.IconTexture;
+        internal static Texture2D IkkiComboIcon => IkkiCombo.IconTexture;
+        internal static Texture2D SealQIcon => SealQ.IconTexture;
+        internal static Texture2D SealEIcon => SealE.IconTexture;
+        internal static Texture2D SealDIcon => SealD.IconTexture;
+        internal static Texture2D ManaRestoreIcon => ManaRestore.IconTexture;
+        internal static Texture2D KiritsuguFIcon => KiritsuguF.IconTexture;
+        internal static Texture2D IlyaFIcon => IlyaF.IconTexture;
 
         /// <summary>DashManager:Parry's burst at the deflected dasher.</summary>
         public const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf";
+
+        public const string SealQPreviewEffect = "particles/main/masters/q_seal_fadein.vpcf";
+        public const string SealQWEffect = "particles/main/masters/q_w_seal.vpcf";
+        public const string SealEEffect = "particles/main/masters/e_seal_release.vpcf";
+        public const string SealDEffect = "particles/valve/abaddon/abaddon_death_coil_explosion.vpcf";
+
+        public const string KiritsuguDashEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_dash.vpcf";
+        public const string KiritsuguBulletStartEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet_start.vpcf";
+        public const string KiritsuguBulletEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf";
+        public const string KiritsuguHitEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_hit_main.vpcf";
+        public const string KiritsuguMarkEffect = "particles/main/masters/kiritsugu/kiritsugu_f/phantom_assassin_mark_overhead.vpcf";
+
+        public const string RinShotStartEffect = "particles/main/masters/rin/rin_f/rin_projectile_start.vpcf";
+        public const string RinShotEffect = "particles/main/masters/rin/rin_f/rin_projectile.vpcf";
+        public const string RinStoneEffect = "particles/main/masters/rin/rin_f/rin_explosion_explode_cracker_intact.vpcf";
+
+        public const string IlyaCastEffect = "particles/main/masters/ilyasviel/ilyasviel_f/illya_buff_v2.vpcf";
+        public const string IlyaCompleteEffect = "particles/units/heroes/hero_obsidian_destroyer/obsidian_destroyer_loadout.vpcf";
+        public const string HeraclesAppearEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_fire_appereance.vpcf";
+        public const string HeraclesRoarEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_roar.vpcf";
+        public const string HeraclesChargeEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_ground_charge.vpcf";
+        public const string HeraclesHitEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_hit.vpcf";
+
+        public const string LenDashEffect = "particles/main/masters/len/len_f/len_dash.vpcf";
+        public const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf";
+        public const string LenCloneEffect = "particles/main/masters/len/len_f/len_clone.vpcf";
+        public const string LenHitImpulseEffect = "particles/main/vfx/vfx_hit_impulse.vpcf";
+
+        static readonly AbilityVisual SealQ = new AbilityVisual
+        {
+            Icon = "Hud/cmd_seal_1",
+            Title = "Отложенный возврат",
+            DescribeWithUnit = (a, u) => a is SealDelayedTeleport q
+                ? $"Через {q.Delay:0.#} с переносит героя в выбранную точку{(u?.MasterEmpowered == true ? " в любом месте карты" : $" в пределах {q.MaxDistance:0}")}. " +
+                  "Любое оглушение героя во время подготовки отменяет перенос."
+                : null,
+        };
+
+        static readonly AbilityVisual SealW = new AbilityVisual
+        {
+            Icon = "Hud/cmd_seal_2",
+            Title = "Короткий перенос",
+            DescribeWithUnit = (a, u) => a is SealShortTeleport w
+                ? $"Мгновенно снимает {(u?.MasterEmpowered == true ? "сильным диспелом все негативные эффекты и метки" : "оглушение и замедления")}, " +
+                  $"прерывает текущее действие героя и переносит его до {w.RangeHintFor(u):0} к курсору. Разрешено в стане."
+                : null,
+        };
+
+        static readonly AbilityVisual SealE = new AbilityVisual
+        {
+            Icon = "Hud/cmd_seal_3",
+            Title = "Всплеск восстановления",
+            DescribeWithUnit = (a, u) => a is SealRecoveryBurst e
+                ? $"Снимает оглушение и дебаффы{(u?.MasterEmpowered == true ? " (сильный диспел)" : "")}, исцеляет {e.MissingHealthPct * (u?.MasterEmpowered == true ? 2f : 1f):0}% " +
+                  $"недостающего здоровья, даёт +{e.StatBonus * (u?.MasterEmpowered == true ? 2f : 1f):0} ко всем атрибутам на {e.StatDuration:0} с и отталкивает врагов в радиусе {e.Radius:0} со станом {e.StunDuration:0.##} с."
+                : null,
+        };
+
+        static readonly AbilityVisual SealD = new AbilityVisual
+        {
+            Icon = "Hud/master_intervention",
+            Title = "Защита печати",
+            DescribeWithUnit = (a, u) => a is SealProtection d
+                ? $"Дарует герою полную неуязвимость и скрывает полоску здоровья на {d.Duration * (u?.MasterEmpowered == true ? 2f : 1f):0.##} с. Разрешено в стане."
+                : null,
+        };
+
+        static readonly AbilityVisual ManaRestore = new AbilityVisual
+        {
+            Icon = "Hud/cmd_seal_4",
+            Title = "Цикл Командных Печатей",
+            DescribeWithUnit = (a, _) => $"Каждые {a.Cooldown:0} с по часам героя восстанавливает 1 Командную Печать (не ускоряется режимом WTF).",
+        };
+
+        static readonly AbilityVisual KiritsuguProvision = new AbilityVisual
+        {
+            Icon = "Hud/kiritsugu_passive",
+            Title = "Подготовка Кирицугу",
+            Describe = _ => "Запас 5 Командных Печатей, восстановление 1 печати каждые 90 с.",
+        };
+        static readonly AbilityVisual RinProvision = new AbilityVisual
+        {
+            Icon = "Hud/rin_passive",
+            Title = "Подготовка Рин",
+            Describe = _ => "Увеличенный запас 7 Командных Печатей, восстановление 1 печати каждые 90 с.",
+        };
+        static readonly AbilityVisual IlyaProvision = new AbilityVisual
+        {
+            Icon = "Hud/iliya_passive",
+            Title = "Подготовка Иллии",
+            Describe = _ => "Запас 10 Командных Печатей, ускоренное восстановление каждые 45 с и снижение перезарядки общих печатей Q/W/E/D на 50%.",
+        };
+        static readonly AbilityVisual LenProvision = new AbilityVisual
+        {
+            Icon = "Hud/len_passive",
+            Title = "Подготовка Лен",
+            Describe = _ => "Позволяет герою отменять обычные касты (не комбо) движением или новой способностью без запуска КД (заряд Зеницу возвращается в запас). При падении здоровья Лен до 1 HP активируется «Последний сон» на 1.5 с.",
+        };
+
+        static readonly AbilityVisual KiritsuguF = new AbilityVisual
+        {
+            Icon = "Hud/kiritsugu_f",
+            Title = "Выстрел Истока",
+            ProjectileEffect = KiritsuguBulletEffect,
+            ProjectileHeight = 160f,
+            ProjectileVisualSpeed = 3500f,
+            ProjectileStopOnDestroy = true,
+            DescribeWithUnit = (a, u) => a is KiritsuguShot s
+                ? u?.MasterUpgraded == true
+                    ? $"Пуля LVL ∞ пробивает защиту D, снимает сильным диспелом баффы, наносит {s.IntMultiplier:0.#} × ИНТ маг. урона + {s.UpgradedMaxHealthPct:0}% макс. HP чистым уроном и на {s.UpgradedRevokeDuration:0.#} с накладывает безмолвие, истощение, −99% скорости и блок печатей. При клике рядом с видимым вражеским мастером — засада за спину на 100% его HP."
+                    : $"Кирицугу появляется позади героя и выпускает пулю LVL ∞ на {KiritsuguShot.BulletDistance:0}: сильный диспел баффов, {s.IntMultiplier:0.#} × ИНТ маг. урона, оглушение {s.StunDuration:0.#} с и на {s.RevokeDuration:0.#} с безмолвие, истощение и блок печатей."
+                : null,
+        };
+
+        static readonly AbilityVisual RinF = new AbilityVisual
+        {
+            Icon = "Hud/rin_f",
+            Title = "Шквал Гандра",
+            ProjectileEffect = RinShotEffect,
+            ProjectileHeight = 160f,
+            ProjectileVisualSpeed = 2500f,
+            ProjectileStopOnDestroy = true,
+            DescribeWithUnit = (a, u) => a is RinBarrage r
+                ? $"Рин отпрыгивает назад и выпускает 4 изогнутых выстрела LVL {(u?.MasterUpgraded == true ? r.UpgradedCombatLevel : r.CombatLevel)} по {r.IntMultiplier:0.#} × ИНТ маг. урона с отталкиванием." +
+                  (u?.MasterUpgraded == true
+                      ? $" При клике ближе {r.StonesRange:0} от героя за {r.StonesCastTime:0.##} с бросает веер из {r.StonesCount} самоцветов LVL 1 по {r.StonesIntMultiplier:0.#} × ИНТ маг. урона."
+                      : "")
+                : null,
+        };
+
+        static readonly AbilityVisual IlyaF = new AbilityVisual
+        {
+            Icon = "Hud/iliya_f",
+            Title = "Благословение Иллии",
+            DescribeWithUnit = (a, u) => a is IlyasvielBlessing b
+                ? $"Каст {b.CastTime:0.#} с (доступно даже когда герой оглушён). На {IlyasvielBlessing.BuffDuration:0} с даёт герою LVL +1 (до 5), " +
+                  $"+{(u?.MasterUpgraded == true ? b.UpgradedBonusDamagePct : b.BonusDamagePct):0}% урона и +{(u?.MasterUpgraded == true ? b.UpgradedGainPct : b.GainPct):0}% прироста заряда." +
+                  (u?.MasterUpgraded == true ? " Мгновенно снимает с героя оглушение и дебаффы сильным диспелом." : "")
+                : null,
+        };
+
+        static readonly AbilityVisual IlyaUpgradedQ = new AbilityVisual
+        {
+            Icon = "Hud/iliya_q",
+            Title = "Натиск Геракла",
+            DescribeWithUnit = (a, _) => a is HeraclesCharge h
+                ? $"Призывает неуязвимого Геракла (1 печать, КД {h.Cooldown:0} с): {h.PulseCount} импульсов рёва по {h.PulseStrMultiplier:0.#} × СИЛ в радиусе {h.PulseRadius:0}, " +
+                  $"затем рывок LVL {h.CombatLevel} до {h.MaxDistance:0} с захватом первого врага и сокрушающий удар в радиусе {h.AoeRadius:0} на {h.StrMultiplier:0.#} × СИЛ " +
+                  $"(+{h.GrabBonusStrMultiplier:0.#} × СИЛ захваченному и стан {h.GrabStunDuration:0.#} с при захвате)."
+                : null,
+        };
+
+        static readonly AbilityVisual LenF = new AbilityVisual
+        {
+            Icon = "Hud/len_f",
+            Title = "Сон Лен",
+            DescribeWithUnit = (a, u) => a is LenDream d
+                ? $"Призывает невидимую кошку Лен на {(u?.MasterUpgraded == true ? d.UpgradedManifestDuration : d.ManifestDuration):0} с. " +
+                  $"Приказ атаки (A + ЛКМ) запускает рывок LVL 1 на {d.DashDistance:0} ({d.DashAgiMultiplier:0.#} × ЛОВ и стан {d.DashStunDuration:0.#} с)." +
+                  (u?.MasterUpgraded == true
+                      ? $" При попадании продолжает рывком LVL {d.SecondDashCombatLevel} с 3 клонами-ловушками по {d.CloneAgiMultiplier:0.#} × ЛОВ и подбросом; повторная F меняет героя и кошку местами."
+                      : "")
+                : null,
+        };
+
+        static readonly AbilityVisual LenCatDashVis = new AbilityVisual
+        {
+            Icon = "Hud/len_f2",
+            Title = "Кошачий бросок",
+            ProjectileEffect = LenCloneEffect,
+            ProjectileHeight = 0f,
+            ProjectileVisualSpeed = 100f,
+            ProjectileStopOnDestroy = true,
+            Describe = _ => "Стремительный прыжок кошки Лен к точке атаки.",
+        };
+
+        static readonly AbilityVisual LenSwapVis = new AbilityVisual
+        {
+            Icon = "Hud/len_f2",
+            Title = "Подмена Лен",
+            DescribeWithUnit = (a, _) => a is LenSwap s
+                ? $"Оставляет на месте героя приманку на {s.DecoyDuration:0.#} с (продолжающую анимацию каста или бег), переносит героя к кошке с невидимостью на {s.InvisibilityDuration:0.#} с. Если приманка выжила, на её месте проявляется Лен в «Последнем сне»."
+                : null,
+        };
 
         // Created by ChatGPT/Codex: combo staging follows the serialized launch/flight stages in UnitViews.
         static readonly AbilityVisual ZenitsuCombo = new AbilityVisual
@@ -755,10 +1119,30 @@ namespace Fbt.View
                 Core.IkkiF _ => IkkiF,
                 // Created by ChatGPT/Codex.
                 Core.IkkiFF _ => IkkiFF,
+                Core.IkkiCombo _ => IkkiCombo,
                 Core.IkkiD _ => IkkiD,
                 Core.IkkiT _ => IkkiT,
                 Core.IkkiR _ => IkkiR,
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
+                SealDelayedTeleport _ => SealQ,
+                SealShortTeleport _ => SealW,
+                SealRecoveryBurst _ => SealE,
+                SealProtection _ => SealD,
+                ManaRestoreAbility _ => ManaRestore,
+                MasterProvisionPassive p => p.MasterType switch
+                {
+                    Loadouts.Rin => RinProvision,
+                    Loadouts.Ilyasviel => IlyaProvision,
+                    Loadouts.Len => LenProvision,
+                    _ => KiritsuguProvision,
+                },
+                KiritsuguShot _ => KiritsuguF,
+                RinBarrage _ => RinF,
+                IlyasvielBlessing _ => IlyaF,
+                HeraclesCharge _ => IlyaUpgradedQ,
+                LenDream _ => LenF,
+                LenCatDash _ => LenCatDashVis,
+                LenSwap _ => LenSwapVis,
                 _ => null,
             };
             return boosted && visual?.Boosted != null ? visual.Boosted : visual;
@@ -838,6 +1222,8 @@ namespace Fbt.View
                 AbilityVisual.IkkiTHitEffect,
                 AbilityVisual.IkkiDRingEffect,
                 AbilityVisual.IkkiDProcEffect,
+                AbilityVisual.IkkiComboRingsEffect,
+                AbilityVisual.IkkiComboRedOverlayEffect,
             },
         };
         // Created by ChatGPT/Codex.
@@ -874,6 +1260,76 @@ namespace Fbt.View
                 "particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_lightning_simple.vpcf",
             },
         };
+        static readonly HeroVisual Kiritsugu = new HeroVisual
+        {
+            Name = "ЭМИЯ КИРИЦУГУ",
+            ShortName = "КИРИЦУГУ",
+            Portrait = "Hud/kiritsugu_portrait",
+            Effects = new[]
+            {
+                AbilityVisual.SealQPreviewEffect,
+                AbilityVisual.SealQWEffect,
+                AbilityVisual.SealEEffect,
+                AbilityVisual.SealDEffect,
+                AbilityVisual.KiritsuguDashEffect,
+                AbilityVisual.KiritsuguBulletStartEffect,
+                AbilityVisual.KiritsuguBulletEffect,
+                AbilityVisual.KiritsuguHitEffect,
+                AbilityVisual.KiritsuguMarkEffect,
+            },
+        };
+        static readonly HeroVisual Rin = new HeroVisual
+        {
+            Name = "ТОСАКА РИН",
+            ShortName = "РИН",
+            Portrait = "Hud/rin_portrait",
+            Effects = new[]
+            {
+                AbilityVisual.SealQPreviewEffect,
+                AbilityVisual.SealQWEffect,
+                AbilityVisual.SealEEffect,
+                AbilityVisual.SealDEffect,
+                AbilityVisual.RinShotStartEffect,
+                AbilityVisual.RinShotEffect,
+                AbilityVisual.RinStoneEffect,
+            },
+        };
+        static readonly HeroVisual Ilyasviel = new HeroVisual
+        {
+            Name = "ИЛЛИЯСФИЛЬ",
+            ShortName = "ИЛЛИЯ",
+            Portrait = "Hud/ilyasviel_portrait",
+            Effects = new[]
+            {
+                AbilityVisual.SealQPreviewEffect,
+                AbilityVisual.SealQWEffect,
+                AbilityVisual.SealEEffect,
+                AbilityVisual.SealDEffect,
+                AbilityVisual.IlyaCastEffect,
+                AbilityVisual.IlyaCompleteEffect,
+                AbilityVisual.HeraclesAppearEffect,
+                AbilityVisual.HeraclesRoarEffect,
+                AbilityVisual.HeraclesChargeEffect,
+                AbilityVisual.HeraclesHitEffect,
+            },
+        };
+        static readonly HeroVisual Len = new HeroVisual
+        {
+            Name = "ЛЕН",
+            ShortName = "ЛЕН",
+            Portrait = "Hud/len_portrait",
+            Effects = new[]
+            {
+                AbilityVisual.SealQPreviewEffect,
+                AbilityVisual.SealQWEffect,
+                AbilityVisual.SealEEffect,
+                AbilityVisual.SealDEffect,
+                AbilityVisual.LenDashEffect,
+                AbilityVisual.LenSweepEffect,
+                AbilityVisual.LenCloneEffect,
+                AbilityVisual.LenHitImpulseEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         // Created by ChatGPT/Codex.
@@ -881,6 +1337,10 @@ namespace Fbt.View
         {
             Loadouts.Ikki => Ikki,
             Loadouts.Zenitsu => Zenitsu,
+            Loadouts.Kiritsugu => Kiritsugu,
+            Loadouts.Rin => Rin,
+            Loadouts.Ilyasviel => Ilyasviel,
+            Loadouts.Len => Len,
             _ => Unknown,
         };
     }

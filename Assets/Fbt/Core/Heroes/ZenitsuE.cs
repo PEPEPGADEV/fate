@@ -77,7 +77,7 @@ namespace Fbt.Core
             if (!fullCharge) return;
             if (!LastHitSurvived) return;
             // Created by ChatGPT/Codex: the combo charge accepts damage but its anchor refuses paired motion.
-            if (ZenitsuCombo.Of(target)?.Active == true) return;
+            if (target.IsComboAnchored) return;
             targetStartHeight = HeightOf(sim, target);
             Displace(sim, target);
             sim.EndDash(target, DashEnd.Interrupted);

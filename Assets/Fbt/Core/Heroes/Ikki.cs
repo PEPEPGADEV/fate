@@ -10,7 +10,6 @@ namespace Fbt.Core
     /// and pushed along his facing. The caster gets a short frontal deflecting defense and a post-cast
     /// control lock. The hit ignores defenses (Lua: neither blocked nor breaking one).
     /// </summary>
-    // shortcut: the combo time slow (ikki_g) is not ported: no combo_cooldown_reduction.
     // shortcut: TargetingPolicy filters (invulnerable, untargetable) are not ported; every live enemy is hit.
     public sealed class IkkiQ : Ability
     {
@@ -34,6 +33,7 @@ namespace Fbt.Core
         public float StunDuration { get; set; }
         public float KnockbackDistance { get; set; }
         public float KnockbackDuration { get; set; }
+        public float ComboCooldownReduction { get; set; }
 
         /// <summary>Numbers from the addon's ikki_abilities.kv (custom_cast_time, custom_cooldown, AbilityValues).</summary>
         public static IkkiQ FromData()
@@ -53,6 +53,7 @@ namespace Fbt.Core
                 StunDuration = HeroData.Value(Name, "stun_duration"),
                 KnockbackDistance = HeroData.Value(Name, "knockback_distance"),
                 KnockbackDuration = HeroData.Value(Name, "knockback_duration"),
+                ComboCooldownReduction = HeroData.Value(Name, "combo_cooldown_reduction"),
             };
         }
 
@@ -72,10 +73,23 @@ namespace Fbt.Core
             caster.LockRemaining = boost != null ? BoostedPostCastLock : PostCastLock;
 
             var forward = IkkiCommon.Forward(caster);
+            bool comboReduced = false;
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: false))
                 if (IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration) > 0f
-                    || (!sim.IsAuthority && u.IsAlive && !u.IsComboProtected))
+                    || (!sim.IsAuthority && u.IsTargetable && !u.IsProtected && !u.IsComboProtected))
+                {
                     boost?.ResetBlink();
+                    if (!comboReduced && ComboCooldownReduction > 0f && IkkiComboTimeSlowModifier.Of(caster) != null)
+                    {
+                        comboReduced = true;
+                        for (int i = 0; i < caster.abilities.Count; i++)
+                        {
+                            var a = caster.abilities[i];
+                            if (a != this && a.CooldownRemaining > 0f)
+                                a.CooldownRemaining = Math.Max(0f, a.CooldownRemaining - ComboCooldownReduction);
+                        }
+                    }
+                }
         }
     }
 
@@ -338,7 +352,7 @@ namespace Fbt.Core
             foreach (var u in sim.Units)
             {
                 // Created by ChatGPT/Codex: book W ignores area strikes.
-                if (!u.IsAlive || u.Team == caster.Team || u.IsDirectOnly) continue;
+                if (!u.IsTargetable || u.IsProtected || u.Team == caster.Team || u.IsDirectOnly) continue;
                 // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
@@ -459,9 +473,12 @@ namespace Fbt.Core
 
         public static bool Boosted(Unit u) => CombatBoostModifier.Of(u) != null;
 
-        /// <summary>GetCombatLevel: the ability's LVL, raised by Combat Boost's level_bonus, capped at LVL5.</summary>
-        public static int Level(Unit caster, int level) =>
-            CombatBoostModifier.Of(caster) is CombatBoostModifier b ? Math.Min(5, level + b.LevelBonus) : level;
+        /// <summary>GetCombatLevel: the ability's LVL, raised by Combat Boost and Master buffs, capped at LVL5.</summary>
+        public static int Level(Unit caster, int level)
+        {
+            int v = CombatBoostModifier.Of(caster) is CombatBoostModifier b ? Math.Min(5, level + b.LevelBonus) : level;
+            return Simulation.BoostCombatLevel(caster, v);
+        }
 
         /// <summary>
         /// ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary
@@ -475,7 +492,7 @@ namespace Fbt.Core
             foreach (var u in sim.Units)
             {
                 // Created by ChatGPT/Codex: book W ignores area strikes.
-                if (u == caster || !u.IsAlive || u.IsDirectOnly || u.IsComboProtected || (!bothTeams && u.Team == caster.Team)) continue;
+                if (u == caster || !u.IsTargetable || u.IsProtected || u.IsDirectOnly || u.IsComboProtected || (!bothTeams && u.Team == caster.Team)) continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
                 if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);

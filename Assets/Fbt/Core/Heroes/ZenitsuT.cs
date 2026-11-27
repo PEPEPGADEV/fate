@@ -76,7 +76,8 @@ namespace Fbt.Core
         public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
-            || target.Unit != null && target.Unit != caster && target.Unit.IsAlive && !target.Unit.IsInvisible && target.Unit.Team != caster.Team
+            || target.Unit != null && target.Unit != caster && target.Unit.IsTargetable && !target.Unit.IsProtected
+                && !target.Unit.IsInvisible && target.Unit.Team != caster.Team
                 && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange * CastRange;
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= ChargedTime - 1e-4f;
 
@@ -182,7 +183,7 @@ namespace Fbt.Core
             float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
             float dmg = caster.Agility * mult * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
             Damage(sim, caster, target, mult);
-            if (!sim.WouldSurvive(target, dmg)) return;
+            if (!sim.WouldSurvive(target, dmg * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress);
             ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
         }
@@ -205,7 +206,7 @@ namespace Fbt.Core
             }
         }
 
-        static bool Lost(Unit caster, Unit target) => target == null || !target.IsAlive || target.Team == caster.Team;
+        static bool Lost(Unit caster, Unit target) => target == null || !target.IsTargetable || target.IsProtected || target.Team == caster.Team;
         bool CloseTargetLost(Simulation sim, Unit caster) => Lost(caster, sim.GetUnit(TargetId))
             || Vector2.DistanceSquared(sim.GetUnit(TargetId).Position, center) >= BreakDistance * BreakDistance;
         void FaceTarget(Simulation sim, Unit caster) => Simulation.Face(caster,
@@ -215,14 +216,14 @@ namespace Fbt.Core
         {
             if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
             {
-                float charge = CastTime - caster.CastRemaining + dt;
+                float charge = CastTime - caster.CastRemaining + dt * caster.ResourceGainMultiplier;
                 while (charge + 1e-4f >= nextPulse && nextPulse < CastTime - 1e-4f)
                 {
                     nextPulse += PulseInterval;
                     LastPulseTick = sim.Tick;
                     foreach (var victim in sim.Units)
                     {
-                        if (!victim.IsAlive || victim.Team == caster.Team || victim.IsDirectOnly || victim.IsComboProtected
+                        if (!victim.IsTargetable || victim.IsProtected || victim.Team == caster.Team || victim.IsDirectOnly || victim.IsComboProtected
                             || Vector2.DistanceSquared(caster.Position, victim.Position) > PulseRadius * PulseRadius) continue;
                         sim.ApplyDamage(caster, victim, caster.Agility * PulseDamage * (1f - victim.MagicResistance));
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);

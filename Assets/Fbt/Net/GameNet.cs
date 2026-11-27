@@ -15,6 +15,7 @@ namespace Fbt.Net
     public struct HeroSelectionBroadcast : IBroadcast
     {
         public string Loadout;
+        public string MasterLoadout;
     }
 
     /// <summary>InputPacket bytes: the newest unacked input frames.</summary>
@@ -88,6 +89,7 @@ namespace Fbt.Net
         public ClientPrediction Client { get; private set; }
         // Created by ChatGPT/Codex: chosen locally in the lobby before authentication.
         public string SelectedHero { get; set; } = Loadouts.Ikki;
+        public string SelectedMaster { get; set; } = Loadouts.Kiritsugu;
 
         /// <summary>Server-side WTF mode (no cooldowns), while hosting; clients get it in the snapshot.</summary>
         public bool Wtf
@@ -131,19 +133,21 @@ namespace Fbt.Net
         }
 
         // Created by ChatGPT/Codex: training operations stay inside the lone local host, never client requests.
-        public bool SpawnTestEnemy(string loadout)
+        public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
         {
             if (!CanPreview || server == null || Client?.OwnUnit == null || players.Count != 1
                 || Loadouts.HeroKey(loadout) == null) return false;
             var home = players[0].HomeUnit;
-            var position = home.Position + new Vec2(450f, 150f * (server.Units.Count - 1));
+            int heroCount = CountHeroes();
+            var position = home.Position + new Vec2(450f, 150f * Math.Max(0, heroCount - 1));
             if (server.Nav != null && server.Nav.IsLoaded)
             {
                 ushort comp = server.Nav.ComponentId(home.Position.X, home.Position.Y);
                 byte zone = server.Nav.ZoneId(home.Position.X, home.Position.Y);
                 position = server.Nav.NearestFreeInComponent(position, comp, zone);
             }
-            var enemy = SpawnHero(home.Team + 1, position, loadout);
+            string master = Loadouts.IsMaster(masterLoadout) ? masterLoadout : SelectedMaster;
+            var enemy = SpawnHero(home.Team + 1, position, loadout, master);
             Simulation.Face(enemy, home.Position - position, instant: true);
             RefreshTestControl(players[0]);
             return true;
@@ -153,7 +157,7 @@ namespace Fbt.Net
         {
             if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
             var unit = server.GetUnit(unitId);
-            if (unit == null || !unit.IsAlive || unit.Loadout == null) return false;
+            if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.Loadout == null) return false;
             if (players[0].Unit != unit) SwitchTestHero(players[0], unit);
             return true;
         }
@@ -164,6 +168,46 @@ namespace Fbt.Net
             server.RestoreTrainingUnits();
             RefreshTestControl(players[0]);
             return true;
+        }
+
+        public bool SetTestMaster(string masterLoadout)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !Loadouts.IsMaster(masterLoadout))
+                return false;
+            var master = server.GetMaster(players[0].Unit);
+            if (master == null || master.Loadout == masterLoadout) return false;
+            server.SetMasterLoadout(master, masterLoadout);
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool SetTestMasterUpgraded(bool upgraded)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            var master = server.GetMaster(players[0].Unit);
+            if (master == null || master.MasterUpgraded == upgraded) return false;
+            master.MasterUpgraded = upgraded;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool SetTestSealsEmpowered(bool empowered)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            var master = server.GetMaster(players[0].Unit);
+            if (master == null || master.MasterEmpowered == empowered) return false;
+            master.MasterEmpowered = empowered;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        int CountHeroes()
+        {
+            int count = 0;
+            if (server != null)
+                for (int i = 0; i < server.Units.Count; i++)
+                    if (server.Units[i].Kind == UnitKind.Hero) count++;
+            return count;
         }
 
         void SwitchTestHero(Player player, Unit unit)
@@ -212,6 +256,13 @@ namespace Fbt.Net
                 string path = $"npc/heroes/{hero}/{file}.kv";
                 var text = Resources.Load<TextAsset>(path);
                 if (text == null) throw new InvalidOperationException($"Hero data Resources/{path}.txt is missing.");
+                HeroData.Load(text.text);
+            }
+            foreach (var file in new[] { "master_units", "common_abilities", "kiritsugu", "rin", "ilyasviel", "len" })
+            {
+                string path = $"npc/masters/{file}.kv";
+                var text = Resources.Load<TextAsset>(path);
+                if (text == null) throw new InvalidOperationException($"Master data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
             }
         }
@@ -278,27 +329,31 @@ namespace Fbt.Net
         }
 
         // Created by ChatGPT/Codex.
-        void SendHeroSelection() => network.ClientManager.Broadcast(new HeroSelectionBroadcast { Loadout = SelectedHero });
+        void SendHeroSelection() =>
+            network.ClientManager.Broadcast(new HeroSelectionBroadcast { Loadout = SelectedHero, MasterLoadout = SelectedMaster });
 
         // Created by ChatGPT/Codex: accept one valid pick per authenticated connection.
         void OnHeroSelection(NetworkConnection conn, HeroSelectionBroadcast msg, Channel channel)
         {
             if (server == null || Loadouts.HeroKey(msg.Loadout) == null || players.Exists(p => p.Connection == conn)) return;
+            string master = Loadouts.IsMaster(msg.MasterLoadout) ? msg.MasterLoadout : Loadouts.Kiritsugu;
             // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
-            int index = server.Units.Count;
+            int index = CountHeroes();
             var spawnPos = SpawnResolver?.Invoke(index, index) ?? new Vec2(-300f + 300f * index, 0f);
             if (server.Nav != null && server.Nav.IsLoaded)
                 spawnPos = server.Nav.NearestFree(spawnPos, MapNavGrid.ZoneArena);
-            var unit = SpawnHero(index, spawnPos, msg.Loadout);
+            var unit = SpawnHero(index, spawnPos, msg.Loadout, master);
             players.Add(new Player { Connection = conn, Unit = unit, HomeUnit = unit });
         }
 
         // Created by ChatGPT/Codex: retain Ikki's prototype speed; Zenitsu uses the addon's.
-        Unit SpawnHero(int team, Vec2 position, string loadout)
+        Unit SpawnHero(int team, Vec2 position, string loadout, string masterLoadout)
         {
-            var hero = HeroData.Hero(Loadouts.HeroKey(loadout));
-            float speed = loadout == Loadouts.Ikki ? 300f : Kv1.Float(hero, "MovementSpeed");
-            return server.Spawn(team, position, Kv1.Float(hero, "StatusHealth"), speed, loadout);
+            var heroKv = HeroData.Hero(Loadouts.HeroKey(loadout));
+            float speed = loadout == Loadouts.Ikki ? 300f : Kv1.Float(heroKv, "MovementSpeed");
+            var hero = server.Spawn(team, position, Kv1.Float(heroKv, "StatusHealth"), speed, loadout);
+            server.SpawnMaster(hero, masterLoadout);
+            return hero;
         }
 
         void OnClientState(ClientConnectionStateArgs args)

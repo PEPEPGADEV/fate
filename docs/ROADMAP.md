@@ -51,7 +51,11 @@ docs/STATUS.md.
    <!-- Created by ChatGPT/Codex. -->
    2026-11-12: Zenitsu G combo, protected flight, rotated edge-to-edge Q, original Dota assets/audio.
    2026-11-27: Fuyuki map port (editable Unity layers, 13 URP shaders, sky presets, scene nav baker) and Core A* pathfinding + obstacle/cliff/boundary enforcement.
-   Left for Ikki: combo. Zenitsu visuals and multiplayer feel await user review.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-27: Ikki G combo (global time slow, cast push, Q CD reduction, Dota rings/wind/red overlay/audio) and full attacking projectile system (linear/tracking hits, defenses, clashes, book W reflection).
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-27: Masters & Command Seals — Master engine (`MasterCore`), 4 Common Seals + Empowered Seals, all 4 finished Masters (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel` + `HeraclesCharge`, `Loadouts.Len` + cat/traps/juggle/`LenSwap` decoy) + Master Upgrades, Tab HUD switch + Master status card, F10 Master/upgrade/empowered controls, 16 VRF operators, stock VPK meshes/effects, models and audio.
+   Ikki, Zenitsu, Fuyuki and all 4 Masters are ported; rounds, shop/auction and user visual review remain.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)

@@ -1,0 +1,13 @@
+"Layer0"
+{
+	"shader"	"global_lit_simple.vfx"
+	"F_FULLBRIGHT"	"1"
+	"g_vColorTint"	"[1.000000 1.000000 1.000000 0.000000]"
+	"g_vTexCoordOffset"	"[0.000000 0.000000 0.000000 0.000000]"
+	"g_vTexCoordScale"	"[1.000000 1.000000 0.000000 0.000000]"
+	"TextureColor"	"materials/vgui/hud/heroportraits/portraitbackground_gradient_top.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/vgui/hud/heroportraits/portraitbackground_gradient_top_psd_d918d0e5.vtex"
+	}
+}

@@ -1,0 +1,352 @@
+// Created by ChatGPT/Codex.
+using System;
+using System.Linq;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class MasterAbilitiesTests
+    {
+        Simulation sim;
+
+        [OneTimeSetUp]
+        public void LoadData() => MasterSealsTests.LoadAllMasterAndHeroData();
+
+        [SetUp]
+        public void SetUp() => sim = new Simulation();
+
+        void Run(double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        void ClearCooldowns()
+        {
+            sim.Wtf = true;
+            sim.Wtf = false;
+        }
+
+        (Unit hero, Unit master) SpawnPair(string heroLoadout, string masterLoadout, int team = 0, float x = 0f, float y = 0f)
+        {
+            var hero = sim.Spawn(team, new Vector2(x, y), 2000f, 300f, heroLoadout);
+            var master = sim.SpawnMaster(hero, masterLoadout);
+            return (hero, master);
+        }
+
+        [Test]
+        public void KiritsuguF_Level6Bullet_StrongDispelsBuffs_StunsSilencesBreaksAndRevokesSealsOnly()
+        {
+            var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, enemyMaster) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
+            hero.BaseIntelligence = 50f;
+            IkkiD.Of(enemy).Radius = 0f; // Test passive break explicitly after hit.
+
+            // Give enemy E Seal RecoveryStats (unpurgable) + CombatBoost (purgable) + IlyasvielBlessing (purgable).
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(2, Vector2.Zero).WithMaster()));
+            sim.ApplyModifier<CombatBoostModifier>(enemy, enemy, 20f);
+            sim.ApplyModifier<IlyasvielBlessingModifier>(enemy, enemyMaster, 20f);
+            Assert.IsNotNull(RecoveryStatsModifier.Of(enemy));
+
+            // Launch an opposing LVL 5 projectile toward Kiritsugu to verify LVL 6 clash superiority.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, enemy.Position).WithMaster()));
+            Run(KiritsuguShot.Of(kiri).CastTime);
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.AreEqual(6, sim.Projectiles[0].Params.Level);
+
+            sim.LaunchProjectile(enemy, enemy.Abilities[0], -Vector2.UnitX, 1200f, 800f, 1f,
+                ProjectileParams.Linear(64f, level: 5, destroyOnHit: true), origin: enemy.Position);
+
+            Run(0.6);
+            Assert.IsNull(CombatBoostModifier.Of(enemy), "CombatBoost strong-dispelled before damage");
+            Assert.IsNull(IlyasvielBlessingModifier.Of(enemy), "IlyasvielBlessing strong-dispelled");
+            Assert.IsNotNull(RecoveryStatsModifier.Of(enemy), "E Seal RecoveryStats is unpurgable");
+
+            float expectedMag = 50f * 3f * (1f - enemy.MagicResistance);
+            Assert.AreEqual(2000f - expectedMag, enemy.Health, 0.05f);
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.IsTrue(enemy.IsSilenced);
+            Assert.IsTrue(enemy.ArePassivesDisabled);
+            Assert.Less(enemy.CurrentMoveSpeed, 5f, "-99% move speed slow");
+            Assert.IsTrue(enemy.AreSealsRevoked, "Common seals revoked");
+            Assert.IsFalse(enemy.AreMasterAbilitiesRevoked, "Origin Bullet revoke leaves Master F available");
+
+            // Enemy cannot cast W Seal while revoked, and empowered dispel on self cannot purge Revoke/Bullet debuff.
+            Assert.IsFalse(sim.Apply(enemy, Order.Cast(1, Vector2.Zero).WithMaster()));
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            Assert.IsNotNull(KiritsuguBulletModifier.Of(enemy), "Origin Bullet debuff is unpurgable");
+            Assert.IsNotNull(RevokeModifier.Of(enemy), "RevokeModifier is unpurgable");
+
+            // Passive break suppresses Ikki D capture.
+            IkkiD.Of(enemy).Radius = 750f;
+            var testProj = sim.LaunchProjectile(hero, hero.Abilities[2], Vector2.UnitX, 1000f, 600f, 1f);
+            sim.Step();
+            Assert.AreEqual(1f, testProj.Clock.Scale, 1e-4f, "Broken Ikki D must not slow projectiles");
+        }
+
+        [Test]
+        public void KiritsuguF_Upgraded_PiercesSealD_Deals25PctMaxHpPure_AndExtendsRevokeWithoutStun()
+        {
+            var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 450f);
+            hero.BaseIntelligence = 40f;
+            kiri.MasterUpgraded = true;
+            IkkiD.Of(enemy).Radius = 0f;
+
+            // Enemy pops Seal D (ProtectionModifier) right before bullet arrives.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, enemy.Position).WithMaster()));
+            Run(KiritsuguShot.Of(kiri).CastTime);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, Vector2.Zero).WithMaster()));
+            Assert.IsTrue(enemy.IsProtected);
+
+            Run(0.6);
+            Assert.IsFalse(enemy.IsProtected, "Upgraded bullet pierced and dispelled Seal D");
+            float expected = 40f * 3f * (1f - enemy.MagicResistance) + 2000f * 0.25f;
+            Assert.AreEqual(2000f - expected, enemy.Health, 0.05f);
+            Assert.IsFalse(enemy.IsStunned, "Upgraded Origin Bullet trades stun for 3s revoke + pure damage");
+            Assert.Greater(RevokeModifier.Of(enemy).Remaining, 2.4f);
+        }
+
+        [Test]
+        public void KiritsuguF_UpgradedAmbush_BlinksBehindEnemyMaster_SlowsClockAndDownsEnemyMaster()
+        {
+            var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemyHero, enemyRin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 700f, y: 250f);
+            kiri.MasterUpgraded = true;
+            IkkiD.Of(enemyHero).Radius = 0f;
+
+            // Manifest enemy Rin so she is Active within 1200 of hero and 600 of cursor.
+            MasterCore.Activate(sim, enemyRin, 5f, new Vector2(600f, 0f));
+            Simulation.Face(enemyRin, -Vector2.UnitX, instant: true);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(620f, 0f)).WithMaster()));
+            var shot = KiritsuguShot.Of(kiri);
+            Assert.IsTrue(shot.IsAmbush);
+            Assert.AreEqual(600f + KiritsuguShot.AmbushBehind, kiri.Position.X, 0.1f, "Spawned 135 behind enemy Rin");
+            Assert.AreEqual(0.1f, enemyRin.TimeScale, 1e-4f, "Enemy Master slowed to 0.1x during ambush cast");
+
+            Run(shot.AmbushCastTime + 0.25);
+            Assert.AreEqual(MasterState.Downed, enemyRin.MasterState, "100% MaxHP pure shot downed enemy Master");
+            Assert.AreEqual(1f, enemyRin.BaseTimeScale, 1e-4f, "Ambush slow cleared after shot");
+        }
+
+        [Test]
+        public void RinF_BarrageAndUpgradedStones_HopHeightCurvingShotsAndCloseFan()
+        {
+            var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
+            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
+            hero.BaseIntelligence = 50f;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(600f, 0f)).WithMaster()));
+            Run(0.1);
+            Assert.Greater(sim.UnitHeight(rin), 40f, "Parabolic backward hop lifts Rin");
+            Run(0.15);
+            Assert.AreEqual(-250f, rin.Position.X, 1f, "Hopped 250 units backward");
+            Run(1.0);
+            Assert.Less(enemy.Health, 2000f, "Curving Gandr shots hit target");
+            Run(0.3);
+            Assert.AreEqual(MasterState.Parked, rin.MasterState, "Returned to holding after cast");
+
+            // Upgraded close aim (<= 350 from hero): 0.55s fan of 6 LVL 1 stones.
+            rin.MasterUpgraded = true;
+            ClearCooldowns();
+            var closeEnemy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(200f, 0f)).WithMaster()));
+            Assert.IsTrue(RinBarrage.Of(rin).StonesMode);
+            Run(RinBarrage.Of(rin).StonesCastTime + 0.02);
+            Assert.GreaterOrEqual(sim.Projectiles.Count(p => p.SourceId == rin.Id), 5, "6-stone fan launched");
+            Assert.IsTrue(sim.Projectiles.Where(p => p.SourceId == rin.Id).All(p => p.Params.Level == 1), "Stones stay LVL 1");
+            Run(0.35);
+            Assert.Less(closeEnemy.Health, 2000f, "Close stone fan damaged nearby enemy");
+        }
+
+        [Test]
+        public void IlyasvielF_CastableWhileHeroStunned_BoostsCombatLevelDamageAndChargeGain_AndUpgradedDispels()
+        {
+            var (zen, ilya) = SpawnPair(Loadouts.Zenitsu, Loadouts.Ilyasviel);
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Ikki);
+
+            sim.ApplyModifier<StunModifier>(zen, enemy, 5f);
+            ilya.MasterUpgraded = true;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero).WithMaster()), "Ilya F usable while hero is stunned");
+            Run(IlyasvielBlessing.Of(ilya).CastTime + 0.02);
+
+            Assert.IsFalse(zen.IsStunned, "Upgraded Ilya F strong-dispelled hero stun");
+            var mod = IlyasvielBlessingModifier.Of(zen);
+            Assert.IsNotNull(mod);
+            Assert.AreEqual(1.25f, zen.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.35f, zen.ResourceGainMultiplier, 1e-4f);
+            Assert.AreEqual(4, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Zenitsu F boosted from LVL 3 to LVL 4");
+
+            // Zenitsu Q charges 35% faster (3.0s full charge completes in ~2.23s).
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(900f, 0f))));
+            Run(2.25);
+            Assert.IsNull(zen.Casting, "3s full charge finished early at 1.35x gain rate");
+            Assert.IsNotNull(zen.Dash);
+
+            // Also check Ikki W boosts 1 -> 2 -> 3, Ikki F-F (base LVL 1) boosts 1 -> 2, and LVL 5 caps at 5.
+            var (ikki, ilya2) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel, team: 0, x: -1000f);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+            sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya2, 20f);
+            Assert.AreEqual(3, ikki.Abilities[1].EffectiveCombatLevel(ikki), "Ikki W boosted 1 + 1 (F) + 1 (Ilya) -> 3");
+            Assert.AreEqual(2, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F base LVL 1 boosted -> 2");
+            Assert.AreEqual(5, Simulation.BoostCombatLevel(ikki, 5), "Capped at LVL 5");
+            Assert.AreEqual(6, Simulation.BoostCombatLevel(ikki, 6), "LVL 6 untouched");
+        }
+
+        [Test]
+        public void IlyasvielUpgradedQ_HeraclesCharge_FixedCostAndCooldown_RoarPulses_GrabCarryAndSlam()
+        {
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
+            hero.BaseStrength = 60f;
+            ilya.MasterUpgraded = true;
+            ilya.MasterEmpowered = true; // Must NOT discount Heracles Q below 1 mana!
+
+            var hCharge = HeraclesCharge.Of(ilya);
+            Assert.AreSame(hCharge, sim.ActiveForm(ilya, 0));
+
+            var victim = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 300f);
+            var collateral = sim.Spawn(1, new Vector2(850f, 150f), 4000f, 300f);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Assert.AreEqual(9, ilya.MasterMana, "Heracles Q costs 1 mana even when Empowered");
+            Assert.AreEqual(30f, hCharge.CooldownRemaining, 0.05f, "Heracles Q cooldown is 30s, not halved");
+
+            var heracles = sim.GetUnit(hCharge.HeraclesUnitId);
+            Assert.IsNotNull(heracles);
+            Assert.IsFalse(heracles.IsTargetable, "Heracles summon is invulnerable/untargetable");
+
+            // 0.75s fire appear -> 1.0s roar (10 pulses).
+            Run(hCharge.HoldTime + 0.02);
+            Assert.AreEqual(HeraclesStage.Roar, hCharge.Stage);
+            Run(HeraclesCharge.RoarTime + 0.02);
+            Assert.Less(victim.Health, 4000f, "Roar pulses damaged nearby enemy");
+            Assert.AreEqual(HeraclesStage.Charge, hCharge.Stage);
+
+            // Charge grabs victim and carries 120 ahead to destination (~800), then 0.75/0.9s windup -> 500 AoE slam.
+            Run(0.5);
+            Assert.IsTrue(hCharge.Carried);
+            float hpBeforeSlam = victim.Health;
+            Run(1.0);
+            Assert.Greater(hCharge.SlamEvent, 0);
+            Assert.AreEqual(hpBeforeSlam - 60f * 5f, victim.Health, 0.5f, "Grabbed victim took (3 + 2) * STR slam");
+            Assert.AreEqual(4000f - 60f * 3f, collateral.Health, 0.5f, "Collateral enemy in 500 AoE took 3 * STR slam");
+            Assert.IsTrue(victim.IsStunned);
+
+            Run(1.2);
+            Assert.AreEqual(HeraclesStage.None, hCharge.Stage);
+            Assert.IsFalse(heracles.IsAlive, "Heracles despawned after linger");
+        }
+
+        [Test]
+        public void LenProvision_CancelsHeroCastsWithoutCooldown_RefundsZenitsuCharge_AndTriggersLastDream()
+        {
+            var (zen, len) = SpawnPair(Loadouts.Zenitsu, Loadouts.Len);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero))); // Zenitsu D refill (+3 reserve)
+            Run(0.45);
+            Assert.AreEqual(3f, ZenitsuD.Of(zen).StoredCharge, 0.01f);
+
+            // Start Zenitsu R (6s max charge -> spends all 3 reserve, leaving 3s cast), then cancel via Move: 0 CD + refund!
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(7, new Vector2(800f, 0f))));
+            Run(0.3);
+            Assert.IsNotNull(zen.Casting);
+            Assert.IsTrue(sim.Apply(zen, Order.Move(new Vector2(-300f, 0f))));
+            Assert.IsNull(zen.Casting, "Len Provision cancelled hero cast on Move");
+            Assert.AreEqual(0f, zen.Abilities[7].CooldownRemaining, 1e-4f, "Cancelled without starting cooldown");
+            Assert.Greater(ZenitsuD.Of(zen).StoredCharge, 3.2f, "Spent + gathered charge refunded to reserve");
+
+            // Combo cast (IsCombo) is NOT cancelled by Move.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(9, new Vector2(400f, 0f))));
+            Assert.IsFalse(sim.Apply(zen, Order.Move(new Vector2(0f, 500f))));
+            Assert.IsNotNull(zen.Casting);
+            sim.RestoreTrainingUnits();
+
+            // Active Len taking >=1000 damage enters Last Dream (1.5s, IsDirectOnly, seals usable, F blocked).
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Ikki);
+            MasterCore.Activate(sim, len, 10f, new Vector2(150f, 0f));
+            sim.ApplyDamage(enemy, len, 2000f);
+            Assert.AreEqual(MasterState.LenLastStand, len.MasterState);
+            Assert.IsTrue(len.IsDirectOnly, "Last Dream grants area-attack immunity");
+            Assert.IsTrue(len.IsAnchored);
+
+            // Enemy Ikki Q area strike misses Len during Last Dream, and Len can still cast Seal D on Zenitsu!
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, Vector2.Zero)));
+            Run(0.4);
+            Assert.AreEqual(MasterState.LenLastStand, len.MasterState, "Area Q missed Last Dream Len");
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(3, Vector2.Zero).WithMaster()), "Seals stay usable in Last Dream");
+            Run(1.2);
+            Assert.AreEqual(MasterState.Parked, len.MasterState, "Returned safely to Parked after 1.5s Last Dream");
+
+            // Direct unit-target damage during Last Dream downs Len.
+            MasterCore.Activate(sim, len, 10f, new Vector2(150f, 0f));
+            sim.ApplyDamage(enemy, len, 2000f);
+            Assert.AreEqual(MasterState.LenLastStand, len.MasterState);
+            sim.ApplyDamage(enemy, len, 50f);
+            Assert.AreEqual(MasterState.Downed, len.MasterState, "Direct hit during Last Dream downed Len");
+        }
+
+        [Test]
+        public void LenF_CatPounce_UpgradedCarryDashTrapsAndJuggle_AndLenSwapDecoy()
+        {
+            var (hero, len) = SpawnPair(Loadouts.Ikki, Loadouts.Len);
+            hero.BaseAgility = 60f;
+            len.MasterUpgraded = true;
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 4000f, 300f);
+
+            // Summon upgraded cat (200 ahead, invisible).
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.AreEqual(MasterState.Active, len.MasterState);
+            Assert.IsTrue(len.MasterIsLenCat);
+            Assert.IsTrue(len.IsInvisible);
+            Assert.AreEqual(200f, len.Position.X, 0.1f);
+
+            // AttackMove on cat triggers LenCatDash: LVL 1 pounce -> 0.5s pause -> LVL 2 carry dash + clone traps + juggle!
+            Assert.IsTrue(sim.Apply(hero, Order.AttackMove(new Vector2(900f, 0f)).WithMaster()));
+            Run(0.3);
+            Assert.IsFalse(len.MasterIsLenCat, "Transformed to human Len after pounce");
+            Assert.AreEqual(LenDashStage.Pause, LenCatDash.Of(len).Stage);
+            Assert.Less(enemy.Health, 4000f, "Cat pounce dealt 3 * AGI damage");
+
+            float hpAfterPounce = enemy.Health;
+            Run(0.65); // 0.5s pause + 0.1s Trap1 spawn + hit
+            Assert.IsNotNull(LenJuggleModifier.Of(enemy), "First clone trap launched enemy into parabolic juggle");
+            Run(0.2);
+            Assert.Greater(sim.UnitHeight(enemy), 50f, "Juggled victim is airborne");
+            Run(1.5);
+            Assert.Less(enemy.Health, hpAfterPounce - 60f * 1.5f, "Multiple clone traps hit along juggle line");
+            Run(0.8);
+            Assert.AreEqual(MasterState.Parked, len.MasterState);
+
+            // Test LenSwap: summon cat again, start hero W cast, press F (swapped to LenSwap).
+            ClearCooldowns();
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.AreSame(LenSwap.Of(len), sim.ActiveForm(len, 4));
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(1, Vector2.Zero))); // Hero starts Ikki W stance
+            Assert.IsNotNull(hero.Casting);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster())); // LenSwap!
+
+            var swap = LenSwap.Of(len);
+            var decoy = sim.GetUnit(swap.DecoyUnitId);
+            Assert.IsNotNull(decoy);
+            Assert.IsTrue(decoy.IsAlive && decoy.IsTargetable);
+            Assert.AreEqual(0f, decoy.Position.X, 0.1f, "Decoy stayed at hero's old position");
+            Assert.AreEqual(1, swap.DecoyCastAbilityIndex, "Decoy took over Ikki W cast pose");
+            Assert.IsNull(hero.Casting, "Hero cast cancelled");
+            Assert.Greater(hero.Abilities[1].CooldownRemaining, 10f, "LenSwap starts cancelled hero ability cooldown");
+            Assert.AreEqual(200f, hero.Position.X, 0.1f, "Hero teleported to cat");
+            Assert.IsTrue(hero.IsInvisible, "Hero gained 1.5s invisibility");
+            Assert.AreEqual(MasterState.Parked, len.MasterState);
+
+            // Decoy survives 3s -> Len manifests at decoy in Last Dream keeping her HP!
+            Run(3.05);
+            Assert.IsFalse(decoy.IsAlive);
+            Assert.AreEqual(MasterState.LenLastStand, len.MasterState);
+            Assert.IsTrue(MasterCoreAbility.Of(len).KeepsHealth);
+            Assert.AreEqual(0f, len.Position.X, 0.1f);
+        }
+    }
+}

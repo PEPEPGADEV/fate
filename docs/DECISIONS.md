@@ -560,8 +560,7 @@ entry. Read before re-opening a settled question.
   eye cut-ins, move full-width HP (with damage trail and 250-HP ticks) and charge/resource bars
   (with threshold ticks) under the icon-only skill row, add a circular buff/debuff bar above the
   deck, anchor structured LVL tooltips to hovered slots, and disable mipmaps/NPOT rounding on HUD
-  textures. (Separate LMB enemy inspection card: skipped by user decision; world overhead expansion,
-  floating combat text and duel top bar scheduled for Phases 3–4.)
+  textures. (Separate LMB enemy inspection card: skipped by user decision.)
 - 2026-11-27 — Port the Fuyuki map from `fate-standalone` as editable native Unity assets
   (`Assets/Scenes/Fuyuki.unity`, `FuyukiMap.prefab`, 8 Layer Prefabs, 9 reusable arena Tree Prefabs
   using `FuyukiTreeInstance` `MaterialPropertyBlock` tints, URP Lit + 13 custom `Fbt/Map/*` URP HLSL
@@ -606,3 +605,54 @@ entry. Read before re-opening a settled question.
   exterior goals (`1.5×` straight distance + 4 cells), falling back to `MapNavGrid.TraceSegment`
   in the click direction so small interior houses/trees are navigated around while cliff walls
   stop straight ahead. (Pure Euclidean clamping: caused backwards/sideways edge detours.)
+- 2026-11-27 — MOBA HUD overhaul (Phases 3–4): emit `SimEventKind.DefenseBlocked`,
+  `SimEventKind.DefenseParried` and `SimEventKind.DefensePierced` from `Simulation.ResolveDefense`
+  and book parries so the view surfaces authoritative block/parry/pierce/clash callouts without
+  inferring hits on the client. Measure per-hero overhead anchors from mesh bounds in
+  `UnitViews.TryGetHudAnchor` (keeping grounded combo-protected heroes' bars visible with an
+  invulnerability badge while hiding sky-flight and invisible enemies) and keep ground rings in
+  pure team colors, projecting `Unit.Facing` chevrons and `DefenseModifier` frontal arcs onto
+  `GameHud` world overlay by default. Expand `UnitBars` with 250-HP ticks, damage trails,
+  decreasing stun bars, cast/own-resource micro-bars, polymorphic `Ability.HasTargetMark`
+  badges and pooled floating combat text (`GameSettings.ShowCombatText`), and replace the static
+  top boxes with `DuelTopBar` (team hero cards, alive counters, ally/own G combo diamonds,
+  solo-training click-to-control, and competitive fog freezing invisible enemies' last-seen HP).
+- 2026-11-27 — Ikki G combo (`IkkiCombo`, `IkkiComboTimeSlowModifier`) follows Dota ikki_g.lua
+  for both mechanics and staging: WC3's Trig_YH_G was a 20-second single-target cutscene duel
+  with cinematic camera hijacking, completely replaced by the Dota time-slow combo. Append G at
+  ability index 12 (`Loadouts.Ikki`) to preserve existing input indexes; share `Unit.IsComboAnchored`
+  with `ZenitsuCombo` for stun/displacement immunity during the 5 s cast; derive each unit's
+  effective `Unit.TimeScale` from `Unit.BaseTimeScale` × `Simulation.GlobalTimeScale` (pinned
+  for casters holding `IkkiComboTimeSlowModifier`) so movement, cooldowns, attacks, animations
+  and VFX slow uniformly without duplicating clock logic. Port the 3 missing operators for
+  ikki_g_rings2 / ikki_g_wind (`StopAfterCPDuration`, `NormalAlignToCP`,
+  `SetVectorAttributeToVectorExpression`) and original audio/icon; start owner-only screen-space
+  ikki_g_red_overlay directly because ikki_g_red_wave relies on unsupported C_OP_RenderProjected.
+- 2026-11-27 — Attacking projectiles (`ProjectileParams`, `SimulationProjectile.cs`,
+  `SimulationDash.cs`) unify moving-attack clash resolution (dash-dash, dash-projectile,
+  projectile-projectile) in chronological contact-time order matching Dota combat_collision.lua,
+  including `IkkiBookDash` W deflecting equal/lower LVL projectiles (and passing higher LVL
+  through), `Simulation.ResolveDefense` blocking/parrying/piercing projectiles, tracking
+  ping-pong re-homing on the previous sender, and compact conditional snapshot serialization so
+  non-colliding markers (`IkkiE`) pay only one extra byte. `Simulation.TweenProjectileDirection`
+  rotates linear projectiles smoothly for `RinBarrage`. (Moving fog vision: deferred.)
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-27 — Masters and Command Seals (`Assets/Fbt/Core/Masters`) follow the Dota addon
+  (Masters did not exist in the WC3 map) and port all 4 Common Seals (`SealDelayedTeleport`,
+  `SealShortTeleport`, `SealRecoveryBurst`, `SealProtection` + Empowered Seals) and all 4
+  finished Masters (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel`, `Loadouts.Len`
+  + Master Upgrades), deferring unfinished Shiro, `item_zelretch_sword`, Black Market auction
+  and Holy Grail board until rounds/economy exist. Route Master orders via `Order.ForMaster`
+  (`0x80` bit in `InputPacket`) so prediction, lag compensation and replay stay unified on one
+  input sequence per player. Toggle Hero ↔ Master via rebindable `ActionBinding.SwitchControl`
+  (Tab), swapping `HeroPanel` while keeping a clickable Master status card beside the deck.
+  Separate `IlyasvielBlessingModifier` (`Unit.CombatLevelBonus` via `Simulation.BoostCombatLevel`,
+  capped at 5 across hero offenses/defenses) from `CombatBoostModifier` so base `IkkiFF` stays
+  LVL 1 under `IkkiF` alone, and keep `RevokeModifier.BlocksMasterAbilities` false on Origin
+  Bullet so Common Seals are revoked while Master abilities stay castable. Port all 16 missing
+  VRF operators (`MasterOperators.cs`), stock VPK teleport/shield/Ringmaster/Abaddon effects, override `.vmat`s
+  and 4 stock glTF meshes in `VfxImporter` while preserving existing customized hero VFX files.
+  Match ModelDoc mesh imports in `VmdlModelImporter` and `Bodygroups` (`VmdlModel.StripMeshSuffix`
+  for Blender `_meshXXXX` hand bodygroups, `VmdlModel.BodygroupNodes` to strip unreferenced WC3
+  shadow quads and FBX `Renderer` visibility curves, and immediate frame-0 bodygroup evaluation
+  for paused clips and `VfxModelDrawer` afterimages).

@@ -4,18 +4,99 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum ProjectileEnd : byte { Distance, Duration, Hit, Blocked, Collide, Parried, TargetLost, Manual, SourceLost }
+
+    /// <summary>Shape and rules of a linear or tracking projectile (Lua ProjectileManagerEx).</summary>
+    public struct ProjectileParams
+    {
+        /// <summary>Unit hit radius (sideways reach when <see cref="ForwardRadius"/> &gt;= 0).</summary>
+        public float Radius;
+        /// <summary>Along-flight hit reach; negative = circular capsule of <see cref="Radius"/>.</summary>
+        public float ForwardRadius;
+        /// <summary>Skip units behind the step's start position (Lua hit_front_only).</summary>
+        public bool FrontOnly;
+        /// <summary>Radius against other dashes/projectiles; negative defaults to <see cref="Radius"/>.</summary>
+        public float CollisionRadius;
+        /// <summary>Combat LVL (0 = utility/marker, 1..6 = attack tier).</summary>
+        public int Level;
+        /// <summary>Participates in moving-attack clashes (Lua collide_with_projectiles).</summary>
+        public bool CollideWithAttacks;
+        /// <summary>Tests unit hits along its path (false for non-hitting markers like Ikki E).</summary>
+        public bool HitUnits;
+        /// <summary>Ends on the first non-blocked unit hit (Lua destroy_on_hit).</summary>
+        public bool DestroyOnHit;
+        /// <summary>Negative = hit each unit once; >= 0 = repeat hit interval on the projectile clock.</summary>
+        public float RehitDelay;
+        /// <summary>Direct-targeted (hits IsDirectOnly targets like Book W; true for tracking projectiles).</summary>
+        public bool DirectOnly;
+        /// <summary>Destroyed when its source dies (true for Ikki E marker).</summary>
+        public bool DieWithSource;
+        /// <summary>Pierces hero <see cref="ProtectionModifier"/> (upgraded Kiritsugu Origin Bullet).</summary>
+        public bool BypassInvulnerability;
+        /// <summary>Unit id for a tracking projectile, or -1 for linear.</summary>
+        public int TargetUnitId;
+
+        public static ProjectileParams Marker => new ProjectileParams
+        {
+            Radius = 0f,
+            ForwardRadius = -1f,
+            CollisionRadius = -1f,
+            Level = 0,
+            CollideWithAttacks = false,
+            HitUnits = false,
+            DestroyOnHit = false,
+            RehitDelay = -1f,
+            DirectOnly = false,
+            DieWithSource = true,
+            TargetUnitId = -1,
+        };
+
+        public static ProjectileParams Linear(float radius = 64f, int level = 1, bool destroyOnHit = true, bool dieWithSource = false) => new ProjectileParams
+        {
+            Radius = Math.Max(0f, radius),
+            ForwardRadius = -1f,
+            CollisionRadius = -1f,
+            Level = Math.Clamp(level, 0, 6),
+            CollideWithAttacks = level > 0,
+            HitUnits = true,
+            DestroyOnHit = destroyOnHit,
+            RehitDelay = -1f,
+            DirectOnly = false,
+            DieWithSource = dieWithSource,
+            TargetUnitId = -1,
+        };
+
+        public static ProjectileParams Tracking(int targetUnitId, float radius = 64f, int level = 1, bool dieWithSource = false) => new ProjectileParams
+        {
+            Radius = Math.Max(0f, radius),
+            ForwardRadius = -1f,
+            CollisionRadius = -1f,
+            Level = Math.Clamp(level, 0, 6),
+            CollideWithAttacks = level > 0,
+            HitUnits = true,
+            DestroyOnHit = true,
+            RehitDelay = -1f,
+            DirectOnly = true,
+            DieWithSource = dieWithSource,
+            TargetUnitId = targetUnitId,
+        };
+    }
+
     /// <summary>
-    /// A linear projectile (Lua ProjectileManagerEx:CreateLinear): flies along Direction on its source's
-    /// clock until it has travelled Distance or lived Duration.
+    /// A linear or unit-tracking projectile (Lua ProjectileManagerEx): moves on its attack clock,
+    /// participates in level-based moving-attack clashes, resolves unit defenses and parries, and
+    /// notifies its source ability on hit/parry/finish.
     /// </summary>
-    // shortcut: no unit hits, defenses, parries, projectile/dash clashes, tracking or turning: Ikki E's marker
-    // (target_type NONE, collide_with_projectiles false) needs none. Port them with the first projectile that hits.
+    // shortcut: smooth direction tweening (TweenDirection) and moving fog-of-war vision are not ported yet (no ability uses them here).
     public sealed class Projectile
     {
         public int Id { get; internal set; }
         public int SourceId { get; internal set; }
         /// <summary>Index of the source's ability that launched it.</summary>
         public int AbilityIndex { get; internal set; }
+        /// <summary>Current controlling team (starts as source's team; flips to the defender's team on parry).</summary>
+        public int Team { get; internal set; }
+        public ProjectileParams Params { get; internal set; }
         public Vector2 Position { get; internal set; }
         public Vector2 Direction { get; internal set; }
         public float Speed { get; internal set; }
@@ -28,6 +109,20 @@ namespace Fbt.Core
         /// <summary>From this travelled distance on it moves at SlowSpeed (Lua speed_mult); negative: never.</summary>
         public float SlowAfter { get; internal set; } = -1f;
         public float SlowSpeed { get; internal set; }
+        public bool Parried { get; internal set; }
+        /// <summary>Unit that last sent/parried this projectile (tracking parries re-home on this unit).</summary>
+        public int SenderId { get; internal set; }
+        /// <summary>Live target id for a tracking projectile, or -1 for linear.</summary>
+        public int TargetUnitId { get; internal set; } = -1;
+        /// <summary>Angular turn rate in radians per second and time left (Lua TweenProjectileDirection).</summary>
+        public float TurnRateRad { get; internal set; }
+        public float TurnRemaining { get; internal set; }
+
+        internal Vector2 From;
+        internal ProjectileEnd? PendingEnd;
+        internal readonly Dictionary<int, float> hitTimes = new Dictionary<int, float>();
+
+        public float EffectiveCollisionRadius => Params.CollisionRadius >= 0f ? Params.CollisionRadius : Params.Radius;
 
         /// <summary>Speed this step (Lua speed_mult is clamped to 0..1 of Speed).</summary>
         public float CurrentSpeed => SlowAfter >= 0f && Traveled >= SlowAfter ? Math.Min(Speed, Math.Max(0f, SlowSpeed)) : Speed;
@@ -40,26 +135,53 @@ namespace Fbt.Core
 
         public IReadOnlyList<Projectile> Projectiles => projectiles;
 
-        /// <summary>Launches from the source's position. Runs on the client mirror too (predicted, like a dash).</summary>
-        public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
+        /// <summary>Launches a non-colliding marker projectile (e.g. Ikki E) from the source's position.</summary>
+        public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false) =>
+            LaunchProjectile(source, ability, direction, speed, distance, duration, ProjectileParams.Marker, slowImmune, origin: null);
+
+        /// <summary>Launches a linear projectile with explicit hit/clash/defense rules (Lua ProjectileManagerEx:CreateLinear).</summary>
+        public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration,
+            ProjectileParams p, bool slowImmune = false, Vector2? origin = null)
         {
             direction = direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
-            var p = new Projectile
+            var start = origin ?? source.Position;
+            p.Radius = Math.Max(0f, p.Radius);
+            p.Level = Math.Clamp(p.Level, 0, 6);
+            var proj = new Projectile
             {
                 Id = nextProjectileId++,
                 SourceId = source.Id,
-                AbilityIndex = source.abilities.IndexOf(ability),
-                Position = source.Position,
+                AbilityIndex = ability == null ? -1 : source.abilities.IndexOf(ability),
+                Team = source.Team,
+                Params = p,
+                Position = start,
+                From = start,
                 Direction = direction,
                 Speed = Math.Max(0f, speed),
                 Distance = Math.Max(0f, distance),
                 Duration = Math.Max(0f, duration),
                 Clock = new AttackClock(nextAttackId++, slowImmune),
+                SenderId = source.Id,
+                TargetUnitId = p.TargetUnitId,
             };
-            projectiles.Add(p);
+            projectiles.Add(proj);
             // Created by ChatGPT/Codex: utility and non-colliding projectiles also trigger D.
-            TrySlowAttack(p.Clock, source, p.Position);
-            return p;
+            TrySlowAttack(proj.Clock, proj.Team, proj.Position);
+            return proj;
+        }
+
+        /// <summary>Launches a unit-tracking projectile (Lua ProjectileManagerEx:CreateTracking).</summary>
+        public Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, float speed, float duration,
+            ProjectileParams p, float distance = 1e9f, bool slowImmune = false, Vector2? origin = null)
+        {
+            if (target == null || !target.IsAlive) return null;
+            var start = origin ?? source.Position;
+            var dir = TryDirection(start, target.Position, out var d, out _) ? d : source.Facing;
+            p.TargetUnitId = target.Id;
+            p.DestroyOnHit = true;
+            p.DirectOnly = true;
+            p.HitUnits = true;
+            return LaunchProjectile(source, ability, dir, speed, distance, duration, p, slowImmune, start);
         }
 
         /// <summary>The live projectile <paramref name="ability"/> of <paramref name="source"/> launched last, or null.</summary>
@@ -72,21 +194,253 @@ namespace Fbt.Core
         }
 
         /// <summary>Lua ProjectileManagerEx:Destroy.</summary>
-        public void DestroyProjectile(Projectile p) => projectiles.Remove(p);
+        public void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
+        {
+            if (p == null || !projectiles.Remove(p)) return;
+            if (!silent) NotifyProjectileFinish(p, reason);
+        }
 
-        // Lua Move then FinishTick's distance and lifetime checks, in id (launch) order.
+        /// <summary>Smoothly rotates a linear projectile by <paramref name="degrees"/> over <paramref name="duration"/> seconds.</summary>
+        public void TweenProjectileDirection(Projectile p, float degrees, float duration)
+        {
+            if (p == null || duration <= 0f) return;
+            p.TurnRateRad = degrees * (MathF.PI / 180f) / duration;
+            p.TurnRemaining = duration;
+        }
+
+        void BeginProjectileTick()
+        {
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                projectiles[i].From = projectiles[i].Position;
+                projectiles[i].PendingEnd = null;
+            }
+        }
+
+        // Lua ProjectileManagerEx:Move, in launch (id) order.
         void StepProjectiles()
         {
             for (int i = 0; i < projectiles.Count; i++)
             {
                 var p = projectiles[i];
+                if (p.PendingEnd != null) continue;
                 var source = GetUnit(p.SourceId);
                 float dt = Math.Min(TickDt * (source?.TimeScale ?? 1f) * p.Clock.Advance(this), Math.Max(0f, p.Duration - p.Elapsed));
                 p.Elapsed += dt;
+                if (p.TargetUnitId < 0 && p.TurnRemaining > 0f && dt > 0f)
+                {
+                    float turnDt = Math.Min(dt, p.TurnRemaining);
+                    p.TurnRemaining = Math.Max(0f, p.TurnRemaining - turnDt);
+                    float rad = p.TurnRateRad * turnDt;
+                    float c = MathF.Cos(rad), s = MathF.Sin(rad);
+                    var turned = new Vector2(p.Direction.X * c - p.Direction.Y * s, p.Direction.X * s + p.Direction.Y * c);
+                    if (turned.LengthSquared() > 1e-6f) p.Direction = Vector2.Normalize(turned);
+                }
                 float step = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
+                if (p.TargetUnitId >= 0)
+                {
+                    var target = GetUnit(p.TargetUnitId);
+                    if (target == null || !target.IsAlive)
+                    {
+                        p.PendingEnd = ProjectileEnd.TargetLost;
+                        continue;
+                    }
+                    var to = target.Position - p.Position;
+                    float dist = to.Length();
+                    if (dist > 0.001f) p.Direction = to / dist;
+                    step = Math.Min(step, dist);
+                }
                 p.Position += p.Direction * step;
                 p.Traveled += step;
             }
+        }
+
+        // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender),
+        // hands team ownership to the defender, resets hit history to only the parrier, and fires OnProjectileParried.
+        internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier)
+        {
+            if (p == null || p.PendingEnd != null) return false;
+            var n = normal.LengthSquared() >= 1e-6f ? Vector2.Normalize(normal) : -p.Direction;
+            float dot = Vector2.Dot(p.Direction, n);
+            if (dot < 0f)
+            {
+                var reflected = p.Direction - n * (2f * dot);
+                if (reflected.LengthSquared() >= 1e-6f) p.Direction = Vector2.Normalize(reflected);
+            }
+
+            var sender = GetUnit(p.SenderId);
+            bool home = p.TargetUnitId >= 0 && sender != null && sender != parrier && sender.IsAlive;
+            if (home)
+            {
+                p.TargetUnitId = sender.Id;
+                if (TryDirection(p.Position, sender.Position, out var toSender, out _)) p.Direction = toSender;
+                p.Distance = Math.Min(1e9f, p.Traveled + p.Distance);
+                p.Elapsed = 0f;
+            }
+            else if (p.TargetUnitId >= 0)
+            {
+                p.TargetUnitId = -1;
+                p.Distance = p.Traveled * 2f;
+                var updated = p.Params;
+                updated.DirectOnly = false;
+                updated.TargetUnitId = -1;
+                p.Params = updated;
+            }
+
+            p.Team = team;
+            p.Parried = true;
+            p.TurnRateRad = 0f;
+            p.TurnRemaining = 0f;
+            p.SenderId = parrier?.Id ?? -1;
+            p.hitTimes.Clear();
+            if (parrier != null) p.hitTimes[parrier.Id] = p.Elapsed;
+
+            EmitEvent(parrier?.Id ?? p.SourceId, SimEventKind.Parry, position: p.Position);
+
+            var source = GetUnit(p.SourceId);
+            if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
+                && source.abilities[p.AbilityIndex].OnProjectileParried(this, source, p, parrier)
+                && p.PendingEnd == null)
+            {
+                p.PendingEnd = ProjectileEnd.Parried;
+            }
+            return true;
+        }
+
+        // Lua ProjectileManagerEx:FinishTick: unit hits first, then distance/duration ends, then on_finish in launch order.
+        void FinishProjectiles()
+        {
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd != null || !p.Params.HitUnits) continue;
+                ResolveProjectileHits(p);
+            }
+
+            // Final-tick hits win over distance and lifetime.
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd == null && p.Distance - p.Traveled <= 1e-6f)
+                    p.PendingEnd = ProjectileEnd.Distance;
+                if (p.PendingEnd == null && p.Elapsed >= p.Duration - Epsilon)
+                    p.PendingEnd = ProjectileEnd.Duration;
+            }
+
+            for (int i = 0; i < projectiles.Count; )
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd is ProjectileEnd reason)
+                {
+                    projectiles.RemoveAt(i);
+                    NotifyProjectileFinish(p, reason);
+                }
+                else i++;
+            }
+        }
+
+        void ResolveProjectileHits(Projectile p)
+        {
+            var source = GetUnit(p.SourceId);
+            var delta = p.Position - p.From;
+            float lengthSq = delta.LengthSquared();
+            hitCandidates.Clear();
+
+            if (p.TargetUnitId >= 0)
+            {
+                var target = GetUnit(p.TargetUnitId);
+                if (target != null && target.IsTargetable && target.Team != p.Team && !target.IsComboProtected
+                    && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero)))
+                {
+                    var at = !p.Parried && source != null ? SeenPosition(source, target) : target.Position;
+                    if (Vector2.Distance(at, p.Position) <= p.Params.Radius + HullRadius && CanRehit(p, target.Id))
+                        hitCandidates.Add((target, at));
+                }
+            }
+            else
+            {
+                float queryRadius = Math.Max(p.Params.Radius, p.Params.ForwardRadius) + HullRadius;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (!other.IsTargetable || other.Team == p.Team || other.IsComboProtected) continue;
+                    if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
+                    if (!p.Params.DirectOnly && other.IsDirectOnly) continue;
+                    if (!p.Parried && other.Id == p.SourceId) continue;
+                    var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
+                    if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
+                    if (p.Params.FrontOnly && Vector2.Dot(at - p.From, p.Direction) < 0f) continue;
+                    if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at)) continue;
+                    if (!CanRehit(p, other.Id)) continue;
+                    hitCandidates.Add((other, at));
+                }
+                hitCandidates.Sort((x, y) =>
+                {
+                    float px = Progress(x.at), py = Progress(y.at);
+                    return px != py ? px.CompareTo(py) : x.unit.Id.CompareTo(y.unit.Id);
+                });
+            }
+
+            foreach (var (target, at) in hitCandidates)
+            {
+                if (p.PendingEnd != null) break;
+                if (!target.IsTargetable || target.IsComboProtected
+                    || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
+                    || (!p.Params.DirectOnly && target.IsDirectOnly)) continue;
+                p.hitTimes[target.Id] = p.Elapsed;
+                var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * Progress(at);
+                var result = ResolveDefense(target, p.Params.Level, p.Direction, contact, canParry: true, out var normal, at);
+                if (p.PendingEnd != null) break;
+                if (result == DefenseResult.Parried)
+                {
+                    p.Position = contact;
+                    if (ParryProjectile(p, target.Team, normal, target)) break;
+                    result = DefenseResult.Blocked;
+                }
+                if (result == DefenseResult.Blocked)
+                {
+                    p.Position = contact;
+                    p.PendingEnd = ProjectileEnd.Blocked;
+                    break;
+                }
+                if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                    source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target);
+                if (p.PendingEnd != null || !projectiles.Contains(p)) break;
+                if (p.Params.DestroyOnHit)
+                {
+                    p.PendingEnd = ProjectileEnd.Hit;
+                    break;
+                }
+            }
+
+            float Progress(Vector2 point) =>
+                lengthSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - p.From, delta) / lengthSq, 0f, 1f);
+        }
+
+        static bool CanRehit(Projectile p, int unitId) =>
+            !p.hitTimes.TryGetValue(unitId, out float last)
+            || (p.Params.RehitDelay >= 0f && p.Elapsed - last >= p.Params.RehitDelay - Epsilon);
+
+        // Lua IsInsideStepEllipse: ellipse with axes ForwardRadius (along flight) and Radius (sideways), plus hull.
+        static bool IsInsideProjectileEllipse(Projectile p, Vector2 target)
+        {
+            float length = Vector2.Distance(p.From, p.Position);
+            var offset = target - p.From;
+            float along = Vector2.Dot(offset, p.Direction);
+            float perpSq = offset.LengthSquared() - along * along;
+            float combined = p.Params.Radius + HullRadius;
+            float offsetSq = combined * combined - perpSq;
+            if (offsetSq < 0f) return false;
+            float forward = p.Params.ForwardRadius + HullRadius;
+            float entry = combined > 0f ? MathF.Sqrt(offsetSq) * forward / combined : forward;
+            return along - entry <= length && along + entry >= 0f;
+        }
+
+        void NotifyProjectileFinish(Projectile p, ProjectileEnd reason)
+        {
+            var source = GetUnit(p.SourceId);
+            if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason);
         }
     }
 }

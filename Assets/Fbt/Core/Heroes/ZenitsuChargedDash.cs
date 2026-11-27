@@ -43,9 +43,10 @@ namespace Fbt.Core
         public override int BaseCombatLevel => maxLevel;
         public override int EffectiveCombatLevel(Unit caster)
         {
-            if (caster?.Casting != this) return maxLevel;
+            if (caster?.Casting != this) return Simulation.BoostCombatLevel(caster, maxLevel);
             float p = Progress(caster);
-            return Math.Max(1, maxLevel - (p >= 1f ? 0 : p >= 0.5f - 1e-5f ? 1 : 2));
+            int raw = Math.Max(1, maxLevel - (p >= 1f ? 0 : p >= 0.5f - 1e-5f ? 1 : 2));
+            return Simulation.BoostCombatLevel(caster, raw);
         }
         public override DamageKind DamageKind => DamageKind.Adaptive;
         public override float RangeHint => Distance;
@@ -78,7 +79,8 @@ namespace Fbt.Core
             float progress = Progress(caster);
             float speed = MinSpeed + (MaxSpeed - MinSpeed) * progress;
             var dash = DashParams.Default(hitRadius);
-            dash.Level = Math.Max(1, maxLevel - (progress >= 1f ? 0 : progress >= 0.5f - 1e-5f ? 1 : 2));
+            int raw = Math.Max(1, maxLevel - (progress >= 1f ? 0 : progress >= 0.5f - 1e-5f ? 1 : 2));
+            dash.Level = Simulation.BoostCombatLevel(caster, raw);
             dash.FrontOnly = true;
             LaunchDash(sim, caster, target, speed, progress, dash);
         }
@@ -112,7 +114,7 @@ namespace Fbt.Core
             float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * progress + DamageBonus(dash);
             if (progress < 1f) multiplier *= 1f - target.MagicResistance;
             float damage = caster.Agility * multiplier;
-            bool survives = target.Health > damage;
+            bool survives = target.Health > damage * caster.OutgoingDamageMultiplier;
             sim.ApplyDamage(caster, target, damage);
             LastHitSurvived = sim.IsAuthority ? target.IsAlive : survives;
             // Created by ChatGPT/Codex.

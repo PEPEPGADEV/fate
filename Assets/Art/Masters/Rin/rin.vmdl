@@ -1,0 +1,1309 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc41:version{12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "0000_mouth00.vmat"
+								to = "materials/models/heroes/rin/tex02_notrans.vmat"
+							},
+							{
+								from = "0001_face_base.vmat"
+								to = "materials/models/heroes/rin/face_base_notrans.vmat"
+							},
+							{
+								from = "0002_eye00.vmat"
+								to = "materials/models/heroes/rin/tex01_notrans.vmat"
+							},
+							{
+								from = "0003_tex02.vmat"
+								to = "materials/models/heroes/rin/eye00_notrans.vmat"
+							},
+							{
+								from = "0004_tex01.vmat"
+								to = "materials/models/heroes/rin/mouth00_notrans.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = ""
+					},
+					{
+						_class = "MaterialGroup"
+						name = "trans"
+						remaps = 
+						[
+							{
+								from = "materials/models/heroes/rin/tex02_notrans.vmat"
+								to = "materials/models/heroes/rin/tex02.vmat"
+							},
+							{
+								from = "materials/models/heroes/rin/face_base_notrans.vmat"
+								to = "materials/models/heroes/rin/face_base.vmat"
+							},
+							{
+								from = "materials/models/heroes/rin/tex01_notrans.vmat"
+								to = "materials/models/heroes/rin/tex01.vmat"
+							},
+							{
+								from = "materials/models/heroes/rin/eye00_notrans.vmat"
+								to = "materials/models/heroes/rin/eye00.vmat"
+							},
+							{
+								from = "materials/models/heroes/rin/mouth00_notrans.vmat"
+								to = "materials/models/heroes/rin/mouth00.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "character"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"0003_Lhand00_mesh0003",
+								"0004_Lhand01_mesh0004",
+								"0005_Lhand02_mesh0005",
+								"0006_Lhand03_mesh0006",
+								"0007_Rhand00_mesh0007",
+								"0008_Rhand01_mesh0008",
+								"0009_Rhand03_mesh0009",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "left_hand_00_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0003_Lhand00_mesh0003",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "left_hand_01_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0004_Lhand01_mesh0004",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "left_hand_02_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0005_Lhand02_mesh0005",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "left_hand_03_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0006_Lhand03_mesh0006",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "right_hand_00_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0007_Rhand00_mesh0007",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "right_hand_01_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0008_Rhand01_mesh0008",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "right_hand_03_mesh"
+						filename = "models/masters/rin/rin2.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"0009_Rhand03_mesh0009",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "AnimationList"
+				children = 
+				[
+					{
+						_class = "AnimFile"
+						name = "stand"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_IDLE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = true
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin2.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "rin1"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin_spell.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 23
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "rin2"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin_dash.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 11
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "rin_shot"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimSmoothLoop"
+								frames_from_start = 2
+								frames_from_end = 0
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.1
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin_spell.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 10
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "rin_stones"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin_all.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = 25
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "death"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_DIE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/rin/rin_death.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+				]
+				default_root_bone_name = ""
+			},
+			{
+				_class = "BodyGroupList"
+				children = 
+				[
+					{
+						_class = "BodyGroup"
+						name = "left_hand_00"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"left_hand_00_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "left_hand_01"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"left_hand_01_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "left_hand_02"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"left_hand_02_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "left_hand_03"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"left_hand_03_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "right_hand_00"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"right_hand_00_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "right_hand_01"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"right_hand_01_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "right_hand_03"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"right_hand_03_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+				]
+			},
+			{
+				_class = "AttachmentList"
+				children = 
+				[
+					{
+						_class = "Attachment"
+						name = "attach_gun"
+						parent_bone = "L_hand"
+						relative_origin = [ 12.0, 2.5, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+					{
+						_class = "Attachment"
+						name = "attach_gems"
+						parent_bone = "R_hand"
+						relative_origin = [ 12.0, 2.5, 0.0 ]
+						relative_angles = [ 0.0, 0.0, 0.0 ]
+						weight = 1.0
+						ignore_rotation = false
+					},
+				]
+			},
+			{
+				_class = "HitboxSetList"
+				children = 
+				[
+					{
+						_class = "HitboxSet"
+						name = "default"
+						children = 
+						[
+							{
+								_class = "Hitbox"
+								name = "waist"
+								parent_bone = "waist"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -7.9703445, -5.1049786, -10.633404 ]
+								hitbox_maxs = [ 10.729774, 11.0119095, 10.633377 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "breast"
+								parent_bone = "breast"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -8.98806, -5.5119963, -11.40011 ]
+								hitbox_maxs = [ 17.199142, 12.126042, 11.400072 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_collar"
+								parent_bone = "L_collar"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.511998, -7.3519363 ]
+								hitbox_maxs = [ 11.262784, 8.068289, 7.529541 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_harm"
+								parent_bone = "L_harm"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -3.7714152, -5.8349 ]
+								hitbox_maxs = [ 25.592485, 5.3474736, 3.4226913 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_larm"
+								parent_bone = "L_larm"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.621954, -4.052745, -4.3496857 ]
+								hitbox_maxs = [ 21.503233, 4.727743, 4.2788467 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "neck"
+								parent_bone = "neck"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.83761597, -3.3864994, -4.328518 ]
+								hitbox_maxs = [ 6.319687, 4.45039, 4.328473 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "head"
+								parent_bone = "head"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -16.601997, -15.302891, -11.739834 ]
+								hitbox_maxs = [ 17.171432, 10.479992, 11.128975 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_200hairB"
+								parent_bone = "h_200hairB"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -7.7564087, -5.8076363, -13.026587 ]
+								hitbox_maxs = [ 34.413544, 5.4567623, 12.947142 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_204hairL"
+								parent_bone = "h_204hairL"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.7110901, -2.6408958, -3.3135147 ]
+								hitbox_maxs = [ 18.38147, 2.6635284, 2.5559502 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_205hairL"
+								parent_bone = "h_205hairL"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.553055, -2.0821629, -2.7350016 ]
+								hitbox_maxs = [ 24.744461, 2.9320374, 3.1930122 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_207hairR"
+								parent_bone = "h_207hairR"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.7110748, -2.640892, -2.5558891 ]
+								hitbox_maxs = [ 18.381454, 2.6635933, 3.313568 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_208hairR"
+								parent_bone = "h_208hairR"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -5.5518036, -2.0860424, -3.169879 ]
+								hitbox_maxs = [ 24.748566, 2.9390392, 2.7388954 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_collar"
+								parent_bone = "R_collar"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.5119934, -7.529541 ]
+								hitbox_maxs = [ 11.262827, 8.068296, 7.351967 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_harm"
+								parent_bone = "R_harm"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -3.7713966, -3.4226685 ]
+								hitbox_maxs = [ 25.592522, 5.347492, 5.834938 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_larm"
+								parent_bone = "R_larm"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.6219158, -4.0526695, -4.2788544 ]
+								hitbox_maxs = [ 21.503265, 4.7278194, 4.3496857 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_hleg"
+								parent_bone = "L_hleg"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.699313, -5.260997 ]
+								hitbox_maxs = [ 45.134632, 8.354672, 6.459796 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_lleg"
+								parent_bone = "L_lleg"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.267008, -3.7481022 ]
+								hitbox_maxs = [ 47.009647, 7.4199743, 4.6475897 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "L_foot"
+								parent_bone = "L_foot"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.547657, -4.932107, -3.6137223 ]
+								hitbox_maxs = [ 10.247222, 15.890174, 4.3743787 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_hleg"
+								parent_bone = "R_hleg"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.699297, -6.4597826 ]
+								hitbox_maxs = [ 45.134632, 8.35469, 5.2610044 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_lleg"
+								parent_bone = "R_lleg"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5, -5.267007, -4.647587 ]
+								hitbox_maxs = [ 46.98805, 7.420004, 3.7481089 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "R_foot"
+								parent_bone = "R_foot"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -0.5476446, -4.9320736, -4.3744054 ]
+								hitbox_maxs = [ 10.247233, 15.890207, 3.6136746 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_211FL"
+								parent_bone = "h_211FL"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.665039, -13.651438, -3.923633 ]
+								hitbox_maxs = [ 15.029617, 3.7825036, 17.015614 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_213FR"
+								parent_bone = "h_213FR"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -3.6650162, -13.6514225, -17.015575 ]
+								hitbox_maxs = [ 15.029602, 3.7825108, 3.9236698 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_215BL"
+								parent_bone = "h_215BL"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.3777466, -3.9237747, -4.7877855 ]
+								hitbox_maxs = [ 15.625404, 14.276384, 15.26043 ]
+							},
+							{
+								_class = "Hitbox"
+								name = "h_217BR"
+								parent_bone = "h_217BR"
+								surface_property = ""
+								translation_only = false
+								group_id = 0
+								hitbox_mins = [ -1.3777695, -3.9237652, -15.260382 ]
+								hitbox_maxs = [ 15.625381, 14.276403, 4.7878304 ]
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "ModelModifierList"
+				children = 
+				[
+					{
+						_class = "ModelModifier_ScaleAndMirror"
+						scale = 1.2
+						mirror_x = false
+						mirror_y = false
+						mirror_z = false
+						flip_bone_forward = false
+						swap_left_and_right_bones = false
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		document_sub_type = "ModelDocSubType_None"
+	}
+}

@@ -15,6 +15,7 @@ namespace Fbt.Vfx
             // Pre-emission
             ["C_OP_SetSimulationRate"] = (kv, v) => new SetSimulationRate(kv),
             ["C_OP_SetSingleControlPointPosition"] = (kv, v) => new SetSingleControlPointPosition(kv),
+            ["C_OP_StopAfterCPDuration"] = (kv, v) => new StopAfterCPDuration(kv),
             // Created by ChatGPT/Codex: the original T seal and fading pass trail.
             ["C_OP_RemapSpeedtoCP"] = (kv, v) => new RemapSpeedtoCP(kv),
             ["C_OP_SetControlPointOrientation"] = (kv, v) => new SetControlPointOrientation(kv),
@@ -24,6 +25,11 @@ namespace Fbt.Vfx
             ["C_OP_PinParticleToCP"] = (kv, v) => new PinParticleToCP(kv),
             ["C_OP_RadiusDecay"] = (kv, v) => new RadiusDecay(kv),
             ["C_OP_RemapCPtoScalar"] = (kv, v) => new RemapCPtoScalar(kv),
+            // Created by ChatGPT/Codex: Master & Seal pre-emission operators.
+            ["C_OP_PlayEndCapWhenFinished"] = (kv, v) => new PlayEndCapWhenFinished(kv),
+            ["C_OP_SetCPOrientationToPointAtCP"] = (kv, v) => new SetCPOrientationToPointAtCP(kv),
+            ["C_OP_SetControlPointPositions"] = (kv, v) => new SetControlPointPositions(kv),
+            ["C_OP_SetParentControlPointsToChildCP"] = (kv, v) => new SetParentControlPointsToChildCP(kv),
             // Emitters
             ["C_OP_InstantaneousEmitter"] = (kv, v) => new InstantaneousEmitter(kv),
             ["C_OP_ContinuousEmitter"] = (kv, v) => new ContinuousEmitter(kv, v),
@@ -53,7 +59,12 @@ namespace Fbt.Vfx
             ["C_INIT_RemapTransformOrientationToRotations"] = (kv, v) => new RemapTransformOrientationToRotations(kv),
             ["C_INIT_InitialSequenceFromModel"] = (kv, v) => new InitialSequenceFromModel(kv),
             ["C_INIT_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCP(kv),
+            ["C_INIT_NormalAlignToCP"] = (kv, v) => new NormalAlignToCP(kv),
             ["C_OP_Orient2DRelToCP"] = (kv, v) => new Orient2DRelToCPOperator(kv),
+            // Created by ChatGPT/Codex: Master & Seal initializers.
+            ["C_INIT_AgeNoise"] = (kv, v) => new AgeNoise(kv),
+            ["C_INIT_InheritVelocity"] = (kv, v) => new InheritVelocity(kv),
+            ["C_INIT_RemapInitialTransformDirectionToRotation"] = (kv, v) => new RemapInitialTransformDirectionToRotation(kv, v),
             // Created by ChatGPT/Codex: Godspeed's authored route and lightning paths.
             ["C_INIT_CreateSequentialPath"] = (kv, v) => new CreateSequentialPath(kv),
             ["C_INIT_CreateAlongPath"] = (kv, v) => new CreateAlongPath(kv),
@@ -112,6 +123,7 @@ namespace Fbt.Vfx
             ["C_OP_VectorNoise"] = (kv, v) => new VectorNoise(kv),
             ["C_OP_MaxVelocity"] = (kv, v) => new MaxVelocity(kv),
             ["C_OP_SetVec"] = (kv, v) => new SetVec(kv),
+            ["C_OP_SetVectorAttributeToVectorExpression"] = (kv, v) => new SetVectorAttributeToVectorExpression(kv),
             ["C_OP_OscillateScalarSimple"] = (kv, v) => new OscillateScalarSimple(kv),
             ["C_OP_OscillateScalar"] = (kv, v) => new OscillateScalar(kv),
             // Created by ChatGPT/Codex: E's rising embers and vertical streak normals.
@@ -124,6 +136,16 @@ namespace Fbt.Vfx
             ["C_OP_SetChildControlPoints"] = (kv, v) => new SetChildControlPoints(kv),
             ["C_OP_RemapTransformVisibilityToScalar"] = (kv, v) => new RemapTransformVisibilityToScalar(kv),
             ["C_OP_SetControlPointsToModelParticles"] = (kv, v) => new SetControlPointsToModelParticles(kv),
+            // Created by ChatGPT/Codex: Master & Seal simulation operators.
+            ["C_OP_CycleScalar"] = (kv, v) => new CycleScalar(kv),
+            ["C_OP_DistanceCull"] = (kv, v) => new DistanceCull(kv),
+            ["C_OP_MovementRotateParticleAroundAxis"] = (kv, v) => new MovementRotateParticleAroundAxis(kv),
+            ["C_OP_MovementSkinnedPositionFromCPSnapshot"] = (kv, v) => new MovementSkinnedPositionFromCPSnapshot(kv),
+            ["C_OP_RampScalarSpline"] = (kv, v) => new RampScalarSpline(kv),
+            ["C_OP_RampScalarSplineSimple"] = (kv, v) => new RampScalarSplineSimple(kv),
+            ["C_OP_RemapTransformOrientationToYaw"] = (kv, v) => new RemapTransformOrientationToYaw(kv),
+            ["C_OP_RemapVelocityToVector"] = (kv, v) => new RemapVelocityToVector(kv),
+            ["C_OP_SetControlPointsToParticle"] = (kv, v) => new SetControlPointsToParticle(kv),
             // Force generators
             ["C_OP_AttractToControlPoint"] = (kv, v) => new AttractToControlPoint(kv),
             ["C_OP_RandomForce"] = (kv, v) => new RandomForce(kv),
@@ -221,6 +243,7 @@ namespace Fbt.Vfx
             position = kv.VectorInput("m_vecCP1Pos", new Vector3(128f, 0f, 0f));
             setOnce = kv.Bool("m_bSetOnce");
             transform = kv.TransformInput("m_transformInput", TransformInput.Cp0);
+            kv.Ignore("m_nHeadLocation", "legacy field replaced by m_transformInput; VRF ignores it");
         }
 
         public override void Restart(ParticleSystem s) => s.ResetState(this);

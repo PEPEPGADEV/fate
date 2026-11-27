@@ -90,6 +90,28 @@ namespace Fbt.Core
         /// <summary>False on a client mirror: it predicts motion but never decides damage or modifiers.</summary>
         public bool IsAuthority { get; }
         public long Tick { get; private set; }
+        /// <summary>Product of all active global time-slow factors (e.g. Ikki G combo), clamped to >= 0.0001.</summary>
+        public float GlobalTimeScale { get; private set; } = 1f;
+
+        /// <summary>Recomputes <see cref="GlobalTimeScale"/> and each unit's effective <see cref="Unit.TimeScale"/>.</summary>
+        internal void SyncTimeScales()
+        {
+            float global = 1f;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive) continue;
+                var slow = IkkiComboTimeSlowModifier.Of(u);
+                if (slow != null) global *= slow.GlobalFactor;
+            }
+            GlobalTimeScale = Math.Max(0.0001f, global);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                var slow = u.IsAlive ? IkkiComboTimeSlowModifier.Of(u) : null;
+                u.SetEffectiveTimeScale(slow != null ? slow.PinnedScale : u.BaseTimeScale * GlobalTimeScale);
+            }
+        }
 
         /// <summary>
         /// Lua CustomCooldown.SetWtfEnabled (test panel "wtf"): no cooldown starts, and turning it on
@@ -101,11 +123,19 @@ namespace Fbt.Core
             set
             {
                 wtf = value;
-                if (wtf) foreach (var u in units) foreach (var a in u.abilities) a.CooldownRemaining = 0f;
+                if (wtf)
+                    foreach (var u in units)
+                    foreach (var a in u.abilities)
+                        if (!(a is ManaRestoreAbility)) a.CooldownRemaining = 0f;
             }
         }
         bool wtf;
         public IReadOnlyList<Unit> Units => units;
+
+        public static int BoostCombatLevel(Unit caster, int level) =>
+            level >= 1 && level <= 5 && caster != null && caster.CombatLevelBonus != 0
+                ? Math.Clamp(level + caster.CombatLevelBonus, 1, 5)
+                : level;
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
         {
@@ -117,10 +147,195 @@ namespace Fbt.Core
 
         public Unit GetUnit(int id) => id >= 0 && id < units.Count ? units[id] : null;
 
+        public Unit GetHero(Unit unit)
+        {
+            int guard = 0;
+            while (unit != null && unit.Kind != UnitKind.Hero && guard++ < 8)
+                unit = GetUnit(unit.OwnerUnitId);
+            return unit?.Kind == UnitKind.Hero ? unit : null;
+        }
+
+        public Unit GetMaster(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Kind == UnitKind.Master) return unit;
+            var hero = GetHero(unit);
+            return hero != null && GetUnit(hero.MasterUnitId) is Unit m && m.Kind == UnitKind.Master ? m : null;
+        }
+
+        public Unit SpawnMaster(Unit hero, string masterLoadout)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || !Loadouts.IsMaster(masterLoadout))
+                throw new ArgumentException($"Invalid master spawn for '{masterLoadout}'.");
+            float maxHp = 1000f, ms = 300f, tr = 0.6f;
+            if (HeroData.HasHero(MasterCore.UnitKey))
+            {
+                var kv = HeroData.Hero(MasterCore.UnitKey);
+                maxHp = Kv1.Float(kv, "StatusHealth", 1000f);
+                ms = Kv1.Float(kv, "MovementSpeed", 300f);
+                tr = Kv1.Float(kv, "MovementTurnRate", 0.6f);
+            }
+            int slot = 0;
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Hero && units[i].Team == hero.Team && units[i].Id < hero.Id) slot++;
+            var hold = MasterCore.HoldingOrigin(slot, hero.Team);
+            var master = Spawn(hero.Team, hold, maxHp, ms, masterLoadout);
+            master.Kind = UnitKind.Master;
+            master.OwnerUnitId = hero.Id;
+            master.TurnRate = tr;
+            master.MasterState = MasterState.Parked;
+            master.MasterMana = master.MasterMaxMana;
+            hero.MasterUnitId = master.Id;
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.HoldingPosition = hold;
+            return master;
+        }
+
+        public void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
+        {
+            if (master == null || master.Kind != UnitKind.Master || !Loadouts.IsMaster(masterLoadout)) return;
+            var hold = MasterCoreAbility.Of(master)?.HoldingPosition ?? master.Position;
+            if (master.Casting != null) CancelCast(master, startCooldown: false);
+            MasterCore.StopMasterActions(this, master);
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].OwnerUnitId == master.Id) { units[i].Dash = null; units[i].MoveTarget = null; units[i].Health = 0f; }
+            master.modifiers.Clear();
+            master.MasterState = MasterState.Parked;
+            master.abilities.Clear();
+            master.SetLoadout(masterLoadout);
+            Loadouts.Apply(master);
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.HoldingPosition = hold;
+            MasterCore.SnapUnit(this, master, hold);
+            master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
+            if (refill) master.Health = master.MaxHealth;
+        }
+
+        internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == kind && u.OwnerUnitId == ownerMaster.Id)
+                {
+                    u.MaxHealth = maxHealth;
+                    u.Health = maxHealth;
+                    u.MoveSpeed = moveSpeed;
+                    u.BaseTimeScale = 1f;
+                    u.modifiers.Clear();
+                    u.Casting = null;
+                    u.Dash = null;
+                    u.Knockback = null;
+                    u.MoveTarget = null;
+                    u.LockRemaining = 0f;
+                    if (u.Loadout != loadout)
+                    {
+                        u.abilities.Clear();
+                        u.SetLoadout(loadout);
+                        Loadouts.Apply(u);
+                    }
+                    else
+                    {
+                        for (int a = 0; a < u.abilities.Count; a++)
+                        {
+                            u.abilities[a].CooldownRemaining = 0f;
+                            u.abilities[a].ResetSnapshotState();
+                        }
+                    }
+                    SyncTimeScales();
+                    return u;
+                }
+            }
+            var spawned = Spawn(ownerMaster.Team, ownerMaster.Position, maxHealth, moveSpeed, loadout);
+            spawned.Kind = kind;
+            spawned.OwnerUnitId = ownerMaster.Id;
+            return spawned;
+        }
+
+        public bool HasLenOrderCancel(Unit unit) =>
+            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
+
+        public void CancelCast(Unit unit, bool startCooldown)
+        {
+            var cast = unit?.Casting;
+            if (cast == null) return;
+            unit.Casting = null;
+            if (cast is ZenitsuF zf)
+            {
+                if (startCooldown) zf.CooldownRemaining = Wtf ? 0f : zf.Cooldown;
+                zf.OnCastInterrupted(this, unit);
+                return;
+            }
+            if (startCooldown && !(cast is MasterCastAbility))
+                cast.CooldownRemaining = Wtf ? 0f : cast is MasterAbilityBase mb ? mb.EffectiveCooldown(unit) : cast.Cooldown;
+            else if (!startCooldown && cast is MasterCastAbility)
+                cast.CooldownRemaining = 0f;
+            cast.OnCastInterrupted(this, unit);
+        }
+
+        internal void InterruptHeroForSupportTeleport(Unit hero)
+        {
+            if (hero == null) return;
+            if (hero.Casting != null && !hero.Casting.IsCombo)
+                CancelCast(hero, startCooldown: true);
+            EndDash(hero, DashEnd.Interrupted);
+            IkkiT.Of(hero)?.Cancel(this, hero);
+            IkkiFF.Of(hero)?.Cancel(hero, clearOrders: true);
+            ZenitsuD.Of(hero)?.CancelFinisher(hero);
+            ZenitsuE.Of(hero)?.Cancel(hero);
+            ZenitsuF.Of(hero)?.CancelRelease();
+            ZenitsuR.Of(hero)?.Cancel(this, hero);
+            ZenitsuT.Of(hero)?.Cancel(this, hero);
+            hero.LockRemaining = 0f;
+            hero.Knockback = null;
+            hero.MoveTarget = null;
+        }
+
+        public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
+        {
+            if (!IsAuthority || target == null || !target.IsAlive) return;
+            if (debuffs)
+            {
+                target.modifiers.RemoveAll(m => m is StunModifier || m is HeavySlashSlowModifier);
+                if (strong)
+                    for (int i = 0; i < units.Count; i++)
+                        if (units[i].Team != target.Team) ZenitsuD.Of(units[i])?.RemoveMark(target.Id);
+            }
+            if (buffs)
+            {
+                target.modifiers.RemoveAll(m => m is DefenseModifier || m is InvisibleModifier
+                    || (strong && (m is ProtectionModifier || m is CombatBoostModifier || m is IlyasvielBlessingModifier)));
+            }
+        }
+
+        public float Heal(Unit target, float amount)
+        {
+            if (!IsAuthority || target == null || !target.IsAlive || target.HealingDisabled || !(amount > 0f))
+                return 0f;
+            float before = target.Health;
+            target.Health = Math.Min(target.MaxHealth, target.Health + amount);
+            return target.Health - before;
+        }
+
         // Entry point for player input, local or from the network.
         public bool Apply(Unit unit, Order order)
         {
-            if (!IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (order.ForMaster && unit.Kind == UnitKind.Hero)
+            {
+                var master = GetMaster(unit);
+                if (master == null) return false;
+                master.ViewLag = unit.ViewLag;
+                unit = master;
+                order = order.WithMaster(false);
+            }
+            if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
+                && unit.Loadout == Loadouts.Len && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
+            {
+                if (unit.Dash != null) return true;
+                var catDash = LenCatDash.Of(unit);
+                return catDash != null && IssueCast(unit, catDash, CastTarget.At(order.Point));
+            }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, order)) return false;
             switch (order.Kind)
@@ -153,7 +368,7 @@ namespace Fbt.Core
         public float UnitHeight(Unit unit)
         {
             if (unit == null) return 0f;
-            float h = 0f;
+            float h = LenJuggleModifier.Of(unit)?.CurrentHeight ?? 0f;
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
@@ -169,6 +384,8 @@ namespace Fbt.Core
         /// <summary>Releases any vertical/forced-motion claim on <paramref name="unit"/> when a newer motion takes over.</summary>
         internal void DisplaceUnit(Unit unit, Ability source = null)
         {
+            if (unit != null && !(source is LenCatDash))
+                unit.modifiers.RemoveAll(m => m is LenJuggleModifier);
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
@@ -200,8 +417,13 @@ namespace Fbt.Core
 
         public bool IssueMove(Unit unit, Vector2 point)
         {
-            // Created by ChatGPT/Codex: Dota F cancels on ordinary movement orders and refunds gathered charge.
-            ZenitsuF.Of(unit)?.CancelCharge(this, unit);
+            if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked))
+                return false;
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                CancelCast(unit, startCooldown: false);
+            else
+                // Created by ChatGPT/Codex: Dota F cancels on ordinary movement orders and refunds gathered charge.
+                ZenitsuF.Of(unit)?.CancelCharge(this, unit);
             // Created by ChatGPT/Codex: book W releases movement on the next order.
             CancelBookW(unit);
             // shortcut: orders during a cast or dash are dropped; add the source's two-slot order buffer when a hero needs it.
@@ -252,13 +474,26 @@ namespace Fbt.Core
 
         public bool IssueCast(Unit unit, Ability ability, CastTarget target)
         {
-            if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target)) return false;
+            if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
             // Created by ChatGPT/Codex: combo Q runs outside an ordinary cast without releasing the flight lock.
             if (ability is ZenitsuComboDash comboDash) return comboDash.Owner.TryDash(this, unit, target);
-            if (ZenitsuCombo.Of(unit)?.Active == true || target.Unit?.IsComboProtected == true && target.Unit.Team != unit.Team) return false;
+            if (ZenitsuCombo.Of(unit)?.Active == true
+                || (target.Unit != null && target.Unit.Team != unit.Team && (target.Unit.IsComboProtected || target.Unit.IsProtected)))
+                return false;
             // Created by ChatGPT/Codex: route actions execute without replacing F's ongoing cast.
             if (ability is ZenitsuRouteOrder route) return route.Owner.RouteOrder(this, unit, route.IsRelease, target.Point);
-            ZenitsuF.Of(unit)?.CancelCharge(this, unit);
+            if (ability is MasterAbilityBase bypass && bypass.BypassesMasterBusy)
+            {
+                if (!unit.IsAlive || unit.IsStunned || !ability.IsReady || !ability.CanCast(this, unit))
+                    return false;
+                if (!Wtf) unit.MasterMana = Math.Max(0, unit.MasterMana - bypass.ManaCost(unit));
+                if (!bypass.IsCommonSeal) unit.modifiers.RemoveAll(m => m is InvisibleModifier);
+                int idx = unit.abilities.IndexOf(ability);
+                RecordCastStart(unit, idx);
+                RecordCastExecute(unit, idx);
+                ability.Execute(this, unit, target);
+                return true;
+            }
             // Created by ChatGPT/Codex: the second Q or W releases the cast at its original aim.
             if (ability is ZenitsuChargedDash && unit.Casting == ability && unit.IsAlive && !unit.IsStunned)
             {
@@ -269,7 +504,15 @@ namespace Fbt.Core
             if (ability is IkkiR book) return book.Toggle(unit);
             CancelBookW(unit);
             if (ability is IkkiBookDash dash && dash.Recast(this, unit)) return true;
+            if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.IsStunned
+                && ability.IsReady && ability.CanCast(this, unit))
+                CancelCast(unit, startCooldown: false);
+            else
+                ZenitsuF.Of(unit)?.CancelCharge(this, unit);
             if (!CanAct(unit) || !ability.IsReady || !ability.CanCast(this, unit)) return false;
+
+            if (ability is MasterAbilityBase masterAbility && !Wtf)
+                unit.MasterMana = Math.Max(0, unit.MasterMana - masterAbility.ManaCost(unit));
 
             // Lua modifier_custom_invisible: starting any cast breaks invisibility.
             unit.modifiers.RemoveAll(m => m is InvisibleModifier);
@@ -278,10 +521,10 @@ namespace Fbt.Core
             // unfinished move turn going, an engine side effect the addon itself works around for book W.
             unit.FacingGoal = unit.Facing;
             RecordCastStart(unit, unit.abilities.IndexOf(ability));
+            unit.CastTarget = target;
             float castTime = ability.CastTimeFor(unit);
             // Created by ChatGPT/Codex: register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
-            unit.CastTarget = target;
             unit.CastRemaining = castTime;
             // Created by ChatGPT/Codex: W with full reserve only sends its release event.
             if (!(ability is ZenitsuW && ZenitsuD.Of(unit)?.StoredCharge >= castTime)) NotifyCastStarted(unit);
@@ -291,13 +534,16 @@ namespace Fbt.Core
                 if (unit.Casting == ability)
                 {
                     unit.Casting = null;
-                    ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
+                    if (!(ability is MasterAbilityBase))
+                        ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
+                    else if (ability is MasterAbilityBase mb)
+                        mb.StartMasterCooldown(this, unit);
                     ability.OnCastInterrupted(this, unit);
                 }
                 return true;
             }
             ability.OnCastStart(this, unit);
-            if (castTime <= 0f)
+            if (unit.Casting == ability && unit.CastRemaining <= 0f)
             {
                 unit.Casting = null;
                 Complete(unit, ability, target);
@@ -315,6 +561,8 @@ namespace Fbt.Core
         {
             // Created by ChatGPT/Codex: cancellation happens before Combat Boost can consume the order.
             CancelBookW(unit);
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                CancelCast(unit, startCooldown: false);
             if (CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
             return IssueMove(unit, point);
         }
@@ -329,8 +577,9 @@ namespace Fbt.Core
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration)
         {
             if (!IsAuthority || !target.IsAlive || duration <= 0f) return;
-            // Created by ChatGPT/Codex: the charge window anchors motion before full protection begins.
-            if (ZenitsuCombo.Of(target)?.Active == true) return;
+            if (target != caster && (!target.IsTargetable || (target.IsProtected && caster?.Team != target.Team))) return;
+            // Created by ChatGPT/Codex: the combo cast window and Master non-active states anchor motion against displacement.
+            if (target.IsAnchored) return;
             // Created by ChatGPT/Codex: the airborne modifier owns motion until it ends or a teleport/dash replaces it.
             if (ZenitsuR.BlocksKnockback(this, target)) return;
             // Created by ChatGPT/Codex: the newest motion owns the target.
@@ -378,14 +627,20 @@ namespace Fbt.Core
             if (attackLevel > d.Level)
             {
                 if (IsAuthority) target.modifiers.Remove(d);
+                EmitEvent(target.Id, SimEventKind.DefensePierced);
                 return DefenseResult.Pierced;
             }
-            if (d.Parry == ParryKind.None || !canParry) return DefenseResult.Blocked;
+            if (d.Parry == ParryKind.None || !canParry)
+            {
+                EmitEvent(target.Id, SimEventKind.DefenseBlocked);
+                return DefenseResult.Blocked;
+            }
             normal = d.Parry == ParryKind.Deflect
                 ? DeflectNormal(travel, attackPosition - (targetPosition ?? target.Position), (Tick + target.Id) % 2 == 0)
                 : d.Angle < 360f ? target.Facing : -travel;
             // The normal is taken first, so the callback may turn the target or end the defense.
             if (d.SourceAbility >= 0) target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
+            EmitEvent(target.Id, SimEventKind.DefenseParried);
             return DefenseResult.Parried;
         }
 
@@ -443,8 +698,9 @@ namespace Fbt.Core
         /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
         internal bool PredictDamageHit(Unit caster, Unit target, float amount)
         {
+            float scaled = amount * (caster?.OutgoingDamageMultiplier ?? 1f);
             if (IsAuthority) return ApplyDamage(caster, target, amount) > 0f;
-            return target.IsAlive && amount > 0f && !(target.IsComboProtected && caster?.Team != target.Team);
+            return target.IsTargetable && scaled > 0f && !((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team);
         }
 
         /// <summary>Sets where the unit turns to; a dash or a scripted turn faces at once.</summary>
@@ -473,11 +729,11 @@ namespace Fbt.Core
         // Refreshing the same modifier type from the same caster keeps the later deadline.
         public T ApplyModifier<T>(Unit target, Unit caster, float duration) where T : Modifier, new()
         {
-            if (!IsAuthority || !target.IsAlive || duration <= 0f) return null;
-            // Created by ChatGPT/Codex: charge blocks stuns; launch and flight reject enemy effects.
-            if (target.IsComboProtected && caster?.Team != target.Team) return null;
+            if (!IsAuthority || !target.IsTargetable || duration <= 0f) return null;
+            // Created by ChatGPT/Codex: charge blocks stuns; launch, flight and D Seal reject enemy effects.
+            if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
-            if (modifier.Stuns && ZenitsuCombo.Of(target)?.Active == true) return null;
+            if (modifier.Stuns && target.IsAnchored) return null;
             foreach (var m in target.modifiers)
             {
                 if (m is T existing && existing.Caster == caster)
@@ -501,15 +757,25 @@ namespace Fbt.Core
         }
 
         // Returns the damage actually dealt.
-        public float ApplyDamage(Unit source, Unit target, float amount)
+        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
         {
-            if (!IsAuthority || !target.IsAlive || amount <= 0f) return 0f;
+            if (!IsAuthority || target == null || !target.IsTargetable || amount <= 0f) return 0f;
             // Created by ChatGPT/Codex: Dota's combo invulnerability has no enemy piercing exception.
             if (target.IsComboProtected && source?.Team != target.Team) return 0f;
-            float dealt = Math.Min(amount, target.Health);
-            target.Health -= dealt;
+            if (target.IsProtected && source?.Team != target.Team && !(bypassInvulnerability && target.Kind == UnitKind.Hero))
+                return 0f;
+            if (source != null) amount *= source.OutgoingDamageMultiplier;
             // Lua modifier_custom_invisible: dealing damage breaks invisibility.
             source?.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (target.Kind == UnitKind.Master)
+            {
+                float before = target.Health;
+                target.Health = Math.Max(1f, target.Health - amount);
+                MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
+                return Math.Min(amount, before);
+            }
+            float dealt = Math.Min(amount, target.Health);
+            target.Health -= dealt;
             if (!target.IsAlive) Kill(target);
             return dealt;
         }
@@ -525,7 +791,9 @@ namespace Fbt.Core
         public void Step()
         {
             Tick++;
+            SyncTimeScales();
             BeginDashTick();
+            BeginProjectileTick();
             // Created by ChatGPT/Codex: check watched attacks after movement and before collisions.
             StepPassiveCooldowns();
             // Created by ChatGPT/Codex: delayed T hits keep the caster's ordinary clock, also after death.
@@ -536,11 +804,17 @@ namespace Fbt.Core
                 if (unit.IsAlive) StepUnit(unit);
             StepProjectiles();
             CheckMovingAttacks();
-            ResolveDashClashes();
+            ResolveAttackClashes();
+            FinishProjectiles();
             FinishDashes();
             // Created by ChatGPT/Codex: follow the final dash position after clashes and hits have resolved.
-            foreach (var unit in units) ZenitsuE.Of(unit)?.FollowDrag(this, unit);
-            projectiles.RemoveAll(p => p.Distance - p.Traveled <= 1e-6f || p.Elapsed >= p.Duration - Epsilon);
+            foreach (var unit in units)
+            {
+                ZenitsuE.Of(unit)?.FollowDrag(this, unit);
+                if (unit.Kind == UnitKind.Master)
+                    for (int a = 0; a < unit.abilities.Count; a++)
+                        unit.abilities[a].FollowMasterMotion(this, unit);
+            }
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
@@ -552,16 +826,40 @@ namespace Fbt.Core
             // Every duration runs on the unit's own clock, so a time-scale change never makes it jump.
             float dt = TickDt * unit.TimeScale;
 
+            bool removeBoost = false, syncTime = false;
             for (int i = unit.modifiers.Count - 1; i >= 0; i--)
             {
                 var m = unit.modifiers[i];
                 m.Remaining -= dt;
+                if (m is IkkiComboTimeSlowModifier timeSlow)
+                {
+                    if (m.Remaining <= Epsilon)
+                    {
+                        timeSlow.SpendHealthThrough(this, timeSlow.TotalDuration);
+                        unit.modifiers.RemoveAt(i);
+                        removeBoost = true;
+                        syncTime = true;
+                    }
+                    else timeSlow.StepHealthLoss(this, dt);
+                    continue;
+                }
                 if (m.Remaining <= Epsilon) unit.modifiers.RemoveAt(i);
             }
+            if (removeBoost) unit.modifiers.RemoveAll(x => x is CombatBoostModifier);
+            if (syncTime) SyncTimeScales();
+            float cdDt = unit.Kind == UnitKind.Master
+                ? TickDt * (GetHero(unit)?.TimeScale ?? unit.TimeScale)
+                : dt;
             foreach (var a in unit.abilities)
-                if (!(a is IkkiD) && a.CooldownRemaining > 0f)
-                    a.CooldownRemaining = a.CooldownRemaining - dt <= Epsilon ? 0f : a.CooldownRemaining - dt;
+                if (!(a is IkkiD) && !(a is ManaRestoreAbility) && a.CooldownRemaining > 0f)
+                    a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
             if (unit.LockRemaining > 0f) unit.LockRemaining = unit.LockRemaining - dt <= Epsilon ? 0f : unit.LockRemaining - dt;
+            LenJuggleModifier.Of(unit)?.Step(this, unit);
+            if (unit.Kind == UnitKind.Master)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    unit.abilities[i].StepMaster(this, unit, dt, cdDt);
+            }
             // Created by ChatGPT/Codex: land before D bursts, also while the caster is stunned.
             ZenitsuE.Of(unit)?.StepAir(this, unit, dt);
             // Created by ChatGPT/Codex: Dota's release timer continues through stun; the dash then obeys stun normally.
@@ -572,6 +870,7 @@ namespace Fbt.Core
             ZenitsuT.Of(unit)?.Step(this, unit, dt);
             // Created by ChatGPT/Codex: launch, flight, charge pulses and lightning use the caster's clock.
             ZenitsuCombo.Of(unit)?.Step(this, unit, dt);
+            IkkiCombo.Of(unit)?.Step(this, unit, dt);
             // Created by ChatGPT/Codex: queued R toggles wait for casts and soft locks.
             IkkiR.Of(unit)?.Step(unit);
             // Created by ChatGPT/Codex: a miss keeps the frozen pose for 0.2 s even during its self-stun.
@@ -586,7 +885,8 @@ namespace Fbt.Core
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
                 if (unit.Casting is Ability cast)
                 {
-                    cast.CooldownRemaining = Wtf ? 0f : cast.Cooldown;
+                    if (!(cast is MasterCastAbility))
+                        cast.CooldownRemaining = Wtf ? 0f : cast is MasterAbilityBase mb ? mb.EffectiveCooldown(unit) : cast.Cooldown;
                     unit.Casting = null;
                     cast.OnCastInterrupted(this, unit);
                 }
@@ -601,7 +901,9 @@ namespace Fbt.Core
                 return;
             }
 
-            Turn(unit, dt);
+            if (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active) return;
+
+            if (!unit.MasterCastFacingLocked) Turn(unit, dt);
             // Created by ChatGPT/Codex: a replayed buffered order starts on this tick without aging its cast twice.
             if (IkkiT.Of(unit)?.StepSequence(this, unit, dt) == true) return;
             // Created by ChatGPT/Codex: replay F-F's newest two orders once control is released.
@@ -617,7 +919,10 @@ namespace Fbt.Core
 
             if (unit.Casting != null)
             {
-                unit.CastRemaining -= dt;
+                float castDt = (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF)
+                    ? dt * unit.ResourceGainMultiplier
+                    : dt;
+                unit.CastRemaining -= castDt;
                 if (unit.CastRemaining <= Epsilon)
                 {
                     var ability = unit.Casting;
@@ -782,6 +1087,28 @@ namespace Fbt.Core
             return false;
         }
 
+        public void OnRoundStart()
+        {
+            if (!IsAuthority) return;
+            foreach (var u in units)
+            {
+                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                {
+                    u.Dash = null;
+                    u.MoveTarget = null;
+                    u.Health = 0f;
+                    foreach (var a in u.abilities) a.ResetSnapshotState();
+                }
+                else if (u.Kind == UnitKind.Master)
+                {
+                    HeraclesCharge.Of(u)?.ResetSnapshotState();
+                    LenSwap.Of(u)?.ResetSnapshotState();
+                    MasterCoreAbility.Of(u)?.OnRoundStart(this, u);
+                }
+            }
+            SyncTimeScales();
+        }
+
         public void RestoreTrainingUnits()
         {
             if (!IsAuthority) return;
@@ -789,19 +1116,43 @@ namespace Fbt.Core
             foreach (var u in units)
             {
                 if (u.Loadout == null) continue;
-                u.Health = u.MaxHealth;
                 u.modifiers.Clear();
                 u.Casting = null;
                 u.MoveTarget = null;
                 u.Dash = null;
                 u.Knockback = null;
                 u.LockRemaining = 0f;
+                u.BaseTimeScale = 1f;
+                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                {
+                    u.Health = 0f;
+                    foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
+                    continue;
+                }
+                u.Health = u.MaxHealth;
+                if (u.Kind == UnitKind.Master)
+                {
+                    var hold = MasterCoreAbility.Of(u)?.HoldingPosition ?? u.Position;
+                    u.MasterState = MasterState.Parked;
+                    u.MasterIsLenCat = false;
+                    u.MasterCastFacingLocked = false;
+                    u.MasterMana = u.MasterMaxMana;
+                    foreach (var a in u.abilities)
+                    {
+                        a.CooldownRemaining = a is ManaRestoreAbility ? a.Cooldown : 0f;
+                        a.ResetSnapshotState();
+                    }
+                    if (MasterCoreAbility.Of(u) is MasterCoreAbility core) core.HoldingPosition = hold;
+                    MasterCore.SnapUnit(this, u, hold);
+                    continue;
+                }
                 foreach (var a in u.abilities)
                 {
                     a.CooldownRemaining = 0f;
                     a.ResetSnapshotState();
                 }
             }
+            SyncTimeScales();
         }
 
         internal static bool IsFinite(Vector2 v) =>
@@ -809,7 +1160,8 @@ namespace Fbt.Core
 
         void Complete(Unit caster, Ability ability, CastTarget target)
         {
-            ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
+            if (!(ability is MasterAbilityBase))
+                ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
             // Created by ChatGPT/Codex: W release can trigger a counter, just like the start of its charge.
             if (ability is ZenitsuW)
             {
@@ -829,14 +1181,23 @@ namespace Fbt.Core
             for (int i = 0; i < unit.abilities.Count; i++) unit.abilities[i].OnOwnerKilled(this, unit);
             DisplaceUnit(unit);
             if (unit.Casting is ZenitsuChargedDash charge) charge.OnCastInterrupted(this, unit);
-            // shortcut: every projectile dies with its source (Lua ikki_e OnOwnerDied); let an ability opt out when one must outlive its caster.
-            projectiles.RemoveAll(p => p.SourceId == unit.Id);
+            for (int i = 0; i < projectiles.Count; )
+            {
+                var p = projectiles[i];
+                if (p.SourceId == unit.Id && p.Params.DieWithSource)
+                {
+                    projectiles.RemoveAt(i);
+                    NotifyProjectileFinish(p, ProjectileEnd.SourceLost);
+                }
+                else i++;
+            }
             unit.modifiers.Clear();
             unit.Casting = null;
             unit.MoveTarget = null;
             unit.Dash = null;
             unit.Knockback = null;
             unit.LockRemaining = 0f;
+            SyncTimeScales();
         }
 
         // Created by ChatGPT/Codex.

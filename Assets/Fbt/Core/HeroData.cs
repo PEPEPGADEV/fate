@@ -11,13 +11,14 @@ namespace Fbt.Core
         static readonly Dictionary<string, Dictionary<string, object>> abilities = new Dictionary<string, Dictionary<string, object>>();
         static readonly Dictionary<string, Dictionary<string, object>> heroes = new Dictionary<string, Dictionary<string, object>>();
 
-        /// <summary>Adds every entry of a "DOTAAbilities" or "DOTAHeroes" file; later files replace same names.</summary>
+        /// <summary>Adds every entry of a "DOTAAbilities", "DOTAHeroes", or "DOTAUnits" file; later files replace same names.</summary>
         public static void Load(string kvText)
         {
             foreach (var root in Kv1.Parse(kvText))
             {
                 if (!(root.Value is Dictionary<string, object> entries)) continue;
-                var into = root.Key == "DOTAHeroes" ? heroes : root.Key == "DOTAAbilities" ? abilities : null;
+                var into = root.Key == "DOTAHeroes" || root.Key == "DOTAUnits" ? heroes
+                    : root.Key == "DOTAAbilities" ? abilities : null;
                 if (into == null) continue;
                 foreach (var e in entries)
                     if (e.Value is Dictionary<string, object> d) into[e.Key] = d;
@@ -25,6 +26,8 @@ namespace Fbt.Core
         }
 
         public static bool HasAbility(string name) => abilities.ContainsKey(name);
+
+        public static bool HasHero(string name) => heroes.ContainsKey(name);
 
         public static Dictionary<string, object> Ability(string name) =>
             abilities.TryGetValue(name, out var d) ? d : throw new KeyNotFoundException($"Ability '{name}' is not loaded (HeroData.Load).");

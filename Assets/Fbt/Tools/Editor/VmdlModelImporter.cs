@@ -24,24 +24,42 @@ namespace Fbt.Tools
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
 
-        // The same-named vmdl, or for an animation-only FBX the vmdl in its folder that takes clips from it.
+        // The same-named vmdl, or the folder's vmdl whose primary mesh or clips come from this FBX.
         static VmdlModel Load(string fbxPath, AssetImportContext context)
         {
+            string dir = Path.GetDirectoryName(fbxPath);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
             string own = Path.ChangeExtension(fbxPath, ".vmdl");
             var candidates = File.Exists(own)
                 ? new[] { own }
-                : Directory.GetFiles(Path.GetDirectoryName(fbxPath), "*.vmdl");
+                : Directory.GetFiles(dir, "*.vmdl");
             foreach (var vmdl in candidates)
             {
                 context.DependsOnSourceAsset(vmdl.Replace('\\', '/'));
                 var model = VmdlModel.Parse(File.ReadAllText(vmdl));
-                if (vmdl == own || ClipsFrom(model, fbxPath).Any()) return model;
+                if (vmdl == own || IsPrimaryMesh(model, fbxPath) || ClipsFrom(model, fbxPath).Any()) return model;
             }
             return null;
         }
 
+        internal static bool IsPrimaryMesh(VmdlModel model, string fbxPath) =>
+            File.Exists(Path.ChangeExtension(fbxPath, ".vmdl"))
+            || (!string.IsNullOrEmpty(model?.PrimaryMeshSource)
+                && string.Equals(model.PrimaryMeshSource, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
+
         static System.Collections.Generic.IEnumerable<VmdlModel.Clip> ClipsFrom(VmdlModel model, string fbxPath) =>
             model.Clips.Where(c => string.Equals(c.Source, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
+
+        // Created by ChatGPT/Codex: HUD icons/portraits import crisp without mipmaps or NPOT rescaling.
+        void OnPreprocessTexture()
+        {
+            if (!assetPath.StartsWith("Assets/Fbt/View/Resources/Hud/", System.StringComparison.OrdinalIgnoreCase)) return;
+            var ti = (TextureImporter)assetImporter;
+            ti.mipmapEnabled = false;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.alphaIsTransparency = true;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+        }
 
         void OnPreprocessModel()
         {
@@ -65,18 +83,23 @@ namespace Fbt.Tools
             var model = Load(assetPath, context);
             if (model == null) return;
             var importer = (ModelImporter)assetImporter;
-            var clips = ClipsFrom(model, assetPath).Where(c => c.EndFrame >= 0).ToArray();
+            var clips = ClipsFrom(model, assetPath).ToArray();
             if (clips.Length == 0 || importer.defaultClipAnimations.Length == 0) return;
             var take = importer.defaultClipAnimations[0];
-            // shortcut: a clip running to the end of the take (end_frame -1) is skipped; none in use has one.
-            importer.clipAnimations = clips.Select(c => new ModelImporterClipAnimation
+            importer.clipAnimations = clips.Select(c =>
             {
-                name = c.Name,
-                takeName = take.takeName,
-                firstFrame = take.firstFrame + System.Math.Max(c.StartFrame, 0),
-                lastFrame = take.firstFrame + c.EndFrame,
-                loopTime = c.Looping,
-                wrapMode = c.Looping ? WrapMode.Loop : WrapMode.ClampForever,
+                float first = c.StartFrame < 0 ? take.firstFrame : take.firstFrame + c.StartFrame;
+                float last = c.EndFrame < 0 ? take.lastFrame : Mathf.Min(take.lastFrame, take.firstFrame + c.EndFrame);
+                if (last <= first) last = first + 0.1f;
+                return new ModelImporterClipAnimation
+                {
+                    name = c.Name,
+                    takeName = take.takeName,
+                    firstFrame = first,
+                    lastFrame = last,
+                    loopTime = c.Looping,
+                    wrapMode = c.Looping ? WrapMode.Loop : WrapMode.ClampForever,
+                };
             }).ToArray();
         }
 
@@ -84,15 +107,120 @@ namespace Fbt.Tools
         void OnPostprocessAnimation(GameObject root, AnimationClip clip)
         {
             var model = Load(assetPath, context);
-            var c = model?.Clips.Find(x => x.Name == clip.name);
+            var c = model?.Clips.Find(x => x.Name == clip.name && string.Equals(x.Source, Path.GetFileName(assetPath), System.StringComparison.OrdinalIgnoreCase))
+                ?? model?.Clips.Find(x => x.Name == clip.name);
             if (c == null) return;
+            // WC3-derived FBXs bake Renderer.m_Enabled curves that fight AE_BODYGROUP_SET_VALUE and SetMeshHidden.
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
+                    AnimationUtility.SetEditorCurve(clip, binding, null);
+            // Created by ChatGPT/Codex: 60 fps FBX takes authored with vmdl framerate = 30 stretch to ModelDoc's timing.
+            if (c.Framerate > 0f && Mathf.Abs(clip.frameRate - c.Framerate) > 0.01f)
+            {
+                float timeScale = clip.frameRate / c.Framerate;
+                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                {
+                    var curve = AnimationUtility.GetEditorCurve(clip, binding);
+                    if (curve == null) continue;
+                    var keys = curve.keys;
+                    for (int i = 0; i < keys.Length; i++)
+                    {
+                        keys[i].time *= timeScale;
+                        if (float.IsFinite(keys[i].inTangent)) keys[i].inTangent /= timeScale;
+                        if (float.IsFinite(keys[i].outTangent)) keys[i].outTangent /= timeScale;
+                    }
+                    curve.keys = keys;
+                    AnimationUtility.SetEditorCurve(clip, binding, curve);
+                }
+                clip.frameRate = c.Framerate;
+            }
+            if (c.HasAnimOffset) ApplyAnimOffset(root, clip, c, ((ModelImporter)assetImporter).globalScale);
+            float eventFps = c.Framerate > 0f ? c.Framerate : clip.frameRate > 0f ? clip.frameRate : SourceFps;
             AnimationUtility.SetAnimationEvents(clip, c.Bodygroups.SelectMany(b => b.Nodes.Select(n => new AnimationEvent
             {
-                time = Mathf.Min(b.Frame / SourceFps, clip.length),
+                time = Mathf.Min(b.Frame / eventFps, clip.length),
                 functionName = "Bodygroup",
                 stringParameter = n,
                 intParameter = b.Visible ? 1 : 0,
             })).ToArray());
+        }
+
+        static void ApplyAnimOffset(GameObject root, AnimationClip clip, VmdlModel.Clip c, float scale)
+        {
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            string rootBone = bindings
+                .Where(b => b.type == typeof(Transform) && !string.IsNullOrEmpty(b.path) && !b.path.Contains('/'))
+                .Select(b => b.path)
+                .FirstOrDefault();
+            if (string.IsNullOrEmpty(rootBone)) return;
+            var rot = c.OffsetRotationXyz;
+            var qOffset = Quaternion.AngleAxis(-rot.Z, Vector3.up)
+                * Quaternion.AngleAxis(rot.Y, Vector3.right)
+                * Quaternion.AngleAxis(-rot.X, Vector3.forward);
+            var tOffset = new Vector3(-c.OffsetTranslation.Y, c.OffsetTranslation.Z, c.OffsetTranslation.X) * scale;
+
+            EditorCurveBinding RotB(string prop) => EditorCurveBinding.FloatCurve(rootBone, typeof(Transform), prop);
+            var rx = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalRotation.x"));
+            var ry = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalRotation.y"));
+            var rz = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalRotation.z"));
+            var rw = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalRotation.w"));
+            if (rx != null && ry != null && rz != null && rw != null && rx.length > 0)
+            {
+                int n = rx.length;
+                var kx = rx.keys; var ky = ry.keys; var kz = rz.keys; var kw = rw.keys;
+                Quaternion prev = default;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = kx[i].time;
+                    var q = Quaternion.Normalize(qOffset * new Quaternion(rx.Evaluate(t), ry.Evaluate(t), rz.Evaluate(t), rw.Evaluate(t)));
+                    if (i > 0 && Quaternion.Dot(prev, q) < 0f) q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
+                    prev = q;
+                    kx[i] = new Keyframe(t, q.x); ky[i] = new Keyframe(t, q.y); kz[i] = new Keyframe(t, q.z); kw[i] = new Keyframe(t, q.w);
+                }
+                var cx = new AnimationCurve(kx); var cy = new AnimationCurve(ky); var cz = new AnimationCurve(kz); var cw = new AnimationCurve(kw);
+                for (int i = 0; i < n; i++) { cx.SmoothTangents(i, 0f); cy.SmoothTangents(i, 0f); cz.SmoothTangents(i, 0f); cw.SmoothTangents(i, 0f); }
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalRotation.x"), cx);
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalRotation.y"), cy);
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalRotation.z"), cz);
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalRotation.w"), cw);
+            }
+
+            var px = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalPosition.x"));
+            var py = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalPosition.y"));
+            var pz = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalPosition.z"));
+            if (px != null && py != null && pz != null && px.length > 0)
+            {
+                int n = px.length;
+                var kx = px.keys; var ky = py.keys; var kz = pz.keys;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = kx[i].time;
+                    var p = qOffset * new Vector3(px.Evaluate(t), py.Evaluate(t), pz.Evaluate(t)) + tOffset;
+                    kx[i] = new Keyframe(t, p.x); ky[i] = new Keyframe(t, p.y); kz[i] = new Keyframe(t, p.z);
+                }
+                var cx = new AnimationCurve(kx); var cy = new AnimationCurve(ky); var cz = new AnimationCurve(kz);
+                for (int i = 0; i < n; i++) { cx.SmoothTangents(i, 0f); cy.SmoothTangents(i, 0f); cz.SmoothTangents(i, 0f); }
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalPosition.x"), cx);
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalPosition.y"), cy);
+                AnimationUtility.SetEditorCurve(clip, RotB("m_LocalPosition.z"), cz);
+            }
+        }
+
+        static string MeshName(Renderer r) =>
+            r is SkinnedMeshRenderer smr && smr.sharedMesh != null ? smr.sharedMesh.name
+            : r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null ? mf.sharedMesh.name : null;
+
+        static bool MatchesNode(System.Collections.Generic.ICollection<string> nodes, Renderer r)
+        {
+            string rn = r.name;
+            string mn = MeshName(r);
+            foreach (var n in nodes)
+            {
+                if (n == rn || (mn != null && n == mn)) return true;
+                string stripped = VmdlModel.StripMeshSuffix(n);
+                if (stripped != n && (stripped == rn || (mn != null && stripped == mn))) return true;
+            }
+            return false;
         }
 
         void OnPostprocessModel(GameObject root)
@@ -100,9 +228,21 @@ namespace Fbt.Tools
             var model = Load(assetPath, context);
             if (model == null) return;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
-                if (model.HiddenNodes.Contains(r.name)) r.enabled = false;
+            {
+                if (!MatchesNode(model.HiddenNodes, r)) continue;
+                if (!MatchesNode(model.BodygroupNodes, r))
+                {
+                    if (r.TryGetComponent<MeshFilter>(out var mf)) Object.DestroyImmediate(mf);
+                    Object.DestroyImmediate(r);
+                }
+                else
+                {
+                    r.enabled = false;
+                }
+            }
 
-            if (File.Exists(Path.ChangeExtension(assetPath, ".vmdl")))
+            bool primary = IsPrimaryMesh(model, assetPath);
+            if (primary)
             {
                 AddAttachments(root, model, ((ModelImporter)assetImporter).globalScale);
                 // Created by ChatGPT/Codex: keep ModelDoc's original boxes, rather than substituting bone bounds.
@@ -118,7 +258,7 @@ namespace Fbt.Tools
 
             // Clips the vmdl takes from animation-only FBX in the same folder join this model's Animation.
             var anim = root.GetComponent<Animation>();
-            if (anim == null || !File.Exists(Path.ChangeExtension(assetPath, ".vmdl"))) return;
+            if (anim == null || !primary) return;
             var clips = AnimationUtility.GetAnimationClips(root).ToList();
             foreach (var source in model.Clips.Select(c => c.Source).Distinct())
             {
@@ -154,7 +294,12 @@ namespace Fbt.Tools
                 var q = System.Numerics.Quaternion.CreateFromRotationMatrix(m);
                 var attachment = new GameObject(a.Name).transform;
                 attachment.SetParent(bone, false);
-                attachment.localPosition = new Vector3(-a.Origin.X, a.Origin.Y, a.Origin.Z) * scale;
+                var ls = bone.lossyScale;
+                var invBoneScale = new Vector3(
+                    Mathf.Abs(ls.x) > 1e-5f ? 1f / ls.x : 1f,
+                    Mathf.Abs(ls.y) > 1e-5f ? 1f / ls.y : 1f,
+                    Mathf.Abs(ls.z) > 1e-5f ? 1f / ls.z : 1f);
+                attachment.localPosition = Vector3.Scale(new Vector3(-a.Origin.X, a.Origin.Y, a.Origin.Z) * scale, invBoneScale);
                 attachment.localRotation = new Quaternion(q.X, -q.Y, -q.Z, q.W);
             }
         }

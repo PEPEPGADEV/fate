@@ -1,0 +1,60 @@
+"DOTAAbilities"
+{
+	"player_support_ilyasviel_upgraded_q"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "3"
+		"ScriptFile"                                "abilities/masters/ilyasviel/ilyasviel_q"
+		"AbilityTextureName"                        "custom/master/iliya/iliya_q"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "99999"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "1"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "30"
+			"hold_time"                                 "0.75"
+			"speed"                                     "2000"
+			"distance"                                  "2000"
+			"aoe_radius"                                "500"
+			"str_multiplier"                            "3"
+			"pulse_str_multiplier"                      "0.5"
+			"grab_bonus_str_multiplier"                 "2"
+			"grab_stun_duration"                        "2"
+			"pulse_count"                               "10"
+			"pulse_radius"                              "400"
+			"pulse_push_distance"                       "25"
+		}
+	}
+	"player_support_ilyasviel_master_ability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/ilyasviel/ilyasviel_f"
+		"AbilityTextureName"                        "custom/master/iliya/iliya_f"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "1.0"
+			"custom_cooldown"                           "40"
+			"bonus_damage_pct"                          "15"
+			"upgraded_bonus_damage_pct"                 "25"
+			"gain_pct"                                  "25"
+			"upgraded_gain_pct"                         "35"
+		}
+	}
+	"player_support_ilyasviel_passive"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/ilyasviel/ilyasviel_passive"
+		"AbilityTextureName"                        "custom/master/iliya/iliya_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityManaCost"                           "0"
+	}
+}
