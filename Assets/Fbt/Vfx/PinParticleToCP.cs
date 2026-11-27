@@ -101,7 +101,7 @@ namespace Fbt.Vfx
             float maximum = stretch.Eval(s);
             if (maximum <= -1f) return false;
             if (state.Distance == -1f) state.Distance = Distance(s, point, state, true);
-            return Distance(s, point, state, false) / state.Distance > maximum;
+            return state.Distance > 0f && Distance(s, point, state, false) / state.Distance > maximum;
         }
         float Distance(ParticleSystem s, ControlPoint point, State state, bool initial)
         {

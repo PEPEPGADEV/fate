@@ -35,11 +35,36 @@ namespace Fbt.Core
             unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuE)unit.Abilities[3] : null;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => AirRemaining <= 0f;
+        internal override bool BlocksOrder(Unit caster, Order order) => Airborne;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster);
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
+        {
+            if (owner == unit && Airborne) return Height(caster: true);
+            if (TargetId == unit.Id && OwnTarget) return AirRemaining > 0f ? Height(caster: false) : targetStartHeight;
+            return 0f;
+        }
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
+        {
+            if (TargetId == unit.Id) OwnTarget = false;
+            if (owner == unit && OwnTarget && AirRemaining <= 0f)
+            {
+                OwnTarget = false;
+                ZenitsuD.Of(owner)?.CancelFinisher(owner);
+            }
+            if (owner == unit && Airborne)
+            {
+                OwnCaster = false;
+                owner.LockRemaining = 0f;
+                ZenitsuD.Of(owner)?.CancelFinisher(owner);
+            }
+            if (!OwnCaster && !OwnTarget && AirRemaining > 0f) AirRemaining = 0f;
+        }
 
         protected override void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash)
         {
             TargetId = -1;
             OwnTarget = false;
+            casterStartHeight = targetStartHeight = 0f;
             fullCharge = progress >= 1f;
             sim.StartDash(caster, this, caster.Position + caster.Facing * Distance, speed, dash);
         }
@@ -50,7 +75,7 @@ namespace Fbt.Core
             if (TargetId < 0) { TargetId = target.Id; LastHitTick = sim.Tick; }
             base.OnDashHit(sim, caster, target);
             if (!fullCharge) return;
-            if (!target.IsAlive) return;
+            if (!LastHitSurvived) return;
             // Created by ChatGPT/Codex: the combo charge accepts damage but its anchor refuses paired motion.
             if (ZenitsuCombo.Of(target)?.Active == true) return;
             targetStartHeight = HeightOf(sim, target);
@@ -59,14 +84,21 @@ namespace Fbt.Core
             target.Knockback = null;
             target.MoveTarget = null;
             OwnTarget = true;
-            target.Position = caster.Position;
+            SyncDrag(caster, target);
         }
 
         internal void FollowDrag(Simulation sim, Unit caster)
         {
             if (!OwnTarget || AirRemaining > 0f || caster.Dash == null) return;
             var target = sim.GetUnit(TargetId);
-            if (target.IsAlive) target.Position = caster.Position;
+            if (target.IsAlive) SyncDrag(caster, target);
+        }
+
+        // Don't yank a target caught ahead by hit_radius backwards; carry it once the dash reaches it.
+        static void SyncDrag(Unit caster, Unit target)
+        {
+            if (Vector2.Dot(target.Position - caster.Position, caster.Facing) <= 0f)
+                target.Position = caster.Position;
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -75,6 +107,7 @@ namespace Fbt.Core
             var target = sim.GetUnit(TargetId);
             if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || !OwnTarget || target?.IsAlive != true)
             {
+                if (OwnTarget && target?.IsAlive == true) SyncDrag(caster, target);
                 OwnTarget = false;
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
                 return;
@@ -128,43 +161,10 @@ namespace Fbt.Core
         }
 
         // A newer motion releases only the unit it owns; it never pulls that unit back later.
-        internal static void Displace(Simulation sim, Unit unit, Ability source = null)
-        {
-            // Created by ChatGPT/Codex: a newer movement also releases R's vertical claim.
-            ZenitsuR.Displace(sim, unit, source);
-            // Created by ChatGPT/Codex: newer forced movement cancels T's remaining stages.
-            ZenitsuT.Of(unit)?.Displace(sim, unit, source);
-            foreach (var owner in sim.Units)
-            {
-                var e = Of(owner);
-                if (e == null) continue;
-                if (e.TargetId == unit.Id) e.OwnTarget = false;
-                if (owner == unit && e.OwnTarget && e.AirRemaining <= 0f)
-                {
-                    e.OwnTarget = false;
-                    ZenitsuD.Of(owner)?.CancelFinisher(owner);
-                }
-                if (owner != unit || !e.Airborne) continue;
-                e.OwnCaster = false;
-                owner.LockRemaining = 0f;
-                ZenitsuD.Of(owner)?.CancelFinisher(owner);
-            }
-        }
+        internal static void Displace(Simulation sim, Unit unit, Ability source = null) =>
+            sim.DisplaceUnit(unit, source);
 
-        public static float HeightOf(Simulation sim, Unit unit)
-        {
-            // Created by ChatGPT/Codex: combo flight owns its height independently of paired E/R motion.
-            if (ZenitsuCombo.Of(unit) is ZenitsuCombo combo && combo.Active) return combo.Height;
-            foreach (var owner in sim.Units)
-            {
-                var e = Of(owner);
-                if (e == null) continue;
-                if (owner == unit && e.Airborne) return e.Height(caster: true);
-                if (e.TargetId == unit.Id && e.OwnTarget)
-                    return e.AirRemaining > 0f ? e.Height(caster: false) : e.targetStartHeight;
-            }
-            return ZenitsuR.HeightOf(sim, unit);
-        }
+        public static float HeightOf(Simulation sim, Unit unit) => sim.UnitHeight(unit);
 
         float Height(bool caster)
         {
@@ -181,6 +181,19 @@ namespace Fbt.Core
 
         static float Smooth(float p) { p = Math.Clamp(p, 0f, 1f); return p * p * (3f - 2f * p); }
 
+        internal override bool HasSnapshotState => TargetId != -1 || fullCharge || OwnCaster || OwnTarget
+            || AirRemaining != 0f || Interrupted || casterStartHeight != 0f || targetStartHeight != 0f
+            || LastHitTick != -1 || LastAirTick != -1 || LastLandTick != -1;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            TargetId = -1; fullCharge = OwnCaster = OwnTarget = Interrupted = false;
+            AirRemaining = casterStartHeight = targetStartHeight = 0f;
+            LastHitTick = LastAirTick = LastLandTick = -1;
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
+
         internal void Write(BinaryWriter w)
         {
             w.Write(TargetId); w.Write(fullCharge); w.Write(OwnCaster); w.Write(OwnTarget);
@@ -193,10 +206,11 @@ namespace Fbt.Core
             TargetId = r.ReadInt32(); fullCharge = r.ReadBoolean(); OwnCaster = r.ReadBoolean(); OwnTarget = r.ReadBoolean();
             AirRemaining = r.ReadSingle(); Interrupted = r.ReadBoolean(); casterStartHeight = r.ReadSingle(); targetStartHeight = r.ReadSingle();
             LastHitTick = r.ReadInt64(); LastAirTick = r.ReadInt64(); LastLandTick = r.ReadInt64();
+            float maxStartHeight = Math.Max(AirHeight + CasterHeightOffset, ZenitsuCombo.FlightHeight);
             if ((TargetId != -1 && (TargetId == caster.Id || sim.GetUnit(TargetId) == null))
                 || !(AirRemaining >= 0f && AirRemaining <= (Interrupted ? FallDuration : AirDuration))
-                || !(casterStartHeight >= 0f && casterStartHeight <= AirHeight + CasterHeightOffset)
-                || !(targetStartHeight >= 0f && targetStartHeight <= AirHeight + CasterHeightOffset)
+                || !(casterStartHeight >= 0f && casterStartHeight <= maxStartHeight)
+                || !(targetStartHeight >= 0f && targetStartHeight <= maxStartHeight)
                 || LastHitTick < -1 || LastHitTick > sim.Tick || LastAirTick < -1 || LastAirTick > sim.Tick
                 || LastLandTick < -1 || LastLandTick > sim.Tick
                 || ((OwnCaster || OwnTarget || AirRemaining > 0f) && (!fullCharge || TargetId < 0))

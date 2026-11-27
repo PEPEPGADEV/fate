@@ -16,6 +16,8 @@ namespace Fbt.Core
         public const string Zenitsu = "zenitsu";
         public const string ZenitsuHero = "npc_dota_hero_zuus_template";
 
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu };
+
         // Created by ChatGPT/Codex: the playable hero keys are also used to validate lobby picks.
         public static string HeroKey(string loadout) => loadout switch
         {
@@ -47,7 +49,9 @@ namespace Fbt.Core
             if (key != null)
             {
                 var hero = HeroData.Hero(key);
+                unit.BaseStrength = Kv1.Float(hero, "AttributeBaseStrength", 0f);
                 unit.BaseAgility = Kv1.Float(hero, "AttributeBaseAgility");
+                unit.BaseIntelligence = Kv1.Float(hero, "AttributeBaseIntelligence", 0f);
                 unit.MagicResistance = Kv1.Float(hero, "MagicalResistance", 0f) / 100f;
             }
 

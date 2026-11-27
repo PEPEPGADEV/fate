@@ -107,11 +107,15 @@ namespace Fbt.Core
             {
                 Stage = BoostDashStage.Hold; HoldRemaining = HoldDuration;
                 caster.LockRemaining = Hit ? HoldDuration : 0f;
-                if (!Hit && sim.IsAuthority)
+                if (!Hit)
                 {
-                    // SetHealth in Lua: a cost, not damage; it neither kills nor breaks invisibility.
-                    caster.Health = Math.Max(1f, caster.Health * (1f - MissHealthPercent / 100f));
-                    sim.ApplyModifier<StunModifier>(caster, caster, MissStunDuration);
+                    if (sim.IsAuthority)
+                    {
+                        // SetHealth in Lua: a cost, not damage; it neither kills nor breaks invisibility.
+                        caster.Health = Math.Max(1f, caster.Health * (1f - MissHealthPercent / 100f));
+                        sim.ApplyModifier<StunModifier>(caster, caster, MissStunDuration);
+                    }
+                    else caster.LockRemaining = MissStunDuration;
                 }
             }
             else Cancel(caster);
@@ -143,6 +147,34 @@ namespace Fbt.Core
             Stage = BoostDashStage.None; HoldRemaining = 0f;
             if (clearOrders) buffered.Clear();
         }
+
+        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
+        public override int BaseCombatLevel => CombatLevel;
+        public override DamageKind DamageKind => DamageKind.Pure;
+        public override float RangeHint => Distance;
+        public override bool AimOnHudClick => true;
+        public override int QueuedOrderCount(Unit caster, int abilityIndex)
+        {
+            int c = 0;
+            for (int i = 0; i < buffered.Count; i++)
+                if (buffered[i].Kind == OrderKind.Cast && buffered[i].AbilityIndex == abilityIndex) c++;
+            return c;
+        }
+
+        internal override bool HasSnapshotState => Stage != BoostDashStage.None || HoldRemaining != 0f
+            || SequenceId != 0 || StrikeEvent != 0 || Direction != Vector2.UnitX || StrikeOrigin != Vector2.Zero
+            || StrikeClockScale != 1f || hitTargetIds.Count != 0 || buffered.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            Stage = BoostDashStage.None; HoldRemaining = 0f; SequenceId = StrikeEvent = 0;
+            Direction = Vector2.UnitX; StrikeOrigin = Vector2.Zero; StrikeClockScale = 1f;
+            hitTargetIds.Clear(); buffered.Clear();
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
 
         internal void Write(BinaryWriter w)
         {

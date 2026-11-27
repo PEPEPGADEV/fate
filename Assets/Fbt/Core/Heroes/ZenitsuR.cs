@@ -44,11 +44,21 @@ namespace Fbt.Core
             CircleRadius = HeroData.Value("zenitsu_r_dash", "circle_radius");
             AirHeight = HeroData.Value("zenitsu_r_dash", "air_height");
             FinalStun = HeroData.Value("zenitsu_r_dash", "final_hit_stun_duration");
+            SolveArc();
         }
 
         public static ZenitsuR FromData() => new ZenitsuR();
         public static ZenitsuR Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuR)caster.Abilities[7] : null;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
+        internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) =>
+            OwnTarget && TargetId == unit.Id && AirRemaining > 0f ? Height() : 0f;
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
+        {
+            if (source == this) return;
+            if (TargetId == unit.Id) OwnTarget = false;
+            if (owner == unit && Sequencing) Cancel(sim, owner);
+        }
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= KnockupCharge - 1e-4f;
 
         float ChargedSpeed => KnockupMinSpeed + (KnockupMaxSpeed - KnockupMinSpeed)
@@ -83,7 +93,7 @@ namespace Fbt.Core
                 caster.Dash.Arrived = false;
             }
             sim.ApplyDamage(caster, target, damage);
-            if (!target.IsAlive) return;
+            if (!sim.WouldSurvive(target, damage)) return;
             if (launch && ZenitsuCombo.Of(target)?.Active != true)
             {
                 startHeight = ZenitsuE.HeightOf(sim, target);
@@ -93,7 +103,6 @@ namespace Fbt.Core
                 airDuration = AirDuration + StopDistance / ChargedSpeed;
                 AirRemaining = airDuration;
                 LastAirTick = sim.Tick;
-                SolveArc();
                 sim.ApplyModifier<StunModifier>(target, caster, airDuration);
             }
             else
@@ -244,6 +253,19 @@ namespace Fbt.Core
             return Math.Max(0f, (float)h) + startHeight * (1f - t / FlightDuration);
         }
 
+        internal override bool HasSnapshotState => Stage != ThunderLaunchStage.None || StageRemaining != 0f
+            || TargetId != -1 || OwnTarget || AirRemaining != 0f || airDuration != 0f || startHeight != 0f
+            || ChargeProgress != 0f || level != 0 || origin != default || direction != default
+            || LastAirTick != -1 || hits.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            Stage = ThunderLaunchStage.None; StageRemaining = AirRemaining = airDuration = startHeight = ChargeProgress = 0f;
+            TargetId = -1; OwnTarget = false; level = 0; origin = direction = default; LastAirTick = -1; hits.Clear();
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
+
         internal void Write(BinaryWriter w)
         {
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(TargetId); w.Write(OwnTarget);
@@ -271,7 +293,7 @@ namespace Fbt.Core
             if (Stage > ThunderLaunchStage.Final || !(StageRemaining >= 0f && StageRemaining <= WindupDuration)
                 || !(airDuration >= 0f && airDuration <= AirDuration + StopDistance / KnockupMinSpeed)
                 || !(AirRemaining >= 0f && AirRemaining <= airDuration) || !(startHeight >= 0f) || float.IsInfinity(startHeight)
-                || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 3
+                || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 6
                 || !Simulation.IsFinite(origin) || !Simulation.IsFinite(direction)
                 || (TargetId != -1 && (TargetId == caster.Id || sim.GetUnit(TargetId) == null))
                 || (OwnTarget && (TargetId < 0 || AirRemaining <= 0f || LastAirTick < 0))
@@ -279,7 +301,6 @@ namespace Fbt.Core
                 || (Sequencing && (level < 1 || Math.Abs(direction.LengthSquared() - 1f) > 0.001f))
                 || LastAirTick < -1 || LastAirTick > sim.Tick)
                 throw new InvalidDataException("Bad Zenitsu R state.");
-            if (airDuration > 0f) SolveArc();
         }
 
         internal void ValidateState(Unit caster)

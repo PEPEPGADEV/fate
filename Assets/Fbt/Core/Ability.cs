@@ -1,7 +1,37 @@
+using System;
 using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum DamageKind : byte { None, Magical, Pure, Adaptive }
+
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight }
+
+    public readonly struct ResourceBarState
+    {
+        public readonly ResourceBarStyle Style;
+        public readonly float Value;
+        public readonly float Reserve;
+        public readonly float Max;
+        public readonly float Threshold1;
+        public readonly float Threshold2;
+        public readonly float Threshold3;
+        public readonly float StepTick;
+
+        public ResourceBarState(ResourceBarStyle style, float value, float reserve, float max,
+            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f)
+        {
+            Style = style;
+            Value = value;
+            Reserve = reserve;
+            Max = max;
+            Threshold1 = t1;
+            Threshold2 = t2;
+            Threshold3 = t3;
+            StepTick = stepTick;
+        }
+    }
+
     public readonly struct CastTarget
     {
         public readonly Vector2 Point;
@@ -34,6 +64,7 @@ namespace Fbt.Core
         // Created by ChatGPT/Codex: unit-target orders are validated before starting a cast.
         public virtual bool RequiresUnitTarget => false;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
+        public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
         public Ability CastFrom { get; internal set; }
 
@@ -74,5 +105,57 @@ namespace Fbt.Core
 
         /// <summary>A defense this ability gave its caster parried an attack travelling along <paramref name="travel"/> (Lua on_parry).</summary>
         protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) { }
+
+        /// <summary>True when this ability has non-default state that must travel in snapshots.</summary>
+        internal virtual bool HasSnapshotState => false;
+        internal virtual void WriteState(System.IO.BinaryWriter w) { }
+        internal virtual void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster) { }
+        internal virtual void ResetSnapshotState() { }
+        internal virtual void ValidateSnapshotState(Unit caster) { }
+
+        internal virtual bool BlocksOrder(Unit caster, Order order) => false;
+        internal virtual bool TryBufferOrder(Unit caster, Order order) => false;
+        internal virtual bool IsDirectOnlyActive(Unit caster) => false;
+        internal virtual bool IsComboProtectedActive(Unit caster) => false;
+        internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
+        internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;
+        internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }
+
+        public virtual int BaseCombatLevel => 0;
+        public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
+        public virtual DamageKind DamageKind => DamageKind.None;
+        public virtual float RangeHint => 0f;
+        public virtual bool IsCombo => false;
+        public virtual bool IsToggleOn(Unit caster) => false;
+        public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
+        public virtual bool AimOnHudClick => RequiresUnitTarget;
+        public virtual bool CastCountsUp => false;
+        public virtual float CastFraction(Unit caster)
+        {
+            float t = CastTimeFor(caster);
+            return t > 0f ? Math.Clamp(1f - caster.CastRemaining / t, 0f, 1f) : -1f;
+        }
+        public virtual float CastDisplayValue(Unit caster) => caster.CastRemaining;
+        public virtual float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            remainingSeconds = 0f;
+            return -1f;
+        }
+        public virtual (int current, int max) SlotCounter(Unit caster) => (0, 0);
+        public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
+        public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
+        public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;
+        public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            Simulation.CanAct(caster) && IsReady && CanCast(sim, caster);
+        public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            state = default;
+            return false;
+        }
+        public virtual bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
+        {
+            remainingSeconds = 0f;
+            return false;
+        }
     }
 }

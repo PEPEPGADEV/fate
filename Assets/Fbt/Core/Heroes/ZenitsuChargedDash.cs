@@ -40,6 +40,20 @@ namespace Fbt.Core
         }
 
         protected override float MinCastTime => 0f;
+        public override int BaseCombatLevel => maxLevel;
+        public override int EffectiveCombatLevel(Unit caster)
+        {
+            if (caster?.Casting != this) return maxLevel;
+            float p = Progress(caster);
+            return Math.Max(1, maxLevel - (p >= 1f ? 0 : p >= 0.5f - 1e-5f ? 1 : 2));
+        }
+        public override DamageKind DamageKind => DamageKind.Adaptive;
+        public override float RangeHint => Distance;
+        public override bool AimOnHudClick => true;
+        public override bool CastCountsUp => true;
+        public override float CastDisplayValue(Unit caster) => Progress(caster) * CastTime;
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            (caster.Casting == this && caster.IsAlive && !caster.IsStunned) || base.CanUseInCurrentState(sim, caster);
 
         protected static Vector2 Aim(Vector2 origin, Vector2 target, Vector2 facing, out double distance)
         {
@@ -83,7 +97,12 @@ namespace Fbt.Core
         // Created by ChatGPT/Codex: R's protection starts at half charge and also covers its fixed-speed circle.
         protected virtual bool ProtectedDash(DashState dash) => dash.Speed >= MaxSpeed;
 
+        internal override bool IsDirectOnlyActive(Unit caster) =>
+            caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this && ProtectedDash(dash);
+
         protected virtual float DamageBonus(DashState dash) => 0f;
+
+        protected bool LastHitSurvived { get; private set; }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -95,6 +114,7 @@ namespace Fbt.Core
             float damage = caster.Agility * multiplier;
             bool survives = target.Health > damage;
             sim.ApplyDamage(caster, target, damage);
+            LastHitSurvived = sim.IsAuthority ? target.IsAlive : survives;
             // Created by ChatGPT/Codex.
             sim.ApplyModifier<StunModifier>(target, caster, MinStunDuration + (MaxStunDuration - MinStunDuration) * progress);
             if (survives) ZenitsuD.Of(caster)?.MarkTarget(target, progress * CastTime);

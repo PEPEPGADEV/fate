@@ -19,6 +19,9 @@ namespace Fbt.Core
             public Vector2 Previous;
             public Vector2 Current;
             public Vector2 Offset;
+            public float PreviousHeight;
+            public float CurrentHeight;
+            public float HeightOffset;
         }
 
         readonly Dictionary<int, Track> tracks = new Dictionary<int, Track>();
@@ -30,13 +33,16 @@ namespace Fbt.Core
         {
             foreach (var u in world.Units)
             {
+                float height = world.UnitHeight(u);
                 if (!tracks.TryGetValue(u.Id, out var t))
                 {
-                    tracks[u.Id] = new Track { Previous = u.Position, Current = u.Position };
+                    tracks[u.Id] = new Track { Previous = u.Position, Current = u.Position, PreviousHeight = height, CurrentHeight = height };
                     continue;
                 }
                 t.Previous = t.Current;
                 t.Current = u.Position;
+                t.PreviousHeight = t.CurrentHeight;
+                t.CurrentHeight = height;
             }
         }
 
@@ -47,18 +53,37 @@ namespace Fbt.Core
             {
                 if (!tracks.TryGetValue(u.Id, out var t)) continue;
                 var delta = u.Position - t.Current;
-                if (delta == Vector2.Zero) continue;
-
-                if ((t.Offset - delta).Length() > SnapDistance)
+                if (delta != Vector2.Zero)
                 {
-                    t.Offset = Vector2.Zero;
-                    t.Previous = t.Current = u.Position;
-                    continue;
+                    if ((t.Offset - delta).Length() > SnapDistance)
+                    {
+                        t.Offset = Vector2.Zero;
+                        t.Previous = t.Current = u.Position;
+                    }
+                    else
+                    {
+                        // Move the blend path to the corrected place and cancel it with the offset: no visible jump now.
+                        t.Previous += delta;
+                        t.Current += delta;
+                        t.Offset -= delta;
+                    }
                 }
-                // Move the blend path to the corrected place and cancel it with the offset: no visible jump now.
-                t.Previous += delta;
-                t.Current += delta;
-                t.Offset -= delta;
+                float height = world.UnitHeight(u);
+                float deltaHeight = height - t.CurrentHeight;
+                if (deltaHeight != 0f)
+                {
+                    if (Math.Abs(t.HeightOffset - deltaHeight) > SnapDistance)
+                    {
+                        t.HeightOffset = 0f;
+                        t.PreviousHeight = t.CurrentHeight = height;
+                    }
+                    else
+                    {
+                        t.PreviousHeight += deltaHeight;
+                        t.CurrentHeight += deltaHeight;
+                        t.HeightOffset -= deltaHeight;
+                    }
+                }
             }
         }
 
@@ -66,7 +91,11 @@ namespace Fbt.Core
         public void Decay(double deltaSeconds)
         {
             float k = (float)Math.Exp(-deltaSeconds / TimeConstant);
-            foreach (var t in tracks.Values) t.Offset *= k;
+            foreach (var t in tracks.Values)
+            {
+                t.Offset *= k;
+                t.HeightOffset *= k;
+            }
         }
 
         /// <param name="tickFraction">0..1, time since the last client tick.</param>
@@ -81,6 +110,20 @@ namespace Fbt.Core
                 ? t.Current
                 : Vector2.Lerp(t.Previous, t.Current, tickFraction);
             position = path + t.Offset;
+            return true;
+        }
+
+        public bool TryGetHeight(int unitId, float tickFraction, out float height)
+        {
+            if (!tracks.TryGetValue(unitId, out var t))
+            {
+                height = 0f;
+                return false;
+            }
+            float path = Math.Abs(t.CurrentHeight - t.PreviousHeight) > SnapDistance
+                ? t.CurrentHeight
+                : t.PreviousHeight + (t.CurrentHeight - t.PreviousHeight) * tickFraction;
+            height = Math.Max(0f, path + t.HeightOffset);
             return true;
         }
     }

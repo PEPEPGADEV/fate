@@ -24,7 +24,7 @@ namespace Fbt.View
             if (text == null) { Debug.LogWarning($"VFX: no imported effect {path}"); return null; }
             def = new ParticleSystemDefinition(path, text.text, Definition);
             def.ResolveModels(Model);
-            def.ResolveSheets(Sheet);
+            def.ResolveSheets(SheetFunc);
             if (def.Unsupported.Count > 0) Debug.Log($"VFX {path}: skipping unsupported {string.Join(", ", def.Unsupported)}");
             definitions[path] = def;
             return def;
@@ -57,6 +57,7 @@ namespace Fbt.View
             return textures[key] = (texture, sheet);
         }
 
+        public static readonly System.Func<string, SpriteSheet> SheetFunc = Sheet;
         public static SpriteSheet Sheet(string vtexPath) => Texture(vtexPath).sheet;
 
         static VfxModelTable modelTable;

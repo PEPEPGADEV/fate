@@ -32,14 +32,19 @@ namespace Fbt.Vfx
             for (int i = first; i < b.Count; i++)
             {
                 if (start != -1f && end != -1f && (times[i] < start || times[i] >= end)) continue;
-                var current = scalar ? new Vector3(floats[i], i + 4 < b.Count ? floats[i + 4] : 0f, i + 8 < b.Count ? floats[i + 8] : 0f) : vectors[i];
+                var current = scalar ? new Vector3(floats[i], 0f, 0f) : vectors[i];
                 var result = Functions.ApplyVec(method, value, current, current, s.FrameTime);
                 bool normalized = field == Field.Color || field == Field.GlowRgb || Fields.IsAlpha(field);
                 if (normalized) result = Vector3.Clamp(result, Vector3.Zero, Vector3.One);
                 else if (accelerate && !offset) result *= s.FrameTime;
-                else if (offset) { result += current; prev[i] += result; if (accelerate) result *= 1f + s.FrameTime; }
-                if (scalar)
-                { floats[i] = result.X; if (i + 4 < b.Count) floats[i + 4] = result.Y; if (i + 8 < b.Count) floats[i + 8] = result.Z; }
+                else if (offset)
+                {
+                    var delta = result;
+                    result = current + delta;
+                    if (field == Field.Position) prev[i] += delta;
+                    if (accelerate) result *= 1f + s.FrameTime;
+                }
+                if (scalar) floats[i] = result.X;
                 else vectors[i] = result;
             }
         }
@@ -88,7 +93,7 @@ namespace Fbt.Vfx
                 if (!position) { values[i] = result; continue; }
                 if (accelerate && !offset) { values[i] = result * s.FrameTime; continue; }
                 var previous = prev[i];
-                if (offset) { result += current; previous += result; } else previous = result;
+                if (offset) { var delta = result; result = current + delta; previous += delta; } else previous = result;
                 values[i] = accelerate ? result * (1f + s.FrameTime) : result; prev[i] = previous;
             }
         }

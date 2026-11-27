@@ -120,6 +120,7 @@ namespace Fbt.Core
             ReleaseRemaining = Math.Max(0f, ReleaseRemaining - dt);
             if (ReleaseRemaining > 1e-4f) return;
             ReleaseRemaining = 0f;
+            if (caster.IsStunned || !caster.IsAlive) { points.Clear(); return; }
             float speed = MinSpeed + (MaxSpeed - MinSpeed) * releaseCharge / MaxCharge;
             float length = 0f;
             var previous = caster.Position;
@@ -142,7 +143,7 @@ namespace Fbt.Core
             float damage = caster.Agility * DamageMultiplier * progress;
             if (progress < 1f) damage *= 1f - target.MagicResistance;
             sim.ApplyDamage(caster, target, damage);
-            if (!target.IsAlive) return;
+            if (!sim.WouldSurvive(target, damage)) return;
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
             var passive = ZenitsuD.Of(caster);
@@ -151,6 +152,42 @@ namespace Fbt.Core
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
             ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
+
+        internal override bool BlocksOrder(Unit caster, Order order) => Releasing;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
+        public override int BaseCombatLevel => level;
+        public override DamageKind DamageKind => DamageKind.Adaptive;
+        public override float RangeHint => RouteRange;
+        public override bool CastCountsUp => true;
+        public override float CastFraction(Unit caster) => MaxCharge > 0f ? Math.Clamp(GatheredCharge(caster) / MaxCharge, 0f, 1f) : 0f;
+        public override float CastDisplayValue(Unit caster) => GatheredCharge(caster);
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (caster.Casting == this && ChargeCastDuration > 0f)
+            {
+                remainingSeconds = Math.Max(0f, caster.CastRemaining);
+                return Math.Clamp(remainingSeconds / ChargeCastDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
+        public override (int current, int max) SlotCounter(Unit caster)
+        {
+            if (caster?.Casting != this) return (0, 0);
+            return (points.Count, Math.Min(MaxSegments, (int)MathF.Floor(GatheredCharge(caster) + 0.001f)));
+        }
+
+        internal override bool HasSnapshotState => Origin != default || StrikeOrigin != default
+            || ChargeCastDuration != CastTime || ReleaseRemaining != 0f || releaseCharge != 0f
+            || LastReleaseTick != -1 || LastStrikeTick != -1 || points.Count != 0 || hits.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            Origin = StrikeOrigin = default; ChargeCastDuration = CastTime; ReleaseRemaining = releaseCharge = 0f;
+            LastReleaseTick = LastStrikeTick = -1; points.Clear(); hits.Clear();
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
 
         internal void Write(BinaryWriter w)
         {
@@ -210,6 +247,16 @@ namespace Fbt.Core
         public ZenitsuF Owner { get; }
         public bool IsRelease { get; }
         internal ZenitsuRouteOrder(ZenitsuF owner, bool release) { Owner = owner; IsRelease = release; }
+        public override float RangeHint => IsRelease ? 0f : Owner.RouteRange;
+        public override bool AimOnHudClick => !IsRelease;
+        public override (int current, int max) SlotCounter(Unit caster) => IsRelease ? (0, 0) : Owner.SlotCounter(caster);
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster)
+        {
+            if (caster.Casting != Owner || !caster.IsAlive || caster.IsStunned) return false;
+            if (IsRelease) return Owner.Points.Count > 0;
+            var (cur, max) = Owner.SlotCounter(caster);
+            return cur < max;
+        }
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.RouteOrder(sim, caster, IsRelease, target.Point);
     }
 }

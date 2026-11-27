@@ -38,6 +38,23 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Toggle(caster);
+
+        public override bool IsToggleOn(Unit caster) => Open;
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            caster.IsAlive && !caster.IsStunned && (Open || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
+        public override int QueuedOrderCount(Unit caster, int abilityIndex) =>
+            abilityIndex >= 0 && abilityIndex < caster.abilities.Count && caster.abilities[abilityIndex] == this ? QueuedToggles : 0;
+
+        internal override bool HasSnapshotState => Open || QueuedToggles != 0;
+        internal override void WriteState(System.IO.BinaryWriter w) { w.Write(Open); w.Write(QueuedToggles); }
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster)
+        {
+            Open = r.ReadBoolean();
+            QueuedToggles = r.ReadByte();
+            if (QueuedToggles > 2) throw new System.IO.InvalidDataException("Bad book toggle queue.");
+        }
+        internal override void ResetSnapshotState() { Open = false; QueuedToggles = 0; }
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) { Open = false; QueuedToggles = 0; }
     }
 
     // Dota ikki_common.lua BookDashExecute; all three are instant, harmless utility dashes.
@@ -54,6 +71,26 @@ namespace Fbt.Core
         public float StopMargin { get; private set; }
         public float InvisibilityDuration { get; private set; }
         public override bool RequiresUnitTarget => Name == E;
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Name == W ? IkkiCommon.Level(caster, CombatLevel) : CombatLevel;
+        public override float RangeHint => Name == E ? CastRange : Distance;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => CastFrom?.ActiveForm(sim, caster);
+        public bool CanRecastNow(Unit caster) =>
+            Name == Q && caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this) && caster.IsAlive && !caster.IsStunned;
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            CanRecastNow(caster) || (IsBackward(caster) && IsReady && CanCast(sim, caster)) || base.CanUseInCurrentState(sim, caster);
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (CanRecastNow(caster) && caster.Dash.Params.Duration > 0f)
+            {
+                remainingSeconds = Math.Max(0f, caster.Dash.Params.Duration - caster.Dash.Elapsed);
+                return Math.Clamp(remainingSeconds / caster.Dash.Params.Duration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
+        internal override bool IsDirectOnlyActive(Unit caster) => Name == W && caster.Dash is DashState dash
+            && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
 
         public static IkkiBookDash FromData(string name) => new IkkiBookDash
         {

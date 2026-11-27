@@ -83,5 +83,72 @@ namespace Fbt.Core.Tests
             Assert.Greater(texture.width, 1);
             Assert.Greater(texture.height, 1);
         }
+
+        [Test]
+        public void ZenitsuBreath_EmitsForwardOutOfMouth_NotSideways()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/Zenitsu/HeroGmZenitsu.fbx");
+            Assert.IsNotNull(prefab);
+            var instance = Object.Instantiate(prefab);
+            instance.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                // Face Sim/Source +X = Unity +X (same as UnitViews.cs).
+                instance.transform.position = Vector3.zero;
+                instance.transform.rotation = Quaternion.LookRotation(Vector3.right, Vector3.up);
+                var breath = instance.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "attach_breath");
+                Assert.IsNotNull(breath, "HeroGmZenitsu must have attach_breath.");
+
+                var playerType = System.AppDomain.CurrentDomain.GetAssemblies()
+                    .Select(a => a.GetType("Fbt.View.VfxPlayer")).First(t => t != null);
+                var toBoneCp = playerType.GetMethod("ToBoneAttachmentControlPoint");
+                Assert.IsNotNull(toBoneCp);
+
+                var cp0 = (Fbt.Vfx.ControlPoint)toBoneCp.Invoke(null, new object[] { breath.position, breath.rotation });
+                var asset = Resources.Load<TextAsset>("vfx/particles/main/heroes/zenitsu/zenitsu_d/zen_breath.vpcf");
+                Assert.IsNotNull(asset);
+                var def = new Fbt.Vfx.ParticleSystemDefinition("zen_breath", asset.text, null);
+                var sys = new Fbt.Vfx.ParticleSystem(def, seed: 1);
+                sys.SetControlPoint(0, cp0);
+                sys.Step(1f / 60f);
+                sys.Step(1f / 60f);
+
+                var pos = sys.Particles.Vectors(Fbt.Vfx.Field.Position);
+                var prev = sys.Particles.Vectors(Fbt.Vfx.Field.PositionPrevious);
+                Assert.Greater(sys.Particles.Count, 0);
+                var meanVel = System.Numerics.Vector3.Zero;
+                for (int i = 0; i < sys.Particles.Count; i++) meanVel += (pos[i] - prev[i]) / sys.FrameTime;
+                meanVel /= sys.Particles.Count;
+
+                // Source +X is forward out of Zenitsu's mouth; previously it emitted along -Y (sideways right).
+                Assert.Greater(meanVel.X, 150f, $"Breath velocity should travel forward (+X), got {meanVel}");
+                Assert.Less(System.MathF.Abs(meanVel.Y), meanVel.X * 0.35f, $"Breath velocity should not veer sideways, got {meanVel}");
+                Assert.IsFalse(ShaderUtil.ShaderHasError(Shader.Find("Fbt/ParticleSpritecard")));
+            }
+            finally { Object.DestroyImmediate(instance); }
+        }
+
+        [Test]
+        public void HeroVisual_PrecacheEffects_AllResolveAndWarmPool()
+        {
+            var asm = System.AppDomain.CurrentDomain.GetAssemblies();
+            var heroVisualType = asm.Select(a => a.GetType("Fbt.View.HeroVisual")).First(t => t != null);
+            var vfxLibraryType = asm.Select(a => a.GetType("Fbt.View.VfxLibrary")).First(t => t != null);
+            var forMethod = heroVisualType.GetMethod("For");
+            var effectsField = heroVisualType.GetField("Effects");
+            var defMethod = vfxLibraryType.GetMethod("Definition");
+
+            foreach (var loadout in new[] { Loadouts.Ikki, Loadouts.Zenitsu })
+            {
+                var visual = forMethod.Invoke(null, new object[] { loadout });
+                var paths = (string[])effectsField.GetValue(visual);
+                Assert.IsNotEmpty(paths, $"Expected precache effect list for {loadout}");
+                foreach (var path in paths)
+                {
+                    var def = defMethod.Invoke(null, new object[] { path });
+                    Assert.IsNotNull(def, $"Missing imported effect in {loadout} precache list: {path}");
+                }
+            }
+        }
     }
 }

@@ -87,6 +87,81 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sim.Tick, ZenitsuD.Of(zenitsu).LastBurstTick);
         }
 
+        [Test]
+        public void FullE_DoesNotPullTargetBackwardsBeforeCatchingUp()
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 80f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            float previousX = target.Position.X;
+            bool sawPreCatchHit = false;
+            for (int i = Ticks(2); i > 0 && zenitsu.Dash != null; i--)
+            {
+                sim.Step();
+                Assert.GreaterOrEqual(target.Position.X, previousX, "drag must never pull a hit enemy backwards");
+                if (E.OwnTarget && zenitsu.Position.X < 350f)
+                {
+                    sawPreCatchHit = true;
+                    Assert.AreEqual(new Vector2(350f, 80f), target.Position);
+                }
+                previousX = target.Position.X;
+            }
+            Assert.IsTrue(sawPreCatchHit, "expected contact ahead of caster within hit_radius");
+            Assert.IsTrue(E.Airborne);
+            Assert.AreEqual(new Vector2(1200f, 0f), target.Position);
+        }
+
+        [Test]
+        public void FullE_RemoteInterpolationBlendsHeightBetweenSnapshots()
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            FinishEDash();
+
+            var interp = new RemoteInterpolation();
+            var heights = new System.Collections.Generic.Dictionary<long, float>();
+            double start = sim.Tick * (double)Simulation.TickDt;
+            for (int i = 0; i < Ticks(0.2); i++)
+            {
+                sim.Step();
+                if (sim.Tick % SnapshotChunks.TicksPerSnapshot != 0) continue;
+                heights[sim.Tick] = ZenitsuE.HeightOf(sim, target);
+                interp.Record(sim, ownUnitId: zenitsu.Id, sim.Tick * (double)Simulation.TickDt);
+            }
+            // Advance into the middle of the rise where consecutive 30 Hz snapshots have distinct heights.
+            interp.Advance(start + 0.16);
+            long t0 = (long)System.Math.Floor(interp.RenderTick / SnapshotChunks.TicksPerSnapshot) * SnapshotChunks.TicksPerSnapshot;
+            long t1 = t0 + SnapshotChunks.TicksPerSnapshot;
+            Assert.IsTrue(heights.ContainsKey(t0) && heights.ContainsKey(t1));
+            Assert.IsTrue(interp.TryGetHeight(target.Id, out float drawn));
+            Assert.Greater(drawn, heights[t0] + 1f);
+            Assert.Less(drawn, heights[t1] - 1f);
+        }
+
+        [Test]
+        public void FullE_VisualSmoothingBlendsHeightBetweenTicks()
+        {
+            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            var smoothing = new VisualSmoothing();
+            sim.Apply(zenitsu, Order.Cast(3, East));
+            Run(3);
+            FinishEDash();
+            Run(0.05);
+            smoothing.OnTick(sim);
+            float h0Caster = ZenitsuE.HeightOf(sim, zenitsu);
+            float h0Target = ZenitsuE.HeightOf(sim, target);
+            sim.Step();
+            smoothing.OnTick(sim);
+            float h1Caster = ZenitsuE.HeightOf(sim, zenitsu);
+            float h1Target = ZenitsuE.HeightOf(sim, target);
+            Assert.Greater(h1Caster, h0Caster);
+            Assert.IsTrue(smoothing.TryGetHeight(zenitsu.Id, 0.5f, out float midCaster));
+            Assert.IsTrue(smoothing.TryGetHeight(target.Id, 0.5f, out float midTarget));
+            Assert.AreEqual((h0Caster + h1Caster) * 0.5f, midCaster, 0.01f);
+            Assert.AreEqual((h0Target + h1Target) * 0.5f, midTarget, 0.01f);
+        }
+
         // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]

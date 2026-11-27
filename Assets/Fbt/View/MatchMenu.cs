@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fbt.Core;
 using Fbt.Net;
@@ -6,47 +7,47 @@ using UnityEngine.UIElements;
 
 namespace Fbt.View
 {
-    /// <summary>The lobby (Host / Join) and the match menu with local settings and training controls.</summary>
+    /// <summary>The lobby (Host / Join) and the match menu with training controls and connection info.</summary>
     public sealed class MatchMenu
     {
+        static readonly (string name, float speed)[] SpeedChoices =
+        {
+            ("speed-10", 0.1f),
+            ("speed-25", 0.25f),
+            ("speed-50", 0.5f),
+            ("speed-100", 1f),
+        };
+
         readonly GameNet net;
         readonly UnitViews views;
         readonly VisualElement lobby, menu, hostOptions, previewOptions, tooltip;
-        // Created by ChatGPT/Codex.
         readonly VisualElement menuPanel, previewSpeed;
         readonly Button menuButton;
-        readonly Label diagnostics, speedLabel;
+        readonly Button[] speedButtons = new Button[SpeedChoices.Length];
+        readonly Label diagnostics, speedLabel, drawerKey;
         readonly Toggle wtf;
         readonly TextField address;
-        // Created by ChatGPT/Codex: one button per training hero, with the selected one marked.
         readonly VisualElement testHeroes;
         readonly List<Button> heroButtons = new List<Button>();
-        // Created by ChatGPT/Codex.
-        const string MasterVolumeKey = "Fbt.MasterVolumePercent";
-        // Created by ChatGPT/Codex.
-        readonly FollowCamera followCamera;
-        readonly SliderInt cameraDistance;
-        // Created by ChatGPT/Codex: the panel focus controller reports the enclosing slider.
-        readonly TextField volumeInput, cameraInput;
 
         public bool IsOpen { get; private set; }
         public bool LobbyShown { get; private set; } = true;
-        // Created by ChatGPT/Codex: navigation belongs to the drawer only while one of its controls has focus.
+
         internal VisualElement FocusedPanelElement =>
             IsOpen && menuPanel.panel?.focusController.focusedElement is VisualElement focused && menuPanel.Contains(focused)
                 ? focused : null;
-        // Created by ChatGPT/Codex.
-        internal bool EditingText => IsOpen && (volumeInput?.hasFocusPseudoState == true || cameraInput?.hasFocusPseudoState == true);
 
-        public MatchMenu(VisualElement root, GameNet net, UnitViews views, FollowCamera followCamera)
+        internal bool EditingText => IsOpen && FocusedPanelElement is TextField;
+
+        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings)
         {
             this.net = net;
             this.views = views;
             lobby = root.Q("lobby");
             menu = root.Q("menu");
-            // Created by ChatGPT/Codex.
             menuPanel = root.Q("menu-panel");
             menuButton = root.Q<Button>("menu-button");
+            drawerKey = root.Q<Label>(className: "drawer-key");
             previewSpeed = root.Q("preview-speed");
             menuButton.clicked += () => Show(!IsOpen);
             menuPanel.RegisterCallback<GeometryChangedEvent>(e =>
@@ -61,80 +62,75 @@ namespace Fbt.View
             wtf = root.Q<Toggle>("wtf");
             address = root.Q<TextField>("address");
             testHeroes = root.Q("test-heroes");
-            // Created by ChatGPT/Codex: host and joining player choose independently.
-            var lobbyHero = HeroPicker(root, "lobby-hero");
-            var enemyHero = HeroPicker(root, "enemy-hero");
-            root.Q<Button>("spawn-test-enemy").clicked += () => net.SpawnTestEnemy(HeroChoices[enemyHero.index]);
 
-            // Created by ChatGPT/Codex: capture the choice before starting either connection.
-            root.Q<Button>("host").clicked += () => {
-                net.SelectedHero = HeroChoices[lobbyHero.index];
+            var playable = Loadouts.PlayableHeroes;
+            var lobbyHero = HeroPicker(root, "lobby-hero", playable);
+            var enemyHero = HeroPicker(root, "enemy-hero", playable);
+            root.Q<Button>("spawn-test-enemy").clicked += () =>
+                net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]);
+
+            var restore = root.Q<Button>("restore-heroes");
+            if (restore != null) restore.clicked += () => net.RestoreTestHeroes();
+
+            root.Q<Button>("host").clicked += () =>
+            {
+                net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
                 if (net.Network.ServerManager.StartConnection()) net.Network.ClientManager.StartConnection();
             };
-            root.Q<Button>("join").clicked += () => {
-                net.SelectedHero = HeroChoices[lobbyHero.index];
+            root.Q<Button>("join").clicked += () =>
+            {
+                net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
                 net.Network.ClientManager.StartConnection(address.value.Trim());
             };
-            // Created by ChatGPT/Codex: volume belongs to the local listener, including in multiplayer.
-            var volume = root.Q<SliderInt>("master-volume");
-            volumeInput = volume.Q<TextField>();
-            volume.SetValueWithoutNotify(Mathf.Clamp(PlayerPrefs.GetInt(MasterVolumeKey, 100), 0, 100));
-            AudioListener.volume = volume.value / 100f;
-            volume.RegisterValueChangedCallback(e =>
+            var lobbySettings = root.Q<Button>("lobby-settings");
+            if (lobbySettings != null) lobbySettings.clicked += () => openSettings?.Invoke();
+            var drawerSettings = root.Q<Button>("open-settings");
+            if (drawerSettings != null) drawerSettings.clicked += () => { Show(false); openSettings?.Invoke(); };
+            root.Q<Button>("disconnect").clicked += () =>
             {
-                AudioListener.volume = e.newValue / 100f;
-                PlayerPrefs.SetInt(MasterVolumeKey, e.newValue);
-            });
-            // Created by ChatGPT/Codex.
-            this.followCamera = followCamera;
-            cameraDistance = root.Q<SliderInt>("camera-distance");
-            cameraInput = cameraDistance.Q<TextField>();
-            cameraDistance.lowValue = FollowCamera.MinDistancePercent;
-            cameraDistance.highValue = FollowCamera.MaxDistancePercent;
-            cameraDistance.SetEnabled(followCamera != null);
-            cameraDistance.RegisterValueChangedCallback(e =>
-            {
-                if (followCamera != null) followCamera.DistancePercent = e.newValue;
-            });
-            root.Q<Button>("disconnect").clicked += () => {
                 net.Network.ClientManager.StopConnection();
                 if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
                 net.PreviewSpeed = 1f;
                 Show(false);
             };
             wtf.RegisterValueChangedCallback(e => net.Wtf = e.newValue);
-            foreach (var (name, speed) in new[] { ("speed-10", 0.1f), ("speed-25", 0.25f), ("speed-50", 0.5f), ("speed-100", 1f) })
-                root.Q<Button>(name).clicked += () => net.PreviewSpeed = speed;
+            for (int i = 0; i < SpeedChoices.Length; i++)
+            {
+                var (name, speed) = SpeedChoices[i];
+                var btn = root.Q<Button>(name);
+                speedButtons[i] = btn;
+                if (btn != null) btn.clicked += () => net.PreviewSpeed = speed;
+            }
+            RefreshKeyLabels();
             Show(false);
         }
 
-        // Created by ChatGPT/Codex.
-        static readonly string[] HeroChoices = { Loadouts.Ikki, Loadouts.Zenitsu };
-
-        // Created by ChatGPT/Codex.
-        static DropdownField HeroPicker(VisualElement root, string name)
+        static DropdownField HeroPicker(VisualElement root, string name, IReadOnlyList<string> heroes)
         {
             var field = root.Q<DropdownField>(name);
-            field.choices = new List<string>();
-            foreach (var hero in HeroChoices) field.choices.Add(HeroVisual.For(hero).Name);
+            var choices = new List<string>(heroes.Count);
+            for (int i = 0; i < heroes.Count; i++) choices.Add(HeroVisual.For(heroes[i]).Name);
+            field.choices = choices;
             field.index = 0;
             return field;
         }
 
+        public void RefreshKeyLabels()
+        {
+            var key = GameSettings.FormatKey(GameSettings.Current.MatchMenuKey);
+            if (drawerKey != null) drawerKey.text = key;
+            menuButton.tooltip = IsOpen ? $"Свернуть меню ({key})" : $"Открыть меню ({key})";
+        }
+
         public void Show(bool show)
         {
-            // Created by ChatGPT/Codex: commit any focused setting before hiding its field.
             bool closing = IsOpen && !show;
             if (closing && FocusedPanelElement != null) menuButton.Focus();
-            // Created by ChatGPT/Codex: refresh the value after the wheel has been used in combat.
-            if (show && followCamera != null) cameraDistance.SetValueWithoutNotify(followCamera.DistancePercent);
             IsOpen = show;
-            // Created by ChatGPT/Codex: only the card collapses, leaving the edge tab available.
             menu.EnableInClassList("expanded", show);
             menuButton.text = show ? "‹" : "›";
-            menuButton.tooltip = show ? "Свернуть меню (F10)" : "Открыть меню (F10)";
-            if (closing) PlayerPrefs.Save();
-            tooltip.style.display = DisplayStyle.None;
+            RefreshKeyLabels();
+            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
         public void Update()
@@ -143,21 +139,25 @@ namespace Fbt.View
             LobbyShown = !(nm.ServerManager.Started || nm.ClientManager.Started);
             lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
             if (!IsOpen) return;
+
             hostOptions.style.display = nm.ServerManager.Started ? DisplayStyle.Flex : DisplayStyle.None;
-            // Created by ChatGPT/Codex.
             var previewDisplay = net.CanPreview ? DisplayStyle.Flex : DisplayStyle.None;
             previewOptions.style.display = previewDisplay;
             previewSpeed.style.display = previewDisplay;
             speedLabel.style.display = previewDisplay;
             wtf.SetValueWithoutNotify(net.Wtf);
             speedLabel.text = $"Время · {net.PreviewSpeed:0.##}x";
+            for (int i = 0; i < SpeedChoices.Length; i++)
+            {
+                if (speedButtons[i] != null)
+                    speedButtons[i].EnableInClassList("drawer-accent", Mathf.Approximately(net.PreviewSpeed, SpeedChoices[i].speed));
+            }
             if (net.CanPreview) UpdateTestHeroes();
             diagnostics.text = net.Client == null ? "Соединение не установлено" :
                 $"Очередь: {net.Client.PendingCount}  ·  Ресимуляция: {net.Client.LastResimMs:0.00} мс\n" +
                 $"Задержка отображения: {(views != null ? views.RemoteDelayMs : 0):0} мс";
         }
 
-        // Created by ChatGPT/Codex: the menu can select invisible heroes too, for local skill testing.
         void UpdateTestHeroes()
         {
             if (net.Client == null) return;
@@ -176,7 +176,8 @@ namespace Fbt.View
                 button.style.display = unit != null ? DisplayStyle.Flex : DisplayStyle.None;
                 if (unit == null) continue;
                 bool selected = unit.Id == net.Client.OwnUnitId;
-                button.text = $"{(selected ? "▶ " : "")}{HeroVisual.For(unit.Loadout).Name} #{unit.Id + 1} · команда {unit.Team + 1}";
+                string deadSuffix = unit.IsAlive ? "" : " (погиб)";
+                button.text = $"{(selected ? "▶ " : "")}{HeroVisual.For(unit.Loadout).ShortName} #{unit.Id + 1} · К{unit.Team + 1}{deadSuffix}";
                 button.EnableInClassList("selected", selected);
                 button.SetEnabled(unit.IsAlive && !selected);
             }

@@ -63,8 +63,8 @@ namespace Fbt.Tools
             if (model == null) return;
             var importer = (ModelImporter)assetImporter;
             var clips = ClipsFrom(model, assetPath).Where(c => c.EndFrame >= 0).ToArray();
-            if (clips.Length == 0) return;
-            var take = importer.defaultClipAnimations.First();
+            if (clips.Length == 0 || importer.defaultClipAnimations.Length == 0) return;
+            var take = importer.defaultClipAnimations[0];
             // shortcut: a clip running to the end of the take (end_frame -1) is skipped; none in use has one.
             importer.clipAnimations = clips.Select(c => new ModelImporterClipAnimation
             {
@@ -142,12 +142,9 @@ namespace Fbt.Tools
             foreach (var a in model.Attachments)
             {
                 var bone = bones.FirstOrDefault(t => t.name == a.ParentBone);
-                // Created by ChatGPT/Codex: Source 2 replaces bone-name spaces that the FBX still has.
-                if (bone == null && a.ParentBone != null && a.ParentBone.Contains("_"))
-                {
-                    string fbxName = a.ParentBone.Replace('_', ' ');
-                    bone = bones.FirstOrDefault(t => t.name == fbxName);
-                }
+                // Created by ChatGPT/Codex: Source 2 sanitizes FBX bone-name spaces/punctuation as underscores.
+                if (bone == null && !string.IsNullOrEmpty(a.ParentBone))
+                    bone = bones.FirstOrDefault(t => SanitizeBoneName(t.name) == a.ParentBone);
                 if (bone == null || string.IsNullOrEmpty(a.Name)) continue;
                 var r = a.Angles * (Mathf.PI / 180f);
                 var m = System.Numerics.Matrix4x4.CreateRotationX(r.Z) * System.Numerics.Matrix4x4.CreateRotationY(r.X) * System.Numerics.Matrix4x4.CreateRotationZ(r.Y);
@@ -157,6 +154,15 @@ namespace Fbt.Tools
                 attachment.localPosition = new Vector3(-a.Origin.X, a.Origin.Y, a.Origin.Z) * scale;
                 attachment.localRotation = new Quaternion(q.X, -q.Y, -q.Z, q.W);
             }
+        }
+
+        static string SanitizeBoneName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return name;
+            var chars = name.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (!char.IsLetterOrDigit(chars[i])) chars[i] = '_';
+            return new string(chars);
         }
 
         void OnPreprocessMaterialDescription(MaterialDescription description, Material material, AnimationClip[] clips)

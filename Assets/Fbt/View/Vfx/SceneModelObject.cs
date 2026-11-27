@@ -23,13 +23,20 @@ namespace Fbt.View
         int cachedSequenceIndex;
 
         public IParticleModel Model => model;
-        public System.Numerics.Matrix4x4 Transform => useSnapshot ? cachedTransform : UnityParticleModel.SourceTransform(instance);
+        public System.Numerics.Matrix4x4 Transform => useSnapshot ? cachedTransform
+            : instance != null ? UnityParticleModel.SourceTransform(instance) : System.Numerics.Matrix4x4.Identity;
         public void GetBonePose(System.Numerics.Matrix4x4[] pose)
         {
-            if (useSnapshot && cachedBonePose != null && cachedBonePose.Length == pose.Length)
-                System.Array.Copy(cachedBonePose, pose, pose.Length);
-            else
-                model.GetPose(instance, bones, pose);
+            if (useSnapshot)
+            {
+                if (cachedBonePose != null && cachedBonePose.Length == pose.Length)
+                    System.Array.Copy(cachedBonePose, pose, pose.Length);
+                else
+                    for (int i = 0; i < pose.Length; i++) pose[i] = System.Numerics.Matrix4x4.Identity;
+                return;
+            }
+            if (instance != null) model.GetPose(instance, bones, pose);
+            else for (int i = 0; i < pose.Length; i++) pose[i] = System.Numerics.Matrix4x4.Identity;
         }
 
         public SceneModelObject(UnityParticleModel model, GameObject instance)
@@ -46,6 +53,17 @@ namespace Fbt.View
             if (snapshotFrame == frame) return;
             snapshotFrame = frame;
             useSnapshot = true;
+            if (instance == null)
+            {
+                cachedTransform = System.Numerics.Matrix4x4.Identity;
+                cachedScale = 1f;
+                cachedSequenceIndex = -1;
+                cachedSequenceRate = 1f;
+                int bc = model.Geometry.BindPose.Length;
+                if (cachedBonePose == null || cachedBonePose.Length != bc) cachedBonePose = new System.Numerics.Matrix4x4[bc];
+                System.Array.Copy(model.Geometry.BindPose, cachedBonePose, bc);
+                return;
+            }
             cachedTransform = UnityParticleModel.SourceTransform(instance);
             cachedScale = ReadScale();
             if (Active(out var state))
@@ -69,6 +87,7 @@ namespace Fbt.View
 
         float ReadScale()
         {
+            if (instance == null) return 1f;
             var s = instance.lossyScale;
             var p = model.Prefab.transform.localScale;
             float prefab = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));

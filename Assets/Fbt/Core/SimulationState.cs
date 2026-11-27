@@ -7,7 +7,19 @@ namespace Fbt.Core
     // Full world state as bytes: the server sends it, a client mirror restores it.
     public sealed partial class Simulation
     {
-        public void WriteState(BinaryWriter w)
+        const byte EvCast = 1 << 0;
+        const byte EvExecute = 1 << 1;
+        const byte EvDashEnd = 1 << 2;
+        const byte EvParry = 1 << 3;
+        const byte EvBlink = 1 << 4;
+
+        // Wire history modes: 0 = omitted (client fills from RemoteInterpolation), 1 = stationary (all == Position), 2 = full ring.
+        const byte HistoryOmitted = 0;
+        const byte HistoryStationary = 1;
+        const byte HistoryFull = 2;
+
+        /// <param name="includeHistory">False on network snapshots (saves 112 B/unit; client hydrates from RemoteInterpolation).</param>
+        public void WriteState(BinaryWriter w, bool includeHistory = true)
         {
             w.Write(Tick);
             w.Write(wtf);
@@ -31,19 +43,28 @@ namespace Fbt.Core
                 w.Write(u.TurnRate);
                 w.Write(u.BaseAgility);
                 w.Write(u.LockRemaining);
-                w.Write(u.LastCastAbility);
-                w.Write(u.LastCastTick);
-                w.Write(u.LastExecuteAbility);
-                w.Write(u.LastExecuteTick);
-                w.Write(u.LastDashAbility);
-                w.Write((byte)u.LastDashEnd);
-                w.Write(u.LastDashEndTick);
-                w.Write(u.LastParriedTick);
-                w.Write(u.LastBlinkTick);
-                Write(w, u.LastBlinkFrom);
-                // The mirror predicts the own unit's hits with the same rewind, so it needs the same history.
+
+                byte evMask = 0;
+                if (u.LastCastTick >= 0) evMask |= EvCast;
+                if (u.LastExecuteTick >= 0) evMask |= EvExecute;
+                if (u.LastDashEndTick >= 0) evMask |= EvDashEnd;
+                if (u.LastParriedTick >= 0) evMask |= EvParry;
+                if (u.LastBlinkTick >= 0) evMask |= EvBlink;
+                w.Write(evMask);
+                if ((evMask & EvCast) != 0) { w.Write((sbyte)u.LastCastAbility); w.Write(u.LastCastTick); }
+                if ((evMask & EvExecute) != 0) { w.Write((sbyte)u.LastExecuteAbility); w.Write(u.LastExecuteTick); }
+                if ((evMask & EvDashEnd) != 0) { w.Write((sbyte)u.LastDashAbility); w.Write((byte)u.LastDashEnd); w.Write(u.LastDashEndTick); }
+                if ((evMask & EvParry) != 0) w.Write(u.LastParriedTick);
+                if ((evMask & EvBlink) != 0) { w.Write(u.LastBlinkTick); Write(w, u.LastBlinkFrom); }
+
                 w.Write(u.ViewLag);
-                foreach (var p in u.history) Write(w, p);
+                if (!includeHistory) w.Write(HistoryOmitted);
+                else if (IsHistoryStationary(u)) w.Write(HistoryStationary);
+                else
+                {
+                    w.Write(HistoryFull);
+                    foreach (var p in u.history) Write(w, p);
+                }
 
                 w.Write(u.Knockback != null);
                 if (u.Knockback is KnockbackState k)
@@ -58,35 +79,30 @@ namespace Fbt.Core
                 w.Write(u.MoveTarget.HasValue);
                 if (u.MoveTarget is Vector2 goal) Write(w, goal);
 
-                w.Write(u.Casting == null ? -1 : u.abilities.IndexOf(u.Casting));
-                w.Write(u.CastRemaining);
-                Write(w, u.CastTarget.Point);
-                w.Write(u.CastTarget.Unit?.Id ?? -1);
-                // Created by ChatGPT/Codex.
-                w.Write(u.CastTarget.Angle);
+                int casting = u.Casting == null ? -1 : u.abilities.IndexOf(u.Casting);
+                w.Write((sbyte)casting);
+                if (casting >= 0)
+                {
+                    w.Write(u.CastRemaining);
+                    Write(w, u.CastTarget.Point);
+                    w.Write(u.CastTarget.Unit?.Id ?? -1);
+                    w.Write(u.CastTarget.Angle);
+                }
 
-                w.Write(u.abilities.Count);
-                foreach (var a in u.abilities) w.Write(a.CooldownRemaining);
-                // Created by ChatGPT/Codex: replay book swaps and queued toggles with the same state.
-                if (IkkiR.Of(u) is IkkiR book) { w.Write(book.Open); w.Write(book.QueuedToggles); }
-                // Created by ChatGPT/Codex: passive proc events do not replace cast events.
-                if (IkkiD.Of(u) is IkkiD passive) w.Write(passive.LastProcTick);
-                // Created by ChatGPT/Codex: sequence stages, cast slows, buffered orders and surviving delayed hits.
-                IkkiT.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: F-F phases and effect events survive prediction replay.
-                IkkiFF.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: Zenitsu's reserve and pending marks travel with the loadout.
-                ZenitsuD.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: E's drag, paired flight and presentation events.
-                ZenitsuE.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: F's recorded route, release timer and presentation events.
-                ZenitsuF.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: R's launch, circle, windup and vertical ownership.
-                ZenitsuR.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: T retains the target, charge, phases and events.
-                ZenitsuT.Of(u)?.Write(w);
-                // Created by ChatGPT/Codex: combo clocks, route, random stream and view events.
-                ZenitsuCombo.Of(u)?.Write(w);
+                w.Write((byte)u.abilities.Count);
+                uint cdMask = 0;
+                uint stateMask = 0;
+                for (int i = 0; i < u.abilities.Count; i++)
+                {
+                    if (u.abilities[i].CooldownRemaining > 0f) cdMask |= 1u << i;
+                    if (u.abilities[i].HasSnapshotState) stateMask |= 1u << i;
+                }
+                w.Write(cdMask);
+                for (int i = 0; i < u.abilities.Count; i++)
+                    if ((cdMask & (1u << i)) != 0) w.Write(u.abilities[i].CooldownRemaining);
+                w.Write(stateMask);
+                for (int i = 0; i < u.abilities.Count; i++)
+                    if ((stateMask & (1u << i)) != 0) u.abilities[i].WriteState(w);
 
                 w.Write(u.Dash != null);
                 if (u.Dash != null)
@@ -105,7 +121,6 @@ namespace Fbt.Core
                     w.Write(p.StopOnHit);
                     w.Write(p.NoUnitHits);
                     w.Write(p.KeepFacing);
-                    // Created by ChatGPT/Codex: repeated route hits resume at the same leg after correction.
                     w.Write(p.HitPerPathSegment);
                     if (p.HitPerPathSegment) w.Write(d.HitSegmentIndex);
                     w.Write(p.AccelerationDuration);
@@ -116,7 +131,7 @@ namespace Fbt.Core
                     w.Write(d.IgnoreId);
                     w.Write(u.Dash.hitIds.Count);
                     foreach (var id in u.Dash.hitIds) w.Write(id);
-                    // Created by ChatGPT/Codex: resume W at its current waypoint after reconciliation.
+                    w.Write(d.Waypoints != null);
                     if (d.Waypoints != null)
                     {
                         w.Write(d.Waypoints.Length);
@@ -134,6 +149,20 @@ namespace Fbt.Core
                     w.Write(m.Remaining);
                     m.Write(w);
                 }
+            }
+
+            w.Write(nextEventId);
+            w.Write((byte)events.Count);
+            for (int i = 0; i < events.Count; i++)
+            {
+                var ev = events[i];
+                w.Write(ev.Id);
+                w.Write((ushort)System.Math.Clamp(Tick - ev.Tick, 0, ushort.MaxValue));
+                w.Write((ushort)ev.UnitId);
+                w.Write((byte)ev.Kind);
+                w.Write((sbyte)ev.AbilityIndex);
+                if (ev.Kind == SimEventKind.DashEnd) w.Write((byte)ev.DashEnd);
+                else if (ev.Kind == SimEventKind.Blink) Write(w, ev.Position);
             }
 
             w.Write(nextProjectileId);
@@ -160,8 +189,8 @@ namespace Fbt.Core
         public void ReadState(BinaryReader r)
         {
             Tick = r.ReadInt64();
+            if (Tick < 0) throw new InvalidDataException("Bad tick.");
             wtf = r.ReadBoolean();
-            // Created by ChatGPT/Codex: network ids and attack clocks are validated before use.
             nextAttackId = r.ReadInt32();
             if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
             int count = r.ReadInt32();
@@ -171,145 +200,152 @@ namespace Fbt.Core
                 int team = r.ReadInt32();
                 string loadout = r.ReadString();
                 float maxHealth = r.ReadSingle();
+                if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
+                if (loadout.Length > 0 && Loadouts.HeroKey(loadout) == null && loadout != Loadouts.Proto)
+                    throw new InvalidDataException($"Bad loadout {loadout}.");
                 if (i >= units.Count) Spawn(team, default, maxHealth, 0f, loadout.Length == 0 ? null : loadout);
             }
             foreach (var u in units)
             {
-                u.Position = ReadVector(r);
-                u.Health = r.ReadSingle();
-                u.MoveSpeed = r.ReadSingle();
-                u.TimeScale = r.ReadSingle();
+                u.Position = ReadFiniteVector(r, "position");
+                u.Health = ReadFiniteNonNegative(r, "health");
+                u.MoveSpeed = ReadFiniteNonNegative(r, "move speed");
+                float ts = r.ReadSingle();
+                if (!(ts > 0f) || float.IsInfinity(ts)) throw new InvalidDataException("Bad time scale.");
+                u.TimeScale = ts;
                 u.Facing = ReadDirection(r);
                 u.FacingGoal = ReadDirection(r);
-                u.TurnRate = r.ReadSingle();
-                u.BaseAgility = r.ReadSingle();
-                u.LockRemaining = r.ReadSingle();
-                u.LastCastAbility = ReadAbilityIndex(r, u);
-                u.LastCastTick = r.ReadInt64();
-                u.LastExecuteAbility = ReadAbilityIndex(r, u);
-                u.LastExecuteTick = r.ReadInt64();
-                u.LastDashAbility = ReadAbilityIndex(r, u);
-                byte dashEnd = r.ReadByte();
-                u.LastDashEnd = dashEnd <= (byte)DashEnd.Parried ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
-                u.LastDashEndTick = r.ReadInt64();
-                u.LastParriedTick = r.ReadInt64();
-                u.LastBlinkTick = r.ReadInt64();
-                u.LastBlinkFrom = ReadVector(r);
+                u.TurnRate = ReadFiniteNonNegative(r, "turn rate");
+                u.BaseAgility = ReadFiniteNonNegative(r, "agility");
+                u.LockRemaining = ReadFiniteNonNegative(r, "lock");
+
+                byte evMask = r.ReadByte();
+                if ((evMask & EvCast) != 0) { u.LastCastAbility = ReadAbilityIndexByte(r, u); u.LastCastTick = ReadEventTick(r); }
+                else { u.LastCastAbility = -1; u.LastCastTick = -1; }
+                if ((evMask & EvExecute) != 0) { u.LastExecuteAbility = ReadAbilityIndexByte(r, u); u.LastExecuteTick = ReadEventTick(r); }
+                else { u.LastExecuteAbility = -1; u.LastExecuteTick = -1; }
+                if ((evMask & EvDashEnd) != 0)
+                {
+                    u.LastDashAbility = ReadAbilityIndexByte(r, u);
+                    byte dashEnd = r.ReadByte();
+                    u.LastDashEnd = dashEnd <= (byte)DashEnd.Parried ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
+                    u.LastDashEndTick = ReadEventTick(r);
+                }
+                else { u.LastDashAbility = -1; u.LastDashEnd = default; u.LastDashEndTick = -1; }
+                u.LastParriedTick = (evMask & EvParry) != 0 ? ReadEventTick(r) : -1;
+                if ((evMask & EvBlink) != 0) { u.LastBlinkTick = ReadEventTick(r); u.LastBlinkFrom = ReadFiniteVector(r, "blink origin"); }
+                else { u.LastBlinkTick = -1; u.LastBlinkFrom = default; }
+
                 float lag = r.ReadSingle();
                 u.ViewLag = lag >= 0f && lag <= MaxRewindTicks ? lag : throw new InvalidDataException("Bad view lag.");
-                for (int i = 0; i < u.history.Length; i++)
-                    u.history[i] = ReadVector(r) is var p && IsFinite(p) ? p : throw new InvalidDataException("Bad position history.");
+                byte historyMode = r.ReadByte();
+                if (historyMode == HistoryFull)
+                {
+                    for (int i = 0; i < u.history.Length; i++) u.history[i] = ReadFiniteVector(r, "position history");
+                }
+                else if (historyMode == HistoryStationary)
+                {
+                    for (int i = 0; i < u.history.Length; i++) u.history[i] = u.Position;
+                }
+                else if (historyMode != HistoryOmitted)
+                {
+                    throw new InvalidDataException("Bad history mode.");
+                }
 
                 u.Knockback = null;
                 if (r.ReadBoolean())
                 {
-                    var start = ReadVector(r);
-                    var end = ReadVector(r);
+                    var start = ReadFiniteVector(r, "knockback start");
+                    var end = ReadFiniteVector(r, "knockback end");
                     float duration = r.ReadSingle();
                     int owner = r.ReadInt32();
-                    float elapsed = r.ReadSingle();
+                    float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
                     if (!(duration > 0f) || float.IsInfinity(duration) || GetUnit(owner) == null) throw new InvalidDataException("Bad knockback.");
                     u.Knockback = new KnockbackState(start, end, duration, owner, elapsed);
                 }
 
-                u.MoveTarget = r.ReadBoolean() ? ReadVector(r) : (Vector2?)null;
+                u.MoveTarget = r.ReadBoolean() ? ReadFiniteVector(r, "move target") : (Vector2?)null;
 
-                int casting = r.ReadInt32();
-                u.CastRemaining = r.ReadSingle();
-                var castPoint = ReadVector(r);
-                var castUnit = GetUnit(r.ReadInt32());
-                // Created by ChatGPT/Codex: snapshots cross the same finite-angle boundary as orders.
-                float castAngle = r.ReadSingle();
-                if (!float.IsFinite(castAngle)) throw new InvalidDataException("Bad cast angle.");
-                u.CastTarget = new CastTarget(castPoint, castUnit, castAngle);
-                u.Casting = casting < 0 ? null : u.abilities[CheckIndex(casting, u.abilities.Count)];
+                int casting = r.ReadSByte();
+                if (casting >= 0)
+                {
+                    u.Casting = u.abilities[CheckIndex(casting, u.abilities.Count)];
+                    u.CastRemaining = ReadFiniteNonNegative(r, "cast remaining");
+                    var castPoint = ReadFiniteVector(r, "cast point");
+                    var castUnit = GetUnit(r.ReadInt32());
+                    float castAngle = r.ReadSingle();
+                    if (!float.IsFinite(castAngle)) throw new InvalidDataException("Bad cast angle.");
+                    u.CastTarget = new CastTarget(castPoint, castUnit, castAngle);
+                }
+                else if (casting == -1)
+                {
+                    u.Casting = null;
+                    u.CastRemaining = 0f;
+                    u.CastTarget = default;
+                }
+                else throw new InvalidDataException("Bad casting index.");
 
-                CheckCount(r.ReadInt32(), u.abilities.Count);
-                foreach (var a in u.abilities) a.CooldownRemaining = r.ReadSingle();
-                // Created by ChatGPT/Codex: reject invalid queued counts from a snapshot.
-                if (IkkiR.Of(u) is IkkiR book)
+                CheckCount(r.ReadByte(), u.abilities.Count);
+                uint cdMask = r.ReadUInt32();
+                for (int i = 0; i < u.abilities.Count; i++)
+                    u.abilities[i].CooldownRemaining = (cdMask & (1u << i)) != 0 ? ReadFiniteNonNegative(r, "cooldown") : 0f;
+                uint stateMask = r.ReadUInt32();
+                for (int i = 0; i < u.abilities.Count; i++)
                 {
-                    book.Open = r.ReadBoolean();
-                    book.QueuedToggles = r.ReadByte();
-                    if (book.QueuedToggles > 2) throw new InvalidDataException("Bad book toggle queue.");
+                    if ((stateMask & (1u << i)) != 0) u.abilities[i].ReadState(r, this, u);
+                    else u.abilities[i].ResetSnapshotState();
                 }
-                // Created by ChatGPT/Codex.
-                if (IkkiD.Of(u) is IkkiD passive)
-                {
-                    passive.LastProcTick = r.ReadInt64();
-                    if (passive.LastProcTick < -1 || passive.LastProcTick > Tick) throw new InvalidDataException("Bad passive proc tick.");
-                }
-                // Created by ChatGPT/Codex.
-                IkkiT.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                IkkiFF.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuD.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuE.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuF.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuR.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuT.Of(u)?.Read(r, this, u);
-                // Created by ChatGPT/Codex.
-                ZenitsuCombo.Of(u)?.Read(r, this);
 
                 u.Dash = null;
                 if (r.ReadBoolean())
                 {
-                    var destination = ReadVector(r);
+                    var destination = ReadFiniteVector(r, "dash destination");
                     float speed = r.ReadSingle();
                     int ability = ReadAbilityIndex(r, u);
                     var p = new DashParams
                     {
-                        Duration = r.ReadSingle(), HitRadius = r.ReadSingle(), ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
-                        CollisionRadius = r.ReadSingle(), Level = r.ReadInt32(), StopOnHit = r.ReadBoolean(),
-                        NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
+                        Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
+                        ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
+                        CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
+                        StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
                     };
-                    // Created by ChatGPT/Codex.
                     p.HitPerPathSegment = r.ReadBoolean();
                     int hitSegment = p.HitPerPathSegment ? r.ReadInt32() : -1;
-                    if (p.HitPerPathSegment && (ability < 0 || !(u.abilities[ability] is ZenitsuT tRoute) || tRoute.Stage != ThunderDanceStage.Passes))
-                        throw new InvalidDataException("Repeated hits without a T route.");
                     p.AccelerationDuration = r.ReadSingle(); p.AccelerationStart = r.ReadSingle();
-                    if (!IsFinite(destination) || !(speed > 0f) || float.IsNaN(p.Duration) || p.Level < 0 || p.Level > 6
+                    if (!(speed > 0f) || float.IsInfinity(speed) || float.IsNaN(p.Duration) || !(p.Duration >= 0f)
+                        || !float.IsFinite(p.ForwardRadius) || p.Level < 0 || p.Level > 6
                         || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
                         || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f))
                         throw new InvalidDataException("Bad dash.");
-                    var dash = new DashState(destination, speed, ability, p) { Elapsed = r.ReadSingle(), HitSegmentIndex = hitSegment };
+                    float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
+                    var dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
                     dash.Clock = AttackClock.Read(r, this, nextAttackId);
                     dash.Parried = r.ReadBoolean();
                     int ignore = r.ReadInt32();
                     dash.IgnoreId = ignore == -1 || GetUnit(ignore) != null ? ignore : throw new InvalidDataException("Bad dash ignore.");
                     int hits = CheckCount(r.ReadInt32(), -1);
-                    for (int i = 0; i < hits; i++) dash.hitIds.Add(r.ReadInt32());
-                    // Created by ChatGPT/Codex.
-                    if (ability >= 0 && (u.abilities[ability] is ZenitsuW || u.abilities[ability] is ZenitsuF
-                        || u.abilities[ability] is ZenitsuR launch && launch.Stage == ThunderLaunchStage.Circle
-                        || u.abilities[ability] is ZenitsuT dance && dance.Routed))
+                    if (hits > units.Count) throw new InvalidDataException("Bad dash hit count.");
+                    for (int i = 0; i < hits; i++)
+                    {
+                        int hitId = r.ReadInt32();
+                        if (GetUnit(hitId) == null) throw new InvalidDataException("Bad dash hit target.");
+                        dash.hitIds.Add(hitId);
+                    }
+                    if (r.ReadBoolean())
                     {
                         int pointCount = r.ReadInt32(), index = r.ReadInt32();
-                        var facing = ReadVector(r);
-                        int maxPoints = u.abilities[ability] is ZenitsuW zigzag ? zigzag.MaxJumps
-                            : u.abilities[ability] is ZenitsuF route ? route.MaxSegments
-                            : u.abilities[ability] is ZenitsuT t ? t.MaxRoutePoints : ZenitsuR.CirclePoints;
-                        if (pointCount < 1 || pointCount > maxPoints || index < 0 || index >= pointCount || !IsFinite(facing))
-                            throw new InvalidDataException("Bad W route.");
-                        dash.Waypoints = new Vector2[pointCount];
-                        // Created by ChatGPT/Codex: a contact history cannot refer to a future route leg.
+                        var facing = ReadFiniteVector(r, "route facing");
+                        if (pointCount < 1 || pointCount > 64 || index < 0 || index >= pointCount)
+                            throw new InvalidDataException("Bad dash route.");
                         if (p.HitPerPathSegment && (hitSegment < -1 || hitSegment > index))
                             throw new InvalidDataException("Bad dash hit segment.");
+                        dash.Waypoints = new Vector2[pointCount];
                         dash.WaypointIndex = index;
                         dash.RouteEndFacing = facing;
                         dash.Segments = new List<DashSegment>();
                         for (int i = 0; i < pointCount; i++)
-                        {
-                            var point = ReadVector(r);
-                            dash.Waypoints[i] = IsFinite(point) ? point : throw new InvalidDataException("Bad W waypoint.");
-                        }
-                        if (dash.Waypoints[index] != destination) throw new InvalidDataException("Bad W destination.");
+                            dash.Waypoints[i] = ReadFiniteVector(r, "dash waypoint");
+                        if (dash.Waypoints[index] != destination) throw new InvalidDataException("Bad dash route destination.");
                     }
                     u.Dash = dash;
                 }
@@ -321,27 +357,42 @@ namespace Fbt.Core
                     var m = ModifierTypes.Create(r.ReadInt32());
                     m.Parent = u;
                     m.Caster = GetUnit(r.ReadInt32());
-                    m.Remaining = r.ReadSingle();
+                    m.Remaining = ReadFiniteNonNegative(r, "modifier remaining");
                     m.Read(r);
                     u.modifiers.Add(m);
                 }
-                // Created by ChatGPT/Codex: reject phantom F-F windups/protection without the matching dash.
-                IkkiFF.Of(u)?.ValidateState(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuD.Of(u)?.ValidateDash(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuE.Of(u)?.ValidateState(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuF.Of(u)?.ValidateState(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuR.Of(u)?.ValidateState(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuT.Of(u)?.ValidateState(u);
-                // Created by ChatGPT/Codex.
-                ZenitsuCombo.Of(u)?.ValidateState(u);
+                for (int i = 0; i < u.abilities.Count; i++) u.abilities[i].ValidateSnapshotState(u);
+            }
+
+            nextEventId = r.ReadUInt32();
+            if (nextEventId < 1) throw new InvalidDataException("Bad event sequence.");
+            events.Clear();
+            int eventCount = r.ReadByte();
+            if (eventCount > MaxEvents) throw new InvalidDataException("Bad event count.");
+            for (int i = 0; i < eventCount; i++)
+            {
+                uint id = r.ReadUInt32();
+                long evTick = Tick - r.ReadUInt16();
+                int unitId = r.ReadUInt16();
+                byte kindByte = r.ReadByte();
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.Blink)
+                    throw new InvalidDataException("Bad event.");
+                var kind = (SimEventKind)kindByte;
+                int ability = ReadAbilityIndexByte(r, units[unitId]);
+                DashEnd dashEnd = default;
+                Vector2 pos = default;
+                if (kind == SimEventKind.DashEnd)
+                {
+                    byte de = r.ReadByte();
+                    if (de > (byte)DashEnd.Parried) throw new InvalidDataException("Bad event dash end.");
+                    dashEnd = (DashEnd)de;
+                }
+                else if (kind == SimEventKind.Blink) pos = ReadFiniteVector(r, "event blink");
+                events.Add(new SimEvent(id, evTick, unitId, kind, ability, dashEnd, pos));
             }
 
             nextProjectileId = r.ReadInt32();
+            if (nextProjectileId < 1) throw new InvalidDataException("Bad projectile sequence.");
             projectiles.Clear();
             int projectileCount = CheckCount(r.ReadInt32(), -1);
             for (int i = 0; i < projectileCount; i++)
@@ -350,7 +401,7 @@ namespace Fbt.Core
                 var source = GetUnit(r.ReadInt32()) ?? throw new InvalidDataException("Bad projectile source.");
                 p.SourceId = source.Id;
                 p.AbilityIndex = ReadAbilityIndex(r, source);
-                p.Position = ReadVector(r);
+                p.Position = ReadFiniteVector(r, "projectile position");
                 p.Direction = ReadDirection(r);
                 p.Speed = r.ReadSingle();
                 p.Distance = r.ReadSingle();
@@ -360,11 +411,38 @@ namespace Fbt.Core
                 p.Clock = AttackClock.Read(r, this, nextAttackId);
                 p.SlowAfter = r.ReadSingle();
                 p.SlowSpeed = r.ReadSingle();
-                if (!IsFinite(p.Position) || !(p.Speed >= 0f) || !(p.Distance >= 0f) || !(p.Duration >= 0f) || float.IsNaN(p.Traveled)
-                    || float.IsNaN(p.Elapsed) || float.IsNaN(p.SlowAfter) || float.IsNaN(p.SlowSpeed) || p.Id >= nextProjectileId)
+                if (!(p.Speed >= 0f) || float.IsInfinity(p.Speed) || !(p.Distance >= 0f) || float.IsInfinity(p.Distance)
+                    || !(p.Duration >= 0f) || float.IsInfinity(p.Duration) || float.IsNaN(p.Traveled) || float.IsNaN(p.Elapsed)
+                    || float.IsNaN(p.SlowAfter) || float.IsNaN(p.SlowSpeed) || p.Id >= nextProjectileId)
                     throw new InvalidDataException("Bad projectile.");
                 projectiles.Add(p);
             }
+        }
+
+        /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>
+        internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
+        {
+            foreach (var u in units)
+            {
+                if (u.Id == ownUnitId)
+                {
+                    u.history[HistorySlot(Tick)] = u.Position;
+                    continue;
+                }
+                for (int back = 0; back < HistoryLength; back++)
+                {
+                    long t = Tick - back;
+                    u.history[HistorySlot(t)] = remote.SamplePositionAtTick(u.Id, t, out var p) ? p : u.Position;
+                }
+            }
+        }
+
+        static bool IsHistoryStationary(Unit u)
+        {
+            var pos = u.Position;
+            for (int i = 0; i < u.history.Length; i++)
+                if (u.history[i] != pos) return false;
+            return true;
         }
 
         static void Write(BinaryWriter w, Vector2 v)
@@ -375,6 +453,24 @@ namespace Fbt.Core
 
         static Vector2 ReadVector(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
 
+        static Vector2 ReadFiniteVector(BinaryReader r, string name)
+        {
+            var v = ReadVector(r);
+            return IsFinite(v) ? v : throw new InvalidDataException($"Bad {name}.");
+        }
+
+        static float ReadFiniteNonNegative(BinaryReader r, string name)
+        {
+            float v = r.ReadSingle();
+            return v >= 0f && !float.IsInfinity(v) ? v : throw new InvalidDataException($"Bad {name}.");
+        }
+
+        long ReadEventTick(BinaryReader r)
+        {
+            long tick = r.ReadInt64();
+            return tick >= -1 && tick <= Tick ? tick : throw new InvalidDataException("Bad event tick.");
+        }
+
         static Vector2 ReadDirection(BinaryReader r)
         {
             var v = ReadVector(r);
@@ -384,6 +480,12 @@ namespace Fbt.Core
         static int ReadAbilityIndex(BinaryReader r, Unit u)
         {
             int index = r.ReadInt32();
+            return index == -1 ? -1 : CheckIndex(index, u.abilities.Count);
+        }
+
+        static int ReadAbilityIndexByte(BinaryReader r, Unit u)
+        {
+            int index = r.ReadSByte();
             return index == -1 ? -1 : CheckIndex(index, u.abilities.Count);
         }
 

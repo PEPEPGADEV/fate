@@ -56,6 +56,7 @@ namespace Fbt.View
         {
             var type = renderingData.cameraData.cameraType;
             if (type != CameraType.Game && type != CameraType.SceneView) return;
+            if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             var input = ScriptableRenderPassInput.None;
             if (VfxPlayer.WantsSceneDepth) input |= ScriptableRenderPassInput.Depth;
             if (VfxPlayer.WantsSceneColor) input |= ScriptableRenderPassInput.Color;

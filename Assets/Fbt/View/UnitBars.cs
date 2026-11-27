@@ -31,15 +31,21 @@ namespace Fbt.View
             container.pickingMode = PickingMode.Ignore;
         }
 
-        public void Update(IPanel panel, Simulation world, Unit own, UnitViews views)
+        public void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views)
         {
+            bool enabled = GameSettings.Current.ShowHealthBars;
+            container.style.display = enabled ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!enabled) return;
             var cam = Camera.main;
             int count = world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
             while (bars.Count < count) bars.Add(Create());
             for (int i = 0; i < bars.Count; i++)
             {
                 var bar = bars[i];
-                var unit = i < count ? world.Units[i] : null;
+                var predicted = i < count ? world.Units[i] : null;
+                var unit = predicted == null ? null
+                    : own != null && predicted.Id == own.Id ? predicted
+                    : remote?.GetUnit(predicted.Id) ?? predicted;
                 bool hidden = false;
                 var at = unit != null && unit.IsAlive ? views.Drawn(unit.Id, out hidden) : null;
                 Vector3 screen = at != null ? cam.WorldToScreenPoint(at.position + Vector3.up * HeadHeight) : default;
@@ -48,17 +54,19 @@ namespace Fbt.View
                 if (!show) continue;
 
                 var point = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
-                bar.Root.style.left = point.x;
-                bar.Root.style.top = point.y;
-                bar.Root.EnableInClassList("own", own != null && unit.Id == own.Id);
-                bar.Root.EnableInClassList("enemy", own != null && unit.Team != own.Team);
+                bar.Root.style.translate = new Translate(point.x, point.y);
+                bool isOwn = own != null && unit.Id == own.Id;
+                bool isEnemy = own != null && unit.Team != own.Team;
+                bar.Root.EnableInClassList("own", isOwn);
+                bar.Root.EnableInClassList("ally", !isOwn && !isEnemy);
+                bar.Root.EnableInClassList("enemy", isEnemy);
                 // Created by ChatGPT/Codex: mark visibility uses the same timeline as its caster.
                 bar.ThunderclapMark.style.display = views.HasThunderclapMark(unit.Id) ? DisplayStyle.Flex : DisplayStyle.None;
                 float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
-                if (fraction != bar.ShownFraction)
+                if (Mathf.Abs(fraction - bar.ShownFraction) > 0.0005f)
                 {
                     bar.ShownFraction = fraction;
-                    bar.Fill.style.width = Length.Percent(fraction * 100f);
+                    bar.Fill.style.scale = new Scale(new Vector2(fraction, 1f));
                 }
             }
         }

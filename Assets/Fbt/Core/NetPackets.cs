@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
 
 namespace Fbt.Core
@@ -14,34 +13,32 @@ namespace Fbt.Core
     /// </summary>
     public static class InputPacket
     {
-        /// <summary>~1/8 s of frames: a loss burst shorter than that loses no input.</summary>
-        public const int MaxFrames = Simulation.TickRate / 8;
+        /// <summary>1/4 s of frames (~250 ms): covers 150 ms RTT + multi-packet loss bursts within 1 MTU (~500 B).</summary>
+        public const int MaxFrames = Simulation.TickRate / 4;
         const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4 + 8;
 
         /// <param name="frames">Oldest first; the last <see cref="MaxFrames"/> are written.</param>
         public static byte[] Write(IReadOnlyList<InputFrame> frames)
         {
             int start = Math.Max(0, frames.Count - MaxFrames);
-            var stream = new MemoryStream(1 + (frames.Count - start) * FrameBytes);
-            using (var w = new BinaryWriter(stream))
+            int count = frames.Count - start;
+            var buffer = new byte[1 + count * FrameBytes];
+            buffer[0] = (byte)count;
+            int at = 1;
+            var span = buffer.AsSpan();
+            for (int i = start; i < frames.Count; i++)
             {
-                w.Write((byte)(frames.Count - start));
-                for (int i = start; i < frames.Count; i++)
-                {
-                    var f = frames[i];
-                    w.Write(f.Seq);
-                    w.Write((byte)f.Order.Kind);
-                    w.Write(f.Order.Point.X);
-                    w.Write(f.Order.Point.Y);
-                    w.Write(f.Order.AbilityIndex);
-                    // Created by ChatGPT/Codex: preserve the selected target when inputs are resent.
-                    w.Write(f.Order.TargetUnitId);
-                    // Created by ChatGPT/Codex: retain the independently rotated combo line.
-                    w.Write(f.Order.Angle);
-                    w.Write(f.ViewTick);
-                }
+                var f = frames[i];
+                BinaryPrimitives.WriteUInt32LittleEndian(span.Slice(at, 4), f.Seq); at += 4;
+                span[at++] = (byte)f.Order.Kind;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.X)); at += 4;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.Y)); at += 4;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.AbilityIndex); at += 4;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.TargetUnitId); at += 4;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Angle)); at += 4;
+                BinaryPrimitives.WriteInt64LittleEndian(span.Slice(at, 8), BitConverter.DoubleToInt64Bits(f.ViewTick)); at += 8;
             }
-            return stream.ToArray();
+            return buffer;
         }
 
         /// <summary>Client data: false for a malformed packet. Order values are validated later by Simulation.Apply.</summary>
@@ -51,17 +48,20 @@ namespace Fbt.Core
             if (bytes == null || bytes.Length < 1) return false;
             int count = bytes[0];
             if (count > MaxFrames || bytes.Length != 1 + count * FrameBytes) return false;
-            using (var r = new BinaryReader(new MemoryStream(bytes, 1, bytes.Length - 1)))
-                for (int i = 0; i < count; i++)
-                {
-                    uint seq = r.ReadUInt32();
-                    var kind = (OrderKind)r.ReadByte();
-                    var point = new Vector2(r.ReadSingle(), r.ReadSingle());
-                    int ability = r.ReadInt32();
-                    int target = r.ReadInt32();
-                    float angle = r.ReadSingle();
-                    into.Add(new InputFrame(seq, new Order(kind, point, ability, target, angle), r.ReadDouble()));
-                }
+            var span = bytes.AsSpan();
+            int at = 1;
+            for (int i = 0; i < count; i++)
+            {
+                uint seq = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                var kind = (OrderKind)span[at++];
+                float px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                float py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                int ability = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                int target = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                float angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                double viewTick = BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(span.Slice(at, 8))); at += 8;
+                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle), viewTick));
+            }
             return true;
         }
     }

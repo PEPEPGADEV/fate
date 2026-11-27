@@ -65,10 +65,12 @@ namespace Fbt.Vfx
         // shortcut: LOS sees the arena floor only; use scene collision when the arena gains obstacles.
         internal static float Trace(Vector3 start, Vector3 end, float distance, float maximum, float scale)
         {
-            if (maximum > 0f && distance > maximum && end.LengthSquared() > 0f) end = start + Vector3.Normalize(end) * maximum;
+            var ray = end - start;
+            if (maximum > 0f && distance > maximum && ray.LengthSquared() > 0f) end = start + Vector3.Normalize(ray) * maximum;
+            if (start.Z <= 0f || end.Z > 0f) return distance;
             float dz = end.Z - start.Z;
             float t = dz == 0f ? -1f : -start.Z / dz;
-            return t >= 0f && t < 1f ? distance * t * scale : distance;
+            return t > 0f && t < 1f ? distance * t * scale : distance;
         }
     }
 
@@ -125,15 +127,16 @@ namespace Fbt.Vfx
     sealed class LerpEndCapScalar : Operator
     {
         readonly Field field; readonly float output, time;
-        sealed class State { public float Start = -1f; public int Column; }
+        sealed class State { public float Start = -1f; }
         public LerpEndCapScalar(Kv kv) : base(kv) { field = kv.Field("m_nFieldOutput", Field.Radius); output = kv.Float("m_flOutput", 1f); time = kv.Float("m_flLerpTime", 1f); }
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!s.InEndCap || !Fields.IsScalar(field)) return;
-            var state = s.State<State>(this); var b = s.Particles; var values = b.Floats(field);
+            var state = s.State<State>(this); var b = s.Particles; var values = b.Floats(field); var initial = b.InitialFloats(field);
             if (state.Start < 0f)
-            { state.Start = s.Age; state.Column = b.AddColumn(0f); Array.Copy(values, b.Column(state.Column), b.Count); }
-            var initial = b.Column(state.Column); float t = Math.Clamp((s.Age - state.Start) / (time + 1.1920929e-7f), 0f, 1f);
+            { state.Start = s.Age; Array.Copy(values, initial, b.Count); }
+            float t = Math.Clamp((s.Age - state.Start) / (time + 1.1920929e-7f), 0f, 1f);
             for (int i = 0; i < b.Count; i++) values[i] = Functions.Lerp(values[i], Functions.Lerp(initial[i], output, t), strength);
         }
     }
@@ -174,22 +177,29 @@ namespace Fbt.Vfx
         readonly FloatInput duration, start, noiseScale, min, max;
         readonly float offset, emissionScale, worldScale, worldTimeScale;
         readonly bool absolute, inverted; readonly int scaleCP, scaleField, worldCP; readonly Vector3 locationOffset;
-        sealed class State { public double Total = 1d; public long Emitted; public bool Stopped; }
+        sealed class State { public double Total = 1d; public long Emitted; public float TimeBase; public bool Stopped; }
         public NoiseEmitter(Kv kv, int version) : base(kv)
         {
             duration = kv.FloatInput("m_flEmissionDuration", 0f); start = kv.FloatInput("m_flStartTime", 0f);
             noiseScale = kv.FloatInput("m_flNoiseScale", 0.1f); min = kv.FloatInput("m_flOutputMin", 0f); max = kv.FloatInput("m_flOutputMax", 100f);
             offset = kv.Float("m_flOffset"); absolute = kv.Bool("m_bAbsVal"); inverted = kv.Bool("m_bAbsValInv");
             if (version < 2) emissionScale = Math.Max(0f, kv.Float("m_flEmissionScale"));
+            else kv.Ignore("m_flEmissionScale", "only read below behavior version 2 in VRF");
             scaleCP = kv.Int("m_nScaleControlPoint", -1); scaleField = kv.Int("m_nScaleControlPointField");
             worldCP = kv.Int("m_nWorldNoisePoint", -1); worldScale = kv.Float("m_flWorldNoiseScale", 0.001f);
             locationOffset = kv.Vec("m_vecOffsetLoc"); worldTimeScale = kv.Float("m_flWorldTimeScale");
         }
+        public override void Restart(ParticleSystem s)
+        {
+            s.ResetState(this);
+            if (Math.Max(0f, duration.Eval(s)) != 0f) s.State<State>(this).TimeBase = s.Age;
+        }
         public override void StopEmission(ParticleSystem s) => s.State<State>(this).Stopped = true;
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
+            var state = s.State<State>(this);
             float length = Math.Max(0f, duration.Eval(s));
-            return !s.State<State>(this).Stopped && !IsPastFadeOut(s) && !(length != 0f && s.Age - s.FrameTime > start.Eval(s) + length);
+            return !state.Stopped && !IsPastFadeOut(s) && !(length != 0f && s.Age - s.FrameTime > state.TimeBase + start.Eval(s) + length);
         }
         public override void Emit(ParticleSystem s, float strength)
         {
@@ -208,7 +218,7 @@ namespace Fbt.Vfx
             }
             float indexScale = s.HighestControlPoint * emissionScale;
             if (indexScale != 0f) rate *= indexScale;
-            float length = Math.Max(0f, duration.Eval(s)), begins = start.Eval(s);
+            float length = Math.Max(0f, duration.Eval(s)), begins = state.TimeBase + start.Eval(s);
             if (rate == 0f || state.Stopped || IsPastFadeOut(s) || begins > s.Age || length != 0f && s.Age - s.FrameTime > begins + length) return;
             float from = s.Age - s.FrameTime, to = s.Age;
             if (length != 0f) { from = Math.Max(begins, from); to = Math.Min(begins + length, to); }
@@ -245,7 +255,6 @@ namespace Fbt.Vfx
                 state.Index += increment;
             }
         }
-        // shortcut: particle bone-index streams are not stored; add them with skeletal particle rendering.
         internal static void Copy(ParticleBuffer parent, ParticleBuffer child, Field field, int from, int to, float scale)
         {
             if (Fields.IsVector(field))
@@ -257,6 +266,10 @@ namespace Fbt.Vfx
             {
                 float value = parent.Floats(field)[from] * (Fields.IsInteger(field) ? 1f : scale);
                 child.Floats(field)[to] = Fields.IsAlpha(field) ? Math.Clamp(value, 0f, 1f) : value;
+            }
+            else if (field == Field.BoneIndices)
+            {
+                child.BoneIndices[to] = parent.BoneIndices[from];
             }
         }
     }
@@ -352,7 +365,10 @@ namespace Fbt.Vfx
                             b.Floats(field)[i] = Fields.IsAlpha(field) ? Math.Clamp(value, 0f, 1f) : value;
                         }
                     }
-                    // shortcut: bone-index streams are not stored; add them with skeletal particle rendering.
+                    else if (field == Field.BoneIndices)
+                    {
+                        b.BoneIndices[i] = parent.BoneIndices[source];
+                    }
                 }
                 if (copy) copied++;
                 if (subSample && step < 1f)

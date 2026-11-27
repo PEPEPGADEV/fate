@@ -79,6 +79,8 @@ namespace Fbt.Vfx
         public int MaterialVarStart;
         /// <summary>The particle it is drawn on, for control points bound to particle models.</summary>
         public int ParticleIndex;
+        /// <summary>False when m_flRenderFilter hides the mesh; control points still bind to the pose.</summary>
+        public bool Visible;
     }
 
     /// <summary>
@@ -90,6 +92,7 @@ namespace Fbt.Vfx
     {
         readonly List<(string Path, float Weight)> list = new List<(string, float)>();
         readonly List<IParticleModel> models = new List<IParticleModel>();
+        public IReadOnlyList<IParticleModel> ResolvedModels => models;
         readonly Dictionary<IParticleModel, int> inputModels = new Dictionary<IParticleModel, int>();
         int authoredModelCount;
         float totalWeight;
@@ -339,8 +342,8 @@ namespace Fbt.Vfx
                     Sequence = -1,
                     MaterialVarStart = MaterialVarValues.Count,
                     ParticleIndex = i,
+                    Visible = renderFilter.Eval(s, i) >= 1f,
                 };
-                if (renderFilter.Eval(s, i) < 1f) continue;
                 if (posed)
                 {
                     instance.Sequence = FindSequence(model, b, i);

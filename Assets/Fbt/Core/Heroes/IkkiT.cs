@@ -190,6 +190,43 @@ namespace Fbt.Core
             buffered.Clear();
         }
 
+        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Pure;
+        public override float RangeHint => HitRadius;
+        public override int QueuedOrderCount(Unit caster, int abilityIndex)
+        {
+            int c = 0;
+            for (int i = 0; i < buffered.Count; i++)
+                if (buffered[i].Kind == OrderKind.Cast && buffered[i].AbilityIndex == abilityIndex) c++;
+            return c;
+        }
+        public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
+        {
+            for (int i = 0; i < pending.Count; i++)
+                if (pending[i].Targets.Contains(targetId))
+                {
+                    remainingSeconds = pending[i].Remaining;
+                    return true;
+                }
+            remainingSeconds = 0f;
+            return false;
+        }
+
+        internal override bool HasSnapshotState => Stage != HeavySlashStage.None || StageRemaining != 0f || CapturedRecovery != 0f
+            || CastId != 0 || SwingEvent != 0 || StrikeEvent != 0 || SecondHitEvent != 0
+            || firstHitIds.Count != 0 || secondHitIds.Count != 0 || pending.Count != 0 || buffered.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = 0f;
+            CastId = SwingEvent = StrikeEvent = SecondHitEvent = 0;
+            firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear(); buffered.Clear();
+        }
+
         internal void Write(BinaryWriter w)
         {
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(CapturedRecovery); w.Write(CastId);
@@ -214,7 +251,7 @@ namespace Fbt.Core
                 || (Stage >= HeavySlashStage.Windup && CapturedRecovery <= 0f)) throw new InvalidDataException("Bad heavy slash sequence.");
             ReadIds(r, sim, firstHitIds); ReadIds(r, sim, secondHitIds);
             pending.Clear(); int count = r.ReadInt32();
-            if (count < 0 || count > 4096) throw new InvalidDataException("Bad delayed slash count.");
+            if (count < 0 || count > 32) throw new InvalidDataException("Bad delayed slash count.");
             for (int i = 0; i < count; i++)
             {
                 var hit = new PendingHit { Remaining = ReadTime(r) };
@@ -245,7 +282,7 @@ namespace Fbt.Core
         static void ReadIds(BinaryReader r, Simulation sim, List<int> ids)
         {
             ids.Clear(); int count = r.ReadInt32();
-            if (count < 0 || count > 4096) throw new InvalidDataException("Bad heavy slash targets.");
+            if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad heavy slash targets.");
             for (int i = 0; i < count; i++)
             {
                 int id = r.ReadInt32();

@@ -46,6 +46,8 @@ namespace Fbt.View
         static readonly int TintId = Shader.PropertyToID("_Tint");
         static readonly int AlphaId = Shader.PropertyToID("_Alpha");
         static readonly int AlphaTestRefId = Shader.PropertyToID("_AlphaTestRef");
+        static readonly int VfxTimeId = Shader.PropertyToID("_VfxTime");
+        static readonly Regex FloatToken = new Regex(@"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?");
 
         readonly Transform parent;
         readonly Shader shader;
@@ -61,6 +63,23 @@ namespace Fbt.View
             this.shader = shader;
         }
 
+        /// <summary>Loads override/skin .vmat materials, textures and model geometry ahead of first render.</summary>
+        public void Prewarm(RenderModels renderer)
+        {
+            if (renderer.OverrideMaterial != null) Override(renderer.OverrideMaterial);
+            var models = renderer.ResolvedModels;
+            for (int i = 0; i < models.Count; i++)
+            {
+                if (!(models[i] is UnityParticleModel upm)) continue;
+                _ = upm.Geometry;
+                for (int skin = 0; skin < upm.MaterialGroups.Count; skin++)
+                {
+                    string skinVmat = upm.MaterialForSkin(skin);
+                    if (skinVmat != null) Override(skinVmat);
+                }
+            }
+        }
+
         /// <summary>Places every model instance of <paramref name="s"/> and its children; hides what is left over.</summary>
         // shortcut: GameObjects draw once for every camera, so the distance fade uses the main camera's view.
         public void Draw(ParticleSystem s, RenderContext context, bool visible)
@@ -72,7 +91,7 @@ namespace Fbt.View
                 pool.Used.Clear();
                 if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances);
                 else instances.Clear();
-                foreach (var instance in instances) BindControlPoints(s, instance, Place(pool, renderer, instance));
+                foreach (var instance in instances) BindControlPoints(s, instance, Place(pool, renderer, s, instance));
                 foreach (var kv in pool.Copies)
                 {
                     pool.Used.TryGetValue(kv.Key, out int used);
@@ -99,10 +118,7 @@ namespace Fbt.View
                 int index = binding.FirstControlPoint + offset;
                 if (!copy.Objects.TryGetValue(instance.Sequence, out var modelObject))
                     copy.Objects[instance.Sequence] = modelObject = new PosedModelObject(copy.Root.transform, instance.Model, instance.Sequence);
-                var cp = s.ControlPoint(index);
-                cp.Model = instance.Model;
-                cp.ModelObject = modelObject;
-                s.SetControlPoint(index, cp);
+                s.SetControlPointModel(index, instance.Model, modelObject);
             }
         }
 
@@ -138,7 +154,7 @@ namespace Fbt.View
             public float SequenceRate => 1f;
         }
 
-        Copy Place(Pool pool, RenderModels renderer, in ModelInstance instance)
+        Copy Place(Pool pool, RenderModels renderer, ParticleSystem s, in ModelInstance instance)
         {
             if (!(instance.Model is UnityParticleModel model)) return null;
             if (!pool.Copies.TryGetValue(model, out var copies)) pool.Copies[model] = copies = new List<Copy>();
@@ -148,14 +164,22 @@ namespace Fbt.View
             var copy = copies[used];
             copy.Root.SetActive(true);
             SetTransform(copy.Root.transform, instance.Transform);
+            string skinPath = renderer.OverrideMaterial == null ? model.MaterialForSkin(instance.Skin) : null;
             // Created by ChatGPT/Codex: a selected Source skin replaces the prefab's own material.
             if (renderer.OverrideMaterial == null && copy.Skin != instance.Skin)
             {
                 copy.Skin = instance.Skin;
-                string path = model.MaterialForSkin(instance.Skin);
+                var skinMat = skinPath != null ? Override(skinPath).Material : null;
                 for (int i = 0; i < copy.Renderers.Length; i++)
-                    if (path != null) copy.Renderers[i].sharedMaterial = Override(path).Material;
+                {
+                    if (skinMat != null)
+                    {
+                        var mats = copy.Renderers[i].sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++) mats[m] = skinMat;
+                        copy.Renderers[i].sharedMaterials = mats;
+                    }
                     else copy.Renderers[i].sharedMaterials = copy.DefaultMaterials[i];
+                }
             }
 
             if (instance.Sequence >= 0 && copy.Animation != null)
@@ -172,10 +196,16 @@ namespace Fbt.View
                 }
             }
 
-            var material = renderer.OverrideMaterial != null ? Override(renderer.OverrideMaterial) : null;
+            bool draw = instance.Visible && instance.Alpha > 0.001f;
+            for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
+            if (!draw) return copy;
+
+            string activeOverride = renderer.OverrideMaterial ?? skinPath;
+            var material = activeOverride != null ? Override(activeOverride) : null;
             block.Clear();
-            block.SetVector(TintId, new Vector4(instance.Tint.X, instance.Tint.Y, instance.Tint.Z, 1f));
+            block.SetColor(TintId, new Color(instance.Tint.X, instance.Tint.Y, instance.Tint.Z, 1f));
             block.SetFloat(AlphaId, instance.Alpha);
+            block.SetFloat(VfxTimeId, s.Age);
             if (material != null)
             {
                 float threshold = material.Threshold;
@@ -235,8 +265,9 @@ namespace Fbt.View
             var forward = new Vector3(m.M31, m.M32, m.M33);
             t.position = new Vector3(m.M41, m.M42, m.M43);
             if (forward.sqrMagnitude < 1e-12f || up.sqrMagnitude < 1e-12f) { t.localScale = Vector3.zero; return; }
+            float signX = Vector3.Dot(Vector3.Cross(up, forward), right) < 0f ? -1f : 1f;
             t.rotation = Quaternion.LookRotation(forward, up);
-            t.localScale = new Vector3(right.magnitude, up.magnitude, forward.magnitude);
+            t.localScale = new Vector3(signX * right.magnitude, up.magnitude, forward.magnitude);
         }
 
         /// <summary>
@@ -251,15 +282,15 @@ namespace Fbt.View
             string text = VfxLibrary.Vmat(vmatPath);
             var keys = new Dictionary<string, string>();
             if (text != null)
-                foreach (Match k in Regex.Matches(text, "^\\s*\"?(\\w+)\"?\\s+\"([^\"]*)\"", RegexOptions.Multiline))
-                    keys[k.Groups[1].Value] = k.Groups[2].Value;
+                foreach (Match k in Regex.Matches(text, "^\\s*\"?(\\w+)\"?\\s+(?:\"([^\"]*)\"|(\\S+))", RegexOptions.Multiline))
+                    keys[k.Groups[1].Value] = k.Groups[2].Success ? k.Groups[2].Value : k.Groups[3].Value;
             keys.TryGetValue("shader", out var vfx);
             bool On(string key) => keys.TryGetValue(key, out var v) && v == "1";
             float F(string key, float def) => keys.TryGetValue(key, out var v) && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;
             Vector4 V(string key, Vector4 def)
             {
                 if (!keys.TryGetValue(key, out var v)) return def;
-                var n = Regex.Matches(v, @"-?[\d.]+");
+                var n = FloatToken.Matches(v);
                 var r = def;
                 for (int i = 0; i < Mathf.Min(4, n.Count); i++) r[i] = float.Parse(n[i].Value, CultureInfo.InvariantCulture);
                 return r;
@@ -345,6 +376,18 @@ namespace Fbt.View
             }
             foreach (var key in dead) pools.Remove(key);
             foreach (var child in s.Children) Release(child);
+        }
+        /// <summary>Destroys all pooled model copies and dynamically created materials.</summary>
+        public void Dispose()
+        {
+            foreach (var pool in pools.Values)
+                foreach (var list in pool.Copies.Values)
+                    foreach (var c in list) if (c.Root != null) Object.Destroy(c.Root);
+            pools.Clear();
+            foreach (var o in overrides.Values) if (o.Material != null) Object.Destroy(o.Material);
+            overrides.Clear();
+            foreach (var m in own.Values) if (m != null) Object.Destroy(m);
+            own.Clear();
         }
     }
 }

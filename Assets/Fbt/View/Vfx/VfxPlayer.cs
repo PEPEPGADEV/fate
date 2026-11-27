@@ -17,6 +17,7 @@ namespace Fbt.View
     /// after the transparents. Effects simulate in Source space (game units, Z up); Unity (x, y, z) =
     /// Source (x, z, y) * <see cref="WorldScale.MetersPerUnit"/>, the same mapping as simulation XY → Unity XZ.
     /// </summary>
+    [DefaultExecutionOrder(50)]
     public sealed class VfxPlayer : MonoBehaviour
     {
         /// <summary>A playing effect. Stop() starts its end cap; it is removed once finished.</summary>
@@ -34,11 +35,25 @@ namespace Fbt.View
             public float TimeScale = 1f;
             // Created by ChatGPT/Codex: sample animated attachments after Unity has evaluated the pose.
             public Transform Attachment;
+            /// <summary>True when <see cref="Attachment"/> is an imported VMDL bone child (FBX bone space: -X forward, +Y left, +Z up).</summary>
+            public bool AttachmentIsBone;
 
-            /// <summary>Moves a control point; the model bound to it stays.</summary>
+            /// <summary>Moves a control point (Unity entity space: +Z forward, +Y up); the model bound to it stays.</summary>
             public void SetControlPoint(int index, Vector3 position, Quaternion rotation)
             {
+                if (Destroyed) return;
                 var cp = ToControlPoint(position, rotation);
+                var old = System.ControlPoint(index);
+                cp.Model = old.Model;
+                cp.ModelObject = old.ModelObject;
+                System.SetControlPoint(index, cp);
+            }
+
+            /// <summary>Moves a control point from an imported VMDL bone attachment (FBX bone space); the model bound to it stays.</summary>
+            public void SetBoneAttachmentControlPoint(int index, Vector3 position, Quaternion rotation)
+            {
+                if (Destroyed) return;
+                var cp = ToBoneAttachmentControlPoint(position, rotation);
                 var old = System.ControlPoint(index);
                 cp.Model = old.Model;
                 cp.ModelObject = old.ModelObject;
@@ -52,14 +67,13 @@ namespace Fbt.View
             /// </summary>
             public void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInstance = null)
             {
-                var cp = System.ControlPoint(index);
+                if (Destroyed) return;
                 var model = modelPrefab != null ? VfxLibrary.ModelOf(modelPrefab) : null;
-                cp.Model = model;
-                cp.ModelObject = model != null && liveInstance != null ? new SceneModelObject(model, liveInstance) : null;
-                System.SetControlPoint(index, cp);
+                var modelObject = model != null && liveInstance != null ? new SceneModelObject(model, liveInstance) : null;
+                System.SetControlPointModel(index, model, modelObject);
             }
 
-            public void Stop() => System.EndCap();
+            public void Stop() { if (!Destroyed) System.EndCap(); }
             public void Destroy() => Destroyed = true;
         }
 
@@ -134,7 +148,7 @@ namespace Fbt.View
         /// <summary>Per-effect reusable fill workspace so independent effects can fill in parallel without locking.</summary>
         sealed class EffectFill
         {
-            public readonly RenderContext Context = new RenderContext { SheetOf = VfxLibrary.Sheet };
+            public readonly RenderContext Context = new RenderContext { SheetOf = VfxLibrary.SheetFunc };
             public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
@@ -297,14 +311,15 @@ namespace Fbt.View
         readonly List<SceneModelObject> snapshottedModels = new List<SceneModelObject>();
         readonly RenderContext context = new RenderContext();
         readonly Dictionary<Camera, CameraBatch> batches = new Dictionary<Camera, CameraBatch>();
+        readonly List<Camera> deadCameras = new List<Camera>();
         readonly Dictionary<(int, int, int, int, int, int), Material> materials = new Dictionary<(int, int, int, int, int, int), Material>();
         readonly List<(float distance, Effect effect)> order = new List<(float, Effect)>();
         readonly List<(Effect effect, float alpha)> visibleEffects = new List<(Effect, float)>();
         readonly List<EffectFill> fillPool = new List<EffectFill>();
         const int MaxPooledPerDef = 48;
-        const float BoundsTrailMargin = 200f;
 
         readonly Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>> systemPool = new Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>>();
+        readonly HashSet<ParticleSystemDefinition> precachedDefs = new HashSet<ParticleSystemDefinition>();
         readonly Dictionary<SpriteCard, BatchGroup> activeBatchMap = new Dictionary<SpriteCard, BatchGroup>();
         readonly List<BatchGroup> activeBatches = new List<BatchGroup>();
         readonly List<BatchGroup> batchGroupPool = new List<BatchGroup>();
@@ -314,6 +329,7 @@ namespace Fbt.View
         readonly Vector4[] scratchVec4 = new Vector4[TextureLayer.MaxLayers];
         readonly float[] scratchFloat = new float[TextureLayer.MaxLayers];
         Texture2D sheetTexture;
+        readonly List<Texture2D> retiredSheets = new List<Texture2D>();
         int sheetVersion = -1;
         int seed = 1;
         int snapshotFrame;
@@ -335,23 +351,95 @@ namespace Fbt.View
             instance = this;
             if (spritecardShader == null) spritecardShader = Shader.Find("Fbt/ParticleSpritecard");
             if (modelShader == null) modelShader = Shader.Find("Fbt/ParticleModel");
-            context.SheetOf = VfxLibrary.Sheet;
+            context.SheetOf = VfxLibrary.SheetFunc;
             modelDrawer = new VfxModelDrawer(transform, modelShader);
         }
 
         void OnDestroy()
         {
+            modelDrawer?.Dispose();
             foreach (var batch in batches.Values) batch.Release();
             batches.Clear();
+            foreach (var mat in materials.Values) if (mat != null) Destroy(mat);
+            materials.Clear();
+            if (sheetTexture != null) { Destroy(sheetTexture); sheetTexture = null; }
+            for (int i = 0; i < retiredSheets.Count; i++) if (retiredSheets[i] != null) Destroy(retiredSheets[i]);
+            retiredSheets.Clear();
             systemPool.Clear();
+            precachedDefs.Clear();
             if (instance == this) instance = null;
+        }
+
+        /// <summary>Preloads an effect tree's definitions, textures, gradients, sprite sheets, materials and one pooled system.</summary>
+        public static void Precache(string path)
+        {
+            if (instance == null || string.IsNullOrEmpty(path)) return;
+            instance.PrecacheOne(path);
+            instance.UploadSheetCache();
+        }
+
+        /// <summary>Preloads a batch of effects (e.g. a hero's loadout) and uploads the sheet cache once at the end.</summary>
+        public static void Precache(IEnumerable<string> paths)
+        {
+            if (instance == null || paths == null) return;
+            bool any = false;
+            foreach (var path in paths)
+            {
+                if (string.IsNullOrEmpty(path)) continue;
+                instance.PrecacheOne(path);
+                any = true;
+            }
+            if (any) instance.UploadSheetCache();
+        }
+
+        void PrecacheOne(string path)
+        {
+            var def = VfxLibrary.Definition(path);
+            if (def == null || !precachedDefs.Add(def)) return;
+            PrewarmDefinition(def);
+            if (!systemPool.TryGetValue(def, out var pool)) systemPool[def] = pool = new Stack<ParticleSystem>();
+            if (pool.Count == 0) pool.Push(new ParticleSystem(def, seed++));
+        }
+
+        void PrewarmDefinition(ParticleSystemDefinition def)
+        {
+            var renderers = def.Renderers;
+            for (int i = 0; i < renderers.Count; i++)
+            {
+                if (renderers[i] is SpriteCard card)
+                {
+                    for (int l = 0; l < card.Layers.Length; l++)
+                    {
+                        var layer = card.Layers[l];
+                        VfxLibrary.LayerTexture(layer);
+                        var sheet = layer.Sheet(context);
+                        if (sheet != null) context.Sheets.GetRows(sheet);
+                    }
+                    if (spritecardShader != null)
+                    {
+                        int variant = card is RenderSprites ? 1 : card is RenderTrails ? 2 : 0;
+                        bool opaque = card is RenderRopes rope && rope.DrawAsOpaque;
+                        MaterialFor(card.BlendMode, opaque, !card.DisableZBuffering, card.ReverseZBuffering, variant);
+                    }
+                }
+                else if (renderers[i] is RenderModels rm)
+                {
+                    modelDrawer?.Prewarm(rm);
+                }
+            }
+            for (int i = 0; i < def.Children.Count; i++)
+            {
+                var c = def.Children[i];
+                if (!c.Disabled && c.Definition != null) PrewarmDefinition(c.Definition);
+            }
         }
 
         /// <summary>
         /// Starts an effect with CP0 at <paramref name="position"/>. Other control points stay at the
         /// world origin, as in Dota, until the caller sets them like the addon's Lua does.
+        /// Set <paramref name="boneAttachment"/> when <paramref name="rotation"/> comes from a VMDL bone attachment.
         /// </summary>
-        public static Effect Play(string path, Vector3 position, Quaternion rotation)
+        public static Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)
         {
             if (instance == null) { Debug.LogWarning("VFX: no VfxPlayer in the scene"); return null; }
             var def = VfxLibrary.Definition(path);
@@ -368,7 +456,7 @@ namespace Fbt.View
                 sys = new ParticleSystem(def, nextSeed);
             }
             var effect = new Effect(sys);
-            effect.System.SetControlPoint(0, ToControlPoint(position, rotation));
+            effect.System.SetControlPoint(0, boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation));
             instance.effects.Add(effect);
             return effect;
         }
@@ -384,8 +472,11 @@ namespace Fbt.View
         }
 
         /// <summary>A control point holding raw Source numbers (not a position), as Lua's SetParticleControl(i, Vector(a, b, c)).</summary>
-        public static void SetControlPointValue(Effect effect, int index, Vector3 sourceValue) =>
+        public static void SetControlPointValue(Effect effect, int index, Vector3 sourceValue)
+        {
+            if (effect == null || effect.Destroyed) return;
             effect.System.SetControlPoint(index, ControlPoint.At(new Num.Vector3(sourceValue.x, sourceValue.y, sourceValue.z)));
+        }
 
         public static Num.Vector3 ToSource(Vector3 u) => new Num.Vector3(u.x, u.z, u.y) / WorldScale.MetersPerUnit;
 
@@ -393,15 +484,39 @@ namespace Fbt.View
 
         static Num.Vector3 Direction(Vector3 u) => new Num.Vector3(u.x, u.z, u.y);
 
-        static ControlPoint ToControlPoint(Vector3 position, Quaternion rotation)
+        internal static ControlPoint ToControlPoint(Vector3 position, Quaternion rotation)
         {
             var forward = Direction(rotation * Vector3.forward);
             var up = Direction(rotation * Vector3.up);
             return new ControlPoint { Position = ToSource(position), Forward = forward, Up = up, Left = Num.Vector3.Cross(up, forward) };
         }
 
+        /// <summary>
+        /// Converts a VMDL bone attachment transform (imported by VmdlModelImporter.AddAttachments in FBX bone space:
+        /// -X = Source Forward, +Y = Source Left, +Z = Source Up) into a Source ControlPoint.
+        /// </summary>
+        public static ControlPoint ToBoneAttachmentControlPoint(Vector3 position, Quaternion rotation)
+        {
+            var forward = Direction(rotation * Vector3.left);
+            var left = Direction(rotation * Vector3.up);
+            var up = Direction(rotation * Vector3.forward);
+            return new ControlPoint { Position = ToSource(position), Forward = forward, Left = left, Up = up };
+        }
+
         void LateUpdate()
         {
+            if (retiredSheets.Count > 0)
+            {
+                for (int i = 0; i < retiredSheets.Count; i++) if (retiredSheets[i] != null) Destroy(retiredSheets[i]);
+                retiredSheets.Clear();
+            }
+            if (batches.Count > 0)
+            {
+                deadCameras.Clear();
+                foreach (var kv in batches) if (kv.Key == null) deadCameras.Add(kv.Key);
+                for (int i = 0; i < deadCameras.Count; i++) { batches[deadCameras[i]].Release(); batches.Remove(deadCameras[i]); }
+            }
+
             float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;
             stepOnce = false;
             parallelStep.Clear();
@@ -419,7 +534,11 @@ namespace Fbt.View
                     continue;
                 }
                 // Created by ChatGPT/Codex: CP0 follows the current sword/hit-location pose before particles step.
-                if (effect.Attachment != null) effect.SetControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
+                if (effect.Attachment != null)
+                {
+                    if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
+                    else effect.SetControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
+                }
                 if (dt > 0f)
                 {
                     if (effect.System.Definition.NeedsMainThreadStep) mainThreadStep.Add(effect);
@@ -471,11 +590,16 @@ namespace Fbt.View
         {
             int maxCp = s.HighestControlPoint;
             for (int c = 0; c <= maxCp; c++)
-                if (s.ControlPoint(c).ModelObject is SceneModelObject smo)
+            {
+                var cp = s.ControlPoint(c);
+                if (cp.Model is UnityParticleModel upm) _ = upm.Geometry;
+                if (cp.ModelObject is SceneModelObject smo)
                 {
                     smo.BeginFrame(snapshotFrame);
                     snapshottedModels.Add(smo);
                 }
+            }
+            for (int i = 0; i < s.Children.Count; i++) SnapshotBoundModels(s.Children[i]);
         }
 
         /// <summary>Model renderers draw through scene objects (VRF model scene nodes), placed once a frame.</summary>
@@ -501,16 +625,16 @@ namespace Fbt.View
             for (int i = 0; i < children.Count; i++) Wants(children[i], ref depth, ref color);
         }
 
-        /// <summary>Whole-tree particle bounds (positions grown by radii plus trail margin) for distance fade and frustum culling.</summary>
+        /// <summary>Whole-tree particle bounds (positions grown by scaled radii and trail length) for distance fade and frustum culling.</summary>
         static void UpdateBounds(Effect effect)
         {
             float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
             float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
             bool any = false;
             ExpandBounds(effect.System, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ, ref any);
-            if (!any) return;
-            effect.BoundsMin = new Num.Vector3(minX - BoundsTrailMargin, minY - BoundsTrailMargin, minZ - BoundsTrailMargin);
-            effect.BoundsMax = new Num.Vector3(maxX + BoundsTrailMargin, maxY + BoundsTrailMargin, maxZ + BoundsTrailMargin);
+            if (!any) { effect.HasBounds = false; return; }
+            effect.BoundsMin = new Num.Vector3(minX, minY, minZ);
+            effect.BoundsMax = new Num.Vector3(maxX, maxY, maxZ);
             effect.HasBounds = true;
         }
 
@@ -522,12 +646,23 @@ namespace Fbt.View
             if (count > 0)
             {
                 any = true;
+                float rScale = 1f, trailPad = 0f;
+                var renderers = s.Definition.Renderers;
+                for (int rIdx = 0; rIdx < renderers.Count; rIdx++)
+                {
+                    if (renderers[rIdx] is FunctionRenderer fr)
+                    {
+                        float rs = System.MathF.Abs(fr.RadiusScale.Eval(s));
+                        if (rs > rScale) rScale = rs;
+                        if (fr is RenderTrails tr && tr.MaxLength > trailPad) trailPad = tr.MaxLength;
+                    }
+                }
                 var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
                 var radius = b.TryFloats(Field.Radius); float cRadius = b.ConstantFloats[(int)Field.Radius];
                 for (int i = 0; i < count; i++)
                 {
                     var p = pos != null ? pos[i] : cPos;
-                    float r = System.MathF.Abs(radius != null ? radius[i] : cRadius);
+                    float r = System.MathF.Abs(radius != null ? radius[i] : cRadius) * rScale + trailPad;
                     float x0 = p.X - r, y0 = p.Y - r, z0 = p.Z - r;
                     float x1 = p.X + r, y1 = p.Y + r, z1 = p.Z + r;
                     if (x0 < minX) minX = x0; if (y0 < minY) minY = y0; if (z0 < minZ) minZ = z0;
@@ -555,6 +690,7 @@ namespace Fbt.View
             Shader.SetGlobalVector(IdVfxCameraForward, g.CameraForward);
             Shader.SetGlobalFloat(IdVfxMetersPerUnit, g.MetersPerUnit);
             Shader.SetGlobalFloat(IdVfxScreenSpace, 0f);
+            if (g.SheetCache != null) Shader.SetGlobalTexture(IdSheetCache, g.SheetCache);
             Shader.SetGlobalFloat(IdSheetCacheHeight, g.SheetCacheHeight);
         }
 
@@ -647,10 +783,30 @@ namespace Fbt.View
                 totalCards += ef.Cards.Count;
                 totalTrails += ef.Trails.Count;
                 totalRopes += ef.Ropes.Count;
+            }
+            batch.Cards.EnsureCapacity(totalCards);
+            batch.Trails.EnsureCapacity(totalTrails);
+            batch.Ropes.EnsureCapacity(totalRopes);
+
+            // Phase 1: Pack non-commutative world-space draws in exact back-to-front order; collect commutative
+            // ADD/LIGHTEN static-uniform draws across all effects into Phase 2 so identical bolts merge into 1 draw call.
+            // shortcut: batched ADD/LIGHTEN draws render after ALPHA/MOD2X draws so 32+ interleaved lightning bolts batch instead of flushing per bolt.
+            int worldDrawIdx = 0, screenDrawIdx = 0;
+            bool hasScreenSpace = false;
+
+            for (int e = 0; e < visibleEffects.Count; e++)
+            {
+                var ef = fillPool[e];
                 for (int d = 0; d < ef.Draws.Count; d++)
                 {
                     var fd = ef.Draws[d];
-                    if (!fd.ScreenSpace && fd.Card.CanBatch)
+                    if (fd.ScreenSpace)
+                    {
+                        hasScreenSpace = true;
+                        unbatchedDraws.Add((e, fd));
+                        continue;
+                    }
+                    if (fd.Card.CanBatch)
                     {
                         if (!activeBatchMap.TryGetValue(fd.Card, out var group))
                         {
@@ -670,51 +826,29 @@ namespace Fbt.View
                         }
                         group.TotalVertices += fd.VertexCount;
                         group.Slices.Add(new BatchSlice { Fill = ef, LocalStart = fd.LocalStart, LocalCount = fd.LocalCount });
+                        continue;
                     }
-                    else
+                    int globalStart = AppendSlice(batch, ef, fd.Variant, fd.LocalStart, fd.LocalCount);
+                    if (fd.Card.HasStaticUniforms)
                     {
-                        unbatchedDraws.Add((e, fd));
+                        var entry = GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant);
+                        if (entry == null) continue;
+                        batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
+                        continue;
                     }
+                    context.EffectAlpha = visibleEffects[e].alpha;
+                    context.ScreenSpaceView = null;
+                    var u = sharedUniforms;
+                    fd.Card.Uniforms(fd.System, context, u);
+                    var p = batch.WorldBlock(worldDrawIdx);
+                    if (!BindLayers(p, fd.Card)) continue;
+                    SetUniforms(p, u);
+                    batch.Draws.Add(new DrawCall { Material = MaterialFor(u, fd.Variant), Properties = p, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant });
+                    worldDrawIdx++;
                 }
             }
-            batch.Cards.EnsureCapacity(totalCards);
-            batch.Trails.EnsureCapacity(totalTrails);
-            batch.Ropes.EnsureCapacity(totalRopes);
 
-            var screenCamPos = new Vector4(screenView.Location.X, screenView.Location.Y, screenView.Location.Z, 0f);
-            var screenCamFwd = new Vector4(screenView.Forward.X, screenView.Forward.Y, screenView.Forward.Z, 0f);
-            Matrix4x4 screenViewProj = default;
-            bool screenProjReady = false;
-
-            // Phase 1: Pack unbatched world-space draws in exact back-to-front order (screen-space deferred to Phase 3).
-            int worldDrawIdx = 0, screenDrawIdx = 0;
-            bool hasScreenSpace = false;
-            for (int i = 0; i < unbatchedDraws.Count; i++)
-            {
-                var (e, fd) = unbatchedDraws[i];
-                if (fd.ScreenSpace) { hasScreenSpace = true; continue; }
-                var ef = fillPool[e];
-                int globalStart = AppendSlice(batch, ef, fd.Variant, fd.LocalStart, fd.LocalCount);
-                if (fd.Card.HasStaticUniforms)
-                {
-                    var entry = GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant);
-                    if (entry == null) continue;
-                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
-                    continue;
-                }
-                context.EffectAlpha = visibleEffects[e].alpha;
-                context.ScreenSpaceView = null;
-                var u = sharedUniforms;
-                fd.Card.Uniforms(fd.System, context, u);
-                var p = batch.WorldBlock(worldDrawIdx);
-                if (!BindLayers(p, fd.Card)) continue;
-                SetUniforms(p, u);
-                batch.Draws.Add(new DrawCall { Material = MaterialFor(u, fd.Variant), Properties = p, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant });
-                worldDrawIdx++;
-            }
-
-            // Phase 2: Merge commutative ADD/LIGHTEN/MOD2X static-uniform renderers into 1 DrawCall per SpriteCard.
-            // shortcut: batched ADD/LIGHTEN/MOD2X draws render after non-commutative ALPHA draws so 32+ identical bolts merge into one draw call.
+            // Phase 2: Emit batched commutative ADD/LIGHTEN draws (1 DrawCall per SpriteCard, preserving first-seen order).
             for (int g = 0; g < activeBatches.Count; g++)
             {
                 var group = activeBatches[g];
@@ -725,9 +859,14 @@ namespace Fbt.View
                     AppendSlice(batch, sl.Fill, group.Variant, sl.LocalStart, sl.LocalCount);
                 }
                 var entry = GetOrCreateStaticBlock(batch, group.Card, group.SampleSystem, group.Variant);
-                if (entry == null) continue;
-                batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true });
+                if (entry != null)
+                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true });
             }
+
+            var screenCamPos = new Vector4(screenView.Location.X, screenView.Location.Y, screenView.Location.Z, 0f);
+            var screenCamFwd = new Vector4(screenView.Forward.X, screenView.Forward.Y, screenView.Forward.Z, 0f);
+            Matrix4x4 screenViewProj = default;
+            bool screenProjReady = false;
 
             // Phase 3: Screen-space effects last, over the scene.
             if (hasScreenSpace)
@@ -735,7 +874,6 @@ namespace Fbt.View
                 for (int i = 0; i < unbatchedDraws.Count; i++)
                 {
                     var (e, fd) = unbatchedDraws[i];
-                    if (!fd.ScreenSpace) continue;
                     var ef = fillPool[e];
                     int globalStart = AppendSlice(batch, ef, fd.Variant, fd.LocalStart, fd.LocalCount);
                     context.EffectAlpha = visibleEffects[e].alpha;
@@ -765,10 +903,10 @@ namespace Fbt.View
             bool cardChanged = Upload(ref batch.CardBuffer, batch.Cards, CardStride);
             bool trailChanged = Upload(ref batch.TrailBuffer, batch.Trails, TrailStride);
             bool ropeChanged = Upload(ref batch.RopeBuffer, batch.Ropes, RopeStride);
-            UploadSheetCache();
+            bool sheetChanged = UploadSheetCache();
 
-            // Rebind cached static blocks only when a GraphicsBuffer was created or grew; dynamic draws bind every frame.
-            if (cardChanged || trailChanged || ropeChanged)
+            // Rebind cached static blocks when a GraphicsBuffer or sheetTexture was created or grew; dynamic draws bind every frame.
+            if (cardChanged || trailChanged || ropeChanged || sheetChanged)
             {
                 foreach (var entry in batch.StaticBlocks.Values)
                 {
@@ -778,6 +916,7 @@ namespace Fbt.View
                         entry.Block.SetBuffer(IdRecords, buf);
                         entry.BoundBuffer = buf;
                     }
+                    if (sheetTexture != null) entry.Block.SetTexture(IdSheetCache, sheetTexture);
                 }
             }
             for (int i = 0; i < batch.Draws.Count; i++)
@@ -786,6 +925,7 @@ namespace Fbt.View
                 if (d.Static) continue;
                 var buf = d.Variant == 1 ? batch.CardBuffer : d.Variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
                 d.Properties.SetBuffer(IdRecords, buf);
+                if (sheetTexture != null) d.Properties.SetTexture(IdSheetCache, sheetTexture);
             }
 
             globals = new CameraGlobals
@@ -869,7 +1009,7 @@ namespace Fbt.View
         {
             var def = effect.System.Definition;
             within = true;
-            if (def.InfiniteBounds || !effect.HasBounds) return 1f;
+            if (def.IsScreenSpaceEffect || def.InfiniteBounds || !effect.HasBounds) return 1f;
             var nearest = Num.Vector3.Clamp(view.Location, effect.BoundsMin, effect.BoundsMax);
             float d2 = Num.Vector3.DistanceSquared(nearest, view.Location);
             if (def.MaxDrawDistanceSquared != float.MaxValue && d2 >= def.MaxDrawDistanceSquared) { within = false; return 0f; }
@@ -911,6 +1051,7 @@ namespace Fbt.View
                 entry.BoundBuffer = existingBuf;
             }
             else entry.BoundBuffer = null;
+            if (sheetTexture != null) entry.Block.SetTexture(IdSheetCache, sheetTexture);
             batch.StaticBlocks[card] = entry;
             return entry;
         }
@@ -1031,38 +1172,45 @@ namespace Fbt.View
             p.SetFloatArray(IdLayerClamp, f);
         }
 
-        void UploadSheetCache()
+        bool UploadSheetCache()
         {
             var cache = context.Sheets;
             int height = Mathf.Max(1, cache.Height);
+            bool reallocated = false;
             if (sheetTexture == null || sheetTexture.height != height)
             {
-                if (sheetTexture != null) Destroy(sheetTexture);
+                // Defer destruction until next LateUpdate so earlier cameras' RenderGraph passes keep reading their recorded sheet.
+                if (sheetTexture != null) retiredSheets.Add(sheetTexture);
                 sheetTexture = new Texture2D(SheetCache.Columns, height, GraphicsFormat.R16G16B16A16_UNorm, TextureCreationFlags.None)
                 {
                     filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "VFX sheet cache",
                 };
                 Shader.SetGlobalTexture(IdSheetCache, sheetTexture);
                 sheetVersion = -1;
+                reallocated = true;
             }
-            if (sheetVersion == cache.Version || cache.Height == 0) return;
+            if (sheetVersion == cache.Version || cache.Height == 0) return reallocated;
             sheetTexture.SetPixelData(cache.Texels, 0);
             sheetTexture.Apply(false);
             sheetVersion = cache.Version;
+            return reallocated;
         }
 
         /// <summary>VRF SpritecardStateScope: blend by output mode, depth by the z buffering settings, both faces.</summary>
-        Material MaterialFor(SpritecardUniforms u, int variant)
+        Material MaterialFor(SpritecardUniforms u, int variant) =>
+            MaterialFor(u.BlendMode, u.Opaque, u.DepthTest, u.ReverseDepthTest, variant);
+
+        Material MaterialFor(ParticleBlendMode blendMode, bool opaque, bool depthTest, bool reverseDepthTest, int variant)
         {
             UnityEngine.Rendering.BlendMode src, dst;
             var op = UnityEngine.Rendering.BlendOp.Add;
-            if (u.Opaque) { src = UnityEngine.Rendering.BlendMode.One; dst = UnityEngine.Rendering.BlendMode.Zero; }
-            else if (u.BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X) { src = UnityEngine.Rendering.BlendMode.DstColor; dst = UnityEngine.Rendering.BlendMode.SrcColor; }
-            else if (u.BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN) { src = dst = UnityEngine.Rendering.BlendMode.One; op = UnityEngine.Rendering.BlendOp.Max; }
+            if (opaque) { src = UnityEngine.Rendering.BlendMode.One; dst = UnityEngine.Rendering.BlendMode.Zero; }
+            else if (blendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X) { src = UnityEngine.Rendering.BlendMode.DstColor; dst = UnityEngine.Rendering.BlendMode.SrcColor; }
+            else if (blendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN) { src = dst = UnityEngine.Rendering.BlendMode.One; op = UnityEngine.Rendering.BlendOp.Max; }
             else { src = UnityEngine.Rendering.BlendMode.One; dst = UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha; }
-            var ztest = !u.DepthTest ? UnityEngine.Rendering.CompareFunction.Always
-                : u.ReverseDepthTest ? UnityEngine.Rendering.CompareFunction.Greater : UnityEngine.Rendering.CompareFunction.LessEqual;
-            int zwrite = u.Opaque ? 1 : 0;
+            var ztest = !depthTest ? UnityEngine.Rendering.CompareFunction.Always
+                : reverseDepthTest ? UnityEngine.Rendering.CompareFunction.Greater : UnityEngine.Rendering.CompareFunction.LessEqual;
+            int zwrite = opaque ? 1 : 0;
             var key = ((int)src, (int)dst, (int)op, (int)ztest, zwrite, variant);
             if (materials.TryGetValue(key, out var m)) return m;
             m = new Material(spritecardShader) { name = "VFX spritecard" };

@@ -661,8 +661,7 @@ namespace Fbt.Vfx
         /// <summary>True when multiple instances of this renderer can merge into one draw call (commutative blend, static uniforms).</summary>
         public bool CanBatch => HasStaticUniforms && !Refract && !IsOpaque
             && (BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD
-                || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN
-                || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X);
+                || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN);
 
         protected SpriteCard(Kv kv, string defaultTexture) : base(kv)
         {
@@ -1027,12 +1026,14 @@ namespace Fbt.Vfx
                     return QuadBasis(new Vector3(0f, -1f, 0f), Vector3.UnitX, roll, yaw);
                 case ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL:
                 {
-                    var reference = MathF.Abs(normal.Z) > 0.1f ? new Vector3(0f, -1f, 0f) : Vector3.UnitZ;
-                    var up = Vector3.Normalize(Vector3.Cross(normal, reference));
-                    return QuadBasis(Vector3.Cross(up, normal), up, roll, yaw);
+                    var n = SafeNormalize(normal, Vector3.UnitZ, 1e-12f);
+                    var reference = MathF.Abs(n.Z) > 0.1f ? new Vector3(0f, -1f, 0f) : Vector3.UnitZ;
+                    var up = SafeNormalize(Vector3.Cross(n, reference), Vector3.UnitY, 1e-12f);
+                    return QuadBasis(Vector3.Cross(up, n), up, roll, yaw);
                 }
                 case ParticleOrientation.PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL:
                 {
+                    if (normal.LengthSquared() < 1e-12f) return (view.Right, view.Up);
                     var n = Vector3.Normalize(normal);
                     var w = Vector3.Cross(n, view.Forward);
                     if (w.LengthSquared() < 1e-12f) return (view.Right, view.Up);

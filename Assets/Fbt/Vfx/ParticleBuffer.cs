@@ -194,15 +194,16 @@ namespace Fbt.Vfx
             if (Count >= allocated) Grow();
             int i = Count++;
             if (boneIndices != null) boneIndices[i] = ulong.MaxValue;
+            if (initialBoneIndices != null) initialBoneIndices[i] = ulong.MaxValue;
             for (int a = 0; a < activeFloatCount; a++)
             {
                 int f = activeFloats[a];
-                floats[f][i] = ConstantFloats[f];
+                floats[f][i] = initialFloats[f][i] = ConstantFloats[f];
             }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
-                vectors[f][i] = ConstantVectors[f];
+                vectors[f][i] = initialVectors[f][i] = ConstantVectors[f];
             }
             for (int c = 0; c < columns.Count; c++) columns[c].values[i] = columns[c].initial;
             return i;

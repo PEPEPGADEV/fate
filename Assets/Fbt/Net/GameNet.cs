@@ -57,7 +57,8 @@ namespace Fbt.Net
         const int BroadcastOverhead = 64;
         SnapshotAssembler snapshots;
         Simulation server;
-        Order queuedOrder;
+        readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
+        bool hadRemotePeer;
 
         public NetworkManager Network => network;
         /// <summary>Client mirror with the own unit predicted; null while not connected.</summary>
@@ -71,8 +72,8 @@ namespace Fbt.Net
             get => server != null && server.Wtf;
             set { if (server != null) server.Wtf = value; }
         }
-        /// <summary>Slow-motion preview is allowed only for a local host alone in its match.</summary>
-        public bool CanPreview => network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1;
+        /// <summary>Slow-motion preview is allowed only for a local host that has stayed solo in its match.</summary>
+        public bool CanPreview => !hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1;
 
         /// <summary>
         /// Slow-motion preview: Unity time and the FishNet tick slow together, so simulation steps and
@@ -90,7 +91,8 @@ namespace Fbt.Net
                 if (value != 1f && !CanPreview) return;
                 previewSpeed = value;
                 Time.timeScale = value;
-                if (network != null) network.TimeManager.SetTickRate((ushort)Mathf.RoundToInt(Simulation.TickRate * value));
+                if (network != null && network.TimeManager != null)
+                    network.TimeManager.SetTickRate((ushort)Mathf.RoundToInt(Simulation.TickRate * value));
             }
         }
         float previewSpeed = 1f;
@@ -127,6 +129,14 @@ namespace Fbt.Net
             return true;
         }
 
+        public bool RestoreTestHeroes()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            server.RestoreTrainingUnits();
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
         void SwitchTestHero(Player player, Unit unit)
         {
             player.Unit = unit;
@@ -135,7 +145,7 @@ namespace Fbt.Net
 
         void RefreshTestControl(Player player)
         {
-            queuedOrder = Order.None;
+            queuedOrders.Clear();
             stateBuffer.SetLength(0);
             using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true)) server.WriteState(writer);
             uint discarded = Client.ResetControl(stateBuffer.ToArray(), player.Unit.Id, Time.timeAsDouble);
@@ -153,8 +163,8 @@ namespace Fbt.Net
         /// <summary>Raised after a server snapshot was applied to the client mirror.</summary>
         public event Action SnapshotApplied;
 
-        /// <summary>The order goes out with the next tick; a later call in the same tick replaces it.</summary>
-        public void QueueOrder(Order order) => queuedOrder = order;
+        /// <summary>Queues an order for the next client tick; continuous movement never overwrites queued casts.</summary>
+        public void QueueOrder(Order order, bool continuous = false) => queuedOrders.Enqueue(order, continuous);
 
         void Awake()
         {
@@ -166,7 +176,7 @@ namespace Fbt.Net
         static void LoadHeroData()
         {
             // Created by ChatGPT/Codex.
-            foreach (var hero in new[] { Loadouts.Ikki, Loadouts.Zenitsu })
+            foreach (var hero in Loadouts.PlayableHeroes)
             foreach (var file in new[] { hero, hero + "_abilities" })
             {
                 string path = $"npc/heroes/{hero}/{file}.kv";
@@ -207,17 +217,29 @@ namespace Fbt.Net
 
         void OnServerState(ServerConnectionStateArgs args)
         {
-            if (args.ConnectionState == LocalConnectionState.Started) server = new Simulation();
+            if (args.ConnectionState == LocalConnectionState.Started)
+            {
+                server = new Simulation();
+                hadRemotePeer = false;
+            }
             else if (args.ConnectionState == LocalConnectionState.Stopped)
             {
                 server = null;
+                hadRemotePeer = false;
                 players.Clear();
             }
         }
 
         void OnRemoteState(NetworkConnection conn, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState == RemoteConnectionState.Stopped)
+            if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
+            {
+                hadRemotePeer = true;
+                if (previewSpeed != 1f) PreviewSpeed = 1f;
+                foreach (var player in players)
+                    if (player.Unit != player.HomeUnit) SwitchTestHero(player, player.HomeUnit);
+            }
+            else if (args.ConnectionState == RemoteConnectionState.Stopped)
             {
                 // shortcut: the unit of a player who left stays in the world, idle.
                 players.RemoveAll(p => p.Connection == conn);
@@ -252,7 +274,11 @@ namespace Fbt.Net
                 Client = new ClientPrediction();
                 snapshots = new SnapshotAssembler();
             }
-            else if (args.ConnectionState == LocalConnectionState.Stopped) Client = null;
+            else if (args.ConnectionState == LocalConnectionState.Stopped)
+            {
+                Client = null;
+                queuedOrders.Clear();
+            }
         }
 
         void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
@@ -267,14 +293,22 @@ namespace Fbt.Net
         {
             if (Client == null) return;
             var state = snapshots.Add(msg.Chunk);
-            if (state != null && Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.timeAsDouble))
-                SnapshotApplied?.Invoke();
+            if (state == null) return;
+            try
+            {
+                if (Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.timeAsDouble))
+                    SnapshotApplied?.Invoke();
+            }
+            catch (InvalidDataException ex)
+            {
+                Debug.LogWarning($"Dropped invalid snapshot: {ex.Message}");
+            }
         }
 
         void OnTick()
         {
             if (server != null) ServerTick();
-            if (Client != null && network.ClientManager.Started) ClientTick();
+            if (Client != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated) ClientTick();
         }
 
         void ServerTick()
@@ -285,12 +319,10 @@ namespace Fbt.Net
 
             stateBuffer.SetLength(0);
             using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true))
-                server.WriteState(writer);
+                server.WriteState(writer, includeHistory: false);
             // Each chunk must fit one unreliable packet: FishNet sends a larger message split on the reliable channel.
             var chunks = SnapshotChunks.Split(stateBuffer.ToArray(), network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
 
-            // shortcut: the full state every tick (~310 bytes per hero, 2 chunks from 4 heroes); deltas or 30 Hz
-            // snapshots if the host's upload is short (6 heroes: ~0.6 MB/s).
             foreach (var p in players)
             {
                 // FishNet authenticates a connection a moment after it starts; until then it cannot receive.
@@ -303,8 +335,7 @@ namespace Fbt.Net
 
         void ClientTick()
         {
-            Client.Tick(queuedOrder);
-            queuedOrder = Order.None;
+            Client.Tick(queuedOrders.DequeueTick());
             network.ClientManager.Broadcast(new InputBroadcast { Frames = InputPacket.Write(Client.Pending) }, Channel.Unreliable);
             ClientTicked?.Invoke();
         }

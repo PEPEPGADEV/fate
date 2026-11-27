@@ -125,10 +125,8 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var offset = target.Point - caster.Position;
-            float dist = offset.Length();
-            if (dist <= 0f) return;
-            var destination = dist > Range ? caster.Position + offset / dist * Range : target.Point;
+            if (!Simulation.TryDirection(caster.Position, target.Point, out var dir, out double dist)) return;
+            var destination = dist > Range ? caster.Position + dir * Range : target.Point;
             sim.StartDash(caster, this, destination, Speed, DashParams.Default(HitRadius));
         }
 

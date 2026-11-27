@@ -15,24 +15,44 @@ namespace Fbt.Core
         public const double MinDelayTicks = SnapshotChunks.TicksPerSnapshot;
         public const double MaxDelayTicks = 0.25 * Simulation.TickRate;
         const double MarginTicks = 0.01 * Simulation.TickRate;
-        // ~3 s of snapshots for the jitter estimate.
-        const int Window = 3 * Simulation.TickRate;
+        // ~3 s of snapshots at actual snapshot cadence (30 Hz).
+        const int Window = 3 * (Simulation.TickRate / SnapshotChunks.TicksPerSnapshot);
         // Shrink slowly so one quiet second does not undo the buffer a spike needed.
         const double ShrinkRate = 0.02;
         // Render clock drifts toward its target by at most this fraction of normal speed.
         const double MaxRateCorrection = 0.1;
         const double SnapTicks = Simulation.TickRate / 3.0;
+        // Distance/height jump beyond a fast 2-tick dash (10000 u/s * 2/60 s = 333 u) snaps instead of gliding.
+        const float TeleportDistanceSq = 600f * 600f;
+        const float TeleportHeightDelta = 600f;
         // One second of samples, well past MaxDelayTicks.
-        const int HistoryLength = Simulation.TickRate;
+        const int HistoryLength = Simulation.TickRate / SnapshotChunks.TicksPerSnapshot + 4;
 
-        readonly Dictionary<int, List<(long tick, Vector2 position)>> history =
-            new Dictionary<int, List<(long, Vector2)>>();
+        readonly struct SamplePoint
+        {
+            public readonly long Tick;
+            public readonly Vector2 Position;
+            public readonly float Height;
+            public readonly bool Teleported;
+
+            public SamplePoint(long tick, Vector2 position, float height, bool teleported)
+            {
+                Tick = tick;
+                Position = position;
+                Height = height;
+                Teleported = teleported;
+            }
+        }
+
+        readonly Dictionary<int, List<SamplePoint>> history = new Dictionary<int, List<SamplePoint>>();
+        readonly Dictionary<int, (long blinkTick, int comboBlink)> lastBlinks = new Dictionary<int, (long, int)>();
         // Server states as received, oldest first; World is read from the newest one at or before RenderTick.
         readonly List<(long tick, byte[] state)> states = new List<(long, byte[])>();
         // Arrival time minus the tick's nominal time; its spread is the jitter.
         readonly Queue<double> lateness = new Queue<double>();
         double minLateness;
         double lastNow = double.NaN;
+        double lastRecordNow = double.NaN;
         long latestTick = -1;
         long worldTick = -1;
 
@@ -52,22 +72,64 @@ namespace Fbt.Core
 
         /// <param name="world">The server state as received, before any local prediction.</param>
         /// <param name="now">Local time in seconds when the snapshot arrived.</param>
-        public void Record(Simulation world, int ownUnitId, double now)
+        /// <param name="rawState">Optional raw snapshot bytes to avoid re-serializing <paramref name="world"/>.</param>
+        public void Record(Simulation world, int ownUnitId, double now, byte[] rawState = null)
         {
             if (world.Tick <= latestTick) return;
+            RecordCore(world, ownUnitId, now, rawState);
+        }
+
+        /// <summary>Resets remote timelines on a local training hero switch, including same-tick switches.</summary>
+        internal void ResetForControlSwitch(Simulation world, int ownUnitId, double now, byte[] rawState)
+        {
+            history.Clear();
+            lastBlinks.Clear();
+            states.Clear();
+            latestTick = -1;
+            worldTick = -1;
+            RecordCore(world, ownUnitId, now, rawState);
+            RenderTick = world.Tick;
+            UpdateWorld();
+        }
+
+        void RecordCore(Simulation world, int ownUnitId, double now, byte[] rawState)
+        {
             latestTick = world.Tick;
             foreach (var u in world.Units)
             {
                 if (u.Id == ownUnitId) continue;
                 if (!history.TryGetValue(u.Id, out var samples))
-                    history[u.Id] = samples = new List<(long, Vector2)>();
-                samples.Add((world.Tick, u.Position));
+                    history[u.Id] = samples = new List<SamplePoint>();
+                float height = world.UnitHeight(u);
+                int comboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0;
+                bool teleported = false;
+                if (samples.Count > 0)
+                {
+                    var prev = samples[samples.Count - 1];
+                    lastBlinks.TryGetValue(u.Id, out var prevBlinks);
+                    teleported = u.LastBlinkTick > prevBlinks.blinkTick
+                        || comboBlink > prevBlinks.comboBlink
+                        || Vector2.DistanceSquared(prev.Position, u.Position) > TeleportDistanceSq
+                        || MathF.Abs(height - prev.Height) > TeleportHeightDelta;
+                }
+                lastBlinks[u.Id] = (u.LastBlinkTick, comboBlink);
+                samples.Add(new SamplePoint(world.Tick, u.Position, height, teleported));
                 if (samples.Count > HistoryLength) samples.RemoveAt(0);
             }
-            var stream = new MemoryStream();
-            using (var w = new BinaryWriter(stream)) world.WriteState(w);
-            states.Add((world.Tick, stream.ToArray()));
+
+            byte[] stateBytes = rawState;
+            if (stateBytes == null)
+            {
+                var stream = new MemoryStream();
+                using (var w = new BinaryWriter(stream)) world.WriteState(w);
+                stateBytes = stream.ToArray();
+            }
+            states.Add((world.Tick, stateBytes));
             if (states.Count > HistoryLength) states.RemoveAt(0);
+
+            // Reset jitter window after an OS/alt-tab pause so a single freeze does not pin DelayTicks for seconds.
+            if (!double.IsNaN(lastRecordNow) && now - lastRecordNow > 0.5) lateness.Clear();
+            lastRecordNow = now;
 
             lateness.Enqueue(now - world.Tick * (double)Simulation.TickDt);
             if (lateness.Count > Window) lateness.Dequeue();
@@ -118,22 +180,46 @@ namespace Fbt.Core
             }
         }
 
-        public bool TryGetPosition(int unitId, out Vector2 position)
+        public bool TryGetPosition(int unitId, out Vector2 position) => Sample(unitId, RenderTick, out position, out _);
+
+        public bool TryGetHeight(int unitId, out float height) => Sample(unitId, RenderTick, out _, out height);
+
+        /// <summary>Samples recorded server positions at a specific tick so ClientPrediction can hydrate rewind history.</summary>
+        internal bool SamplePositionAtTick(int unitId, long tick, out Vector2 position) =>
+            Sample(unitId, tick, out position, out _);
+
+        bool Sample(int unitId, double sampleTick, out Vector2 position, out float height)
         {
             position = default;
-            if (double.IsNaN(RenderTick) || !history.TryGetValue(unitId, out var samples) || samples.Count == 0)
+            height = 0f;
+            if (double.IsNaN(sampleTick) || !history.TryGetValue(unitId, out var samples) || samples.Count == 0)
                 return false;
 
             // No extrapolation: past the newest sample the unit waits there.
-            if (RenderTick <= samples[0].tick) position = samples[0].position;
-            else if (RenderTick >= samples[samples.Count - 1].tick) position = samples[samples.Count - 1].position;
+            if (sampleTick <= samples[0].Tick) { position = samples[0].Position; height = samples[0].Height; }
+            else if (sampleTick >= samples[samples.Count - 1].Tick)
+            {
+                var last = samples[samples.Count - 1];
+                position = last.Position;
+                height = last.Height;
+            }
             else
             {
                 int i = 1;
-                while (samples[i].tick < RenderTick) i++;
-                var (t0, p0) = samples[i - 1];
-                var (t1, p1) = samples[i];
-                position = Vector2.Lerp(p0, p1, (float)((RenderTick - t0) / (t1 - t0)));
+                while (samples[i].Tick < sampleTick) i++;
+                var s0 = samples[i - 1];
+                var s1 = samples[i];
+                if (s1.Teleported)
+                {
+                    position = sampleTick >= s1.Tick ? s1.Position : s0.Position;
+                    height = sampleTick >= s1.Tick ? s1.Height : s0.Height;
+                }
+                else
+                {
+                    float alpha = (float)((sampleTick - s0.Tick) / (s1.Tick - s0.Tick));
+                    position = Vector2.Lerp(s0.Position, s1.Position, alpha);
+                    height = s0.Height + (s1.Height - s0.Height) * alpha;
+                }
             }
             return true;
         }

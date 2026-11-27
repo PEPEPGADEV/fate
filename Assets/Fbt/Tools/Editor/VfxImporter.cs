@@ -63,6 +63,7 @@ namespace Fbt.Tools
                 }
 
                 var (effects, missing) = Closure(particleCache);
+                var preservedStock = BackupStockSkinAssets();
                 EditorUtility.DisplayProgressBar("VFX import", $"Copying {effects.Count} effects", 0.3f);
                 if (Directory.Exists(OutRoot)) Directory.Delete(OutRoot, true);
                 foreach (var path in effects)
@@ -80,6 +81,7 @@ namespace Fbt.Tools
 
                 EditorUtility.DisplayProgressBar("VFX import", "Models and override materials", 0.8f);
                 var missingMaterials = CopyOverrideMaterials(effects);
+                RestoreStockSkinAssets(preservedStock);
                 AssetDatabase.Refresh();
                 var table = WriteModelTable();
 
@@ -162,6 +164,56 @@ namespace Fbt.Tools
             return missing;
         }
 
+        /// <summary>Preserves stock skin .vmat.txt and textures referenced by ParticleModelSkins prefabs across full OutRoot rebuilds.</summary>
+        static List<(string relPath, string backupPath)> BackupStockSkinAssets()
+        {
+            var backedUp = new List<(string, string)>();
+            if (!Directory.Exists(OutRoot)) return backedUp;
+            string backupRoot = Path.Combine(Cache, "stock_skins");
+            if (Directory.Exists(backupRoot)) Directory.Delete(backupRoot, true);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Save(string rel)
+            {
+                rel = rel.Replace('\\', '/').TrimStart('/');
+                if (!seen.Add(rel)) return;
+                string src = Path.Combine(OutRoot, rel);
+                if (!File.Exists(src)) return;
+                string dst = Path.Combine(backupRoot, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(src, dst, true);
+                backedUp.Add((rel, dst));
+            }
+            foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                var skins = prefab != null ? prefab.GetComponent<Fbt.View.ParticleModelSkins>() : null;
+                if (skins?.Materials == null) continue;
+                foreach (var vmat in skins.Materials)
+                {
+                    if (string.IsNullOrEmpty(vmat)) continue;
+                    string vmatRel = vmat.ToLowerInvariant() + ".txt";
+                    Save(vmatRel);
+                    string vmatFile = Path.Combine(OutRoot, vmatRel);
+                    if (!File.Exists(vmatFile)) continue;
+                    string text = File.ReadAllText(vmatFile);
+                    foreach (Match t in Regex.Matches(text, "\"?Texture\\w+\"?\\s+\"([^\"]+\\.(png|tga|jpg))\""))
+                        Save(t.Groups[1].Value.ToLowerInvariant());
+                }
+            }
+            return backedUp;
+        }
+
+        static void RestoreStockSkinAssets(List<(string relPath, string backupPath)> backedUp)
+        {
+            foreach (var (rel, src) in backedUp)
+            {
+                string dst = Path.Combine(OutRoot, rel);
+                if (File.Exists(dst)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(src, dst, true);
+            }
+        }
+
         const string ModelTablePath = OutRoot + "/models.asset";
 
         /// <summary>
@@ -187,9 +239,10 @@ namespace Fbt.Tools
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                if (prefab == null) continue;
                 var stock = prefab.GetComponent<Fbt.View.ParticleModelSkins>();
                 if (stock != null && !string.IsNullOrEmpty(stock.SourcePath))
-                    table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = stock.SourcePath, model = prefab });
+                    table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = stock.SourcePath.ToLowerInvariant(), model = prefab });
             }
             AssetDatabase.DeleteAsset(ModelTablePath);
             AssetDatabase.CreateAsset(table, ModelTablePath);
@@ -220,7 +273,7 @@ namespace Fbt.Tools
             var fromCore = fromDota.Where(t =>
             {
                 string stem = Path.Combine(texCache, t.Substring(0, t.Length - ".vtex_c".Length));
-                return !File.Exists(stem + ".png") && !File.Exists(stem + ".tga") && !File.Exists(stem + ".mks");
+                return !File.Exists(stem + ".png") && !File.Exists(stem + ".mks");
             }).ToList();
             for (int k = 0; k < fromCore.Count; k += 40)
                 RunCli($"-i \"{CorePak}\" -f \"{string.Join(",", fromCore.Skip(k).Take(40))}\" -d -o \"{texCache}\"");
@@ -316,7 +369,7 @@ namespace Fbt.Tools
             SheetSequence seq = null;
             float time = 0f;
             Vector4 cropped = default;
-            var num = @"(-?[\d.]+)";
+            var num = @"(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)";
             var rect = new Regex($@"\{{ \( {num}, {num} \), \( {num}, {num} \) \}}");
             foreach (var raw in dump.Split('\n'))
             {
@@ -344,8 +397,9 @@ namespace Fbt.Tools
         {
             var psi = new ProcessStartInfo(Cli, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var p = Process.Start(psi);
+            p.ErrorDataReceived += (_, __) => { };
+            p.BeginErrorReadLine();
             string output = p.StandardOutput.ReadToEnd();
-            p.StandardError.ReadToEnd();
             p.WaitForExit();
             return output;
         }
@@ -434,8 +488,10 @@ namespace Fbt.Tools
                 RedirectStandardError = true,
             };
             using var p = Process.Start(psi);
+            var err = new StringBuilder();
+            p.ErrorDataReceived += (_, e) => { if (e.Data != null) err.AppendLine(e.Data); };
+            p.BeginErrorReadLine();
             p.StandardOutput.ReadToEnd();
-            string err = p.StandardError.ReadToEnd();
             p.WaitForExit();
             if (p.ExitCode != 0) Debug.LogWarning($"Source2Viewer-CLI {args}\n{err}");
         }

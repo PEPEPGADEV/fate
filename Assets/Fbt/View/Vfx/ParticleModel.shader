@@ -24,6 +24,7 @@ Shader "Fbt/ParticleModel"
         _RimPower ("Ghost rim power", Float) = 2
         _Inner ("Ghost inner amount", Float) = 0.15
         _TexAlpha ("Colour texture alpha is opacity", Float) = 1
+        _VfxTime ("Effect age", Float) = 0
         [HideInInspector] _SrcBlend ("", Float) = 1
         [HideInInspector] _DstBlend ("", Float) = 10
         [HideInInspector] _ZWrite ("", Float) = 0
@@ -43,8 +44,9 @@ Shader "Fbt/ParticleModel"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            float _Alpha;
             float4 Vert(float4 positionOS : POSITION) : SV_POSITION { return TransformObjectToHClip(positionOS.xyz); }
-            half4 Frag() : SV_Target { return 0; }
+            half4 Frag() : SV_Target { clip(_Alpha - 0.001); return 0; }
             ENDHLSL
         }
         Pass
@@ -64,9 +66,25 @@ Shader "Fbt/ParticleModel"
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
             float4 _TexScaleOffset, _Scroll, _ColorTint;
-            float _Opacity, _RimPower, _Inner, _TexAlpha, _TexRotation;
+            float _Opacity, _RimPower, _Inner, _TexAlpha, _TexRotation, _VfxTime;
             float3 _Tint;
             float _Alpha, _AlphaTestRef;
+
+            // Textures import as sRGB once; undo sRGB decode for raw mask channels.
+            float SrgbLinearToGammaChannel(float x)
+            {
+                x = max(x, 0.0);
+                return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+            }
+
+            float2 TransformUv(float2 uv)
+            {
+                // Rotate in Source UV orientation (V-down -> negate angle in Unity V-up) before offset/scroll.
+                float sn = sin(-_TexRotation), cs = cos(-_TexRotation);
+                float2 p = uv - 0.5;
+                uv = float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) + 0.5;
+                return uv * _TexScaleOffset.xy + _TexScaleOffset.zw + float2(_Scroll.x, -_Scroll.y) * _VfxTime;
+            }
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; float2 uv : TEXCOORD2; };
@@ -98,18 +116,15 @@ Shader "Fbt/ParticleModel"
                 // Premultiplied: the colour glows over the scene, stronger at the silhouette.
                 return half4(_Tint * (_Inner + 1.5 * rim) * a, a * 0.6);
             #elif defined(_MODE_DISSOLVE)
-                float noise = SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r;
+                float2 uv = TransformUv(i.uv);
+                float noise = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r);
                 clip(noise - _AlphaTestRef - 1e-4);
-                float3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv * _TexScaleOffset.xy + _TexScaleOffset.zw).rgb;
+                float3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).rgb;
                 return half4(c * _Tint * NeutralLight(n), 1.0);
             #else
-                float2 uv = i.uv * _TexScaleOffset.xy + _TexScaleOffset.zw + _Scroll.xy * _Time.y;
-                // Created by ChatGPT/Codex.
-                float sn = sin(_TexRotation), cs = cos(_TexRotation);
-                uv -= 0.5;
-                uv = float2(cs * uv.x - sn * uv.y, sn * uv.x + cs * uv.y) + 0.5;
+                float2 uv = TransformUv(i.uv);
                 float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv);
-                float mask = SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r;
+                float mask = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r);
                 float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * _Alpha);
                 return half4(c.rgb * _ColorTint.rgb * _Tint * NeutralLight(n) * a, a);
             #endif

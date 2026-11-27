@@ -38,13 +38,28 @@ namespace Fbt.Core
         public float MaxHealth { get; }
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
-        // Created by ChatGPT/Codex: TargetingPolicy:ProtectDirectOnly follows the active dash or windup.
-        public bool IsDirectOnly => IkkiBookDash.IsBackward(this) || IkkiFF.Of(this)?.Stage == BoostDashStage.Windup
-            || ZenitsuChargedDash.IsFullDash(this);
-        // Created by ChatGPT/Codex: combo protection rejects every enemy effect, including direct hits.
-        public bool IsComboProtected => ZenitsuCombo.Of(this)?.Protected == true;
+        public bool IsDirectOnly
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsDirectOnlyActive(this)) return true;
+                return false;
+            }
+        }
+        public bool IsComboProtected
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsComboProtectedActive(this)) return true;
+                return false;
+            }
+        }
         // Created by ChatGPT/Codex: base hero magic resistance as a fraction from KV.
-        internal float MagicResistance { get; set; }
+        public float MagicResistance { get; internal set; }
+        public float BaseStrength { get; set; }
+        public float BaseIntelligence { get; set; }
         /// <summary>Base distance per simulated second.</summary>
         public float MoveSpeed { get; set; }
         /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/>.</summary>
@@ -133,6 +148,17 @@ namespace Fbt.Core
                 foreach (var m in modifiers)
                     if (m.Stuns) return true;
                 return false;
+            }
+        }
+
+        public float MaxStunRemaining
+        {
+            get
+            {
+                float max = 0f;
+                foreach (var m in modifiers)
+                    if (m.Stuns && m.Remaining > max) max = m.Remaining;
+                return max;
             }
         }
 

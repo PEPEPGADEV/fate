@@ -148,8 +148,13 @@ namespace Fbt.Vfx
     public abstract class ForceGenerator : Function
     {
         protected ForceGenerator(Kv kv) : base(kv) { }
-        /// <summary>The gravity BasicMovement uses this step (some generators read it).</summary>
-        public Vector3 MovementGravity { get; internal set; }
+        [ThreadStatic] static Vector3 currentMovementGravity;
+        /// <summary>The gravity BasicMovement uses this step (thread-local so Parallel.For never races on shared definitions).</summary>
+        public Vector3 MovementGravity
+        {
+            get => currentMovementGravity;
+            internal set => currentMovementGravity = value;
+        }
         public abstract void AddForces(ParticleSystem s, Vector3[] forces, float strength);
     }
 
@@ -166,6 +171,8 @@ namespace Fbt.Vfx
     public abstract class Renderer : Function
     {
         protected Renderer(Kv kv) : base(kv) { }
+        /// <summary>Per-step simulation hook run after operators (e.g. RenderRopes updating RopeSegmentData).</summary>
+        public virtual void Simulate(ParticleSystem s) { }
     }
 
     public sealed class ChildRef
@@ -183,7 +190,7 @@ namespace Fbt.Vfx
         public const int ParticleCeiling = 20000;
 
         public readonly string Path;
-        public readonly int BehaviorVersion, FirstMultipleOverride, InitialParticles, MaxParticles;
+        public readonly int FormatVersion, BehaviorVersion, FirstMultipleOverride, InitialParticles, MaxParticles;
         public readonly float MinimumTimeStep, MaximumTimeStep, MinimumSimTime, MaximumSimTime, PreSimulationTime, StopSimulationAfterTime;
         public readonly int MinimumFrames;
         public readonly List<PreEmissionOperator> PreEmissionOperators = new List<PreEmissionOperator>();
@@ -218,6 +225,7 @@ namespace Fbt.Vfx
         public ParticleSystemDefinition(string path, string text, Func<string, ParticleSystemDefinition> loadChild)
         {
             Path = path;
+            FormatVersion = ParseFormatVersion(text);
             Source = Kv3.Parse(text);
             var kv = new Kv(Source);
             HitboxesFallBackToRenderBounds = kv.Bool("m_bShouldHitboxesFallbackToRenderBounds", true);
@@ -407,10 +415,22 @@ namespace Fbt.Vfx
             return true;
         }
 
-        /// <summary>Binds every model renderer's list to loaded models; paths <paramref name="load"/> returns null for are never drawn.</summary>
+        /// <summary>Binds every model renderer's list to loaded models across the tree; paths <paramref name="load"/> returns null for are never drawn.</summary>
         public void ResolveModels(Func<string, IParticleModel> load)
         {
             foreach (var r in Renderers) if (r is RenderModels models) models.Resolve(load);
+            foreach (var c in Children) if (!c.Disabled && c.Definition != null) c.Definition.ResolveModels(load);
+        }
+
+        static int ParseFormatVersion(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 66;
+            int idx = text.IndexOf("format:vpcf", StringComparison.Ordinal);
+            if (idx < 0) return 66;
+            idx += "format:vpcf".Length;
+            int v = 0;
+            while (idx < text.Length && text[idx] >= '0' && text[idx] <= '9') { v = v * 10 + (text[idx] - '0'); idx++; }
+            return v > 0 ? v : 66;
         }
 
         public void ApplyConstants(ParticleBuffer b)

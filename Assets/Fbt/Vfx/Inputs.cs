@@ -194,7 +194,7 @@ namespace Fbt.Vfx
         readonly Field attribute;
         readonly float[] lods;
         readonly AttributeMapping mapping = AttributeMapping.Identity;
-        sealed class Seed { public bool Drawn; public int Value; public long CallStamp = -1; public int Block = int.MinValue; public float Varying; }
+        sealed class Seed { public bool Drawn; public int Value, RestartGeneration = -1; public long CallStamp = -1; public int Block = int.MinValue; public float Varying; }
 
         /// <summary>The m_nType this input reads, for the unsupported-feature report.</summary>
         public readonly string Type;
@@ -284,7 +284,7 @@ namespace Fbt.Vfx
                     return mapping.Apply(Vector3.Distance(s.ControlPoint(controlPoint).Position, s.PreviousControlPoint(controlPoint).Position) / step);
                 }
                 case Kind.ControlPointChangeAge: return mapping.Apply(s.Age - s.ControlPointChangeTime(controlPoint));
-                case Kind.ControlPointIsSet: return mapping.Apply(controlPoint != -1 && s.IsControlPointSet(controlPoint) ? 1f : 0f);
+                case Kind.ControlPointIsSet: return mapping.Apply(s.IsControlPointSet(controlPoint) ? 1f : 0f);
             }
             if (i < 0) return 0f; // VRF: per-particle inputs read 0 for the whole system
             var b = s.Particles;
@@ -296,10 +296,12 @@ namespace Fbt.Vfx
                     float life = b.Floats(Field.LifeDuration)[i];
                     return mapping.Apply(life <= 0f ? 0f : s.ParticleAge(i) / life);
                 }
-                case Kind.ParticleFloat: return mapping.Apply(ReadScalar(b.Floats(attribute)[i]));
-                case Kind.ParticleInitialFloat: return mapping.Apply(ReadScalar(b.InitialFloats(attribute)[i]));
+                case Kind.ParticleFloat: return mapping.Apply(Fields.IsScalar(attribute) ? ReadScalar(b.Floats(attribute)[i]) : 0f);
+                case Kind.ParticleInitialFloat:
+                    return mapping.Apply(Fields.IsScalar(attribute) ? ReadScalar((s.InitializingFirst >= 0 ? b.Floats(attribute) : b.InitialFloats(attribute))[i]) : 0f);
                 case Kind.ParticleVectorComponent: return mapping.Apply(Fields.IsVector(attribute) ? Component(b.Vectors(attribute)[i], component) : 0f);
-                case Kind.ParticleInitialVectorComponent: return mapping.Apply(Fields.IsVector(attribute) ? Component(b.InitialVectors(attribute)[i], component) : 0f);
+                case Kind.ParticleInitialVectorComponent:
+                    return mapping.Apply(Fields.IsVector(attribute) ? Component((s.InitializingFirst >= 0 ? b.Vectors(attribute) : b.InitialVectors(attribute))[i], component) : 0f);
                 case Kind.ParticleSpeed:
                 {
                     var v = s.FrameTime > 0f ? (b.Vectors(Field.Position)[i] - b.Vectors(Field.PositionPrevious)[i]) / s.FrameTime : Vector3.Zero;
@@ -343,6 +345,7 @@ namespace Fbt.Vfx
                 }
                 return st.Varying;
             }
+            if (st.RestartGeneration != s.RestartGeneration) { st.RestartGeneration = s.RestartGeneration; st.Drawn = false; }
             if (!st.Drawn) { st.Drawn = true; st.Value = (int)(random.Next01() * int.MinValue); }
             int id = i < 0 ? 0 : s.ParticleId(i);
             float d = random.ForParticle(id, st.Value);
@@ -552,7 +555,8 @@ namespace Fbt.Vfx
                 case Kind.ParticleVector:
                 case Kind.ParticleInitialVector:
                     if (i < 0 || !Fields.IsVector(attribute)) return Vector3.Zero;
-                    return attributeScale * (kind == Kind.ParticleVector ? s.Particles.Vectors(attribute)[i] : s.Particles.InitialVectors(attribute)[i]);
+                    return attributeScale * (kind == Kind.ParticleVector || s.InitializingFirst >= 0
+                        ? s.Particles.Vectors(attribute)[i] : s.Particles.InitialVectors(attribute)[i]);
                 case Kind.ParticleVelocity:
                     if (i < 0 || s.FrameTime <= 0f) return Vector3.Zero;
                     return attributeScale * ((s.Particles.Vectors(Field.Position)[i] - s.Particles.Vectors(Field.PositionPrevious)[i]) / s.FrameTime);

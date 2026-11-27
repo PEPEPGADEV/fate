@@ -69,14 +69,17 @@ namespace Fbt.Vfx
             controlPoint = kv.Int("m_nCP"); output = kv.Field("m_nFieldOutput", Field.Position);
             scale = kv.Float("m_flScale", 1f); normalize = kv.Bool("m_bNormalize");
             strengthField = kv.Field("m_nFieldStrength", Field.NoneDisabled);
-            rotation = Matrix4x4.CreateFromAxisAngle(kv.Vec("m_vecOffsetAxis"), Functions.Deg(kv.Float("m_flOffsetRot")));
+            var axis = kv.Vec("m_vecOffsetAxis");
+            float rot = Functions.Deg(kv.Float("m_flOffsetRot"));
+            rotation = rot != 0f && axis.LengthSquared() > 1e-12f
+                ? Matrix4x4.CreateFromAxisAngle(Vector3.Normalize(axis), rot) : Matrix4x4.Identity;
         }
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsVector(output)) return;
             var b = s.Particles; var positions = b.Vectors(Field.Position); var values = b.Vectors(output);
-            var strengths = strengthField != Field.NoneDisabled ? b.Floats(strengthField) : null;
+            var strengths = strengthField != Field.NoneDisabled && Fields.IsScalar(strengthField) ? b.Floats(strengthField) : null;
             var center = s.ControlPoint(controlPoint).Position;
             float factor = normalize ? scale : scale / Math.Max(1e-20f, s.PreviousStep);
             for (int i = 0; i < b.Count; i++)
@@ -111,8 +114,9 @@ namespace Fbt.Vfx
             }
             var delta = Matrix4x4.Invert(state.Previous, out var inverse) ? inverse * current : Matrix4x4.Identity;
             var normals = s.Particles.Vectors(Field.Normal);
-            for (int i = 0; i < s.Particles.Count; i++)
-                normals[i] = Vector3.Lerp(normals[i], Vector3.TransformNormal(normals[i], delta), Math.Min(s.ParticleAge(i), s.FrameTime) / s.FrameTime);
+            if (s.FrameTime > 0f)
+                for (int i = 0; i < s.Particles.Count; i++)
+                    normals[i] = Vector3.Lerp(normals[i], Vector3.TransformNormal(normals[i], delta), Math.Min(s.ParticleAge(i), s.FrameTime) / s.FrameTime);
             state.Previous = current;
         }
     }

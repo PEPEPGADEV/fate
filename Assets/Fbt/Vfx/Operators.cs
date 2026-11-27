@@ -345,6 +345,8 @@ namespace Fbt.Vfx
             outputPrev = kv.Field("m_nFieldOutputPrev", Field.PositionPrevious);
         }
 
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var st = s.State<State>(this);
@@ -1199,7 +1201,7 @@ namespace Fbt.Vfx
 
         // The renderer's pose needs no camera: Fill reads the view only for visibility scales.
         static readonly RenderContext NoView = new RenderContext();
-        readonly System.Collections.Generic.List<ModelInstance> instances = new System.Collections.Generic.List<ModelInstance>();
+        [ThreadStatic] static System.Collections.Generic.List<ModelInstance> instances;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -1214,19 +1216,27 @@ namespace Fbt.Vfx
             RenderModels renderer = null;
             foreach (var r in s.Definition.Renderers) if (r is RenderModels m) { renderer = m; break; }
             if (renderer == null) return;
-            renderer.Fill(s, NoView, instances);
-            foreach (var instance in instances)
+            var list = instances ??= new System.Collections.Generic.List<ModelInstance>();
+            renderer.Fill(s, NoView, list);
+            foreach (var instance in list)
             {
                 int k = instance.ParticleIndex - FirstSourcePoint;
                 if (k < 0 || k >= count) continue;
                 if (!instance.Model.TryAttachment(Attachment, instance.Sequence, instance.Time, out var local)) continue;
                 var world = local * instance.Transform;
                 s.SetControlPointPosition(FirstControlPoint + k, world.Translation);
-                s.SetControlPointOrientation(FirstControlPoint + k, Axis(world.M11, world.M12, world.M13),
-                    Axis(world.M21, world.M22, world.M23), Axis(world.M31, world.M32, world.M33));
+                s.SetControlPointOrientation(FirstControlPoint + k,
+                    Axis(world.M11, world.M12, world.M13, Vector3.UnitX),
+                    Axis(world.M21, world.M22, world.M23, Vector3.UnitY),
+                    Axis(world.M31, world.M32, world.M33, Vector3.UnitZ));
             }
         }
 
-        static Vector3 Axis(float x, float y, float z) => Vector3.Normalize(new Vector3(x, y, z));
+        static Vector3 Axis(float x, float y, float z, Vector3 fallback)
+        {
+            var v = new Vector3(x, y, z);
+            float lenSq = v.LengthSquared();
+            return lenSq > 1e-12f ? v / MathF.Sqrt(lenSq) : fallback;
+        }
     }
 }

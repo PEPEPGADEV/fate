@@ -93,6 +93,8 @@ namespace Fbt.Vfx
             return trailScratch;
         }
 
+        public float MaxLength => maxLength;
+
         /// <summary>VRF RenderTrails.UpdateVertices.</summary>
         public void Fill(ParticleSystem s, RenderContext ctx, List<TrailInstance> into)
         {
@@ -105,7 +107,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int count = b.Count;
             if (into.Capacity < count) into.Capacity = count;
-            bool sorted = SystemSorts && count > 1;
+            bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, camera.Location) : null;
             // Inputs evaluate for every particle before the loop, in VRF's order.
             var scratch = Scratch(count * 4);
@@ -133,7 +135,7 @@ namespace Fbt.Vfx
             var pitches = flipUvByPitchYaw ? b.TryFloats(Field.Pitch) : null; float cPitch = b.ConstantFloats[(int)Field.Pitch];
             for (int n = 0; n < count; n++)
             {
-                int i = sorted ? order[n] : n;
+                int i = sorted ? order[n] : count - 1 - n;
                 var position = BiasTowardCamera(pos != null ? pos[i] : cPos, camera.Location);
                 var difference = (prev != null ? prev[i] : cPrev) - position;
                 float distance = MathF.Max(difference.Length(), 1.1920929e-7f);
@@ -202,7 +204,7 @@ namespace Fbt.Vfx
         sealed class State
         {
             public float VOffsetAccumulator, FirstSegmentLength;
-            public int FirstParticleId = -1;
+            public int FirstParticleId = -1, SegmentOrderCount = -1;
             public Vector2 VMapping = new Vector2(0f, 1f);
             public Node[] Nodes;
             public int[] SegmentOrder;
@@ -265,28 +267,51 @@ namespace Fbt.Vfx
             return Math.Clamp(index, 0, count - 1);
         }
 
+        /// <summary>VRF RenderRopes.Simulate: updates RopeSegmentData during Step() so operators see fresh segment data.</summary>
+        public override void Simulate(ParticleSystem s)
+        {
+            if (!Splits || s.Particles.Count == 0) return;
+            UpdateSegmentData(s, s.State<State>(this), writeBuffer: true);
+        }
+
         /// <summary>
         /// VRF UpdateSegmentData: each particle's place in its segment into RopeSegmentData, and the walk
         /// order grouped by segment.
         /// </summary>
-        // shortcut: rebuilt every draw; VRF rebuilds on spawn and kill events, which differs only when the split field changes on its own.
-        int[] SegmentOrder(ParticleSystem s, State st)
+        int[] UpdateSegmentData(ParticleSystem s, State st, bool writeBuffer)
         {
             var b = s.Particles;
             int count = b.Count;
             var segments = b.TryFloats(splitField);
+            var data = writeBuffer ? b.Vectors(Field.RopeSegmentData) : null;
+            if (segments == null)
+            {
+                // Single constant segment: skip dictionary grouping completely (covers ropes without RopeSegmentId).
+                int last = count - 1;
+                float invLast = last > 0 ? 1f / last : 0f;
+                if (data != null)
+                    for (int i = 0; i < count; i++) data[i] = new Vector3(i, i * invLast, last);
+                if (!sortBySegmentId) return null;
+                if (st.SegmentOrder == null || st.SegmentOrder.Length < count) st.SegmentOrder = new int[count];
+                var ord = st.SegmentOrder;
+                for (int i = 0; i < count; i++) ord[reverse ? last - i : i] = i;
+                st.SegmentOrderCount = count;
+                return ord;
+            }
             float cSeg = b.ConstantFloats[(int)splitField];
-            var data = b.Vectors(Field.RopeSegmentData);
             var repeats = st.Repeats ?? (st.Repeats = new Dictionary<int, int>());
             var starts = st.Starts ?? (st.Starts = new Dictionary<int, int>());
             repeats.Clear();
             starts.Clear();
+            if (st.SegmentOrder == null || st.SegmentOrder.Length < count) st.SegmentOrder = new int[count];
+            var order = st.SegmentOrder;
             for (int i = 0; i < count; i++)
             {
                 int bits = BitConverter.SingleToInt32Bits(segments != null ? segments[i] : cSeg);
                 int place = repeats.TryGetValue(bits, out int r) ? r + 1 : 0;
                 repeats[bits] = place;
-                data[i] = new Vector3(place, 0f, 0f);
+                if (data != null) data[i] = new Vector3(place, 0f, 0f);
+                else order[i] = place;
             }
             int next = 0;
             for (int n = 0; n < count; n++)
@@ -294,15 +319,29 @@ namespace Fbt.Vfx
                 int bits = BitConverter.SingleToInt32Bits(segments != null ? segments[WalkIndex(n, count)] : cSeg);
                 if (!starts.ContainsKey(bits)) { starts[bits] = next; next += repeats[bits] + 1; }
             }
-            if (st.SegmentOrder == null || st.SegmentOrder.Length < count) st.SegmentOrder = new int[count];
-            var order = st.SegmentOrder;
-            for (int i = 0; i < count; i++)
+            if (data != null)
             {
-                int bits = BitConverter.SingleToInt32Bits(segments != null ? segments[i] : cSeg);
-                int last = repeats[bits], place = (int)data[i].X;
-                order[starts[bits] + (reverse ? last - place : place)] = i;
-                data[i] = new Vector3(place, last > 0 ? place / (float)last : 0f, last);
+                for (int i = 0; i < count; i++)
+                {
+                    int bits = BitConverter.SingleToInt32Bits(segments != null ? segments[i] : cSeg);
+                    int last = repeats[bits], place = (int)data[i].X;
+                    order[starts[bits] + (reverse ? last - place : place)] = i;
+                    data[i] = new Vector3(place, last > 0 ? place / (float)last : 0f, last);
+                }
             }
+            else
+            {
+                // Read-only fallback when Fill is called without Step (e.g. unit test).
+                var places = new int[count];
+                Array.Copy(order, places, count);
+                for (int i = 0; i < count; i++)
+                {
+                    int bits = BitConverter.SingleToInt32Bits(segments != null ? segments[i] : cSeg);
+                    int last = repeats[bits], place = places[i];
+                    order[starts[bits] + (reverse ? last - place : place)] = i;
+                }
+            }
+            st.SegmentOrderCount = count;
             return order;
         }
 
@@ -356,7 +395,9 @@ namespace Fbt.Vfx
         {
             var b = s.Particles;
             int count = b.Count;
-            int[] grouped = sortBySegmentId && Splits ? SegmentOrder(s, st) : null;
+            int[] grouped = sortBySegmentId && Splits
+                ? (st.SegmentOrderCount == count && st.SegmentOrder != null ? st.SegmentOrder : UpdateSegmentData(s, st, writeBuffer: false))
+                : null;
             var scales = EvaluateScales(s, ctx, appliesVisibility);
             float alphaScale = scales.Alpha * scales.VisibleAlpha;
             var colorScale = new Vector4(scales.Color.X, scales.Color.Y, scales.Color.Z, alphaScale);

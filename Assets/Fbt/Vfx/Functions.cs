@@ -178,7 +178,12 @@ namespace Fbt.Vfx
             return outA + (outB - outA) * Math.Clamp((v - a) / (b - a), 0f, 1f);
         }
 
-        internal static float Bias(float x, float bias) => x / ((1f / bias - 2f) * (1f - x) + 1f);
+        internal static float Bias(float x, float bias)
+        {
+            if (bias <= 0f) return 0f;
+            if (bias >= 1f) return 1f;
+            return x / ((1f / bias - 2f) * (1f - x) + 1f);
+        }
 
         internal static Vector3 ApplyVec(string method, Vector3 value, Vector3 initial, Vector3 current, float dt) => method switch
         {
@@ -197,6 +202,8 @@ namespace Fbt.Vfx
     {
         readonly FloatInput scale;
         public SetSimulationRate(Kv kv) : base(kv) { scale = kv.FloatInput("m_flSimulationScale", 1f); }
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
+
         public override void Operate(ParticleSystem s, float strength) => s.SimulationRate = scale.Eval(s);
     }
 
@@ -215,6 +222,8 @@ namespace Fbt.Vfx
             setOnce = kv.Bool("m_bSetOnce");
             transform = kv.TransformInput("m_transformInput", TransformInput.Cp0);
         }
+
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
         {

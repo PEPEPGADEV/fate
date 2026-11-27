@@ -199,7 +199,8 @@ namespace Fbt.Vfx
             {
                 float age = s.ParticleAge(i); int index = (int)ids[i];
                 if (age >= end && !jumped || (uint)index >= cache.Count) continue;
-                float step = MathF.Min(age, dt) / dt, weight = (1f - (age - fadeStart) * inverseFade) * strength;
+                float step = MathF.Min(age, dt) / dt;
+                float weight = Math.Clamp(1f - MathF.Max(0f, age - fadeStart) * inverseFade, 0f, 1f) * strength;
                 var target = cache.Current[index].PointAt(offsets[i]);
                 if (rigid)
                 {

@@ -111,6 +111,8 @@ namespace Fbt.Vfx
         public const int MaxControlPoints = 64;
         const float FirstFrameStep = 0.05f;
         const float MinimumFrameTime = 1e-22f;
+        const int MaxPreSimulationSteps = 2048;
+        static readonly ControlPoint DefaultControlPoint = Vfx.ControlPoint.At(Vector3.Zero);
 
         public readonly ParticleSystemDefinition Definition;
         public readonly ParticleBuffer Particles;
@@ -123,9 +125,12 @@ namespace Fbt.Vfx
         readonly float startDelay;
         readonly int childSlot;
         bool firstFramePending = true;
+        bool previousControlPointsValid;
         int particleIdCounter, preSimFrames;
+        float requestedAge;
         bool frozen;
         readonly List<int> killEvents = new List<int>();
+        public int RestartGeneration { get; private set; }
 
         /// <summary>Seconds since start, scaled by the simulation rate; negative while a child waits for its delay.</summary>
         public float Age { get; private set; }
@@ -180,8 +185,12 @@ namespace Fbt.Vfx
             }
             // Created by ChatGPT/Codex: VRF's default scale CP is identity until the caller writes it.
             foreach (var initializer in Definition.Initializers)
-                if (initializer is PositionWarp warp && warp.ScaleControlPoint >= 0 && warp.ScaleControlPoint < MaxControlPoints)
+            {
+                if (initializer is PositionWarp warp && (uint)warp.ScaleControlPoint < MaxControlPoints)
                     previousPoints[warp.ScaleControlPoint] = controlPoints[warp.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
+                else if (initializer is CreateWithinSphereTransform sphere && (uint)sphere.ScaleControlPoint < MaxControlPoints)
+                    previousPoints[sphere.ScaleControlPoint] = controlPoints[sphere.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
+            }
         }
 
         /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
@@ -193,9 +202,12 @@ namespace Fbt.Vfx
             killEvents.Clear();
             indexById.Clear();
             firstFramePending = true;
+            previousControlPointsValid = false;
             particleIdCounter = 0;
             preSimFrames = 0;
+            requestedAge = 0f;
             frozen = false;
+            RestartGeneration = 0;
             Age = IsEndCapChild ? float.MinValue : -startDelay;
             FrameTime = 0f;
             PreviousStep = FirstFrameStep;
@@ -224,7 +236,7 @@ namespace Fbt.Vfx
             }
         }
 
-        /// <summary>Drops control point model/object references so pooled systems never retain destroyed scene objects.</summary>
+        /// <summary>Drops control point model/object references and per-instance function state so pooled systems never retain destroyed scene objects.</summary>
         public void ClearControlPointModels()
         {
             for (int i = 0; i <= HighestControlPoint; i++)
@@ -234,54 +246,68 @@ namespace Fbt.Vfx
                 previousPoints[i].Model = null;
                 previousPoints[i].ModelObject = null;
             }
+            state.Clear();
             for (int i = 0; i < Children.Count; i++) Children[i].ClearControlPointModels();
         }
 
-        public ref ControlPoint ControlPoint(int index) => ref controlPoints[Math.Clamp(index, 0, MaxControlPoints - 1)];
+        public ControlPoint ControlPoint(int index) =>
+            (uint)index < MaxControlPoints ? controlPoints[index] : DefaultControlPoint;
         readonly bool[] controlPointSet = new bool[MaxControlPoints];
 
         /// <summary>Whether the control point was ever written (VRF ChangeTime != -1).</summary>
-        public bool IsControlPointSet(int index) => controlPointSet[Math.Clamp(index, 0, MaxControlPoints - 1)];
+        public bool IsControlPointSet(int index) => (uint)index < MaxControlPoints && controlPointSet[index];
 
         /// <summary>Highest control point index set from outside (VRF HighestControlPoint).</summary>
         public int HighestControlPoint { get; private set; }
 
-        public ControlPoint PreviousControlPoint(int index) => previousPoints[Math.Clamp(index, 0, MaxControlPoints - 1)];
+        public ControlPoint PreviousControlPoint(int index) =>
+            (uint)index < MaxControlPoints ? previousPoints[index] : DefaultControlPoint;
 
         /// <summary>Sets a control point here and in every child, as the game does for a whole effect.</summary>
         public void SetControlPoint(int index, ControlPoint cp)
         {
-            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
-            if (controlPoints[c].Position != cp.Position || !controlPointSet[c]) StampChange(c);
-            ControlPoint(index) = cp;
-            HighestControlPoint = Math.Max(HighestControlPoint, c);
-            controlPointSet[c] = true;
+            if ((uint)index >= MaxControlPoints) return;
+            ref var cur = ref controlPoints[index];
+            if (cur.Position != cp.Position || cur.Forward != cp.Forward || cur.Left != cp.Left || cur.Up != cp.Up || !controlPointSet[index])
+                StampChange(index);
+            cur = cp;
+            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            controlPointSet[index] = true;
             foreach (var child in Children) child.SetControlPoint(index, cp);
+        }
+
+        /// <summary>Binds model/object references without stamping a control point move/orientation change (VRF SetControlPointModel).</summary>
+        public void SetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
+        {
+            if ((uint)index >= MaxControlPoints) return;
+            controlPoints[index].Model = model;
+            controlPoints[index].ModelObject = modelObject;
+            foreach (var child in Children) child.SetControlPointModel(index, model, modelObject);
         }
 
         /// <summary>VRF ControlPoint.Position setter: writes the position only, here and in every child.</summary>
         public void SetControlPointPosition(int index, Vector3 position)
         {
-            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
-            if (controlPoints[c].Position != position || !controlPointSet[c]) StampChange(c);
-            controlPoints[c].Position = position;
-            HighestControlPoint = Math.Max(HighestControlPoint, c);
-            controlPointSet[c] = true;
-            foreach (var child in Children) child.SetControlPointPosition(c, position);
+            if ((uint)index >= MaxControlPoints) return;
+            if (controlPoints[index].Position != position || !controlPointSet[index]) StampChange(index);
+            controlPoints[index].Position = position;
+            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            controlPointSet[index] = true;
+            foreach (var child in Children) child.SetControlPointPosition(index, position);
         }
 
         /// <summary>VRF ControlPoint.SetOrientation: writes the axes only, here and in every child.</summary>
         public void SetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
         {
-            int c = Math.Clamp(index, 0, MaxControlPoints - 1);
-            ref var cp = ref controlPoints[c];
-            if (cp.Forward != forward || cp.Left != left || cp.Up != up || !controlPointSet[c]) StampChange(c);
+            if ((uint)index >= MaxControlPoints) return;
+            ref var cp = ref controlPoints[index];
+            if (cp.Forward != forward || cp.Left != left || cp.Up != up || !controlPointSet[index]) StampChange(index);
             cp.Forward = forward;
             cp.Left = left;
             cp.Up = up;
-            HighestControlPoint = Math.Max(HighestControlPoint, c);
-            controlPointSet[c] = true;
-            foreach (var child in Children) child.SetControlPointOrientation(c, forward, left, up);
+            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            controlPointSet[index] = true;
+            foreach (var child in Children) child.SetControlPointOrientation(index, forward, left, up);
         }
 
         /// <summary>VRF ControlPoint.Orientation setter: forward along <paramref name="direction"/> (zero: the default axes), left and up from VectorVectors.</summary>
@@ -330,6 +356,7 @@ namespace Fbt.Vfx
         {
             PreviousStep = elapsed;
             Array.Copy(controlPoints, previousPoints, MaxControlPoints);
+            previousControlPointsValid = true;
         }
 
         /// <summary>State a function or input keeps per system instance (emitter accumulators, input seeds...).</summary>
@@ -345,8 +372,10 @@ namespace Fbt.Vfx
         public void Restart()
         {
             preSimFrames = 0;
-            if (IsEndCapChild) { Age = float.MinValue; OperatorTimeBase = 0f; }
-            else OperatorTimeBase = Age;
+            frozen = false;
+            RestartGeneration++;
+            if (IsEndCapChild) { Age = float.MinValue; requestedAge = 0f; OperatorTimeBase = 0f; }
+            else { OperatorTimeBase = Age; requestedAge = Age; }
             InEndCap = EmissionStopped = false;
             foreach (var f in Definition.PreEmissionOperators) f.Restart(this);
             foreach (var f in Definition.Emitters) f.Restart(this);
@@ -371,7 +400,7 @@ namespace Fbt.Vfx
         readonly float[] controlPointChangeTime = CreateChangeTimes();
         static float[] CreateChangeTimes() { var t = new float[MaxControlPoints]; for (int i = 0; i < t.Length; i++) t[i] = -1f; return t; }
         /// <summary>VRF ControlPoint.ChangeTime: the age the point's position last changed, -1 if never written.</summary>
-        public float ControlPointChangeTime(int index) => controlPointChangeTime[Math.Clamp(index, 0, MaxControlPoints - 1)];
+        public float ControlPointChangeTime(int index) => (uint)index < MaxControlPoints ? controlPointChangeTime[index] : -1f;
 
         readonly bool[] changePending = new bool[MaxControlPoints];
         bool stepping;
@@ -386,7 +415,7 @@ namespace Fbt.Vfx
         void StampChange(int c)
         {
             controlPointChangeTime[c] = Age;
-            if (!stepping) changePending[c] = true;
+            if (!stepping && Age >= 0f) changePending[c] = true;
         }
 
         public float ParticleAge(int i) => Age - Particles.Floats(Field.CreationTime)[i];
@@ -399,18 +428,27 @@ namespace Fbt.Vfx
         }
 
         /// <summary>VRF PlayEndCap: stops emission and starts end-cap behaviour and end-cap children.</summary>
-        public void EndCap() => StopEmission(playEndCap: true);
+        public void EndCap() => StopEmission(removeAllParticles: false, playEndCap: true);
 
-        void StopEmission(bool playEndCap)
+        void StopEmission(bool removeAllParticles, bool playEndCap)
         {
+            if (frozen)
+            {
+                frozen = false;
+                removeAllParticles = true;
+                playEndCap = false;
+            }
             EmissionStopped = true;
+            if (firstFramePending && !removeAllParticles && Age >= 0f) SimulateFirstFrame();
             foreach (var e in Definition.Emitters) e.StopEmission(this);
+            if (removeAllParticles) Particles.Clear();
             if (!IsEndCapChild || playEndCap) InEndCap = true;
             if (playEndCap) EndCapStart = Age;
             foreach (var child in Children)
             {
-                if (!child.IsEndCapChild || !playEndCap) { child.StopEmission(playEndCap); continue; }
+                if (!child.IsEndCapChild || !playEndCap) { child.StopEmission(removeAllParticles, playEndCap); continue; }
                 child.Age = 0f;
+                child.requestedAge = 0f;
                 child.EndCapStart = 0f;
                 child.EnterEndCap();
             }
@@ -478,6 +516,8 @@ namespace Fbt.Vfx
                 preSimFrames++;
             }
             float remaining = Math.Min(requested, d.MaximumTimeStep * 10f);
+            requestedAge += remaining;
+            if (d.MinimumTimeStep > 0f && requestedAge >= StepStartAge && Age > requestedAge) remaining = 0f;
             while (remaining > 0f)
             {
                 float step = remaining > d.MaximumTimeStep ? d.MaximumTimeStep : d.MinimumTimeStep > remaining ? d.MinimumTimeStep : remaining;
@@ -494,25 +534,39 @@ namespace Fbt.Vfx
         /// <summary>
         /// VRF SkipToTime on the first frame: the clock jumps to m_flPreSimulationTime, then emitters
         /// resimulate the time before it (a continuous emitter its last 4 s) in whole maximum steps
-        /// (VRF Resimulate). The clock ends where the last step ends, which may pass the requested time:
-        /// pulling it back would leave particles created after the system's age.
+        /// (VRF Resimulate), and children skip to time - startDelay.
         /// </summary>
         void PreSimulate(float time)
         {
-            SimulateFirstFrame();
+            if (time <= Age || Age == float.MinValue) return;
+            if (firstFramePending) SimulateFirstFrame();
             UpdatePreviousControlPoints(time - Age);
             Age = time;
+            requestedAge = time;
             float from = time;
             foreach (var e in Definition.Emitters)
             {
                 float start = e.ResimulateFrom(this, time);
                 if (start < from) from = start;
             }
-            for (float t = Math.Max(0f, from); time > t; t += Definition.MaximumTimeStep)
+            if (from < time)
             {
-                Age = t;
-                SimulateFrame(Definition.MaximumTimeStep);
+                float maxStep = Definition.MaximumTimeStep;
+                float floor = time - MaxPreSimulationSteps * maxStep;
+                float t = Math.Max(0f, Math.Max(from, floor));
+                requestedAge = t;
+                for (int steps = 0; steps < MaxPreSimulationSteps && time > t; steps++)
+                {
+                    Age = t;
+                    SimulateFrame(maxStep);
+                    float next = t + maxStep;
+                    if (next <= t) break;
+                    t = next;
+                }
             }
+            foreach (var child in Children)
+                if (!child.Disabled && (!child.IsEndCapChild || InEndCap))
+                    child.PreSimulate(time - child.startDelay);
         }
 
         void SimulateStep(float step)
@@ -552,6 +606,7 @@ namespace Fbt.Vfx
                     Random.AdvanceOperatorOffset();
                 }
             }
+            foreach (var r in Definition.Renderers) r.Simulate(this);
             stepping = false;
         }
 
@@ -561,7 +616,7 @@ namespace Fbt.Vfx
             FrameTime = 0f;
             StepStartAge = 1e23f;
             preSimFrames = 0;
-            UpdatePreviousControlPoints(FirstFrameStep);
+            if (!previousControlPointsValid) UpdatePreviousControlPoints(FirstFrameStep);
             Random.ResetOperatorOffset();
             foreach (var op in Definition.PreEmissionOperators)
             {
@@ -628,10 +683,10 @@ namespace Fbt.Vfx
                 written |= fields;
             }
             InitializedFields = 0;
-            foreach (var r in d.Renderers) if (r is FunctionRenderer fr) fr.InitializeParticles(this, first);
             InitializingFirst = -1;
             particleIdCounter += ((first + count + 3) & ~3) - first;
             Particles.SaveInitial(first);
+            foreach (var r in d.Renderers) if (r is FunctionRenderer fr) fr.InitializeParticles(this, first);
         }
 
         /// <summary>True when an initializer may still write <paramref name="f"/> for this batch (VRF IsUnwritten).</summary>

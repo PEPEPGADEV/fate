@@ -72,6 +72,7 @@ namespace Fbt.Core
         public static ZenitsuT FromData() => new ZenitsuT();
         public static ZenitsuT Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuT)caster.Abilities[8] : null;
         public override bool RequiresUnitTarget => true;
+        public override float RangeHint => CastRange;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
             || target.Unit != null && target.Unit != caster && target.Unit.IsAlive && !target.Unit.IsInvisible && target.Unit.Team != caster.Team
@@ -177,8 +178,10 @@ namespace Fbt.Core
             }
             if (Stage != ThunderDanceStage.Final) return;
             hits.Add(target.Id);
-            Damage(sim, caster, target, close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress);
-            if (!target.IsAlive) return;
+            float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
+            float dmg = caster.Agility * mult * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
+            Damage(sim, caster, target, mult);
+            if (!sim.WouldSurvive(target, dmg)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress);
             ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
         }
@@ -203,7 +206,7 @@ namespace Fbt.Core
 
         static bool Lost(Unit caster, Unit target) => target == null || !target.IsAlive || target.Team == caster.Team;
         bool CloseTargetLost(Simulation sim, Unit caster) => Lost(caster, sim.GetUnit(TargetId))
-            || Vector2.DistanceSquared(sim.SeenPosition(caster, sim.GetUnit(TargetId)), center) >= BreakDistance * BreakDistance;
+            || Vector2.DistanceSquared(sim.GetUnit(TargetId).Position, center) >= BreakDistance * BreakDistance;
         void FaceTarget(Simulation sim, Unit caster) => Simulation.Face(caster,
             Aim(caster.Position, sim.SeenPosition(caster, sim.GetUnit(TargetId)), caster.Facing, out _), instant: true);
 
@@ -218,8 +221,8 @@ namespace Fbt.Core
                     LastPulseTick = sim.Tick;
                     foreach (var victim in sim.Units)
                     {
-                        if (!victim.IsAlive || victim.Team == caster.Team || victim.IsDirectOnly
-                            || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > PulseRadius * PulseRadius) continue;
+                        if (!victim.IsAlive || victim.Team == caster.Team || victim.IsDirectOnly || victim.IsComboProtected
+                            || Vector2.DistanceSquared(caster.Position, victim.Position) > PulseRadius * PulseRadius) continue;
                         sim.ApplyDamage(caster, victim, caster.Agility * PulseDamage * (1f - victim.MagicResistance));
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
@@ -246,6 +249,25 @@ namespace Fbt.Core
             if (source != this) Cancel(sim, caster);
         }
 
+        internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
+        {
+            if (owner == unit && source != this) Cancel(sim, owner);
+        }
+
+        internal override bool HasSnapshotState => Stage != ThunderDanceStage.None || StageRemaining != 0f
+            || ChargeProgress != 0f || TargetId != -1 || close || level != 0 || center != default || nextPulse != 0f
+            || LastOpeningTick != -1 || OpeningPosition != default || LastPulseTick != -1 || LastReleaseTick != -1 || hits.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            Stage = ThunderDanceStage.None; StageRemaining = ChargeProgress = nextPulse = 0f;
+            TargetId = -1; close = false; level = 0; center = OpeningPosition = default;
+            LastOpeningTick = LastPulseTick = LastReleaseTick = -1; hits.Clear();
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
+
         internal void Write(BinaryWriter w)
         {
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(ChargeProgress); w.Write(TargetId); w.Write(close); w.Write(level);
@@ -270,7 +292,7 @@ namespace Fbt.Core
                 hits.Add(id);
             }
             if (Stage > ThunderDanceStage.Final || !(StageRemaining >= 0f && StageRemaining <= CloseWindupDuration)
-                || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 3
+                || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 6
                 || !Simulation.IsFinite(center) || !Simulation.IsFinite(OpeningPosition)
                 || !(nextPulse >= 0f && nextPulse <= CastTime + PulseInterval)
                 || TargetId != -1 && (TargetId == caster.Id || sim.GetUnit(TargetId) == null)

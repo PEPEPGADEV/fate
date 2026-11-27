@@ -113,6 +113,7 @@ namespace Fbt.Vfx
         // Created by ChatGPT/Codex: legacy sphere fields are upgraded as in VRF's vpcf26/49/61 steps.
         readonly bool legacy;
         readonly int scaleCp = -1;
+        internal int ScaleControlPoint => scaleCp;
 
         public CreateWithinSphereTransform(Kv kv, bool legacy = false) : base(kv)
         {
@@ -181,9 +182,9 @@ namespace Fbt.Vfx
                 float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), MathF.Pow(s.Random.Next01(), speedRandExp)) * scale.Y;
                 Vector3 lmin = localSpeedMin.Eval(s, i), lmax = localSpeedMax.Eval(s, i);
                 var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z));
-                // Created by ChatGPT/Codex: vpcf62 reverses the old local Y convention.
+                // Created by ChatGPT/Codex: vpcf62 reverses the old local Y convention (applies to vpcf <= 61).
                 local *= scale.Z;
-                if (legacy) local.Y = -local.Y;
+                if (legacy || s.Definition.FormatVersion <= 61) local.Y = -local.Y;
                 var v = -(direction * speed) - Vector3.TransformNormal(local, t);
                 if (velocity == Field.PositionPrevious) v *= s.PreviousStep;
                 else if (previous != null) previous[i] = world;

@@ -525,5 +525,123 @@ namespace Fbt.Core.Tests
             q.ApplyTick(sim, u);
             Assert.AreEqual(7u, q.LastApplied, "backlog cut to the cap in one tick");
         }
+
+        [Test]
+        public void ExtremeMoveCoordinate_NeverOverflowsToNaN()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, new Vector2(-10f, 5f), 1000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.Apply(u, Order.Move(new Vector2(float.MaxValue, 0f))));
+            for (int i = 0; i < 5; i++) sim.Step();
+            Assert.IsTrue(float.IsFinite(u.Position.X) && float.IsFinite(u.Position.Y));
+            Assert.IsTrue(float.IsFinite(u.Facing.X) && float.IsFinite(u.Facing.Y));
+            var mirror = new Simulation(false);
+            Restore(mirror, Snapshot(sim));
+            Assert.AreEqual(u.Position, mirror.GetUnit(0).Position);
+        }
+
+        [Test]
+        public void NetworkSnapshot_SixIdleZenitsus_FitInSingleMtuChunk()
+        {
+            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/zenitsu");
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "zenitsu.kv.txt")));
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "zenitsu_abilities.kv.txt")));
+            var sim = new Simulation();
+            for (int i = 0; i < 6; i++) sim.Spawn(i, new Vector2(i * 200f, 0f), 1000f, 320f, Loadouts.Zenitsu);
+            sim.Step();
+
+            var stream = new MemoryStream();
+            using (var w = new BinaryWriter(stream)) sim.WriteState(w, includeHistory: false);
+            var bytes = stream.ToArray();
+            var chunks = SnapshotChunks.Split(bytes, 1282 - 64);
+            Assert.AreEqual(1, chunks.Count, $"6 idle Zenitsus should fit in 1 MTU chunk, got {bytes.Length} bytes");
+        }
+
+        [Test]
+        public void ClientPrediction_CapsPendingOnLongStall_AndServerCapsQueue()
+        {
+            var client = new ClientPrediction();
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            client.OnSnapshot(Snapshot(server), 0, u.Id, 0);
+            for (int i = 0; i < ClientPrediction.MaxPending + 50; i++) client.Tick(Order.None);
+            Assert.AreEqual(ClientPrediction.MaxPending, client.PendingCount);
+
+            var q = new ServerInputQueue();
+            for (uint s = 1; s <= ServerInputQueue.MaxBuffer + 40; s++) q.Enqueue(new InputFrame(s, Order.None, s));
+            // Backward ViewTick spoof should be clamped to monotonic maxViewTick.
+            q.Enqueue(new InputFrame((uint)(ServerInputQueue.MaxBuffer + 41), Order.None, 0));
+            for (int i = 0; i < ServerInputQueue.MaxBuffer; i++) q.ApplyTick(server, u);
+            Assert.LessOrEqual(u.ViewLag, Simulation.MaxRewindTicks);
+        }
+
+        [Test]
+        public void RemoteInterpolation_SnapsTeleportsInsteadOfGliding()
+        {
+            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/ikki");
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki.kv.txt")));
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki_abilities.kv.txt")));
+            var server = new Simulation();
+            server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Ikki);
+            var other = server.Spawn(1, Vector2.Zero, 1000f, 300f, Loadouts.Ikki);
+            server.Apply(other, Order.Cast(4, Vector2.Zero)); // Combat Boost F
+            for (int i = 0; i < Ticks(2); i++) server.Step();
+
+            var interp = new RemoteInterpolation();
+            var mirror = new Simulation(false);
+            bool blinked = false;
+            Vector2 beforeBlink = other.Position;
+            for (int t = 1; t <= 12; t++)
+            {
+                if (t == 6) { server.Apply(other, Order.AttackMove(new Vector2(2000f, 0f))); blinked = true; }
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                if (t % SnapshotChunks.TicksPerSnapshot == 0)
+                {
+                    var bytes = Snapshot(server);
+                    Restore(mirror, bytes);
+                    interp.Record(mirror, 0, now, bytes);
+                }
+                interp.Advance(now);
+                if (blinked && interp.TryGetPosition(1, out var drawn))
+                    Assert.IsTrue(drawn.X < beforeBlink.X + 10f || drawn.X > beforeBlink.X + 490f,
+                        $"Blink must snap rather than glide mid-air, got X={drawn.X}");
+            }
+            Assert.Greater(other.Position.X, 450f, "blink actually occurred");
+        }
+
+        [Test]
+        public void EventRingBuffer_DeliversAdjacentInstantCasts_Across30HzSnapshotsAndPacketLoss()
+        {
+            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/ikki");
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki.kv.txt")));
+            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki_abilities.kv.txt")));
+            var link = new Link(delayTicks: 3, loadout: Loadouts.Ikki, remoteAt: new Vector2(400f, 0f));
+            link.Idle(10);
+
+            // Open Book R on remote, cast instant Book Q on one tick and immediately recast into regular Q on the next tick,
+            // while dropping the next three 30 Hz snapshots (a 100 ms loss burst).
+            link.Server.Apply(link.ServerRemote, Order.Cast(5, Vector2.Zero)); // Book R open
+            link.Idle(1);
+            int burstStart = link.Now;
+            link.DropChunk = (t, _) => t >= burstStart && t <= burstStart + 6;
+            link.Server.Apply(link.ServerRemote, Order.Cast(0, new Vector2(800f, 0f))); // Book Q (instant)
+            link.Idle(1);
+            link.Server.Apply(link.ServerRemote, Order.Cast(0, new Vector2(800f, 0f))); // Book Q recast -> Q
+            var seen = new List<SimEvent>();
+            uint seenId = 0;
+            for (int i = 0; i < 25; i++)
+            {
+                if (i == 8) link.DropChunk = null;
+                link.Tick(Order.None);
+                foreach (var ev in link.Client.Remote.World.Events)
+                    if (ev.UnitId == link.ServerRemote.Id && ev.Id > seenId) { seenId = ev.Id; seen.Add(ev); }
+            }
+
+            var castStarts = seen.Where(e => e.Kind == SimEventKind.CastStart).ToList();
+            Assert.GreaterOrEqual(castStarts.Count, 2, "Both adjacent casts must arrive in Remote.World.Events despite 30 Hz snapshots and dropped packets");
+            Assert.AreNotEqual(castStarts[0].AbilityIndex, castStarts[1].AbilityIndex);
+            Assert.Greater(castStarts[1].Id, castStarts[0].Id);
+        }
     }
 }

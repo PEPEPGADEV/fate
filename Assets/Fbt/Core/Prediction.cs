@@ -28,6 +28,9 @@ namespace Fbt.Core
     // (only a new remote order is learned late); the view draws them from RemoteInterpolation instead.
     public sealed class ClientPrediction
     {
+        /// <summary>Bounds replay work after a long stall so reconciliation cannot trigger a freeze spiral.</summary>
+        public const int MaxPending = Simulation.TickRate;
+
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly Stopwatch resimTimer = new Stopwatch();
         uint nextSeq = 1;
@@ -49,6 +52,7 @@ namespace Fbt.Core
         public InputFrame Tick(Order order)
         {
             var frame = new InputFrame(nextSeq++, order, double.IsNaN(Remote.RenderTick) ? -1 : Remote.RenderTick);
+            if (pending.Count >= MaxPending) pending.RemoveAt(0);
             pending.Add(frame);
             Advance(frame);
             return frame;
@@ -63,7 +67,13 @@ namespace Fbt.Core
             uint discardThrough = nextSeq - 1;
             pending.Clear();
             lastSnapshotTick = -1;
-            OnSnapshot(state, discardThrough, ownUnitId, now);
+            if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
+            lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            using (var reader = new BinaryReader(new MemoryStream(state)))
+                World.ReadState(reader);
+            OwnUnitId = ownUnitId;
+            Remote.ResetForControlSwitch(World, ownUnitId, now, state);
+            World.SyncHistoryFrom(Remote, ownUnitId);
             return discardThrough;
         }
 
@@ -82,7 +92,8 @@ namespace Fbt.Core
                 World.ReadState(reader);
             OwnUnitId = ownUnitId;
             // World holds exactly the server's state at its tick until the replay below.
-            Remote.Record(World, ownUnitId, now);
+            Remote.Record(World, ownUnitId, now, state);
+            World.SyncHistoryFrom(Remote, ownUnitId);
             pending.RemoveAll(f => f.Seq <= ackSeq);
             foreach (var frame in pending) Advance(frame);
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
@@ -105,6 +116,9 @@ namespace Fbt.Core
         /// <summary>A client running ahead piles up frames; beyond this (~1/8 s) the backlog is applied at once.</summary>
         public const int MaxQueued = Simulation.TickRate / 8;
 
+        /// <summary>Hard cap on queued frames per client to block packet-flood DoS.</summary>
+        public const int MaxBuffer = Simulation.TickRate;
+
         /// <summary>
         /// Frames arrive one per tick and leave one per tick, so a backlog left by a lag burst would stay as input
         /// delay forever. When the queue never ran below 2 frames during this many ticks, one extra frame is applied.
@@ -113,6 +127,7 @@ namespace Fbt.Core
 
         readonly Queue<InputFrame> frames = new Queue<InputFrame>();
         uint lastQueued;
+        double maxViewTick = -1;
         int windowTicks;
         int windowMin = int.MaxValue;
 
@@ -125,6 +140,7 @@ namespace Fbt.Core
             frames.Clear();
             lastQueued = Math.Max(lastQueued, seq);
             LastApplied = Math.Max(LastApplied, seq);
+            maxViewTick = -1;
             windowTicks = 0;
             windowMin = int.MaxValue;
         }
@@ -132,7 +148,16 @@ namespace Fbt.Core
         public void Enqueue(InputFrame frame)
         {
             if (frame.Seq <= lastQueued) return;
+            // Prevent a client from oscillating ViewTick backwards to exploit lag compensation.
+            double viewTick = frame.ViewTick;
+            if (viewTick >= 0 && !double.IsInfinity(viewTick))
+            {
+                if (maxViewTick >= 0 && viewTick < maxViewTick - 2.0) viewTick = maxViewTick;
+                else if (viewTick > maxViewTick) maxViewTick = viewTick;
+                if (viewTick != frame.ViewTick) frame = new InputFrame(frame.Seq, frame.Order, viewTick);
+            }
             lastQueued = frame.Seq;
+            if (frames.Count >= MaxBuffer) frames.Dequeue();
             frames.Enqueue(frame);
         }
 
@@ -144,7 +169,8 @@ namespace Fbt.Core
             if (++windowTicks >= DrainWindow)
             {
                 // A frame always waiting is one tick of added delay, not jitter cover: the jittery link dips to 0 or 1.
-                if (windowMin >= 2) ApplyNext(sim, unit);
+                // Only collapse a drain frame when it will not collide a cast with a following move in the same tick.
+                if (windowMin >= 2 && frames.Count >= 2 && frames.Peek().Order.Kind == OrderKind.None) ApplyNext(sim, unit);
                 windowTicks = 0;
                 windowMin = int.MaxValue;
             }

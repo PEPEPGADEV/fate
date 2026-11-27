@@ -12,6 +12,8 @@ namespace Fbt.Core
         public float SlowDuration { get; set; }
         public long LastProcTick { get; internal set; } = -1;
         public override bool IsPassive => true;
+        public override float RangeHint => Radius;
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) => IsReady;
 
         public static IkkiD FromData() => new IkkiD
         {
@@ -26,6 +28,15 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        internal override bool HasSnapshotState => LastProcTick != -1;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(LastProcTick);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster)
+        {
+            LastProcTick = r.ReadInt64();
+            if (LastProcTick < -1 || LastProcTick > sim.Tick) throw new System.IO.InvalidDataException("Bad passive proc tick.");
+        }
+        internal override void ResetSnapshotState() => LastProcTick = -1;
     }
 
     public sealed partial class Simulation

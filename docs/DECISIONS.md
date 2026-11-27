@@ -239,10 +239,25 @@ entry. Read before re-opening a settled question.
   (`Simulation.MaxRewindTicks`; the earlier note said ~100 ms, but at a 100 ms round trip the
   view lag is already ~150 ms with interpolation). The cost lands on the target: it can be hit
   up to 0.2 s after stepping out on its own screen. Defenses are not rewound, so a stance raised
-  late still blocks. The position history (14 per unit) is in snapshots, so the client predicts
-  its own hits exactly; about +112 bytes per unit per snapshot. (Client-side hit claims: open to
-  cheating, two truths. No compensation: at 100 ms every dash at a moving target misses by ~0.5 m
-  per 300 u/s. Rewinding dash clashes too: both dashers are in the present for each other.)
+  late still blocks. Network snapshots omit the 112 B/unit position history (`includeHistory: false`);
+  `ClientPrediction` hydrates the mirror's history from `RemoteInterpolation` so predicted hits stay
+  matched without bloating packets. `ServerInputQueue` enforces monotonic `InputFrame.ViewTick` bounds so a
+  client cannot oscillate `Unit.ViewLag` backward, and unaimed area ticks (Zenitsu G random lightning,
+  T charge pulses, T break distance) use live positions.
+- 2026-11-27 — Compact full-state snapshots and netcode hardening (Option A1): serialize unit
+  events, cooldowns and polymorphic `Ability` state behind presence bitmasks, write an explicit
+  `DashState.Waypoints` bool flag, omit `u.history` on network snapshots (bringing 6 idle Zenitsus
+  from ~4 KB / 4 chunks down into 1 Tugboat MTU chunk), raise `InputPacket.MaxFrames` to 15
+  (250 ms) with zero-stream `BinaryPrimitives` encoding, cap `ClientPrediction.MaxPending` and
+  `ServerInputQueue.MaxBuffer` to 60 ticks, prevent `ServerInputQueue.DrainWindow` from collapsing casts with
+  following moves, pass raw snapshot bytes into `RemoteInterpolation.Record` without re-serializing,
+  snap remote teleports/blinks instead of gliding, isolate solo training permanently once a remote
+  peer joins, and move hero-specific serialization/locks/height/displacement onto polymorphic
+  `Ability` hooks (`Simulation.UnitHeight`, `Unit.IsDirectOnly`, `Unit.IsComboProtected`), and
+  add a bounded `Simulation.Events` ring buffer (`SimEvent`, 0.5 s retention, monotonic `SimEvent.Id`)
+  so 30 Hz snapshots and packet-loss bursts never drop adjacent instant casts, parries or blinks on
+  remote clients (needed for rapid-cancel heroes like Nanaya).
+  (Delta compression against per-client baselines: deferred until 8–10+ hero matches exceed 1 MTU.)
 
 ## Content pipeline
 
@@ -277,7 +292,8 @@ entry. Read before re-opening a settled question.
 - 2026-11-27 — Keep our own C# particle runtime and optimize it in place (shared streaming
   buffers, Parallel.For on `ParticleSystem.Step` and Fill, `ParticleSystem.Reset` pooling,
   frustum culling, cached static property blocks with global per-draw record offsets, and
-  batching commutative `SpriteCard.CanBatch` draws after non-commutative alpha draws) rather
+  batching commutative `SpriteCard.CanBatch` (ADD/LIGHTEN) draws after non-commutative
+  ALPHA/MOD2X draws so interleaved multi-instance effects like Zenitsu G lightning merge) rather
   than wrapping ValveResourceFormat's renderer DLL. VRF's renderer targets OpenGL/Silk.NET
   on its own scene graph and has the same single-threaded CPU simulation model, so bridging
   it into Unity URP would cost more and still need our parallel/pooling/batching work.
@@ -512,3 +528,26 @@ entry. Read before re-opening a settled question.
 - 2026-11-09 — Directional UI navigation is confined to the lobby and open menus.
   UI Toolkit also maps W to navigation up, which focused Q and opened its tooltip while
   W cast normally. Ignore those focus moves during combat; retain Tab focus and hover.
+- 2026-11-27 — Standard MOBA settings live in `GameSettings` + `SettingsMenu` (centered
+  4-tab modal in UI Toolkit: Controls, Camera & Game, Audio, Video), opened via Esc, the
+  top-right button, the lobby, or the F10 training drawer. Preserve existing PlayerPrefs
+  keys (Fbt.MasterVolumePercent, Fbt.CameraDistancePercent). Key rebinds swap conflicts
+  so no slot is accidentally unbound. Video options apply only to runtime `Screen`,
+  `QualitySettings`, `Application.targetFrameRate` and `UniversalAdditionalCameraData`
+  (never mutating `PC_RPAsset.asset` on disk). Every exposed control is wired to live
+  behavior; unimplemented systems (voice chat, minimap, normal-cast targeting) are omitted.
+- 2026-11-27 — MOBA HUD overhaul (Phases 1–2): replace hero-specific `Zenitsu*`/`Ikki*`
+  checks in `HeroPanel` and `MatchMenu` with polymorphic `Ability`/`Simulation` HUD contracts
+  (`ResourceBarState`, `Ability.EffectiveCombatLevel`, `Ability.DamageKind`,
+  `Ability.CastDisplayValue`, `Ability.ActiveWindowFraction`, `Ability.AltSlotAbility`,
+  `Simulation.QueuedCountForSlot`) and `HudModifiers.Collect` in `AbilityVisuals.cs`.
+  Buffer sub-tick client commands through `ClientOrderQueue` so held-RMB movement never
+  overwrites discrete casts or multi-key combos between 60 Hz ticks, and move world-space
+  overlay projection (`UnitBars`, dash routes, ground range circles) to `GameHud.LateUpdate`
+  after `FollowCamera`. Separate the G combo into a right-hand banner card with the addon's
+  `Assets/Fbt/View/Resources/Hud/ikki_top.png` and `Assets/Fbt/View/Resources/Hud/zenitsu_top.png`
+  eye cut-ins, move full-width HP (with damage trail and 250-HP ticks) and charge/resource bars
+  (with threshold ticks) under the icon-only skill row, add a circular buff/debuff bar above the
+  deck, anchor structured LVL tooltips to hovered slots, and disable mipmaps/NPOT rounding on HUD
+  textures. (Separate LMB enemy inspection card: skipped by user decision; world overhead expansion,
+  floating combat text and duel top bar scheduled for Phases 3–4.)

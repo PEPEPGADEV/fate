@@ -76,6 +76,31 @@ namespace Fbt.Core
         public static ZenitsuCombo FromData() => new ZenitsuCombo();
         public static ZenitsuCombo Of(Unit unit) => unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuCombo)unit.Abilities[9] : null;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
+        public override bool IsCombo => true;
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => InFlight && slotAbilityIndex != 0;
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (InFlight)
+            {
+                state = new ResourceBarState(ResourceBarStyle.ComboFlight, ChargeRemaining, ChargeRemaining, FlightDuration, stepTick: DashCost);
+                return true;
+            }
+            if (Stage >= ThunderComboStage.Overcharge)
+            {
+                float p = Stage == ThunderComboStage.Overcharge ? Math.Clamp(1f - StageRemaining / LaunchDuration, 0f, 1f) : 1f;
+                float cap = 10f + p * 20f;
+                state = new ResourceBarState(ResourceBarStyle.Overcharge, cap, cap, 30f);
+                return true;
+            }
+            state = default;
+            return false;
+        }
+        internal override bool BlocksOrder(Unit caster, Order order) =>
+            Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
+        internal override bool IsComboProtectedActive(Unit caster) => Protected;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) => owner == unit && Active ? Height : 0f;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -113,8 +138,9 @@ namespace Fbt.Core
             else { FlightRemaining -= DashCost; ChargeRemaining = FlightRemaining; }
             RouteStart = from; RouteEnd = to;
             Stage = ThunderComboStage.DashPrecast; StageRemaining = DashPrecastDuration;
-            caster.LastCastAbility = caster.LastExecuteAbility = caster.abilities.IndexOf(DashAbility);
-            caster.LastCastTick = caster.LastExecuteTick = sim.Tick;
+            int dashIdx = caster.abilities.IndexOf(DashAbility);
+            sim.RecordCastStart(caster, dashIdx);
+            sim.RecordCastExecute(caster, dashIdx);
             sim.NotifyCastStarted(caster);
             return true;
         }
@@ -225,7 +251,11 @@ namespace Fbt.Core
             Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = 0f;
             EndAfterDash = false;
             if (caster.Casting == this) caster.Casting = null;
-            if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(DashAbility)) sim.EndDash(caster, DashEnd.Interrupted);
+            if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(DashAbility))
+            {
+                sim.EndDash(caster, DashEnd.Interrupted);
+                ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
+            }
         }
 
         void StrikeLightning(Simulation sim, Unit caster)
@@ -239,7 +269,7 @@ namespace Fbt.Core
                 float distance = ArenaHalfSize * (0.25f + NextRandom() * 0.75f);
                 var at = new Vector2(MathF.Cos(a), MathF.Sin(a)) * distance;
                 lightning.Add(at);
-                AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false);
+                AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false, rewind: false);
             }
         }
 
@@ -249,12 +279,12 @@ namespace Fbt.Core
             return (random >> 8) * (1f / 16777216f);
         }
 
-        void AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback)
+        void AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback, bool rewind = true)
         {
             foreach (var enemy in sim.Units)
             {
                 if (!enemy.IsAlive || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
-                var delta = sim.SeenPosition(caster, enemy) - at;
+                var delta = (rewind ? sim.SeenPosition(caster, enemy) : enemy.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
                 sim.ApplyDamage(caster, enemy, caster.Agility * damage * (1f - enemy.MagicResistance));
                 sim.ApplyModifier<StunModifier>(enemy, caster, stun);
@@ -262,10 +292,28 @@ namespace Fbt.Core
             }
         }
 
+        internal override bool HasSnapshotState => Stage != ThunderComboStage.None || StageRemaining != 0f
+            || FlightRemaining != 0f || ChargeRemaining != 0f || EndAfterDash || LaunchOrigin != default
+            || RouteStart != default || RouteEnd != default || BlinkPosition != default || BlinkHeight != 0f
+            || BlinkEvent != 0 || LastBlastTick != -1 || LastPulseTick != -1 || LastDashTick != -1
+            || LastLightningTick != -1 || nextPulse != 0f || nextLightning != 0f || random != 0u || lightning.Count != 0;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim);
+        internal override void ResetSnapshotState()
+        {
+            Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = BlinkHeight = nextPulse = nextLightning = 0f;
+            EndAfterDash = false; LaunchOrigin = RouteStart = RouteEnd = BlinkPosition = default;
+            BlinkEvent = 0; LastBlastTick = LastPulseTick = LastDashTick = LastLightningTick = -1; random = 0u; lightning.Clear();
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
+
         internal void Write(BinaryWriter w)
         {
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(FlightRemaining); w.Write(ChargeRemaining); w.Write(EndAfterDash);
-            foreach (var p in new[] { LaunchOrigin, RouteStart, RouteEnd, BlinkPosition }) { w.Write(p.X); w.Write(p.Y); }
+            w.Write(LaunchOrigin.X); w.Write(LaunchOrigin.Y);
+            w.Write(RouteStart.X); w.Write(RouteStart.Y);
+            w.Write(RouteEnd.X); w.Write(RouteEnd.Y);
+            w.Write(BlinkPosition.X); w.Write(BlinkPosition.Y);
             w.Write(BlinkHeight); w.Write(BlinkEvent); w.Write(LastBlastTick); w.Write(LastPulseTick); w.Write(LastDashTick); w.Write(LastLightningTick);
             w.Write(nextPulse); w.Write(nextLightning); w.Write(random);
             w.Write(lightning.Count); foreach (var p in lightning) { w.Write(p.X); w.Write(p.Y); }
@@ -335,12 +383,20 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.TryDash(sim, caster, target);
+        public override int BaseCombatLevel => Level;
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override bool AimOnHudClick => true;
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            Owner.Ready && caster.IsAlive && !caster.IsStunned && caster.LockRemaining <= 0f && ZenitsuD.Of(caster)?.Finishing != true;
+        internal override bool IsDirectOnlyActive(Unit caster) =>
+            caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyDamage(caster, target, caster.Agility * DamageMultiplier * (1f - target.MagicResistance));
-            if (!target.IsAlive) return;
+            float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
+            sim.ApplyDamage(caster, target, damage);
+            if (!sim.WouldSurvive(target, damage)) return;
             sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
-            ZenitsuD.Of(caster).MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
+            ZenitsuD.Of(caster)?.MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
         }
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) => Owner.FinishDash(sim, caster, reason);
     }

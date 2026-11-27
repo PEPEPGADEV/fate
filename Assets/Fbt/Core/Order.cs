@@ -39,4 +39,48 @@ namespace Fbt.Core
         // Created by ChatGPT/Codex.
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
     }
+
+    /// <summary>
+    /// Sub-tick client order queue: keeps discrete casts across high-FPS frames within a 60 Hz tick so
+    /// held-RMB auto-repeat never overwrites an earlier cast or rapid two-key combo.
+    /// </summary>
+    public sealed class ClientOrderQueue
+    {
+        public const int MaxDiscrete = 4;
+        readonly System.Collections.Generic.Queue<Order> discrete = new System.Collections.Generic.Queue<Order>(MaxDiscrete);
+        Order continuousMove;
+
+        public int PendingDiscreteCount => discrete.Count;
+
+        public void Enqueue(Order order, bool continuous = false)
+        {
+            if (order.Kind == OrderKind.None) return;
+            if (continuous && order.Kind == OrderKind.Move)
+            {
+                continuousMove = order;
+                return;
+            }
+            continuousMove = Order.None;
+            if (discrete.Count >= MaxDiscrete) discrete.Dequeue();
+            discrete.Enqueue(order);
+        }
+
+        public Order DequeueTick()
+        {
+            if (discrete.Count > 0)
+            {
+                continuousMove = Order.None;
+                return discrete.Dequeue();
+            }
+            var move = continuousMove;
+            continuousMove = Order.None;
+            return move;
+        }
+
+        public void Clear()
+        {
+            discrete.Clear();
+            continuousMove = Order.None;
+        }
+    }
 }

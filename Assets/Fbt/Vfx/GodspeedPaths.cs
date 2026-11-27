@@ -70,9 +70,23 @@ namespace Fbt.Vfx
         public CreateAlongPath(Kv kv) : base(kv)
         {
             randomPairs = kv.Bool("m_bUseRandomCPs"); save = kv.Bool("m_bSaveOffset");
-            jitter = kv.FloatInput("m_fMaxDistance", kv.Float("m_flMaxDistance"));
-            var input = kv.SubOrNull("m_fT");
-            parameter = kv.Raw("m_fT") is double || input.HasValue && input.Value.Has("m_nType") ? kv.FloatInput("m_fT", 0f) : null;
+            jitter = kv.Raw("m_fMaxDistance") != null ? kv.FloatInput("m_fMaxDistance", 0f) : kv.FloatInput("m_flMaxDistance", 0f);
+            var rawT = kv.Raw("m_fT");
+            if (rawT is double) parameter = kv.FloatInput("m_fT", 0f);
+            else if (rawT is Dictionary<string, object> dict)
+            {
+                var sub = new Kv(dict);
+                if (sub.Has("m_nType")) parameter = kv.FloatInput("m_fT", 0f);
+                else if (sub.Has("m_flRandomMin") || sub.Has("m_flRandomMax") || sub.Has("m_bHasRandomSignFlip"))
+                {
+                    var copy = new Dictionary<string, object>(dict)
+                    {
+                        ["m_nType"] = "PF_TYPE_RANDOM_UNIFORM",
+                        ["m_nRandomMode"] = "PF_RANDOM_MODE_VARYING",
+                    };
+                    parameter = new FloatInput(new Kv(copy));
+                }
+            }
             path = new ParticlePath(kv);
         }
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious) | Mask(Field.HitboxOffsetPosition);
@@ -126,7 +140,12 @@ namespace Fbt.Vfx
                 {
                     var start = positions[j - 1]; var end = positions[j % positions.Length];
                     float segmentEnd = reached + Vector3.Distance(start, end);
-                    if (segmentEnd >= target) { output[i] = Vector3.Lerp(start, end, Functions.RemapClamped(target, reached, segmentEnd, 0f, 1f)); break; }
+                    if (segmentEnd >= target)
+                    {
+                        output[i] = Vector3.Lerp(start, end, Functions.RemapClamped(target, reached, segmentEnd, 0f, 1f));
+                        if (field == Field.Position) prev[i] = output[i];
+                        break;
+                    }
                     reached = segmentEnd;
                 }
             }
@@ -183,14 +202,17 @@ namespace Fbt.Vfx
         sealed class State
         {
             public readonly (Vector3 start, Vector3 mid, Vector3 end)?[] Previous = new (Vector3, Vector3, Vector3)?[ParticleSystem.MaxControlPoints];
+            public readonly (Vector3 start, Vector3 mid, Vector3 end)?[] Current = new (Vector3, Vector3, Vector3)?[ParticleSystem.MaxControlPoints];
         }
         public LockToSavedSequentialPath(Kv kv, bool version2) : base(kv)
         { path = new ParticlePath(kv); pairs = kv.Bool("m_bCPPairs"); v2 = version2; if (v2 && Math.Abs(path.End - path.Start) <= 1) pairs = false; }
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
         public override void Operate(ParticleSystem s, float strength)
         {
             if (s.FrameTime <= 0f) return;
             var state = s.State<State>(this);
-            var current = new (Vector3 start, Vector3 mid, Vector3 end)?[ParticleSystem.MaxControlPoints];
+            var current = state.Current;
+            Array.Clear(current, 0, current.Length);
             var b = s.Particles; var pos = b.Vectors(Field.Position); var prev = b.Vectors(Field.PositionPrevious); var saved = b.Vectors(Field.HitboxOffsetPosition);
             if (!v2)
                 for (int i = 0, n = pairs ? Math.Max(path.End - path.Start, 1) : 1; i < n; i++)

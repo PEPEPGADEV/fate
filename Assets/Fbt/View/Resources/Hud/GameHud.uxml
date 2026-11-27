@@ -1,39 +1,122 @@
-<!-- Created by ChatGPT/Codex: updated ability-key hints for the book. -->
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <Style src="GameHud.uss" />
     <ui:VisualElement name="hud-root" picking-mode="Ignore">
         <ui:VisualElement name="unit-bars" picking-mode="Ignore" />
+
         <ui:VisualElement class="top-row" picking-mode="Ignore">
-            <ui:VisualElement class="brand panel"><ui:Label text="FBT" class="brand-title" /><ui:VisualElement class="brand-copy"><ui:Label text="FATE BALANCE TENDENCY" class="eyebrow" /><ui:Label text="АРЕНА ГЕРОЕВ" class="muted" /></ui:VisualElement></ui:VisualElement>
-            <ui:VisualElement class="match panel"><ui:Label text="СВОБОДНЫЙ БОЙ" class="eyebrow" /><ui:Label name="clock" text="00:00" class="clock" /></ui:VisualElement>
-            <ui:VisualElement class="session"><ui:Label name="connection" text="НЕ В СЕТИ" class="eyebrow" /></ui:VisualElement>
-        </ui:VisualElement>
-        <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
-        <ui:VisualElement class="bottom-anchor" picking-mode="Ignore">
-            <ui:VisualElement name="ability-tooltip" class="ability-tooltip panel"><ui:Label name="tooltip-title" class="tooltip-title" /><ui:Label name="tooltip-body" class="tooltip-body" /></ui:VisualElement>
-            <ui:VisualElement name="deck" class="deck panel">
-                <ui:VisualElement class="portrait" />
-                <ui:VisualElement class="hero-info">
-                    <ui:Label name="hero-name" class="hero-name" /><ui:Label name="hero-state" text="НЕ ПОДКЛЮЧЁН" class="hero-state" />
-                    <ui:VisualElement class="health-track"><ui:VisualElement name="health-fill" /><ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" /></ui:VisualElement><ui:Label name="stats" class="stats" />
-                    <!-- Created by ChatGPT/Codex. -->
-                    <ui:ProgressBar name="zenitsu-charge" class="charge-meter" />
+            <ui:VisualElement class="brand panel">
+                <ui:Label text="FBT" class="brand-title" />
+                <ui:VisualElement class="brand-copy">
+                    <ui:Label text="FATE BALANCE TENDENCY" class="eyebrow" />
+                    <ui:Label text="ДУЭЛЬНАЯ АРЕНА" class="muted" />
                 </ui:VisualElement>
-                <ui:VisualElement class="abilities" />
-                <ui:VisualElement class="controls"><ui:Label text="УПРАВЛЕНИЕ" class="eyebrow" /><ui:Label text="ПКМ   Движение" /><ui:Label text="Q W E R F T G   Способности" /><ui:Label text="A + ЛКМ   Атака-движение" /><ui:Label text="Колесо   Масштаб / линия комбо" class="muted" /></ui:VisualElement>
             </ui:VisualElement>
-            <ui:Label text="Наведи курсор на способность, чтобы узнать больше" class="bottom-hint" picking-mode="Ignore" />
+            <ui:VisualElement class="match panel">
+                <ui:Label text="ВРЕМЯ БОЯ" class="eyebrow" />
+                <ui:Label name="clock" text="00:00" class="clock" />
+            </ui:VisualElement>
+            <ui:VisualElement class="session">
+                <ui:VisualElement class="session-row">
+                    <ui:Label name="connection" text="НЕ В СЕТИ" class="eyebrow" />
+                    <ui:Button name="settings-button" text="НАСТРОЙКИ" class="settings-top-btn" tooltip="Настройки (Esc)" />
+                </ui:VisualElement>
+                <ui:Label name="perf-stats" class="perf-stats" />
+            </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="lobby" class="overlay"><ui:VisualElement class="lobby-card panel">
-            <ui:Label text="FATE / BALANCE TENDENCY" class="eyebrow" /><ui:Label text="ВЫХОД НА АРЕНУ" class="lobby-title" />
-            <ui:Label text="Создайте матч&#10;или подключитесь к другу." class="lobby-copy" />
-            <!-- Created by ChatGPT/Codex. -->
-            <ui:DropdownField name="lobby-hero" label="ГЕРОЙ" />
-            <ui:Button name="host" text="СОЗДАТЬ МАТЧ" class="primary" /><ui:Label text="АДРЕС ХОСТА" class="eyebrow address-label" />
-            <ui:TextField name="address" value="localhost" max-length="253" /><ui:Button name="join" text="ПОДКЛЮЧИТЬСЯ" />
-            <ui:Label text="Q / W / E / R / F / T — способности   ·   ПКМ — движение   ·   A + ЛКМ — атака-движение" class="lobby-hint" />
-        </ui:VisualElement></ui:VisualElement>
-        <!-- Created by ChatGPT/Codex. -->
+
+        <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
+
+        <ui:VisualElement name="controls-panel" class="controls-corner panel" picking-mode="Ignore">
+            <ui:Label text="ПКМ — Движение" class="controls-line" picking-mode="Ignore" />
+            <ui:Label name="controls-abilities" text="Q W E R D F T G — Способности" class="controls-line" picking-mode="Ignore" />
+            <ui:Label name="controls-attack" text="A + ЛКМ — Атака / Блинк" class="controls-line" picking-mode="Ignore" />
+        </ui:VisualElement>
+
+        <ui:VisualElement class="bottom-anchor" picking-mode="Ignore">
+            <ui:Label name="cast-toast" class="cast-toast" picking-mode="Ignore" />
+            <ui:VisualElement name="buff-bar" class="buff-bar" picking-mode="Ignore" />
+
+            <ui:VisualElement name="deck" class="deck panel">
+                <ui:VisualElement class="hero-block">
+                    <ui:VisualElement name="portrait-frame" class="portrait">
+                        <ui:Label name="hero-state" text="ОЖИДАНИЕ" class="hero-state" picking-mode="Ignore" />
+                        <ui:VisualElement class="portrait-plate" picking-mode="Ignore">
+                            <ui:Label name="hero-name" text="ГЕРОЙ" class="hero-name" picking-mode="Ignore" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="stats-grid" picking-mode="Ignore">
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ЛОВ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-agi" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="СКОР" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-spd" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="СИЛ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-str" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="МАГ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-mr" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ИНТ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-int" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                        <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ПОВ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-turn" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement class="center-column">
+                    <ui:VisualElement class="abilities" />
+                    <ui:VisualElement name="status-bar" class="status-bar" picking-mode="Ignore">
+                        <ui:VisualElement name="status-fill" class="status-fill" picking-mode="Ignore" />
+                        <ui:Label name="status-label" class="status-label" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="health-track" picking-mode="Ignore">
+                        <ui:VisualElement name="health-damage-fill" class="health-damage-fill" picking-mode="Ignore" />
+                        <ui:VisualElement name="health-fill" picking-mode="Ignore" />
+                        <ui:VisualElement name="health-ticks" class="bar-ticks" picking-mode="Ignore" />
+                        <ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="resource-bar" class="resource-track" picking-mode="Ignore">
+                        <ui:VisualElement name="resource-reserve-fill" class="resource-reserve-fill" picking-mode="Ignore" />
+                        <ui:VisualElement name="resource-fill" class="resource-fill" picking-mode="Ignore" />
+                        <ui:VisualElement name="resource-ticks" class="bar-ticks" picking-mode="Ignore" />
+                        <ui:Label name="resource-label" class="resource-label" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement name="combo-banner" class="combo-banner">
+                    <ui:VisualElement name="combo-art" class="combo-art" picking-mode="Ignore" />
+                    <ui:VisualElement name="combo-curtain" class="combo-curtain" picking-mode="Ignore" />
+                    <ui:Label name="combo-keycap" text="G" class="keycap combo-keycap" picking-mode="Ignore" />
+                    <ui:VisualElement class="combo-footer" picking-mode="Ignore">
+                        <ui:Label name="combo-title" text="КОМБО" class="combo-title" picking-mode="Ignore" />
+                        <ui:Label name="combo-status" text="ГОТОВО" class="combo-status" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="ability-tooltip" class="ability-tooltip panel" picking-mode="Ignore">
+            <ui:VisualElement class="tooltip-header" picking-mode="Ignore">
+                <ui:Label name="tooltip-title" class="tooltip-title" picking-mode="Ignore" />
+                <ui:VisualElement class="tooltip-badges" picking-mode="Ignore">
+                    <ui:Label name="tooltip-lvl" class="tooltip-lvl" picking-mode="Ignore" />
+                    <ui:Label name="tooltip-key" class="tooltip-key" picking-mode="Ignore" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="tooltip-meta" class="tooltip-meta" picking-mode="Ignore">
+                <ui:Label name="tooltip-type" class="tooltip-meta-pill" picking-mode="Ignore" />
+                <ui:Label name="tooltip-cast" class="tooltip-meta-item" picking-mode="Ignore" />
+                <ui:Label name="tooltip-cd" class="tooltip-meta-item" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:Label name="tooltip-body" class="tooltip-body" picking-mode="Ignore" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="lobby" class="overlay">
+            <ui:VisualElement class="lobby-card panel">
+                <ui:Label text="FATE / BALANCE TENDENCY" class="eyebrow" />
+                <ui:Label text="ВЫХОД НА АРЕНУ" class="lobby-title" />
+                <ui:Label text="Создайте дуэльное лобби&#10;или подключитесь к другу." class="lobby-copy" />
+                <ui:DropdownField name="lobby-hero" class="settings-dropdown lobby-dropdown" label="ГЕРОЙ" />
+                <ui:Button name="host" text="СОЗДАТЬ МАТЧ" class="primary" />
+                <ui:Label text="АДРЕС ХОСТА" class="eyebrow address-label" />
+                <ui:TextField name="address" value="localhost" max-length="253" />
+                <ui:Button name="join" text="ПОДКЛЮЧИТЬСЯ" />
+                <ui:Button name="lobby-settings" text="НАСТРОЙКИ" class="lobby-settings-btn" />
+                <ui:Label text="Q W E R D F T G — способности   ·   ПКМ — движение   ·   A + ЛКМ — атака / блинк" class="lobby-hint" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
         <ui:VisualElement name="menu" picking-mode="Ignore">
             <ui:ScrollView name="menu-panel" mode="Vertical" horizontal-scroller-visibility="Hidden">
                 <ui:VisualElement class="drawer-heading">
@@ -42,11 +125,12 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="preview-options">
                     <ui:VisualElement class="drawer-section">
-                        <ui:Label text="СОЗДАТЬ" class="drawer-title" />
+                        <ui:Label text="СОЗДАТЬ И ТЕСТ" class="drawer-title" />
                         <ui:VisualElement class="drawer-create">
                             <ui:DropdownField name="enemy-hero" tooltip="Вражеский герой" />
-                            <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-danger" tooltip="Создать вражеского героя" />
+                            <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-accent" tooltip="Создать вражеского героя" />
                         </ui:VisualElement>
+                        <ui:Button name="restore-heroes" text="ВОССТАНОВИТЬ ХП И КД" class="drawer-restore" tooltip="Оживить и исцелить всех тестовых героев, сбросить перезарядки" />
                     </ui:VisualElement>
                     <ui:VisualElement class="drawer-section">
                         <ui:Label text="УПРАВЛЕНИЕ ГЕРОЕМ" class="drawer-title" tooltip="Героя также можно выбрать ЛКМ на арене." />
@@ -58,7 +142,7 @@
                         <ui:Label text="ТРЕНИРОВКА" class="drawer-title" />
                         <ui:Label name="speed-label" class="drawer-hint" tooltip="Скорость времени" />
                     </ui:VisualElement>
-                    <ui:Toggle name="wtf" text="WTF — без перезарядки" />
+                    <ui:Toggle name="wtf" class="settings-toggle drawer-toggle" label="WTF — без перезарядки" />
                     <ui:VisualElement name="preview-speed" class="speed-options">
                         <ui:Button name="speed-10" text="0.1x" />
                         <ui:Button name="speed-25" text="0.25x" />
@@ -68,8 +152,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement class="drawer-section">
                     <ui:Label text="НАСТРОЙКИ" class="drawer-title" />
-                    <ui:SliderInt name="master-volume" class="drawer-slider" label="Громкость, %" low-value="0" high-value="100" value="100" show-input-field="true" />
-                    <ui:SliderInt name="camera-distance" class="drawer-slider" label="Камера, %" tooltip="Отдаление камеры" show-input-field="true" />
+                    <ui:Button name="open-settings" text="ОТКРЫТЬ НАСТРОЙКИ (ESC)" />
                 </ui:VisualElement>
                 <ui:VisualElement class="drawer-section">
                     <ui:Label text="СОЕДИНЕНИЕ" class="drawer-title" />
@@ -78,6 +161,103 @@
                 </ui:VisualElement>
             </ui:ScrollView>
             <ui:Button name="menu-button" text="›" tooltip="Открыть меню (F10)" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="settings-overlay" class="overlay settings-overlay">
+            <ui:VisualElement class="settings-window panel">
+                <ui:VisualElement class="settings-header">
+                    <ui:Label text="НАСТРОЙКИ" class="settings-title" />
+                    <ui:Button name="settings-close-x" text="✕" class="settings-close-x" tooltip="Закрыть (Esc)" />
+                </ui:VisualElement>
+                <ui:VisualElement class="settings-tabs">
+                    <ui:Button name="tab-controls" text="УПРАВЛЕНИЕ" class="settings-tab active" />
+                    <ui:Button name="tab-game" text="КАМЕРА И ИГРА" class="settings-tab" />
+                    <ui:Button name="tab-audio" text="АУДИО" class="settings-tab" />
+                    <ui:Button name="tab-video" text="ВИДЕО" class="settings-tab" />
+                </ui:VisualElement>
+                <ui:ScrollView name="settings-body" class="settings-body" mode="Vertical" horizontal-scroller-visibility="Hidden">
+                    <ui:VisualElement name="page-controls" class="settings-page">
+                        <ui:VisualElement class="settings-section">
+                            <ui:Label text="СПОСОБНОСТИ" class="settings-section-title" />
+                            <ui:VisualElement class="bind-row">
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 1 (Q)" class="bind-slot-label" /><ui:Button name="bind-slot-0" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 2 (W)" class="bind-slot-label" /><ui:Button name="bind-slot-1" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 3 (E)" class="bind-slot-label" /><ui:Button name="bind-slot-2" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card bind-card-last"><ui:Label text="СЛОТ 4 (R)" class="bind-slot-label" /><ui:Button name="bind-slot-3" class="bind-btn" /></ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="bind-row">
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 5 (D)" class="bind-slot-label" /><ui:Button name="bind-slot-4" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 6 (F)" class="bind-slot-label" /><ui:Button name="bind-slot-5" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card"><ui:Label text="СЛОТ 7 (T)" class="bind-slot-label" /><ui:Button name="bind-slot-6" class="bind-btn" /></ui:VisualElement>
+                                <ui:VisualElement class="bind-card bind-card-last"><ui:Label text="КОМБО (G)" class="bind-slot-label" /><ui:Button name="bind-slot-7" class="bind-btn" /></ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="settings-section">
+                            <ui:Label text="ДЕЙСТВИЯ" class="settings-section-title" />
+                            <ui:VisualElement class="settings-row">
+                                <ui:Label text="Атака-движение / Блинк Шуры" class="settings-row-label" />
+                                <ui:Button name="bind-attack-move" class="bind-btn action-bind-btn" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="settings-row">
+                                <ui:Label text="Меню матча" class="settings-row-label" />
+                                <ui:Button name="bind-match-menu" class="bind-btn action-bind-btn" />
+                            </ui:VisualElement>
+                            <ui:Label name="bind-hint" class="bind-hint" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="settings-section settings-section-last">
+                            <ui:Label text="ПАРАМЕТРЫ ВВОДА" class="settings-section-title" />
+                            <ui:Toggle name="opt-auto-repeat-rmb" class="settings-toggle" label="Повтор движения при удержании ПКМ" />
+                            <ui:Toggle name="opt-wheel-zoom" class="settings-toggle" label="Масштаб камеры колёсиком мыши" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="page-game" class="settings-page">
+                        <ui:VisualElement class="settings-section">
+                            <ui:Label text="КАМЕРА" class="settings-section-title" />
+                            <ui:SliderInt name="opt-camera-distance" class="settings-slider" label="Отдаление камеры, %" low-value="15" high-value="200" show-input-field="true" />
+                            <ui:SliderInt name="opt-camera-smooth" class="settings-slider" label="Плавность камеры, %" low-value="0" high-value="100" show-input-field="true" />
+                            <ui:Toggle name="opt-camera-shake" class="settings-toggle" label="Тряска камеры при эффектах" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="settings-section settings-section-last">
+                            <ui:Label text="ИНТЕРФЕЙС" class="settings-section-title" />
+                            <ui:Toggle name="opt-health-bars" class="settings-toggle" label="Полоски здоровья над героями" />
+                            <ui:Toggle name="opt-controls-hint" class="settings-toggle" label="Подсказки управления в углу экрана" />
+                            <ui:Toggle name="opt-perf-stats" class="settings-toggle" label="Показывать FPS и сетевую задержку" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="page-audio" class="settings-page">
+                        <ui:VisualElement class="settings-section">
+                            <ui:Label text="ГРОМКОСТЬ" class="settings-section-title" />
+                            <ui:SliderInt name="opt-master-volume" class="settings-slider" label="Общая громкость, %" low-value="0" high-value="100" show-input-field="true" />
+                            <ui:SliderInt name="opt-sfx-volume" class="settings-slider" label="Эффекты и способности, %" low-value="0" high-value="100" show-input-field="true" />
+                            <ui:SliderInt name="opt-music-volume" class="settings-slider" label="Музыка, %" low-value="0" high-value="100" show-input-field="true" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="settings-section settings-section-last">
+                            <ui:Label text="ДОПОЛНИТЕЛЬНО" class="settings-section-title" />
+                            <ui:Toggle name="opt-audio-bg" class="settings-toggle" label="Воспроизводить звук в фоновом окне" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="page-video" class="settings-page">
+                        <ui:VisualElement class="settings-section">
+                            <ui:Label text="ЭКРАН" class="settings-section-title" />
+                            <ui:DropdownField name="opt-display-mode" class="settings-dropdown" label="Режим экрана" />
+                            <ui:DropdownField name="opt-resolution" class="settings-dropdown" label="Разрешение" />
+                            <ui:Toggle name="opt-vsync" class="settings-toggle" label="Вертикальная синхронизация (VSync)" />
+                            <ui:DropdownField name="opt-fps-limit" class="settings-dropdown" label="Ограничение FPS" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="settings-section settings-section-last">
+                            <ui:Label text="КАЧЕСТВО" class="settings-section-title" />
+                            <ui:DropdownField name="opt-texture-quality" class="settings-dropdown" label="Качество текстур" />
+                            <ui:DropdownField name="opt-aa" class="settings-dropdown" label="Сглаживание" />
+                            <ui:Toggle name="opt-shadows" class="settings-toggle" label="Тени" />
+                            <ui:Toggle name="opt-post-processing" class="settings-toggle" label="Постобработка" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:ScrollView>
+                <ui:VisualElement class="settings-footer">
+                    <ui:Button name="settings-reset" text="ПО УМОЛЧАНИЮ" class="settings-reset" />
+                    <ui:Button name="settings-close" text="ЗАКРЫТЬ" class="primary settings-close" />
+                </ui:VisualElement>
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

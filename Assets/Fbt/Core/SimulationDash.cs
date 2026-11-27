@@ -32,7 +32,7 @@ namespace Fbt.Core
             // Created by ChatGPT/Codex: the combo charge is anchored and flight owns its own dash.
             if (ZenitsuCombo.Of(unit) is ZenitsuCombo combo && combo.Active && source != combo.DashAbility) return;
             // Created by ChatGPT/Codex: a newer dash releases an older E's movement claim.
-            ZenitsuE.Displace(this, unit, source);
+            DisplaceUnit(unit, source);
             unit.MoveTarget = null;
             unit.Dash = new DashState(destination, speed, unit.abilities.IndexOf(source), p) { From = unit.Position };
             // Created by ChatGPT/Codex: keep one clock and hit list for the whole route.
@@ -140,24 +140,40 @@ namespace Fbt.Core
                 // Created by ChatGPT/Codex: a fully charged Zenitsu dash only clashes with its own LVL or higher.
                 if ((la < lb && ZenitsuChargedDash.IsFullDash(b)) || (lb < la && ZenitsuChargedDash.IsFullDash(a))) continue;
                 // Created by ChatGPT/Codex: book W deflects without losing a clash to a stronger attack.
-                if (BookParry(a, b) || BookParry(b, a)) continue;
+                // Check higher-LVL Book W first so two clashing Book Ws are symmetric regardless of Unit.Id.
+                if (la >= lb ? (BookParry(a, b, t) || BookParry(b, a, t)) : (BookParry(b, a, t) || BookParry(a, b, t))) continue;
                 if (la <= lb) CancelAtContact(a, t);
                 if (lb <= la) CancelAtContact(b, t);
             }
         }
 
         // Created by ChatGPT/Codex: the W protection stays until FinishDashes, including an equal-LVL parry.
-        bool BookParry(Unit defender, Unit attacker)
+        bool BookParry(Unit defender, Unit attacker, float t)
         {
             if (!IkkiBookDash.IsBackward(defender)) return false;
             var own = defender.Dash;
             var other = attacker.Dash;
-            if (other.Params.Level > own.Params.Level || other.Parried) return true;
-            var heading = other.Destination - attacker.Position;
-            var normal = DeflectNormal(heading, attacker.Position - defender.Position, (Tick + defender.Id) % 2 == 0);
-            if (ParryDash(attacker, other, normal, defender) && other.Params.Level == own.Params.Level)
-                own.PendingEnd = DashEnd.Parried;
-            return true;
+            if (other.Params.Level > own.Params.Level) return !IkkiBookDash.IsBackward(attacker);
+            if (other.Parried) return true;
+            var attackerAt = DashPositionAt(attacker, t);
+            var defenderAt = DashPositionAt(defender, t);
+            var heading = other.Destination - attackerAt;
+            var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
+            if (ParryDash(attacker, other, normal, defender))
+            {
+                if (other.Params.Level == own.Params.Level) own.PendingEnd = DashEnd.Parried;
+                return true;
+            }
+            return other.Params.Level < own.Params.Level;
+        }
+
+        static Vector2 DashPositionAt(Unit unit, float t)
+        {
+            var d = unit.Dash;
+            if (d.Segments != null)
+                foreach (var segment in d.Segments)
+                    if (t <= segment.End) return segment.At(t);
+            return d.From + (unit.Position - d.From) * t;
         }
 
         static void CancelAtContact(Unit unit, float t)
@@ -277,7 +293,8 @@ namespace Fbt.Core
                 if (dash.hitIds.Contains(target.Id)) continue;
                 dash.hitIds.Add(target.Id);
 
-                var result = ResolveDefense(target, p.Level, delta, unit.Position, canParry: true, out var normal, at);
+                var contact = from + delta * Progress(at);
+                var result = ResolveDefense(target, p.Level, delta, contact, canParry: true, out var normal, at);
                 if (result == DefenseResult.Parried)
                 {
                     PlaceAtContact(unit, p, from, to, at);
@@ -344,14 +361,18 @@ namespace Fbt.Core
                 n = Vector2.Normalize(n);
                 // Created by ChatGPT/Codex: the reflected W keeps every remaining turn.
                 if (dash.Waypoints != null)
+                {
                     for (int i = dash.WaypointIndex; i < dash.Waypoints.Length; i++)
                         dash.Waypoints[i] = Reflect(dash.Waypoints[i]);
+                    if (dash.RouteEndFacing.LengthSquared() > 1e-6f)
+                        dash.RouteEndFacing = dash.RouteEndFacing - n * (2f * Vector2.Dot(dash.RouteEndFacing, n));
+                }
                 dash.Destination = Reflect(dash.Destination);
             }
             dash.Parried = true;
             dash.IgnoreId = defender.Id;
             Face(unit, dash.Destination - unit.Position, instant: true);
-            unit.LastParriedTick = Tick;
+            RecordParry(unit);
             return true;
 
             // Created by ChatGPT/Codex.
@@ -368,9 +389,7 @@ namespace Fbt.Core
             var dash = unit.Dash;
             if (dash == null) return;
             unit.Dash = null;
-            unit.LastDashAbility = dash.AbilityIndex;
-            unit.LastDashEnd = reason;
-            unit.LastDashEndTick = Tick;
+            RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
         }
 

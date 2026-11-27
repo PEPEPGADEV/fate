@@ -894,11 +894,183 @@ namespace Fbt.Core.Tests
             }", null);
             Assert.That(((SpriteCard)def.Renderers[0]).CanBatch, Is.True);
             Assert.That(((SpriteCard)def.Renderers[1]).CanBatch, Is.True);
-            Assert.That(((SpriteCard)def.Renderers[2]).CanBatch, Is.True);
+            Assert.That(((SpriteCard)def.Renderers[2]).CanBatch, Is.False, "MOD2X is not commutative with ALPHA/ADD");
             Assert.That(((SpriteCard)def.Renderers[3]).CanBatch, Is.False);
             Assert.That(((SpriteCard)def.Renderers[4]).CanBatch, Is.False);
             Assert.That(((SpriteCard)def.Renderers[5]).HasStaticUniforms, Is.False);
             Assert.That(((SpriteCard)def.Renderers[5]).CanBatch, Is.False);
+        }
+
+        [Test]
+        public void InitialAttributeInputs_ReadCurrentDuringInit_AndNeverLeakAcrossReset()
+        {
+            var def = new ParticleSystemDefinition("init_read", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 1 m_flConstantRadius = 2
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [
+                    { _class = ""C_INIT_InitFloat"" m_nOutputField = 3
+                      m_InputValue = { m_nType = ""PF_TYPE_CONTROL_POINT_COMPONENT"" m_nControlPoint = 1 m_nVectorComponent = 0 } }
+                    { _class = ""C_INIT_InitFloat"" m_nOutputField = 18
+                      m_InputValue = { m_nType = ""PF_TYPE_PARTICLE_INITIAL_FLOAT"" m_nScalarAttribute = 3 } }
+                ]
+            }", null);
+
+            var sys = new ParticleSystem(def, seed: 1);
+            sys.SetControlPoint(1, ControlPoint.At(new Vector3(17f, 0f, 0f)));
+            sys.Step(Dt);
+            Assert.That(sys.Particles.Floats(Field.ScratchFloat)[0], Is.EqualTo(17f).Within(1e-4f));
+
+            sys.Reset(seed: 2);
+            sys.SetControlPoint(1, ControlPoint.At(new Vector3(5f, 0f, 0f)));
+            sys.Step(Dt);
+            Assert.That(sys.Particles.Floats(Field.ScratchFloat)[0], Is.EqualTo(5f).Within(1e-4f));
+        }
+
+        [Test]
+        public void MinimumTimeStep_UsesRequestedAgeGate_WithoutSpeedup()
+        {
+            var def = new ParticleSystemDefinition("min_step", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 5 m_flMinimumTimeStep = 0.05
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+            }", null);
+            var sys = new ParticleSystem(def, seed: 1);
+            // 60 frames of 1/60 s = 1.0 s real time; must not jump to 60 * 0.05 = 3.0 s.
+            for (int f = 0; f < 60; f++) sys.Step(1f / 60f);
+            Assert.That(sys.Age, Is.InRange(0.95f, 1.06f));
+        }
+
+        [Test]
+        public void EndCap_ThawsFrozenSystem_AndFinishes()
+        {
+            var def = new ParticleSystemDefinition("frozen", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 10 m_flStopSimulationAfterTime = 0.05
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Operators = [ { _class = ""C_OP_Decay"" } ]
+            }", null);
+            var sys = new ParticleSystem(def, seed: 1);
+            for (int f = 0; f < 10; f++) sys.Step(Dt);
+            Assert.That(sys.Particles.Count, Is.EqualTo(2));
+            sys.EndCap();
+            sys.Step(Dt);
+            Assert.That(sys.Particles.Count, Is.EqualTo(0));
+            Assert.That(sys.IsFinished, Is.True);
+        }
+
+        [Test]
+        public void PreSimulate_AdvancesChildren_AndRespectsStepCap()
+        {
+            var childDef = new ParticleSystemDefinition("child", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 5
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+            }", null);
+            var rootDef = new ParticleSystemDefinition("root", @"{
+                m_nMaxParticles = 4 m_flPreSimulationTime = 0.5
+                m_Children = [ { m_ChildRef = ""child"" m_flDelay = 0.1 } ]
+            }", _ => childDef);
+            var sys = new ParticleSystem(rootDef, seed: 1);
+            sys.Step(Dt);
+            Assert.That(sys.Children[0].Age, Is.EqualTo(0.4f).Within(1e-3f));
+            Assert.That(sys.Children[0].Particles.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void OutOfRangeControlPoint_AndNonScalarAttribute_DoNotCrashOrOverwriteCp0()
+        {
+            var def = new ParticleSystemDefinition("safe_cp", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 1
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [
+                    { _class = ""C_INIT_InitFloat"" m_nOutputField = 3
+                      m_InputValue = { m_nType = ""PF_TYPE_PARTICLE_FLOAT"" m_nScalarAttribute = 0 } }
+                ]
+            }", null);
+            var sys = new ParticleSystem(def, seed: 1);
+            sys.SetControlPoint(0, ControlPoint.At(new Vector3(10f, 20f, 30f)));
+            sys.SetControlPoint(-1, ControlPoint.At(new Vector3(999f, 999f, 999f)));
+            sys.SetControlPointPosition(99, new Vector3(888f, 888f, 888f));
+            Assert.That(sys.ControlPoint(0).Position, Is.EqualTo(new Vector3(10f, 20f, 30f)));
+            Assert.That(sys.ControlPoint(-1).Position, Is.EqualTo(Vector3.Zero));
+            Assert.That(sys.IsControlPointSet(-1), Is.False);
+            Assert.DoesNotThrow(() => sys.Step(Dt));
+            Assert.That(sys.Particles.Floats(Field.Radius)[0], Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void OrientationOnlyChange_StampsControlPointChangeTime_ModelBindDoesNot()
+        {
+            var def = new ParticleSystemDefinition("cp_stamp", @"{ m_nMaxParticles = 2 }", null);
+            var sys = new ParticleSystem(def, seed: 1);
+            sys.SetControlPoint(0, ControlPoint.At(Vector3.Zero));
+            sys.Step(0.1f);
+            float t0 = sys.ControlPointChangeTime(0);
+            sys.Step(0.1f);
+            sys.SetControlPointModel(0, null, null);
+            Assert.That(sys.ControlPointChangeTime(0), Is.EqualTo(t0));
+            var rotated = ControlPoint.At(Vector3.Zero);
+            rotated.Forward = Vector3.UnitY;
+            rotated.Left = -Vector3.UnitX;
+            sys.SetControlPoint(0, rotated);
+            sys.Step(0.1f);
+            Assert.That(sys.ControlPointChangeTime(0), Is.GreaterThan(t0));
+        }
+
+        [Test]
+        public void FunctionsBias_Trace_NoiseEmitterRestart_AndRopeSimulate_WorkWithoutNaN()
+        {
+            // Functions.Bias boundary guards (no NaN at bias 0 or 1).
+            var biasDef = new ParticleSystemDefinition("bias", @"{
+                m_nMaxParticles = 4 m_flConstantLifespan = 1
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Initializers = [
+                    { _class = ""C_INIT_RemapParticleCountToScalar"" m_nFieldOutput = 3 m_flRemapBias = 0.0 m_nInputMax = 1 }
+                ]
+            }", null);
+            var biasSys = new ParticleSystem(biasDef, seed: 1);
+            biasSys.Step(Dt);
+            Assert.That(float.IsNaN(biasSys.Particles.Floats(Field.Radius)[1]), Is.False);
+
+            // NoiseEmitter restarts its finite window on Restart().
+            var noiseDef = new ParticleSystemDefinition("noise_restart", @"{
+                m_nMaxParticles = 32 m_flConstantLifespan = 0.05
+                m_Emitters = [
+                    { _class = ""C_OP_NoiseEmitter"" m_flEmissionDuration = 0.05 m_flOutputMin = 100 m_flOutputMax = 100 }
+                ]
+                m_Operators = [ { _class = ""C_OP_Decay"" } ]
+            }", null);
+            var noiseSys = new ParticleSystem(noiseDef, seed: 1);
+            for (int f = 0; f < 10; f++) noiseSys.Step(Dt);
+            Assert.That(noiseSys.Particles.Count, Is.EqualTo(0));
+            noiseSys.Restart();
+            noiseSys.Step(Dt);
+            Assert.That(noiseSys.Particles.Count, Is.GreaterThan(0));
+
+            // RenderRopes populates RopeSegmentData during Step() without calling Fill().
+            var ropeDef = new ParticleSystemDefinition("rope_sim", @"{
+                m_nMaxParticles = 8 m_flConstantLifespan = 2
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 3 } ]
+                m_Renderers = [ { _class = ""C_OP_RenderRopes"" m_bSortBySegmentID = true } ]
+            }", null);
+            var ropeSys = new ParticleSystem(ropeDef, seed: 1);
+            ropeSys.Step(Dt);
+            var segData = ropeSys.Particles.Vectors(Field.RopeSegmentData);
+            Assert.That(segData[0], Is.EqualTo(new Vector3(0f, 0f, 2f)));
+            Assert.That(segData[1], Is.EqualTo(new Vector3(1f, 0.5f, 2f)));
+            Assert.That(segData[2], Is.EqualTo(new Vector3(2f, 1f, 2f)));
+
+            // RenderSprites handles zero Normal without NaN.
+            var spriteDef = new ParticleSystemDefinition("zero_normal", @"{
+                m_nMaxParticles = 2 m_flConstantLifespan = 2 m_flConstantRadius = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [ { _class = ""C_INIT_InitVec"" m_nOutputField = 21 m_InputValue = [ 0, 0, 0 ] } ]
+                m_Renderers = [ { _class = ""C_OP_RenderSprites"" m_nOrientationType = ""PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL"" } ]
+            }", null);
+            var spriteSys = new ParticleSystem(spriteDef, seed: 1);
+            spriteSys.Step(Dt);
+            var cards = new System.Collections.Generic.List<CardInstance>();
+            var ctx = new RenderContext { Camera = new RenderView { Location = new Vector3(0, -100, 100), Forward = Vector3.UnitY, Right = Vector3.UnitX, Up = Vector3.UnitZ, ProjectionM22 = 1f, WindowSize = new Vector2(1280, 720) } };
+            ((RenderSprites)spriteDef.Renderers[0]).Fill(spriteSys, ctx, cards);
+            Assert.That(cards.Count, Is.EqualTo(1));
+            Assert.That(float.IsNaN(cards[0].AxisU.X) || float.IsNaN(cards[0].AxisV.X), Is.False);
         }
     }
 }

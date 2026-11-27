@@ -1,187 +1,273 @@
 #hud-root { position: absolute; left: 0; right: 0; top: 0; bottom: 0; color: rgb(233, 228, 214); font-size: 14px; }
 Label { -unity-text-align: middle-left; }
-.panel { background-color: rgba(14, 19, 23, 0.97); border-color: rgb(91, 79, 56); border-width: 1px; }
-.top-row { position: absolute; left: 24px; right: 24px; top: 20px; flex-direction: row; justify-content: space-between; align-items: flex-start; }
-.brand { flex-direction: row; align-items: center; padding: 10px 18px; border-left-width: 3px; border-left-color: rgb(194, 163, 102); }
-.brand-title { font-size: 29px; -unity-font-style: bold; color: rgb(214, 186, 130); margin-right: 16px; }
+.panel { background-color: rgba(12, 16, 20, 0.96); border-color: rgb(91, 79, 56); border-width: 1px; }
+
+/* Top HUD bar */
+.top-row { position: absolute; left: 20px; right: 20px; top: 14px; flex-direction: row; justify-content: space-between; align-items: flex-start; }
+.brand { flex-direction: row; align-items: center; padding: 8px 16px; border-left-width: 3px; border-left-color: rgb(204, 171, 108); }
+.brand-title { font-size: 24px; -unity-font-style: bold; color: rgb(222, 193, 136); margin-right: 14px; }
 .brand-copy { justify-content: center; }
-.eyebrow { font-size: 11px; letter-spacing: 2px; color: rgb(184, 164, 125); }
-.muted { color: rgb(128, 141, 146); font-size: 12px; }
-.match { position: absolute; left: 50%; translate: -50% 0; min-width: 190px; align-items: center; padding: 9px 28px; border-top-width: 2px; border-top-color: rgb(194, 163, 102); }
-.clock { font-size: 27px; letter-spacing: 3px; margin-top: 2px; }
+.eyebrow { font-size: 10px; letter-spacing: 2px; color: rgb(184, 164, 125); -unity-font-style: bold; }
+.muted { color: rgb(128, 141, 146); font-size: 11px; }
+.match { position: absolute; left: 50%; translate: -50% 0; min-width: 164px; align-items: center; padding: 7px 24px; border-top-width: 2px; border-top-color: rgb(204, 171, 108); }
+.clock { font-size: 24px; letter-spacing: 3px; margin-top: 1px; -unity-font-style: bold; color: rgb(244, 238, 224); }
 .session { align-items: flex-end; }
-Button { background-color: rgb(31, 39, 44); color: rgb(227, 222, 209); border-width: 1px; border-color: rgb(81, 83, 77); border-radius: 2px; height: 40px; margin: 0; padding: 0 16px; font-size: 12px; letter-spacing: 1px; }
-Button:hover, Button:focus { background-color: rgb(57, 58, 49); border-color: rgb(207, 177, 116); color: rgb(255, 239, 206); }
-Button:active { background-color: rgb(80, 69, 45); }
-.speed-badge { position: absolute; top: 104px; left: 0; right: 0; -unity-text-align: middle-center; color: rgb(224, 191, 126); font-size: 12px; letter-spacing: 2px; }
-.bottom-anchor { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; width: 1000px; align-items: center; }
-/* Created by ChatGPT/Codex: reserve one more ability slot. */
-.deck { width: 1270px; height: 154px; flex-direction: row; align-items: center; padding: 12px; border-top-width: 2px; border-top-color: rgb(168, 140, 89); }
-.portrait { width: 105px; height: 145px; flex-shrink: 0; margin-top: -21px; margin-right: 17px; background-size: cover; background-position: center; border-width: 1px; border-color: rgb(143, 120, 78); justify-content: flex-end; }
-.hero-info { width: 250px; margin-right: 22px; }
-.hero-name { font-size: 19px; letter-spacing: 1px; -unity-font-style: bold; }
-.hero-state { color: rgb(179, 164, 130); font-size: 10px; letter-spacing: 2px; margin-top: 3px; margin-bottom: 13px; }
-.health-track { height: 23px; background-color: rgb(31, 42, 39); border-width: 1px; border-color: rgb(92, 117, 87); }
-#health-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgb(86, 139, 105); }
-#health-fill.low-health { background-color: rgb(174, 67, 64); }
-#health { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 12px; -unity-font-style: bold; text-shadow: 0 1px 2px rgb(0, 0, 0); }
-.stats { font-size: 11px; color: rgb(158, 168, 163); margin-top: 10px; }
-.abilities { flex-direction: row; margin-right: 20px; }
-.ability { width: 80px; margin-right: 9px; align-items: center; }
-.ability-image { width: 78px; height: 78px; border-width: 1px; border-color: rgb(123, 115, 94); background-size: cover; overflow: hidden; }
-/* Created by ChatGPT/Codex: Zenitsu's eight skills fit inside the existing deck. */
-.eight-skills .ability { width: 70px; margin-right: 7px; }
-.eight-skills .ability-image { width: 68px; height: 68px; }
-.ability:hover .ability-image, .ability:focus .ability-image, .ability.recast .ability-image, .ability.casting .ability-image { border-color: rgb(244, 209, 128); border-width: 2px; }
-.ability.recast .ability-name { color: rgb(250, 204, 113); }
-.ability.casting .ability-name, .ability.casting .cooldown { color: rgb(130, 255, 151); }
-.ability.casting .ability-image { border-color: rgb(77, 230, 102); }
+.session-row { flex-direction: row; align-items: center; }
+.settings-top-btn { height: 26px; padding: 0 11px; margin-left: 12px; font-size: 10px; letter-spacing: 1.5px; background-color: rgba(12, 16, 20, 0.94); border-color: rgb(96, 82, 57); color: rgb(222, 193, 136); }
+.perf-stats { display: none; margin-top: 6px; padding: 3px 9px; background-color: rgba(12, 16, 20, 0.88); border-width: 1px; border-color: rgb(64, 67, 61); font-size: 11px; color: rgb(184, 196, 192); letter-spacing: 1px; }
+.speed-badge { position: absolute; top: 88px; left: 0; right: 0; -unity-text-align: middle-center; color: rgb(232, 198, 128); font-size: 12px; letter-spacing: 2px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }
+
+Button { background-color: rgb(26, 33, 38); color: rgb(227, 222, 209); border-width: 1px; border-color: rgb(84, 79, 68); border-radius: 2px; height: 38px; margin: 0; padding: 0 14px; font-size: 12px; letter-spacing: 1px; }
+Button:hover, Button:focus { background-color: rgb(52, 48, 38); border-color: rgb(214, 182, 118); color: rgb(255, 242, 212); }
+Button:active { background-color: rgb(76, 63, 40); }
+
+/* Optional corner controls hint */
+.controls-corner { position: absolute; right: 16px; bottom: 14px; padding: 8px 12px; background-color: rgba(10, 14, 18, 0.78); border-color: rgba(96, 84, 60, 0.65); border-left-width: 2px; border-left-color: rgb(184, 154, 96); }
+.controls-line { font-size: 11px; color: rgb(174, 182, 180); margin-bottom: 2px; }
+
+/* Bottom MOBA HUD Anchor & Buff Row */
+.bottom-anchor { position: absolute; bottom: 0; left: 50%; translate: -50% 0; align-items: center; }
+.cast-toast { display: none; margin-bottom: 6px; padding: 3px 12px; background-color: rgba(112, 22, 22, 0.92); border-width: 1px; border-color: rgb(235, 96, 88); border-radius: 2px; color: rgb(255, 232, 228); font-size: 11px; -unity-font-style: bold; letter-spacing: 1.5px; text-shadow: 0 1px 2px black; }
+
+.buff-bar { flex-direction: row; justify-content: center; align-items: flex-end; min-height: 0; margin-bottom: 8px; }
+.buff-item { width: 42px; height: 42px; margin-left: 4px; margin-right: 4px; border-radius: 21px; background-color: rgba(12, 17, 22, 0.95); border-width: 2px; border-color: rgb(94, 196, 124); align-items: center; justify-content: center; overflow: visible; }
+.buff-item.kind-shield { border-color: rgb(80, 186, 255); }
+.buff-item.kind-parry { border-color: rgb(255, 210, 86); }
+.buff-item.kind-ready { border-color: rgb(116, 240, 152); }
+.buff-item.kind-cooldown { border-color: rgb(96, 108, 118); }
+.buff-item.kind-debuff { border-color: rgb(228, 72, 66); }
+.buff-icon { position: absolute; left: 2px; right: 2px; top: 2px; bottom: 2px; border-radius: 19px; background-size: cover; background-position: center; overflow: hidden; }
+.buff-item.kind-cooldown .buff-icon { -unity-background-image-tint-color: rgb(118, 126, 134); }
+.buff-sweep { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.buff-glyph { font-size: 9px; -unity-font-style: bold; color: rgb(242, 236, 222); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
+.buff-timer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 12px; -unity-font-style: bold; color: rgb(255, 252, 242); text-shadow: 0 1px 3px black; }
+.buff-badge { position: absolute; bottom: -6px; padding: 1px 5px; background-color: rgb(14, 19, 24); border-width: 1px; border-color: rgb(128, 112, 78); border-radius: 3px; font-size: 9px; -unity-font-style: bold; color: rgb(242, 222, 174); -unity-text-align: middle-center; }
+.buff-item.kind-debuff .buff-badge { border-color: rgb(188, 68, 62); color: rgb(255, 206, 202); }
+.buff-item.kind-parry .buff-badge { border-color: rgb(232, 190, 82); color: rgb(255, 234, 162); }
+.buff-item.kind-shield .buff-badge { border-color: rgb(76, 168, 230); color: rgb(202, 238, 255); }
+
+/* MOBA Bottom Deck */
+.deck { flex-direction: row; align-items: stretch; padding: 10px 14px 10px 12px; border-top-width: 2px; border-top-color: rgb(194, 163, 102); border-left-width: 1px; border-right-width: 1px; border-bottom-width: 0; border-top-left-radius: 4px; border-top-right-radius: 4px; background-color: rgba(11, 15, 19, 0.97); }
+.deck.unavailable .abilities, .deck.unavailable .combo-banner { opacity: 0.52; }
+
+/* Left: Portrait + Compact 6-Stat Grid */
+.hero-block { flex-direction: row; align-items: center; margin-right: 14px; padding-right: 12px; border-right-width: 1px; border-right-color: rgb(46, 50, 48); }
+.portrait { width: 98px; height: 98px; margin-top: -18px; margin-right: 10px; flex-shrink: 0; background-color: rgb(18, 23, 28); background-size: cover; background-position: top center; border-width: 2px; border-color: rgb(164, 136, 84); border-radius: 2px; justify-content: space-between; overflow: hidden; }
+.deck.dead .portrait { -unity-background-image-tint-color: rgb(95, 95, 102); border-color: rgb(128, 56, 52); }
+.hero-state { align-self: flex-start; margin: 3px; padding: 1px 5px; background-color: rgba(10, 14, 18, 0.88); border-width: 1px; border-color: rgb(156, 134, 86); border-radius: 2px; color: rgb(244, 218, 156); font-size: 9px; -unity-font-style: bold; letter-spacing: 1px; }
+.hero-state.state-danger { border-color: rgb(214, 72, 66); color: rgb(255, 186, 182); background-color: rgba(58, 14, 14, 0.92); }
+.hero-state.state-buff { border-color: rgb(244, 204, 98); color: rgb(255, 238, 178); background-color: rgba(54, 42, 12, 0.92); }
+.portrait-plate { background-color: rgba(8, 11, 15, 0.88); border-top-width: 1px; border-top-color: rgba(164, 136, 84, 0.55); padding: 2px 4px; }
+.hero-name { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.8px; color: rgb(238, 228, 206); -unity-text-align: middle-center; overflow: hidden; }
+
+.stats-grid { width: 138px; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-content: center; }
+.stat-cell { width: 66px; height: 22px; flex-direction: row; justify-content: space-between; align-items: center; padding: 0 4px; margin-bottom: 3px; background-color: rgba(18, 24, 29, 0.85); border-width: 1px; border-color: rgb(38, 44, 46); border-radius: 2px; }
+.stat-key { font-size: 9px; color: rgb(142, 152, 150); -unity-font-style: bold; letter-spacing: 0.5px; }
+.stat-val { font-size: 11px; color: rgb(232, 230, 220); -unity-font-style: bold; -unity-text-align: middle-right; }
+.stat-val.buffed { color: rgb(118, 238, 142); }
+.stat-val.debuffed { color: rgb(242, 102, 94); }
+
+/* Center: Skill Slots + Status + Full-Width HP + Resource Bars */
+.center-column { justify-content: flex-end; min-width: 448px; }
+.abilities { flex-direction: row; justify-content: center; align-items: flex-start; margin-bottom: 7px; }
+.ability { width: 62px; margin-left: 3px; margin-right: 3px; align-items: center; }
+.ability-image { width: 60px; height: 60px; background-color: rgb(18, 24, 29); border-width: 1px; border-color: rgb(114, 104, 82); border-radius: 2px; background-size: cover; background-position: center; overflow: hidden; }
+.ability.passive .ability-image { border-color: rgb(74, 82, 86); border-radius: 6px; }
+.ability.cooling .ability-image, .ability.spent .ability-image { -unity-background-image-tint-color: rgb(116, 122, 130); border-color: rgb(68, 72, 76); }
+.ability.locked .ability-image { -unity-background-image-tint-color: rgb(138, 140, 144); }
+.ability:hover .ability-image, .ability:focus .ability-image { border-color: rgb(246, 214, 138); border-width: 2px; }
+.ability.recast .ability-image { border-color: rgb(252, 206, 98); border-width: 2px; }
+.ability.toggled .ability-image { border-color: rgb(104, 214, 255); border-width: 2px; }
+.ability.casting .ability-image { border-color: rgb(92, 238, 128); border-width: 2px; }
+.ability.armed .ability-image { border-color: rgb(108, 224, 255); border-width: 2px; }
+.ability.rejected .ability-image { border-color: rgb(248, 76, 68); border-width: 2px; -unity-background-image-tint-color: rgb(255, 150, 145); }
+
 .ability-progress { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-.cooldown { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 29px; -unity-font-style: bold; text-shadow: 0 1px 3px black; }
-.keycap { position: absolute; left: 3px; bottom: 3px; width: 22px; height: 20px; -unity-text-align: middle-center; background-color: rgb(17, 24, 29); color: rgb(236, 218, 179); border-width: 1px; border-color: rgb(133, 119, 91); font-size: 12px; }
-.ability-name { font-size: 11px; margin-top: 6px; }
-.unavailable .abilities { opacity: 0.45; }
-.controls { border-left-width: 1px; border-left-color: rgb(64, 67, 61); padding-left: 16px; flex-grow: 1; }
-.controls Label { margin-bottom: 7px; font-size: 12px; }
-.bottom-hint { font-size: 10px; color: rgb(154, 166, 165); margin-top: 7px; text-shadow: 0 1px 2px black; }
-.ability-tooltip { display: none; width: 360px; align-self: center; margin-bottom: 12px; padding: 18px 22px; border-top-width: 2px; border-top-color: rgb(194, 163, 102); }
-.tooltip-title { font-size: 18px; color: rgb(227, 202, 153); -unity-font-style: bold; }
-.tooltip-body { white-space: normal; font-size: 14px; color: rgb(194, 202, 200); margin-top: 10px; }
-.overlay { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(4, 9, 14, 0.65); align-items: center; justify-content: center; }
-.lobby-card { width: 420px; padding: 30px; border-top-width: 3px; border-top-color: rgb(194, 163, 102); }
-.lobby-title { font-size: 29px; -unity-font-style: bold; margin-top: 13px; margin-bottom: 13px; }
-.lobby-copy { color: rgb(160, 173, 176); font-size: 14px; white-space: normal; margin-bottom: 24px; }
-.primary { background-color: rgb(148, 119, 65); border-color: rgb(205, 174, 115); color: rgb(255, 245, 222); -unity-font-style: bold; height: 46px; }
+.cooldown { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 21px; -unity-font-style: bold; color: rgb(250, 246, 236); text-shadow: 0 1px 3px black; }
+.ability.casting .cooldown { color: rgb(146, 255, 168); font-size: 19px; }
+.ability.spent .cooldown { font-size: 12px; color: rgb(196, 184, 168); letter-spacing: 1px; }
+
+.keycap { position: absolute; left: 2px; top: 2px; min-width: 18px; height: 17px; padding: 0 4px; -unity-text-align: middle-center; background-color: rgba(11, 16, 20, 0.92); color: rgb(242, 224, 182); border-width: 1px; border-color: rgb(126, 110, 80); border-radius: 2px; font-size: 10px; -unity-font-style: bold; }
+.ability.passive .keycap { display: none; }
+.slot-counter { display: none; position: absolute; right: 2px; bottom: 2px; padding: 0 4px; height: 16px; background-color: rgba(10, 16, 22, 0.92); border-width: 1px; border-color: rgb(92, 198, 255); border-radius: 2px; color: rgb(198, 242, 255); font-size: 10px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.slot-queue { display: none; position: absolute; left: 2px; bottom: 2px; padding: 0 4px; height: 15px; background-color: rgba(66, 52, 16, 0.94); border-width: 1px; border-color: rgb(244, 204, 96); border-radius: 2px; color: rgb(255, 236, 172); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
+
+.alt-pip { width: 44px; height: 3px; margin-top: 3px; border-radius: 1px; background-color: rgba(0, 0, 0, 0); }
+.alt-pip.alt-ready { background-color: rgb(104, 196, 138); }
+.alt-pip.alt-cooling { background-color: rgb(88, 72, 54); }
+
+/* Control-lock / Stun micro-bar */
+.status-bar { display: none; height: 13px; margin-bottom: 4px; background-color: rgb(28, 18, 20); border-width: 1px; border-color: rgb(146, 62, 58); border-radius: 2px; overflow: hidden; }
+.status-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(206, 68, 62); }
+.status-bar.lock-kind { border-color: rgb(146, 122, 68); background-color: rgb(26, 24, 18); }
+.status-bar.lock-kind .status-fill { background-color: rgb(196, 158, 74); }
+.status-label { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 9px; -unity-font-style: bold; letter-spacing: 1px; color: rgb(255, 244, 238); text-shadow: 0 1px 2px black; }
+
+/* Health & Resource Bars */
+.health-track { height: 22px; background-color: rgb(20, 29, 26); border-width: 1px; border-color: rgb(78, 108, 82); border-radius: 2px; overflow: hidden; }
+.health-damage-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgb(232, 198, 124); }
+#health-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgb(68, 158, 96); }
+#health-fill.low-health { background-color: rgb(188, 58, 54); }
+.bar-ticks { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+#health { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 12px; -unity-font-style: bold; color: rgb(248, 250, 246); text-shadow: 0 1px 2px rgb(0, 0, 0); }
+
+.resource-track { display: none; height: 15px; margin-top: 4px; background-color: rgb(14, 22, 32); border-width: 1px; border-color: rgb(58, 118, 168); border-radius: 2px; overflow: hidden; }
+.resource-reserve-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgba(68, 152, 214, 0.35); }
+.resource-fill { position: absolute; top: 0; bottom: 0; left: 0; background-color: rgb(54, 168, 242); }
+.resource-track.style-overcharge { border-color: rgb(214, 172, 74); }
+.resource-track.style-overcharge .resource-fill { background-color: rgb(238, 186, 62); }
+.resource-track.style-combo { border-color: rgb(184, 114, 246); }
+.resource-track.style-combo .resource-fill { background-color: rgb(164, 88, 238); }
+.resource-label { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 10px; -unity-font-style: bold; color: rgb(238, 248, 255); text-shadow: 0 1px 2px black; }
+
+/* Right: Dedicated Combo Banner (G) */
+.combo-banner { display: none; width: 152px; margin-left: 14px; border-width: 1px; border-color: rgb(168, 138, 82); border-radius: 2px; background-color: rgb(16, 20, 25); overflow: hidden; justify-content: flex-end; }
+.combo-banner.ready { border-color: rgb(242, 202, 108); border-width: 2px; }
+.combo-banner:hover, .combo-banner:focus { border-color: rgb(255, 228, 152); border-width: 2px; }
+.combo-banner.cooling { border-color: rgb(68, 72, 76); }
+.combo-art { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-size: cover; background-position: center; }
+.combo-banner.cooling .combo-art { -unity-background-image-tint-color: rgb(104, 110, 118); }
+.combo-curtain { position: absolute; right: 0; top: 0; bottom: 0; width: 0%; background-color: rgba(6, 10, 14, 0.82); }
+.combo-keycap { left: 5px; top: 5px; border-color: rgb(214, 180, 104); color: rgb(255, 236, 184); }
+.combo-footer { background-color: rgba(8, 12, 16, 0.88); border-top-width: 1px; border-top-color: rgba(194, 163, 102, 0.5); padding: 4px 7px; flex-direction: row; justify-content: space-between; align-items: center; }
+.combo-title { font-size: 10px; -unity-font-style: bold; letter-spacing: 1px; color: rgb(222, 206, 174); }
+.combo-status { font-size: 11px; -unity-font-style: bold; color: rgb(252, 218, 126); }
+.combo-banner.cooling .combo-status { color: rgb(206, 212, 216); }
+.combo-banner.active .combo-status { color: rgb(196, 142, 255); }
+
+/* Structured MOBA Tooltip */
+.ability-tooltip { display: none; position: absolute; width: 368px; padding: 14px 16px; border-top-width: 2px; border-top-color: rgb(208, 176, 112); background-color: rgba(10, 14, 18, 0.98); }
+.tooltip-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.tooltip-title { font-size: 16px; color: rgb(242, 220, 172); -unity-font-style: bold; flex-shrink: 1; }
+.tooltip-badges { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; }
+.tooltip-lvl { display: none; padding: 2px 7px; border-radius: 2px; border-width: 1px; font-size: 10px; -unity-font-style: bold; letter-spacing: 0.8px; margin-right: 5px; background-color: rgba(16, 24, 34, 0.95); }
+.tooltip-lvl.lvl-1 { border-color: rgb(54, 140, 255); color: rgb(134, 190, 255); }
+.tooltip-lvl.lvl-2 { border-color: rgb(69, 214, 255); color: rgb(156, 236, 255); }
+.tooltip-lvl.lvl-3 { border-color: rgb(255, 210, 63); color: rgb(255, 228, 132); }
+.tooltip-lvl.lvl-4 { border-color: rgb(255, 140, 40); color: rgb(255, 188, 124); }
+.tooltip-lvl.lvl-5 { border-color: rgb(255, 59, 59); color: rgb(255, 148, 148); }
+.tooltip-lvl.lvl-6 { border-color: rgb(181, 92, 255); color: rgb(222, 174, 255); }
+.tooltip-key { padding: 2px 6px; background-color: rgb(20, 27, 33); border-width: 1px; border-color: rgb(118, 104, 76); border-radius: 2px; font-size: 10px; -unity-font-style: bold; color: rgb(238, 222, 184); }
+.tooltip-meta { flex-direction: row; flex-wrap: wrap; align-items: center; padding-bottom: 8px; margin-bottom: 8px; border-bottom-width: 1px; border-bottom-color: rgb(42, 48, 50); }
+.tooltip-meta-pill { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.6px; padding: 1px 6px; border-radius: 2px; margin-right: 10px; background-color: rgb(22, 30, 36); color: rgb(184, 198, 204); }
+.tooltip-meta-pill.dmg-magical { background-color: rgba(34, 78, 128, 0.55); color: rgb(132, 204, 255); }
+.tooltip-meta-pill.dmg-pure { background-color: rgba(128, 96, 28, 0.55); color: rgb(255, 222, 128); }
+.tooltip-meta-pill.dmg-adaptive { background-color: rgba(88, 56, 134, 0.55); color: rgb(214, 178, 255); }
+.tooltip-meta-item { font-size: 11px; color: rgb(164, 176, 178); margin-right: 12px; }
+.tooltip-body { white-space: normal; font-size: 13px; color: rgb(208, 214, 212); }
+
+/* Lobby */
+.overlay { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(4, 9, 14, 0.72); align-items: center; justify-content: center; }
+.lobby-card { width: 420px; padding: 28px 30px; border-top-width: 3px; border-top-color: rgb(204, 171, 108); }
+.lobby-title { font-size: 28px; -unity-font-style: bold; margin-top: 10px; margin-bottom: 10px; color: rgb(242, 234, 216); }
+.lobby-copy { color: rgb(160, 173, 176); font-size: 13px; white-space: normal; margin-bottom: 20px; }
+.lobby-dropdown { margin-bottom: 14px; }
+.lobby-dropdown > .unity-base-field__label { width: 90px; min-width: 90px; color: rgb(184, 164, 125); font-size: 11px; letter-spacing: 1.5px; -unity-font-style: bold; }
+.primary { background-color: rgb(148, 119, 65); border-color: rgb(212, 180, 118); color: rgb(255, 245, 222); -unity-font-style: bold; height: 44px; }
 .primary:hover, .primary:focus { background-color: rgb(175, 143, 79); }
-.address-label { margin-top: 22px; margin-bottom: 7px; }
-#address { margin: 0 0 8px 0; height: 38px; }
-#address .unity-text-field__input { background-color: rgb(9, 15, 19); color: rgb(222, 225, 217); border-color: rgb(69, 81, 82); border-width: 1px; border-radius: 2px; padding: 0 12px; font-size: 14px; }
-.lobby-hint { color: rgb(126, 142, 146); font-size: 11px; margin-top: 20px; white-space: normal; -unity-text-align: middle-center; }
-/* Created by ChatGPT/Codex: compact match drawer and its edge tab. */
-#menu {
-    position: absolute;
-    left: 0;
-    top: 106px;
-    bottom: 208px;
-    width: 284px;
-    align-items: flex-start;
-}
-#menu-panel {
-    display: none;
-    width: 258px;
-    max-height: 100%;
-    padding: 8px 10px 10px;
-    background-color: rgb(31, 36, 38);
-    border-width: 1px;
-    border-color: rgb(10, 13, 14);
-    border-top-color: rgb(82, 91, 94);
-    color: rgb(229, 234, 235);
-    font-size: 12px;
-}
+.address-label { margin-top: 20px; margin-bottom: 6px; }
+#address { margin: 0 0 8px 0; height: 36px; }
+#address .unity-text-field__input { background-color: rgb(12, 17, 22); color: rgb(233, 228, 214); border-color: rgb(88, 83, 68); border-width: 1px; border-radius: 2px; padding: 0 12px; font-size: 13px; }
+.lobby-settings-btn { margin-top: 10px; height: 34px; background-color: rgb(20, 26, 31); border-color: rgb(91, 79, 56); color: rgb(214, 186, 130); }
+.lobby-hint { color: rgb(134, 148, 150); font-size: 11px; margin-top: 18px; white-space: normal; -unity-text-align: middle-center; }
+
+/* Unified F10 Match Drawer */
+#menu { position: absolute; left: 0; top: 96px; bottom: 176px; width: 292px; align-items: flex-start; }
+#menu-panel { display: none; width: 266px; max-height: 100%; padding: 10px 12px 12px; background-color: rgba(12, 16, 20, 0.96); border-width: 1px; border-color: rgb(91, 79, 56); border-left-width: 0; border-top-width: 2px; border-top-color: rgb(194, 163, 102); color: rgb(233, 228, 214); font-size: 12px; }
 #menu.expanded #menu-panel { display: flex; }
-#menu-button {
-    position: absolute;
-    left: 0;
-    top: 27%;
-    translate: 0 -50%;
-    width: 26px;
-    height: 94px;
-    padding: 0;
-    background-color: rgb(37, 43, 45);
-    border-color: rgb(16, 21, 22);
-    border-top-color: rgb(75, 83, 86);
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 7px;
-    color: rgb(226, 232, 233);
-    font-size: 25px;
-    letter-spacing: 0;
-}
-#menu.expanded #menu-button { left: 258px; }
-#menu-button:hover, #menu-button:focus { background-color: rgb(60, 71, 75); border-color: rgb(102, 119, 124); }
+#menu-button { position: absolute; left: 0; top: 28%; translate: 0 -50%; width: 26px; height: 88px; padding: 0; background-color: rgba(16, 22, 27, 0.95); border-color: rgb(91, 79, 56); border-left-width: 0; border-top-right-radius: 5px; border-bottom-right-radius: 5px; color: rgb(222, 193, 136); font-size: 22px; letter-spacing: 0; }
+#menu.expanded #menu-button { left: 266px; }
+#menu-button:hover, #menu-button:focus { background-color: rgb(48, 44, 34); border-color: rgb(207, 177, 116); color: rgb(255, 242, 210); }
 .drawer-heading { flex-direction: row; justify-content: space-between; align-items: center; }
-.drawer-title { color: rgb(241, 244, 244); font-size: 11px; -unity-font-style: bold; letter-spacing: 1px; margin-bottom: 4px; }
+.drawer-title { color: rgb(208, 180, 122); font-size: 10px; -unity-font-style: bold; letter-spacing: 1.5px; margin-bottom: 5px; }
 .drawer-heading .drawer-title { margin-bottom: 0; }
-#menu-panel > .unity-scroll-view__content-container > .drawer-heading .drawer-title { font-size: 13px; }
-.drawer-key { font-size: 10px; color: rgb(179, 193, 198); padding: 2px 5px; background-color: rgb(23, 28, 30); border-width: 1px; border-color: rgb(58, 68, 72); border-radius: 2px; }
-.drawer-section { border-top-width: 1px; border-top-color: rgb(65, 74, 77); margin-top: 6px; padding-top: 5px; }
-.drawer-hint { white-space: normal; color: rgb(170, 183, 188); font-size: 11px; margin-top: 4px; }
-#menu-panel Button {
-    height: 28px;
-    padding: 0 5px;
-    background-color: rgb(56, 67, 72);
-    border-color: rgb(33, 40, 42);
-    border-top-color: rgb(95, 109, 114);
-    color: rgb(233, 238, 240);
-    font-size: 11px;
-    letter-spacing: 0.5px;
-}
-#menu-panel Button:hover, #menu-panel Button:focus { background-color: rgb(76, 92, 98); border-color: rgb(128, 147, 153); }
-#menu-panel Button:active { background-color: rgb(41, 51, 55); }
-#menu-panel Button.drawer-danger { background-color: rgb(118, 46, 41); border-top-color: rgb(166, 79, 69); margin-top: 5px; }
-#menu-panel Button.drawer-danger:hover, #menu-panel Button.drawer-danger:focus { background-color: rgb(150, 60, 52); border-color: rgb(181, 104, 94); }
+#menu-panel > .unity-scroll-view__content-container > .drawer-heading .drawer-title { font-size: 12px; color: rgb(236, 214, 168); }
+.drawer-key { font-size: 10px; color: rgb(224, 202, 156); padding: 2px 6px; background-color: rgb(20, 26, 31); border-width: 1px; border-color: rgb(104, 90, 62); border-radius: 2px; -unity-font-style: bold; }
+.drawer-section { border-top-width: 1px; border-top-color: rgb(48, 50, 46); margin-top: 8px; padding-top: 7px; }
+.drawer-hint { white-space: normal; color: rgb(164, 174, 176); font-size: 11px; margin-top: 4px; }
+#menu-panel Button { height: 28px; padding: 0 8px; background-color: rgb(24, 31, 36); border-color: rgb(78, 74, 62); color: rgb(232, 226, 212); font-size: 11px; letter-spacing: 0.6px; }
+#menu-panel Button:hover, #menu-panel Button:focus { background-color: rgb(52, 46, 35); border-color: rgb(207, 177, 116); color: rgb(255, 242, 212); }
+#menu-panel Button:active { background-color: rgb(74, 62, 38); }
+#menu-panel Button.drawer-accent { background-color: rgb(124, 98, 52); border-color: rgb(198, 166, 102); color: rgb(255, 246, 224); -unity-font-style: bold; }
+#menu-panel Button.drawer-restore { margin-top: 5px; background-color: rgb(28, 54, 42); border-color: rgb(78, 138, 102); color: rgb(214, 246, 224); }
+#menu-panel Button.drawer-restore:hover { background-color: rgb(38, 76, 58); border-color: rgb(118, 198, 148); }
+#menu-panel Button.drawer-danger { background-color: rgb(96, 34, 32); border-color: rgb(168, 72, 66); margin-top: 6px; color: rgb(255, 226, 222); }
+#menu-panel Button.drawer-danger:hover, #menu-panel Button.drawer-danger:focus { background-color: rgb(132, 46, 42); border-color: rgb(214, 102, 94); }
 .drawer-create { flex-direction: row; }
 #enemy-hero { margin: 0; min-width: 0; height: 28px; flex-grow: 1; }
-#menu-panel #spawn-test-enemy { width: 62px; margin: 0 0 0 4px; flex-shrink: 0; }
-#enemy-hero .unity-base-popup-field__input {
-    background-color: rgb(44, 54, 58);
-    border-width: 1px;
-    border-color: rgb(82, 95, 100);
-    padding: 0 7px;
-}
-#enemy-hero .unity-base-popup-field__text { color: rgb(233, 238, 240); -unity-font-style: bold; }
-#enemy-hero .unity-base-popup-field__arrow {
-    width: 6px;
-    height: 6px;
-    margin-right: 4px;
-    align-self: center;
-    rotate: 45deg;
-    background-image: none;
-    border-right-width: 1px;
-    border-bottom-width: 1px;
-    border-color: rgb(207, 218, 222);
-}
-.test-heroes { max-height: 112px; }
+#menu-panel #spawn-test-enemy { width: 68px; margin: 0 0 0 5px; flex-shrink: 0; }
+#enemy-hero .unity-base-popup-field__input { background-color: rgb(19, 25, 30); border-width: 1px; border-color: rgb(88, 83, 68); border-radius: 2px; padding: 0 8px; }
+#enemy-hero .unity-base-popup-field__text { color: rgb(233, 228, 214); font-size: 11px; -unity-font-style: bold; }
+#enemy-hero .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(194, 163, 102); }
+.test-heroes { max-height: 116px; }
 #menu-panel .test-heroes Button { margin-bottom: 3px; -unity-text-align: middle-left; }
-#menu-panel .test-heroes Button.selected { background-color: rgb(48, 66, 57); border-top-color: rgb(99, 126, 110); color: rgb(206, 232, 212); opacity: 1; }
-.speed-options { flex-direction: row; margin-top: 4px; }
+#menu-panel .test-heroes Button.selected { background-color: rgb(42, 58, 46); border-color: rgb(104, 156, 116); color: rgb(212, 244, 220); opacity: 1; }
+.speed-options { flex-direction: row; margin-top: 5px; }
 #speed-label { margin: 0; }
-#menu-panel .speed-options Button { flex-basis: 0; flex-grow: 1; height: 24px; margin-right: 3px; }
+#menu-panel .speed-options Button { flex-basis: 0; flex-grow: 1; height: 25px; margin-right: 3px; padding: 0; }
 #menu-panel #speed-100 { margin-right: 0; }
-#wtf { margin: 0; min-height: 22px; }
-#wtf .unity-toggle__checkmark { background-color: rgb(20, 25, 27); border-width: 1px; border-color: rgb(107, 122, 126); }
-/* Created by ChatGPT/Codex: give the numeric slider fields the same height as the other controls. */
-.drawer-slider { height: 26px; min-height: 26px; flex-shrink: 0; align-items: center; margin: 1px 0 2px; }
-.drawer-slider > .unity-base-field__label { width: 122px; min-width: 122px; margin: 0; color: rgb(196, 208, 212); font-size: 11px; }
-.drawer-slider > .unity-base-slider__input { height: 22px; min-width: 0; min-height: 0; align-items: center; }
-.drawer-slider .unity-base-slider__tracker { height: 4px; background-color: rgb(77, 89, 94); }
-.drawer-slider .unity-base-slider__dragger { height: 16px; background-color: rgb(182, 198, 203); }
-.drawer-slider .unity-base-slider__text-field { width: 35px; min-width: 35px; height: 22px; min-height: 0; margin: 0 0 0 5px; }
-.drawer-slider .unity-text-field__input {
-    min-height: 0;
-    margin: 0;
-    padding: 0 4px;
-    background-color: rgb(21, 27, 30);
-    color: rgb(224, 233, 236);
-    border-color: rgb(75, 89, 95);
-    -unity-text-align: middle-center;
-}
-/* Created by ChatGPT/Codex: match the drawer when it overflows a short viewport. */
+.drawer-toggle { min-height: 24px; margin: 2px 0 4px 0; justify-content: space-between; }
+.drawer-toggle > .unity-base-field__label { width: auto; min-width: 0; flex-grow: 1; font-size: 11px; color: rgb(216, 214, 204); padding-right: 8px; }
 #menu-panel .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 4px; }
 #menu-panel .unity-scroller__low-button, #menu-panel .unity-scroller__high-button { display: none; }
 #menu-panel .unity-scroller__slider { min-width: 0; margin: 0; }
-#menu-panel .unity-scroller__slider .unity-base-slider__tracker { width: 5px; background-color: rgb(21, 27, 29); border-width: 0; }
-#menu-panel .unity-scroller__slider .unity-base-slider__dragger { width: 6px; background-color: rgb(92, 109, 115); border-width: 0; }
-#unit-bars { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-.unit-bar { position: absolute; width: 72px; height: 7px; translate: -50% -100%; background-color: rgba(8, 12, 14, 0.85); border-width: 1px; border-color: rgb(20, 24, 26); }
-.unit-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(200, 200, 190); }
-.unit-bar.own .unit-bar-fill { background-color: rgb(86, 179, 105); }
-.unit-bar.enemy .unit-bar-fill { background-color: rgb(196, 68, 62); }
+#menu-panel .unity-scroller__slider .unity-base-slider__tracker { width: 5px; background-color: rgb(18, 23, 26); border-width: 0; }
+#menu-panel .unity-scroller__slider .unity-base-slider__dragger { width: 6px; background-color: rgb(118, 101, 69); border-width: 0; }
 
-/* Created by ChatGPT/Codex. */
-.charge-meter { display: none; margin-top: 5px; }
-.charge-meter .unity-progress-bar__background { height: 14px; background-color: rgb(28, 29, 25); }
-.charge-meter .unity-progress-bar__progress { background-color: rgb(156, 120, 49); }
-.charge-meter .unity-progress-bar__title { font-size: 10px; color: rgb(255, 236, 186); }
-.ability.spent .ability-image { opacity: 0.55; }
-.ability.spent .cooldown { font-size: 15px; }
-.thunderclap-mark { position: absolute; bottom: 9px; align-self: center; color: rgb(230, 168, 255); font-size: 10px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }
+/* World overhead bars */
+#unit-bars { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.unit-bar { position: absolute; left: 0; top: 0; width: 76px; height: 8px; translate: -50% -100%; background-color: rgba(8, 12, 14, 0.88); border-width: 1px; border-color: rgb(20, 24, 26); }
+.unit-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; background-color: rgb(200, 200, 190); }
+.unit-bar.own .unit-bar-fill { background-color: rgb(86, 184, 108); }
+.unit-bar.ally .unit-bar-fill { background-color: rgb(74, 162, 224); }
+.unit-bar.enemy .unit-bar-fill { background-color: rgb(206, 68, 62); }
+.thunderclap-mark { position: absolute; bottom: 10px; align-self: center; color: rgb(234, 174, 255); font-size: 10px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }
+
+/* Settings Modal */
+.settings-overlay { display: none; background-color: rgba(4, 9, 14, 0.78); }
+.settings-window { width: 760px; max-height: 600px; border-top-width: 3px; border-top-color: rgb(194, 163, 102); }
+.settings-header { flex-direction: row; justify-content: space-between; align-items: center; padding: 15px 22px 13px; border-bottom-width: 1px; border-bottom-color: rgb(56, 52, 42); }
+.settings-title { font-size: 20px; -unity-font-style: bold; letter-spacing: 3px; color: rgb(227, 202, 153); }
+.settings-close-x { width: 30px; height: 30px; padding: 0; font-size: 14px; letter-spacing: 0; background-color: rgba(0, 0, 0, 0); border-color: rgb(69, 64, 52); color: rgb(184, 164, 125); }
+.settings-tabs { flex-direction: row; background-color: rgb(10, 14, 18); border-bottom-width: 1px; border-bottom-color: rgb(56, 52, 42); padding: 0 22px; }
+.settings-tab { height: 40px; padding: 0 18px; margin-right: 4px; background-color: rgba(0, 0, 0, 0); border-width: 0; border-bottom-width: 2px; border-bottom-color: rgba(0, 0, 0, 0); border-radius: 0; color: rgb(146, 154, 156); font-size: 11px; letter-spacing: 1.5px; -unity-font-style: bold; }
+.settings-tab:hover, .settings-tab:focus { background-color: rgba(194, 163, 102, 0.08); border-bottom-color: rgb(133, 113, 73); color: rgb(233, 228, 214); }
+.settings-tab.active { color: rgb(244, 213, 148); border-bottom-color: rgb(194, 163, 102); background-color: rgba(194, 163, 102, 0.12); }
+.settings-body { flex-grow: 1; padding: 18px 24px 18px; }
+.settings-body .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 6px; }
+.settings-body .unity-scroller__low-button, .settings-body .unity-scroller__high-button { display: none; }
+.settings-body .unity-scroller__slider { min-width: 0; margin: 0; }
+.settings-body .unity-scroller__slider .unity-base-slider__tracker { width: 5px; background-color: rgb(21, 27, 29); border-width: 0; }
+.settings-body .unity-scroller__slider .unity-base-slider__dragger { width: 6px; background-color: rgb(118, 101, 69); border-width: 0; }
+.settings-section { margin-bottom: 18px; }
+.settings-section-last { margin-bottom: 4px; }
+.settings-section-title { font-size: 11px; letter-spacing: 2px; color: rgb(194, 163, 102); -unity-font-style: bold; padding-bottom: 6px; margin-bottom: 12px; border-bottom-width: 1px; border-bottom-color: rgb(47, 50, 48); }
+.bind-row { flex-direction: row; margin-bottom: 10px; }
+.bind-card { flex-basis: 0; flex-grow: 1; margin-right: 10px; padding: 10px 8px 8px; background-color: rgb(19, 25, 30); border-width: 1px; border-color: rgb(54, 59, 58); align-items: center; }
+.bind-card-last { margin-right: 0; }
+.bind-slot-label { font-size: 10px; letter-spacing: 1px; color: rgb(162, 171, 170); margin-bottom: 8px; -unity-text-align: middle-center; }
+.bind-btn { width: 100%; height: 34px; padding: 0 8px; font-size: 14px; -unity-font-style: bold; letter-spacing: 1px; background-color: rgb(12, 17, 21); border-color: rgb(118, 101, 69); color: rgb(242, 224, 182); }
+.bind-btn.capturing { background-color: rgb(92, 74, 38); border-color: rgb(244, 209, 128); border-width: 2px; color: rgb(255, 248, 225); }
+.settings-row { flex-direction: row; justify-content: space-between; align-items: center; height: 36px; margin-bottom: 8px; }
+.settings-row-label { color: rgb(216, 214, 204); font-size: 13px; }
+.action-bind-btn { width: 164px; height: 32px; font-size: 13px; }
+.bind-hint { color: rgb(148, 160, 162); font-size: 11px; margin-top: 4px; white-space: normal; }
+.bind-hint.capturing { color: rgb(244, 209, 128); }
+.settings-slider, .settings-toggle, .settings-dropdown { min-height: 32px; margin: 0 0 8px 0; align-items: center; }
+.settings-slider > .unity-base-field__label, .settings-toggle > .unity-base-field__label, .settings-dropdown > .unity-base-field__label { width: 320px; min-width: 320px; margin: 0; padding: 0 12px 0 0; color: rgb(216, 214, 204); font-size: 13px; white-space: normal; }
+.settings-slider > .unity-base-slider__input { height: 24px; min-width: 0; min-height: 0; align-items: center; }
+.settings-slider .unity-base-slider__tracker { height: 4px; background-color: rgb(56, 65, 70); border-width: 0; }
+.settings-slider .unity-base-slider__dragger { width: 12px; height: 18px; background-color: rgb(205, 174, 115); border-color: rgb(245, 226, 182); border-width: 1px; border-radius: 2px; }
+.settings-slider .unity-base-slider__text-field { width: 52px; min-width: 52px; height: 26px; min-height: 0; margin: 0 0 0 10px; }
+.settings-slider .unity-text-field__input { min-height: 0; margin: 0; padding: 0 4px; background-color: rgb(10, 15, 19); color: rgb(233, 228, 214); border-color: rgb(76, 79, 73); border-width: 1px; border-radius: 2px; -unity-text-align: middle-center; font-size: 12px; }
+.settings-toggle > .unity-toggle__input { flex-grow: 0; }
+.settings-toggle .unity-toggle__checkmark { width: 18px; height: 18px; background-color: rgb(14, 19, 23); border-width: 1px; border-color: rgb(105, 97, 78); border-radius: 2px; }
+.settings-toggle:hover .unity-toggle__checkmark { border-color: rgb(207, 177, 116); }
+.settings-toggle:checked .unity-toggle__checkmark { background-color: rgb(148, 119, 65); border-color: rgb(214, 186, 130); -unity-background-image-tint-color: rgb(255, 245, 222); }
+.settings-dropdown .unity-base-popup-field__input { height: 30px; background-color: rgb(19, 25, 30); border-width: 1px; border-color: rgb(88, 83, 68); border-radius: 2px; padding: 0 10px; }
+.settings-dropdown:hover .unity-base-popup-field__input { border-color: rgb(207, 177, 116); }
+.settings-dropdown .unity-base-popup-field__text { color: rgb(233, 228, 214); font-size: 13px; }
+.settings-dropdown .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(194, 163, 102); }
+.settings-footer { flex-direction: row; justify-content: space-between; align-items: center; padding: 14px 22px; background-color: rgb(11, 15, 19); border-top-width: 1px; border-top-color: rgb(56, 52, 42); }
+.settings-reset { height: 36px; padding: 0 16px; background-color: rgb(27, 33, 38); border-color: rgb(78, 76, 68); color: rgb(196, 192, 180); }
+.settings-close { height: 36px; min-width: 140px; }

@@ -58,6 +58,12 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedCastTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, BoostedCastTime);
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Pure;
+        public override float RangeHint => HitRadius;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 0 ? b.Dashes[0] : null;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -67,7 +73,8 @@ namespace Fbt.Core
 
             var forward = IkkiCommon.Forward(caster);
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: false))
-                if (IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration) > 0f)
+                if (IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration) > 0f
+                    || (!sim.IsAuthority && u.IsAlive && !u.IsComboProtected))
                     boost?.ResetBlink();
         }
     }
@@ -143,6 +150,12 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster) =>
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTime, DefenseAngle, ParryKind.Deflect, this);
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Pure;
+        public override float RangeHint => DashDistance;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 1 ? b.Dashes[1] : null;
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
 
@@ -218,12 +231,15 @@ namespace Fbt.Core
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             Recast != null && caster.HasAbility(Recast) && sim.ProjectileOf(caster, this) != null ? Recast : this;
+        public override float RangeHint => ProjectileDistance + SlowSpeed * SlowDuration;
+        public override bool AimOnHudClick => true;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 2 ? b.Dashes[2] : null;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (sim.ProjectileOf(caster, this) is Projectile old) sim.DestroyProjectile(old);
-            var direction = target.Point - caster.Position;
-            if (direction.Length() < 0.001f) direction = IkkiCommon.Forward(caster);
+            if (!Simulation.TryDirection(caster.Position, target.Point, out var direction, out _)) direction = IkkiCommon.Forward(caster);
             Simulation.Face(caster, direction, instant: true);
             var p = sim.LaunchProjectile(caster, this, direction, ProjectileSpeed,
                 ProjectileDistance + SlowSpeed * SlowDuration, ProjectileDistance / ProjectileSpeed + SlowDuration);
@@ -282,6 +298,22 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedStrikeTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, BoostedStrikeTime);
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Pure;
+        public override float RangeHint => HitRadius;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 2 ? b.Dashes[2] : null;
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (Marker != null && sim.ProjectileOf(caster, Marker) is Projectile p && p.Duration > 0f)
+            {
+                remainingSeconds = Math.Max(0f, p.Duration - p.Elapsed);
+                return Math.Clamp(remainingSeconds / p.Duration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
 
         // Lua OnCustomCastStarted: the marker is spent; Ikki lands on it, facing its flight.
         protected internal override void OnCastStart(Simulation sim, Unit caster)
@@ -375,6 +407,10 @@ namespace Fbt.Core
         public override float MoveSpeedAbsolute => Boost.MoveSpeed;
         public int LevelBonus => Boost.LevelBonus;
         public bool BlinkReady => Remaining <= BlinkReadyAt;
+        public float TotalDuration => Boost.Duration;
+        public float TeleportRange => Boost.TeleportRange;
+        public float BlinkCooldownDuration => Boost.TeleportCooldown;
+        public float BlinkCooldownRemaining => BlinkReady ? 0f : Math.Max(0f, Remaining - BlinkReadyAt);
 
         public static CombatBoostModifier Of(Unit unit)
         {
@@ -385,15 +421,11 @@ namespace Fbt.Core
         /// <summary>Lua TryAttackMoveTeleport: the caller checked that the parent can act.</summary>
         internal bool TryBlink(Simulation sim, Vector2 point)
         {
-            var direction = point - Parent.Position;
-            float distance = direction.Length();
-            if (!BlinkReady || distance <= 0.001f) return false;
+            if (!BlinkReady || !Simulation.TryDirection(Parent.Position, point, out var direction, out double distance)) return false;
             // Created by ChatGPT/Codex.
-            ZenitsuE.Displace(sim, Parent);
-            direction /= distance;
-            Parent.LastBlinkFrom = Parent.Position;
-            Parent.LastBlinkTick = sim.Tick;
-            Parent.Position += direction * Math.Min(distance, Boost.TeleportRange);
+            sim.DisplaceUnit(Parent);
+            sim.RecordBlink(Parent, Parent.Position);
+            Parent.Position += direction * (float)Math.Min(distance, Boost.TeleportRange);
             Parent.MoveTarget = null;
             Simulation.Face(Parent, direction, instant: true);
             BlinkReadyAt = Remaining - Boost.TeleportCooldown;
@@ -441,7 +473,7 @@ namespace Fbt.Core
             foreach (var u in sim.Units)
             {
                 // Created by ChatGPT/Codex: book W ignores area strikes.
-                if (u == caster || !u.IsAlive || u.IsDirectOnly || (!bothTeams && u.Team == caster.Team)) continue;
+                if (u == caster || !u.IsAlive || u.IsDirectOnly || u.IsComboProtected || (!bothTeams && u.Team == caster.Team)) continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
                 if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);

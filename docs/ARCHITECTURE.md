@@ -66,8 +66,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.RemoveDefense` ends one given by an ability.
 - Cast events: `Unit.LastCastTick` / `Unit.LastExecuteTick` with their ability indexes,
   `Unit.LastDashEndTick` with `Unit.LastDashEnd`, `Unit.LastParriedTick`,
-  `Unit.LastBlinkTick` with `Unit.LastBlinkFrom`; in snapshots, for
-  the view's clips and effects.
+  `Unit.LastBlinkTick` with `Unit.LastBlinkFrom`, plus a bounded `Simulation.Events` ring
+  buffer (`SimEvent`, retained for `Simulation.EventRetentionTicks` = 0.5 s in snapshots)
+  so remote clients on 30 Hz snapshots never drop adjacent instant casts, parries or blinks
+  under packet loss.
 - Cast: one at a time. `Ability.OnCastStart` at the start; completion starts the full
   cooldown, then `Ability.Execute`. Zenitsu's combo starts cooldown with the charge
   and preserves its elapsed time at completion. The cast lasts `Ability.CastTimeFor` the caster
@@ -182,12 +184,16 @@ newer than the last.
 - Server tick: queues → `Simulation.Step` → snapshot chunks to each authenticated
   player. The server spawns one selected hero per connection after validating the
   lobby pick. `GameNet` loads `HeroData` from Resources on Awake.
-- Client tick: `ClientPrediction.Tick` with the queued order → send the input packet →
-  `GameNet.ClientTicked`. After a snapshot is applied: `GameNet.SnapshotApplied`.
-- Size: ~310 bytes per hero (Tugboat MTU 1282: one chunk up to 3 heroes, two up to 7).
+- Client tick: `ClientPrediction.Tick` with the next order from `ClientOrderQueue`
+  (discrete casts/clicks buffered up to `ClientOrderQueue.MaxDiscrete` so held-RMB
+  continuous movement never overwrites a sub-tick cast or two-key combo) → send the input
+  packet → `GameNet.ClientTicked`. After a snapshot is applied: `GameNet.SnapshotApplied`.
+- Size: compact full-state (`Simulation.WriteState` omits position history on network snapshots and skips idle ability/cooldown/event fields via bitmasks; 6 idle Zenitsus fit in 1 Tugboat MTU chunk of 1282 B).
 - The host runs both halves in one process; its own client takes the same path.
 <!-- Created by ChatGPT/Codex: local training control transfer. -->
-- A lone local host can call `GameNet.SpawnTestEnemy` and `GameNet.SelectTestHero`.
+- A lone local host can call `GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero` and
+  `GameNet.RestoreTestHeroes` (revives/heals all units and clears cooldowns, modifiers
+  and active casts/dashes).
   The test enemy has its chosen loadout and an opposing team. Selection changes
   the local player's unit; `ClientPrediction.ResetControl` restores current authoritative
   state, clears old prediction orders, and keeps sequence numbers increasing.
@@ -286,9 +292,12 @@ On the Game View scene object:
   deduplicates impacts per victim and cast. Rebinding stops old sounds and marks existing
   events as seen. Slow motion affects cue timing through the simulation and leaves the
   recordings at their original playback rate.
-<!-- Created by ChatGPT/Codex. -->
-- The F10 menu sets the local listener's master volume immediately. `MatchMenu`
-  loads the saved percentage on HUD startup and flushes preferences on menu close.
+- `GameSettings` holds persisted local preferences (rebindable ability and action hotkeys,
+  auto-repeat right-click, wheel zoom, camera distance/smoothing/shake, HUD health bars,
+  controls panel, FPS/delay stats, master/SFX/music/background audio, and runtime display/URP
+  camera video options) without mutating project render assets. `SettingsMenu` drives the
+  centered 4-tab MOBA modal (opened via Esc, top-right button, lobby or F10 drawer) and
+  captures key rebinds with automatic conflict swapping.
 <!-- Created by ChatGPT/Codex. -->
 - F-F's single spell_channel_two clip changes rate without restarting, then freezes in
   its end hold, including during self-stun. Sword rays follow attach_sword1 with CP1
@@ -297,38 +306,56 @@ On the Game View scene object:
   when the dash ends. A control-selection rebind destroys attached sword effects.
 - `Bodygroups`: on each instance, receives clip events and shows or hides mesh nodes.
 <!-- Created by ChatGPT/Codex. -->
-- `FollowCamera` (on Main Camera) follows `UnitViews.Own` with a short smoothing.
-  The F10 slider and the mouse wheel scale the scene offset along its own direction.
-  The slider reflects wheel changes when the menu opens. The local preference is restored
-  on startup. `FollowCamera.Shake` adds WC3-style camera noise.
-- `PlayerInput`: hold right mouse to move; `PlayerInput.SlotKeys` (Q W E R F T; D is passive) cast the
-  ability behind each slot of the own loadout (`Loadouts.Slots`) at the cursor point; A then
-  left click attack-moves. In a lone local host, an unarmed left click selects a test
-  hero for control. `Ability.RequiresUnitTarget` selects the visible hero nearest
-  the cursor using `UnitViews.Drawn`; `Order.TargetUnitId` is serialized by `InputPacket`
-  and checked against the authoritative world (book E also checks range and visibility).
+- `FollowCamera` (on Main Camera) follows `UnitViews.Own` with smoothing from
+  `GameSettings.CameraSmoothTime`. The settings slider and mouse wheel (when
+  `GameSettings.WheelCameraZoom` is on) scale the scene offset along its own direction.
+  `FollowCamera.Shake` adds WC3-style camera noise when `GameSettings.CameraShake` is on.
+- `PlayerInput`: hold (or click, per `GameSettings.AutoRepeatRightMouse`) right mouse to move;
+  `PlayerInput.SlotKeys` (backed by `GameSettings.SlotKeys`, default Q W E R D F T G; D is
+  passive) cast the ability behind each slot of the own loadout (`Loadouts.Slots`) at the
+  cursor point; `GameSettings.AttackMoveKey` then left click attack-moves. In a lone local
+  host, an unarmed left click selects a test hero for control. `Ability.RequiresUnitTarget`
+  selects the visible hero nearest the cursor using `UnitViews.Drawn`; `Order.TargetUnitId`
+  is serialized by `InputPacket` and checked against the authoritative world (book E also
+  checks range and visibility).
 - The game scene (SampleScene) has a `VfxPlayer` for ability effects.
-- HUD (UI Toolkit, layout and styles in `Assets/Fbt/View/Resources/Hud`). `GameHud` owns the
-  document and the top row (connection, clock, preview badge) and runs three parts each frame:
+- HUD (UI Toolkit, layout and styles in `Assets/Fbt/View/Resources/Hud`). `GameHud`
+  (`[DefaultExecutionOrder(10)]`) owns the document and top row (connection, clock, preview
+  badge, settings button, optional FPS/delay readout), updates HUD widgets in `Update`, and
+  projects world-space overlays (`UnitBars`, dash routes, ground range circles) in
+  `LateUpdate` after `FollowCamera` has moved the camera:
   <!-- Created by ChatGPT/Codex. -->
-  - `MatchMenu`: lobby (Host / Join) and a scrollable drawer at the left edge. F10 and
-    the edge tab toggle the drawer. It contains local settings, WTF (`GameNet.Wtf`),
-    solo-host preview speed (`GameNet.PreviewSpeed`), enemy creation, hero selection,
-    diagnostics and leave. Selection also changes the HUD and followed camera.
-  - `HeroPanel`: the own hero's portrait and name (`HeroVisual`), state, health, attributes
-    with buffs, and one slot per `Loadouts.Slots` entry (Q/W/E/R/D/F/T), built when the loadout changes. A slot
-    shows the ability its key casts now (`Simulation.ActiveForm`: E's recast and F's F-F);
-    icon, name and tooltip text come from its `AbilityVisual` (`AbilityVisual.Icon`,
-    `AbilityVisual.Title`, `AbilityVisual.Describe` from the ability's own numbers). Radial
-    cooldown mask and green cast reveal are vector-drawn. Labels change only when their value does.
+  - `MatchMenu`: lobby (Host / Join, populated from `Loadouts.PlayableHeroes`) and a
+    scrollable obsidian-gold drawer at the left edge (`GameSettings.MatchMenuKey`, default
+    F10). Contains WTF (`GameNet.Wtf`), solo-host preview speed (`GameNet.PreviewSpeed`),
+    enemy creation, `GameNet.RestoreTestHeroes`, hero selection, diagnostics, leave and a
+    shortcut to `SettingsMenu`.
+  - `SettingsMenu`: centered MOBA modal with Controls, Camera & Game, Audio and Video tabs.
+    Esc cancels an armed order or key capture first, else toggles the modal.
+  - `HeroPanel`: MOBA bottom deck with a square hero portrait and 6-stat grid (`Unit.Agility`,
+    `Unit.BaseStrength`, `Unit.BaseIntelligence`, `Unit.CurrentMoveSpeed`,
+    `Unit.MagicResistance`, `Unit.CurrentTurnRate`), circular buff/debuff row above the deck
+    (`HudModifiers.Collect`), regular ability row (`Loadouts.Slots`), dedicated G combo
+    banner (`HeroVisual.TopBanner` eye cut-in when `Ability.IsCombo` is present), full-width
+    health bar (delayed damage trail + 250-HP ticks) and universal resource bar
+    (`Simulation.TryGetResourceBar`, `ResourceBarState` threshold ticks). Slots are completely
+    hero-agnostic, querying polymorphic `Ability` contracts (`Simulation.ActiveForm`,
+    `Simulation.IsSlotVisible`, `Simulation.QueuedCountForSlot`, `Ability.CastFraction`,
+    `Ability.CastDisplayValue`, `Ability.ActiveWindowFraction`, `Ability.SlotCounter`,
+    `Ability.AltSlotAbility`, `Ability.EffectiveCombatLevel`, `Ability.DamageKind`,
+    `Ability.RangeHint`). LMB clicks/arms slots (`PlayerInput.ClickHudSlot`,
+    `Ability.AimOnHudClick`), rejected casts flash the slot and toast, and hover/focus opens a
+    slot-anchored structured tooltip with live agility damage (`AbilityVisual.GetDescription`)
+    and LVL badges.
   - `UnitBars`: a health bar over each live unit at its drawn head (`UnitViews.Drawn`),
-    green own, red enemy, none for invisible enemies.
+    green own, blue ally, red enemy, none for invisible enemies; positioned via GPU-friendly
+    `translate`/`scale` and toggled by `GameSettings.ShowHealthBars`.
   <!-- Created by ChatGPT/Codex. -->
-  Directional UI navigation is suppressed during combat and enabled for the lobby or
-  a focused drawer control. `GameHud.BlocksWorldInput` uses panel hit testing to keep
-  world input out of the visible HUD, drawer and tab. The lobby blocks the arena.
-  A focused drawer text field takes keyboard input before ability hotkeys.
-  Panel settings scale with screen width.
+  Directional UI navigation and `NavigationSubmitEvent` are suppressed during combat and
+  enabled for the lobby, `SettingsMenu` or a focused drawer control. `GameHud.BlocksWorldInput`
+  checks modal state, active pointer capture and panel hit testing (`FollowCamera` checks wheel
+  delta before picking). HUD sprites disable mipmaps and NPOT rounding, with `Panel.asset`
+  matching width/height (`0.5`) and a 512 px dynamic atlas threshold.
 - `GameNet.PreviewSpeed`: Unity time and the FishNet tick rate slow together (simulation
   steps and effect motion keep their ratio); back to 1 when `GameNet.CanPreview` ends.
   The remote interpolation clock uses scaled Unity time too, so test enemies follow
@@ -477,13 +504,16 @@ reasons: docs/DECISIONS.md.
   mesh groups, sequence and time, m_MaterialVars values). Models come in through
   `IParticleModel`; `ParticleSystemDefinition.ResolveModels` binds the list paths.
 - View (`Assets/Fbt/View/Vfx`): `VfxPlayer` (one per scene) pools `ParticleSystem`
-  instances (`ParticleSystem.Reset`, `ParticleBuffer.Reset`), steps independent effects and
+  instances (`ParticleSystem.Reset`, `ParticleBuffer.Reset`), precaches each spawned hero's
+  `HeroVisual.Effects` once via `VfxPlayer.Precache` (definitions, textures, gradients,
+  sprite-sheet cache rows, materials, model geometry and one pooled system), steps independent effects and
   fills renderers in parallel (main thread only when `ParticleSystemDefinition.NeedsMainThreadStep`),
   computes whole-tree bounds with frustum culling, and per camera packs records into three
   shared streaming buffers (cards, trails, ropes) via `VfxPlayer.Collect`. Non-commutative
   world draws keep far-to-near order (sort distance plus m_flDepthSortBias, each system
-  before its children), commutative `SpriteCard.CanBatch` (ADD/LIGHTEN/MOD2X) renderers
-  merge across instances into one draw per renderer, and screen-space effects draw last.
+  before its children), contiguous runs of commutative `SpriteCard.CanBatch` (ADD/LIGHTEN)
+  renderers merge into one draw per renderer without reordering across alpha or MOD2X draws,
+  and screen-space effects draw last.
   Renderers with `SpriteCard.HasStaticUniforms` share cached immutable property blocks
   across draws; per-draw record offsets travel in `VfxPlayer.DrawCall`.
   `VfxRenderFeature` (on the URP renderer assets) enables global state modification on its
@@ -497,7 +527,8 @@ reasons: docs/DECISIONS.md.
   follows each projectile's attack clock; dash clips use that dash's scale. D's persistent
   ring and proc burst follow the hero on its ordinary clock. T uses its sequence stages
   for clip changes and event counters for sword/slash/impact effects. Attached effects
-  sample the animated transform in VfxPlayer's LateUpdate before stepping particles;
+  sample the animated transform in VfxPlayer's LateUpdate before stepping particles
+  (VMDL bone attachments convert from FBX bone space via `VfxPlayer.ToBoneAttachmentControlPoint`);
   their registry lifetimes use the caster's clock. `VfxPlayer.SetControlPointValue`
   sets raw numbers the way Lua's SetParticleControl does. Unity (x, y, z) = Source
   (x, z, y) × 0.01.

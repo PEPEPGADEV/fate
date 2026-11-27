@@ -16,7 +16,7 @@ namespace Fbt.Vfx
             component = kv.Int("m_nField"); min = kv.Float("m_flInputMin"); max = kv.Float("m_flInputMax", 1f);
             outMin = kv.Float("m_flOutputMin"); outMax = kv.Float("m_flOutputMax", 1f); delta = kv.Bool("m_bUseDeltaV");
         }
-        public override void Restart(ParticleSystem s) => s.State<State>(this).Previous = s.ControlPoint(input).Position;
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
         public override void Operate(ParticleSystem s, float strength)
         {
             if (output < 0 || output == input || component < 0 || component > 2 || s.FrameTime <= 0f) return;
@@ -113,9 +113,9 @@ namespace Fbt.Vfx
         }
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
+            var state = s.State<State>(this);
             float d = duration.Eval(s);
-            bool faded = FadeOscillatePeriod != 0f && FadeOutEnd > 0f && FunctionTime(s) > FadeOutEnd;
-            return !s.State<State>(this).Stopped && !faded && (d == 0f || s.Age - s.FrameTime <= d + start);
+            return !state.Stopped && !IsPastFadeOut(s) && (d == 0f || s.Age - s.FrameTime <= d + state.TimeBase + start);
         }
         public override void Emit(ParticleSystem s, float strength)
         {
@@ -127,7 +127,7 @@ namespace Fbt.Vfx
             int target = Math.Max(0, (int)((int)count.Eval(s) * scale.Eval(s)));
             int n = target - s.Particles.Count;
             float d = duration.Eval(s);
-            if (n <= 0 || d != 0f && time - s.FrameTime > d + start) return;
+            if (n <= 0 || d != 0f && time - s.FrameTime > d + from) return;
             if (rate > 0f)
             {
                 float budget = Math.Clamp(rate * s.FrameTime, 0f, n) + state.Budget;

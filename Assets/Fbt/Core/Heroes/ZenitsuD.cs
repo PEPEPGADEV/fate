@@ -115,7 +115,7 @@ namespace Fbt.Core
                 if (target.IsDirectOnly) continue;
                 float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
                 // Created by ChatGPT/Codex: a proc refills the active combo before falling back to the reserve.
-                if (sim.ApplyDamage(caster, target, damage) > 0f && ZenitsuCombo.Of(caster)?.AddFlightCharge(markChargeGain) != true) AddCharge(markChargeGain);
+                if (sim.PredictDamageHit(caster, target, damage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(markChargeGain) != true) AddCharge(markChargeGain);
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             }
             marks.Clear();
@@ -131,6 +131,51 @@ namespace Fbt.Core
             buffered = Order.None;
             marks.Clear();
         }
+
+        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
+        public override int QueuedOrderCount(Unit caster, int abilityIndex) =>
+            Finishing && buffered.Kind == OrderKind.Cast && buffered.AbilityIndex == abilityIndex ? 1 : 0;
+        public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
+        {
+            if (!HasMark(targetId)) { remainingSeconds = 0f; return false; }
+            remainingSeconds = Finishing && owner != null ? owner.LockRemaining : -1f;
+            return true;
+        }
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            float value = StoredCharge;
+            float t1 = 0f, t2 = 3f, t3 = 6f;
+            if (caster.Casting is ZenitsuChargedDash cd)
+            {
+                value += cd.CastTime - caster.CastRemaining;
+                t1 = MarkMinCharge;
+                t2 = cd.CastTime * 0.5f;
+                t3 = cd.CastTime;
+            }
+            else if (caster.Casting is ZenitsuF f)
+            {
+                value += f.GatheredCharge(caster);
+                t2 = 0f;
+                t3 = f.MaxCharge;
+            }
+            state = new ResourceBarState(ResourceBarStyle.Charge, Math.Min(MaxCharge, value), StoredCharge, MaxCharge, t1, t2, t3, 1f);
+            return true;
+        }
+
+        internal override bool HasSnapshotState => StoredCharge != 0f || Used || Finishing
+            || FinishDuration != FinisherDelay || LastFinisherTick != -1 || LastBurstTick != -1
+            || marks.Count != 0 || burstTargets.Count != 0 || buffered.Kind != OrderKind.None;
+        internal override void WriteState(BinaryWriter w) => Write(w);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
+        internal override void ResetSnapshotState()
+        {
+            StoredCharge = 0f; Used = false; Finishing = false; FinishDuration = FinisherDelay;
+            LastFinisherTick = LastBurstTick = -1; marks.Clear(); burstTargets.Clear(); buffered = Order.None;
+        }
+        internal override void ValidateSnapshotState(Unit caster) => ValidateDash(caster);
 
         internal void Write(BinaryWriter w)
         {

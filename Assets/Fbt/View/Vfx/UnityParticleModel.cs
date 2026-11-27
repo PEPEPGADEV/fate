@@ -75,6 +75,7 @@ namespace Fbt.View
             {
                 if (sampler == null)
                 {
+                    attachments.Clear();
                     sampler = Object.Instantiate(Prefab);
                     sampler.name = "VFX attachment probe " + Prefab.name;
                     sampler.hideFlags = HideFlags.HideInHierarchy;

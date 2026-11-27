@@ -117,8 +117,9 @@ namespace Fbt.Vfx
                     if (preserved.X == 0f) initialOffsets[i] = preserved = new Vector3(1f, preserved.Y, initialPositions[i].Z - preservedHeight);
                     lift += preserved.Z;
                 }
-                if (interpolates && to == Vector3.Zero) { retrace = true; from = to = position; }
-                if (retrace)
+                bool traceThis = retrace;
+                if (interpolates && to == Vector3.Zero) { traceThis = true; from = to = position; }
+                if (traceThis)
                 {
                     var start = position - dir * traceOffset; var end = start + dir * length;
                     bool hit = start.Z > 0f && end.Z <= 0f;

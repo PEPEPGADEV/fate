@@ -508,8 +508,15 @@ Shader "Fbt/ParticleSpritecard"
                 if (uDepthBias != 0.0)
                 {
                     float4 biased = ToClip(positionWs + _VfxCameraForward.xyz * uDepthBias);
-                    // VRF: rehomogenised against the unbiased w, floored off the near plane (reversed Z, as on D3D here).
-                    position.z = max(position.w * (biased.z / biased.w), min(0.001, position.z));
+                #if defined(UNITY_REVERSED_Z)
+                    float nearZ = max(position.w * 0.9999, position.z);
+                    if (biased.w <= 1e-4) position.z = uDepthBias < 0.0 ? nearZ : 0.0;
+                    else position.z = clamp(position.w * (biased.z / biased.w), 0.0, nearZ);
+                #else
+                    float nearZ = min(position.w * 0.0001, position.z);
+                    if (biased.w <= 1e-4) position.z = uDepthBias < 0.0 ? nearZ : position.w;
+                    else position.z = clamp(position.w * (biased.z / biased.w), nearZ, position.w);
+                #endif
                 }
                 return position;
             }
@@ -841,7 +848,11 @@ Shader "Fbt/ParticleSpritecard"
             {
                 if (uFeathering < 0.5) return alpha;
                 float2 uv = ScreenUv(i.positionCS);
-                float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, SampleSceneDepth(uv), UNITY_MATRIX_I_VP));
+                float depth = SampleSceneDepth(uv);
+            #if !defined(UNITY_REVERSED_Z)
+                depth = depth * 2.0 - 1.0;
+            #endif
+                float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, depth, UNITY_MATRIX_I_VP));
                 float spread = 1.0 - alpha, halfWidening = 1.0;
                 if (uBlendFrames < 0.5) { spread += length(i.cardUvWeight.xy * 2.0 - 1.0); halfWidening = 0.5; }
                 float offset = spread * (uFeatheringRange.y * uFeatheringFilter * halfWidening);

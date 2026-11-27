@@ -11,10 +11,58 @@ namespace Fbt.Core
         // Durations are in seconds everywhere, so nothing else depends on this number.
         public const int TickRate = 60;
         public const float TickDt = 1f / TickRate;
+        /// <summary>How long gameplay events remain in snapshots (0.5 s: survives 15 lost 30 Hz snapshots).</summary>
+        public const int EventRetentionTicks = TickRate / 2;
+        public const int MaxEvents = 64;
         // Absorbs float drift when a duration is counted down tick by tick (far below one tick).
         const float Epsilon = 1e-4f;
 
         readonly List<Unit> units = new List<Unit>();
+        readonly List<SimEvent> events = new List<SimEvent>();
+        uint nextEventId = 1;
+
+        public IReadOnlyList<SimEvent> Events => events;
+
+        void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default)
+        {
+            if (events.Count >= MaxEvents) events.RemoveAt(0);
+            events.Add(new SimEvent(nextEventId++, Tick, unitId, kind, abilityIndex, dashEnd, position));
+        }
+
+        internal void RecordCastStart(Unit unit, int abilityIndex)
+        {
+            unit.LastCastAbility = abilityIndex;
+            unit.LastCastTick = Tick;
+            EmitEvent(unit.Id, SimEventKind.CastStart, abilityIndex);
+        }
+
+        internal void RecordCastExecute(Unit unit, int abilityIndex)
+        {
+            unit.LastExecuteAbility = abilityIndex;
+            unit.LastExecuteTick = Tick;
+            EmitEvent(unit.Id, SimEventKind.CastExecute, abilityIndex);
+        }
+
+        internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
+        {
+            unit.LastDashAbility = abilityIndex;
+            unit.LastDashEnd = reason;
+            unit.LastDashEndTick = Tick;
+            EmitEvent(unit.Id, SimEventKind.DashEnd, abilityIndex, reason);
+        }
+
+        internal void RecordParry(Unit unit)
+        {
+            unit.LastParriedTick = Tick;
+            EmitEvent(unit.Id, SimEventKind.Parry);
+        }
+
+        internal void RecordBlink(Unit unit, Vector2 from)
+        {
+            unit.LastBlinkFrom = from;
+            unit.LastBlinkTick = Tick;
+            EmitEvent(unit.Id, SimEventKind.Blink, position: from);
+        }
 
         public Simulation(bool isAuthority = true)
         {
@@ -55,36 +103,59 @@ namespace Fbt.Core
         public bool Apply(Unit unit, Order order)
         {
             if (!IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
-            // Created by ChatGPT/Codex: only the flight's Q is usable during the combo.
-            if (ZenitsuCombo.Of(unit) is ZenitsuCombo combo && combo.Active
-                && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != unit.abilities.IndexOf(combo.DashAbility))) return false;
-            // Created by ChatGPT/Codex: E's airborne staging is a hard lock, including interrupted falls.
-            if (ZenitsuE.Of(unit)?.Airborne == true) return false;
-            // Created by ChatGPT/Codex: release preparation locks every order; planning Q/W are non-interrupting.
-            if (ZenitsuF.Of(unit)?.Releasing == true) return false;
-            // Created by ChatGPT/Codex: R's circle and preparation retain control between dashes.
-            if (ZenitsuR.Of(unit)?.Sequencing == true) return false;
-            // Created by ChatGPT/Codex: T keeps control through its preparation between dashes.
-            if (ZenitsuT.Of(unit)?.Sequencing == true) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].BlocksOrder(unit, order)) return false;
             switch (order.Kind)
             {
                 case OrderKind.Move:
-                    return IkkiT.Of(unit)?.Buffer(order) == true || IkkiFF.Of(unit)?.Buffer(order) == true
-                        || ZenitsuD.Of(unit)?.Buffer(order) == true || IssueMove(unit, order.Point);
+                    return TryBufferOrder(unit, order) || IssueMove(unit, order.Point);
                 case OrderKind.AttackMove:
-                    return IkkiT.Of(unit)?.Buffer(order) == true || IkkiFF.Of(unit)?.Buffer(order) == true
-                        || ZenitsuD.Of(unit)?.Buffer(order) == true || IssueAttackMove(unit, order.Point);
+                    return TryBufferOrder(unit, order) || IssueAttackMove(unit, order.Point);
                 case OrderKind.Cast:
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     // Created by ChatGPT/Codex: resolve and validate a unit target on the authoritative world.
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     // Created by ChatGPT/Codex: scripted recoveries buffer validated orders.
                     if (!unit.abilities[order.AbilityIndex].IsPassive && !(unit.abilities[order.AbilityIndex] is IkkiR)
-                        && (IkkiT.Of(unit)?.Buffer(order) == true || IkkiFF.Of(unit)?.Buffer(order) == true
-                            || ZenitsuD.Of(unit)?.Buffer(order) == true)) return true;
+                        && TryBufferOrder(unit, order)) return true;
                     return IssueCast(unit, ActiveForm(unit, order.AbilityIndex), new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle));
                 default:
                     return false;
+            }
+        }
+
+        static bool TryBufferOrder(Unit unit, Order order)
+        {
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].TryBufferOrder(unit, order)) return true;
+            return false;
+        }
+
+        /// <summary>Height in game units of <paramref name="unit"/> from whichever ability currently owns its vertical motion.</summary>
+        public float UnitHeight(Unit unit)
+        {
+            if (unit == null) return 0f;
+            float h = 0f;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var owner = units[i];
+                for (int j = 0; j < owner.abilities.Count; j++)
+                {
+                    float candidate = owner.abilities[j].UnitHeight(this, owner, unit);
+                    if (candidate > h) h = candidate;
+                }
+            }
+            return h;
+        }
+
+        /// <summary>Releases any vertical/forced-motion claim on <paramref name="unit"/> when a newer motion takes over.</summary>
+        internal void DisplaceUnit(Unit unit, Ability source = null)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var owner = units[i];
+                for (int j = 0; j < owner.abilities.Count; j++)
+                    owner.abilities[j].OnUnitDisplaced(this, owner, unit, source);
             }
         }
 
@@ -149,8 +220,7 @@ namespace Fbt.Core
             // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
             // unfinished move turn going, an engine side effect the addon itself works around for book W.
             unit.FacingGoal = unit.Facing;
-            unit.LastCastAbility = unit.abilities.IndexOf(ability);
-            unit.LastCastTick = Tick;
+            RecordCastStart(unit, unit.abilities.IndexOf(ability));
             float castTime = ability.CastTimeFor(unit);
             // Created by ChatGPT/Codex: register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
@@ -207,7 +277,7 @@ namespace Fbt.Core
             // Created by ChatGPT/Codex: the airborne modifier owns motion until it ends or a teleport/dash replaces it.
             if (ZenitsuR.BlocksKnockback(this, target)) return;
             // Created by ChatGPT/Codex: the newest motion owns the target.
-            ZenitsuE.Displace(this, target);
+            DisplaceUnit(target);
             if (direction.LengthSquared() < 1e-12f) direction = target.Facing;
             direction = Vector2.Normalize(direction);
             target.Knockback = new KnockbackState(target.Position, target.Position + direction * Math.Max(0f, distance), duration, caster?.Id ?? target.Id);
@@ -295,10 +365,36 @@ namespace Fbt.Core
             Complete(unit, ability, unit.CastTarget);
         }
 
+        /// <summary>Double-precision direction between two finite points so extreme coordinates never overflow to NaN.</summary>
+        internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
+        {
+            double dx = (double)to.X - from.X, dy = (double)to.Y - from.Y;
+            distance = Math.Sqrt(dx * dx + dy * dy);
+            if (!double.IsFinite(distance) || distance < 1e-3)
+            {
+                direction = default;
+                return false;
+            }
+            direction = new Vector2((float)(dx / distance), (float)(dy / distance));
+            return true;
+        }
+
+        /// <summary>Mirror-safe survivability check after a predicted hit (on authority, target.IsAlive is already updated).</summary>
+        internal bool WouldSurvive(Unit target, float damage) =>
+            IsAuthority ? target.IsAlive : target.IsAlive && target.Health > damage;
+
+        /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
+        internal bool PredictDamageHit(Unit caster, Unit target, float amount)
+        {
+            if (IsAuthority) return ApplyDamage(caster, target, amount) > 0f;
+            return target.IsAlive && amount > 0f && !(target.IsComboProtected && caster?.Team != target.Team);
+        }
+
         /// <summary>Sets where the unit turns to; a dash or a scripted turn faces at once.</summary>
         public static void Face(Unit unit, Vector2 direction, bool instant)
         {
-            if (direction.LengthSquared() < 1e-6f) return;
+            float lenSq = direction.LengthSquared();
+            if (!float.IsFinite(lenSq) || lenSq < 1e-6f) return;
             unit.FacingGoal = Vector2.Normalize(direction);
             if (instant) unit.Facing = unit.FacingGoal;
         }
@@ -322,8 +418,9 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !target.IsAlive || duration <= 0f) return null;
             // Created by ChatGPT/Codex: charge blocks stuns; launch and flight reject enemy effects.
-            if (target.IsComboProtected && caster?.Team != target.Team
-                || typeof(T) == typeof(StunModifier) && ZenitsuCombo.Of(target)?.Active == true) return null;
+            if (target.IsComboProtected && caster?.Team != target.Team) return null;
+            var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
+            if (modifier.Stuns && ZenitsuCombo.Of(target)?.Active == true) return null;
             foreach (var m in target.modifiers)
             {
                 if (m is T existing && existing.Caster == caster)
@@ -332,7 +429,6 @@ namespace Fbt.Core
                     return existing;
                 }
             }
-            var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             target.modifiers.Add(modifier);
             // Created by ChatGPT/Codex: even a stun shorter than a tick removes the finisher lock.
             if (modifier.Stuns && ZenitsuD.Of(target) is ZenitsuD d && d.Finishing) d.CancelFinisher(target);
@@ -388,6 +484,9 @@ namespace Fbt.Core
             // Created by ChatGPT/Codex: follow the final dash position after clashes and hits have resolved.
             foreach (var unit in units) ZenitsuE.Of(unit)?.FollowDrag(this, unit);
             projectiles.RemoveAll(p => p.Distance - p.Traveled <= 1e-6f || p.Elapsed >= p.Duration - Epsilon);
+            int drop = 0;
+            while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
+            if (drop > 0) events.RemoveRange(0, drop);
             RecordHistory();
         }
 
@@ -474,7 +573,7 @@ namespace Fbt.Core
             // shortcut: units move while still turning; Dota waits until they face within ~11 degrees.
             if (!knocked && unit.MoveTarget is Vector2 goal)
             {
-                Face(unit, goal - unit.Position, instant: false);
+                if (TryDirection(unit.Position, goal, out var dir, out _)) Face(unit, dir, instant: false);
                 if (MoveToward(unit, goal, unit.CurrentMoveSpeed * dt)) unit.MoveTarget = null;
             }
         }
@@ -491,20 +590,68 @@ namespace Fbt.Core
         // Returns true when the unit arrived.
         static bool MoveToward(Unit unit, Vector2 goal, float step)
         {
-            var to = goal - unit.Position;
-            float dist = to.Length();
-            if (dist <= step)
+            if (!TryDirection(unit.Position, goal, out var dir, out double dist) || dist <= step)
             {
                 unit.Position = goal;
                 return true;
             }
-            unit.Position += to / dist * step;
+            unit.Position += dir * step;
             return false;
         }
 
         internal static bool CanAct(Unit unit) =>
             unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
                 && ZenitsuCombo.Of(unit)?.Active != true;
+
+        public static bool CanUnitAct(Unit unit) => unit != null && CanAct(unit);
+
+        public bool IsSlotVisible(Unit unit, int abilityIndex)
+        {
+            if (unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].HidesOtherSlots(unit, abilityIndex)) return false;
+            return true;
+        }
+
+        public int QueuedCountForSlot(Unit unit, int abilityIndex)
+        {
+            if (unit == null || abilityIndex < 0) return 0;
+            int total = 0;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                total += unit.abilities[i].QueuedOrderCount(unit, abilityIndex);
+            return total;
+        }
+
+        public bool TryGetResourceBar(Unit unit, out ResourceBarState state)
+        {
+            state = default;
+            if (unit == null) return false;
+            for (int i = unit.abilities.Count - 1; i >= 0; i--)
+                if (unit.abilities[i].TryGetResourceBar(unit, out state)) return true;
+            return false;
+        }
+
+        public void RestoreTrainingUnits()
+        {
+            if (!IsAuthority) return;
+            projectiles.Clear();
+            foreach (var u in units)
+            {
+                if (u.Loadout == null) continue;
+                u.Health = u.MaxHealth;
+                u.modifiers.Clear();
+                u.Casting = null;
+                u.MoveTarget = null;
+                u.Dash = null;
+                u.Knockback = null;
+                u.LockRemaining = 0f;
+                foreach (var a in u.abilities)
+                {
+                    a.CooldownRemaining = 0f;
+                    a.ResetSnapshotState();
+                }
+            }
+        }
 
         internal static bool IsFinite(Vector2 v) =>
             !float.IsNaN(v.X) && !float.IsInfinity(v.X) && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y);
@@ -522,30 +669,15 @@ namespace Fbt.Core
                     return;
                 }
             }
-            caster.LastExecuteAbility = caster.abilities.IndexOf(ability);
-            caster.LastExecuteTick = Tick;
+            RecordCastExecute(caster, caster.abilities.IndexOf(ability));
             ability.Execute(this, caster, target);
         }
 
         void Kill(Unit unit)
         {
-            // Created by ChatGPT/Codex: death restores combo input, camera and model through its state.
-            ZenitsuCombo.Of(unit)?.End(this, unit);
-            // Created by ChatGPT/Codex: pending second hits deliberately survive sequence cancellation.
-            IkkiT.Of(unit)?.Cancel(this, unit);
-            // Created by ChatGPT/Codex: death removes F-F's lock and direct-only windup protection.
-            IkkiFF.Of(unit)?.Cancel(unit, clearOrders: true);
-            // Created by ChatGPT/Codex: death restores the original skill panel.
-            if (IkkiR.Of(unit) is IkkiR book) { book.Open = false; book.QueuedToggles = 0; }
-            // Created by ChatGPT/Codex: death clears pending marks and returns unfinished dash charge.
-            ZenitsuD.Of(unit)?.CancelFinisher(unit);
-            // Created by ChatGPT/Codex: death releases both participants without landing damage.
-            ZenitsuE.Of(unit)?.Cancel(unit);
-            ZenitsuE.Displace(this, unit);
+            for (int i = 0; i < unit.abilities.Count; i++) unit.abilities[i].OnOwnerKilled(this, unit);
+            DisplaceUnit(unit);
             if (unit.Casting is ZenitsuChargedDash charge) charge.OnCastInterrupted(this, unit);
-            // Created by ChatGPT/Codex: death refunds the unfinished F charge and discards its release route.
-            ZenitsuF.Of(unit)?.CancelCharge(this, unit);
-            ZenitsuF.Of(unit)?.CancelRelease();
             // shortcut: every projectile dies with its source (Lua ikki_e OnOwnerDied); let an ability opt out when one must outlive its caster.
             projectiles.RemoveAll(p => p.SourceId == unit.Id);
             unit.modifiers.Clear();
