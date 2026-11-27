@@ -61,8 +61,11 @@ namespace Fbt.Core
                 }
         }
 
+        static bool IgnoresTerrainDuringDash(Unit unit, DashState dash) =>
+            dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex] is ZenitsuComboDash;
+
         // Lua MoveDash: one straight step, clipped where the dash's duration runs out.
-        static void MoveDash(Unit unit, DashState dash, float dt)
+        void MoveDash(Unit unit, DashState dash, float dt)
         {
             float duration = Math.Min(dt, Math.Max(0f, dash.Params.Duration - dash.Elapsed));
             float step = dash.Speed * duration;
@@ -84,13 +87,23 @@ namespace Fbt.Core
             var to = dash.Destination - unit.Position;
             float distance = to.Length();
             // Lua snaps the sub-unit rounding left on the last step onto the destination.
-            if (distance <= step || distance - step < 1f) { unit.Position = dash.Destination; dash.Arrived = true; }
-            else unit.Position += to / distance * step;
+            bool arrived = distance <= step || distance - step < 1f;
+            var desired = arrived ? dash.Destination : unit.Position + to / distance * step;
+            if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(unit, dash)
+                && !Nav.TraceSegment(unit.Position, desired, out var safe))
+            {
+                unit.Position = safe;
+                dash.Arrived = true;
+                return;
+            }
+            unit.Position = desired;
+            if (arrived) dash.Arrived = true;
         }
 
         // Created by ChatGPT/Codex.
-        static void MoveRoutedDash(Unit unit, DashState dash, float remaining, float tickDistance)
+        void MoveRoutedDash(Unit unit, DashState dash, float remaining, float tickDistance)
         {
+            bool checkNav = Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(unit, dash);
             float traveled = 0f, end = 0f;
             while (remaining > 0f && !dash.Arrived)
             {
@@ -99,11 +112,27 @@ namespace Fbt.Core
                 float distance = delta.Length();
                 bool reached = distance - remaining < 1f;
                 float step = reached ? distance : remaining;
-                unit.Position = reached ? dash.Destination : from + delta / distance * step;
-                float start = end;
+                var desired = reached ? dash.Destination : (distance > 1e-4f ? from + delta / distance * step : from);
+                if (checkNav && !Nav.TraceSegment(from, desired, out var safe))
+                {
+                    unit.Position = safe;
+                    float safeDist = Vector2.Distance(from, safe);
+                    float start = end;
+                    traveled += safeDist;
+                    end = tickDistance > 0f ? Math.Min(1f, traveled / tickDistance) : 1f;
+                    dash.Segments.Add(new DashSegment(from, unit.Position, start, end, dash.WaypointIndex));
+                    remaining -= Math.Max(safeDist, Epsilon);
+                    dash.Arrived = dash.WaypointIndex + 1 == dash.Waypoints.Length;
+                    if (dash.Arrived) break;
+                    dash.Destination = dash.Waypoints[++dash.WaypointIndex];
+                    Face(unit, dash.Destination - unit.Position, instant: true);
+                    continue;
+                }
+                unit.Position = desired;
+                float segStart = end;
                 traveled += step;
-                end = Math.Min(1f, traveled / tickDistance);
-                dash.Segments.Add(new DashSegment(from, unit.Position, start, end, dash.WaypointIndex));
+                end = tickDistance > 0f ? Math.Min(1f, traveled / tickDistance) : 1f;
+                dash.Segments.Add(new DashSegment(from, unit.Position, segStart, end, dash.WaypointIndex));
                 remaining -= step;
                 if (!reached) break;
                 dash.Arrived = dash.WaypointIndex + 1 == dash.Waypoints.Length;

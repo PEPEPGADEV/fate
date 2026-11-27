@@ -67,7 +67,8 @@ namespace Fbt.View
                 {
                     float scroll = mouse.scroll.ReadValue().y;
                     if (scroll != 0f) comboAngle = (comboAngle + Mathf.Sign(scroll) * 5f * Mathf.Deg2Rad) % (2f * Mathf.PI);
-                    if (ZenitsuCombo.CalculateRoute(point, comboAngle, out var from, out var to))
+                    world.GetArenaBounds(own.Position, out var boundsMin, out var boundsMax);
+                    if (ZenitsuCombo.CalculateRoute(point, comboAngle, boundsMin, boundsMax, out var from, out var to))
                     {
                         System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
                         route[0] = to;
@@ -343,6 +344,8 @@ namespace Fbt.View
         {
             if (mouse == null || cam == null) { point = default; return false; }
             var ray = cam.ScreenPointToRay(mouse.position.ReadValue());
+            if (MapWorld.Current != null && MapWorld.Current.RayGround(ray, out point))
+                return true;
             if (Ground.Raycast(ray, out float distance))
             {
                 point = WorldScale.ToSim(ray.GetPoint(distance));

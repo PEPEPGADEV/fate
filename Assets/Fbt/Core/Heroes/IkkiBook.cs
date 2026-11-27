@@ -156,17 +156,19 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             if (Name != Q) return;
-            // shortcut: no terrain/pathing exists yet; backtrack out of live hulls until terrain is added.
+            // Backtrack out of live hulls and blocked terrain when a book Q dash ends.
             var start = dash.Destination - caster.Facing * Distance;
             var delta = start - caster.Position;
             float length = delta.Length();
+            byte zone = sim.Nav != null && sim.Nav.IsLoaded ? sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) : MapNavGrid.ZoneArena;
             for (float step = 0f; step <= length + 8f; step += 8f)
             {
                 var at = length <= 0.001f ? caster.Position : caster.Position + delta * (Math.Min(step, length) / length);
-                bool free = true;
-                foreach (var u in sim.Units)
-                    if (u != caster && u.IsAlive && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
-                    { free = false; break; }
+                bool free = sim.Nav == null || !sim.Nav.IsLoaded || sim.Nav.IsTraversableInZone(at.X, at.Y, zone);
+                if (free)
+                    foreach (var u in sim.Units)
+                        if (u != caster && u.IsAlive && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
+                        { free = false; break; }
                 if (!free) continue;
                 caster.Position = at;
                 return;

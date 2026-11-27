@@ -1,0 +1,125 @@
+Shader "Fbt/Map/Tinted"
+{
+    Properties
+    {
+        _AlbedoTex ("Albedo Texture", 2D) = "white" {}
+        _TintMask ("Tint Mask", 2D) = "black" {}
+        _ObjectTint ("Object Tint", Color) = (1, 1, 1, 1)
+        _ConstantTint ("Constant Tint", Color) = (1, 1, 1, 1)
+        _AlphaCutoff ("Alpha Cutoff", Float) = 0.0
+        _FadeAlpha ("Fade Alpha", Range(0, 1)) = 1.0
+        [HideInInspector] _Cull ("Cull", Float) = 2
+        [HideInInspector] _SrcBlend ("SrcBlend", Float) = 1
+        [HideInInspector] _DstBlend ("DstBlend", Float) = 0
+        [HideInInspector] _ZWrite ("ZWrite", Float) = 1
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            Blend [_SrcBlend] [_DstBlend]
+            ZWrite [_ZWrite]
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fog
+            #include "FbtMapCommon.hlsl"
+
+            TEXTURE2D(_AlbedoTex); SAMPLER(sampler_AlbedoTex);
+            TEXTURE2D(_TintMask); SAMPLER(sampler_TintMask);
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _ObjectTint;
+                half4 _ConstantTint;
+                float _AlphaCutoff;
+                float _FadeAlpha;
+            CBUFFER_END
+
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float2 uv : TEXCOORD2;
+                float fogFactor : TEXCOORD3;
+            };
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+                o.uv = v.uv;
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                half4 color = SAMPLE_TEXTURE2D(_AlbedoTex, sampler_AlbedoTex, i.uv);
+                if (_AlphaCutoff > 0.0)
+                    clip(color.a - (half)_AlphaCutoff);
+                half strength = SAMPLE_TEXTURE2D(_TintMask, sampler_TintMask, i.uv).g;
+                half3 albedo = color.rgb * lerp(half3(1.0h, 1.0h, 1.0h), _ObjectTint.rgb, strength) * _ConstantTint.rgb;
+                half4 lit = FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), (half)_FadeAlpha, i.fogFactor);
+                lit.a = (half)_FadeAlpha;
+                return lit;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull [_Cull]
+            HLSLPROGRAM
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            TEXTURE2D(_AlbedoTex); SAMPLER(sampler_AlbedoTex);
+            float _AlphaCutoff;
+            float3 _LightDirection;
+            float3 _LightPosition;
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
+            Varyings ShadowVert(Attributes v)
+            {
+                Varyings o;
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 dir = normalize(_LightPosition - posWS);
+                #else
+                    float3 dir = _LightDirection;
+                #endif
+                o.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, dir));
+                o.uv = v.uv;
+                return o;
+            }
+            half4 ShadowFrag(Varyings i) : SV_Target
+            {
+                if (_AlphaCutoff > 0.0)
+                    clip(SAMPLE_TEXTURE2D(_AlbedoTex, sampler_AlbedoTex, i.uv).a - (half)_AlphaCutoff);
+                return 0;
+            }
+            ENDHLSL
+        }
+    }
+}

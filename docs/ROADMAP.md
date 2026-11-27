@@ -50,6 +50,7 @@ docs/STATUS.md.
    2026-11-12: Zenitsu T close passes, distant zigzag/final dash, charge pulses and original Dota assets.
    <!-- Created by ChatGPT/Codex. -->
    2026-11-12: Zenitsu G combo, protected flight, rotated edge-to-edge Q, original Dota assets/audio.
+   2026-11-27: Fuyuki map port (editable Unity layers, 13 URP shaders, sky presets, scene nav baker) and Core A* pathfinding + obstacle/cliff/boundary enforcement.
    Left for Ikki: combo. Zenitsu visuals and multiplayer feel await user review.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 

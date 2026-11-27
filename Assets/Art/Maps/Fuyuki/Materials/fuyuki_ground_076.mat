@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: fuyuki_ground_076
+  m_Shader: {fileID: 4800000, guid: bd5811c9e43780d479da89e5f11dd6ae, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _Cells:
+        m_Texture: {fileID: 2800000, guid: 086269d4cfbe67d41b4348eb225d10f2, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GroundMap:
+        m_Texture: {fileID: 2800000, guid: 4a1ec62afeabca843b8c02a3a6194cc6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GroundStyle:
+        m_Texture: {fileID: 2800000, guid: 57a77ac51722c774aabcd842302f637a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseFine:
+        m_Texture: {fileID: 2800000, guid: b100ec396808ff74ba41923891f1dca9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseSoft:
+        m_Texture: {fileID: 2800000, guid: e27aab93e7c47ac46a62dfd1aa474523, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _PaintedShare: 0
+    - _SdfRange: 96
+    - _SoftCap: 1
+    - _StyleStep: 40
+    - _UseMap: 1
+    m_Colors:
+    - _GroundStyleTexelSize: {r: 1024, g: 1024, b: 0, a: 0}
+    - _Kinds: {r: 0, g: 0, b: 0, a: 0}
+    - _MapExtent: {r: 17472, g: 10112, b: 0, a: 0}
+    - _MapOrigin: {r: -8832, g: -2240, b: 0, a: 0}
+    - _Rotations: {r: 0, g: 0, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

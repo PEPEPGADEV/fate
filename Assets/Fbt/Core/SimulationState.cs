@@ -77,7 +77,12 @@ namespace Fbt.Core
                 }
 
                 w.Write(u.MoveTarget.HasValue);
-                if (u.MoveTarget is Vector2 goal) Write(w, goal);
+                if (u.MoveTarget is Vector2 goal)
+                {
+                    Write(w, goal);
+                    w.Write((byte)u.moveWaypoints.Count);
+                    for (int i = 0; i < u.moveWaypoints.Count; i++) Write(w, u.moveWaypoints[i]);
+                }
 
                 int casting = u.Casting == null ? -1 : u.abilities.IndexOf(u.Casting);
                 w.Write((sbyte)casting);
@@ -264,7 +269,19 @@ namespace Fbt.Core
                     u.Knockback = new KnockbackState(start, end, duration, owner, elapsed);
                 }
 
-                u.MoveTarget = r.ReadBoolean() ? ReadFiniteVector(r, "move target") : (Vector2?)null;
+                if (r.ReadBoolean())
+                {
+                    u.MoveTarget = ReadFiniteVector(r, "move target");
+                    byte wpCount = r.ReadByte();
+                    if (wpCount > MapNavGrid.MaxMoveWaypoints) throw new InvalidDataException("Bad move waypoint count.");
+                    u.moveWaypoints.Clear();
+                    for (int i = 0; i < wpCount; i++)
+                        u.moveWaypoints.Add(ReadFiniteVector(r, "move waypoint"));
+                }
+                else
+                {
+                    u.MoveTarget = null;
+                }
 
                 int casting = r.ReadSByte();
                 if (casting >= 0)

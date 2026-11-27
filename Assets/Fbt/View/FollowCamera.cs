@@ -87,12 +87,40 @@ namespace Fbt.View
             {
                 if (!wasCinematic) { cinematicPosition = transform.position; cinematicRotation = transform.rotation; }
                 float distance = Fbt.Core.ZenitsuCombo.CameraDistance * WorldScale.MetersPerUnit;
-                if (cam != null)
+                Vector3 targetPos = Vector3.up * distance;
+                if (MapWorld.Current != null && MapWorld.Current.Metadata != null)
+                {
+                    Rect walk = MapWorld.Current.Metadata.WalkBounds;
+                    string zone = MapWorld.Current.ShownZone;
+                    if (!string.IsNullOrEmpty(zone) && MapWorld.Current.Metadata.Zones != null)
+                    {
+                        foreach (var z in MapWorld.Current.Metadata.Zones)
+                            if (z.Name == zone && z.WalkBounds.width > 0f) { walk = z.WalkBounds; break; }
+                    }
+                    if (walk.width > 0f && walk.height > 0f)
+                    {
+                        float halfW = walk.width * 0.5f * WorldScale.MetersPerUnit;
+                        float halfH = walk.height * 0.5f * WorldScale.MetersPerUnit;
+                        if (cam != null)
+                        {
+                            float tanHalfFov = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                            float neededY = Mathf.Max(halfH / tanHalfFov, halfW / (tanHalfFov * Mathf.Max(0.1f, cam.aspect)));
+                            distance = Mathf.Max(distance, neededY * 1.08f);
+                        }
+                        var c = walk.center;
+                        float groundY = WorldScale.GroundY(c.x * WorldScale.MetersPerUnit, c.y * WorldScale.MetersPerUnit);
+                        targetPos = new Vector3(c.x * WorldScale.MetersPerUnit, groundY + distance, c.y * WorldScale.MetersPerUnit);
+                    }
+                }
+                else if (cam != null)
+                {
                     distance = Mathf.Max(distance, Fbt.Core.ZenitsuCombo.ArenaHalfSize * WorldScale.MetersPerUnit
                         / (Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * Mathf.Min(1f, cam.aspect)) * 1.15f);
+                    targetPos = Vector3.up * distance;
+                }
                 float progress = combo.Stage == Fbt.Core.ThunderComboStage.Cinematic
                     ? Mathf.SmoothStep(0f, 1f, 1f - combo.StageRemaining / Fbt.Core.ZenitsuCombo.CameraDuration) : 1f;
-                basePosition = Vector3.Lerp(cinematicPosition, Vector3.up * distance, progress);
+                basePosition = Vector3.Lerp(cinematicPosition, targetPos, progress);
                 transform.SetPositionAndRotation(basePosition, Quaternion.Slerp(cinematicRotation, Quaternion.Euler(90f, 0f, 0f), progress));
                 velocity = Vector3.zero; wasCinematic = true;
                 return;
@@ -103,12 +131,14 @@ namespace Fbt.View
                 ? Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-Time.deltaTime / smooth))
                 : normalRotation;
             // Created by ChatGPT/Codex: paired airborne moves keep both participants in the ground-centred view.
-            focusPosition.y = 0f;
+            focusPosition.y = WorldScale.GroundY(focusPosition.x, focusPosition.z);
+            if (MapWorld.Current != null) focusPosition = MapWorld.Current.SoftenFocus(focusPosition);
             // Created by ChatGPT/Codex: every route endpoint recentres immediately, as Dota's camera anchor does.
             if (units.RouteCamera.HasValue || smooth <= 0.0001f) { basePosition = focusPosition + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
             else basePosition = Vector3.SmoothDamp(basePosition, focusPosition + offset * (DistancePercent / 100f), ref velocity, smooth);
             bool allowShake = settings.CameraShake && Time.time < shakeUntil;
             transform.position = allowShake ? basePosition + Random.insideUnitSphere * shakeAmplitude : basePosition;
+            MapWorld.Current?.UpdateView(transform.position, own != null ? own.position : focusPosition, own != null, Time.deltaTime);
         }
     }
 }

@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: terrain_792
+  m_Shader: {fileID: 4800000, guid: 9e8a9fa684fae8b41b9a24352a782ea4, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _Color0:
+        m_Texture: {fileID: 2800000, guid: 5a5fc64f23a401443af7ebb2d08efab5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Color1:
+        m_Texture: {fileID: 2800000, guid: 66b9bb82bddbaf24faa00bbba9339e0c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Color2:
+        m_Texture: {fileID: 2800000, guid: 66b9bb82bddbaf24faa00bbba9339e0c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Color3:
+        m_Texture: {fileID: 2800000, guid: c459655709a22854d824cb851c1ef8cf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _TintMasks:
+        m_Texture: {fileID: 2800000, guid: 0f1c123f5cc5a144ca132e7a133c3b83, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _UseTintMasks: 1
+    m_Colors:
+    - _Rotations: {r: 0, g: 8, b: 8, a: 0}
+    - _Scales: {r: 6, g: 4, b: 4, a: 5}
+    - _Tint0: {r: 0.756863, g: 0.623529, b: 0.486275, a: 1}
+    - _Tint1: {r: 0.686275, g: 0.596078, b: 0.486275, a: 1}
+    - _Tint2: {r: 0.776471, g: 0.678431, b: 0.556863, a: 1}
+    - _Tint3: {r: 0.690196, g: 0.596078, b: 0.486275, a: 1}
+    - _TintB0: {r: 1, g: 1, b: 1, a: 1}
+    - _TintB1: {r: 1, g: 1, b: 1, a: 1}
+    - _TintB2: {r: 1, g: 1, b: 1, a: 1}
+    - _TintB3: {r: 0.784314, g: 0.643137, b: 0.478431, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

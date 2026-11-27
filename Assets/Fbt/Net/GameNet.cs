@@ -60,6 +60,29 @@ namespace Fbt.Net
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
         bool hadRemotePeer;
 
+        /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
+        public static Func<int, int, Vec2?> SpawnResolver;
+        /// <summary>Optional active map navigation grid shared by server and client prediction; set by MapWorld.</summary>
+        public static MapNavGrid ActiveNav { get; private set; }
+        static readonly List<GameNet> instances = new List<GameNet>();
+
+        public static void SetActiveNav(MapNavGrid nav)
+        {
+            ActiveNav = nav != null && nav.IsLoaded ? nav : null;
+            foreach (var inst in instances) inst.ApplyActiveNav();
+        }
+
+        public static void ClearActiveNav(MapNavGrid nav)
+        {
+            if (nav == null || ActiveNav == nav) SetActiveNav(null);
+        }
+
+        void ApplyActiveNav()
+        {
+            if (server != null) server.Nav = ActiveNav;
+            if (Client != null) Client.Nav = ActiveNav;
+        }
+
         public NetworkManager Network => network;
         /// <summary>Client mirror with the own unit predicted; null while not connected.</summary>
         public ClientPrediction Client { get; private set; }
@@ -114,6 +137,12 @@ namespace Fbt.Net
                 || Loadouts.HeroKey(loadout) == null) return false;
             var home = players[0].HomeUnit;
             var position = home.Position + new Vec2(450f, 150f * (server.Units.Count - 1));
+            if (server.Nav != null && server.Nav.IsLoaded)
+            {
+                ushort comp = server.Nav.ComponentId(home.Position.X, home.Position.Y);
+                byte zone = server.Nav.ZoneId(home.Position.X, home.Position.Y);
+                position = server.Nav.NearestFreeInComponent(position, comp, zone);
+            }
             var enemy = SpawnHero(home.Team + 1, position, loadout);
             Simulation.Face(enemy, home.Position - position, instant: true);
             RefreshTestControl(players[0]);
@@ -168,6 +197,7 @@ namespace Fbt.Net
 
         void Awake()
         {
+            instances.Add(this);
             if (network == null) network = FindFirstObjectByType<NetworkManager>();
             LoadHeroData();
         }
@@ -203,6 +233,7 @@ namespace Fbt.Net
 
         void OnDestroy()
         {
+            instances.Remove(this);
             if (network == null) return;
             network.ServerManager.OnServerConnectionState -= OnServerState;
             network.ServerManager.OnRemoteConnectionState -= OnRemoteState;
@@ -219,7 +250,7 @@ namespace Fbt.Net
         {
             if (args.ConnectionState == LocalConnectionState.Started)
             {
-                server = new Simulation();
+                server = new Simulation(isAuthority: true, nav: ActiveNav);
                 hadRemotePeer = false;
             }
             else if (args.ConnectionState == LocalConnectionState.Stopped)
@@ -255,7 +286,10 @@ namespace Fbt.Net
             if (server == null || Loadouts.HeroKey(msg.Loadout) == null || players.Exists(p => p.Connection == conn)) return;
             // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
             int index = server.Units.Count;
-            var unit = SpawnHero(index, new Vec2(-300f + 300f * index, 0f), msg.Loadout);
+            var spawnPos = SpawnResolver?.Invoke(index, index) ?? new Vec2(-300f + 300f * index, 0f);
+            if (server.Nav != null && server.Nav.IsLoaded)
+                spawnPos = server.Nav.NearestFree(spawnPos, MapNavGrid.ZoneArena);
+            var unit = SpawnHero(index, spawnPos, msg.Loadout);
             players.Add(new Player { Connection = conn, Unit = unit, HomeUnit = unit });
         }
 
@@ -271,7 +305,7 @@ namespace Fbt.Net
         {
             if (args.ConnectionState == LocalConnectionState.Started)
             {
-                Client = new ClientPrediction();
+                Client = new ClientPrediction(ActiveNav);
                 snapshots = new SnapshotAssembler();
             }
             else if (args.ConnectionState == LocalConnectionState.Stopped)

@@ -8,6 +8,8 @@ namespace Fbt.Core
     {
         internal readonly List<Modifier> modifiers = new List<Modifier>();
         internal readonly List<Ability> abilities = new List<Ability>();
+        internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
+        Vector2? moveTarget;
         float timeScale = 1f;
 
         internal Unit(int id, int team, Vector2 position, float maxHealth, float moveSpeed, string loadout)
@@ -131,7 +133,16 @@ namespace Fbt.Core
         public long LastBlinkTick { get; internal set; } = -1;
         public Vector2 LastBlinkFrom { get; internal set; }
 
-        public Vector2? MoveTarget { get; internal set; }
+        public Vector2? MoveTarget
+        {
+            get => moveTarget;
+            internal set
+            {
+                moveTarget = value;
+                if (!value.HasValue) moveWaypoints.Clear();
+            }
+        }
+        public IReadOnlyList<Vector2> MoveWaypoints => moveWaypoints;
         public Ability Casting { get; internal set; }
         public CastTarget CastTarget { get; internal set; }
         /// <summary>Simulated seconds left on the current cast, on this unit's clock.</summary>

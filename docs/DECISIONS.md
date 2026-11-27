@@ -551,3 +551,30 @@ entry. Read before re-opening a settled question.
   deck, anchor structured LVL tooltips to hovered slots, and disable mipmaps/NPOT rounding on HUD
   textures. (Separate LMB enemy inspection card: skipped by user decision; world overhead expansion,
   floating combat text and duel top bar scheduled for Phases 3–4.)
+- 2026-11-27 — Port the Fuyuki map from `fate-standalone` as editable native Unity assets
+  (`Assets/Scenes/Fuyuki.unity`, `FuyukiMap.prefab`, 8 Layer Prefabs, 9 reusable arena Tree Prefabs
+  using `FuyukiTreeInstance` `MaterialPropertyBlock` tints, URP Lit + 13 custom `Fbt/Map/*` URP HLSL
+  shaders) rather than converting Relief to Unity Terrain, preserving exact stair/road/SDF-paving
+  seams and `Fbt/Map/FuyukiGround` styling. Scale Godot exports (`0.0254` m/u, `-Z` North) by `0.01 / 0.0254`
+  with Z reflection (`+Z` North) to match `WorldScale.MetersPerUnit` (`0.01`) while preserving Godot's
+  CW triangle winding. Keep `SampleScene.unity` intact with `y = 0` fallback when `MapWorld.Current`
+  is null. Bake `Assets/Data/Resources/Maps/fuyuki.nav.bytes` (FNAV v1) directly from the edited Unity
+  scene via `FuyukiNavBaker` so `MapNavGrid` remains pure C# in `Fbt.Core` (`noEngineReferences`).
+  Phase 1 integrates scene, ground heights (units, cursor, camera, VFX), spawns, sky/time-of-day,
+  zone visibility, and occluder fading; `Fbt.Core` A* pathfinding and wall/tree collision are deferred
+  to Phase 2.
+- 2026-11-27 — Phase 2 map navigation and obstacle/cliff collision: keep `MapNavGrid`
+  immutable so server `Simulation` and `ClientPrediction` share one instance via `GameNet.ActiveNav`
+  without serializing the grid in snapshots, while per-`Simulation` `NavPathfinder` runs binary-heap
+  A* with LOS smoothing and serializes remaining `Unit.MoveWaypoints` in snapshots so replay matches
+  tick-for-tick. Enforce `MapNavGrid.MaxStepHeight` (48u) neighbor height deltas alongside raw
+  walkability flags because staircases link differing Fuyuki plateaus inside the same `MapNavGrid.ZoneArena`
+  island, inset non-steppable cell edges/corners by `MapNavGrid.WallMargin` (`Cell * 0.25f`), and
+  restrict `MapNavGrid.NearestFree` / `MapNavGrid.NearestFreeInComponent` (using AABB-projected
+  perimeter search and precomputed `MapNavGrid.ComponentId` connectivity) to the hero's connected
+  component so clicks over sea, mountains, or enclosed courtyard pockets snap cleanly in O(R) without
+  ever hitting A*'s node limit. Stop ground dashes and knockbacks via
+  `MapNavGrid.TraceSegment` as `DashEnd.Completed` (preserving dash-end strikes and `ZenitsuD`
+  finishers, unlike clash `DashEnd.Collide`), clamp blinks across cliffs onto valid ground via
+  `MapNavGrid.ClampBlink`, and drive `ZenitsuCombo` bounds/camera from the active zone's walkable
+  bounds while retaining the 3000-unit fallback when `Simulation.Nav` is null.

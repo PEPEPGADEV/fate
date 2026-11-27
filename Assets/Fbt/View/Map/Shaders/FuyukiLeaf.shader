@@ -1,0 +1,285 @@
+Shader "Fbt/Map/FuyukiLeaf"
+{
+    Properties
+    {
+        _Atlas ("Foliage Atlas", 2D) = "white" {}
+        _Sway ("Sway", Float) = 0.022
+        _Cutoff ("Alpha Cutoff", Float) = 0.4
+        _InstanceColor ("Instance Color", Color) = (1, 1, 1, 1)
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "TransparentCutout" "Queue" = "AlphaTest" }
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+            #include "FbtMapCommon.hlsl"
+
+            TEXTURE2D(_Atlas); SAMPLER(sampler_Atlas);
+
+            CBUFFER_START(UnityPerMaterial)
+                float _Sway;
+                float _Cutoff;
+            CBUFFER_END
+
+            UNITY_INSTANCING_BUFFER_START(Props)
+                UNITY_DEFINE_INSTANCED_PROP(half4, _InstanceColor)
+            UNITY_INSTANCING_BUFFER_END(Props)
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv0 : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+                float4 custom0 : TEXCOORD2;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float2 uv0 : TEXCOORD2;
+                float4 card : TEXCOORD3;
+                float rise : TEXCOORD4;
+                half3 vBase : TEXCOORD5;
+                half3 vDeep : TEXCOORD6;
+                half3 vLit : TEXCOORD7;
+                half vBlossom : TEXCOORD8;
+                float fogFactor : TEXCOORD9;
+            };
+
+            float2 Turned(float2 v, float angle)
+            {
+                float c = cos(angle);
+                float s = sin(angle);
+                return float2(v.x * c - v.y * s, v.x * s + v.y * c);
+            }
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                half4 instCol = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceColor);
+
+                float4 card = v.custom0;
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float2 originXZ = UnityPosToFuyukiXZ(originWS);
+                float seed = frac(originXZ.x * 0.137 + originXZ.y * 0.291);
+
+                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                float2 corner = v.uv1 * UNITY_TO_FUYUKI;
+                float t = _Time.y;
+
+                if (card.w > 0.5)
+                {
+                    float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float swing = card.y * 60.0 + seed * 20.0;
+                    float drop = p.y;
+                    p.y = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
+                    p.x += fall * drop * 0.32 + sin(fall * 13.0 + swing) * 0.45;
+                    p.z += fall * drop * 0.1 + cos(fall * 10.0 + swing * 1.7) * 0.4;
+                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) + swing;
+                    corner = Turned(corner, spin * 0.6);
+                    corner.x *= 0.25 + 0.75 * abs(sin(spin));
+                    corner *= smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                }
+                else
+                {
+                    float phase = t * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float lift = max(p.y, 0.0);
+                    p.x += sin(phase) * _Sway * lift;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
+                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * 0.035;
+                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * 0.06);
+                }
+
+                float3 posLocalUnity = float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI;
+                float3 posWS = TransformObjectToWorld(posLocalUnity);
+                float scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                float2 cornerUnity = corner / UNITY_TO_FUYUKI;
+
+                float3 camRight = UNITY_MATRIX_V[0].xyz;
+                float3 camUp = UNITY_MATRIX_V[1].xyz;
+                posWS += (camRight * cornerUnity.x + camUp * cornerUnity.y) * scale;
+
+                o.positionWS = posWS;
+                o.positionCS = TransformWorldToHClip(posWS);
+                o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+                o.uv0 = v.uv0;
+                o.card = card;
+                o.rise = normalize(corner + float2(0.0, 1e-5)).y;
+
+                half3 vBase = pow(max(instCol.rgb, 0.0h), 2.2h);
+                half vBlossom = 1.0h - instCol.a;
+                o.vBase = vBase;
+                o.vBlossom = vBlossom;
+                o.vDeep = lerp(vBase * half3(0.4h, 0.52h, 0.5h), vBase * half3(0.6h, 0.36h, 0.56h), vBlossom);
+                o.vLit = lerp(vBase * half3(1.45h, 1.35h, 0.8h) + half3(0.02h, 0.03h, 0.0h), lerp(vBase, half3(1.0h, 0.94h, 0.96h), 0.55h), vBlossom);
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
+            half3 CelLight(float3 normalWS, Light light, bool isDirectional)
+            {
+                float facing = dot(normalWS, light.direction) * 0.5 + 0.5;
+                float band = smoothstep(0.3, 0.42, facing) * 0.5 + smoothstep(0.62, 0.74, facing) * 0.5;
+                float atten = light.distanceAttenuation * light.shadowAttenuation;
+                float reach = isDirectional ? lerp(0.68, 1.0, light.shadowAttenuation) * light.distanceAttenuation : atten;
+                return light.color * (half)(reach * lerp(0.34, 1.0, band));
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                half3 albedo;
+                half alpha;
+                if (i.card.w > 0.5)
+                {
+                    float2 spot = (i.uv0 - float2(0.5, 0.5)) * 4.0 - float2(1.0, 0.0);
+                    float body = length(spot * float2(1.0, 1.5) + float2(0.1, 0.0));
+                    float notch = length((spot - float2(0.95, 0.0)) * float2(1.0, 2.2));
+                    alpha = (half)(step(body, 0.88) * step(0.3, notch));
+                    albedo = lerp(i.vBase, half3(1.0h, 0.93h, 0.95h), (half)(0.35 + 0.4 * i.card.z)) * (half)lerp(0.8, 1.0, smoothstep(-0.9, 0.3, spot.x));
+                }
+                else
+                {
+                    half4 texel = SAMPLE_TEXTURE2D(_Atlas, sampler_Atlas, i.uv0);
+                    float tone = clamp(texel.r * 0.5 + i.card.x * 0.8 - 0.3 + (i.card.z - 0.5) * 0.34 + i.rise * 0.1, 0.0, 1.0);
+                    half3 color = tone < 0.5 ? lerp(i.vDeep, i.vBase, (half)(tone * 2.0)) : lerp(i.vBase, i.vLit, (half)(tone * 2.0 - 1.0));
+                    half3 accent = lerp(i.vLit, half3(0.7h, 0.16h, 0.32h), i.vBlossom);
+                    color = lerp(color, accent, texel.g * lerp(0.3h, 0.36h, i.vBlossom) * (half)lerp(0.5, 1.0, tone));
+                    albedo = color * 0.92h;
+                    alpha = texel.a;
+                }
+                clip(alpha - (half)_Cutoff);
+
+                float3 nWS = normalize(i.normalWS);
+                InputData inputData = (InputData)0;
+                inputData.positionWS = i.positionWS;
+                inputData.normalWS = nWS;
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
+                half4 shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+
+                Light mainLight = GetMainLight(shadowCoord, i.positionWS, shadowMask);
+                half3 totalLight = SampleSH(nWS) + CelLight(nWS, mainLight, true);
+
+                #if defined(_ADDITIONAL_LIGHTS)
+                uint pixelLightCount = GetAdditionalLightsCount();
+                #if USE_CLUSTER_LIGHT_LOOP
+                [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+                {
+                    CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+                    Light light = GetAdditionalLight(lightIndex, i.positionWS, shadowMask);
+                    totalLight += CelLight(nWS, light, false);
+                }
+                #endif
+                LIGHT_LOOP_BEGIN(pixelLightCount)
+                    Light light = GetAdditionalLight(lightIndex, i.positionWS, shadowMask);
+                    totalLight += CelLight(nWS, light, false);
+                LIGHT_LOOP_END
+                #endif
+
+                half3 col = albedo * totalLight;
+                col = MixFog(col, i.fogFactor);
+                return half4(col, 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull Off
+            HLSLPROGRAM
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            static const float UNITY_TO_FUYUKI = 2.54;
+            TEXTURE2D(_Atlas); SAMPLER(sampler_Atlas);
+            CBUFFER_START(UnityPerMaterial)
+                float _Sway;
+                float _Cutoff;
+            CBUFFER_END
+            UNITY_INSTANCING_BUFFER_START(Props)
+                UNITY_DEFINE_INSTANCED_PROP(half4, _InstanceColor)
+            UNITY_INSTANCING_BUFFER_END(Props)
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv0 : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+                float4 custom0 : TEXCOORD2;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv0 : TEXCOORD0; float isPetal : TEXCOORD1; };
+
+            Varyings ShadowVert(Attributes v)
+            {
+                Varyings o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
+                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                float2 corner = v.uv1 * UNITY_TO_FUYUKI;
+                if (v.custom0.w <= 0.5)
+                {
+                    float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float lift = max(p.y, 0.0);
+                    p.x += sin(phase) * _Sway * lift;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
+                }
+                else
+                {
+                    corner = 0.0;
+                }
+                float3 posWS = TransformObjectToWorld(float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI);
+                float scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                float2 cornerUnity = corner / UNITY_TO_FUYUKI;
+                posWS += (UNITY_MATRIX_V[0].xyz * cornerUnity.x + UNITY_MATRIX_V[1].xyz * cornerUnity.y) * scale;
+                float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 dir = normalize(_LightPosition - posWS);
+                #else
+                    float3 dir = _LightDirection;
+                #endif
+                o.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, dir));
+                o.uv0 = v.uv0;
+                o.isPetal = v.custom0.w;
+                return o;
+            }
+            half4 ShadowFrag(Varyings i) : SV_Target
+            {
+                if (i.isPetal > 0.5) discard;
+                clip(SAMPLE_TEXTURE2D(_Atlas, sampler_Atlas, i.uv0).a - (half)_Cutoff);
+                return 0;
+            }
+            ENDHLSL
+        }
+    }
+}

@@ -36,7 +36,22 @@ namespace Fbt.Core
         uint nextSeq = 1;
         long lastSnapshotTick = -1;
 
+        public ClientPrediction(MapNavGrid nav = null)
+        {
+            Nav = nav;
+        }
+
         public Simulation World { get; } = new Simulation(isAuthority: false);
+        public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
+        public MapNavGrid Nav
+        {
+            get => World.Nav;
+            set
+            {
+                World.Nav = value;
+                Remote.World.Nav = value;
+            }
+        }
         public int OwnUnitId { get; private set; } = -1;
         public Unit OwnUnit => World.GetUnit(OwnUnitId);
         public int PendingCount => pending.Count;
@@ -46,7 +61,6 @@ namespace Fbt.Core
         /// Other units as drawn: server snapshots, in the past. Fed here; advance it once per rendered frame.
         /// Its render tick goes out with each input frame, for the server's lag compensation.
         /// </summary>
-        public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
 
         /// <summary>Call once per client tick; send the returned frame to the server.</summary>
         public InputFrame Tick(Order order)

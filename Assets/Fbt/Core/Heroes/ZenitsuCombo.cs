@@ -56,6 +56,9 @@ namespace Fbt.Core
         public IReadOnlyList<Vector2> LightningPositions => lightning;
         public ZenitsuComboDash DashAbility { get; internal set; }
         readonly List<Vector2> lightning = new List<Vector2>();
+        Vector2 arenaMin = new Vector2(-ArenaHalfSize);
+        Vector2 arenaMax = new Vector2(ArenaHalfSize);
+        Vector2 arenaCenter = Vector2.Zero;
         float nextPulse, nextLightning;
         uint random;
 
@@ -108,6 +111,7 @@ namespace Fbt.Core
             caster.Knockback = null;
             CooldownRemaining = sim.Wtf ? 0f : Cooldown;
             LaunchOrigin = caster.Position;
+            UpdateArenaBounds(sim);
             nextPulse = 0f; LastPulseTick = -1;
             random = unchecked((uint)sim.Tick * 747796405u + (uint)caster.Id * 2891336453u + 1u);
         }
@@ -120,6 +124,7 @@ namespace Fbt.Core
             CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTime);
             Stage = ThunderComboStage.Overcharge; StageRemaining = LaunchDuration;
             LastBlastTick = sim.Tick; LaunchOrigin = caster.Position;
+            UpdateArenaBounds(sim);
             nextPulse = 0f;
             AreaHit(sim, caster, LaunchOrigin, BlastRadius, BlastDamage, BlastStun, true);
             nextLightning = LightningInterval;
@@ -128,8 +133,9 @@ namespace Fbt.Core
 
         internal bool TryDash(Simulation sim, Unit caster, CastTarget target)
         {
+            UpdateArenaBounds(sim);
             if (!Ready || !caster.IsAlive || caster.IsStunned || caster.LockRemaining > 0f
-                || ZenitsuD.Of(caster).Finishing || !CalculateRoute(target.Point, target.Angle, out var from, out var to)) return false;
+                || ZenitsuD.Of(caster).Finishing || !CalculateRoute(target.Point, target.Angle, arenaMin, arenaMax, out var from, out var to)) return false;
             if (FlightRemaining <= DashCost)
             {
                 EndAfterDash = true;
@@ -145,27 +151,47 @@ namespace Fbt.Core
             return true;
         }
 
-        public static bool CalculateRoute(Vector2 point, float angle, out Vector2 from, out Vector2 to)
+        public static bool CalculateRoute(Vector2 point, float angle, out Vector2 from, out Vector2 to) =>
+            CalculateRoute(point, angle, new Vector2(-ArenaHalfSize), new Vector2(ArenaHalfSize), out from, out to);
+
+        public static bool CalculateRoute(Vector2 point, float angle, Vector2 min, Vector2 max, out Vector2 from, out Vector2 to)
         {
             from = to = default;
             if (!Simulation.IsFinite(point) || !float.IsFinite(angle)
-                || Math.Abs(point.X) >= ArenaHalfSize || Math.Abs(point.Y) >= ArenaHalfSize) return false;
+                || point.X <= min.X || point.X >= max.X || point.Y <= min.Y || point.Y >= max.Y) return false;
             var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
             float near = float.NegativeInfinity, far = float.PositiveInfinity;
             if (direction.X != 0f)
             {
-                float a = (-ArenaHalfSize - point.X) / direction.X, b = (ArenaHalfSize - point.X) / direction.X;
+                float a = (min.X - point.X) / direction.X, b = (max.X - point.X) / direction.X;
                 near = Math.Max(near, Math.Min(a, b)); far = Math.Min(far, Math.Max(a, b));
             }
             if (direction.Y != 0f)
             {
-                float a = (-ArenaHalfSize - point.Y) / direction.Y, b = (ArenaHalfSize - point.Y) / direction.Y;
+                float a = (min.Y - point.Y) / direction.Y, b = (max.Y - point.Y) / direction.Y;
                 near = Math.Max(near, Math.Min(a, b)); far = Math.Min(far, Math.Max(a, b));
             }
             if (!(near < 0f && far > 0f && far - near >= 128f)) return false;
-            from = Vector2.Clamp(point + direction * near, new Vector2(-ArenaHalfSize), new Vector2(ArenaHalfSize));
-            to = Vector2.Clamp(point + direction * far, new Vector2(-ArenaHalfSize), new Vector2(ArenaHalfSize));
+            from = Vector2.Clamp(point + direction * near, min, max);
+            to = Vector2.Clamp(point + direction * far, min, max);
             return true;
+        }
+
+        void UpdateArenaBounds(Simulation sim)
+        {
+            if (sim?.Nav != null && sim.Nav.IsLoaded)
+            {
+                sim.GetArenaBounds(LaunchOrigin, out arenaMin, out arenaMax);
+                byte zone = sim.Nav.ZoneId(LaunchOrigin.X, LaunchOrigin.Y);
+                if (zone == MapNavGrid.ZoneOutside) zone = MapNavGrid.ZoneArena;
+                arenaCenter = sim.Nav.NearestFree((arenaMin + arenaMax) * 0.5f, zone);
+            }
+            else
+            {
+                arenaMin = new Vector2(-ArenaHalfSize);
+                arenaMax = new Vector2(ArenaHalfSize);
+                arenaCenter = Vector2.Zero;
+            }
         }
 
         internal bool AddFlightCharge(float amount)
@@ -180,6 +206,7 @@ namespace Fbt.Core
         {
             if (!Active) return;
             if (!caster.IsAlive) { End(sim, caster); return; }
+            UpdateArenaBounds(sim);
             if (Stage == ThunderComboStage.Charging)
             {
                 if (caster.Casting != this) { End(sim, caster); return; }
@@ -206,7 +233,7 @@ namespace Fbt.Core
             {
                 case ThunderComboStage.Overcharge:
                     Blink(caster.Position, 0f);
-                    caster.Position = Vector2.Zero; Simulation.Face(caster, Vector2.UnitY, true);
+                    caster.Position = arenaCenter; Simulation.Face(caster, Vector2.UnitY, true);
                     Stage = ThunderComboStage.Teleport; StageRemaining = TeleportDuration;
                     break;
                 case ThunderComboStage.Teleport:
@@ -214,7 +241,7 @@ namespace Fbt.Core
                     break;
                 case ThunderComboStage.Cinematic:
                     FlightRemaining = ChargeRemaining = FlightDuration; EndAfterDash = false;
-                    Stage = ThunderComboStage.Flight; Blink(Vector2.Zero, FlightHeight);
+                    Stage = ThunderComboStage.Flight; Blink(arenaCenter, FlightHeight);
                     break;
                 case ThunderComboStage.DashPrecast:
                     Blink(caster.Position, Height);
@@ -230,7 +257,7 @@ namespace Fbt.Core
                     break;
                 case ThunderComboStage.Return:
                     if (EndAfterDash) End(sim, caster);
-                    else { caster.Position = Vector2.Zero; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; }
+                    else { caster.Position = arenaCenter; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; }
                     break;
             }
         }
@@ -256,6 +283,12 @@ namespace Fbt.Core
                 sim.EndDash(caster, DashEnd.Interrupted);
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
             }
+            if (sim?.Nav != null && sim.Nav.IsLoaded)
+            {
+                byte z = sim.Nav.ZoneId(LaunchOrigin.X, LaunchOrigin.Y);
+                if (z == MapNavGrid.ZoneOutside) z = MapNavGrid.ZoneArena;
+                caster.Position = sim.Nav.NearestFree(caster.Position, z);
+            }
         }
 
         void StrikeLightning(Simulation sim, Unit caster)
@@ -263,11 +296,16 @@ namespace Fbt.Core
             lightning.Clear(); LastLightningTick = sim.Tick;
             int count = NextRandom() < 0.5f ? 3 : 4;
             float angle = NextRandom() * MathF.PI * 2f;
+            bool hasNav = sim?.Nav != null && sim.Nav.IsLoaded;
+            float halfW = (arenaMax.X - arenaMin.X) * 0.5f;
+            float halfH = (arenaMax.Y - arenaMin.Y) * 0.5f;
             for (int i = 0; i < count; i++)
             {
                 float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
-                float distance = ArenaHalfSize * (0.25f + NextRandom() * 0.75f);
-                var at = new Vector2(MathF.Cos(a), MathF.Sin(a)) * distance;
+                float scale = 0.25f + NextRandom() * 0.75f;
+                var at = hasNav
+                    ? Vector2.Clamp(arenaCenter + new Vector2(MathF.Cos(a) * halfW, MathF.Sin(a) * halfH) * scale, arenaMin, arenaMax)
+                    : new Vector2(MathF.Cos(a), MathF.Sin(a)) * (ArenaHalfSize * scale);
                 lightning.Add(at);
                 AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false, rewind: false);
             }
@@ -303,6 +341,7 @@ namespace Fbt.Core
         {
             Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = BlinkHeight = nextPulse = nextLightning = 0f;
             EndAfterDash = false; LaunchOrigin = RouteStart = RouteEnd = BlinkPosition = default;
+            arenaMin = new Vector2(-ArenaHalfSize); arenaMax = new Vector2(ArenaHalfSize); arenaCenter = Vector2.Zero;
             BlinkEvent = 0; LastBlastTick = LastPulseTick = LastDashTick = LastLightningTick = -1; random = 0u; lightning.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
@@ -324,6 +363,7 @@ namespace Fbt.Core
             Stage = (ThunderComboStage)r.ReadByte(); StageRemaining = r.ReadSingle(); FlightRemaining = r.ReadSingle();
             ChargeRemaining = r.ReadSingle(); EndAfterDash = r.ReadBoolean();
             LaunchOrigin = ReadPoint(r); RouteStart = ReadPoint(r); RouteEnd = ReadPoint(r); BlinkPosition = ReadPoint(r);
+            UpdateArenaBounds(sim);
             BlinkHeight = r.ReadSingle(); BlinkEvent = r.ReadInt32(); LastBlastTick = r.ReadInt64(); LastPulseTick = r.ReadInt64();
             LastDashTick = r.ReadInt64(); LastLightningTick = r.ReadInt64(); nextPulse = r.ReadSingle(); nextLightning = r.ReadSingle(); random = r.ReadUInt32();
             if (Stage > ThunderComboStage.Return || !(StageRemaining >= 0f && StageRemaining <= CameraDuration)
@@ -335,10 +375,11 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad Zenitsu combo timing.");
             lightning.Clear(); int count = r.ReadInt32();
             if (count < 0 || count > 4 || count > 0 && LastLightningTick < 0) throw new InvalidDataException("Bad combo lightning count.");
+            bool hasNav = sim?.Nav != null && sim.Nav.IsLoaded;
             for (int i = 0; i < count; i++)
             {
                 var p = ReadPoint(r);
-                if (p.Length() > ArenaHalfSize + 0.1f) throw new InvalidDataException("Bad combo lightning position.");
+                if (hasNav ? !Inside(p, 0.1f) : p.Length() > ArenaHalfSize + 0.1f) throw new InvalidDataException("Bad combo lightning position.");
                 lightning.Add(p);
             }
         }
@@ -350,11 +391,11 @@ namespace Fbt.Core
                 || Stage == ThunderComboStage.Dash != dash || Active && !caster.IsAlive
                 || InFlight != (FlightRemaining > 0f) || EndAfterDash && Stage < ThunderComboStage.DashPrecast
                 || Protected && (LastBlastTick < 0 || caster.Casting != null)
-                || Stage >= ThunderComboStage.DashPrecast && (!Inside(RouteStart) || !Inside(RouteEnd) || Vector2.Distance(RouteStart, RouteEnd) < 128f))
+                || Stage >= ThunderComboStage.DashPrecast && (!Inside(RouteStart, 0.01f) || !Inside(RouteEnd, 0.01f) || Vector2.Distance(RouteStart, RouteEnd) < 128f))
                 throw new InvalidDataException("Zenitsu combo stage does not match its unit.");
         }
 
-        static bool Inside(Vector2 p) => Math.Abs(p.X) <= ArenaHalfSize + 0.01f && Math.Abs(p.Y) <= ArenaHalfSize + 0.01f;
+        bool Inside(Vector2 p, float pad) => p.X >= arenaMin.X - pad && p.X <= arenaMax.X + pad && p.Y >= arenaMin.Y - pad && p.Y <= arenaMax.Y + pad;
         static bool ValidTick(long tick, long now) => tick >= -1 && tick <= now;
         static Vector2 ReadPoint(BinaryReader r)
         {

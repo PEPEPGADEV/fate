@@ -19,9 +19,11 @@ namespace Fbt.Core
 
         readonly List<Unit> units = new List<Unit>();
         readonly List<SimEvent> events = new List<SimEvent>();
+        readonly NavPathfinder pathfinder = new NavPathfinder();
         uint nextEventId = 1;
 
         public IReadOnlyList<SimEvent> Events => events;
+        public MapNavGrid Nav { get; set; }
 
         void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default)
         {
@@ -64,9 +66,25 @@ namespace Fbt.Core
             EmitEvent(unit.Id, SimEventKind.Blink, position: from);
         }
 
-        public Simulation(bool isAuthority = true)
+        public Simulation(bool isAuthority = true, MapNavGrid nav = null)
         {
             IsAuthority = isAuthority;
+            Nav = nav;
+        }
+
+        internal Vector2 ClampBlink(Vector2 from, Vector2 desired) =>
+            Nav != null && Nav.IsLoaded ? Nav.ClampBlink(from, desired) : desired;
+
+        public void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
+        {
+            if (Nav != null && Nav.IsLoaded)
+            {
+                byte zone = Nav.ZoneId(referencePos.X, referencePos.Y);
+                if (zone == MapNavGrid.ZoneOutside) zone = MapNavGrid.ZoneArena;
+                if (Nav.TryGetZoneWalkBounds(zone, out min, out max)) return;
+            }
+            min = new Vector2(-ZenitsuCombo.ArenaHalfSize);
+            max = new Vector2(ZenitsuCombo.ArenaHalfSize);
         }
 
         /// <summary>False on a client mirror: it predicts motion but never decides damage or modifiers.</summary>
@@ -188,6 +206,47 @@ namespace Fbt.Core
             CancelBookW(unit);
             // shortcut: orders during a cast or dash are dropped; add the source's two-slot order buffer when a hero needs it.
             if (!CanAct(unit)) return false;
+            if (Nav != null && Nav.IsLoaded)
+            {
+                if (unit.MoveTarget is Vector2 curTarget && unit.moveWaypoints.Count > 0)
+                {
+                    byte zone = Nav.ZoneId(unit.Position.X, unit.Position.Y);
+                    if (zone == MapNavGrid.ZoneOutside)
+                    {
+                        var free = Nav.NearestFree(unit.Position, MapNavGrid.ZoneOutside);
+                        zone = Nav.ZoneId(free.X, free.Y);
+                    }
+                    var clampedStart = Nav.NearestFree(unit.Position, zone);
+                    ushort startComp = Nav.ComponentId(clampedStart.X, clampedStart.Y);
+                    var clampedGoal = startComp != 0
+                        ? Nav.NearestFreeInComponent(point, startComp, zone)
+                        : Nav.NearestFree(point, zone);
+                    var currentFinalGoal = unit.moveWaypoints[unit.moveWaypoints.Count - 1];
+                    if (Vector2.DistanceSquared(currentFinalGoal, clampedGoal) <= 16f * 16f
+                        && Nav.LineFree(unit.Position, curTarget))
+                    {
+                        var prev = unit.moveWaypoints.Count >= 2 ? unit.moveWaypoints[unit.moveWaypoints.Count - 2] : curTarget;
+                        if (Nav.LineFree(prev, clampedGoal))
+                        {
+                            unit.moveWaypoints[unit.moveWaypoints.Count - 1] = clampedGoal;
+                            Face(unit, curTarget - unit.Position, instant: false);
+                            return true;
+                        }
+                    }
+                }
+                unit.moveWaypoints.Clear();
+                if (pathfinder.FindPath(Nav, unit.Position, point, unit.moveWaypoints, out var firstTarget))
+                {
+                    unit.MoveTarget = firstTarget;
+                    Face(unit, firstTarget - unit.Position, instant: false);
+                }
+                else
+                {
+                    unit.MoveTarget = null;
+                    Face(unit, point - unit.Position, instant: false);
+                }
+                return true;
+            }
             unit.MoveTarget = point;
             Face(unit, point - unit.Position, instant: false);
             return true;
@@ -571,11 +630,98 @@ namespace Fbt.Core
             }
 
             // shortcut: units move while still turning; Dota waits until they face within ~11 degrees.
-            if (!knocked && unit.MoveTarget is Vector2 goal)
+            if (!knocked && unit.MoveTarget.HasValue)
+                StepMove(unit, dt);
+        }
+
+        void StepMove(Unit unit, float dt)
+        {
+            float budget = unit.CurrentMoveSpeed * dt;
+            if (Nav == null || !Nav.IsLoaded)
             {
+                var goal = unit.MoveTarget.Value;
                 if (TryDirection(unit.Position, goal, out var dir, out _)) Face(unit, dir, instant: false);
-                if (MoveToward(unit, goal, unit.CurrentMoveSpeed * dt)) unit.MoveTarget = null;
+                if (MoveToward(unit, goal, budget)) unit.MoveTarget = null;
+                return;
             }
+
+            while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
+            {
+                if (!TryDirection(unit.Position, goal, out var dir, out double dist))
+                {
+                    AdvanceMoveWaypoint(unit);
+                    continue;
+                }
+                Face(unit, dir, instant: false);
+                bool arrived = dist <= budget;
+                var desired = arrived ? goal : unit.Position + dir * budget;
+                if (Nav.TraceSegment(unit.Position, desired, out var safe))
+                {
+                    unit.Position = desired;
+                    budget -= (float)Math.Min(dist, budget);
+                    if (arrived) AdvanceMoveWaypoint(unit);
+                }
+                else
+                {
+                    float moved = Vector2.Distance(unit.Position, safe);
+                    unit.Position = safe;
+                    if (unit.moveWaypoints.Count == 0 && TrySlideMove(unit, goal - unit.Position, budget - moved, out var slid))
+                    {
+                        unit.Position = slid;
+                        break;
+                    }
+                    if (unit.moveWaypoints.Count > 0)
+                    {
+                        AdvanceMoveWaypoint(unit);
+                        break;
+                    }
+                    if (moved <= 1e-4f) unit.MoveTarget = null;
+                    break;
+                }
+            }
+        }
+
+        static void AdvanceMoveWaypoint(Unit unit)
+        {
+            if (unit.moveWaypoints.Count > 0)
+            {
+                var next = unit.moveWaypoints[0];
+                unit.moveWaypoints.RemoveAt(0);
+                unit.MoveTarget = next;
+            }
+            else
+            {
+                unit.MoveTarget = null;
+            }
+        }
+
+        bool TrySlideMove(Unit unit, Vector2 remainingDelta, float stepBudget, out Vector2 slid)
+        {
+            if (stepBudget <= 1e-4f)
+            {
+                slid = unit.Position;
+                return false;
+            }
+            if (MathF.Abs(remainingDelta.X) > 1e-4f)
+            {
+                var stepX = new Vector2(unit.Position.X + MathF.Sign(remainingDelta.X) * Math.Min(MathF.Abs(remainingDelta.X), stepBudget), unit.Position.Y);
+                if (Nav.TraceSegment(unit.Position, stepX, out var safeX) || Vector2.DistanceSquared(unit.Position, safeX) > 1e-4f)
+                {
+                    slid = safeX;
+                    return true;
+                }
+            }
+            if (MathF.Abs(remainingDelta.Y) > 1e-4f)
+            {
+                var stepY = new Vector2(unit.Position.X, unit.Position.Y + MathF.Sign(remainingDelta.Y) * Math.Min(MathF.Abs(remainingDelta.Y), stepBudget));
+                if (Nav.TraceSegment(unit.Position, stepY, out var safeY) || Vector2.DistanceSquared(unit.Position, safeY) > 1e-4f)
+                {
+                    slid = safeY;
+                    return true;
+                }
+            }
+            slid = unit.Position;
+            return false;
         }
 
         void StepKnockback(Unit unit, KnockbackState k)
@@ -583,7 +729,14 @@ namespace Fbt.Core
             var owner = GetUnit(k.ClockOwnerId) ?? unit;
             k.Elapsed += TickDt * owner.TimeScale;
             float progress = Math.Min(1f, k.Elapsed / k.Duration);
-            unit.Position = k.Start + (k.End - k.Start) * progress;
+            var desired = k.Start + (k.End - k.Start) * progress;
+            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
+            {
+                unit.Position = safe;
+                unit.Knockback = null;
+                return;
+            }
+            unit.Position = desired;
             if (progress >= 1f - Epsilon) unit.Knockback = null;
         }
 

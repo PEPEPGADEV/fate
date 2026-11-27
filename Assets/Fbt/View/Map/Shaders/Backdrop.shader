@@ -1,0 +1,56 @@
+Shader "Fbt/Map/Backdrop"
+{
+    Properties
+    {
+        _InnerRect ("Inner Rect", Vector) = (0, 0, 0, 0)
+        _FadeMeters ("Fade Meters", Float) = 60.0
+        _NearColor ("Near Color", Color) = (0.10, 0.14, 0.09, 1)
+        _FarColor ("Far Color", Color) = (0.02, 0.03, 0.035, 1)
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Pass
+        {
+            Name "Unlit"
+            Tags { "LightMode" = "UniversalForward" }
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_fog
+            #include "FbtMapCommon.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _InnerRect;
+                float _FadeMeters;
+                half4 _NearColor;
+                half4 _FarColor;
+            CBUFFER_END
+
+            struct Attributes { float4 positionOS : POSITION; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 worldXZ : TEXCOORD0; float fogFactor : TEXCOORD1; };
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(posWS);
+                o.worldXZ = UnityPosToFuyukiXZ(posWS);
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                float2 outside = max(max(_InnerRect.xy - i.worldXZ, i.worldXZ - _InnerRect.zw), float2(0.0, 0.0));
+                float away = length(outside);
+                half3 col = lerp(_NearColor.rgb, _FarColor.rgb, (half)smoothstep(0.0, _FadeMeters, away));
+                col = MixFog(col, i.fogFactor);
+                return half4(col, 1.0h);
+            }
+            ENDHLSL
+        }
+    }
+}

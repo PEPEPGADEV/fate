@@ -1,0 +1,135 @@
+Shader "Fbt/Map/FuyukiBark"
+{
+    Properties
+    {
+        _Tint ("Tint", Color) = (0.2, 0.15, 0.13, 1)
+        _NoiseFine ("Noise Fine", 2D) = "gray" {}
+        _Sway ("Sway", Float) = 0.022
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+            #include "FbtMapCommon.hlsl"
+
+            TEXTURE2D(_NoiseFine); SAMPLER(sampler_NoiseFine);
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _Tint;
+                float _Sway;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float3 localFuyuki : TEXCOORD2;
+                float fogFactor : TEXCOORD3;
+            };
+
+            float3 ApplyBarkSway(float3 localOS, float3 originWS)
+            {
+                float2 originXZ = UnityPosToFuyukiXZ(originWS);
+                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float lift = max(localOS.y * UNITY_TO_FUYUKI, 0.0);
+                float3 p = localOS;
+                p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
+                p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
+                return p;
+            }
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float3 swayedOS = ApplyBarkSway(v.positionOS.xyz, originWS);
+                o.localFuyuki = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                o.positionWS = TransformObjectToWorld(swayedOS);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                float streak = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, float2(atan2(i.localFuyuki.z, i.localFuyuki.x) * 0.9 + i.localFuyuki.x, i.localFuyuki.y * 0.12)).r;
+                half3 albedo = _Tint.rgb * (half)lerp(0.7, 1.25, smoothstep(0.3, 0.7, streak));
+                return FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull Back
+            HLSLPROGRAM
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            static const float UNITY_TO_FUYUKI = 2.54;
+            CBUFFER_START(UnityPerMaterial)
+                half4 _Tint;
+                float _Sway;
+            CBUFFER_END
+            float3 _LightDirection;
+            float3 _LightPosition;
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; };
+            Varyings ShadowVert(Attributes v)
+            {
+                Varyings o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
+                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float lift = max(v.positionOS.y * UNITY_TO_FUYUKI, 0.0);
+                float3 p = v.positionOS.xyz;
+                p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
+                p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
+                float3 posWS = TransformObjectToWorld(p);
+                float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 dir = normalize(_LightPosition - posWS);
+                #else
+                    float3 dir = _LightDirection;
+                #endif
+                o.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, dir));
+                return o;
+            }
+            half4 ShadowFrag() : SV_Target { return 0; }
+            ENDHLSL
+        }
+    }
+}

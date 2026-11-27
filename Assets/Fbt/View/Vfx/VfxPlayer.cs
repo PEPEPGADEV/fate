@@ -456,6 +456,8 @@ namespace Fbt.View
                 sys = new ParticleSystem(def, nextSeed);
             }
             var effect = new Effect(sys);
+            if (MapWorld.Current != null)
+                sys.SetGroundHeight(MapWorld.Current.GroundHeightSim);
             effect.System.SetControlPoint(0, boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation));
             instance.effects.Add(effect);
             return effect;
@@ -464,6 +466,7 @@ namespace Fbt.View
         void RecycleEffect(Effect effect)
         {
             var sys = effect.System;
+            sys.SetGroundHeight(null);
             if (sys.Definition.NeedsMainThreadStep) modelDrawer.Release(sys);
             sys.ClearControlPointModels();
             if (!systemPool.TryGetValue(sys.Definition, out var pool))

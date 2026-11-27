@@ -320,7 +320,7 @@ namespace Fbt.Core
         {
             var p = sim.ProjectileOf(caster, Marker);
             sim.DestroyProjectile(p);
-            caster.Position = p.Position;
+            caster.Position = sim.ClampBlink(caster.Position, p.Position);
             Simulation.Face(caster, p.Direction, instant: true);
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTimeFor(caster), DefenseAngle, ParryKind.None, this);
         }
@@ -425,7 +425,8 @@ namespace Fbt.Core
             // Created by ChatGPT/Codex.
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);
-            Parent.Position += direction * (float)Math.Min(distance, Boost.TeleportRange);
+            var dest = Parent.Position + direction * (float)Math.Min(distance, Boost.TeleportRange);
+            Parent.Position = sim.ClampBlink(Parent.Position, dest);
             Parent.MoveTarget = null;
             Simulation.Face(Parent, direction, instant: true);
             BlinkReadyAt = Remaining - Boost.TeleportCooldown;

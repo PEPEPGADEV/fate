@@ -148,6 +148,15 @@ namespace Fbt.Vfx
         public bool IsEndCapChild { get; }
         /// <summary>Switched off by a preview tool: not stepped, not drawn, counts as finished.</summary>
         public bool Disabled;
+        /// <summary>Optional ground height lookup in Source units (x, y -> z) for world-trace constraints.</summary>
+        public Func<float, float, float> GroundHeight;
+
+        public void SetGroundHeight(Func<float, float, float> lookup)
+        {
+            GroundHeight = lookup;
+            for (int i = 0; i < Children.Count; i++)
+                Children[i].SetGroundHeight(lookup);
+        }
         /// <summary>Parent particles killed in the event being emitted (VRF EmitterEventCount), 0 otherwise.</summary>
         public int EmitterEventCount { get; private set; }
         /// <summary>Bit mask of fields written so far for the batch being initialized (VRF InitializedFields).</summary>
@@ -218,6 +227,7 @@ namespace Fbt.Vfx
             EmissionStopped = false;
             SimulationRate = 1f;
             Disabled = false;
+            GroundHeight = null;
             EmitterEventCount = 0;
             InitializedFields = 0;
             CallStamp = 0;

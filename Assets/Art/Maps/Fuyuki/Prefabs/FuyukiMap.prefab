@@ -1,0 +1,1996 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &167361844546639842
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2982274220276288138}
+  m_Layer: 0
+  m_Name: Spawn_0
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2982274220276288138
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 167361844546639842}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -53.572548, y: 3.84, z: 5.0423536}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &185309069160320987
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7791899282603684481}
+  m_Layer: 0
+  m_Name: Spawn_0
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7791899282603684481
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 185309069160320987}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 72.95885, y: 3.84, z: 41.600346}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &512746274307716622
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 983229544401437202}
+  m_Layer: 0
+  m_Name: Spawn_6
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &983229544401437202
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 512746274307716622}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -53.572548, y: 3.84, z: 5.947451}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &723493742285914008
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7428357177112625619}
+  - component: {fileID: 1061417054156128479}
+  - component: {fileID: 3915935342484108915}
+  m_Layer: 0
+  m_Name: FuyukiMap
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7428357177112625619
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 723493742285914008}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 9099843457069112924}
+  - {fileID: 8893352990791716224}
+  - {fileID: 1685755710501772062}
+  - {fileID: 4089885996798592117}
+  - {fileID: 3245855062154802789}
+  - {fileID: 8156055145509327697}
+  - {fileID: 1713802918169685849}
+  - {fileID: 2533994177521306525}
+  - {fileID: 6823812701155326298}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1061417054156128479
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 723493742285914008}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09545b81a00ef0043a70876522216092, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapWorld
+  navAsset: {fileID: 4900000, guid: f3cee3ce0d446834a810c321218b0e40, type: 3}
+  metadata: {fileID: 11400000, guid: 7097424a6aac33f43a11a3d83b7eea4e, type: 2}
+  arenaBase: {fileID: 9099843457069112924}
+  relief: {fileID: 8893352990791716224}
+  river: {fileID: 1685755710501772062}
+  cityDress: {fileID: 4089885996798592117}
+  trees: {fileID: 3245855062154802789}
+  outskirtsPort: {fileID: 8156055145509327697}
+  zonesExtra: {fileID: 1713802918169685849}
+  streetLamps: {fileID: 2533994177521306525}
+  spawnsRoot: {fileID: 6823812701155326298}
+--- !u!114 &3915935342484108915
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 723493742285914008}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b2bddd256e8e7314b86fdd48b1305d6c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapSky
+  sun: {fileID: 0}
+  presets:
+  - {fileID: 11400000, guid: 985332898ec30fb4caa7e33cca16e7ec, type: 2}
+  - {fileID: 11400000, guid: de6580e1585cac945bead4c1932be9c0, type: 2}
+  - {fileID: 11400000, guid: 9614cc2929f6c68488ed84ab85a6cece, type: 2}
+  - {fileID: 11400000, guid: 002577c033136d2409a3e1b81e3e6698, type: 2}
+  initialPreset: day
+  glowEntries:
+  - Material: {fileID: 2100000, guid: 8a1360c5614b07147afd8c8d502d0e4d, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.22, g: 3.325, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f5fba5c2bbc3d0549b2863ee7354fa8b, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 0.35}
+    NightEmission: {r: 0, g: 0, b: 0, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f840231df1cee6443b58f16168816f71, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.8700001, b: 1.32, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f5aca015f1c791e4096303aacb29af43, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 45d7d298962e7b94d90353f08cbe5894, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.7600001, b: 1.21, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 503458ff8754c4c4caa28b690341b80f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 1.8920001, g: 1.98, b: 1.7600001, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a33b68f33de84d049bdf681566a56e94, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.09, g: 1.98, b: 1.672, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 65da808e29be5f64493ff299bd0cf50f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 1.804, g: 1.936, b: 2.068, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 23b0cac541b9f0a48af787f1f7f24e50, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.068, g: 1.804, b: 1.804, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3d6bd952cc2f6e94780a622e9c5d207a, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 727967e91e55d504c99af5467825a2c2, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.0240002, g: 2.0240002, b: 1.98, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: cabcc3363c429894ea7c4ed0f34b0fc1, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d22caebc9e8a209469de3e8932beb058, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c303b94d0591b9a43b26146ac610e313, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 28658a026b07f8042b4735b1536ca563, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7369945e53bc709489af45a3c5f0c129, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 002db00008a0ff9498d83a044c450062, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 0a718dbb7b69517418cfd3f5b7166f45, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 38933163d9fa0b64e8a2442e3457c686, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 53a58d8791740d344aad6d7ee21721be, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 862683f08b302a84bb0d583bce8eb2f4, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9a5d6dcedc3f5a54cb82d769991a0a2a, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 81fcda427ffba1041951229934309b76, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d9183c66dcdb26543b73ae98071f7f4a, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a885749517a6c134f9e50241c8d307c1, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 217405511fb1a014293e3371efd64238, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 0.22000001, b: 0.176, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d723efe20ce086c45a448968c639cffe, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5ec0cd0bf4ea34841a55065abf175cc6, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9d31ea65152499d48a18f8491242ca6f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 101cb664c08837540b81fe9e1d2b0f39, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d7729d6c94caa9848b018d0d829cdfae, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9c670dad8869b1f4892f01c95fe83403, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4362b35166b632c41820823450c721e8, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: b13970a40e1ade94c9e1317749f39fc7, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 96b582e06278a524cb3840c526a4edaa, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5567e35358cfb414b8fccd65f321ff0b, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: bf9fb6613b5f25e4b8bf5b0533bc5f6c, type: 2}
+    UseShaderGlow: 1
+    DayEmission: {r: 0, g: 0, b: 0, a: 0}
+    NightEmission: {r: 0, g: 0, b: 0, a: 0}
+    DayGlow: 0.6
+    NightGlow: 1.4
+  - Material: {fileID: 2100000, guid: b5b1c86a9c908944491c736fdb551173, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a26f8f8dc8049814394f3dc33a0f34a6, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: cfff3c9a8760f054c955c786681af1c2, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3595e7df458670746be196ac82446b07, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4b9f1babffbaed74f9fabe726837bb8f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 24a7f1a4c0d23ac4694c2d2574c7e6f7, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c9d1654d7abdf004d91452ef17558a86, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3a9e7733270ec904b94f79c5f7240c3c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 2136fb9b9b39cba42a2328e0cea089db, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 2.09, b: 1.8700001, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: e5a51021cfa7fb94ab078e42a2614e63, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: dd62a9fee2bfa4f44a0b2bb9030f22f5, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: aeffa156dbc9a9545a0e508eb90886e9, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 8218c61da28d11e46a1ad7a7061b2366, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 907f29c03ec89874ab6a5cd41b2dbc56, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 38a34e698e1eb8f489a7cc9873d971d1, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 546b04db735333d47a9b75e5eb051383, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 69d93725fd51fd2429e58821b08eb40b, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 067f09a5748b400498a15993e86a8f54, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 39806febb494b0643adf93bd6ac1931c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a326926f7f8e46a4f8a030c12f6f8400, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9461e65cc5c013f428bb800366b1152a, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5dec4fcc89773434c9af0e3711a36f9e, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: dde4bb6f51f61514f9e544e2d54d88c4, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9914e28ae97d1b14c9d294b2055d41db, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 69ee2cbb70ccad54799d90db1ad85dcd, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: ac5d3222c5a0ad0468fa1eaa12652859, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4aeeb3696497e8348ba92ac0c2829f91, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 856942220540d0f459e864022d2d6b12, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: bab5d57d3f06fd14c9bb9ad136caa518, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c699a63c193d8424ea2d17dfee29a151, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c85345aa08946144bbc779a6381ef71d, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: ae0879a2d169ad7429aef2fb42ea5ec3, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 28666b52c546d1d43848886ed80182b4, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 0131cdaf69908554eb6ac2d8750ee383, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4baa686195b53e248b3a75def42a8bc7, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3cf7fed1c0573f741885b626e90d6c80, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: db82965c30ae6634ca2bf6f2f0da3042, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 76961e60a62fc8e48847895f829ab293, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3d78076a3ff5bcf49810be3a8bc8c523, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c4f03d2bf3dcf03488f41629a423de2c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9ffd46f024870204eb4bc241827b33fe, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5ce4a8510c1662d488fbd9b1f42da761, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 46b41b5a0f4f2654aa62e680d9f2349a, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7a8ad4805f7a31b41a79b2ccb9d356a1, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f8250971209cfcc449288d2d8ed25af6, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 0c5bb230cb415db4c97b381ac09f6cfc, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5380e9ff6a5f08b4fadad97e760e1a08, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 84e5913b2b3daeb44a7225322e48bf09, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 5be00c8c76527b84083e8ba12b2c78ca, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: da821f5793f11de439503bb53b9565b8, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: ad368def9d065a6408b34b4a60926919, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: dee7106538696034cacd74ba6a42a591, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 177272c314e222b46ba9bd2ed5512c99, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 75906697083b91e4a98020e69692d567, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 8eab5572fe5f32a4aa833dba88135d10, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 2c59645d11a75fb44985d64dcf87d593, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d97dabdc79f690444a9616eeaa1718f4, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 035bf1729d4b6774cbc7a8e409032645, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: cff31bcf419988447a9a87220d1d9c1b, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a5ec1b35c87d13a46ba9acd86900ab0c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a4292748715792646b8b381683235e95, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 2f74538a3707ef442aef27b0d9751ba6, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4c5ec10e294f0864db6358c9b0806b85, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 20afbd478e9ea234c93d18bac452b1ef, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 8967fb208c49f9a41b73c55670f90056, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 12892106a937f354e803da9f6a150507, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7ea799c88494ed94ca7c48c5b8702a8e, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 0b628a55b76ae004596e487458c2ff5e, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 92feaf68f4330a946aca4cf940daccf5, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: da02403c72a6b7641acdf3662e53aaca, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d0908c4888cabee4e8b4179984544489, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 61b1771abada8dd429776837c9f9d631, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 43e8b9adf32ce5548b7bcdb25ab81fe4, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 0a2247c2af5108d4bad2b7df8d537b7f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d06a290dbd2657a4f8c676dacd5535c3, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7f4ced1711dc7e64dbf64a3b1442675c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 358136b024d410943b6579e8d384e159, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7b95253857591a543a1fa71ba64e5a0c, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: fc4976fef2c1d1846b1e8f6aa77a61a8, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 1ac96f42587c22d489274d520a8e96aa, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 2a423add374c75e498660971e923cc92, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7242d7bdbd86b1b4aae4ac897fd6eed0, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 1a0fbbe7477e021489430b403ff01df8, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 2.134, b: 1.98, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f340a800d152d924aa376fbc4f837e4a, type: 2}
+    UseShaderGlow: 1
+    DayEmission: {r: 0, g: 0, b: 0, a: 0}
+    NightEmission: {r: 0, g: 0, b: 0, a: 0}
+    DayGlow: 0
+    NightGlow: 1
+  - Material: {fileID: 2100000, guid: a7056e15064f62a44aaa9d5092af8d3e, type: 2}
+    UseShaderGlow: 1
+    DayEmission: {r: 0, g: 0, b: 0, a: 0}
+    NightEmission: {r: 0, g: 0, b: 0, a: 0}
+    DayGlow: 0
+    NightGlow: 1
+  - Material: {fileID: 2100000, guid: 781973ea73d1f274c8dd4a80ff4494ba, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 8ccfca6514e9f0b45aaf93da31585051, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: e3e9c5bbba2f76d4382aa11e53c7c11e, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0.35, g: 0.35, b: 0.35, a: 0.35}
+    NightEmission: {r: 2.4, g: 2.4, b: 2.4, a: 2.4}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: a658b7f40ac7eb94f8bd1a12fe1c01c3, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 61ba744605f22f64ea81352721228ff2, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: cfd5e5cfedcbc1b44a172c08892a8f98, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.8700001, b: 1.32, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c18e0f47ef124e34c805c0a4b7ee5769, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.7600001, b: 1.1, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: e78ca115c6258a548a630d8f46f59288, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 9abb5aa69b266ef4caa6ae4179d6c27b, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.7600001, b: 1.1, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 7b1a726c3e5e06a4a80c52ca941277c6, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.804, b: 1.21, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: b1483f7b3c32e45408c69bcd482fd596, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f29985bafe0e09d42a21c92825ecb262, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.804, b: 1.21, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 4754e62220f8a8c4483c7896be323a9f, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.98, b: 1.54, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: c8bd9ddf82926a74dbea4d5459556296, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 0.66, g: 2.2, b: 0.99, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 162782b559dbd534995c6aa9fbcef6ca, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 58a0018a448865441890f9bfedd8bc36, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.804, b: 1.1, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d9c57fb3957b3c94da9922b0129bcd83, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 3f034d98a2eb83b4fa462c4f69dfac35, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: d23149546400988488a02238b93d11d2, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 3.5, g: 3.5, b: 3.5, a: 3.5}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 6289fd0bde045d34195a53f0ed40b389, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.98, b: 1.54, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 591f1e2b3632efd4393188418d1817a0, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 0.264, b: 0.176, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: f0eab6b6e59a98e4c8958cd236527857, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 2.09, b: 1.8700001, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+  - Material: {fileID: 2100000, guid: 431fc65edbfd7ac4891617203ff5917e, type: 2}
+    UseShaderGlow: 0
+    DayEmission: {r: 0, g: 0, b: 0, a: 1}
+    NightEmission: {r: 2.2, g: 1.98, b: 1.54, a: 2.2}
+    DayGlow: 0
+    NightGlow: 0
+--- !u!1 &1231643295722410522
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4012216394145168062}
+  m_Layer: 0
+  m_Name: Spawn_5
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4012216394145168062
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1231643295722410522}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -52.66745, y: 3.84, z: 7.7576437}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2339982935721718704
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1037183680733629404}
+  m_Layer: 0
+  m_Name: Spawn_4
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1037183680733629404
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2339982935721718704}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -51.762352, y: 3.84, z: 6.852546}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2828113734947659718
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4146294817379440899}
+  m_Layer: 0
+  m_Name: Spawn_4
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4146294817379440899
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2828113734947659718}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 72.95885, y: 3.84, z: 40.320347}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &3201525456417972374
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 511156051323512325}
+  m_Layer: 0
+  m_Name: Spawn_2
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &511156051323512325
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3201525456417972374}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -54.477646, y: 3.84, z: 5.947451}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &4455160888031490920
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8029218478464269415}
+  m_Layer: 0
+  m_Name: Spawn_2
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8029218478464269415
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4455160888031490920}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 72.31885, y: 3.84, z: 40.960346}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &4820482607662493603
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4672560135219787415}
+  m_Layer: 0
+  m_Name: Spawn_3
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4672560135219787415
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4820482607662493603}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 73.59885, y: 3.84, z: 42.240345}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &4926980106408287369
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6192517523259626078}
+  m_Layer: 0
+  m_Name: Right
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6192517523259626078
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4926980106408287369}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7791899282603684481}
+  - {fileID: 6539849045581768045}
+  - {fileID: 8029218478464269415}
+  - {fileID: 4672560135219787415}
+  - {fileID: 4146294817379440899}
+  - {fileID: 4320377740639993622}
+  - {fileID: 9151410996336703081}
+  m_Father: {fileID: 6823812701155326298}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &5170665473600886923
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4320377740639993622}
+  m_Layer: 0
+  m_Name: Spawn_5
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4320377740639993622
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5170665473600886923}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 72.31885, y: 3.84, z: 42.240345}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &5791491165204951830
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8305913317529935036}
+  m_Layer: 0
+  m_Name: Left
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8305913317529935036
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5791491165204951830}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 2982274220276288138}
+  - {fileID: 1194794792347515350}
+  - {fileID: 511156051323512325}
+  - {fileID: 8436582606113314933}
+  - {fileID: 1037183680733629404}
+  - {fileID: 4012216394145168062}
+  - {fileID: 983229544401437202}
+  m_Father: {fileID: 6823812701155326298}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &5870536170395894568
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6539849045581768045}
+  m_Layer: 0
+  m_Name: Spawn_1
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6539849045581768045
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5870536170395894568}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 72.31885, y: 3.84, z: 39.680347}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &5962454917174023502
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1194794792347515350}
+  m_Layer: 0
+  m_Name: Spawn_1
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1194794792347515350
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5962454917174023502}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -52.66745, y: 3.84, z: 6.852546}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &6709777590170571713
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6823812701155326298}
+  m_Layer: 0
+  m_Name: Spawns
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6823812701155326298
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6709777590170571713}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 8305913317529935036}
+  - {fileID: 6192517523259626078}
+  m_Father: {fileID: 7428357177112625619}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &7383133939959032502
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 9151410996336703081}
+  m_Layer: 0
+  m_Name: Spawn_6
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &9151410996336703081
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7383133939959032502}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 73.59885, y: 3.84, z: 39.680347}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 6192517523259626078}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &8833100516736719370
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8436582606113314933}
+  m_Layer: 0
+  m_Name: Spawn_3
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8436582606113314933
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8833100516736719370}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -52.66745, y: 3.84, z: 5.947451}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8305913317529935036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &280209730253319295
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 120646347382826920, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_Name
+      value: CityDress
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+--- !u!4 &4089885996798592117 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4260881227602274314, guid: 653076d4ea467a4478d30991fb14eb13, type: 3}
+  m_PrefabInstance: {fileID: 280209730253319295}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &977964789805011063
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7444780184127295445, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+      propertyPath: m_Name
+      value: Trees
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+--- !u!4 &3245855062154802789 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2349183765504927250, guid: e8c098f38d854254badf9b3dc311bcaa, type: 3}
+  m_PrefabInstance: {fileID: 977964789805011063}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &2336099138400287314
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 6665668929224371167, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_Name
+      value: ArenaBase
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+--- !u!4 &9099843457069112924 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6783088044191097870, guid: 31882416b9f86f34589a13647e13be33, type: 3}
+  m_PrefabInstance: {fileID: 2336099138400287314}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &4430799292732113644
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 590982775864320229, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_Name
+      value: River
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 7491402955740b542a189867df9f649e, type: 3}
+--- !u!4 &1685755710501772062 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3033277257068239346, guid: 7491402955740b542a189867df9f649e, type: 3}
+  m_PrefabInstance: {fileID: 4430799292732113644}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &6278232775392042593
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 4500477620475712357, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_Name
+      value: StreetLamps
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+--- !u!4 &2533994177521306525 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 8361580549342877180, guid: 04f206552723f22449c2493b0b5f4fd3, type: 3}
+  m_PrefabInstance: {fileID: 6278232775392042593}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &6484092624499375196
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4916241912533124458, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+      propertyPath: m_Name
+      value: Relief
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+--- !u!4 &8893352990791716224 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2492626456749781468, guid: 2b823760492c24d46aad1d6bcfcef7f8, type: 3}
+  m_PrefabInstance: {fileID: 6484092624499375196}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &7231848379027103656
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6135858450089100479, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+      propertyPath: m_Name
+      value: OutskirtsPort
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+--- !u!4 &8156055145509327697 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1543766250779413753, guid: 272721c15fb9f2f42afa8383fe20f8eb, type: 3}
+  m_PrefabInstance: {fileID: 7231848379027103656}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &8901306367202235541
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7428357177112625619}
+    m_Modifications:
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8164291053702649590, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+      propertyPath: m_Name
+      value: ZonesExtra
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+--- !u!4 &1713802918169685849 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7804575797465529292, guid: 4062128910756f94982b88f97ad5b0f2, type: 3}
+  m_PrefabInstance: {fileID: 8901306367202235541}
+  m_PrefabAsset: {fileID: 0}

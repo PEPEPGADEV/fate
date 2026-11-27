@@ -8,7 +8,17 @@ namespace Fbt.View
     {
         public const float MetersPerUnit = 0.01f;
 
-        public static Vector3 ToWorld(Vec2 p) => new Vector3(p.X * MetersPerUnit, 0f, p.Y * MetersPerUnit);
+        public static float GroundY(float worldX, float worldZ) =>
+            MapWorld.Current != null ? MapWorld.Current.GroundHeightWorld(worldX, worldZ) : 0f;
+
+        public static Vector3 ToWorldFlat(Vec2 p) => new Vector3(p.X * MetersPerUnit, 0f, p.Y * MetersPerUnit);
+
+        public static Vector3 ToWorld(Vec2 p) =>
+            new Vector3(p.X * MetersPerUnit, GroundY(p.X * MetersPerUnit, p.Y * MetersPerUnit), p.Y * MetersPerUnit);
+
+        public static Vector3 ToWorld(Vec2 p, float simHeight) =>
+            new Vector3(p.X * MetersPerUnit, simHeight * MetersPerUnit, p.Y * MetersPerUnit);
+
         public static Vec2 ToSim(Vector3 p) => new Vec2(p.x / MetersPerUnit, p.z / MetersPerUnit);
     }
 }

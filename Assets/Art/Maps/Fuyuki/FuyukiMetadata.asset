@@ -1,0 +1,87 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 61f1ff61ae7fcb940acd31f7ace30059, type: 3}
+  m_Name: FuyukiMetadata
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapMetadata
+  WalkBounds:
+    serializedVersion: 2
+    x: -8192
+    y: -1600
+    width: 16192
+    height: 8832
+  Zones:
+  - Name: aotk
+    Id: 2
+    Bounds:
+      serializedVersion: 2
+      x: -2016
+      y: -6176
+      width: 4608
+      height: 3392
+    WalkBounds:
+      serializedVersion: 2
+      x: -1216
+      y: -5376
+      width: 3008
+      height: 1792
+  - Name: arena
+    Id: 1
+    Bounds:
+      serializedVersion: 2
+      x: -1000000
+      y: -2700
+      width: 2000000
+      height: 1002700
+    WalkBounds:
+      serializedVersion: 2
+      x: -8192
+      y: -1600
+      width: 16192
+      height: 8832
+  - Name: ubw
+    Id: 3
+    Bounds:
+      serializedVersion: 2
+      x: 3936
+      y: -6688
+      width: 3904
+      height: 3904
+    WalkBounds:
+      serializedVersion: 2
+      x: 4736
+      y: -5888
+      width: 2304
+      height: 2304
+  LeftSpawns:
+  - {x: -5357.255, y: 504.23538, z: 384}
+  - {x: -5266.745, y: 685.25464, z: 384}
+  - {x: -5447.7646, y: 594.7451, z: 384}
+  - {x: -5266.745, y: 594.7451, z: 384}
+  - {x: -5176.2354, y: 685.25464, z: 384}
+  - {x: -5266.745, y: 775.7644, z: 384}
+  - {x: -5357.255, y: 594.7451, z: 384}
+  RightSpawns:
+  - {x: 7295.885, y: 4160.0347, z: 384}
+  - {x: 7231.885, y: 3968.035, z: 384}
+  - {x: 7231.885, y: 4096.0347, z: 384}
+  - {x: 7359.885, y: 4224.0347, z: 384}
+  - {x: 7295.885, y: 4032.0347, z: 384}
+  - {x: 7231.885, y: 4224.0347, z: 384}
+  - {x: 7359.885, y: 3968.035, z: 384}
+  NavHeader:
+    Width: 305
+    Height: 308
+    Cell: 64
+    Origin: {x: -9792, y: -8192}
+    HeightWidth: 610
+    HeightHeight: 616
+    HeightCell: 32

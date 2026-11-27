@@ -56,12 +56,18 @@ namespace Fbt.Vfx
             _ => 3,
         };
 
-        /// <summary>A segment against z = 0, hit only when it starts above and crosses it (VRF: a ray starting inside a solid is not reported).</summary>
-        static bool TraceGround(Vector3 start, Vector3 end, out float fraction)
+        /// <summary>A segment against the ground heightfield (z = 0 fallback), hit only when it starts above and crosses it.</summary>
+        static bool TraceGround(ParticleSystem s, Vector3 start, Vector3 end, out float fraction, out float groundZ)
         {
             fraction = 1f;
-            if (start.Z <= 0f || end.Z > 0f) return false;
-            fraction = start.Z / (start.Z - end.Z);
+            var lookup = s.GroundHeight;
+            float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
+            float ge = lookup != null ? lookup(end.X, end.Y) : 0f;
+            groundZ = ge;
+            if (start.Z <= gs || end.Z > ge) return false;
+            float d0 = start.Z - gs;
+            float d1 = ge - end.Z;
+            fraction = d0 / MathF.Max(d0 + d1, 1e-6f);
             return true;
         }
 
@@ -103,7 +109,7 @@ namespace Fbt.Vfx
                 float stepLength = MathF.Sqrt(stepLengthSq);
                 var direction = step / stepLength;
                 float halfRadius = radius[i] * radiusScale.Eval(s, i) * 0.5f;
-                if (!TraceGround(previous, pos[i] + direction * halfRadius, out float fraction)) continue;
+                if (!TraceGround(s, previous, pos[i] + direction * halfRadius, out float fraction, out _)) continue;
                 hitAny = true;
                 float remaining = Math.Max(0f, 1f - fraction);
                 if ((!killOnContact || bounceKilled) && blockBounces && blockScatters && !scatterDrawn)

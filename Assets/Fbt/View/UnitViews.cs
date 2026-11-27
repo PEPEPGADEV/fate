@@ -256,7 +256,7 @@ namespace Fbt.View
                     : remote.TryGetPosition(unit.Id, out p);
                 var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
                 // Created by ChatGPT/Codex: vertical staging does not count as walking speed.
-                var delta = pos - new Vector3(e.Transform.position.x, 0f, e.Transform.position.z);
+                var delta = new Vector3(pos.x - e.Transform.position.x, 0f, pos.z - e.Transform.position.z);
                 e.Transform.position = pos;
 
                 // Created by ChatGPT/Codex: flight lifts the model and bars; its target ring stays on the ground.
@@ -265,7 +265,7 @@ namespace Fbt.View
                     : remote.TryGetHeight(unit.Id, out h);
                 float height = (drawnHeight ? h : (usePredicted ? world : remote.World).UnitHeight(unit)) * WorldScale.MetersPerUnit;
                 e.Transform.position += Vector3.up * height;
-                e.Ring.transform.position = pos + Vector3.up * 0.01f;
+                e.Ring.transform.position = pos + Vector3.up * 0.02f;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
                 if (unit.IsAlive)
@@ -1090,7 +1090,7 @@ namespace Fbt.View
             if (air == null) return false;
             const string root = "particles/main/heroes/zenitsu/";
             var at = e.Transform;
-            var ground = new Vector3(at.position.x, 0f, at.position.z);
+            var ground = new Vector3(at.position.x, WorldScale.GroundY(at.position.x, at.position.z), at.position.z);
             if (!air.Airborne || air.Interrupted || ZenitsuE.AirDuration - air.AirRemaining >= ZenitsuE.RiseDuration)
             {
                 e.ZenitsuRise?.Stop(); e.ZenitsuRise = null;

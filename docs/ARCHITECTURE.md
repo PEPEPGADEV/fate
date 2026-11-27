@@ -51,8 +51,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - `Order.Angle` and `CastTarget.Angle` retain a cursor line's independent world angle.
   `InputPacket`, snapshots and every hero order buffer preserve it; inputs reject non-finite angles.
 - Movement: straight line to `Unit.MoveTarget` at `Unit.CurrentMoveSpeed` (the highest
-  `Modifier.MoveSpeedAbsolute`, else `Unit.MoveSpeed`). No pathing or
-  collision yet. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
+  `Modifier.MoveSpeedAbsolute`, else `Unit.MoveSpeed`) when `Simulation.Nav` is null;
+  otherwise `NavPathfinder` runs binary-heap A* with line-of-sight smoothing (`Unit.MoveWaypoints`
+  serialized in snapshots), `MapNavGrid.NearestFree` clamps clicks inside blocked walls/sea/trees
+  to the unit's current zone, and walking, ground dashes (`DashEnd.Completed` on terrain stop)
+  and knockbacks sweep `MapNavGrid.TraceSegment` against obstacles and cliff jumps above
+  `MapNavGrid.MaxStepHeight`. `Unit.Facing` turns toward `Unit.FacingGoal` (the move direction; a dash
   faces at once) at `Unit.TurnRate`, Dota's radians per 0.03 s; not while stunned; a cast
   freezes it at its start (WC3). Units
   move while still turning (Dota waits).
@@ -562,4 +566,13 @@ reasons: docs/DECISIONS.md.
   fly camera (hold right mouse to look, WASD/QE to move), wheel dollies, middle mouse
   pans, F frames the preview object.
 - Not yet: lights, motion-vector sheets and general hero skin/body-group remaps; stock
-  single-material skins use ParticleModelSkins. Ground is z = 0.
+  single-material skins use ParticleModelSkins. Ground defaults to z = 0 unless `VfxPlayer` binds `ParticleSystem.GroundHeight` from `MapWorld.GroundHeightSim`.
+
+## Map (`Assets/Fbt/View/Map`, `Assets/Fbt/Core/Map`, `Assets/Fbt/Tools/Editor/Map`)
+
+- `MapNavGrid` (`Fbt.Core`, pure C#): reads and writes FNAV v1 binary grids (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`), exposing bilinear `MapNavGrid.GroundHeight` (32u height grid), walkability/tree flags (`MapNavGrid.IsTraversable`, `MapNavGrid.HasTree`, 64u grid), zone IDs (`arena`, `aotk`, `ubw`), zone walk bounds (`MapNavGrid.TryGetZoneWalkBounds`), precomputed connected components (`MapNavGrid.ComponentId`), and cliff-aware (`MapNavGrid.MaxStepHeight`) / hull-margin (`MapNavGrid.WallMargin`) queries (`MapNavGrid.IsWalkablePoint`, `MapNavGrid.NearestFree`, `MapNavGrid.NearestFreeInComponent`, `MapNavGrid.TraceSegment`, `MapNavGrid.LineFree`, `MapNavGrid.ClampBlink`). `NavPathfinder` runs per-`Simulation` A* with collinear turn compression and LOS waypoint smoothing.
+- `FuyukiImporter` and `Tools/FuyukiExport/export_fuyuki_for_unity.gd`: export the baked Fuyuki map from `fate-standalone` (`0.0254` m/u, `-Z` North, CW winding) into `fate-unity` (`WorldScale.MetersPerUnit = 0.01`, `+Z` North, CW winding) as editable native Unity assets under `Assets/Art/Maps/Fuyuki` (8 Layer Prefabs, 9 reusable arena Tree Prefabs with `FuyukiTreeInstance` GPU-instanced `MaterialPropertyBlock` tints, deduplicated URP Lit and custom `Fbt/Map/*` URP HLSL materials, `MapMetadata`, 4 `MapSkyPreset` assets, `FuyukiMap.prefab`, and `Assets/Scenes/Fuyuki.unity`).
+- `FuyukiNavBaker`: native Unity Editor baker (`Fbt/Map/Bake Nav & Heights from Scene` and `MapWorld` Inspector button) that rasterizes walkable ground meshes, obstacle meshes, `FuyukiTreeInstance` positions, and `MapSurfaceRole` overrides from the edited Unity scene directly into `Assets/Data/Resources/Maps/fuyuki.nav.bytes` and syncs `MapMetadata` spawn points.
+- `MapWorld`: loads `MapNavGrid` and publishes `GameNet.ActiveNav` for both the authoritative `Simulation` and `ClientPrediction`, provides `MapWorld.RayGround` (3D ray-march + bisection), `MapWorld.GroundHeightWorld`, `MapWorld.SoftenFocus` camera bounds clamping, zone switching (`MapWorld.ShowZone`), `GameNet.SpawnResolver` team spawn lookup, and camera-to-hero occluder fading for `o_*` buildings (`ShadowCastingMode.ShadowsOnly` shadow twins + alpha-fade material copies). `SampleScene.unity` retains flat `y = 0` and unbounded movement fallback when `MapWorld.Current` is null.
+- `MapSky` (`Assets/Fbt/View/Map/MapSky.cs`): drives `Directional Light` rotation/color/intensity, flat ambient, exponential fog, camera background color, `MapNightLight` point lights, and night-aware material `_Glow` / emission across `day`, `sunset`, `night`, and `dawn` presets (`MapSky.Apply`, `MapSky.PresetForRound`).
+- Runtime integration: `WorldScale.ToWorld` / `WorldScale.GroundY`, `PlayerInput` ground raycast, `FollowCamera` ground focus + `MapWorld.SoftenFocus` + `MapWorld.UpdateView` + zone-aware `ZenitsuCombo` framing, `UnitViews` horizontal move-delta & ground rings, `VfxPlayer` `ParticleSystem.SetGroundHeight`, `Simulation.Nav`, `IkkiEE` / `CombatBoostModifier.TryBlink` (`MapNavGrid.ClampBlink`), `IkkiBookDash` hull/terrain backtrack, and `ZenitsuCombo` active zone bounds all read `MapWorld.Current` / `Simulation.Nav` when present.
