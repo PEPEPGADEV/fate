@@ -201,6 +201,8 @@ namespace Fbt.Vfx
                     previousPoints[warp.ScaleControlPoint] = controlPoints[warp.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
                 else if (initializer is CreateWithinSphereTransform sphere && (uint)sphere.ScaleControlPoint < MaxControlPoints)
                     previousPoints[sphere.ScaleControlPoint] = controlPoints[sphere.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
+                else if (initializer is InitRemapParticleCountToScalar remap && (uint)remap.ScaleControlPoint < MaxControlPoints)
+                    previousPoints[remap.ScaleControlPoint] = controlPoints[remap.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
             }
             foreach (var op in Definition.Operators)
                 if (op is CycleScalar cs && (uint)cs.ScaleControlPoint < MaxControlPoints)
@@ -240,6 +242,7 @@ namespace Fbt.Vfx
             particleNumberBase = 0;
             particlesCreated = 0;
             particlesCreatedThisFrame = 0;
+            particlesCreatedThisStep = 0;
             spawnIndexBase = 0;
             HighestControlPoint = 0;
             stepping = false;
@@ -295,6 +298,7 @@ namespace Fbt.Vfx
         public void SetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
         {
             if ((uint)index >= MaxControlPoints) return;
+            HighestControlPoint = Math.Max(HighestControlPoint, index);
             controlPoints[index].Model = model;
             controlPoints[index].ModelObject = modelObject;
             foreach (var child in Children) child.SetControlPointModel(index, model, modelObject);
@@ -404,7 +408,7 @@ namespace Fbt.Vfx
 
         /// <summary>Counts function calls (VRF ParticleRandom.BeginFunctionCall): varying random inputs draw once per call.</summary>
         public long CallStamp { get; private set; }
-        void BeginFunctionCall() => CallStamp++;
+        internal void BeginFunctionCall() => CallStamp++;
 
         /// <summary>The first index of the batch being initialized, -1 outside initialization (VRF InitializedFirst).</summary>
         public int InitializingFirst { get; private set; } = -1;
@@ -430,7 +434,7 @@ namespace Fbt.Vfx
         void StampChange(int c)
         {
             controlPointChangeTime[c] = Age;
-            if (!stepping && Age >= 0f) changePending[c] = true;
+            if (!stepping) changePending[c] = true;
         }
 
         public float ParticleAge(int i) => Age - Particles.Floats(Field.CreationTime)[i];
@@ -657,6 +661,7 @@ namespace Fbt.Vfx
             Random.ResetOperatorOffset();
             foreach (var op in Definition.PreEmissionOperators)
             {
+                BeginFunctionCall();
                 float k = op.Strength(this);
                 if (k > 0f) { op.Operate(this, k); UpdatePreviousControlPoints(FirstFrameStep); }
                 Random.AdvanceOperatorOffset();
@@ -669,6 +674,7 @@ namespace Fbt.Vfx
 
         void Emit(bool forKillEvent)
         {
+            particlesCreatedThisStep = 0;
             foreach (var e in Definition.Emitters)
             {
                 if (e.EmitsOnParentKill != forKillEvent) continue;
@@ -677,8 +683,10 @@ namespace Fbt.Vfx
                 if (k <= 0f) continue;
                 int first = Particles.Count;
                 e.Emit(this, k);
-                InitializeNewParticles(first, Particles.Count - first, 1UL << (int)Field.CreationTime, e.Index);
-                if (!forKillEvent) particlesCreatedThisFrame += Particles.Count - first;
+                int count = Particles.Count - first;
+                InitializeNewParticles(first, count, 1UL << (int)Field.CreationTime, e.Index);
+                particlesCreatedThisStep += count;
+                if (!forKillEvent) particlesCreatedThisFrame += count;
             }
         }
 
@@ -692,7 +700,7 @@ namespace Fbt.Vfx
         /// <summary>Free slots for emitters (VRF FreeSlots).</summary>
         public int FreeSlots => Particles.Capacity - Particles.Count;
 
-        int particlesCreated, particlesCreatedThisFrame, spawnIndexBase;
+        int particlesCreated, particlesCreatedThisFrame, particlesCreatedThisStep, spawnIndexBase;
 
         /// <summary>How many particles this system created before particle <paramref name="index"/> (VRF SpawnIndex).</summary>
         public int SpawnIndex(int index) => spawnIndexBase + index;
@@ -702,20 +710,20 @@ namespace Fbt.Vfx
             if (count <= 0) return;
             var d = Definition;
             spawnIndexBase = particlesCreated - first;
-            particleNumberBase = particlesCreated + particlesCreatedThisFrame - first;
+            particleNumberBase = particlesCreated + particlesCreatedThisStep - first;
             InitializingFirst = first;
             var ids = Particles.Floats(Field.ParticleId);
             for (int i = 0; i < count; i++) ids[first + i] = (particleIdCounter + i + Random.Seed) & 0xFFF;
             foreach (var init in d.Initializers)
             {
                 if (init.AssociatedEmitterIndex != -1 && init.AssociatedEmitterIndex != emitterIndex) continue;
+                BeginFunctionCall();
                 if (init.Strength(this) <= 0f) continue;
                 ulong fields = init.WrittenFields;
                 // Below behavior version 6 the first writer of an attribute wins.
                 if (d.BehaviorVersion < 6 && (d.FirstMultipleOverride < 0 || init.DefinitionIndex < d.FirstMultipleOverride)
                     && (fields & ~written) == 0) continue;
                 InitializedFields = written;
-                BeginFunctionCall();
                 init.Initialize(this, first);
                 written |= fields;
             }

@@ -70,6 +70,8 @@ Source space uses game units (100 = 1 m), Z up, X forward.
     speed/scalar remapping.
   - Master/Seal operators (MasterOperators.cs): 16 Source 2 operators used by Command Seals
     and Master effects.
+  - Item/Black Market operators (ItemOperators.cs): 10 Source 2 operators used by Base Shop
+    and Black Market item effects.
 - **Renderers (`SpriteCard.cs`, `Renderers.cs`, `Ribbons.cs`, `SpriteSheet.cs`, `RenderModels.cs`)**:
   - `SpriteCard` holds shared settings and up to 5 `TextureLayer` entries (baked gradients);
     `SpriteCard.Uniforms` fills `SpritecardUniforms` matching VRF's shader uniforms. `SheetCache`
@@ -105,7 +107,8 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   per-draw offsets travel in `VfxPlayer.DrawCall`. `VfxRenderFeature` runs a RenderGraph pass
   binding per-camera globals once (`VfxPlayer.BindGlobals`) and per-draw offsets after
   transparents, requesting depth/opaque textures when feathering or refraction is active.
-  Shader `Fbt/ParticleSpritecard` ports `particle_spritecard` with mip LOD clamped to 2.
+  Shader `Fbt/ParticleSpritecard` ports `particle_spritecard` using 16× anisotropic samplers with
+  mip LOD clamped to 2.
 - **Control Points & Timing**: Unity `(x, y, z)` = Source `(x, z, y) × 0.01`. `VfxPlayer.Play`
   sets CP0 only and returns `VfxPlayer.Effect`; `VfxPlayer.SetControlPointValue` writes raw
   numeric CPs. Attached effects sample animated transforms in `LateUpdate` before stepping

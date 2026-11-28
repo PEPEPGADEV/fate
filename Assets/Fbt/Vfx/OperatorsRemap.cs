@@ -67,7 +67,7 @@ namespace Fbt.Vfx
             var o = b.Vectors(output);
             var pos = b.Vectors(Field.Position);
             bool movesPrevious = additive && output == Field.Position;
-            var prev = b.Vectors(Field.PositionPrevious);
+            var prev = movesPrevious ? b.Vectors(Field.PositionPrevious) : null;
             float step = s.FrameTime * strength;
             for (int i = 0; i < b.Count; i++)
             {
@@ -499,7 +499,7 @@ namespace Fbt.Vfx
             foreach (var r in s.Definition.Renderers) if (r is RenderModels m) { renderer = m; break; }
             if (renderer == null) return;
             var list = instances ??= new System.Collections.Generic.List<ModelInstance>();
-            renderer.Fill(s, NoView, list);
+            renderer.Fill(s, NoView, list, null);
             foreach (var instance in list)
             {
                 int k = instance.ParticleIndex - FirstSourcePoint;

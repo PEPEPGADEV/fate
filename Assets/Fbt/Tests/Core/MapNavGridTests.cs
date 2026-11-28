@@ -102,5 +102,53 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(grid.IsTraversable(-5357.25f, 504.23f));
             Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(-5357.25f, 504.23f));
         }
+
+        [Test]
+        public void FuyukiHeightGridHasNoWalkableCracksOrDeepArenaDips()
+        {
+            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
+            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
+
+            var grid = new MapNavGrid();
+            Assert.IsTrue(grid.TryLoadBytes(asset.bytes, out var err), err);
+
+            int nw = grid.Width, hw = grid.HeightWidth, hh = grid.HeightHeight;
+            float hcell = grid.HeightCell, ox = grid.OriginX, oy = grid.OriginY;
+            var flags = grid.Flags;
+            var heights = grid.Heights;
+
+            int walkableCracks = 0;
+            int deepArenaDips = 0;
+            for (int r = 2; r < hh - 2; r++)
+            {
+                for (int c = 2; c < hw - 2; c++)
+                {
+                    bool walkable = (flags[(r / 2) * nw + (c / 2)] & MapNavGrid.NavWalkable) != 0;
+                    float h = heights[r * hw + c];
+                    float hL = heights[r * hw + c - 1], hR = heights[r * hw + c + 1];
+                    float hD = heights[(r - 1) * hw + c], hU = heights[(r + 1) * hw + c];
+
+                    if (walkable)
+                    {
+                        bool crack = (Mathf.Abs(hL - hR) < 12f && Mathf.Abs(h - 0.5f * (hL + hR)) > 20f)
+                                  || (Mathf.Abs(hD - hU) < 12f && Mathf.Abs(h - 0.5f * (hD + hU)) > 20f);
+                        if (crack) walkableCracks++;
+                    }
+
+                    float wx = ox + (c + 0.5f) * hcell;
+                    float wy = oy + (r + 0.5f) * hcell;
+                    if (wx >= -6500f && wx <= 3500f && wy >= -1600f && wy <= 7200f)
+                    {
+                        bool deepDip = (Mathf.Abs(hL - hR) < 12f && 0.5f * (hL + hR) - h > 50f)
+                                    || (Mathf.Abs(hD - hU) < 12f && 0.5f * (hD + hU) - h > 50f);
+                        if (deepDip) deepArenaDips++;
+                    }
+                }
+            }
+
+            Assert.LessOrEqual(walkableCracks, 5, $"Expected <= 5 walkable 1-cell cracks, found {walkableCracks}.");
+            Assert.AreEqual(0, deepArenaDips, $"Expected 0 deep 1-cell dips in Arena box, found {deepArenaDips}.");
+            Assert.GreaterOrEqual(grid.GroundHeight(-1072f, -800f), 245f, "Stair_08a top seam at (-1072, -800) should stay flush with 256u.");
+        }
     }
 }

@@ -67,9 +67,8 @@ namespace Fbt.Tools
                 foreach (var path in effects)
                 {
                     string dst = Path.Combine(OutRoot, path + ".txt");
-                    if (File.Exists(dst)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                    File.Copy(Path.Combine(Cache, path), dst);
+                    File.Copy(Path.Combine(Cache, path), dst, true);
                 }
 
                 var textures = effects
@@ -247,56 +246,6 @@ namespace Fbt.Tools
                 }
             }
             return missing;
-        }
-
-        /// <summary>Preserves stock skin .vmat.txt and textures referenced by ParticleModelSkins prefabs across full OutRoot rebuilds.</summary>
-        static List<(string relPath, string backupPath)> BackupStockSkinAssets()
-        {
-            var backedUp = new List<(string, string)>();
-            if (!Directory.Exists(OutRoot)) return backedUp;
-            string backupRoot = Path.Combine(Cache, "stock_skins");
-            if (Directory.Exists(backupRoot)) Directory.Delete(backupRoot, true);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            void Save(string rel)
-            {
-                rel = rel.Replace('\\', '/').TrimStart('/');
-                if (!seen.Add(rel)) return;
-                string src = Path.Combine(OutRoot, rel);
-                if (!File.Exists(src)) return;
-                string dst = Path.Combine(backupRoot, rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.Copy(src, dst, true);
-                backedUp.Add((rel, dst));
-            }
-            foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
-            {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-                var skins = prefab != null ? prefab.GetComponent<Fbt.View.ParticleModelSkins>() : null;
-                if (skins?.Materials == null) continue;
-                foreach (var vmat in skins.Materials)
-                {
-                    if (string.IsNullOrEmpty(vmat)) continue;
-                    string vmatRel = vmat.ToLowerInvariant() + ".txt";
-                    Save(vmatRel);
-                    string vmatFile = Path.Combine(OutRoot, vmatRel);
-                    if (!File.Exists(vmatFile)) continue;
-                    string text = File.ReadAllText(vmatFile);
-                    foreach (Match t in Regex.Matches(text, "\"?Texture\\w+\"?\\s+\"([^\"]+\\.(png|tga|jpg))\""))
-                        Save(t.Groups[1].Value.ToLowerInvariant());
-                }
-            }
-            return backedUp;
-        }
-
-        static void RestoreStockSkinAssets(List<(string relPath, string backupPath)> backedUp)
-        {
-            foreach (var (rel, src) in backedUp)
-            {
-                string dst = Path.Combine(OutRoot, rel);
-                if (File.Exists(dst)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.Copy(src, dst, true);
-            }
         }
 
         const string ModelTablePath = OutRoot + "/models.asset";

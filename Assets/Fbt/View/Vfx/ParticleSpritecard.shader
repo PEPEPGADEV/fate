@@ -94,8 +94,9 @@ Shader "Fbt/ParticleSpritecard"
             float uLayerChannels[MAX_LAYERS], uLayerBlendMode[MAX_LAYERS], uLayerBlend[MAX_LAYERS], uLayerEffectMode[MAX_LAYERS];
             float uLayerDistortion[MAX_LAYERS], uLayerZoomScale[MAX_LAYERS], uLayerRaw[MAX_LAYERS], uLayerClamp[MAX_LAYERS];
             TEXTURE2D(uTexture); TEXTURE2D(uTextureLayer1); TEXTURE2D(uTextureLayer2); TEXTURE2D(uTextureLayer3); TEXTURE2D(uTextureLayer4);
-            SamplerState sampler_trilinear_repeat;
-            SamplerState sampler_trilinear_clamp;
+            // Anisotropic filtering matches VRF's GetOrCreateSampler so tapered/oblique clamped ribbons stay out of high mips where border alpha bleeds.
+            SamplerState sampler_trilinear_repeat_aniso16;
+            SamplerState sampler_trilinear_clamp_aniso16;
 
             static const float3 LumaWeights = float3(0.2125, 0.7154, 0.0721);
             static const float3 LUMA_601 = float3(0.299, 0.587, 0.114);
@@ -601,18 +602,18 @@ Shader "Fbt/ParticleSpritecard"
                     // Source 2 sprite sheets cap NumMipLevels at 1-3 so tile interiors/neighbours never bleed across mip levels.
                     if (uLayerClamp[layer] > 0.5)
                     {
-                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_clamp, unityUv), 2.0);
-                        c = t.SampleLevel(sampler_trilinear_clamp, unityUv, lod);
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_clamp_aniso16, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_clamp_aniso16, unityUv, lod);
                     }
                     else
                     {
-                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_repeat, unityUv), 2.0);
-                        c = t.SampleLevel(sampler_trilinear_repeat, unityUv, lod);
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_repeat_aniso16, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_repeat_aniso16, unityUv, lod);
                     }
                 }
                 else
                 {
-                    c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp, unityUv) : t.Sample(sampler_trilinear_repeat, unityUv);
+                    c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp_aniso16, unityUv) : t.Sample(sampler_trilinear_repeat_aniso16, unityUv);
                 }
                 // Textures are imported sRGB; a layer VRF reads as stored is re-encoded.
                 if (uLayerRaw[layer] > 0.5) c.rgb = SrgbLinearToGamma(c.rgb);

@@ -64,11 +64,11 @@ namespace Fbt.Vfx
             if (interp > 0f)
             {
                 var state = s.State<State>(this);
-                if (!state.Started) { state.Started = true; state.Last = -input; }
+                if (!state.Started) { state.Started = true; state.Start = s.Age; state.Last = input; }
                 else
                 {
                     float until = state.Start + interp;
-                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; }
+                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; until = state.Start + interp; }
                     blend = Functions.RemapClamped(s.Age, state.Start, until, 0f, 1f);
                 }
             }
@@ -104,7 +104,7 @@ namespace Fbt.Vfx
         }
         public override void Restart(ParticleSystem s)
         {
-            s.ResetState(this); s.State<State>(this).TimeBase = s.Age;
+            s.ResetState(this); s.State<State>(this).TimeBase = s.IsEndCapChild ? 0f : s.Age;
         }
         public override void StopEmission(ParticleSystem s)
         {

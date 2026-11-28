@@ -53,7 +53,6 @@ namespace Fbt.View
         /// <summary>Drawn on each projectile this ability launches (Lua particle_name: CP0/CP3 position, CP1 ahead, CP2 speed).</summary>
         public string ProjectileEffect;
         public float ProjectileHeight;
-        public float ProjectileVisualSpeed;
         public bool ProjectileStopOnDestroy;
         /// <summary>Sets the effect's control points beyond CP0 (position and facing).</summary>
         public System.Action<VfxPlayer.Effect, Unit> SetControlPoints;

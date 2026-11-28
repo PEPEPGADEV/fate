@@ -179,7 +179,9 @@ namespace Fbt.Vfx
                 if (outputs != null) outputs[i] = world;
                 if (!writesVelocity) continue;
 
-                float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), MathF.Pow(s.Random.Next01(), speedRandExp)) * scale.Y;
+                float u = s.Random.Next01();
+                float exp = u > 0f || speedRandExp >= 0f ? MathF.Pow(u, speedRandExp) : 1f;
+                float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), exp) * scale.Y;
                 Vector3 lmin = localSpeedMin.Eval(s, i), lmax = localSpeedMax.Eval(s, i);
                 var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z));
                 // Created by ChatGPT/Codex: vpcf62 reverses the old local Y convention (applies to vpcf <= 61).
@@ -445,7 +447,7 @@ namespace Fbt.Vfx
                     seqs[i] = GetEntry(st, st.Next);
                     st.Next++;
                 }
-                else seqs[i] = min + s.Random.NextIndex(max - min + 1);
+                else seqs[i] = max >= min ? min + s.Random.NextIndex(max - min + 1) : min;
             }
         }
 
@@ -497,7 +499,8 @@ namespace Fbt.Vfx
             thickness = kv.FloatInput("m_flThickness", 0f);
             speedMin = kv.FloatInput("m_flInitialSpeedMin", 0f);
             speedMax = kv.FloatInput("m_flInitialSpeedMax", 0f);
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            int cp = kv.Int("m_nControlPointNumber");
+            transform = kv.TransformInput("m_TransformInput", (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, true) : TransformInput.Identity);
             xyOnly = kv.Bool("m_bXYVelocityOnly", true);
             roll = kv.FloatInput("m_flRoll", 0f);
             pitch = kv.FloatInput("m_flPitch", 0f);

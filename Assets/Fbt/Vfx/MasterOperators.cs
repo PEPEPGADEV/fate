@@ -371,7 +371,7 @@ namespace Fbt.Vfx
         {
             rotAxis = kv.VectorInput("m_vecRotAxis", Vector3.UnitZ);
             rotRate = kv.FloatInput("m_flRotRate", 180f);
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nCP")), true));
             localSpace = kv.Bool("m_bLocalSpace");
         }
 
@@ -439,14 +439,22 @@ namespace Fbt.Vfx
             interpolation = kv.FloatInput("m_flInterpolation", 1f);
         }
 
-        public override void Restart(ParticleSystem s) => s.State<State>(this).RandomCounter = 0;
+        public override void Restart(ParticleSystem s)
+        {
+            var st = s.State<State>(this);
+            st.RandomCounter = 0;
+            st.PoseTime = float.NaN;
+            st.Object = null;
+            st.Model = null;
+        }
 
         public override void Operate(ParticleSystem s, float strength)
         {
             int step = (int)increment.Eval(s);
             int loop = (int)fullLoopIncrement.Eval(s);
             int next = (int)startPoint.Eval(s);
-            if (!string.IsNullOrEmpty(snapshotSubset) || setRadius || setNormal) return;
+            // shortcut: skinned snapshots use mesh geometry (no radius/normal columns); m_strSnapshotSubset stays unimplemented.
+            if (!string.IsNullOrEmpty(snapshotSubset)) return;
 
             var snapControl = s.ControlPoint(snapshotCp);
             var snapModel = snapControl.ModelObject?.Model ?? snapControl.Model;
@@ -490,7 +498,8 @@ namespace Fbt.Vfx
                 }
                 else
                 {
-                    row = next >= totalVerts ? (next + loop * (next / totalVerts)) % totalVerts : next;
+                    int raw = next >= totalVerts ? next + loop * (next / totalVerts) : next;
+                    row = ((raw % totalVerts) + totalVerts) % totalVerts;
                     next = row + step;
                 }
                 if ((uint)row >= (uint)totalVerts) continue;

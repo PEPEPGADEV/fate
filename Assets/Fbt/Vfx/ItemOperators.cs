@@ -45,6 +45,16 @@ namespace Fbt.Vfx
         readonly bool rigid, random, setNormal;
         readonly FloatInput readIndex, increment;
 
+        sealed class State
+        {
+            public int NextIndex;
+            public bool Initialized;
+            public float PoseTime = float.NaN;
+            public IParticleModelObject Object;
+            public IParticleModel Model;
+            public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
+        }
+
         public InitSkinnedPositionFromCPSnapshot(Kv kv) : base(kv)
         {
             snapshotCp = kv.Int("m_nSnapshotControlPointNumber", 6);
@@ -56,6 +66,8 @@ namespace Fbt.Vfx
             increment = kv.FloatInput("m_flIncrement", 1f);
         }
 
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
+
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious)
             | (setNormal ? Mask(Field.Normal) : 0UL);
 
@@ -65,11 +77,13 @@ namespace Fbt.Vfx
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             bool writePrev = s.IsUnwritten(Field.PositionPrevious);
+            var normals = setNormal && s.IsUnwritten(Field.Normal) ? b.Vectors(Field.Normal) : null;
             var control = s.ControlPoint(cp);
+            var obj = control.ModelObject;
             var snapControl = s.ControlPoint(snapshotCp);
-            var model = snapControl.ModelObject?.Model ?? snapControl.Model ?? control.ModelObject?.Model ?? control.Model;
+            var model = snapControl.ModelObject?.Model ?? snapControl.Model ?? obj?.Model ?? control.Model;
             var geom = model?.Geometry;
-            var placement = control.ModelObject?.Transform ?? control.Transform;
+            var placement = obj?.Transform ?? control.Transform;
 
             if (geom != null && geom.Meshes.Length > 0)
             {
@@ -77,21 +91,40 @@ namespace Fbt.Vfx
                 for (int m = 0; m < geom.Meshes.Length; m++) total += geom.Meshes[m].Positions.Length;
                 if (total > 0)
                 {
-                    int idx = (int)readIndex.Eval(s);
-                    int step = Math.Max(1, (int)increment.Eval(s));
+                    var st = s.State<State>(this);
+                    var skinModel = obj?.Model ?? model;
+                    var skinGeom = skinModel?.Geometry ?? geom;
+                    if (st.PoseTime != s.Age || st.Object != obj || st.Model != skinModel)
+                    {
+                        st.PoseTime = s.Age; st.Object = obj; st.Model = skinModel;
+                        if (st.Pose.Length != skinGeom.BindPose.Length) st.Pose = new Matrix4x4[skinGeom.BindPose.Length];
+                        if (obj != null) obj.GetBonePose(st.Pose);
+                        else Array.Copy(skinGeom.BindPose, st.Pose, st.Pose.Length);
+                    }
                     for (int i = first; i < b.Count; i++)
                     {
-                        int v = random ? s.Random.NextIndex(total) : (idx % total + total) % total;
-                        idx += step;
+                        int baseIdx = (int)readIndex.Eval(s, i);
+                        int step = Math.Max(1, (int)increment.Eval(s, i));
+                        if (!st.Initialized) { st.Initialized = true; st.NextIndex = baseIdx; }
+                        int v = random ? s.Random.NextIndex(total)
+                            : readIndex.IsLiteral ? (st.NextIndex % total + total) % total
+                            : ((baseIdx + st.NextIndex) % total + total) % total;
+                        st.NextIndex += step;
                         int rem = v;
                         for (int m = 0; m < geom.Meshes.Length; m++)
                         {
                             var mesh = geom.Meshes[m];
                             if (rem < mesh.Positions.Length)
                             {
-                                var p = Vector3.Transform(mesh.Positions[rem], placement);
+                                if (!CreateOnModel.Skin(mesh, rem, st.Pose, placement, out var p))
+                                    p = Vector3.Transform(mesh.Positions[rem], placement);
                                 pos[i] = p;
                                 if (writePrev) prev[i] = p;
+                                if (normals != null)
+                                {
+                                    var n = p - placement.Translation;
+                                    normals[i] = n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitZ;
+                                }
                                 break;
                             }
                             rem -= mesh.Positions.Length;
@@ -111,6 +144,8 @@ namespace Fbt.Vfx
                     s.Random.Between(0f, 36f));
                 pos[i] = origin + offset;
                 if (writePrev) prev[i] = pos[i];
+                if (normals != null)
+                    normals[i] = offset.LengthSquared() > 1e-12f ? Vector3.Normalize(offset) : Vector3.UnitZ;
             }
         }
     }
@@ -216,11 +251,11 @@ namespace Fbt.Vfx
 
         public RemapInitialDirectionToTransformToVector(Kv kv) : base(kv)
         {
-            field = kv.Field("m_nFieldOutput", Field.Normal);
+            field = kv.Field("m_nFieldOutput", Field.Position);
             transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
             scale = kv.Float("m_flScale", 1f);
             offsetRot = kv.Float("m_flOffsetRot");
-            offsetAxis = kv.Vec("m_vecOffsetAxis", Vector3.UnitZ);
+            offsetAxis = kv.Vec("m_vecOffsetAxis", Vector3.Zero);
             normalize = kv.Bool("m_bNormalize");
         }
 
@@ -295,38 +330,54 @@ namespace Fbt.Vfx
     sealed class MoveToHitbox : Operator
     {
         readonly int cp;
-        readonly float lifeStart, lifeEnd;
-        readonly string hitboxSet;
+        readonly float lifeStart, lifeEnd, prevPosScale;
+        readonly string hitboxSet, lerpType;
+        readonly bool useBones;
+        readonly FloatInput interpolation;
 
         public MoveToHitbox(Kv kv) : base(kv)
         {
-            cp = kv.Int("m_nControlPointNumber");
+            cp = ModelInput.ControlPoint(kv);
             lifeStart = kv.Float("m_flLifeTimeLerpStart");
             lifeEnd = kv.Float("m_flLifeTimeLerpEnd", 1f);
+            prevPosScale = kv.Float("m_flPrevPosScale", 1f);
             hitboxSet = kv.Str("m_HitboxSetName", "default");
-            kv.Ignore("m_flPrevPosScale", "uses direct position lerp");
+            useBones = kv.Bool("m_bUseBones");
+            lerpType = kv.Str("m_nLerpType", "HITBOX_LERP_LIFETIME");
+            interpolation = kv.FloatInput("m_flInterpolation", 1f);
         }
 
         public override void Operate(ParticleSystem s, float strength)
         {
+            if (cp < 0) return;
+            var cache = ModelHitboxCache.Refresh(s, cp, hitboxSet, useBones, false);
+            if (cache == null || !cache.Stable) return;
+            float end = lifeEnd > 0f ? lifeEnd : 1e20f;
+            float invWindow = lifeEnd > lifeStart ? 1f / (lifeEnd - lifeStart) : 0f;
+            bool constant = lerpType == "HITBOX_LERP_CONSTANT";
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
-            var life = b.Floats(Field.LifeDuration);
-            var created = b.Floats(Field.CreationTime);
-            var target = s.ControlPoint(cp).Position;
-            var cache = ModelHitboxCache.Refresh(s, cp, hitboxSet, false, false);
+            var prev = b.Vectors(Field.PositionPrevious);
             var ids = b.Floats(Field.HitboxIndex);
             var offsets = b.Vectors(Field.HitboxOffsetPosition);
-            float span = Math.Max(1e-5f, lifeEnd - lifeStart);
             for (int i = 0; i < b.Count; i++)
             {
-                if (life[i] <= 0f) continue;
-                float ageFrac = Math.Clamp((s.Age - created[i]) / life[i], 0f, 1f);
-                float t = Math.Clamp((ageFrac - lifeStart) / span, 0f, 1f) * strength;
-                if (t <= 0f) continue;
                 int boxIdx = (int)ids[i];
-                var goal = cache != null && (uint)boxIdx < cache.Count ? cache.Current[boxIdx].PointAt(offsets[i]) : target;
-                pos[i] = Vector3.Lerp(pos[i], goal, t);
+                if ((uint)boxIdx >= (uint)cache.Count) continue;
+                float fraction;
+                if (constant)
+                {
+                    fraction = strength * interpolation.Eval(s, i);
+                }
+                else
+                {
+                    float age = s.ParticleAge(i);
+                    if (!(end > age && age > lifeStart)) continue;
+                    fraction = (age - lifeStart) * invWindow * strength;
+                }
+                var goal = cache.Current[boxIdx].PointAt(offsets[i]);
+                pos[i] = Vector3.Lerp(pos[i], goal, fraction);
+                prev[i] = Vector3.Lerp(prev[i], goal, fraction * prevPosScale);
             }
         }
     }
@@ -336,17 +387,23 @@ namespace Fbt.Vfx
         readonly Field fieldIn, fieldOut;
         readonly float inputMin, inputMax, outputMin, outputMax;
         readonly float startTime, endTime;
-        readonly bool activeRange;
+        readonly bool activeRange, oldCode;
         readonly string method;
 
         public RemapScalar(Kv kv) : base(kv)
         {
-            fieldIn = kv.Field("m_nFieldInput", Field.LifeDuration);
+            fieldIn = kv.Field("m_nFieldInput", Field.Alpha);
             fieldOut = kv.Field("m_nFieldOutput", Field.Radius);
             inputMin = kv.Float("m_flInputMin");
             inputMax = kv.Float("m_flInputMax", 1f);
             outputMin = kv.Float("m_flOutputMin");
             outputMax = kv.Float("m_flOutputMax", 1f);
+            if (Fields.IsAlpha(fieldOut))
+            {
+                outputMin = Math.Clamp(outputMin, 0f, 1f);
+                outputMax = Math.Clamp(outputMax, 0f, 1f);
+            }
+            oldCode = kv.Bool("m_bOldCode");
             startTime = kv.Float("m_flStartTime", -1f);
             endTime = kv.Float("m_flEndTime", -1f);
             activeRange = kv.Bool("m_bActiveRange");
@@ -364,19 +421,31 @@ namespace Fbt.Vfx
             var created = b.Floats(Field.CreationTime);
             for (int i = 0; i < b.Count; i++)
             {
-                float v = fieldIn == Field.LifeDuration && life[i] > 0f
-                    ? Math.Clamp((s.Age - created[i]) / life[i], 0f, 1f)
-                    : inp[i];
+                float v = inp[i];
                 if (startTime >= 0f && endTime >= startTime && life[i] > 0f)
                 {
                     float ageFrac = (s.Age - created[i]) / life[i];
                     if (ageFrac < startTime || ageFrac > endTime) continue;
                 }
                 if (activeRange && (v < Math.Min(inputMin, inputMax) || v > Math.Max(inputMin, inputMax))) continue;
-                float remapped = Functions.RemapClamped(v, inputMin, inputMax, outputMin, outputMax);
+                float remapped;
+                if (oldCode)
+                {
+                    remapped = inputMin == inputMax && float.IsNaN(v) ? outputMax : Functions.RemapClamped(v, inputMin, inputMax, outputMin, outputMax);
+                }
+                else
+                {
+                    float clamped = MathF.Max(inputMin, MathF.Min(inputMax, v));
+                    if (inputMin != inputMax)
+                        remapped = outputMin + (outputMax - outputMin) * (clamped - inputMin) / (inputMax - inputMin);
+                    else if (float.IsNaN(clamped))
+                        remapped = outputMin;
+                    else
+                        remapped = outputMax;
+                }
                 if (Fields.IsAlpha(fieldOut)) remapped = Math.Clamp(remapped, 0f, 1f);
                 float next = Functions.Apply(method, remapped, initVals[i], outVals[i], s.FrameTime);
-                outVals[i] = Functions.Lerp(outVals[i], next, strength);
+                outVals[i] = oldCode ? Functions.Lerp(outVals[i], next, strength) : BlendByStrength(outVals[i], next, strength);
             }
         }
     }
@@ -387,17 +456,26 @@ namespace Fbt.Vfx
         readonly float remapTime, inputMin, inputMax, outputMin, outputMax;
         readonly bool proportional;
 
+        sealed class State { public bool Done; }
+
         public RemapScalarOnceTimed(Kv kv) : base(kv)
         {
-            remapTime = kv.Float("m_flRemapTime");
-            proportional = kv.Bool("m_bProportional", true);
-            fieldIn = kv.Field("m_nFieldInput", Field.Radius);
+            remapTime = kv.Float("m_flRemapTime", 1f);
+            proportional = kv.Bool("m_bProportional");
+            fieldIn = kv.Field("m_nFieldInput", Field.Alpha);
             fieldOut = kv.Field("m_nFieldOutput", Field.Radius);
             inputMin = kv.Float("m_flInputMin");
             inputMax = kv.Float("m_flInputMax", 1f);
             outputMin = kv.Float("m_flOutputMin");
             outputMax = kv.Float("m_flOutputMax", 1f);
+            if (Fields.IsAlpha(fieldOut))
+            {
+                outputMin = Math.Clamp(outputMin, 0f, 1f);
+                outputMax = Math.Clamp(outputMax, 0f, 1f);
+            }
         }
+
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -405,14 +483,24 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var inp = b.Floats(fieldIn);
             var outVals = b.Floats(fieldOut);
+            if (!proportional)
+            {
+                var st = s.State<State>(this);
+                if (st.Done || s.Age <= remapTime) return;
+                st.Done = true;
+                for (int i = 0; i < b.Count; i++)
+                {
+                    float val = Functions.RemapClamped(inp[i], inputMin, inputMax, outputMin, outputMax);
+                    outVals[i] = Functions.Lerp(outVals[i], val, strength);
+                }
+                return;
+            }
             var life = b.Floats(Field.LifeDuration);
-            var created = b.Floats(Field.CreationTime);
             for (int i = 0; i < b.Count; i++)
             {
-                float age = s.Age - created[i];
-                float prevAge = age - s.FrameTime;
-                float threshold = proportional && life[i] > 0f ? remapTime * life[i] : remapTime;
-                if (age >= threshold && prevAge < threshold)
+                float lifetime = life[i] + PMath.FloatEpsilon;
+                float normAge = s.ParticleAge(i) / lifetime;
+                if (normAge > remapTime && s.FrameTime / lifetime + remapTime > normAge)
                 {
                     float val = Functions.RemapClamped(inp[i], inputMin, inputMax, outputMin, outputMax);
                     outVals[i] = Functions.Lerp(outVals[i], val, strength);

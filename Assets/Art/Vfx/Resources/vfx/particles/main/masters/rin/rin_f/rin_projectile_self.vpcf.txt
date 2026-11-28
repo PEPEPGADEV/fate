@@ -41,6 +41,10 @@
 				m_flOutput1 = 10.0
 			}
 		},
+		{
+			_class = "C_OP_SetCPOrientationToPointAtCP"
+			m_nOutputCP = 3
+		},
 	]
 	m_Emitters = 
 	[
@@ -125,6 +129,15 @@
 			{
 				m_nControlPoint = 3
 			}
+		},
+		{
+			_class = "C_INIT_NormalAlignToCP"
+			m_transformInput = 
+			{
+				m_nControlPoint = 3
+				m_bUseOrientation = true
+			}
+			m_nControlPointAxis = "PARTICLE_CP_AXIS_X"
 		},
 		{
 			_class = "C_INIT_PositionOffset"
@@ -700,11 +713,6 @@
 			_class = "C_OP_FadeOutSimple"
 			m_flFadeOutTime = 0.2
 		},
-		{
-			_class = "C_OP_Orient2DRelToCP"
-			m_flRotOffset = 90.0
-			m_nCP = 1
-		},
 	]
 	m_Renderers = 
 	[
@@ -782,7 +790,7 @@
 				},
 			]
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
-			m_nOrientationType = "PARTICLE_ORIENTATION_WORLD_Z_ALIGNED"
+			m_nOrientationType = "PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL"
 			m_vecColorScale = 
 			{
 				m_nType = "PVEC_TYPE_LITERAL_COLOR"
@@ -1372,7 +1380,7 @@
 			m_flSelfIllumAmount = 0.9
 			m_flDiffuseAmount = 0.0
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
-			m_nOrientationType = "PARTICLE_ORIENTATION_WORLD_Z_ALIGNED"
+			m_nOrientationType = "PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL"
 		},
 	]
 }

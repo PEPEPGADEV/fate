@@ -22,11 +22,31 @@ namespace Fbt.Core
             public float PreviousHeight;
             public float CurrentHeight;
             public float HeightOffset;
+            public long LastBlinkTick;
+            public long LastTeleportTick;
+            public int LastComboBlink;
         }
 
         readonly Dictionary<int, Track> tracks = new Dictionary<int, Track>();
 
         public void Clear() => tracks.Clear();
+
+        static bool SnapIfTeleported(Unit u, Track t, float height)
+        {
+            int comboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0;
+            bool teleported = u.LastBlinkTick > t.LastBlinkTick
+                || u.LastTeleportTick > t.LastTeleportTick
+                || comboBlink > t.LastComboBlink;
+            t.LastBlinkTick = u.LastBlinkTick;
+            t.LastTeleportTick = u.LastTeleportTick;
+            t.LastComboBlink = comboBlink;
+            if (!teleported) return false;
+            t.Offset = Vector2.Zero;
+            t.Previous = t.Current = u.Position;
+            t.HeightOffset = 0f;
+            t.PreviousHeight = t.CurrentHeight = height;
+            return true;
+        }
 
         /// <summary>Call after each client tick.</summary>
         public void OnTick(Simulation world)
@@ -36,9 +56,19 @@ namespace Fbt.Core
                 float height = world.UnitHeight(u);
                 if (!tracks.TryGetValue(u.Id, out var t))
                 {
-                    tracks[u.Id] = new Track { Previous = u.Position, Current = u.Position, PreviousHeight = height, CurrentHeight = height };
+                    tracks[u.Id] = new Track
+                    {
+                        Previous = u.Position,
+                        Current = u.Position,
+                        PreviousHeight = height,
+                        CurrentHeight = height,
+                        LastBlinkTick = u.LastBlinkTick,
+                        LastTeleportTick = u.LastTeleportTick,
+                        LastComboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0,
+                    };
                     continue;
                 }
+                if (SnapIfTeleported(u, t, height)) continue;
                 t.Previous = t.Current;
                 t.Current = u.Position;
                 t.PreviousHeight = t.CurrentHeight;
@@ -52,6 +82,8 @@ namespace Fbt.Core
             foreach (var u in world.Units)
             {
                 if (!tracks.TryGetValue(u.Id, out var t)) continue;
+                float height = world.UnitHeight(u);
+                if (SnapIfTeleported(u, t, height)) continue;
                 var delta = u.Position - t.Current;
                 if (delta != Vector2.Zero)
                 {
@@ -68,7 +100,6 @@ namespace Fbt.Core
                         t.Offset -= delta;
                     }
                 }
-                float height = world.UnitHeight(u);
                 float deltaHeight = height - t.CurrentHeight;
                 if (deltaHeight != 0f)
                 {

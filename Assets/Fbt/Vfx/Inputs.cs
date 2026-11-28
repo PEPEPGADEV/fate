@@ -531,7 +531,8 @@ namespace Fbt.Vfx
                 case Kind.FloatComponents: return new Vector3(x.Eval(s, i), y.Eval(s, i), z.Eval(s, i));
                 case Kind.FloatInterp:
                 {
-                    float t = (interp.Eval(s, i) - interpIn0) / (interpIn1 - interpIn0);
+                    float span = interpIn1 - interpIn0;
+                    float t = span != 0f ? (interp.Eval(s, i) - interpIn0) / span : 0f;
                     if (gradient != null) return EvalGradient(gradient, t);
                     if (clamped) t = PMath.Saturate(t);
                     return Vector3.Lerp(out0, out1, t);

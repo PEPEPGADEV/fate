@@ -7,6 +7,13 @@ namespace Fbt.Core.Tests
 {
     public class VisualSmoothingTests
     {
+        static byte[] WriteBytes(Simulation sim)
+        {
+            var stream = new MemoryStream();
+            using (var w = new BinaryWriter(stream)) sim.WriteState(w);
+            return stream.ToArray();
+        }
+
         // A world whose only unit stands at x after `ticks` steps toward (x, 0).
         static byte[] StateWithUnitAt(float x, float speed)
         {
@@ -14,9 +21,7 @@ namespace Fbt.Core.Tests
             var u = sim.Spawn(0, Vector2.Zero, 1000f, speed);
             sim.IssueMove(u, new Vector2(x, 0f));
             for (int i = 0; i < 10; i++) sim.Step();
-            var stream = new MemoryStream();
-            using (var w = new BinaryWriter(stream)) sim.WriteState(w);
-            return stream.ToArray();
+            return WriteBytes(sim);
         }
 
         static (Simulation world, VisualSmoothing smoothing) WalkThreeTicks()
@@ -72,6 +77,41 @@ namespace Fbt.Core.Tests
 
             s.OnCorrected(world);
             Assert.AreEqual(1000f, X(s, 0.3f), 0.01f);
+        }
+
+        [Test]
+        public void ShortTeleport_SnapsOnTick()
+        {
+            var (world, s) = WalkThreeTicks();
+            var u = world.Units[0];
+            var target = u.Position + new Vector2(0f, 100f);
+            world.Step();
+            Assert.IsTrue(MasterCore.TryTeleportHero(world, u, target));
+            s.OnTick(world);
+
+            Assert.IsTrue(s.TryGetPosition(u.Id, 0.25f, out var drawn));
+            Assert.AreEqual(target.X, drawn.X, 0.01f);
+            Assert.AreEqual(target.Y, drawn.Y, 0.01f);
+        }
+
+        [Test]
+        public void ShortTeleport_SnapsOnCorrection()
+        {
+            var (world, s) = WalkThreeTicks();
+            var u = world.Units[0];
+            var target = u.Position + new Vector2(0f, 100f);
+
+            var server = new Simulation();
+            using (var r = new BinaryReader(new MemoryStream(WriteBytes(world)))) server.ReadState(r);
+            server.Step();
+            Assert.IsTrue(MasterCore.TryTeleportHero(server, server.Units[0], target));
+
+            using (var r = new BinaryReader(new MemoryStream(WriteBytes(server)))) world.ReadState(r);
+            s.OnCorrected(world);
+
+            Assert.IsTrue(s.TryGetPosition(u.Id, 0.25f, out var drawn));
+            Assert.AreEqual(target.X, drawn.X, 0.01f);
+            Assert.AreEqual(target.Y, drawn.Y, 0.01f);
         }
     }
 }

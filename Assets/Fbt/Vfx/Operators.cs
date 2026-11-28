@@ -132,6 +132,7 @@ namespace Fbt.Vfx
                 var forces = forcesScratch;
                 foreach (var fg in s.Definition.ForceGenerators)
                 {
+                    s.BeginFunctionCall();
                     float k = fg.Strength(s);
                     if (k <= 0f) continue;
                     fg.MovementGravity = g;
@@ -175,6 +176,7 @@ namespace Fbt.Vfx
                     var c = constraints[i];
                     if (settled[i] || c.IsFinal) continue;
                     settled[i] = true;
+                    s.BeginFunctionCall();
                     float k = c.Strength(s);
                     if (k <= 0f) continue;
                     if (c.Apply(s, k))
@@ -188,6 +190,7 @@ namespace Fbt.Vfx
             foreach (var c in constraints)
             {
                 if (!c.IsFinal) continue;
+                s.BeginFunctionCall();
                 float k = c.Strength(s);
                 if (k > 0f) c.Apply(s, k);
             }
@@ -327,7 +330,7 @@ namespace Fbt.Vfx
         public PositionLock(Kv kv) : base(kv)
         {
             // Created by ChatGPT/Codex: preserve the authored CP when the compiled transform is absent.
-            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(kv.Int("m_nControlPointNumber"), true));
+            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nControlPointNumber")), true));
             startMin = kv.Float("m_flStartTime_min", 1f);
             startMax = kv.Float("m_flStartTime_max", 1f);
             startExp = PMath.TruncateToQuarterSteps(kv.Float("m_flStartTime_exp", 1f));

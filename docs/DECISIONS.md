@@ -703,3 +703,27 @@ entry. Read before re-opening a settled question.
   1050 u via `Simulation.HasTrueSight` and `Simulation.IsVisibleToTeam`. `Simulation.ApplyMagicalDamage`
   passes pre-resistance raw damage to `ReactionCharmModifier` thresholds (matching Dota) and brings
   `IkkiW`, `IkkiEE`, `IkkiT`, and `IkkiFF` in line with Dota magical damage (`IkkiQ` remains Pure).
+- 2026-11-28 — Projectile visuals match simulation speed and steer smoothly over terrain (`UnitViews`,
+  `AbilityVisual`, `Fbt/ParticleSpritecard`): remove visual speed overrides on projectile effects so
+  visuals never desync from hitboxes (user decision); sample 5-point median `MapNavGrid.GroundHeight`
+  with clamped lookahead and slope-scaled CP2 speed across all projectiles (both ground and elevated)
+  so shots follow uphill stairs and cliffs cleanly without burying underground or amplifying 32u terrain
+  cracks (~37x cliff/curb extrapolation). Switch `Fbt/ParticleSpritecard` to 16× anisotropic samplers so
+  grazing stretched trails do not alias into sharp red trapezoids. Customize Rin projectile trail files
+  (`Assets/Art/Vfx/Resources/vfx/particles/main/masters/rin/rin_f/rin_projectile_self.vpcf.txt` and
+  `Assets/Art/Vfx/Resources/vfx/particles/main/masters/rin/rin_f/rin_projectile_glow.vpcf.txt`) so the
+  64/s `RenderSprites` trail aligns in 3D via PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL
+  (NormalAlignToCP from SetCPOrientationToPointAtCP) and the glow `RenderTrails` uses
+  PARTICLE_ORIENTATION_SCREEN_ALIGNED instead of flat horizontal WORLD_Z_ALIGNED cards so Rin's
+  trail tilts smoothly along stairs and slopes (`shortcut:` re-running full `VfxImporter` from the
+  Dota addon would overwrite them unless preserved). (Rejected: visual-only speeds — hitbox mismatch;
+  32u slope extrapolation — violent jerks over Fuyuki curbs/seams; far flat-speed CP1 for elevated shots —
+  buried Rin/Kiritsugu projectiles into uphill stairs and cliffs; flat WORLD_Z_ALIGNED sprites — separated
+  into horizontal dashes on stairs; single-particle RenderTrails replacing rin_projectile_self — lost
+  the rich curved sprite-trail feel.)
+- 2026-11-28 — Clean Fuyuki heightmap baking (`FuyukiNavBaker`): remove per-vertex max stamping from
+  height rasterization so triangle edge vertices no longer overhang lower surfaces by 1 cell along sidewalks
+  and bridges, and add a single-pass 1-cell trench bridge after gap-filling to smooth 32u seam ditches at
+  stair/terrain joints while leaving monotonic slopes, cliffs, and rivers untouched. (Rejected: keeping vertex
+  stamping — left 565 walkable sawtooth cells and 39 deep Arena dips; filtering only in `UnitViews` — still
+  left unit feet, `FollowCamera`, and ground VFX dipping on walkable seams.)

@@ -56,6 +56,7 @@ namespace Fbt.View
         readonly Dictionary<string, OverrideMaterial> overrides = new Dictionary<string, OverrideMaterial>();
         readonly Dictionary<Material, Material> own = new Dictionary<Material, Material>();
         readonly List<ModelInstance> instances = new List<ModelInstance>();
+        readonly List<float> materialVarValues = new List<float>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
 
         public VfxModelDrawer(Transform parent, Shader shader)
@@ -90,8 +91,8 @@ namespace Fbt.View
                 if (!(r is RenderModels renderer)) continue;
                 if (!pools.TryGetValue((s, renderer), out var pool)) pools[(s, renderer)] = pool = new Pool();
                 pool.Used.Clear();
-                if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances);
-                else instances.Clear();
+                if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances, materialVarValues);
+                else { instances.Clear(); materialVarValues.Clear(); }
                 foreach (var instance in instances) BindControlPoints(s, instance, Place(pool, renderer, s, instance));
                 foreach (var kv in pool.Copies)
                 {
@@ -216,7 +217,7 @@ namespace Fbt.View
                     for (int v = 0; v < renderer.MaterialVars.Count; v++)
                         if (renderer.MaterialVars[v].Name == material.ThresholdVariable)
                         {
-                            float value = renderer.MaterialVarValues[instance.MaterialVarStart + v];
+                            float value = materialVarValues[instance.MaterialVarStart + v];
                             threshold = material.ThresholdInverted ? 1f - value : value;
                         }
                 block.SetFloat(AlphaTestRefId, threshold);

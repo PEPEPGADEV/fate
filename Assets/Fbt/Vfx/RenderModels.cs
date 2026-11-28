@@ -75,7 +75,7 @@ namespace Fbt.Vfx
         public int Sequence;
         /// <summary>Seconds into <see cref="Sequence"/>.</summary>
         public float Time;
-        /// <summary>Where its m_MaterialVars values start in <see cref="RenderModels.MaterialVarValues"/>.</summary>
+        /// <summary>Where its m_MaterialVars values start in the caller's materialVars buffer.</summary>
         public int MaterialVarStart;
         /// <summary>The particle it is drawn on, for control points bound to particle models.</summary>
         public int ParticleIndex;
@@ -93,13 +93,12 @@ namespace Fbt.Vfx
         readonly List<(string Path, float Weight)> list = new List<(string, float)>();
         readonly List<IParticleModel> models = new List<IParticleModel>();
         public IReadOnlyList<IParticleModel> ResolvedModels => models;
-        readonly Dictionary<IParticleModel, int> inputModels = new Dictionary<IParticleModel, int>();
         int authoredModelCount;
         float totalWeight;
         readonly int modelInputControlPoint = -1;
 
         readonly bool ignoreNormal, orientZ, ignoreRadius, localScale, suppressTint, centerOffset;
-        readonly int modelScaleControlPoint;
+        readonly int modelScaleControlPoint, skinCp;
         readonly VectorInput localOffset, localRotation, componentScale;
         readonly FloatInput manualModelSelection, skin, renderFilter, animationRate;
         /// <summary>m_hOverrideMaterial, or null.</summary>
@@ -114,15 +113,20 @@ namespace Fbt.Vfx
         readonly string sequenceName, activityName;
         /// <summary>m_MaterialVars: material variable names, each read from a particle field.</summary>
         public readonly List<(string Name, Field Field)> MaterialVars = new List<(string, Field)>();
-        /// <summary>The values of <see cref="MaterialVars"/> for the instances of the last <see cref="Fill"/>.</summary>
-        public readonly List<float> MaterialVarValues = new List<float>();
         /// <summary>m_szRenderAttribute's dynamic combo, or null.</summary>
         public readonly (string Name, byte Value)? RenderAttributeCombo;
 
         bool animated, drawInterleaved, posedWhenNotAnimated;
         public bool DrawInterleaved => drawInterleaved;
 
-        sealed class SystemState { public int Column = -1; public bool PosedForAlpha; }
+        sealed class SystemState
+        {
+            public int Column = -1;
+            public bool PosedForAlpha;
+            public readonly List<IParticleModel> InputModels = new List<IParticleModel>();
+            public readonly Dictionary<IParticleModel, int> InputModelMap = new Dictionary<IParticleModel, int>();
+            public readonly List<float> MaterialVarValues = new List<float>();
+        }
 
         public RenderModels(Kv kv) : base(kv)
         {
@@ -135,6 +139,10 @@ namespace Fbt.Vfx
                         modelInputControlPoint = input.Int("m_nControlPoint", -1);
                     input.Ignore("m_NamedValue", "named-value model inputs are not read (VRF TODO)");
                 }
+                else
+                {
+                    modelInputControlPoint = kv.Int("m_nModelCP", -1);
+                }
                 foreach (var o in kv.List("m_ModelList"))
                 {
                     var entry = new Kv(o as Dictionary<string, object>);
@@ -146,6 +154,7 @@ namespace Fbt.Vfx
             {
                 kv.Ignore("m_modelInput", "bloom/water-only model pass is skipped");
                 kv.Ignore("m_ModelList", "bloom/water-only model pass is skipped");
+                kv.Ignore("m_nModelCP", "bloom/water-only model pass is skipped");
             }
 
             ignoreNormal = kv.Bool("m_bIgnoreNormal");
@@ -155,6 +164,7 @@ namespace Fbt.Vfx
             suppressTint = kv.Bool("m_bSuppressTint");
             centerOffset = kv.Bool("m_bCenterOffset");
             modelScaleControlPoint = kv.Int("m_nModelScaleCP", -1);
+            skinCp = kv.Int("m_nSkinCP", -1);
             localOffset = kv.VectorInput("m_vecLocalOffset", Vector3.Zero);
             localRotation = kv.VectorInput("m_vecLocalRotation", Vector3.Zero);
             componentScale = kv.VectorInput("m_vecComponentScale", Vector3.One);
@@ -168,7 +178,10 @@ namespace Fbt.Vfx
 
             bodyGroupField = kv.Field("m_nBodyGroupField", Field.SequenceNumber);
             subModelField = kv.Field("m_nSubModelField", Field.ScratchFloat);
-            subModelFieldType = kv.Enum("m_nSubModelFieldType", RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL);
+            bool useRawMeshGroup = kv.Bool("m_bUseRawMeshGroup");
+            subModelFieldType = kv.Has("m_nSubModelFieldType")
+                ? kv.Enum("m_nSubModelFieldType", RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL)
+                : useRawMeshGroup ? RenderModelSubModelFieldType.SUBMODEL_AS_MESHGROUP_MASK : RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL;
 
             animatedAuthored = kv.Bool("m_bAnimated");
             animationRate = kv.FloatInput("m_flAnimationRate", 30f);
@@ -193,8 +206,6 @@ namespace Fbt.Vfx
             }
 
             DisableShadows = kv.Bool("m_bDisableShadows");
-            kv.Ignore("m_bUseRawMeshGroup", "not read by VRF; mesh groups come from the sub-model field");
-            kv.Ignore("m_nModelCP", "older field the current schema replaced with m_modelInput; VRF does not read it");
             kv.Ignore("m_bAcceptsDecals", "no decals in this game");
             kv.Ignore("m_bAllowApproximateTransforms", "only saves updating a model that barely moved");
 
@@ -208,7 +219,6 @@ namespace Fbt.Vfx
         public void Resolve(Func<string, IParticleModel> load)
         {
             models.Clear();
-            inputModels.Clear();
             totalWeight = 0f;
             foreach (var (path, weight) in list)
             {
@@ -253,7 +263,7 @@ namespace Fbt.Vfx
         /// <summary>VRF InitializeParticles: each new particle picks its model once, kept for its life.</summary>
         public override void InitializeParticles(ParticleSystem s, int first)
         {
-            if (models.Count == 0 && modelInputControlPoint < 0) return;
+            if (authoredModelCount == 0 && modelInputControlPoint < 0) return;
             var b = s.Particles;
             var st = s.State<SystemState>(this);
             if (st.Column < 0) st.Column = b.AddColumn(-1f);
@@ -261,20 +271,24 @@ namespace Fbt.Vfx
             // The selection is evaluated for every new particle before any pick draws.
             var manual = new int[b.Count - first];
             for (int i = first; i < b.Count; i++) manual[i - first] = (int)manualModelSelection.Eval(s, i);
-            for (int i = first; i < b.Count; i++) column[i] = PickModel(manual[i - first], s);
+            for (int i = first; i < b.Count; i++) column[i] = PickModel(manual[i - first], s, st);
         }
 
-        int PickModel(int manual, ParticleSystem s)
+        int PickModel(int manual, ParticleSystem s, SystemState st)
         {
-            if (modelInputControlPoint >= 0 && s.ControlPoint(modelInputControlPoint).Model is IParticleModel input)
-                return InputModelIndex(input);
+            if (modelInputControlPoint >= 0)
+            {
+                var cp = s.ControlPoint(modelInputControlPoint);
+                var input = cp.ModelObject?.Model ?? cp.Model;
+                if (input != null) return InputModelIndex(st, input);
+            }
             if ((uint)manual < (uint)authoredModelCount) return models[manual] != null ? manual : -1;
             if (totalWeight <= 0f) return -1;
             float pick = s.Random.Next01() * totalWeight;
             int picked = -1;
-            for (int i = 0; i < models.Count; i++)
+            for (int i = 0; i < authoredModelCount; i++)
             {
-                if (models[i] == null || i >= authoredModelCount || list[i].Weight <= 0f) continue;
+                if (models[i] == null || list[i].Weight <= 0f) continue;
                 picked = i;
                 pick -= list[i].Weight;
                 if (pick <= 0f) break;
@@ -282,24 +296,35 @@ namespace Fbt.Vfx
             return picked;
         }
 
-        int InputModelIndex(IParticleModel model)
+        int InputModelIndex(SystemState st, IParticleModel model)
         {
-            if (!inputModels.TryGetValue(model, out int index))
+            if (!st.InputModelMap.TryGetValue(model, out int index))
             {
-                index = models.Count;
-                inputModels.Add(model, index);
-                models.Add(model);
+                index = st.InputModels.Count;
+                st.InputModelMap.Add(model, index);
+                st.InputModels.Add(model);
             }
-            return index;
+            return authoredModelCount + index;
+        }
+
+        IParticleModel ResolveModel(SystemState st, int index)
+        {
+            if ((uint)index < (uint)authoredModelCount) return models[index];
+            int inputIndex = index - authoredModelCount;
+            return (uint)inputIndex < (uint)st.InputModels.Count ? st.InputModels[inputIndex] : null;
         }
 
         /// <summary>VRF Act: one instance per particle that has a model, in particle order.</summary>
-        public void Fill(ParticleSystem s, RenderContext ctx, List<ModelInstance> into)
+        public void Fill(ParticleSystem s, RenderContext ctx, List<ModelInstance> into) =>
+            Fill(s, ctx, into, s.State<SystemState>(this).MaterialVarValues);
+
+        /// <summary>VRF Act: one instance per particle that has a model, writing MaterialVars into <paramref name="materialVars"/> if non-null.</summary>
+        public void Fill(ParticleSystem s, RenderContext ctx, List<ModelInstance> into, List<float> materialVars)
         {
             into.Clear();
-            MaterialVarValues.Clear();
+            materialVars?.Clear();
             var st = s.State<SystemState>(this);
-            if (models.Count == 0 || st.Column < 0) return;
+            if ((authoredModelCount == 0 && st.InputModels.Count == 0) || st.Column < 0) return;
             var b = s.Particles;
             var column = b.Column(st.Column);
             var scales = EvaluateScales(s, ctx, false);
@@ -321,11 +346,10 @@ namespace Fbt.Vfx
 
             for (int i = 0; i < b.Count; i++)
             {
-                int modelIndex = (int)column[i];
-                if (modelIndex < 0 || modelIndex >= models.Count || models[modelIndex] == null) continue;
-                var model = models[modelIndex];
+                var model = ResolveModel(st, (int)column[i]);
+                if (model == null) continue;
 
-                int skinIndex = (int)skin.Eval(s, i);
+                int skinIndex = skinCp >= 0 ? (int)s.ControlPoint(skinCp).Position.X : (int)skin.Eval(s, i);
                 var rotation = localRotation.Eval(s, i);
                 var scale = componentScale.Eval(s, i) * cpScale
                     * (ignoreRadius ? 1f : Math.Max(PMath.FloatEpsilon, radii[i] * scales.Radius));
@@ -345,7 +369,7 @@ namespace Fbt.Vfx
                     Skin = (uint)skinIndex < (uint)model.MaterialGroups.Count ? skinIndex : 0,
                     MeshGroupMask = SelectMeshGroups(model, b, i),
                     Sequence = -1,
-                    MaterialVarStart = MaterialVarValues.Count,
+                    MaterialVarStart = materialVars?.Count ?? 0,
                     ParticleIndex = i,
                     Visible = renderFilter.Eval(s, i) >= 1f,
                 };
@@ -354,8 +378,9 @@ namespace Fbt.Vfx
                     instance.Sequence = FindSequence(model, b, i);
                     if (instance.Sequence >= 0) instance.Time = PoseTime(s, model, instance.Sequence, i);
                 }
-                foreach (var (_, field) in MaterialVars)
-                    MaterialVarValues.Add(Fields.IsScalar(field) ? b.Floats(field)[i] : 0f);
+                if (materialVars != null)
+                    foreach (var (_, field) in MaterialVars)
+                        materialVars.Add(Fields.IsScalar(field) ? b.Floats(field)[i] : 0f);
                 into.Add(instance);
             }
         }
@@ -416,7 +441,7 @@ namespace Fbt.Vfx
                     mask = WithMeshGroup(mask, model, (int)subModel);
                     break;
                 case RenderModelSubModelFieldType.SUBMODEL_AS_MESHGROUP_MASK:
-                    mask = (ulong)subModel;
+                    mask = float.IsFinite(subModel) && subModel >= 0f ? (ulong)subModel : 0UL;
                     break;
             }
             return mask;
@@ -441,8 +466,8 @@ namespace Fbt.Vfx
 
         static ulong WithChoice(ulong mask, int[] group, int meshGroup)
         {
-            foreach (var g in group) if (g < 64) mask &= ~(1UL << g);
-            if (meshGroup < 64) mask |= 1UL << meshGroup;
+            foreach (var g in group) if ((uint)g < 64) mask &= ~(1UL << g);
+            if ((uint)meshGroup < 64) mask |= 1UL << meshGroup;
             return mask;
         }
 

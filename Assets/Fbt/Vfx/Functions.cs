@@ -400,9 +400,12 @@ namespace Fbt.Vfx
         public override void Restart(ParticleSystem s)
         {
             var st = Get(s);
+            st.Stopped = false;
+            st.ForcePending = false;
             st.Duration = duration.Eval(s);
             if (!IsFinite(st)) return;
-            st.WindowStart = s.Age + startTime.Eval(s); st.Accumulator = 0d; st.Emitted = 0; st.TimeBase = s.Age;
+            float timeBase = s.IsEndCapChild ? 0f : s.Age;
+            st.WindowStart = timeBase + startTime.Eval(s); st.Accumulator = 0d; st.Emitted = 0; st.TimeBase = timeBase;
         }
 
         public override bool MayCreateMoreParticles(ParticleSystem s)

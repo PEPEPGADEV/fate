@@ -37,6 +37,7 @@ namespace Fbt.View
             public Transform Attachment;
             /// <summary>True when <see cref="Attachment"/> is an imported VMDL bone child (FBX bone space: -X forward, +Y left, +Z up).</summary>
             public bool AttachmentIsBone;
+            internal bool AttachmentPositionOnly;
 
             /// <summary>Moves a control point (Unity entity space: +Z forward, +Y up); the model bound to it stays.</summary>
             public void SetControlPoint(int index, Vector3 position, Quaternion rotation)
@@ -180,6 +181,7 @@ namespace Fbt.View
             public MaterialPropertyBlock Block;
             public Texture2D BaseTexture;
             public GraphicsBuffer BoundBuffer;
+            public Texture2D BoundSheet;
             public byte Variant;
         }
 
@@ -187,6 +189,7 @@ namespace Fbt.View
         sealed class CameraBatch
         {
             public GraphicsBuffer CardBuffer, TrailBuffer, RopeBuffer;
+            public Texture2D BoundSheet;
             public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
@@ -212,6 +215,7 @@ namespace Fbt.View
                 CardBuffer?.Release(); CardBuffer = null;
                 TrailBuffer?.Release(); TrailBuffer = null;
                 RopeBuffer?.Release(); RopeBuffer = null;
+                BoundSheet = null;
                 StaticBlocks.Clear();
             }
         }
@@ -539,7 +543,8 @@ namespace Fbt.View
                 // Created by ChatGPT/Codex: CP0 follows the current sword/hit-location pose before particles step.
                 if (effect.Attachment != null)
                 {
-                    if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
+                    if (effect.AttachmentPositionOnly) effect.System.SetControlPointPosition(0, ToSource(effect.Attachment.position));
+                    else if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
                     else effect.SetControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
                 }
                 if (dt > 0f)

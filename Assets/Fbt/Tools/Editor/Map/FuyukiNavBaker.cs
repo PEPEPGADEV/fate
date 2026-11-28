@@ -158,6 +158,7 @@ namespace Fbt.Tools
 
             var rawHhit = (byte[])hhit.Clone();
             FillMissingHeights(hgrid, hhit, hw, hh);
+            BridgeSingleCellTrenches(hgrid, hw, hh);
 
             var addedStairCorridor = BuildAddedStairCorridorMask(ox, oy, navW, navH, cell, nativeRiverStairs);
             foreach (var e in arenaBlockMeshes)
@@ -488,23 +489,7 @@ namespace Fbt.Tools
                     }
                 }
             }
-            StampVertex(x0, y0, z0, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
-            StampVertex(x1, y1, z1, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
-            StampVertex(x2, y2, z2, ox, oy, hw, hh, hcell, hgrid, hhit, passageH, stairH);
-        }
-
-        static void StampVertex(float vx, float vy, float vz, float ox, float oy, int hw, int hh, float hcell,
-            float[] hgrid, byte[] hhit, byte[] passageH, byte[] stairH)
-        {
-            int vc = Mathf.FloorToInt((vx - ox) / hcell);
-            int vr = Mathf.FloorToInt((vy - oy) / hcell);
-            if (vc >= 0 && vc < hw && vr >= 0 && vr < hh)
-            {
-                int idx = vr * hw + vc;
-                if (vz > hgrid[idx]) { hgrid[idx] = vz; hhit[idx] = 1; }
-                if (passageH != null) passageH[idx] = 1;
-                if (stairH != null) stairH[idx] = 1;
-            }
+            // Center-only sampling avoids 1-cell sawtooth overhang from edge vertices onto lower layers.
         }
 
         static void FillMissingHeights(float[] hgrid, byte[] hhit, int hw, int hh)
@@ -528,6 +513,28 @@ namespace Fbt.Tools
                     if (nc < 0 || nr < 0 || nc >= hw || nr >= hh) continue;
                     int ni = nr * hw + nc;
                     if (hhit[ni] == 0) { hhit[ni] = 1; hgrid[ni] = val; queue[qt++] = ni; }
+                }
+            }
+        }
+
+        static void BridgeSingleCellTrenches(float[] hgrid, int hw, int hh)
+        {
+            var src = (float[])hgrid.Clone();
+            for (int r = 1; r < hh - 1; r++)
+            {
+                int rowOff = r * hw;
+                for (int c = 1; c < hw - 1; c++)
+                {
+                    int idx = rowOff + c;
+                    float h = src[idx];
+                    float hL = src[idx - 1], hR = src[idx + 1];
+                    float hD = src[idx - hw], hU = src[idx + hw];
+                    bool dipX = Mathf.Abs(hL - hR) <= 24f && Mathf.Min(hL, hR) - h > 16f;
+                    bool dipY = Mathf.Abs(hD - hU) <= 24f && Mathf.Min(hD, hU) - h > 16f;
+                    if (!dipX && !dipY) continue;
+                    hgrid[idx] = dipX && dipY
+                        ? Mathf.Max(0.5f * (hL + hR), 0.5f * (hD + hU))
+                        : (dipX ? 0.5f * (hL + hR) : 0.5f * (hD + hU));
                 }
             }
         }

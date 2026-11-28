@@ -22,7 +22,10 @@ namespace Fbt.Vfx
             forceAmountMin = kv.FloatInput("m_fForceAmountMin", 0f);
             applyMinForce = kv.Bool("m_bApplyMinForce");
             falloff = kv.Float("m_fFalloffPower", 2f);
-            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(0, useOrientation: false));
+            int cp = kv.Int("m_nControlPointNumber");
+            bool scaleLocal = kv.Bool("m_bScaleLocal");
+            var defTransform = (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, scaleLocal) : TransformInput.Identity;
+            transform = kv.TransformInput("m_TransformInput", defTransform);
         }
 
         public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)

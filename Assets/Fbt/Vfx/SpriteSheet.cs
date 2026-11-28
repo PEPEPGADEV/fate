@@ -180,10 +180,12 @@ namespace Fbt.Vfx
             if (started < count)
             {
                 int from = started - 1;
-                return new Sample(from, started, (sample - startTimes[from]) / (startTimes[started] - startTimes[from]));
+                float span = startTimes[started] - startTimes[from];
+                return new Sample(from, started, span != 0f ? (sample - startTimes[from]) / span : 0f);
             }
             if (clamp) return new Sample(count > 1 ? count - 2 : last, last, 1f);
-            return new Sample(last, 0, (sample - startTimes[last]) / (timelineScale - startTimes[last] + startTimes[0]));
+            float wrapSpan = timelineScale - startTimes[last] + startTimes[0];
+            return new Sample(last, 0, wrapSpan != 0f ? (sample - startTimes[last]) / wrapSpan : 0f);
         }
 
         // A frame keeps only its first image here (the importer writes one image per frame).
@@ -191,6 +193,7 @@ namespace Fbt.Vfx
         {
             var umin = new Vector2(f.Uncropped.X, f.Uncropped.Y);
             var size = new Vector2(f.Uncropped.Z, f.Uncropped.W) - umin;
+            if (size.X <= 0f || size.Y <= 0f) return (Vector2.Zero, Vector2.One);
             return ((new Vector2(f.Cropped.X, f.Cropped.Y) - umin) / size, (new Vector2(f.Cropped.Z, f.Cropped.W) - umin) / size);
         }
 
@@ -200,7 +203,7 @@ namespace Fbt.Vfx
             return umin + tilePoint * (new Vector2(f.Uncropped.Z, f.Uncropped.W) - umin);
         }
 
-        static ushort ToUnorm16(float value) => (ushort)(int)(value * ushort.MaxValue);
+        static ushort ToUnorm16(float value) => !float.IsFinite(value) ? (ushort)0 : (ushort)(int)(Math.Clamp(value, 0f, 1f) * ushort.MaxValue);
 
         void SetRect(int row, int column, Vector2 min, Vector2 max) =>
             SetTexel(row, column, ToUnorm16(min.X), ToUnorm16(min.Y), ToUnorm16(max.X), ToUnorm16(max.Y));

@@ -76,7 +76,7 @@ namespace Fbt.Vfx
         static readonly object[] keys = Keys();
         static object[] Keys() { var k = new object[ParticleSystem.MaxControlPoints]; for (int i = 0; i < k.Length; i++) k[i] = new object(); return k; }
         public ParticleHitbox[] Current = Array.Empty<ParticleHitbox>(), Previous = Array.Empty<ParticleHitbox>();
-        public int Count, PreviousCount;
+        public int Count, PreviousCount, RestartGeneration;
         public float Time = -1f, PreviousTime = -1f, TotalVolume;
         Matrix4x4[] pose = Array.Empty<Matrix4x4>();
         public bool Stable => Count > 0 && Count == PreviousCount;
@@ -85,12 +85,13 @@ namespace Fbt.Vfx
         {
             if ((uint)cp >= ParticleSystem.MaxControlPoints) return null;
             var cache = s.State<ModelHitboxCache>(keys[cp]);
-            if (cache.Time != s.Age) cache.Update(s, cp, set, bones, volumes);
+            if (cache.Time != s.Age || cache.RestartGeneration != s.RestartGeneration) cache.Update(s, cp, set, bones, volumes);
             return cache;
         }
 
         void Update(ParticleSystem s, int index, string set, bool bones, bool volumes)
         {
+            if (RestartGeneration != s.RestartGeneration) { RestartGeneration = s.RestartGeneration; Count = 0; Time = -1f; }
             PreviousCount = Count; PreviousTime = Time; Time = s.Age; Count = 0; TotalVolume = 0f;
             (Current, Previous) = (Previous, Current);
             var cp = s.ControlPoint(index);

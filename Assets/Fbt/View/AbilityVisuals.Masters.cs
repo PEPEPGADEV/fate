@@ -110,7 +110,6 @@ namespace Fbt.View
             Title = "Выстрел Истока",
             ProjectileEffect = KiritsuguBulletEffect,
             ProjectileHeight = 160f,
-            ProjectileVisualSpeed = 3500f,
             ProjectileStopOnDestroy = true,
             DescribeWithUnit = (a, u) => a is KiritsuguShot s
                 ? u?.MasterUpgraded == true
@@ -125,7 +124,6 @@ namespace Fbt.View
             Title = "Шквал Гандра",
             ProjectileEffect = RinShotEffect,
             ProjectileHeight = 160f,
-            ProjectileVisualSpeed = 2500f,
             ProjectileStopOnDestroy = true,
             DescribeWithUnit = (a, u) => a is RinBarrage r
                 ? $"Рин отпрыгивает назад и выпускает 4 изогнутых выстрела LVL {(u?.MasterUpgraded == true ? r.UpgradedCombatLevel : r.CombatLevel)} по {r.IntMultiplier:0.#} × ИНТ маг. урона с отталкиванием." +
@@ -176,7 +174,6 @@ namespace Fbt.View
             Title = "Кошачий бросок",
             ProjectileEffect = LenCloneEffect,
             ProjectileHeight = 0f,
-            ProjectileVisualSpeed = 100f,
             ProjectileStopOnDestroy = true,
             Describe = _ => "Стремительный прыжок кошки Лен к точке атаки.",
         };

@@ -26,7 +26,7 @@ namespace Fbt.Vfx
             {
                 float a = min.Eval(s, i), z = max.Eval(s, i), distance = ((origin - pos[i]) * scale).Length();
                 if (active && (distance < a || distance > z)) continue;
-                if (los) distance = DistanceBetweenCPsToCP.Trace(origin, pos[i], distance, trace.Eval(s, i), losScale);
+                if (los) distance = DistanceBetweenCPsToCP.Trace(s, origin, pos[i], distance, trace.Eval(s, i), losScale);
                 float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
                 if (Fields.IsAlpha(field)) { x = Math.Clamp(x, 0f, 1f); y = Math.Clamp(y, 0f, 1f); }
                 float value = Functions.RemapClamped(distance, a, z, x, y);
@@ -53,7 +53,7 @@ namespace Fbt.Vfx
             var state = s.State<State>(this); if (once && state.Done) return; state.Done = true;
             var a = s.ControlPoint(start).Position; var z = s.ControlPoint(end).Position;
             float distance = Vector3.Distance(a, z);
-            if (los) distance = Trace(a, z, distance, trace, losScale);
+            if (los) distance = Trace(s, a, z, distance, trace, losScale);
             float value = Functions.RemapClamped(distance, min, max, outMin, outMax);
             var target = s;
             if (parent == "PARTICLE_SET_PARENT_IMMEDIATE" && s.Parent != null) target = s.Parent;
@@ -62,14 +62,18 @@ namespace Fbt.Vfx
             if (component == 0) position.X = value; else if (component == 1) position.Y = value; else position.Z = value;
             target.SetControlPointPosition(output, position);
         }
-        // shortcut: LOS sees the arena floor only; use scene collision when the arena gains obstacles.
-        internal static float Trace(Vector3 start, Vector3 end, float distance, float maximum, float scale)
+        // shortcut: LOS sees the ground heightfield only; use scene collision when the arena gains obstacles.
+        internal static float Trace(ParticleSystem s, Vector3 start, Vector3 end, float distance, float maximum, float scale)
         {
             var ray = end - start;
             if (maximum > 0f && distance > maximum && ray.LengthSquared() > 0f) end = start + Vector3.Normalize(ray) * maximum;
-            if (start.Z <= 0f || end.Z > 0f) return distance;
-            float dz = end.Z - start.Z;
-            float t = dz == 0f ? -1f : -start.Z / dz;
+            var lookup = s.GroundHeight;
+            float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
+            float ge = lookup != null ? lookup(end.X, end.Y) : 0f;
+            if (start.Z <= gs || end.Z > ge) return distance;
+            float d0 = start.Z - gs;
+            float d1 = ge - end.Z;
+            float t = d0 / MathF.Max(d0 + d1, 1e-6f);
             return t > 0f && t < 1f ? distance * t * scale : distance;
         }
     }
@@ -108,7 +112,7 @@ namespace Fbt.Vfx
                     if (!between) { low *= low; high *= high; }
                     bool allowed = between || !active || distance >= low && distance <= high;
                     pass[i - block] = allowed; any |= allowed;
-                    if (los && allowed) distance = DistanceBetweenCPsToCP.Trace(a, between ? z : positions[i], distance, trace, losScale);
+                    if (los && allowed) distance = DistanceBetweenCPsToCP.Trace(s, a, between ? z : positions[i], distance, trace, losScale);
                     float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
                     if (!between && Fields.IsAlpha(field)) { x = Math.Clamp(x, 0f, 1f); y = Math.Clamp(y, 0f, 1f); }
                     remapped[i - block] = Functions.RemapClamped(distance, low, high, x, y);
@@ -147,7 +151,7 @@ namespace Fbt.Vfx
         public RandomSecondSequence(Kv kv) : base(kv) { min = kv.Int("m_nSequenceMin"); max = kv.Int("m_nSequenceMax"); }
         public override ulong WrittenFields => Mask(Field.SecondSequenceNumber);
         public override void Initialize(ParticleSystem s, int first)
-        { var values = s.Particles.Floats(Field.SecondSequenceNumber); for (int i = first; i < s.Particles.Count; i++) values[i] = min + s.Random.NextIndex(max - min + 1); }
+        { var values = s.Particles.Floats(Field.SecondSequenceNumber); for (int i = first; i < s.Particles.Count; i++) values[i] = max >= min ? min + s.Random.NextIndex(max - min + 1) : min; }
     }
 
     sealed class RemapSpeed : Operator
@@ -192,7 +196,7 @@ namespace Fbt.Vfx
         public override void Restart(ParticleSystem s)
         {
             s.ResetState(this);
-            if (Math.Max(0f, duration.Eval(s)) != 0f) s.State<State>(this).TimeBase = s.Age;
+            if (Math.Max(0f, duration.Eval(s)) != 0f) s.State<State>(this).TimeBase = s.IsEndCapChild ? 0f : s.Age;
         }
         public override void StopEmission(ParticleSystem s) => s.State<State>(this).Stopped = true;
         public override bool MayCreateMoreParticles(ParticleSystem s)

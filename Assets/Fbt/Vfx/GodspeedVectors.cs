@@ -71,11 +71,11 @@ namespace Fbt.Vfx
             if (interp > 0f)
             {
                 var state = s.State<State>(this);
-                if (!state.Started) { state.Started = true; state.Last = -input; }
+                if (!state.Started) { state.Started = true; state.Start = s.Age; state.Last = input; }
                 else
                 {
                     float until = state.Start + interp;
-                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; }
+                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; until = state.Start + interp; }
                     blend = Functions.RemapClamped(s.Age, state.Start, until, 0f, 1f);
                 }
             }
@@ -137,7 +137,9 @@ namespace Fbt.Vfx
         public CreateInEpitrochoid(Kv kv) : base(kv)
         {
             x = Math.Clamp(kv.Int("m_nComponent1"), -1, 2); y = Math.Clamp(kv.Int("m_nComponent2", 1), -1, 2);
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0); density = kv.FloatInput("m_flParticleDensity", 10f);
+            int cp = kv.Int("m_nControlPointNumber");
+            transform = kv.TransformInput("m_TransformInput", (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, true) : TransformInput.Identity);
+            density = kv.FloatInput("m_flParticleDensity", 10f);
             offset = kv.FloatInput("m_flOffset", 4f); radius1 = kv.FloatInput("m_flRadius1", 40f); radius2 = kv.FloatInput("m_flRadius2", 24f);
             useCount = kv.Bool("m_bUseCount"); local = kv.Bool("m_bUseLocalCoords"); add = kv.Bool("m_bOffsetExistingPos");
         }

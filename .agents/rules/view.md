@@ -44,3 +44,6 @@ Scope: `Assets/Fbt/View`
   `GameHud.cs`), `[DefaultExecutionOrder]`, and `[SerializeField]` intact; split large View
   files into `partial` files (≤ 700 lines), check `docs/API_INDEX.md` first, and keep hero names
   out of `HeroPanel` and `GameHud`.
+- Projectile VFX in `UnitViews.Events.cs` must use simulation speed (never override CP2.x with fake
+  visual speeds) and steer CP1 via 5-sample median ground height + clamped lookahead with
+  slope-scaled CP2 speed across all projectiles, never 32u extrapolation or far flat targets.

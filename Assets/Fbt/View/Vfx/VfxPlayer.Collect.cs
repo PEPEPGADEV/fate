@@ -243,9 +243,10 @@ namespace Fbt.View
             bool trailChanged = Upload(ref batch.TrailBuffer, batch.Trails, TrailStride);
             bool ropeChanged = Upload(ref batch.RopeBuffer, batch.Ropes, RopeStride);
             bool sheetChanged = UploadSheetCache();
+            bool sheetRebind = sheetChanged || !ReferenceEquals(batch.BoundSheet, sheetTexture);
 
             // Rebind cached static blocks when a GraphicsBuffer or sheetTexture was created or grew; dynamic draws bind every frame.
-            if (cardChanged || trailChanged || ropeChanged || sheetChanged)
+            if (cardChanged || trailChanged || ropeChanged || sheetRebind)
             {
                 foreach (var entry in batch.StaticBlocks.Values)
                 {
@@ -255,8 +256,13 @@ namespace Fbt.View
                         entry.Block.SetBuffer(IdRecords, buf);
                         entry.BoundBuffer = buf;
                     }
-                    if (sheetTexture != null) entry.Block.SetTexture(IdSheetCache, sheetTexture);
+                    if (sheetTexture != null && !ReferenceEquals(entry.BoundSheet, sheetTexture))
+                    {
+                        entry.Block.SetTexture(IdSheetCache, sheetTexture);
+                        entry.BoundSheet = sheetTexture;
+                    }
                 }
+                batch.BoundSheet = sheetTexture;
             }
             for (int i = 0; i < batch.Draws.Count; i++)
             {
@@ -390,7 +396,12 @@ namespace Fbt.View
                 entry.BoundBuffer = existingBuf;
             }
             else entry.BoundBuffer = null;
-            if (sheetTexture != null) entry.Block.SetTexture(IdSheetCache, sheetTexture);
+            if (sheetTexture != null)
+            {
+                entry.Block.SetTexture(IdSheetCache, sheetTexture);
+                entry.BoundSheet = sheetTexture;
+            }
+            else entry.BoundSheet = null;
             batch.StaticBlocks[card] = entry;
             return entry;
         }

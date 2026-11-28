@@ -448,7 +448,7 @@ namespace Fbt.Vfx
                     ParticleIndex = i,
                     SegmentBits = segments != null ? BitConverter.SingleToInt32Bits(segments[i]) : cSegBits,
                     Position = pos != null ? pos[i] : cPos,
-                    Radius = (radii != null ? radii[i] : cRadius) * scales.Radius,
+                    Radius = (radii != null ? radii[i] : cRadius) * (scales.Radius < 0f ? 1f : scales.Radius),
                     Color = new Vector3(cr, cg, cb),
                     Alpha = ca,
                     Orientation = orient != null ? orient[i] : cOrient,

@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace Fbt.Vfx
 {
-    /// <summary>VRF PositionPlaceOnGround, tracing against the arena's ground plane z = 0 (the only geometry).</summary>
+    /// <summary>VRF PositionPlaceOnGround, tracing against <see cref="ParticleSystem.GroundHeight"/> (z = 0 fallback).</summary>
     sealed class PositionPlaceOnGround : Initializer
     {
         const float StartBackoff = 0.1f;
@@ -36,13 +36,32 @@ namespace Fbt.Vfx
         public override ulong WrittenFields => Mask(attribute) | Mask(Field.LifeDuration)
             | (attribute == Field.Position ? Mask(Field.PositionPrevious) : 0) | (setNormal ? Mask(normalAttribute) : 0);
 
-        /// <summary>A ray against z = 0, hit only when it starts above and crosses it.</summary>
-        static bool TraceGround(Vector3 start, Vector3 end, out float fraction)
+        /// <summary>A ray against the ground heightfield (z = 0 fallback); lifts slightly-submerged slope points onto GroundHeight.</summary>
+        static bool TraceGround(Func<float, float, float> lookup, Vector3 start, Vector3 end, out float fraction)
         {
             fraction = 1f;
-            if (start.Z <= 0f || end.Z > 0f) return false;
-            fraction = start.Z / (start.Z - end.Z);
+            float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
+            float ge = lookup != null ? lookup(end.X, end.Y) : 0f;
+            if (end.Z > ge) return false;
+            if (start.Z <= gs)
+            {
+                float span = start.Z - end.Z;
+                if (lookup == null || span <= 1e-6f || gs - start.Z > span) return false;
+                fraction = (start.Z - gs) / span;
+                return true;
+            }
+            float d0 = start.Z - gs;
+            float d1 = ge - end.Z;
+            fraction = d0 / MathF.Max(d0 + d1, 1e-6f);
             return true;
+        }
+
+        static Vector3 GroundNormal(Func<float, float, float> lookup, float x, float y)
+        {
+            const float eps = 8f;
+            float hx = lookup(x + eps, y) - lookup(x - eps, y);
+            float hy = lookup(x, y + eps) - lookup(x, y - eps);
+            return Vector3.Normalize(new Vector3(-hx, -hy, 2f * eps));
         }
 
         public override void Initialize(ParticleSystem s, int first)
@@ -50,6 +69,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             if (!Fields.IsVector(attribute)) return;
             var direction = Init.SafeNormalize(traceDir.Eval(s, first));
+            var lookup = s.GroundHeight;
             var life = b.Floats(Field.LifeDuration);
             var radius = b.Floats(Field.Radius);
             var values = b.Vectors(attribute);
@@ -63,7 +83,7 @@ namespace Fbt.Vfx
                 float length = maxTraceLength.Eval(s, i);
                 var start = value - direction * StartBackoff;
                 var end = start + direction * length;
-                bool hit = TraceGround(start, end, out float fraction);
+                bool hit = TraceGround(lookup, start, end, out float fraction);
                 var hitNormal = hit ? Vector3.UnitZ : Vector3.Zero;
                 if (!hit)
                 {
@@ -74,6 +94,11 @@ namespace Fbt.Vfx
                         if (normals != null) normals[i] = hitNormal;
                         continue;
                     }
+                }
+                else if (normals != null && lookup != null)
+                {
+                    var hitPos = start + direction * (length * fraction);
+                    hitNormal = GroundNormal(lookup, hitPos.X, hitPos.Y);
                 }
                 if (offsetByRadius != 0f) pullBack += offsetByRadius * radius[i];
                 if (preserveOffsetCp > -1) pullBack += start.Z - preservedHeight;
@@ -104,8 +129,10 @@ namespace Fbt.Vfx
             absVal = kv.Vec("m_vecAbsVal");
             absValInv = kv.Vec("m_vecAbsValInv");
             ignoreDt = kv.Bool("m_bIgnoreDt");
-            // Created by ChatGPT/Codex: legacy local velocity uses CP0 orientation, as an explicit transform does.
-            transform = kv.TransformInput("m_TransformInput", kv.Bool("m_bLocalSpace") ? TransformInput.Cp0 : TransformInput.Identity);
+            int localCp = kv.Int("m_nControlPointNumber");
+            transform = kv.TransformInput("m_TransformInput", kv.Bool("m_bLocalSpace")
+                ? ((uint)localCp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(localCp, true) : TransformInput.Identity)
+                : TransformInput.Identity);
         }
 
         public override ulong WrittenFields => Mask(Field.PositionPrevious);
@@ -168,10 +195,12 @@ namespace Fbt.Vfx
             invert = kv.Bool("m_bInvert");
             wrap = kv.Bool("m_bWrap");
             bias = kv.Float("m_flRemapBias", 0.5f);
-            scaleCp = Math.Clamp(kv.Int("m_nScaleControlPoint", -1), -1, ParticleSystem.MaxControlPoints);
+            scaleCp = Math.Clamp(kv.Int("m_nScaleControlPoint", -1), -1, ParticleSystem.MaxControlPoints - 1);
             scaleCpField = Math.Clamp(kv.Int("m_nScaleControlPointField"), -1, 2);
             method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
         }
+
+        internal int ScaleControlPoint => scaleCp;
 
         public override ulong WrittenFields => Mask(output);
 
@@ -459,17 +488,23 @@ namespace Fbt.Vfx
         static readonly float GoldenAngle = (3f - MathF.Sqrt(5f)) * MathF.PI;
         readonly TransformInput transform;
         readonly FloatInput density, initialRadius, initialSpeedMin, initialSpeedMax;
+        readonly int overrideCp;
         readonly bool useParticleCount;
         sealed class SpiralState { public int Index; public float Azimuth; public float Height = 1f; }
 
         public CreateSpiralSphere(Kv kv) : base(kv)
         {
-            transform = kv.Has("m_TransformInput")
-                ? kv.TransformInput("m_TransformInput", TransformInput.Cp0)
-                : kv.TransformInput("m_nControlPointNumber", TransformInput.Cp0);
+            if (kv.Has("m_TransformInput"))
+                transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            else
+            {
+                int cp = kv.Int("m_nControlPointNumber");
+                transform = (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, true) : TransformInput.Identity;
+            }
             density = kv.Has("m_flDensity")
                 ? kv.FloatInput("m_flDensity", 0f)
                 : kv.FloatInput("m_nDensity", 0f);
+            overrideCp = kv.Int("m_nOverrideCP", -1);
             initialRadius = kv.FloatInput("m_flInitialRadius", 0f);
             initialSpeedMin = kv.FloatInput("m_flInitialSpeedMin", 0f);
             initialSpeedMax = kv.FloatInput("m_flInitialSpeedMax", 0f);
@@ -485,14 +520,14 @@ namespace Fbt.Vfx
             var st = s.State<SpiralState>(this);
             int runLen = b.Count - first;
             float densityScale = useParticleCount ? runLen : 1f;
+            var ov = overrideCp != -1 ? s.ControlPoint(overrideCp).Position : Vector3.One;
             var created = b.Floats(Field.CreationTime);
             var pos = b.Vectors(Field.Position);
-            var prev = b.Vectors(Field.PositionPrevious);
-            bool writePrev = (WrittenFields & Mask(Field.PositionPrevious)) != 0;
+            var prev = s.IsUnwritten(Field.PositionPrevious) ? b.Vectors(Field.PositionPrevious) : null;
 
             for (int i = first; i < b.Count; i++)
             {
-                float pointCount = density.Eval(s, i) * densityScale;
+                float pointCount = density.Eval(s, i) * ov.Y * densityScale;
                 float heightStep = 2f / MathF.Max(1f, pointCount);
                 if (st.Index > pointCount || st.Index == 0)
                 {
@@ -503,13 +538,13 @@ namespace Fbt.Vfx
 
                 var xform = transform.AtTime(s, created[i]);
                 float ring = MathF.Sqrt(MathF.Max(0f, 1f - st.Height * st.Height));
-                var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * initialRadius.Eval(s, i);
+                var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * (initialRadius.Eval(s, i) * ov.X);
                 var position = Vector3.Transform(local, xform);
-                float speed = s.Random.Between(initialSpeedMin.Eval(s, i), initialSpeedMax.Eval(s, i));
+                float speed = s.Random.Between(initialSpeedMin.Eval(s, i) * ov.Z, initialSpeedMax.Eval(s, i) * ov.Z);
                 var direction = Init.SafeNormalize(position - xform.Translation);
 
                 pos[i] = position;
-                if (writePrev) prev[i] = position - direction * (speed * s.PreviousStep);
+                if (prev != null) prev[i] = position - direction * (speed * s.PreviousStep);
 
                 st.Height -= heightStep;
                 st.Azimuth += GoldenAngle;

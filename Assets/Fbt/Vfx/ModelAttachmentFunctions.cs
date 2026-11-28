@@ -51,6 +51,15 @@ namespace Fbt.Vfx
             | Mask(Field.HitboxIndex) | Mask(Field.HitboxOffsetPosition)
             | (mesh ? Mask(Field.Normal) | Mask(Field.BoneIndices) | Mask(Field.BoneWeights) : 0UL);
 
+        public override void Restart(ParticleSystem s)
+        {
+            var st = s.State<State>(this);
+            st.RandomCounter = 0;
+            st.PoseTime = float.NaN;
+            st.Object = null;
+            st.Model = null;
+        }
+
         public override void Initialize(ParticleSystem s, int first)
         {
             var direction = bias.Eval(s); float shellSize = shell.Eval(s);

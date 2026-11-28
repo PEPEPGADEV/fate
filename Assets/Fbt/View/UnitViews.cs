@@ -48,8 +48,10 @@ namespace Fbt.View
             public long SeenDefenseTick = -1;
             public SimEventKind SeenDefenseKind;
             public long SeenItemUseTick = -1;
+            public int SeenItemUseId = -1;
             public long SeenRelicTick = -1;
             public long SeenItemEffectTick = -1;
+            public int SeenItemEffectId = -1;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int DanteTickCount;
             public bool DanteClockActive;
@@ -530,7 +532,7 @@ namespace Fbt.View
                 if (fx.BoostDash != null) scale *= fx.BoostDash.Stage == BoostDashStage.Strike
                     ? fx.ClockOwner.Dash?.Clock.Scale ?? fx.BoostDash.StrikeClockScale : fx.BoostDash.StrikeClockScale;
                 fx.Remaining -= Time.deltaTime * scale;
-                bool hidden = fx.TargetId >= 0 && (fx.TargetId >= entries.Count || entries[fx.TargetId].Hidden
+                bool hidden = fx.TargetId >= 0 && (fx.TargetId >= entries.Count || entries[fx.TargetId].HiddenByInvisibility
                     || !entries[fx.TargetId].Transform.gameObject.activeSelf);
                 if (!fx.Effect.IsAlive || hidden)
                 {
@@ -548,7 +550,7 @@ namespace Fbt.View
             {
                 var (effect, at, entry, owner) = follows[i];
                 if (!effect.IsAlive || at == null) { follows.RemoveAt(i); continue; }
-                if (entry.Hidden || !entry.Transform.gameObject.activeSelf)
+                if (entry.HiddenByInvisibility || !entry.Transform.gameObject.activeSelf)
                 {
                     effect.Destroy(); follows.RemoveAt(i); continue;
                 }

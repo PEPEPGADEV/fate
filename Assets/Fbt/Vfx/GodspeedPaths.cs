@@ -129,21 +129,21 @@ namespace Fbt.Vfx
             int segments = closed ? points.Length : points.Length - 1;
             float length = 0f;
             for (int i = 1; i <= segments; i++) length += Vector3.Distance(positions[i - 1], positions[i % positions.Length]);
-            var b = s.Particles; var output = b.Vectors(field); var prev = b.Vectors(Field.PositionPrevious);
+            var b = s.Particles; var output = b.Vectors(field); var prev = field == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
             for (int i = first; i < b.Count; i++)
             {
                 if (!usePath || positions.Length == 1)
-                { output[i] = positions[i % positions.Length]; if (field == Field.Position) prev[i] = output[i]; continue; }
+                { output[i] = positions[i % positions.Length]; if (prev != null) prev[i] = output[i]; continue; }
                 if (count <= 1) continue;
                 float target = (i % count) * length / (count - 1f), reached = 0f;
                 for (int j = 1; j <= segments; j++)
                 {
                     var start = positions[j - 1]; var end = positions[j % positions.Length];
                     float segmentEnd = reached + Vector3.Distance(start, end);
-                    if (segmentEnd >= target)
+                    if (segmentEnd >= target || j == segments)
                     {
                         output[i] = Vector3.Lerp(start, end, Functions.RemapClamped(target, reached, segmentEnd, 0f, 1f));
-                        if (field == Field.Position) prev[i] = output[i];
+                        if (prev != null) prev[i] = output[i];
                         break;
                     }
                     reached = segmentEnd;
@@ -250,7 +250,12 @@ namespace Fbt.Vfx
             for (int i = 0; i < b.Count; i++)
             {
                 float distance = Vector3.Distance(pos[i], s.ControlPoint(cp).Position);
-                if (distance <= range) pos[i] = Vector3.Lerp(pos[i], prev[i] + (pos[i] - prev[i]) * MathF.Pow(distance / range, scale), strength);
+                if (distance <= range)
+                {
+                    float factor = distance > 0f || scale > 0f ? MathF.Pow(distance / range, scale) : scale == 0f ? 1f : 0f;
+                    if (!float.IsFinite(factor)) factor = 1f;
+                    pos[i] = Vector3.Lerp(pos[i], prev[i] + (pos[i] - prev[i]) * factor, strength);
+                }
             }
         }
     }

@@ -1181,7 +1181,7 @@
 			m_bRefract = true
 			m_nRefractBlurRadius = 2
 			m_flDepthBias = -2.0
-			m_nOrientationType = "PARTICLE_ORIENTATION_WORLD_Z_ALIGNED"
+			m_nOrientationType = "PARTICLE_ORIENTATION_SCREEN_ALIGNED"
 			m_flMaxLength = 150.0
 			m_bIgnoreDT = true
 			m_flRadiusTaper = 

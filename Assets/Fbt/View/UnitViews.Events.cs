@@ -23,6 +23,11 @@ namespace Fbt.View
             e.SeenParry = unit.LastParriedTick;
             e.SeenBlink = unit.LastBlinkTick;
             e.SeenDefenseTick = drawnWorld.Tick;
+            e.SeenItemUseTick = drawnWorld.Tick;
+            e.SeenItemUseId = -1;
+            e.SeenRelicTick = drawnWorld.Tick;
+            e.SeenItemEffectTick = drawnWorld.Tick;
+            e.SeenItemEffectId = -1;
             // Created by ChatGPT/Codex.
             e.SeenPassiveProc = IkkiD.Of(unit)?.LastProcTick ?? -1;
             // Created by ChatGPT/Codex: joining or changing controlled heroes does not replay old T impacts.
@@ -187,10 +192,11 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.ItemUse:
-                            if (ev.Tick > e.SeenItemUseTick)
+                            if (ev.Tick > e.SeenItemUseTick || ev.AbilityIndex != e.SeenItemUseId)
                             {
-                                bool shifted = e.SeenItemUseTick >= 0 && ev.Tick - e.SeenItemUseTick < 6;
+                                bool shifted = ev.AbilityIndex == e.SeenItemUseId && e.SeenItemUseTick >= 0 && ev.Tick - e.SeenItemUseTick < 6;
                                 e.SeenItemUseTick = ev.Tick;
+                                e.SeenItemUseId = ev.AbilityIndex;
                                 if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
                             }
                             break;
@@ -202,10 +208,12 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.ItemEffect:
-                            if (ev.Tick > e.SeenItemEffectTick)
+                            if (ev.Tick > e.SeenItemEffectTick || ev.AbilityIndex != e.SeenItemEffectId)
                             {
+                                bool shifted = ev.AbilityIndex == e.SeenItemEffectId && e.SeenItemEffectTick >= 0 && ev.Tick - e.SeenItemEffectTick < 6;
                                 e.SeenItemEffectTick = ev.Tick;
-                                DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
+                                e.SeenItemEffectId = ev.AbilityIndex;
+                                if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
                             }
                             break;
                     }
@@ -320,8 +328,9 @@ namespace Fbt.View
                         var itemId = (ItemId)ev.AbilityIndex;
                         if (itemId == ItemId.ZelretchSword)
                         {
+                            var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
                             var at = e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up;
-                            SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, e.HitLocation, 3f, at, e.Transform.rotation, boneAttachment: e.HitLocation != null);
+                            SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 3f, at, e.Transform.rotation, positionOnly: true);
                             PlaySound(e, "Items/refresher");
                         }
                         else if (itemId == ItemId.HolyGrailAntiStun)
@@ -388,6 +397,29 @@ namespace Fbt.View
         readonly Dictionary<int, ProjectileView> ownProjectiles = new Dictionary<int, ProjectileView>();
         readonly Dictionary<int, ProjectileView> remoteProjectiles = new Dictionary<int, ProjectileView>();
 
+        static float Median5(float a, float b, float c, float d, float e)
+        {
+            static void Order(ref float x, ref float y) { if (x > y) (x, y) = (y, x); }
+            Order(ref a, ref b); Order(ref d, ref e);
+            Order(ref a, ref c); Order(ref b, ref c);
+            Order(ref a, ref d); Order(ref c, ref d);
+            Order(ref b, ref e); Order(ref b, ref c);
+            return c;
+        }
+
+        // Five-sample median along the flight line ignores 1–2 cell heightmap cracks/seams while preserving ramps and stairs.
+        static float SampleGroundY(System.Numerics.Vector2 simPos, System.Numerics.Vector2 dir)
+        {
+            var d = dir.LengthSquared() > 1e-6f ? dir / System.MathF.Sqrt(dir.LengthSquared()) : System.Numerics.Vector2.UnitX;
+            const float step = 48f;
+            float G(float offset)
+            {
+                var p = simPos + d * offset;
+                return WorldScale.GroundY(p.X * WorldScale.MetersPerUnit, p.Y * WorldScale.MetersPerUnit);
+            }
+            return Median5(G(-2f * step), G(-step), G(0f), G(step), G(2f * step));
+        }
+
         /// <summary>
         /// Each projectile's effect, moved on between ticks: own ones from the predicted world, others' from the
         /// interpolated server state, on their caster's timeline. A projectile that ran out of distance or time ends
@@ -403,7 +435,8 @@ namespace Fbt.View
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
                 // Dota ProjectileManagerEx DEFAULT_HEIGHT = 160 applies to item projectiles on every tick.
-                float heightOffset = (p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f) * WorldScale.MetersPerUnit;
+                float heightUnits = p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f;
+                float heightOffset = heightUnits * WorldScale.MetersPerUnit;
                 if (!projectileViews.TryGetValue(p.Id, out var view))
                 {
                     string path = p.SourceItem switch
@@ -420,7 +453,7 @@ namespace Fbt.View
                         path = stone ? AbilityVisual.RinStoneEffect : AbilityVisual.RinShotEffect;
                         isRinShot = !stone;
                     }
-                    var spawnPos = WorldScale.ToWorld(p.Position) + Vector3.up * heightOffset;
+                    var spawnPos = WorldScale.ToWorldFlat(p.Position) + Vector3.up * (SampleGroundY(p.Position, p.Direction) + heightOffset);
                     var spawnDir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                     var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
                     var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
@@ -443,16 +476,22 @@ namespace Fbt.View
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
                 // Created by ChatGPT/Codex: attached particles slow with the projectile, including their lifetime.
                 view.Effect.TimeScale = scale;
-                var pos = WorldScale.ToWorld(p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled))
-                    + Vector3.up * heightOffset;
+                var simPos = p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled);
+                float groundY = SampleGroundY(simPos, p.Direction);
+                var pos = WorldScale.ToWorldFlat(simPos) + Vector3.up * (groundY + heightOffset);
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 view.LastPos = pos;
                 view.LastRot = rot;
-                float visualSpeed = visual != null && visual.ProjectileVisualSpeed > 0f ? visual.ProjectileVisualSpeed : p.CurrentSpeed;
+                float lookAheadUnits = Mathf.Clamp(p.CurrentSpeed * 0.08f, 64f, 160f);
+                var targetSim = simPos + p.Direction * lookAheadUnits;
+                float targetGroundY = SampleGroundY(targetSim, p.Direction);
+                var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
+                float dz = (targetGroundY - groundY) / WorldScale.MetersPerUnit;
+                float slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
                 view.Effect.SetControlPoint(3, pos, rot);
-                view.Effect.SetControlPoint(1, pos + dir * (Mathf.Max(visualSpeed, 1f) * WorldScale.MetersPerUnit), rot);
-                VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(visualSpeed, 0f, 0f));
+                view.Effect.SetControlPoint(1, cp1, rot);
+                VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
             }
             deadProjectiles.Clear();
             foreach (var kv in projectileViews)
@@ -513,6 +552,8 @@ namespace Fbt.View
         {
             var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
             var at = e.Transform.position + facing.normalized * (ahead * WorldScale.MetersPerUnit);
+            if (ahead != 0f)
+                at.y += WorldScale.GroundY(at.x, at.z) - WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z);
             var effect = VfxPlayer.Play(path, at, Quaternion.LookRotation(facing));
             if (effect == null) return;
             // Created by ChatGPT/Codex.
@@ -573,17 +614,18 @@ namespace Fbt.View
         }
 
 
-        VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false)
+        VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false)
         {
             var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
-                attachment != null ? attachment.rotation : rotation, boneAttachment: attachment != null && boneAttachment);
+                !positionOnly && attachment != null ? attachment.rotation : rotation, boneAttachment: !positionOnly && attachment != null && boneAttachment);
             if (effect == null) return null;
             // Created by ChatGPT/Codex: particle model inputs read the actual target entity, not the clock owner.
             // World-origin effects (targetId < 0) carry no CP0 model, matching Dota's PATTACH_WORLDORIGIN.
             if ((uint)targetId < entries.Count) BindParticleModel(effect, entries[targetId]);
             effect.TimeScale = owner.TimeScale;
             effect.Attachment = attachment;
-            effect.AttachmentIsBone = attachment != null && boneAttachment;
+            effect.AttachmentIsBone = !positionOnly && attachment != null && boneAttachment;
+            effect.AttachmentPositionOnly = positionOnly && attachment != null;
             timedEffects.Add(new TimedEffect { Effect = effect, ClockOwner = owner, TargetId = targetId, Attachment = attachment, Remaining = seconds, DestroyImmediate = destroyImmediate });
             return effect;
         }
