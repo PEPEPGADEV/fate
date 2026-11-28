@@ -23,9 +23,10 @@ Work through the steps in order; skip a step only when nothing changed for it.
    keep the old choice in its rejected list with the reason. Never leave two contradicting
    entries.
 
-4. **docs/ARCHITECTURE.md** — for every system changed this session, rewrite its section
-   to describe what exists now. No history, no step numbers. Name types and constants
-   instead of copying numbers.
+4. **docs/ARCHITECTURE.md & API/VFX docs** — keep docs/ARCHITECTURE.md as a compact map
+   (≤ 250 lines) for systems changed this session, put VFX internals in docs/VFX_RUNTIME.md,
+   and regenerate `docs/API_INDEX.md` via `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`)
+   if public facades changed. No history, no step numbers; name types/constants instead of numbers.
 
 5. **.agents/rules/** — every trap hit this session (a tool quirk, a broken version, an
    ordering rule, an easy mistake) goes into the rule file of the layer it belongs to.
@@ -39,7 +40,7 @@ Work through the steps in order; skip a step only when nothing changed for it.
    plan changed.
 
 8. **Verify.** Run the EditMode tests through the Unity MCP (stop Play Mode first).
-   `DocsFreshnessTests` must pass: it fails when a doc names a type, member or path that
-   no longer exists. Fix the doc, not the test, unless the backticked word is not code.
+   `DocsFreshnessTests` must pass: it fails when a doc names a missing type/member/path or
+   when `docs/API_INDEX.md` is stale (`ApiIndex_IsUpToDate`). Fix the doc or regenerate the index, not the test.
 
 9. **Report** to the user in two or three lines: what was updated, what is uncommitted.

@@ -1,0 +1,360 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+namespace Fbt.View
+{
+    public sealed partial class GameSettings
+    {
+        void SyncLegacyKeyFields()
+        {
+            for (int i = 0; i < SlotCount; i++)
+                slotKeys[i] = ToLegacyKey(slotBinds[i]);
+            AttackMoveKey = ToLegacyKey(attackMoveBind);
+            MatchMenuKey = ToLegacyKey(matchMenuBind);
+            SwitchControlKey = ToLegacyKey(switchControlBind);
+        }
+
+        static Key ToLegacyKey(InputBind bind) =>
+            bind.Mouse == BindMouseButton.None && !bind.Ctrl && !bind.Alt && !bind.Shift ? bind.Key : Key.None;
+
+        public Key GetSlotKey(int slot) =>
+            slot >= 0 && slot < SlotCount ? slotKeys[slot] : Key.None;
+
+        public InputBind GetSlotBind(int slot) =>
+            slot >= 0 && slot < SlotCount ? slotBinds[slot] : InputBind.Empty;
+
+        public InputBind GetActionBind(ActionBinding action) => action switch
+        {
+            ActionBinding.AttackMove => attackMoveBind,
+            ActionBinding.CameraCenter => cameraCenterBind,
+            ActionBinding.CameraToggle => cameraToggleBind,
+            ActionBinding.MatchMenu => matchMenuBind,
+            ActionBinding.SwitchControl => switchControlBind,
+            ActionBinding.SelectHero => selectHeroBind,
+            ActionBinding.SelectMaster => selectMasterBind,
+            _ => InputBind.Empty,
+        };
+
+        public InputBind GetItemBind(int slot) =>
+            slot >= 0 && slot < ItemSlotCount ? itemBinds[slot] : InputBind.Empty;
+
+        public CastMode GetRawItemCastMode(int slot) =>
+            slot >= 0 && slot < ItemSlotCount ? itemCastModes[slot] : CastMode.Inherit;
+
+        public CastMode GetEffectiveItemCastMode(int slot)
+        {
+            var raw = GetRawItemCastMode(slot);
+            return raw == CastMode.Inherit ? defaultCastMode : raw;
+        }
+
+        public void SetItemCastMode(int slot, CastMode mode)
+        {
+            if (slot < 0 || slot >= ItemSlotCount) return;
+            var clamped = ClampRawCastMode(mode);
+            if (itemCastModes[slot] == clamped) return;
+            itemCastModes[slot] = clamped;
+            setInt(KeyItemCastPrefix + slot, (int)clamped);
+            Changed?.Invoke();
+        }
+
+        public CastMode AttackMoveCastMode
+        {
+            get => attackMoveCastMode;
+            set
+            {
+                var clamped = ClampRawCastMode(value);
+                if (attackMoveCastMode == clamped) return;
+                attackMoveCastMode = clamped;
+                setInt(KeyAttackMoveCastMode, (int)clamped);
+                Changed?.Invoke();
+            }
+        }
+
+        public CastMode GetEffectiveAttackMoveCastMode() =>
+            attackMoveCastMode == CastMode.Inherit ? defaultCastMode : attackMoveCastMode;
+
+        public CastMode GetRawSlotCastMode(int slot) =>
+            slot >= 0 && slot < SlotCount ? slotCastModes[slot] : CastMode.Inherit;
+
+        public CastMode GetEffectiveSlotCastMode(int slot)
+        {
+            var raw = GetRawSlotCastMode(slot);
+            return raw == CastMode.Inherit ? defaultCastMode : raw;
+        }
+
+        public void SetCastMode(int slot, CastMode mode)
+        {
+            if (slot < 0 || slot >= SlotCount) return;
+            var clamped = ClampRawCastMode(mode);
+            if (slotCastModes[slot] == clamped) return;
+            slotCastModes[slot] = clamped;
+            setInt(KeySlotCastPrefix + slot, (int)clamped);
+            Changed?.Invoke();
+        }
+
+        public void SetSlotCastMode(int slot, CastMode mode) => SetCastMode(slot, mode);
+
+        public static string GetSlotLabel(int slot) => slot switch
+        {
+            0 => "Способность 1 (Q)",
+            1 => "Способность 2 (W)",
+            2 => "Способность 3 (E)",
+            3 => "Способность 4 (R)",
+            4 => "Способность 5 (D)",
+            5 => "Способность 6 (F)",
+            6 => "Способность 7 (T)",
+            7 => "Комбо (G)",
+            _ => $"Слот {slot + 1}",
+        };
+
+        public static string GetItemSlotLabel(int slot) => $"Предмет {slot + 1}";
+
+        public static string GetActionLabel(ActionBinding action) => action switch
+        {
+            ActionBinding.AttackMove => "Атака-движение / Блинк",
+            ActionBinding.CameraCenter => "Камера на героя",
+            ActionBinding.CameraToggle => "Привязка камеры",
+            ActionBinding.MatchMenu => "Меню матча",
+            ActionBinding.SwitchControl => "Переключение Герой / Мастер",
+            ActionBinding.SelectHero => "Выбрать героя",
+            ActionBinding.SelectMaster => "Выбрать мастера",
+            _ => action.ToString(),
+        };
+
+        /// <summary>
+        /// Assigns a rich bind to a slot, clearing any conflicting holder and returning its Russian label (or empty string).
+        /// </summary>
+        public string SetSlotBind(int slot, InputBind bind)
+        {
+            if (slot < 0 || slot >= SlotCount) return "";
+            if (slotBinds[slot] == bind) return "";
+
+            string displaced = bind.IsEmpty ? "" : ClearConflicts(bind, excludeSlot: slot);
+            slotBinds[slot] = bind;
+            PersistSlotBind(slot, bind);
+            SyncLegacyKeyFields();
+            Changed?.Invoke();
+            return displaced;
+        }
+
+        /// <summary>
+        /// Assigns a rich bind to an item slot, clearing any conflicting holder and returning its Russian label (or empty string).
+        /// </summary>
+        public string SetItemBind(int slot, InputBind bind)
+        {
+            if (slot < 0 || slot >= ItemSlotCount) return "";
+            if (itemBinds[slot] == bind) return "";
+
+            string displaced = bind.IsEmpty ? "" : ClearConflicts(bind, excludeItemSlot: slot);
+            itemBinds[slot] = bind;
+            setString(KeyItemBindStrPrefix + slot, bind.ToString());
+            Changed?.Invoke();
+            return displaced;
+        }
+
+        /// <summary>
+        /// Assigns a rich bind to an action, clearing any conflicting holder and returning its Russian label (or empty string).
+        /// </summary>
+        public string SetActionBind(ActionBinding action, InputBind bind)
+        {
+            if (GetActionBind(action) == bind) return "";
+
+            string displaced = bind.IsEmpty ? "" : ClearConflicts(bind, excludeAction: action);
+            WriteActionBind(action, bind);
+            SyncLegacyKeyFields();
+            Changed?.Invoke();
+            return displaced;
+        }
+
+        public bool RebindSlot(int slot, Key key)
+        {
+            if (slot < 0 || slot >= SlotCount || !IsBindableKey(key)) return false;
+            var incoming = InputBind.FromKey(key);
+            var previous = slotBinds[slot];
+            if (previous == incoming) return true;
+
+            SwapConflict(incoming, previous, excludeSlot: slot);
+            slotBinds[slot] = incoming;
+            PersistSlotBind(slot, incoming);
+            SyncLegacyKeyFields();
+            Changed?.Invoke();
+            return true;
+        }
+
+        public bool RebindAction(ActionBinding action, Key key)
+        {
+            if (!IsBindableKey(key)) return false;
+            var incoming = InputBind.FromKey(key);
+            var previous = GetActionBind(action);
+            if (previous == incoming) return true;
+
+            SwapConflict(incoming, previous, excludeAction: action);
+            WriteActionBind(action, incoming);
+            SyncLegacyKeyFields();
+            Changed?.Invoke();
+            return true;
+        }
+
+        void PersistSlotBind(int slot, InputBind bind)
+        {
+            setString(KeySlotBindStrPrefix + slot, bind.ToString());
+            setInt(KeySlotPrefix + slot, (int)ToLegacyKey(bind));
+        }
+
+        void WriteActionBind(ActionBinding action, InputBind bind)
+        {
+            switch (action)
+            {
+                case ActionBinding.AttackMove:
+                    attackMoveBind = bind;
+                    setString(KeyAttackMoveStr, bind.ToString());
+                    setInt(KeyAttackMove, (int)ToLegacyKey(bind));
+                    break;
+                case ActionBinding.CameraCenter:
+                    cameraCenterBind = bind;
+                    setString(KeyCameraCenterStr, bind.ToString());
+                    break;
+                case ActionBinding.CameraToggle:
+                    cameraToggleBind = bind;
+                    setString(KeyCameraToggleStr, bind.ToString());
+                    break;
+                case ActionBinding.MatchMenu:
+                    matchMenuBind = bind;
+                    setString(KeyMatchMenuStr, bind.ToString());
+                    setInt(KeyMatchMenu, (int)ToLegacyKey(bind));
+                    break;
+                case ActionBinding.SwitchControl:
+                    switchControlBind = bind;
+                    setString(KeySwitchControlStr, bind.ToString());
+                    setInt(KeySwitchControl, (int)ToLegacyKey(bind));
+                    break;
+                case ActionBinding.SelectHero:
+                    selectHeroBind = bind;
+                    setString(KeySelectHeroStr, bind.ToString());
+                    break;
+                case ActionBinding.SelectMaster:
+                    selectMasterBind = bind;
+                    setString(KeySelectMasterStr, bind.ToString());
+                    break;
+            }
+        }
+
+        string ClearConflicts(InputBind incoming, int excludeSlot = -1, ActionBinding? excludeAction = null, int excludeItemSlot = -1)
+        {
+            for (int i = 0; i < SlotCount; i++)
+            {
+                if (i == excludeSlot || slotBinds[i] != incoming) continue;
+                slotBinds[i] = InputBind.Empty;
+                PersistSlotBind(i, InputBind.Empty);
+                return GetSlotLabel(i);
+            }
+            for (int i = 0; i < ItemSlotCount; i++)
+            {
+                if (i == excludeItemSlot || itemBinds[i] != incoming) continue;
+                itemBinds[i] = InputBind.Empty;
+                setString(KeyItemBindStrPrefix + i, "");
+                return GetItemSlotLabel(i);
+            }
+            foreach (ActionBinding a in Enum.GetValues(typeof(ActionBinding)))
+            {
+                if (excludeAction == a || GetActionBind(a) != incoming) continue;
+                WriteActionBind(a, InputBind.Empty);
+                return GetActionLabel(a);
+            }
+            return "";
+        }
+
+        void SwapConflict(InputBind incoming, InputBind displaced, int excludeSlot = -1, ActionBinding? excludeAction = null, int excludeItemSlot = -1)
+        {
+            for (int i = 0; i < SlotCount; i++)
+            {
+                if (i == excludeSlot || slotBinds[i] != incoming) continue;
+                slotBinds[i] = displaced;
+                PersistSlotBind(i, displaced);
+                return;
+            }
+            for (int i = 0; i < ItemSlotCount; i++)
+            {
+                if (i == excludeItemSlot || itemBinds[i] != incoming) continue;
+                itemBinds[i] = displaced;
+                setString(KeyItemBindStrPrefix + i, displaced.ToString());
+                return;
+            }
+            foreach (ActionBinding a in Enum.GetValues(typeof(ActionBinding)))
+            {
+                if (excludeAction == a || GetActionBind(a) != incoming) continue;
+                WriteActionBind(a, displaced);
+                return;
+            }
+        }
+
+
+        public static bool IsBindableKey(Key key)
+        {
+            if (key == Key.None || key == Key.Escape) return false;
+            if (key == Key.LeftCtrl || key == Key.RightCtrl
+                || key == Key.LeftAlt || key == Key.RightAlt
+                || key == Key.LeftShift || key == Key.RightShift
+                || key == Key.LeftMeta || key == Key.RightMeta)
+                return false;
+            return Enum.IsDefined(typeof(Key), key);
+        }
+
+        public static string FormatKey(Key key) => key switch
+        {
+            Key.None => "—",
+            Key.Digit0 => "0",
+            Key.Digit1 => "1",
+            Key.Digit2 => "2",
+            Key.Digit3 => "3",
+            Key.Digit4 => "4",
+            Key.Digit5 => "5",
+            Key.Digit6 => "6",
+            Key.Digit7 => "7",
+            Key.Digit8 => "8",
+            Key.Digit9 => "9",
+            Key.Numpad0 => "N0",
+            Key.Numpad1 => "N1",
+            Key.Numpad2 => "N2",
+            Key.Numpad3 => "N3",
+            Key.Numpad4 => "N4",
+            Key.Numpad5 => "N5",
+            Key.Numpad6 => "N6",
+            Key.Numpad7 => "N7",
+            Key.Numpad8 => "N8",
+            Key.Numpad9 => "N9",
+            Key.LeftShift => "LSHF",
+            Key.RightShift => "RSHF",
+            Key.LeftCtrl => "LCTL",
+            Key.RightCtrl => "RCTL",
+            Key.LeftAlt => "LALT",
+            Key.RightAlt => "RALT",
+            Key.Space => "SPC",
+            Key.Tab => "TAB",
+            Key.Backquote => "`",
+            Key.Minus => "-",
+            Key.Equals => "=",
+            Key.LeftBracket => "[",
+            Key.RightBracket => "]",
+            Key.Semicolon => ";",
+            Key.Quote => "'",
+            Key.Comma => ",",
+            Key.Period => ".",
+            Key.Slash => "/",
+            Key.Backslash => "\\",
+            Key.CapsLock => "CAPS",
+            Key.Enter => "ENT",
+            Key.Backspace => "BSP",
+            _ => key.ToString().ToUpperInvariant(),
+        };
+
+    }
+}

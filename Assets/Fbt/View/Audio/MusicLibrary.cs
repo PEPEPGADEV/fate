@@ -40,7 +40,7 @@ namespace Fbt.View
         public const string CustomPrefix = "user:";
         public const string DefaultId = "default";
         public const string DefaultName = "Основной плейлист";
-        public const float BaseVolume = 0.7f;
+        public const float BaseVolume = 0.5f;
         public const float VolumeMax = 200f;
         const int TagBytes = 262144;
 

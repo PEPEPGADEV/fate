@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+
+namespace Fbt.View
+{
+    // Created by ChatGPT/Codex: HUD icons, titles and tooltips for items and Holy Grail boons.
+    public static class ItemVisual
+    {
+        static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
+
+        static Texture2D LoadIcon(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            if (!iconCache.TryGetValue(path, out var tex))
+            {
+                tex = Resources.Load<Texture2D>(path);
+                iconCache[path] = tex;
+            }
+            return tex;
+        }
+
+        public static Texture2D RelicTokenIcon => LoadIcon("Hud/item_hero_relic");
+
+        public static Texture2D IconOf(ItemId id) => id switch
+        {
+            ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
+            ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
+            ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
+            ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") ?? LoadIcon("Hud/grail_anti_magic"),
+            ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
+            ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
+            ItemId.GuardCharm => LoadIcon("Hud/item_guard_charm"),
+            ItemId.VanishStep => LoadIcon("Hud/item_vanish_step"),
+            ItemId.TohsakaTokiomi => LoadIcon("Hud/item_tohsaka_tokiomi"),
+            ItemId.Bat => LoadIcon("Hud/item_bat"),
+            ItemId.Kawarimi => LoadIcon("Hud/item_kawarimi"),
+            ItemId.WardObserver => LoadIcon("Hud/item_ward_observer"),
+            ItemId.WardSentry => LoadIcon("Hud/item_ward_sentry"),
+            ItemId.FatePig => LoadIcon("Hud/item_fate_pig"),
+            ItemId.DanteClock => LoadIcon("Hud/item_dante_clock"),
+            ItemId.BlackMarketGuard => LoadIcon("Hud/item_black_market_guard"),
+            ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
+            _ => null,
+        };
+
+        public static string TitleOf(ItemId id) => id switch
+        {
+            ItemId.IkkiRelic => "Реликвия Икки",
+            ItemId.ZenitsuRelic => "Реликвия Зеницу",
+            ItemId.ZelretchSword => "Меч Зельретча",
+            ItemId.HolyGrailAntiStun => "Осколок анти-магии",
+            ItemId.PigBrick => "Свиной кирпич (цель)",
+            ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
+            ItemId.GuardCharm => "Оберег защиты",
+            ItemId.VanishStep => "Шаг в тень",
+            ItemId.TohsakaTokiomi => "Талисман Тосаки",
+            ItemId.Bat => "Летучая мышь",
+            ItemId.Kawarimi => "Каварими",
+            ItemId.WardObserver => "Observer Ward",
+            ItemId.WardSentry => "Sentry Ward",
+            ItemId.FatePig => "Свинья Судьбы",
+            ItemId.DanteClock => "Часы Данте",
+            ItemId.BlackMarketGuard => "Страж реакции (Чёрный рынок)",
+            ItemId.Strashilka => "Страшилка",
+            _ => "Предмет",
+        };
+
+        public static string DescribeItem(ItemId id, Simulation world, Unit hero)
+        {
+            switch (id)
+            {
+                case ItemId.IkkiRelic:
+                    return $"Открывает комбо Итто Шура (G) и Последний рывок (F-F). Шура (F) длится {ItemCatalog.IkkiRelicDuration:0} с и даёт +{ItemCatalog.IkkiRelicBonusAgility:0} ловкости. Не передаётся.";
+                case ItemId.ZenitsuRelic:
+                    return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
+                case ItemId.ZelretchSword:
+                {
+                    bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;
+                    return upg
+                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                        : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.";
+                }
+                case ItemId.HolyGrailAntiStun:
+                    return $"Активно: защищает героя от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с). Не снимает уже наложенный стан. Последний заряд удаляет предмет.";
+                case ItemId.PigBrick:
+                    return $"LVL 1 (наведённый, дальность {ItemCatalog.CastRange(id):0}, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает.";
+                case ItemId.PigBrickPoint:
+                    return $"LVL 1 (скиллшот {ItemCatalog.PigBrickPointDistance:0} u, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): летит в точку, наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает.";
+                case ItemId.GuardCharm:
+                    return $"Постоянная круговая защита LVL {ItemCatalog.GuardCharmLevel} на {ItemCatalog.GuardCharmDuration:0} с (КД {ItemCatalog.GuardCharmCooldown:0} с). Не заменяет защиту способностей и не ломается при пробитии.";
+                case ItemId.VanishStep:
+                {
+                    bool fast = world?.GetMaster(hero) is Unit m && m.Loadout == Loadouts.Ilyasviel && m.MasterUpgraded;
+                    return fast
+                        ? $"Улучшенная Илия: мгновенно скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с)."
+                        : $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с, затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
+                }
+                case ItemId.TohsakaTokiomi:
+                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и оглушает врагов в радиусе {ItemCatalog.TohsakaRadius:0} u на {ItemCatalog.TohsakaStunDuration:0.#} с.";
+                case ItemId.Bat:
+                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и телепортирует героя за спину атакующего ({ItemCatalog.BatBehindDistance:0} u).";
+                case ItemId.Kawarimi:
+                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и мгновенно переносит в случайную точку ({ItemCatalog.KawarimiMinRadius:0}–{ItemCatalog.KawarimiMaxRadius:0} u).";
+                case ItemId.WardObserver:
+                    return $"Устанавливает Observer Ward в точке (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 2 удара для уничтожения). Складывается в стопку.";
+                case ItemId.WardSentry:
+                    return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
+                case ItemId.FatePig:
+                    return $"Чёрный рынок · LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). Парирование/столкновение взрывает досрочно.";
+                case ItemId.DanteClock:
+                    return $"Чёрный рынок (КД {ItemCatalog.DanteClockCooldown:0} с): запоминает текущее ХП (и заряд Зеницу) на {ItemCatalog.DanteClockDuration:0} с. По истечении возвращает ХП и воскрешает на месте гибели, если не развеять сильным диспелом.";
+                case ItemId.BlackMarketGuard:
+                    return "Чёрный рынок (постоянный бафф): талисманы реакции (Тосака, Мышь, Каварими) отклоняют оглушения сработавшего удара до срабатывания реакции, позволяя довести каст.";
+                case ItemId.Strashilka:
+                    return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
+                default:
+                    return "";
+            }
+        }
+
+        public static Texture2D GrailBoonIcon(int boon) => boon switch
+        {
+            RoundState.BoonStats => LoadIcon("Hud/grail_avarice"),
+            RoundState.BoonAntiStun => LoadIcon("Hud/grail_anti_magic"),
+            RoundState.BoonEmpoweredSeals => LoadIcon("Hud/grail_replenishment"),
+            RoundState.BoonMasterUpgrade => LoadIcon("Hud/grail_prosperity"),
+            _ => null,
+        };
+
+        public static string GrailBoonTitle(int boon) => boon switch
+        {
+            RoundState.BoonStats => "Осколок алчности",
+            RoundState.BoonAntiStun => "Осколок анти-магии",
+            RoundState.BoonEmpoweredSeals => "Осколок наполнения",
+            RoundState.BoonMasterUpgrade => "Осколок процветания",
+            _ => "Дар Грааля",
+        };
+
+        public static string GrailBoonDescription(int boon) => boon switch
+        {
+            RoundState.BoonStats => $"1 осколок: навсегда +{RoundState.GrailStatBonus:0} ко всем атрибутам героя (Сила, Ловкость, Интеллект).",
+            RoundState.BoonAntiStun => $"1 осколок: предмет на {ItemCatalog.AntiStunCharges} заряда. Активация защищает от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с).",
+            RoundState.BoonEmpoweredSeals => "1 осколок: усиливает Командные Печати (стоимость −1, Q без лимита дальности, W вдвое дальше, E вдвое сильнее, D длится 1 с, сильный диспел).",
+            RoundState.BoonMasterUpgrade => "1 осколок: открывает улучшение вашего Мастера.",
+            _ => "",
+        };
+    }
+}

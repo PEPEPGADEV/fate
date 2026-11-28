@@ -1,0 +1,57 @@
+"DOTAAbilities"
+{
+	"item_fate_ward_observer"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/wards"
+		"AbilityTextureName" "item_ward_observer"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityCastRange" "500"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "1000"
+		"ItemPurchasable" "1"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemStackable" "1"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"lifetime" "360"
+			"true_sight_range" "0"
+		}
+	}
+	"item_fate_ward_sentry"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/wards"
+		"AbilityTextureName" "item_ward_sentry"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityCastRange" "500"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "1000"
+		"ItemPurchasable" "1"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemStackable" "1"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"lifetime" "420"
+			"true_sight_range" "1050"
+		}
+	}
+}

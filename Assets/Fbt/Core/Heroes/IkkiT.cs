@@ -153,7 +153,7 @@ namespace Fbt.Core
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
                 firstHitIds.Add(target.Id);
-                sim.ApplyDamage(caster, target, caster.Agility * DamageMultiplier);
+                sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
                 if (!target.IsAlive) continue;
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
                 next.Targets.Add(target.Id);
@@ -174,7 +174,7 @@ namespace Fbt.Core
                     var target = sim.GetUnit(id);
                     if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly) continue;
                     secondHitIds.Add(id);
-                    sim.ApplyDamage(caster, target, caster.Agility * SecondDamageMultiplier);
+                    sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }
                 pending.RemoveAt(i);
@@ -196,7 +196,7 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Pure;
+        public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
         public override int QueuedOrderCount(Unit caster, int abilityIndex)
         {

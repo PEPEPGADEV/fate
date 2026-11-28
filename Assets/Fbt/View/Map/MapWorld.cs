@@ -229,6 +229,28 @@ namespace Fbt.View
             return true;
         }
 
+        public Vector3 ClampFocus(Vector3 focusWorld)
+        {
+            if (metadata == null) return focusWorld;
+            Rect walk = metadata.WalkBounds;
+            if (!string.IsNullOrEmpty(shownZone) && metadata.Zones != null)
+            {
+                for (int i = 0; i < metadata.Zones.Length; i++)
+                {
+                    if (metadata.Zones[i].Name == shownZone && metadata.Zones[i].WalkBounds.width > 0f)
+                    {
+                        walk = metadata.Zones[i].WalkBounds;
+                        break;
+                    }
+                }
+            }
+            if (walk.width <= 0f || walk.height <= 0f) return focusWorld;
+            float s = WorldScale.MetersPerUnit;
+            float x = Mathf.Clamp(focusWorld.x, walk.xMin * s, walk.xMax * s);
+            float z = Mathf.Clamp(focusWorld.z, walk.yMin * s, walk.yMax * s);
+            return new Vector3(x, focusWorld.y, z);
+        }
+
         public Vector3 SoftenFocus(Vector3 focusWorld)
         {
             if (metadata == null || shownZone != ArenaZone || metadata.WalkBounds.width <= 0f)

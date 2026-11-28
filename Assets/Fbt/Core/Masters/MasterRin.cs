@@ -189,8 +189,7 @@ namespace Fbt.Core
             HitEvent++;
 
             float mult = isStone ? StonesIntMultiplier : IntMultiplier;
-            float dmg = hero.Intelligence * mult * (1f - target.MagicResistance);
-            sim.ApplyDamage(hero, target, dmg);
+            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * mult);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             float kbDist = isStone ? StonesKnockbackDistance : BarrageKnockbackDistance;

@@ -1,0 +1,510 @@
+// Created by ChatGPT/Codex.
+using System.IO;
+using Fbt.Vfx;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+using Vector2 = System.Numerics.Vector2;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class ShopAndBlackMarketTests
+    {
+        const string HeroRoot = "Assets/Data/Resources/npc/heroes/";
+        const string MasterRoot = "Assets/Data/Resources/npc/masters/";
+        const string ItemRoot = "Assets/Data/Resources/npc/items/";
+        const string VfxRoot = "Assets/Art/Vfx/Resources/vfx/";
+
+        Simulation sim;
+
+        [OneTimeSetUp]
+        public static void LoadAllData()
+        {
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
+                HeroData.Load(File.ReadAllText(MasterRoot + file + ".kv.txt"));
+            foreach (string file in new[]
+            {
+                "hero_relics", "holy_grail_anti_stun", "zelretch_sword",
+                "pig_brick", "fate_pig", "guard_charm", "vanish_step",
+                "tohsaka_tokiomi", "bat", "kawarimi", "wards",
+                "dante_clock", "strashilka", "black_market_guard",
+            })
+                HeroData.Load(File.ReadAllText(ItemRoot + file + ".kv.txt"));
+        }
+
+        [SetUp]
+        public void SetUp() => sim = new Simulation();
+
+        void Run(double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        static byte[] Snapshot(Simulation s)
+        {
+            var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) s.WriteState(w);
+            return ms.ToArray();
+        }
+
+        static void Restore(Simulation s, byte[] bytes)
+        {
+            using (var r = new BinaryReader(new MemoryStream(bytes))) s.ReadState(r);
+        }
+
+        (Unit hero, Unit master) SpawnPair(int team, Vector2 pos, string heroLoadout, string masterLoadout, float maxHp = 2000f)
+        {
+            var hero = sim.Spawn(team, pos, maxHp, 300f, heroLoadout);
+            var master = sim.SpawnMaster(hero, masterLoadout);
+            return (hero, master);
+        }
+
+        [Test]
+        public void BaseShop_EnforcesZone_Gold_AndWardStacking()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.AreEqual(2500, ikki.Gold);
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
+            Assert.AreEqual(1500, ikki.Gold);
+            Assert.AreEqual(1, ikki.Inventory[0].Charges);
+
+            // Second observer stacks into slot 0.
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
+            Assert.AreEqual(500, ikki.Gold);
+            Assert.AreEqual(2, ikki.Inventory[0].Charges);
+            Assert.IsTrue(ikki.Inventory[1].IsEmpty);
+
+            // Cannot buy base-shop items away from base.
+            ikki.Gold = 10000;
+            sim.IssueMove(ikki, Vector2.Zero);
+            Run(4.0);
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.GuardCharm));
+        }
+
+        [Test]
+        public void PigBrick_And_PigBrickPoint_DealDamage_Stun_Knockback_AndShareCooldown()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(400f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.PigBrick);
+            sim.TryAddItem(ikki, ItemId.PigBrickPoint);
+
+            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, enemy.Position, enemy.Id)));
+            Assert.AreEqual(5, ikki.Inventory[0].Charges);
+            Assert.Greater(ikki.Inventory[0].CooldownRemaining, 14f);
+            Assert.Greater(ikki.Inventory[1].CooldownRemaining, 14f, "pig_brick and pig_brick_point share cooldown");
+
+            float hpBefore = enemy.Health;
+            Run(0.6);
+            Assert.Less(enemy.Health, hpBefore);
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.Greater(enemy.Position.X, 405f, "Pig brick knocks target back along flight direction");
+
+            // Point variant flies as linear skillshot once cooldown expires.
+            Run(15.2);
+            float hpBefore2 = enemy.Health;
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(1, enemy.Position)));
+            Assert.AreEqual(5, ikki.Inventory[1].Charges);
+            Run(0.6);
+            Assert.Less(enemy.Health, hpBefore2);
+        }
+
+        [Test]
+        public void GuardCharm_IsPersistent_CoexistsWithSkillDefense_AndDoesNotBreakOnPierce()
+        {
+            var (ikki, ilya) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Ilyasviel);
+            sim.TryAddItem(ikki, ItemId.GuardCharm);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+
+            // LVL 1 attack blocked from any direction (360°).
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 1, Vector2.UnitX, Vector2.Zero, false, out _));
+            // LVL 2 pierces, but persistent Guard Charm stays active and still blocks subsequent LVL 1 attacks!
+            Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ikki, 2, Vector2.UnitX, Vector2.Zero, false, out _));
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 1, -Vector2.UnitX, Vector2.Zero, false, out _));
+
+            // Regular skill defense coexists without replacing Guard Charm.
+            sim.ApplyDefense(ikki, ikki, 2, 1f, 120f, ParryKind.None);
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 2, -Vector2.UnitX, Vector2.Zero, false, out _));
+            // Piercing regular defense with LVL 3 removes regular defense, leaving persistent Guard Charm intact.
+            Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ikki, 3, -Vector2.UnitX, Vector2.Zero, false, out _));
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 1, -Vector2.UnitX, Vector2.Zero, false, out _));
+
+            // Under Ilyasviel blessing (+1 LVL), Guard Charm becomes LVL 2.
+            Run(20.5);
+            sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya, 10f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 2, Vector2.UnitX, Vector2.Zero, false, out _));
+        }
+
+        [Test]
+        public void VanishStep_FadesThenHidesAndTeleports_AndIsInstantWithUpgradedIlyasviel()
+        {
+            var (ikki, ilya) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Ilyasviel);
+            var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.VanishStep);
+
+            // Base: 0.5s fade delay before hiding + 500u clamped teleport.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
+            Assert.IsFalse(ikki.IsHiddenByItem);
+            Run(0.3);
+            Assert.IsFalse(ikki.IsHiddenByItem);
+            Run(0.3);
+            Assert.IsTrue(ikki.IsHiddenByItem);
+            Assert.IsFalse(ikki.IsTargetable);
+            Assert.AreEqual(500f, ikki.Position.X, 1f);
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ikki, 500f), "Hidden hero is invulnerable");
+
+            Run(2.1);
+            Assert.IsFalse(ikki.IsHiddenByItem);
+            Assert.IsTrue(ikki.IsTargetable);
+
+            // Upgraded Ilyasviel: 0s hide delay -> immediate hide + teleport.
+            ilya.MasterUpgraded = true;
+            Run(30.5);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
+            Assert.IsTrue(ikki.IsHiddenByItem);
+            Assert.AreEqual(1000f, ikki.Position.X, 1f);
+        }
+
+        [Test]
+        public void ReactionCharms_DispelAndTrigger_ShareCooldown_AndBlackMarketGuardBlocksStun()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            sim.TryAddItem(ikki, ItemId.TohsakaTokiomi);
+            sim.TryAddItem(ikki, ItemId.Bat);
+            sim.TryAddItem(ikki, ItemId.Kawarimi);
+
+            // Activate Tohsaka Tokiomi -> all 3 reaction charms enter shared 20s cooldown.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+            Assert.Greater(ikki.Inventory[1].CooldownRemaining, 19f);
+            Assert.Greater(ikki.Inventory[2].CooldownRemaining, 19f);
+
+            // Damage <= 75 does not trigger.
+            sim.ApplyDamage(enemy, ikki, 50f);
+            Run(0.1);
+            Assert.IsFalse(enemy.IsStunned);
+
+            // Damage > 75 + stun triggers dispel + 350u enemy stun on next frame.
+            sim.ApplyDamage(enemy, ikki, 100f);
+            sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
+            Assert.IsTrue(ikki.IsStunned);
+            Run(0.06);
+            Assert.IsFalse(ikki.IsStunned, "Reaction charm basic dispel clears stun");
+            Assert.IsTrue(enemy.IsStunned, "Tohsaka Tokiomi stuns enemies within 350u");
+
+            // Bat with Black Market Guard blocks incoming stun on the hit frame so a cast survives, then teleports behind attacker.
+            Run(21.0);
+            Assert.IsTrue(sim.GiveBlackMarketLot(ikki, ItemId.BlackMarketGuard));
+            Assert.IsTrue(ikki.HasBlackMarketGuard);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, enemy.Position))); // start casting Q
+            Assert.IsNotNull(ikki.Casting);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(1))); // immediate Bat during cast
+            sim.ApplyDamage(enemy, ikki, 120f);
+            sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
+            Assert.IsFalse(ikki.IsStunned, "Black Market Guard rejects the hit's stun before it interrupts cast");
+            Run(0.06);
+            Assert.AreEqual(enemy.Position.X + 100f, ikki.Position.X, 1f, "Bat teleports 100u behind attacker");
+
+            // Kawarimi blinks 250..550u away.
+            Run(21.0);
+            var startPos = ikki.Position;
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(2)));
+            sim.ApplyDamage(enemy, ikki, 120f);
+            Run(0.06);
+            float blinked = Vector2.Distance(startPos, ikki.Position);
+            Assert.GreaterOrEqual(blinked, 249f);
+            Assert.LessOrEqual(blinked, 551f);
+        }
+
+        [Test]
+        public void Wards_ProvideSentryTrueSight_AndCanBeDestroyedByEnemyMeleeAttacks()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(300f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.WardSentry);
+            sim.TryAddItem(enemy, ItemId.WardObserver);
+
+            // Make enemy invisible: invisible to team 0 until Sentry is planted.
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 10f);
+            Assert.IsFalse(sim.IsVisibleToTeam(enemy, 0));
+
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(100f, 0f))));
+            Assert.IsTrue(sim.IsVisibleToTeam(enemy, 0), "Allied Sentry reveals invisible enemy within 1050u");
+
+            // Enemy plants Observer Ward (2 HP) near Ikki; Ikki kills it in 2 attacks.
+            int obsSlot = enemy.FindItemSlot(ItemId.WardObserver);
+            Assert.IsTrue(sim.Apply(enemy, Order.UseItem(obsSlot, new Vector2(150f, 0f))));
+            Unit obsWard = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+                if (sim.Units[i].Kind == UnitKind.Ward && sim.Units[i].Team == 1) obsWard = sim.Units[i];
+            Assert.IsNotNull(obsWard);
+            Assert.AreEqual(2f, obsWard.Health);
+            Assert.IsFalse(obsWard.IsTargetable, "Spell searches skip wards");
+
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackUnit(obsWard.Id, obsWard.Position)));
+            Assert.AreEqual(1f, obsWard.Health);
+            Run(0.7);
+            Assert.IsFalse(obsWard.IsAlive, "Second melee strike destroys Observer Ward");
+        }
+
+        [Test]
+        public void FatePig_ExplodesOnChargeEnd_AndEarlyOnParry()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(1200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.FatePig);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1200f, 0f))));
+            Assert.IsTrue(ikki.Inventory[0].IsEmpty, "Single-charge Fate Pig clears slot on launch");
+            float enemyHp = enemy.Health;
+            Run(3.1);
+            Assert.Less(enemy.Health, enemyHp, "Fate Pig explodes at 3s charge");
+            Assert.IsTrue(enemy.IsStunned);
+
+            // Early parry detonation.
+            var (parryEnemy, _) = SpawnPair(1, new Vector2(300f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.FatePig);
+            sim.ApplyDefense(parryEnemy, parryEnemy, 4, 3f, 360f, ParryKind.Reflect);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(600f, 0f))));
+            Run(0.6);
+            Assert.Less(parryEnemy.Health, parryEnemy.MaxHealth, "Parrying Fate Pig detonates it early with partial charge");
+        }
+
+        [Test]
+        public void DanteClock_RevivesDeadHero_CancelsDefeat_AndCanBeStronglyDispelled()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (zen, _) = SpawnPair(0, s0, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            var (ikki, _) = SpawnPair(1, s1, Loadouts.Ikki, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            var zd = ZenitsuD.Of(zen);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(0.5);
+            Assert.AreEqual(3f, zd.StoredCharge, 0.05f);
+            sim.ApplyDamage(ikki, zen, zen.Health - 1200f);
+            sim.TryAddItem(zen, ItemId.DanteClock);
+            Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));
+            Assert.IsTrue(zen.RoundRevivePending);
+
+            // Spend charge (cast Q) and die -> round defeat timer must NOT start because RoundRevivePending is true.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, s0 + new Vector2(500f, 0f))));
+            Assert.AreEqual(0f, zd.StoredCharge, 0.05f);
+            sim.ApplyDamage(ikki, zen, 5000f);
+            Assert.IsFalse(zen.IsAlive);
+            Assert.Less(sim.Rounds.DefeatRemaining0, 0f, "Dante Clock keeps team from starting defeat confirmation");
+
+            // After 5 s, Zenitsu revives in place with 1200 HP and 3.0 charge.
+            Run(5.1);
+            Assert.IsTrue(zen.IsAlive);
+            Assert.AreEqual(1200f, zen.Health, 1f);
+            Assert.AreEqual(3f, zd.StoredCharge, 0.05f);
+            Assert.IsFalse(zen.RoundRevivePending);
+
+            // Strong buff dispel cancels Dante Clock without restoring HP.
+            Run(30.5);
+            sim.Heal(zen, 300f);
+            Assert.AreEqual(1500f, zen.Health, 1f);
+            Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));
+            sim.ApplyDamage(ikki, zen, 500f);
+            sim.Dispel(zen, strong: true, buffs: true, debuffs: false);
+            Assert.IsNull(DanteClockModifier.Of(zen));
+            Assert.IsFalse(zen.RoundRevivePending);
+            Run(5.1);
+            Assert.AreEqual(1000f, zen.Health, 1f, "Strongly dispelled Dante Clock restores nothing");
+        }
+
+        [Test]
+        public void Strashilka_ArmsMine_StunsEnemy_AndSummonsHunterComboWithThrow()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(600f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.Strashilka);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(200f, 0f))));
+            Assert.IsTrue(ikki.Inventory[0].IsEmpty);
+
+            // Enemy walks onto the chest mine.
+            sim.IssueMove(enemy, new Vector2(220f, 0f));
+            Run(1.5);
+            Assert.IsTrue(enemy.IsStunned, "Mine stuns enemy for 4.5s");
+            Assert.IsNotNull(RevokeModifier.Of(enemy), "Mine revokes seals");
+
+            // Hunter spawns 1800u behind and reaches victim in ~2.5s, then runs 9-step combo + 2.72s throw.
+            float hpBeforeCombo = enemy.Health;
+            var triggerPos = enemy.Position;
+            Run(5.5);
+            Assert.Less(enemy.Health, hpBeforeCombo - 200f, "Hunter combo deals 7x35 + 75 magic damage");
+            Assert.Greater(Vector2.Distance(enemy.Position, triggerPos), 100f, "Hunter throw knocks victim away");
+        }
+
+        [Test]
+        public void BlackMarket_RollsAuction_BidsRefundOutbid_SettlesLots_AndSurvivesSnapshotRoundTrip()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (p0, m0) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (p1, m1) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            var bm = sim.Rounds.BlackMarket;
+            Assert.IsTrue(bm.Open);
+            Assert.Greater(bm.Lots.Count, 0);
+            Assert.LessOrEqual(bm.Lots.Count, BlackMarketState.MaxLots);
+            Assert.AreEqual(BlackMarketState.AuctionDuration, bm.Remaining, 0.05f);
+
+            // Unupgraded Kiritsugu cannot bid.
+            p0.Gold = 10000;
+            p1.Gold = 10000;
+            int lotIdx = bm.Lots.Count - 1;
+            int startPrice = bm.Lots[lotIdx].StartPrice;
+            Assert.IsFalse(sim.PlaceBlackMarketBid(p0, lotIdx, startPrice));
+
+            // Upgrade both Kiritsugus -> bidding works with 250g step and instant refund on outbid.
+            m0.MasterUpgraded = true;
+            m1.MasterUpgraded = true;
+            Assert.IsTrue(sim.PlaceBlackMarketBid(p0, lotIdx, startPrice));
+            Assert.AreEqual(10000 - startPrice, p0.Gold);
+            Assert.AreEqual(p0.Id, bm.Lots[lotIdx].LeaderUnitId);
+
+            // Non-step-aligned bid rejected.
+            Assert.IsFalse(sim.PlaceBlackMarketBid(p1, lotIdx, startPrice + 100));
+
+            // Outbid by p1 refunds p0 immediately.
+            int nextBid = startPrice + BlackMarketState.BidStep;
+            Assert.IsTrue(sim.PlaceBlackMarketBid(p1, lotIdx, nextBid));
+            Assert.AreEqual(10000, p0.Gold);
+            Assert.AreEqual(10000 - nextBid, p1.Gold);
+            Assert.AreEqual(p1.Id, bm.Lots[lotIdx].LeaderUnitId);
+
+            // Snapshot round-trip preserves Black Market state cleanly.
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            Assert.IsTrue(mirror.Rounds.BlackMarket.Open);
+            Assert.AreEqual(bm.Lots.Count, mirror.Rounds.BlackMarket.Lots.Count);
+            Assert.AreEqual(p1.Id, mirror.Rounds.BlackMarket.Lots[lotIdx].LeaderUnitId);
+            Assert.AreEqual(nextBid, mirror.Rounds.BlackMarket.Lots[lotIdx].Price);
+
+            // Auction expires after 30s -> winner receives item and lot marks sold.
+            var wonItem = bm.Lots[lotIdx].Item;
+            Run(30.2);
+            Assert.IsFalse(bm.Open);
+            Assert.IsTrue(bm.Lots[lotIdx].Sold);
+            Assert.IsTrue(wonItem == ItemId.BlackMarketGuard ? p1.HasBlackMarketGuard : p1.HasItem(wonItem));
+        }
+
+        [Test]
+        public void ItemVfx_AllPortedEffectsParseAndStepWithoutErrors()
+        {
+            string[] roots =
+            {
+                "particles/main/items/pig_brick/pig_brick.vpcf",
+                "particles/main/items/fate_pig/pig_fate.vpcf",
+                "particles/valve/techies/techies_land_mine_explode.vpcf",
+                "particles/valve/other/items_fx/immunity_sphere_buff.vpcf",
+                "particles/main/items/tohsaka_tokiomi/tohsaka_tokiomi.vpcf",
+                "particles/main/items/bat/phantom_assassin_phantom_strike_end.vpcf",
+                "particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf",
+                "particles/main/items/dante_clock/shrine_recharge_timer.vpcf",
+                "particles/main/items/strashilka/strashilka_bait.vpcf",
+                "particles/valve/techies/techies_stasis_trap_explode.vpcf",
+                "particles/main/vfx/vfx_hit_red.vpcf",
+                "particles/main/items/strashilka/strashilka_realnostrashno.vpcf",
+                "particles/main/emoji/bo_sinn.vpcf",
+            };
+
+            ParticleSystemDefinition Loader(string path)
+            {
+                string file = VfxRoot + path + ".txt";
+                return File.Exists(file) ? new ParticleSystemDefinition(path, File.ReadAllText(file), Loader) : null;
+            }
+
+            foreach (var root in roots)
+            {
+                var def = Loader(root);
+                Assert.IsNotNull(def, $"Missing vpcf {root}");
+                var sys = new ParticleSystem(def, 42);
+                sys.SetControlPointPosition(0, System.Numerics.Vector3.Zero);
+                sys.SetControlPointPosition(1, new System.Numerics.Vector3(100f, 0f, 0f));
+                sys.SetControlPointPosition(3, System.Numerics.Vector3.Zero);
+                for (int i = 0; i < 10; i++) sys.Step(1f / 30f);
+            }
+        }
+
+        [Test]
+        public void IkkiMagicalDamage_And_PreResistanceReactionCharmThreshold()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            Assert.Greater(zen.MagicResistance, 0f);
+
+            // Ikki Q is Pure (ignores MagicResistance).
+            float hp0 = zen.Health;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
+            Run(0.4);
+            Assert.AreEqual(hp0 - ikki.Agility * 2.5f, zen.Health, 0.05f, "Ikki Q deals pure damage");
+            Run(1.5); // Let Q's 1.25s stun expire before Zenitsu activates Tohsaka.
+
+            // ReactionCharm threshold (300) checks pre-resistance damage: 350 raw magical -> 262.5 actual still triggers Tohsaka!
+            sim.TryAddItem(zen, ItemId.TohsakaTokiomi);
+            int tohsakaSlot = zen.FindItemSlot(ItemId.TohsakaTokiomi);
+            Assert.IsTrue(sim.Apply(zen, Order.UseItem(tohsakaSlot, Vector2.Zero)));
+            float hpBefore = zen.Health;
+            float dealt = sim.ApplyMagicalDamage(ikki, zen, 350f);
+            Assert.AreEqual(350f * (1f - zen.MagicResistance), dealt, 0.05f);
+            Assert.Less(dealt, 300f, "Post-resistance damage is below 300");
+            Assert.IsTrue(ReactionCharmModifier.Of(zen).Triggered, "Pre-resistance 350 >= 300 triggers ReactionCharm");
+            Assert.AreEqual(hpBefore - dealt, zen.Health, 0.05f);
+        }
+
+        [Test]
+        public void PigParticles_TrackVelocityAndFatePigGrowsWithChildren()
+        {
+            string root = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Assets", "Art", "Vfx", "Resources", "vfx");
+            ParticleSystemDefinition Load(string path)
+            {
+                string full = System.IO.Path.Combine(root, path.Replace('/', System.IO.Path.DirectorySeparatorChar) + ".txt");
+                return new ParticleSystemDefinition(path, System.IO.File.ReadAllText(full), Load);
+            }
+
+            var fate = Load("particles/main/items/fate_pig/pig_fate.vpcf");
+            Assert.IsEmpty(fate.Unsupported);
+            Assert.IsTrue(fate.NeedsMainThreadStep);
+            var sys = new ParticleSystem(fate, 7);
+            var pos = new System.Numerics.Vector3(0f, 0f, 160f);
+            var dir = System.Numerics.Vector3.UnitX;
+            sys.SetControlPoint(0, ControlPoint.At(pos));
+            sys.SetControlPoint(1, ControlPoint.At(pos + dir * 700f));
+            sys.SetControlPoint(2, ControlPoint.At(new System.Numerics.Vector3(700f, 0f, 0f)));
+            sys.SetControlPoint(3, ControlPoint.At(pos));
+            for (int f = 0; f < 180; f++)
+            {
+                pos += dir * (700f / 60f);
+                sys.SetControlPoint(1, ControlPoint.At(pos + dir * 700f));
+                sys.SetControlPoint(3, ControlPoint.At(pos));
+                sys.Step(1f / 60f);
+            }
+            Assert.AreEqual(1, sys.Particles.Count);
+            Assert.AreEqual(2100f, sys.Particles.Vectors(Field.Position)[0].X, 5f);
+            Assert.AreEqual(160f, sys.Particles.Vectors(Field.Position)[0].Z, 0.1f);
+            Assert.Greater(sys.Particles.Floats(Field.Radius)[0], 2.5f);
+            Assert.Less(sys.Particles.Vectors(Field.Color)[0].Y, 0.05f);
+            Assert.AreEqual(2, sys.Children.Count);
+            Assert.Greater(sys.Children[0].Particles.Count, 0);
+            Assert.AreEqual(3, sys.Children[1].Particles.Count);
+            Assert.AreEqual(2100f, sys.Children[1].ControlPoint(0).Position.X, 5f);
+        }
+    }
+}

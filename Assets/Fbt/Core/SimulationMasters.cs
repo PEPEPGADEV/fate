@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed partial class Simulation
+    {
+        public Unit GetHero(Unit unit)
+        {
+            int guard = 0;
+            while (unit != null && unit.Kind != UnitKind.Hero && guard++ < 8)
+                unit = GetUnit(unit.OwnerUnitId);
+            return unit?.Kind == UnitKind.Hero ? unit : null;
+        }
+
+        public Unit GetMaster(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Kind == UnitKind.Master) return unit;
+            var hero = GetHero(unit);
+            return hero != null && GetUnit(hero.MasterUnitId) is Unit m && m.Kind == UnitKind.Master ? m : null;
+        }
+
+        public Unit SpawnMaster(Unit hero, string masterLoadout)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || !Loadouts.IsMaster(masterLoadout))
+                throw new ArgumentException($"Invalid master spawn for '{masterLoadout}'.");
+            float maxHp = 1000f, ms = 300f, tr = 0.6f;
+            if (HeroData.HasHero(MasterCore.UnitKey))
+            {
+                var kv = HeroData.Hero(MasterCore.UnitKey);
+                maxHp = Kv1.Float(kv, "StatusHealth", 1000f);
+                ms = Kv1.Float(kv, "MovementSpeed", 300f);
+                tr = Kv1.Float(kv, "MovementTurnRate", 0.6f);
+            }
+            int slot = 0;
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Hero && units[i].Team == hero.Team && units[i].Id < hero.Id) slot++;
+            var hold = MasterHoldingOrigin(slot, hero.Team);
+            var master = Spawn(hero.Team, hold, maxHp, ms, masterLoadout);
+            master.Kind = UnitKind.Master;
+            master.OwnerUnitId = hero.Id;
+            master.TurnRate = tr;
+            master.MasterState = MasterState.Parked;
+            master.MasterMana = master.MasterMaxMana;
+            hero.MasterUnitId = master.Id;
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.HoldingPosition = hold;
+            SyncZelretchSword(master);
+            return master;
+        }
+
+        public void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
+        {
+            if (master == null || master.Kind != UnitKind.Master || !Loadouts.IsMaster(masterLoadout)) return;
+            var hold = MasterCoreAbility.Of(master)?.HoldingPosition ?? master.Position;
+            if (master.Casting != null) CancelCast(master, startCooldown: false);
+            MasterCore.StopMasterActions(this, master);
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].OwnerUnitId == master.Id) { units[i].Dash = null; units[i].MoveTarget = null; units[i].Health = 0f; }
+            master.modifiers.Clear();
+            master.MasterState = MasterState.Parked;
+            master.abilities.Clear();
+            master.SetLoadout(masterLoadout);
+            Loadouts.Apply(master);
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.HoldingPosition = hold;
+            MasterCore.SnapUnit(this, master, hold);
+            master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
+            if (refill) master.Health = master.MaxHealth;
+            SyncZelretchSword(master);
+        }
+
+        internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == kind && u.OwnerUnitId == ownerMaster.Id)
+                {
+                    u.MaxHealth = maxHealth;
+                    u.Health = maxHealth;
+                    u.MoveSpeed = moveSpeed;
+                    u.BaseTimeScale = 1f;
+                    u.modifiers.Clear();
+                    u.Casting = null;
+                    u.Dash = null;
+                    u.Knockback = null;
+                    u.MoveTarget = null;
+                    u.LockRemaining = 0f;
+                    if (u.Loadout != loadout)
+                    {
+                        u.abilities.Clear();
+                        u.SetLoadout(loadout);
+                        Loadouts.Apply(u);
+                    }
+                    else
+                    {
+                        for (int a = 0; a < u.abilities.Count; a++)
+                        {
+                            u.abilities[a].CooldownRemaining = 0f;
+                            u.abilities[a].ResetSnapshotState();
+                        }
+                    }
+                    SyncTimeScales();
+                    return u;
+                }
+            }
+            var spawned = Spawn(ownerMaster.Team, ownerMaster.Position, maxHealth, moveSpeed, loadout);
+            spawned.Kind = kind;
+            spawned.OwnerUnitId = ownerMaster.Id;
+            return spawned;
+        }
+
+        public bool HasLenOrderCancel(Unit unit) =>
+            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
+
+
+        internal void InterruptHeroForSupportTeleport(Unit hero)
+        {
+            if (hero == null) return;
+            if (hero.Casting != null && !hero.Casting.IsCombo)
+                CancelCast(hero, startCooldown: true);
+            EndDash(hero, DashEnd.Interrupted);
+            IkkiT.Of(hero)?.Cancel(this, hero);
+            IkkiFF.Of(hero)?.Cancel(hero, clearOrders: true);
+            ZenitsuD.Of(hero)?.CancelFinisher(hero);
+            ZenitsuE.Of(hero)?.Cancel(hero);
+            ZenitsuF.Of(hero)?.CancelRelease();
+            ZenitsuR.Of(hero)?.Cancel(this, hero);
+            ZenitsuT.Of(hero)?.Cancel(this, hero);
+            hero.LockRemaining = 0f;
+            hero.Knockback = null;
+            hero.MoveTarget = null;
+        }
+
+
+        public void OnRoundStart()
+        {
+            if (!IsAuthority) return;
+            foreach (var u in units)
+            {
+                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                {
+                    u.Dash = null;
+                    u.MoveTarget = null;
+                    u.Health = 0f;
+                    foreach (var a in u.abilities) a.ResetSnapshotState();
+                }
+                else if (u.Kind == UnitKind.Master)
+                {
+                    HeraclesCharge.Of(u)?.ResetSnapshotState();
+                    LenSwap.Of(u)?.ResetSnapshotState();
+                    MasterCoreAbility.Of(u)?.OnRoundStart(this, u);
+                }
+            }
+            SyncTimeScales();
+        }
+
+    }
+}

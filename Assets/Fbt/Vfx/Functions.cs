@@ -66,6 +66,13 @@ namespace Fbt.Vfx
             ["C_INIT_AgeNoise"] = (kv, v) => new AgeNoise(kv),
             ["C_INIT_InheritVelocity"] = (kv, v) => new InheritVelocity(kv),
             ["C_INIT_RemapInitialTransformDirectionToRotation"] = (kv, v) => new RemapInitialTransformDirectionToRotation(kv, v),
+            // Created by ChatGPT/Codex: Shop & Black Market item initializers.
+            ["C_INIT_InitFromParentKilled"] = (kv, v) => new InitFromParentKilled(kv),
+            ["C_INIT_InitSkinnedPositionFromCPSnapshot"] = (kv, v) => new InitSkinnedPositionFromCPSnapshot(kv),
+            ["C_INIT_RandomNamedModelSequence"] = (kv, v) => new RandomNamedModelSequence(kv),
+            ["C_INIT_RemapParticleCountToNamedModelSequenceScalar"] = (kv, v) => new RemapParticleCountToNamedModelSequenceScalar(kv),
+            ["C_INIT_RemapInitialDirectionToTransformToVector"] = (kv, v) => new RemapInitialDirectionToTransformToVector(kv),
+            ["C_INIT_RemapScalarToVector"] = (kv, v) => new RemapScalarToVector(kv),
             // Created by ChatGPT/Codex: Godspeed's authored route and lightning paths.
             ["C_INIT_CreateSequentialPath"] = (kv, v) => new CreateSequentialPath(kv),
             ["C_INIT_CreateAlongPath"] = (kv, v) => new CreateAlongPath(kv),
@@ -147,6 +154,11 @@ namespace Fbt.Vfx
             ["C_OP_RemapTransformOrientationToYaw"] = (kv, v) => new RemapTransformOrientationToYaw(kv),
             ["C_OP_RemapVelocityToVector"] = (kv, v) => new RemapVelocityToVector(kv),
             ["C_OP_SetControlPointsToParticle"] = (kv, v) => new SetControlPointsToParticle(kv),
+            // Created by ChatGPT/Codex: Shop & Black Market item operators.
+            ["C_OP_MoveToHitbox"] = (kv, v) => new MoveToHitbox(kv),
+            ["C_OP_RemapScalar"] = (kv, v) => new RemapScalar(kv),
+            ["C_OP_RemapScalarOnceTimed"] = (kv, v) => new RemapScalarOnceTimed(kv),
+            ["C_OP_SnapshotRigidSkinToBones"] = (kv, v) => new SnapshotRigidSkinToBones(kv),
             // Force generators
             ["C_OP_AttractToControlPoint"] = (kv, v) => new AttractToControlPoint(kv),
             ["C_OP_RandomForce"] = (kv, v) => new RandomForce(kv),

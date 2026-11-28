@@ -1,0 +1,29 @@
+"DOTAAbilities"
+{
+	"item_guard_charm"
+	{
+		"BaseClass" "item_lua"
+		"CombatLevel" "1"
+		"ScriptFile" "items/guard_charm"
+		"AbilityTextureName" "custom/guard_charm"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "5000"
+		"ItemPurchasable" "1"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"custom_cooldown" "20"
+			"defense_level" "1"
+			"duration" "3"
+		}
+	}
+}

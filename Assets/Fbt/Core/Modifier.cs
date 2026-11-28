@@ -14,6 +14,8 @@ namespace Fbt.Core
         public virtual bool Stuns => false;
         public virtual bool Silences => false;
         public virtual bool DisablesPassives => false;
+        public virtual bool SurvivesDeath => false;
+        public virtual bool InfiniteDuration => false;
         public virtual float StrengthBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_STATS_AGILITY_BONUS.</summary>
         public virtual float AgilityBonus => 0f;
@@ -36,6 +38,14 @@ namespace Fbt.Core
     public sealed class StunModifier : Modifier
     {
         public override bool Stuns => true;
+        public long CreatedTick { get; internal set; }
+
+        internal override void Write(BinaryWriter w) => w.Write(CreatedTick);
+        internal override void Read(BinaryReader r)
+        {
+            CreatedTick = r.ReadInt64();
+            if (CreatedTick < 0) throw new InvalidDataException("Bad stun created tick.");
+        }
     }
 
     /// <summary>
@@ -60,6 +70,8 @@ namespace Fbt.Core
         public ParryKind Parry { get; internal set; }
         /// <summary>Index of the parent's ability that gave it and hears its parries, or -1.</summary>
         public int SourceAbility { get; internal set; } = -1;
+        /// <summary>Lua CustomDefense persistent slot (Guard Charm): coexists with skill defenses and does not break when pierced.</summary>
+        public bool Persistent { get; internal set; }
 
         internal override void Write(BinaryWriter w)
         {
@@ -67,6 +79,7 @@ namespace Fbt.Core
             w.Write(Angle);
             w.Write((byte)Parry);
             w.Write(SourceAbility);
+            w.Write(Persistent);
         }
 
         internal override void Read(BinaryReader r)
@@ -75,6 +88,7 @@ namespace Fbt.Core
             Angle = r.ReadSingle();
             byte parry = r.ReadByte();
             SourceAbility = r.ReadInt32();
+            Persistent = r.ReadBoolean();
             if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.Reflect
                 || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
                 throw new InvalidDataException("Bad defense modifier.");
@@ -298,6 +312,178 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Vanish Step (items/vanish_step.lua): optional 0.5 s fade lock, then 2 s hidden invulnerability at blinked target.</summary>
+    public sealed class VanishStepModifier : Modifier
+    {
+        public bool Hidden { get; internal set; }
+        public Vector2 TargetPoint { get; internal set; }
+        public float BlinkRange { get; internal set; } = 500f;
+        public float HideDelay { get; internal set; } = 0.5f;
+        public float HideDuration { get; internal set; } = 2f;
+
+        public float FadeProgress => Hidden ? 1f : HideDelay > 1e-4f ? Math.Clamp(1f - Remaining / HideDelay, 0f, 1f) : 1f;
+
+        public static VanishStepModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is VanishStepModifier v) return v;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Hidden);
+            w.Write(TargetPoint.X);
+            w.Write(TargetPoint.Y);
+            w.Write(BlinkRange);
+            w.Write(HideDelay);
+            w.Write(HideDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Hidden = r.ReadBoolean();
+            TargetPoint = new Vector2(r.ReadSingle(), r.ReadSingle());
+            BlinkRange = r.ReadSingle();
+            HideDelay = r.ReadSingle();
+            HideDuration = r.ReadSingle();
+            if (!Simulation.IsFinite(TargetPoint) || !(BlinkRange >= 0f && BlinkRange <= 5000f)
+                || !(HideDelay >= 0f && HideDelay <= 10f) || !(HideDuration > 0f && HideDuration <= 30f))
+                throw new InvalidDataException("Bad vanish step modifier.");
+        }
+    }
+
+    /// <summary>Reaction charm window (items/reaction_charms.lua): taking >75 raw damage triggers dispel + item reaction next frame.</summary>
+    public sealed class ReactionCharmModifier : Modifier
+    {
+        public ItemId CharmId { get; internal set; }
+        public float DamageThreshold { get; internal set; } = 75f;
+        public float TotalDuration { get; internal set; } = 1f;
+        public bool Triggered { get; internal set; }
+        public float TriggerDelayRemaining { get; internal set; }
+        public int AttackerId { get; internal set; } = -1;
+        public bool StunGuardActive { get; internal set; }
+
+        public static ReactionCharmModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is ReactionCharmModifier r) return r;
+            return null;
+        }
+
+        public static bool IsStunGuarded(Unit unit) => Of(unit)?.StunGuardActive == true;
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write((byte)CharmId);
+            w.Write(DamageThreshold);
+            w.Write(TotalDuration);
+            w.Write(Triggered);
+            if (Triggered)
+            {
+                w.Write(TriggerDelayRemaining);
+                w.Write(AttackerId);
+                w.Write(StunGuardActive);
+            }
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            byte id = r.ReadByte();
+            DamageThreshold = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            Triggered = r.ReadBoolean();
+            if (Triggered)
+            {
+                TriggerDelayRemaining = r.ReadSingle();
+                AttackerId = r.ReadInt32();
+                StunGuardActive = r.ReadBoolean();
+            }
+            else
+            {
+                TriggerDelayRemaining = 0f;
+                AttackerId = -1;
+                StunGuardActive = false;
+            }
+            if (id == 0 || id > (byte)ItemCatalog.MaxItemId || !(DamageThreshold >= 0f && DamageThreshold <= 10000f)
+                || !(TotalDuration > 0f && TotalDuration <= 30f) || !(TriggerDelayRemaining >= 0f && TriggerDelayRemaining <= 5f)
+                || AttackerId < -1)
+                throw new InvalidDataException("Bad reaction charm modifier.");
+            CharmId = (ItemId)id;
+        }
+    }
+
+    /// <summary>Permanent Black Market Guard buff (modifier_black_market_guard): reaction charms block the triggering hit's stuns.</summary>
+    public sealed class BlackMarketGuardModifier : Modifier
+    {
+        public override bool SurvivesDeath => true;
+        public override bool InfiniteDuration => true;
+
+        public static BlackMarketGuardModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is BlackMarketGuardModifier g) return g;
+            return null;
+        }
+    }
+
+    /// <summary>Dante's Clock (items/dante_clock.lua): snapshots HP &amp; Zenitsu charge, revives in place on expiry unless strongly dispelled.</summary>
+    public sealed class DanteClockModifier : Modifier
+    {
+        public float SavedHealth { get; internal set; }
+        public float SavedZenitsuCharge { get; internal set; } = -1f;
+        public float TotalDuration { get; internal set; } = 5f;
+        public override bool SurvivesDeath => true;
+
+        public static DanteClockModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is DanteClockModifier d) return d;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(SavedHealth);
+            w.Write(SavedZenitsuCharge);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            SavedHealth = r.ReadSingle();
+            SavedZenitsuCharge = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(SavedHealth >= 0f && SavedHealth <= 100000f)
+                || !float.IsFinite(SavedZenitsuCharge) || SavedZenitsuCharge < -1f || SavedZenitsuCharge > 100f
+                || !(TotalDuration > 0f && TotalDuration <= 60f))
+                throw new InvalidDataException("Bad Dante clock modifier.");
+        }
+    }
+
+    /// <summary>Observer / Sentry ward lifetime and optional true sight aura (items/wards.lua).</summary>
+    public sealed class WardModifier : Modifier
+    {
+        public float TrueSightRadius { get; internal set; }
+        public float TotalDuration { get; internal set; } = 360f;
+
+        public static WardModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is WardModifier w) return w;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(TrueSightRadius);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            TrueSightRadius = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(TrueSightRadius >= 0f && TrueSightRadius <= 10000f) || !(TotalDuration > 0f && TotalDuration <= 3600f))
+                throw new InvalidDataException("Bad ward modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -321,6 +507,11 @@ namespace Fbt.Core
             Register<IlyasvielBlessingModifier>();
             Register<LenJuggleModifier>();
             Register<AntiStunModifier>();
+            Register<VanishStepModifier>();
+            Register<ReactionCharmModifier>();
+            Register<BlackMarketGuardModifier>();
+            Register<DanteClockModifier>();
+            Register<WardModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

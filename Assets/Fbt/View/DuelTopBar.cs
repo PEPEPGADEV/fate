@@ -95,7 +95,7 @@ namespace Fbt.View
                 }
 
                 bool dead = !unit.IsAlive;
-                bool fogged = !isAllySide && !dead && unit.IsInvisible;
+                bool fogged = !isAllySide && !dead && (unit.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(unit, own.Team)));
                 card.Root.EnableInClassList("own-card", isOwn);
                 card.Root.EnableInClassList("ally-card", isAllySide && !isOwn);
                 card.Root.EnableInClassList("enemy-card", !isAllySide);

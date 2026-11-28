@@ -38,6 +38,8 @@ namespace Fbt.Net
         SpendGrailBoon = 2,
         TransferStash = 3,
         SwapItemSlots = 4,
+        BuyShopItem = 5,
+        BlackMarketBid = 6,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -281,7 +283,33 @@ namespace Fbt.Net
             return true;
         }
 
+        public bool TestResolveBlackMarket()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !server.Rounds.BlackMarket.Open) return false;
+            server.ResolveBlackMarketAuction();
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestRestartBlackMarket()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !server.Rounds.Enabled) return false;
+            server.StartBlackMarketAuction();
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestGiveBlackMarketLot(ItemId item)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            if (!server.GiveBlackMarketLot(players[0].Unit, item)) return false;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
         public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);
+        public void RequestBuyShopItem(ItemId item) => SendMatchAction(MatchActionKind.BuyShopItem, (int)item, 0);
+        public void RequestBlackMarketBid(int lotIndex, int amount) => SendMatchAction(MatchActionKind.BlackMarketBid, lotIndex, amount);
         public void RequestSpendGrailBoon(int boon) => SendMatchAction(MatchActionKind.SpendGrailBoon, boon, 0);
         public void RequestTransferStash() => SendMatchAction(MatchActionKind.TransferStash, 0, 0);
         public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
@@ -356,7 +384,13 @@ namespace Fbt.Net
                 if (text == null) throw new InvalidOperationException($"Master data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
             }
-            foreach (var file in new[] { "hero_relics", "holy_grail_anti_stun", "zelretch_sword" })
+            foreach (var file in new[]
+            {
+                "hero_relics", "holy_grail_anti_stun", "zelretch_sword",
+                "pig_brick", "fate_pig", "guard_charm", "vanish_step",
+                "tohsaka_tokiomi", "bat", "kawarimi", "wards",
+                "dante_clock", "strashilka", "black_market_guard",
+            })
             {
                 string path = $"npc/items/{file}.kv";
                 var text = Resources.Load<TextAsset>(path);
@@ -489,6 +523,9 @@ namespace Fbt.Net
             bool changed = (MatchActionKind)msg.Kind switch
             {
                 MatchActionKind.BuyRelic => server.BuyHeroRelic(player.Unit),
+                MatchActionKind.BuyShopItem => msg.Arg0 >= 1 && msg.Arg0 <= (int)ItemCatalog.MaxItemId
+                    && server.BuyShopItem(player.Unit, (ItemId)msg.Arg0),
+                MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(player.Unit, msg.Arg0, msg.Arg1),
                 MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(player.Unit, msg.Arg0),
                 MatchActionKind.TransferStash => server.TransferStashToInventory(player.Unit),
                 MatchActionKind.SwapItemSlots => server.SwapItemSlots(player.Unit, msg.Arg0, msg.Arg1),

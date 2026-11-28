@@ -30,6 +30,16 @@ namespace Fbt.Core.Tests
             Assert.IsEmpty(Dependencies("{ m_Renderers = [ { _class = \"C_OP_RenderSprites\" m_bDisableOperator = true } ] }"));
         }
 
+        [Test]
+        public void GltfBaseColorUri_FollowsMaterialBaseColorTextureNotFirstImage()
+        {
+            const string gltf = @"{""images"":[{""uri"":""ti8_wyvernmount_fresnelwarprim.png""},{""uri"":""pig_specmask.png""},{""uri"":""pig_balloon_color.png""}],""materials"":[{""pbrMetallicRoughness"":{""baseColorTexture"":{""index"":2}}}],""textures"":[{""source"":0},{""source"":1},{""source"":2}]}";
+            var importer = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Fbt.Tools.VfxImporter")).First(t => t != null);
+            var uri = (string)importer.GetMethod("ResolveGltfBaseColorUri", BindingFlags.NonPublic | BindingFlags.Static)
+                .Invoke(null, new object[] { gltf });
+            Assert.AreEqual("pig_balloon_color.png", uri);
+        }
+
         static string[] Dependencies(string source)
         {
             var importer = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Fbt.Tools.VfxImporter")).First(t => t != null);

@@ -37,13 +37,15 @@ namespace Fbt.Core
         public static Order None => default;
         public static Order Move(Vector2 point) => new Order(OrderKind.Move, point, -1);
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
+        public static Order AttackUnit(int unitId, Vector2 point) => new Order(OrderKind.AttackMove, point, -1, unitId);
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
         // Created by ChatGPT/Codex.
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         // Created by ChatGPT/Codex.
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
         // Created by ChatGPT/Codex: active inventory slot use (0..5) through the 60 Hz input stream.
-        public static Order UseItem(int slot) => new Order(OrderKind.UseItem, default, slot);
+        public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
+            new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster);
     }

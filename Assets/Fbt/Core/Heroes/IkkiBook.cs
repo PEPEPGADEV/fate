@@ -113,7 +113,7 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsTargetable
-                && (!target.Unit.IsInvisible || target.Unit.Team == caster.Team)
+                && sim.IsVisibleToTeam(target.Unit, caster.Team)
                 && Vector2.Distance(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange);
 
         internal bool Recast(Simulation sim, Unit caster)

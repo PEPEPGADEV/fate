@@ -82,9 +82,12 @@
 
                 <ui:VisualElement name="relic-shop-panel" class="popover-panel panel">
                     <ui:VisualElement class="popover-header">
-                        <ui:Label text="ПОТАЙНАЯ ЛАВКА" class="popover-title" />
+                        <ui:Label text="ЛАВКА" class="popover-title" />
                         <ui:Button name="shop-close-btn" text="✕" class="popover-close-btn" />
                     </ui:VisualElement>
+                    <ui:Label name="base-shop-header" text="ЛАВКА БАЗЫ" class="shop-section-title" />
+                    <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
+                    <ui:Label text="ПОТАЙНАЯ ЛАВКА" class="shop-section-title" />
                     <ui:VisualElement name="relic-offer" class="relic-offer">
                         <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
                         <ui:VisualElement class="relic-offer-info" picking-mode="Ignore">
@@ -175,6 +178,7 @@
                     <ui:VisualElement class="economy-actions">
                         <ui:Button name="shop-toggle-btn" text="ЛАВКА" class="economy-action-btn" />
                         <ui:Button name="grail-toggle-btn" text="ГРААЛЬ" class="economy-action-btn" />
+                        <ui:Button name="black-market-btn" text="РЫНОК" class="economy-action-btn" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -227,7 +231,7 @@
                         </ui:VisualElement>
                         <ui:Button name="restore-heroes" text="ВОССТАНОВИТЬ ХП И КД" class="drawer-restore" tooltip="Оживить и исцелить всех тестовых героев, сбросить перезарядки" />
                     </ui:VisualElement>
-                    <ui:VisualElement class="drawer-section">
+                    <ui:VisualElement name="test-heroes-section" class="drawer-section">
                         <ui:Label text="УПРАВЛЕНИЕ ГЕРОЕМ" class="drawer-title" tooltip="Героя также можно выбрать ЛКМ на арене." />
                         <ui:ScrollView name="test-heroes" class="test-heroes" mode="Vertical" horizontal-scroller-visibility="Hidden" />
                     </ui:VisualElement>
@@ -252,6 +256,14 @@
                             <ui:Button name="give-gold-btn" text="+10К ЗОЛ." />
                             <ui:Button name="give-shard-btn" text="+1 ГРААЛЬ" />
                             <ui:Button name="give-relic-btn" text="РЕЛИКВИЯ" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="drawer-btn-row">
+                            <ui:Button name="bm-resolve-btn" text="ЗАКР. РЫНОК" />
+                            <ui:Button name="bm-restart-btn" text="НОВ. РЫНОК" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="drawer-create">
+                            <ui:DropdownField name="bm-lot-picker" tooltip="Лот Чёрного рынка" />
+                            <ui:Button name="bm-give-lot-btn" text="+ ЛОТ" class="drawer-accent" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>

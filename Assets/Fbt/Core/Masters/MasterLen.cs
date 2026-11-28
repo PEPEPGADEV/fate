@@ -214,8 +214,7 @@ namespace Fbt.Core
 
             FirstHit = true;
             CatHitEvent++;
-            float dmg = hero.Agility * dream.DashAgiMultiplier * (1f - target.MagicResistance);
-            sim.ApplyDamage(hero, target, dmg);
+            sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.DashAgiMultiplier);
             if (target.IsAlive && target.IsTargetable)
                 sim.ApplyModifier<StunModifier>(target, hero, dream.DashStunDuration);
         }
@@ -349,8 +348,7 @@ namespace Fbt.Core
             LastTrapHitUnitId = target.Id;
             TrapHitEvent++;
 
-            float dmg = hero.Agility * dream.CloneAgiMultiplier * (1f - target.MagicResistance);
-            sim.ApplyDamage(hero, target, dmg);
+            sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.CloneAgiMultiplier);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             if (target.IsAnchored)

@@ -77,7 +77,7 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
             || target.Unit != null && target.Unit != caster && target.Unit.IsTargetable && !target.Unit.IsProtected
-                && !target.Unit.IsInvisible && target.Unit.Team != caster.Team
+                && target.Unit.Team != caster.Team && sim.IsVisibleToTeam(target.Unit, caster.Team)
                 && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange * CastRange;
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= ChargedTime - 1e-4f;
 
@@ -166,8 +166,12 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
         }
 
-        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier) =>
-            sim.ApplyDamage(caster, victim, caster.Agility * multiplier * (ChargeProgress >= 1f ? 1f : 1f - victim.MagicResistance));
+        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier)
+        {
+            float raw = caster.Agility * multiplier;
+            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, victim, raw);
+            else sim.ApplyMagicalDamage(caster, victim, raw);
+        }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -225,7 +229,7 @@ namespace Fbt.Core
                     {
                         if (!victim.IsTargetable || victim.IsProtected || victim.Team == caster.Team || victim.IsDirectOnly || victim.IsComboProtected
                             || Vector2.DistanceSquared(caster.Position, victim.Position) > PulseRadius * PulseRadius) continue;
-                        sim.ApplyDamage(caster, victim, caster.Agility * PulseDamage * (1f - victim.MagicResistance));
+                        sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
                 }

@@ -59,6 +59,7 @@ namespace Fbt.Core
         public float DefeatRemaining0 { get; internal set; } = -1f;
         /// <summary>Remaining defeat-confirm seconds for team 1 (&lt; 0 when inactive).</summary>
         public float DefeatRemaining1 { get; internal set; } = -1f;
+        public BlackMarketState BlackMarket { get; } = new BlackMarketState();
 
         public bool MatchEnded => MatchWinner >= 0;
 
@@ -111,6 +112,7 @@ namespace Fbt.Core
             Team1HadDeath = false;
             DefeatRemaining0 = -1f;
             DefeatRemaining1 = -1f;
+            BlackMarket.Reset();
         }
 
         internal void Write(BinaryWriter w)
@@ -152,6 +154,7 @@ namespace Fbt.Core
             }
             if (DefeatRemaining0 >= 0f) w.Write(DefeatRemaining0);
             if (DefeatRemaining1 >= 0f) w.Write(DefeatRemaining1);
+            BlackMarket.Write(w);
         }
 
         internal void Read(BinaryReader r)
@@ -216,6 +219,7 @@ namespace Fbt.Core
 
             DefeatRemaining0 = hasDefeat0 ? r.ReadSingle() : -1f;
             DefeatRemaining1 = hasDefeat1 ? r.ReadSingle() : -1f;
+            BlackMarket.Read(r);
 
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || MatchWinner < -1 || MatchWinner > 1

@@ -335,7 +335,7 @@ namespace Fbt.Core
                 if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
                 var delta = (rewind ? sim.SeenPosition(caster, enemy) : enemy.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
-                sim.ApplyDamage(caster, enemy, caster.Agility * damage * (1f - enemy.MagicResistance));
+                sim.ApplyMagicalDamage(caster, enemy, caster.Agility * damage);
                 sim.ApplyModifier<StunModifier>(enemy, caster, stun);
                 if (knockback) sim.ApplyKnockback(enemy, caster, delta, KnockbackDistance, KnockbackDuration);
             }
@@ -449,8 +449,9 @@ namespace Fbt.Core
             caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
-            sim.ApplyDamage(caster, target, damage);
+            float raw = caster.Agility * DamageMultiplier;
+            float damage = raw * (1f - target.MagicResistance);
+            sim.ApplyMagicalDamage(caster, target, raw);
             if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             ZenitsuD.Of(caster)?.MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);

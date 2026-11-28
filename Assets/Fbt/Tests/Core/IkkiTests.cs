@@ -338,7 +338,7 @@ namespace Fbt.Core.Tests
             Run(0.3);
             Assert.AreEqual(2000f, defender.Health, "the blocked dash never hit");
             Assert.AreEqual(DashEnd.Collide, attacker.LastDashEnd, "the LVL2 counter cancels the LVL1 dash");
-            Assert.AreEqual(2000f - WDamage, attacker.Health, 1e-3f);
+            Assert.AreEqual(2000f - WDamage * (1f - attacker.MagicResistance), attacker.Health, 1e-3f);
         }
 
         [Test]

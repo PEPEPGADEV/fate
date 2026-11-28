@@ -112,10 +112,11 @@ namespace Fbt.Core
             // Speed is fixed at launch and serialized with the dash, including after a parry.
             float progress = (dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed);
             float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * progress + DamageBonus(dash);
-            if (progress < 1f) multiplier *= 1f - target.MagicResistance;
-            float damage = caster.Agility * multiplier;
+            float rawDamage = caster.Agility * multiplier;
+            float damage = progress < 1f ? rawDamage * (1f - target.MagicResistance) : rawDamage;
             bool survives = target.Health > damage * caster.OutgoingDamageMultiplier;
-            sim.ApplyDamage(caster, target, damage);
+            if (progress < 1f) sim.ApplyMagicalDamage(caster, target, rawDamage);
+            else sim.ApplyDamage(caster, target, rawDamage);
             LastHitSurvived = sim.IsAuthority ? target.IsAlive : survives;
             // Created by ChatGPT/Codex.
             sim.ApplyModifier<StunModifier>(target, caster, MinStunDuration + (MaxStunDuration - MinStunDuration) * progress);

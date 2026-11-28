@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed partial class Simulation
+    {
+        public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
+        {
+            if (!IsAuthority || target == null || !target.IsAlive) return;
+            if (debuffs)
+            {
+                target.modifiers.RemoveAll(m => m is StunModifier || m is HeavySlashSlowModifier);
+                if (strong)
+                    for (int i = 0; i < units.Count; i++)
+                        if (units[i].Team != target.Team) ZenitsuD.Of(units[i])?.RemoveMark(target.Id);
+            }
+            if (buffs)
+            {
+                if (strong && DanteClockModifier.Of(target) != null)
+                {
+                    target.modifiers.RemoveAll(m => m is DanteClockModifier);
+                    target.RoundRevivePending = false;
+                }
+                target.modifiers.RemoveAll(m => (m is DefenseModifier dm && !dm.Persistent) || m is InvisibleModifier
+                    || (strong && (m is ProtectionModifier || m is CombatBoostModifier || m is IlyasvielBlessingModifier)));
+            }
+        }
+
+        public float Heal(Unit target, float amount)
+        {
+            if (!IsAuthority || target == null || !target.IsAlive || target.HealingDisabled || !(amount > 0f))
+                return 0f;
+            float before = target.Health;
+            target.Health = Math.Min(target.MaxHealth, target.Health + amount);
+            return target.Health - before;
+        }
+
+        // Entry point for player input, local or from the network.
+
+        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f)
+        {
+            if (!IsAuthority || !target.IsAlive || duration <= 0f) return;
+            if (target != caster && (!target.IsTargetable || (target.IsProtected && caster?.Team != target.Team))) return;
+            // Created by ChatGPT/Codex: the combo cast window and Master non-active states anchor motion against displacement.
+            if (target.IsAnchored) return;
+            // Created by ChatGPT/Codex: the airborne modifier owns motion until it ends or a teleport/dash replaces it.
+            if (ZenitsuR.BlocksKnockback(this, target)) return;
+            // Created by ChatGPT/Codex: the newest motion owns the target.
+            DisplaceUnit(target);
+            if (direction.LengthSquared() < 1e-12f) direction = target.Facing;
+            direction = Vector2.Normalize(direction);
+            target.Knockback = new KnockbackState(target.Position, target.Position + direction * Math.Max(0f, distance), duration, caster?.Id ?? target.Id, 0f, Math.Max(0f, height));
+        }
+
+        /// <summary>
+        /// Lua CustomDefense:Apply: replaces the target's regular or persistent defense with a new one. A parry calls
+        /// <paramref name="source"/>.OnDefenseParried (Lua on_parry) when the source is the target's own ability.
+        /// </summary>
+        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false)
+        {
+            if (!IsAuthority || !target.IsAlive || duration <= 0f || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
+            target.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.Persistent == persistent);
+            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent };
+            target.modifiers.Add(d);
+            return d;
+        }
+
+        /// <summary>
+        /// Lua CustomDefense:ResolveHit across regular and persistent slots: the stronger defense meets the hit
+        /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 attacks ignore defenses.
+        /// </summary>
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
+        {
+            normal = default;
+            if (attackLevel <= 0) return DefenseResult.NoDefense;
+            DefenseModifier regular = null, persistent = null;
+            foreach (var m in target.modifiers)
+            {
+                if (m is DefenseModifier dm)
+                {
+                    if (dm.Persistent) persistent = dm;
+                    else regular = dm;
+                }
+            }
+            var first = regular;
+            var second = persistent;
+            if (first == null || (second != null && second.Level > first.Level))
+            {
+                first = persistent;
+                second = regular;
+            }
+            var result = ResolveSingleDefense(target, first, attackLevel, travel, attackPosition, canParry, out normal, targetPosition);
+            if (second != null && (result == DefenseResult.NoDefense || result == DefenseResult.Pierced))
+            {
+                var next = ResolveSingleDefense(target, second, attackLevel, travel, attackPosition, canParry, out var nextNormal, targetPosition);
+                if (next != DefenseResult.NoDefense)
+                {
+                    normal = nextNormal;
+                    return next;
+                }
+            }
+            return result;
+        }
+
+        DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition)
+        {
+            normal = default;
+            if (d == null) return DefenseResult.NoDefense;
+            if (d.Angle < 360f)
+            {
+                float length = travel.Length() * target.Facing.Length();
+                if (length < 1e-6f) return DefenseResult.NoDefense;
+                float dot = -Vector2.Dot(target.Facing, travel) / length;
+                if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) return DefenseResult.NoDefense;
+            }
+            if (attackLevel > d.Level)
+            {
+                if (IsAuthority && !d.Persistent) target.modifiers.Remove(d);
+                EmitEvent(target.Id, SimEventKind.DefensePierced);
+                return DefenseResult.Pierced;
+            }
+            if (d.Parry == ParryKind.None || !canParry)
+            {
+                EmitEvent(target.Id, SimEventKind.DefenseBlocked);
+                return DefenseResult.Blocked;
+            }
+            normal = d.Parry == ParryKind.Deflect
+                ? DeflectNormal(travel, attackPosition - (targetPosition ?? target.Position), (Tick + target.Id) % 2 == 0)
+                : d.Angle < 360f ? target.Facing : -travel;
+            // The normal is taken first, so the callback may turn the target or end the defense.
+            if (d.SourceAbility >= 0) target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
+            EmitEvent(target.Id, SimEventKind.DefenseParried);
+            return DefenseResult.Parried;
+        }
+
+        /// <summary>
+        /// Lua CustomDefense:DeflectNormal: the mirror normal that turns an attack travelling along
+        /// <paramref name="direction"/> 90 degrees aside, toward the side <paramref name="offset"/>
+        /// (defender to attack) leans to; dead centre (under 1 unit) takes <paramref name="leftWhenCentred"/>.
+        /// </summary>
+        // shortcut: dead centre picks its side from the tick and unit id instead of Lua's RandomInt, so client and server agree.
+        public static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
+        {
+            if (direction.Length() < 0.001f) return Vector2.Zero;
+            var forward = Vector2.Normalize(direction);
+            var side = new Vector2(-forward.Y, forward.X);
+            float lateral = Vector2.Dot(offset, side);
+            if (MathF.Abs(lateral) < 1f) lateral = leftWhenCentred ? 1f : -1f;
+            if (lateral < 0f) side = -side;
+            return Vector2.Normalize(side - forward);
+        }
+
+        /// <summary>Removes the target's defense if <paramref name="source"/> (its own ability) gave it.</summary>
+        public void RemoveDefense(Unit target, Ability source)
+        {
+            int index = target.abilities.IndexOf(source);
+            target.modifiers.RemoveAll(m => m is DefenseModifier d && d.SourceAbility == index);
+        }
+
+        /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>
+
+        internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
+        {
+            double dx = (double)to.X - from.X, dy = (double)to.Y - from.Y;
+            distance = Math.Sqrt(dx * dx + dy * dy);
+            if (!double.IsFinite(distance) || distance < 1e-3)
+            {
+                direction = default;
+                return false;
+            }
+            direction = new Vector2((float)(dx / distance), (float)(dy / distance));
+            return true;
+        }
+
+        /// <summary>Mirror-safe survivability check after a predicted hit (on authority, target.IsAlive is already updated).</summary>
+        internal bool WouldSurvive(Unit target, float damage) =>
+            IsAuthority ? target.IsAlive : target.IsAlive && target.Health > damage;
+
+        /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
+        internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f)
+        {
+            float scaled = amount * (caster?.OutgoingDamageMultiplier ?? 1f);
+            if (IsAuthority) return ApplyDamage(caster, target, amount, preResistanceAmount: preResistanceAmount) > 0f;
+            return target.IsTargetable && scaled > 0f && !((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team);
+        }
+
+        /// <summary>Sets where the unit turns to; a dash or a scripted turn faces at once.</summary>
+        public static void Face(Unit unit, Vector2 direction, bool instant)
+        {
+            float lenSq = direction.LengthSquared();
+            if (!float.IsFinite(lenSq) || lenSq < 1e-6f) return;
+            unit.FacingGoal = Vector2.Normalize(direction);
+            if (instant) unit.Facing = unit.FacingGoal;
+        }
+
+        /// <summary>Turns Facing toward FacingGoal by the Dota turn rate (radians per 0.03 s).</summary>
+        static void Turn(Unit unit, float dt)
+        {
+            float step = unit.CurrentTurnRate / 0.03f * dt;
+            float current = MathF.Atan2(unit.Facing.Y, unit.Facing.X);
+            float goal = MathF.Atan2(unit.FacingGoal.Y, unit.FacingGoal.X);
+            float delta = goal - current;
+            while (delta > MathF.PI) delta -= 2f * MathF.PI;
+            while (delta < -MathF.PI) delta += 2f * MathF.PI;
+            if (MathF.Abs(delta) <= step) { unit.Facing = unit.FacingGoal; return; }
+            float a = current + MathF.Sign(delta) * step;
+            unit.Facing = new Vector2(MathF.Cos(a), MathF.Sin(a));
+        }
+
+        // Refreshing the same modifier type from the same caster keeps the later deadline.
+        public T ApplyModifier<T>(Unit target, Unit caster, float duration) where T : Modifier, new()
+        {
+            if (!IsAuthority || !target.IsTargetable || duration <= 0f) return null;
+            // Created by ChatGPT/Codex: charge blocks stuns; launch, flight and D Seal reject enemy effects.
+            if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return null;
+            var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
+            if (modifier is StunModifier stun) stun.CreatedTick = Tick;
+            if (modifier.Stuns && (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))) return null;
+            foreach (var m in target.modifiers)
+            {
+                if (m is T existing && existing.Caster == caster)
+                {
+                    existing.Remaining = Math.Max(existing.Remaining, duration);
+                    if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
+                    return existing;
+                }
+            }
+            target.modifiers.Add(modifier);
+            // Created by ChatGPT/Codex: even a stun shorter than a tick removes the finisher lock.
+            if (modifier.Stuns && ZenitsuD.Of(target) is ZenitsuD d && d.Finishing) d.CancelFinisher(target);
+            // Created by ChatGPT/Codex: even a sub-tick external stun starts E's safe fall.
+            if (modifier.Stuns) ZenitsuE.Of(target)?.InterruptFall(this, target);
+            // Created by ChatGPT/Codex: even a sub-tick stun interrupts F's charge.
+            if (modifier.Stuns) ZenitsuF.Of(target)?.CancelCharge(this, target);
+            // Created by ChatGPT/Codex: even a sub-tick stun interrupts R between its dashes.
+            if (modifier.Stuns) ZenitsuR.Of(target)?.Cancel(this, target);
+            // Created by ChatGPT/Codex: even a sub-tick stun ends the dance's windup.
+            if (modifier.Stuns) ZenitsuT.Of(target)?.Cancel(this, target);
+            return modifier;
+        }
+
+        /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
+        public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false) =>
+            ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount);
+
+        // Returns the damage actually dealt.
+        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f)
+        {
+            if (!IsAuthority || target == null || !target.IsTargetable || amount <= 0f) return 0f;
+            // Created by ChatGPT/Codex: Dota's combo invulnerability has no enemy piercing exception.
+            if (target.IsComboProtected && source?.Team != target.Team) return 0f;
+            if (target.IsProtected && source?.Team != target.Team && !(bypassInvulnerability && target.Kind == UnitKind.Hero))
+                return 0f;
+            float mult = source != null ? source.OutgoingDamageMultiplier : 1f;
+            float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
+            amount *= mult;
+            // Lua modifier_custom_invisible: dealing damage breaks invisibility.
+            source?.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (target.Kind == UnitKind.Master)
+            {
+                float before = target.Health;
+                target.Health = Math.Max(1f, target.Health - amount);
+                MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
+                return Math.Min(amount, before);
+            }
+            float dealt = Math.Min(amount, target.Health);
+            target.Health -= dealt;
+            if (!target.IsAlive) Kill(target);
+            else if (dealt > 0f) OnReactionCharmDamage(source, target, charmAmount);
+            return dealt;
+        }
+
+        public IEnumerable<Unit> UnitsInRadius(Vector2 center, float radius)
+        {
+            float r2 = radius * radius;
+            foreach (var u in units)
+                if (u.IsAlive && Vector2.DistanceSquared(u.Position, center) <= r2)
+                    yield return u;
+        }
+
+    }
+}

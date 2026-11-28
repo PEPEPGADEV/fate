@@ -1,0 +1,35 @@
+"DOTAAbilities"
+{
+	"item_fate_pig"
+	{
+		"BaseClass" "item_lua"
+		"CombatLevel" "3"
+		"ScriptFile" "items/pig_brick"
+		"AbilityTextureName" "custom/pig_fate"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityCastRange" "99999"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "6000"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"custom_cooldown" "15"
+			"projectile_speed" "600"
+			"charge_time" "3"
+			"max_damage" "1500"
+			"max_radius" "1500"
+			"max_stun_duration" "3"
+		}
+	}
+}

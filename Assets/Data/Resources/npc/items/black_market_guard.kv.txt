@@ -1,0 +1,14 @@
+"DOTAAbilities"
+{
+	"item_black_market_guard"
+	{
+		"BaseClass" "item_datadriven"
+		"AbilityTextureName" "item_lotus_orb"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "6000"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+	}
+}

@@ -61,6 +61,7 @@ namespace Fbt.Core
                     if (u.GrailBoonsMask != 0) ecoFlags |= 1 << 2;
                     if (u.RoundRevivePending) ecoFlags |= 1 << 3;
                     if (itemMask != 0) ecoFlags |= 1 << 4;
+                    if (u.AttackWardId >= 0 || u.WardAttackCooldown > 0f) ecoFlags |= 1 << 5;
                     w.Write(ecoFlags);
                     if (u.Gold != 0) w.Write(u.Gold);
                     if (u.GrailShards != 0) w.Write((ushort)System.Math.Clamp(u.GrailShards, 0, ushort.MaxValue));
@@ -76,6 +77,11 @@ namespace Fbt.Core
                             w.Write(slot.Charges);
                             w.Write(slot.CooldownRemaining);
                         }
+                    }
+                    if ((ecoFlags & (1 << 5)) != 0)
+                    {
+                        w.Write(u.AttackWardId);
+                        w.Write(u.WardAttackCooldown);
                     }
                 }
                 else if (u.Kind == UnitKind.Master)
@@ -123,6 +129,7 @@ namespace Fbt.Core
                     w.Write(k.Duration);
                     w.Write(k.ClockOwnerId);
                     w.Write(k.Elapsed);
+                    w.Write(k.Height);
                 }
 
                 w.Write(u.MoveTarget.HasValue);
@@ -216,7 +223,7 @@ namespace Fbt.Core
                 w.Write((byte)ev.Kind);
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) w.Write((byte)ev.DashEnd);
-                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry) Write(w, ev.Position);
+                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect) Write(w, ev.Position);
             }
 
             w.Write(nextProjectileId);
@@ -238,10 +245,12 @@ namespace Fbt.Core
                 w.Write(p.SlowSpeed);
                 var pr = p.Params;
                 bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
-                    || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f;
+                    || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f
+                    || p.SourceItem != ItemId.None;
                 w.Write(combat);
                 if (combat)
                 {
+                    w.Write((byte)p.SourceItem);
                     w.Write(p.Team);
                     w.Write(pr.Radius);
                     w.Write(pr.ForwardRadius);
@@ -287,7 +296,7 @@ namespace Fbt.Core
                 int team = r.ReadInt32();
                 string loadout = r.ReadString();
                 float maxHealth = r.ReadSingle();
-                if (kindByte > (byte)UnitKind.Decoy) throw new InvalidDataException("Bad unit kind.");
+                if (kindByte > (byte)UnitKind.Ward) throw new InvalidDataException("Bad unit kind.");
                 if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
                 string normLoadout = loadout.Length == 0 ? null : loadout;
                 if (normLoadout != null && !Loadouts.IsKnownLoadout(normLoadout))
@@ -361,6 +370,19 @@ namespace Fbt.Core
                             throw new InvalidDataException("Bad item id.");
                         u.inventory[s] = new ItemSlot { Id = (ItemId)idByte, Charges = charges, CooldownRemaining = cd };
                     }
+                    if ((ecoFlags & (1 << 5)) != 0)
+                    {
+                        int wardId = r.ReadInt32();
+                        float wardCd = ReadFiniteNonNegative(r, "ward attack cooldown");
+                        if (wardId < -1 || wardId >= units.Count) throw new InvalidDataException("Bad ward target.");
+                        u.AttackWardId = wardId;
+                        u.WardAttackCooldown = wardCd;
+                    }
+                    else
+                    {
+                        u.AttackWardId = -1;
+                        u.WardAttackCooldown = 0f;
+                    }
                 }
                 else if (u.Kind == UnitKind.Master)
                 {
@@ -422,8 +444,9 @@ namespace Fbt.Core
                     float duration = r.ReadSingle();
                     int owner = r.ReadInt32();
                     float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
-                    if (!(duration > 0f) || float.IsInfinity(duration) || GetUnit(owner) == null) throw new InvalidDataException("Bad knockback.");
-                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed);
+                    float height = ReadFiniteNonNegative(r, "knockback height");
+                    if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f || GetUnit(owner) == null) throw new InvalidDataException("Bad knockback.");
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height);
                 }
 
                 if (r.ReadBoolean())
@@ -549,11 +572,11 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.RelicAcquired)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.ItemEffect)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 int ability;
-                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired)
+                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect)
                 {
                     sbyte itemVal = r.ReadSByte();
                     if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad item event.");
@@ -571,7 +594,7 @@ namespace Fbt.Core
                     if (de > (byte)DashEnd.Parried) throw new InvalidDataException("Bad event dash end.");
                     dashEnd = (DashEnd)de;
                 }
-                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry) pos = ReadFiniteVector(r, "event position");
+                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemEffect) pos = ReadFiniteVector(r, "event position");
                 events.Add(new SimEvent(id, evTick, unitId, kind, ability, dashEnd, pos));
             }
 
@@ -602,6 +625,9 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad projectile.");
                 if (r.ReadBoolean())
                 {
+                    byte srcItemByte = r.ReadByte();
+                    if (srcItemByte > (byte)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad projectile item.");
+                    p.SourceItem = (ItemId)srcItemByte;
                     p.Team = r.ReadInt32();
                     var pr = new ProjectileParams
                     {
@@ -648,6 +674,7 @@ namespace Fbt.Core
                 }
                 else
                 {
+                    p.SourceItem = ItemId.None;
                     p.Team = source.Team;
                     p.SenderId = source.Id;
                     p.TargetUnitId = -1;

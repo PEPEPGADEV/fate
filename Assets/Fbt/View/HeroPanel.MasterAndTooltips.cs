@@ -1,0 +1,426 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using Fbt.Net;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    public sealed partial class HeroPanel
+    {
+        public bool ClosePopovers()
+        {
+            if (!shopOpen && !grailOpen) return false;
+            shopOpen = false;
+            grailOpen = false;
+            selectedSwapSlot = -1;
+            HideTooltip();
+            return true;
+        }
+
+        public void HideTooltip()
+        {
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            hoveredShopItem = ItemId.None;
+            hoveredShopAnchor = null;
+            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
+        }
+
+        public void NotifySlotRejected(int slotIndex, string reason)
+        {
+            float now = Time.unscaledTime;
+            if (comboSlot != null && comboSlot.SlotIndex == slotIndex)
+                comboSlot.RejectUntil = now + 0.25f;
+            for (int i = 0; i < slots.Count; i++)
+                if (slots[i].SlotIndex == slotIndex)
+                    slots[i].RejectUntil = now + 0.25f;
+
+            if (castToast != null && !string.IsNullOrEmpty(reason))
+            {
+                castToast.text = reason;
+                castToast.style.display = DisplayStyle.Flex;
+                toastUntil = now + 0.9f;
+            }
+        }
+
+
+        void UpdateMasterCard(Simulation world, Unit ownHero, Unit controlled)
+        {
+            if (masterCard == null) return;
+            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            if (master == null || ownHero == null)
+            {
+                masterCard.style.display = DisplayStyle.None;
+                return;
+            }
+            masterCard.style.display = DisplayStyle.Flex;
+            bool inMaster = controlled != null && controlled.Kind == UnitKind.Master;
+            if (inMaster != lastCardInMaster)
+            {
+                lastCardInMaster = inMaster;
+                UpdateMasterCardKeyLabel(inMaster);
+            }
+            masterCard.EnableInClassList("master-active", inMaster);
+            bool downed = master.MasterState == MasterState.Downed || (inMaster && !ownHero.IsAlive);
+            masterCard.EnableInClassList("downed", downed);
+
+            var cardUnit = inMaster ? ownHero : master;
+            var look = HeroVisual.For(cardUnit.Loadout);
+            var tex = look.PortraitTexture;
+            if (tex != shownCardPortrait && masterCardArt != null)
+            {
+                shownCardPortrait = tex;
+                masterCardArt.style.backgroundImage = tex != null
+                    ? new StyleBackground(tex)
+                    : new StyleBackground(StyleKeyword.None);
+            }
+
+            string name = look.ShortName ?? look.Name;
+            if (name != shownCardName && masterCardName != null)
+                masterCardName.text = shownCardName = name;
+
+            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
+            if (!cardUnit.IsAlive) hpFrac = 0f;
+            if (masterCardHp != null) masterCardHp.style.width = Length.Percent(hpFrac * 100f);
+
+            string st = inMaster
+                ? (!ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
+                : (master.MasterState == MasterState.Downed ? "ПОВЕРЖЕН"
+                    : master.MasterState == MasterState.LenLastStand ? "СОН"
+                    : master.MasterState == MasterState.Active ? "В БОЮ" : "ЗАПАС");
+            if (masterCardState != null)
+            {
+                if (st != shownCardState) masterCardState.text = shownCardState = st;
+                masterCardState.EnableInClassList("danger", st == "ПОВЕРЖЕН" || st == "ПОГИБ" || st == "СТАН");
+                masterCardState.EnableInClassList("live", st == "В БОЮ" || st == "СЛУГА");
+            }
+
+            var restore = ManaRestoreAbility.Of(master);
+            int regenSec = restore != null && restore.CooldownRemaining > 0f ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
+            string seals = master.MasterMana < master.MasterMaxMana && regenSec > 0
+                ? $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana} · {regenSec}с"
+                : $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana}";
+            if (seals != shownCardSeals && masterCardSeals != null)
+                masterCardSeals.text = shownCardSeals = seals;
+        }
+
+
+        public void RefreshKeyLabels()
+        {
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var slot = slots[i];
+                var label = FormatSlotKey(slot.SlotIndex);
+                if (label != slot.Key) slot.Keycap.text = slot.Key = label;
+            }
+            if (comboSlot != null)
+            {
+                var label = FormatSlotKey(comboSlot.SlotIndex);
+                if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
+            }
+            for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
+            {
+                var iv = itemSlotViews[i];
+                if (iv?.Keycap == null) continue;
+                var itemKey = FormatItemKey(i);
+                if (itemKey != iv.Keycap.text) iv.Keycap.text = itemKey;
+            }
+            UpdateMasterCardKeyLabel(lastCardInMaster);
+        }
+
+        void UpdateMasterCardKeyLabel(bool inMaster)
+        {
+            if (masterCardKey == null) return;
+            var settings = GameSettings.Current;
+            string primary = settings.GetActionBind(inMaster ? ActionBinding.SelectHero : ActionBinding.SelectMaster).FormatShort();
+            string fallback = settings.GetActionBind(ActionBinding.SwitchControl).FormatShort();
+            string sw = !string.IsNullOrEmpty(primary) ? primary : fallback;
+            masterCardKey.text = string.IsNullOrEmpty(sw) ? "—" : sw;
+        }
+
+        static string FormatItemKey(int slot)
+        {
+            string s = GameSettings.Current.GetItemBind(slot).FormatShort();
+            return string.IsNullOrEmpty(s) ? "—" : s;
+        }
+
+        static string FormatSlotKey(int slot)
+        {
+            string s = GameSettings.Current.GetSlotBind(slot).FormatShort();
+            return string.IsNullOrEmpty(s) ? "—" : s;
+        }
+
+
+        void OpenSlotTooltip(Slot slot, VisualElement anchor)
+        {
+            if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
+            hoveredSlot = slot;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            RefreshSlotTooltipContent(slot);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshSlotTooltipContent(Slot slot)
+        {
+            if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
+            var look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out var ability);
+
+            tooltipTitle.text = look?.Title ?? "Способность";
+            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : slot.Key;
+            ApplyLvlBadge(ability.EffectiveCombatLevel(unit));
+
+            var dmg = ability.DamageKind;
+            tooltipType.text = ability.IsPassive ? "Пассивная"
+                : dmg == DamageKind.Pure ? "Чистый урон"
+                : dmg == DamageKind.Magical ? "Магический урон"
+                : dmg == DamageKind.Adaptive ? "Маг. → Чистый"
+                : "Тактическая";
+            tooltipType.EnableInClassList("dmg-magical", dmg == DamageKind.Magical);
+            tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
+            tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
+
+            float castTime = ability.CastTimeFor(unit);
+            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(unit) : 0;
+            string castMeta = manaCost > 0
+                ? (castTime > 0f ? $"Печати: {manaCost} · Каст: {castTime:0.##} с" : $"Печати: {manaCost}")
+                : castTime > 0f
+                    ? (ability.CastCountsUp ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
+                    : "";
+            tooltipCast.text = castMeta;
+            tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
+
+            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(unit) : ability.Cooldown;
+            bool lockedByRelic = ability.IsLocked(world, unit);
+            bool exhausted = !lockedByRelic && ability.IsExhausted(world, unit);
+            string cdText = lockedByRelic ? "Нужна реликвия"
+                : exhausted ? "Раз за раунд (использовано)"
+                : cd > 0f ? (ability.CooldownRemaining > 0f
+                    ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
+                    : $"КД: {cd:0.#} с")
+                : "";
+            tooltipCd.text = cdText;
+            tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
+            tooltipMeta.style.display = DisplayStyle.Flex;
+
+            tooltipBody.text = look?.GetDescription(ability, unit) ?? "";
+        }
+
+        void OpenBuffTooltip(BuffView view)
+        {
+            hoveredBuff = view;
+            hoveredSlot = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            RefreshBuffTooltipContent(view.Info);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(view.Root);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void OpenItemTooltip(int slotIndex, VisualElement anchor)
+        {
+            if (ownHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
+            if (ownHero.Inventory[slotIndex].IsEmpty) return;
+            hoveredItemSlot = slotIndex;
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            RefreshItemTooltipContent(slotIndex);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshItemTooltipContent(int slotIndex)
+        {
+            if (ownHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
+            var item = ownHero.Inventory[slotIndex];
+            if (item.IsEmpty) { HideTooltip(); return; }
+
+            bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
+            tooltipTitle.text = ItemVisual.TitleOf(item.Id);
+            tooltipKey.text = isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
+            ApplyLvlBadge(0);
+
+            tooltipMeta.style.display = DisplayStyle.Flex;
+            tooltipType.text = ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Реликвия";
+            tooltipType.EnableInClassList("dmg-magical", false);
+            tooltipType.EnableInClassList("dmg-pure", ItemCatalog.IsRelic(item.Id));
+            tooltipType.EnableInClassList("dmg-adaptive", false);
+
+            tooltipCast.text = item.Charges > 0 ? $"Заряды: {item.Charges}" : "";
+            tooltipCast.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+
+            float baseCd = ItemCatalog.BaseCooldown(item.Id);
+            string cdText = item.CooldownRemaining > 0f
+                ? $"КД: {FormatTenths(item.CooldownRemaining)} с"
+                : baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
+            tooltipCd.text = cdText;
+            tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
+
+            tooltipBody.text = ItemVisual.DescribeItem(item.Id, world, ownHero);
+        }
+
+        void OpenGrailTooltip(int boon, VisualElement anchor)
+        {
+            if (ownHero == null || world == null) return;
+            hoveredGrailBoon = boon;
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredRelicOffer = false;
+            RefreshGrailTooltipContent(boon);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshGrailTooltipContent(int boon)
+        {
+            if (ownHero == null) return;
+            tooltipTitle.text = ItemVisual.GrailBoonTitle(boon);
+            tooltipKey.text = ownHero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК";
+            ApplyLvlBadge(0);
+            tooltipMeta.style.display = DisplayStyle.None;
+            tooltipBody.text = ItemVisual.GrailBoonDescription(boon);
+        }
+
+        void OpenRelicOfferTooltip(VisualElement anchor)
+        {
+            if (ownHero == null || world == null) return;
+            hoveredRelicOffer = true;
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            RefreshRelicOfferTooltipContent();
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void OpenShopItemTooltip(ItemId itemId, VisualElement anchor)
+        {
+            if (ownHero == null || world == null) return;
+            hoveredShopItem = itemId;
+            hoveredShopAnchor = anchor;
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            RefreshShopItemTooltipContent(itemId);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshShopItemTooltipContent(ItemId itemId)
+        {
+            if (ownHero == null || world == null) return;
+            tooltipTitle.text = ItemVisual.TitleOf(itemId);
+            tooltipKey.text = $"{ItemCatalog.Cost(itemId):N0} з.";
+            ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
+            tooltipMeta.style.display = DisplayStyle.Flex;
+            tooltipType.text = ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы" : "Чёрный рынок";
+            tooltipType.EnableInClassList("dmg-magical", false);
+            tooltipType.EnableInClassList("dmg-pure", false);
+            tooltipType.EnableInClassList("dmg-adaptive", false);
+            byte initCharges = ItemCatalog.InitialCharges(itemId);
+            tooltipCast.text = initCharges > 0 ? $"Заряды: {initCharges}" : "";
+            tooltipCast.style.display = initCharges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            float baseCd = ItemCatalog.BaseCooldown(itemId);
+            tooltipCd.text = baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
+            tooltipCd.style.display = baseCd > 0f ? DisplayStyle.Flex : DisplayStyle.None;
+            tooltipBody.text = ItemVisual.DescribeItem(itemId, world, ownHero);
+        }
+
+        void RefreshRelicOfferTooltipContent()
+        {
+            if (ownHero == null || world == null) return;
+            var relicId = ItemCatalog.RelicForHero(ownHero.Loadout);
+            tooltipTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
+            tooltipKey.text = $"{ItemCatalog.RelicCost:N0} з.";
+            ApplyLvlBadge(0);
+            tooltipMeta.style.display = DisplayStyle.None;
+            tooltipBody.text = relicId != ItemId.None
+                ? ItemVisual.DescribeItem(relicId, world, ownHero)
+                : "Персональная реликвия героя (10 000 золота в Потайной лавке).";
+        }
+
+        void RefreshBuffTooltipContent(HudBuffInfo info)
+        {
+            tooltipTitle.text = info.Title ?? "Эффект";
+            tooltipKey.text = info.Kind == HudBuffKind.Debuff ? "ДЕБАФФ" : "ЭФФЕКТ";
+            ApplyLvlBadge(info.CombatLevel);
+
+            if (info.Remaining > 0.05f)
+            {
+                tooltipMeta.style.display = DisplayStyle.Flex;
+                tooltipType.text = info.Kind == HudBuffKind.Debuff ? "Отрицательный" : "Положительный";
+                tooltipType.EnableInClassList("dmg-magical", false);
+                tooltipType.EnableInClassList("dmg-pure", info.Kind == HudBuffKind.Parry);
+                tooltipType.EnableInClassList("dmg-adaptive", false);
+                tooltipCast.style.display = DisplayStyle.None;
+                tooltipCd.style.display = DisplayStyle.Flex;
+                tooltipCd.text = $"Осталось: {FormatTenths(info.Remaining)} с";
+            }
+            else
+            {
+                tooltipMeta.style.display = DisplayStyle.None;
+            }
+            tooltipBody.text = info.Description ?? "";
+        }
+
+        void ApplyLvlBadge(int level)
+        {
+            for (int i = 0; i < LvlClasses.Length; i++)
+                tooltipLvl.EnableInClassList(LvlClasses[i], false);
+
+            if (level <= 0)
+            {
+                tooltipLvl.style.display = DisplayStyle.None;
+                return;
+            }
+            int idx = Mathf.Clamp(level, 1, 6) - 1;
+            tooltipLvl.EnableInClassList(LvlClasses[idx], true);
+            tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
+            tooltipLvl.style.display = DisplayStyle.Flex;
+        }
+
+        void PositionTooltipAbove(VisualElement anchor)
+        {
+            if (anchor == null || hudRoot == null || tooltip == null) return;
+            var rootBounds = hudRoot.worldBound;
+            var anchorBounds = anchor.worldBound;
+            if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
+
+            float tooltipWidth = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
+            float centerX = anchorBounds.center.x - rootBounds.xMin;
+            float left = Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f));
+            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 10f;
+
+            tooltip.style.left = left;
+            tooltip.style.bottom = Mathf.Max(136f, bottomFromRoot);
+        }
+
+        static string FormatTenths(float value)
+        {
+            int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
+            return $"{tenths / 10}.{tenths % 10}";
+        }
+
+    }
+}

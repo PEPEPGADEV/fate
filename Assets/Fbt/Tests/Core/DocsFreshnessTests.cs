@@ -32,7 +32,12 @@ namespace Fbt.Core.Tests
             {
                 var full = Path.Combine(Root, dir);
                 if (!Directory.Exists(full)) continue;
-                foreach (var f in Directory.GetFiles(full, "*.md", SearchOption.AllDirectories)) yield return f;
+                foreach (var f in Directory.GetFiles(full, "*.md", SearchOption.AllDirectories))
+                {
+                    if (string.Equals(Path.GetFileName(f), "API_INDEX.md", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    yield return f;
+                }
             }
         }
 
@@ -112,6 +117,25 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(Resolves("Fbt.Core", types, namespaces));
             Assert.IsFalse(Resolves("Simulation.NoSuchMember", types, namespaces));
             Assert.IsFalse(Resolves("NoSuchType", types, namespaces));
+        }
+
+        [Test]
+        public void ApiIndex_IsUpToDate()
+        {
+            var genType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("Fbt.Tools.ApiIndexGenerator"))
+                .FirstOrDefault(t => t != null);
+            Assert.IsNotNull(genType, "Fbt.Tools.ApiIndexGenerator assembly is not loaded.");
+
+            var buildMethod = genType.GetMethod("Build", BindingFlags.Public | BindingFlags.Static);
+            Assert.IsNotNull(buildMethod, "ApiIndexGenerator.Build() method not found.");
+
+            var expected = ((string)buildMethod.Invoke(null, null)).Replace("\r\n", "\n");
+            var path = Path.Combine(Root, "docs", "API_INDEX.md");
+            Assert.IsTrue(File.Exists(path), "docs/API_INDEX.md is missing. Run menu: Fbt/Docs/Regenerate API Index.");
+
+            var actual = File.ReadAllText(path).Replace("\r\n", "\n");
+            Assert.AreEqual(expected, actual, "docs/API_INDEX.md is stale. Run menu: Fbt/Docs/Regenerate API Index.");
         }
     }
 }

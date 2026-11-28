@@ -99,13 +99,14 @@ namespace Fbt.Core
     /// </summary>
     public sealed class KnockbackState
     {
-        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f)
+        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f)
         {
             Start = start;
             End = end;
             Duration = duration;
             ClockOwnerId = clockOwnerId;
             Elapsed = elapsed;
+            Height = height;
         }
 
         public Vector2 Start { get; }
@@ -113,6 +114,17 @@ namespace Fbt.Core
         public float Duration { get; }
         public int ClockOwnerId { get; }
         public float Elapsed { get; internal set; }
+        public float Height { get; }
+
+        public float CurrentHeight
+        {
+            get
+            {
+                if (Height <= 0f || Duration <= 0f) return 0f;
+                float u = System.Math.Clamp(Elapsed / Duration, 0f, 1f);
+                return Height * 4f * u * (1f - u);
+            }
+        }
     }
 
     /// <summary>Instant dash toward the target point, capped at Range; damages each enemy it passes once.</summary>
@@ -122,6 +134,9 @@ namespace Fbt.Core
         public float Range { get; set; } = 600f;
         public float HitRadius { get; set; } = 120f;
         public float Damage { get; set; } = 100f;
+
+        public override bool AimOnHudClick => true;
+        public override float RangeHint => Range;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {

@@ -83,7 +83,8 @@ namespace Fbt.Core
         }
 
         static bool IgnoresTerrainDuringDash(Unit unit, DashState dash) =>
-            dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex] is ZenitsuComboDash;
+            dash.AbilityIndex >= 0 && (unit.abilities[dash.AbilityIndex] is ZenitsuComboDash
+                || unit.abilities[dash.AbilityIndex] is StrashilkaHunterAbility);
 
         // Lua MoveDash: one straight step, clipped where the dash's duration runs out.
         void MoveDash(Unit unit, DashState dash, float dt)

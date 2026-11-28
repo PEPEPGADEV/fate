@@ -23,6 +23,10 @@ namespace Fbt.Core
         public const string Len = "len";
         public const string HeraclesSummon = "heracles_summon";
         public const string HeroDecoy = "hero_decoy";
+        public const string WardObserver = "ward_observer";
+        public const string WardSentry = "ward_sentry";
+        public const string StrashilkaMine = "strashilka_mine";
+        public const string StrashilkaHunter = "strashilka_hunter";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len };
@@ -32,7 +36,9 @@ namespace Fbt.Core
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
-            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy;
+            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy
+            || loadout == WardObserver || loadout == WardSentry
+            || loadout == StrashilkaMine || loadout == StrashilkaHunter;
 
         // Created by ChatGPT/Codex: the playable hero keys are also used to validate lobby picks.
         public static string HeroKey(string loadout) => loadout switch
@@ -170,6 +176,14 @@ namespace Fbt.Core
                     unit.AddAbility(new HeraclesDashAbility());
                     return;
                 case HeroDecoy:
+                case WardObserver:
+                case WardSentry:
+                    return;
+                case StrashilkaMine:
+                    unit.AddAbility(new StrashilkaMineAbility());
+                    return;
+                case StrashilkaHunter:
+                    unit.AddAbility(new StrashilkaHunterAbility());
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

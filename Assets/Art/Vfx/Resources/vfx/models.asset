@@ -17,6 +17,8 @@ MonoBehaviour:
     model: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
   - path: models/heroes/zenitsu/herogmzenitsu.vmdl
     model: {fileID: 919132149155446097, guid: 470d7f71567cc5e4780685d840582208, type: 3}
+  - path: models/items/strashilka/bashenan_hei.vmdl
+    model: {fileID: 919132149155446097, guid: 9cf6333dba33a6b439cc80d0cd738c16, type: 3}
   - path: models/masters/ilyasviel/berserker_car.vmdl
     model: {fileID: 919132149155446097, guid: d1dcbd7f1c9785349986c73d41a11a1d, type: 3}
   - path: models/masters/ilyasviel/ilya.vmdl
@@ -29,13 +31,27 @@ MonoBehaviour:
     model: {fileID: 919132149155446097, guid: 5eb34751d1f7a6e4db6d31953570e6c8, type: 3}
   - path: models/masters/rin/rin.vmdl
     model: {fileID: 919132149155446097, guid: 9f6d01a86b81afe42877d4faa0fa08f0, type: 3}
+  - path: models/props_structures/bad_ancient_sphere.vmdl
+    model: {fileID: 7258743705021585703, guid: da398279c14c38e49a40ccf0b3b734dd, type: 3}
   - path: models/items/sniper/machine_gun_charlie/machine_gun_charlie_bullet.vmdl
     model: {fileID: 6854669351499452714, guid: 6d019fd19d2a33c4bb0743f1136fc084, type: 3}
+  - path: models/props_gameplay/default_ward.vmdl
+    model: {fileID: 1366641712139806472, guid: e7d9a939195b39f488f32d327d3ecfa5, type: 3}
   - path: models/heroes/pedestal/effigy_aghs_standard_pedestal.vmdl
     model: {fileID: 5170560538954104209, guid: 82794b2eb4d3e4c418fc690216979016, type: 3}
   - path: models/events/crownfall/match3/gems/gem_lina.vmdl
     model: {fileID: 4955380240925817506, guid: 75a2766efefedfd4eaad16f116f1c031, type: 3}
   - path: models/props_rock/land_rock002a.vmdl
     model: {fileID: 5122186971318795965, guid: b8cde550972c9aa4ba0f8b1eb2d41d0a, type: 3}
+  - path: models/props_gameplay/neutral_stash.vmdl
+    model: {fileID: 4650426801127383015, guid: da5aa1b00bfae424eb6bb8610ffe2baa, type: 3}
+  - path: models/props_gameplay/pig_balloon_fx.vmdl
+    model: {fileID: 346599329102894888, guid: 3c0d5a005025379409df6a41a2e538f5, type: 3}
+  - path: models/props_nature/river_rocks002.vmdl
+    model: {fileID: 867952474135365857, guid: 1bb4e7896cff82f45bba3469200c0b72, type: 3}
+  - path: models/particle/soil_rupture.vmdl
+    model: {fileID: 3214619140971479912, guid: 07698e9b5dbf5984ea753b25430d6289, type: 3}
   - path: models/particle/sphere.vmdl
     model: {fileID: 4724861953703688885, guid: d1e6ba3a491074841a08f5e28465aefd, type: 3}
+  - path: particles/units/heroes/hero_techies/techies_explosion_fx.vmdl
+    model: {fileID: 260228937190104340, guid: f69ccc8185aed734c9844b429e68ded5, type: 3}

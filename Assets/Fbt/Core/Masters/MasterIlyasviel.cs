@@ -331,7 +331,7 @@ namespace Fbt.Core
                     if (!enemy.IsTargetable || enemy.Team == hero.Team || enemy.IsProtected || enemy.IsComboProtected || enemy.IsDirectOnly) continue;
                     var delta = enemy.Position - heracles.Position;
                     if (delta.LengthSquared() > r2) continue;
-                    sim.ApplyDamage(hero, enemy, dmgBase * (1f - enemy.MagicResistance));
+                    sim.ApplyMagicalDamage(hero, enemy, dmgBase);
                     if (enemy.IsAlive && enemy.IsTargetable)
                     {
                         sim.ApplyModifier<StunModifier>(enemy, hero, interval);
@@ -402,7 +402,7 @@ namespace Fbt.Core
                 if (!enemy.IsTargetable || enemy.Team == hero.Team || enemy.IsProtected || enemy.IsComboProtected || enemy.IsDirectOnly) continue;
                 if (Vector2.DistanceSquared(enemy.Position, EndCenter) > r2) continue;
                 float mult = StrMultiplier + (Carried && enemy.Id == GrabbedUnitId ? GrabBonusStrMultiplier : 0f);
-                sim.ApplyDamage(hero, enemy, str * mult * (1f - enemy.MagicResistance));
+                sim.ApplyMagicalDamage(hero, enemy, str * mult);
                 if (Carried && enemy.IsAlive && enemy.IsTargetable)
                     sim.ApplyModifier<StunModifier>(enemy, hero, GrabStunDuration);
             }

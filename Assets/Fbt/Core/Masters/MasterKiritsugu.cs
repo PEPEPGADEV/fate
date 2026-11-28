@@ -89,7 +89,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Master || u.MasterState != MasterState.Active || u.Team == hero.Team || u.IsInvisible) continue;
+                if (u.Kind != UnitKind.Master || u.MasterState != MasterState.Active || u.Team == hero.Team || !sim.IsVisibleToTeam(u, hero.Team)) continue;
                 if (Vector2.DistanceSquared(u.Position, hero.Position) > rangeSq) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, cursor);
                 if (d2 <= bestSq)
@@ -209,8 +209,7 @@ namespace Fbt.Core
                 return;
             }
 
-            float magDamage = hero.Intelligence * IntMultiplier * (1f - target.MagicResistance);
-            sim.ApplyDamage(hero, target, magDamage, bypassInvulnerability: upgraded);
+            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             if (upgraded)

@@ -1,0 +1,127 @@
+# VFX Runtime & Importer
+
+Detailed internal documentation for the custom Source 2 (`.vpcf`) particle runtime,
+importers, and scene presentation. Overview and cross-system contracts live in
+docs/ARCHITECTURE.md; design rationale lives in docs/DECISIONS.md; public facade methods
+are indexed in docs/API_INDEX.md.
+
+## Import (`Assets/Fbt/Tools/Editor`)
+
+- `VfxImporter` (`VfxImporter.cs`, `VfxImporter.Assets.cs`; menu `Fbt/VFX/Import Particles`):
+  decompiles the addon's compiled particles with Source2Viewer CLI (format vpcf66), taking
+  every effect named by the game scripts plus children and every texture they use (addon, then
+  the Dota VPK, then the engine's core VPK).
+- `VfxImporter.TextureDependencies` combines explicit resource references with effective
+  `SpriteCard` layers, including omitted renderer defaults.
+- Stock VPK particles, override `.vmat` materials, and converted glTF meshes
+  (`Assets/Art/Vfx/Models`) populate `VfxModelTable` (`Assets/Art/Vfx/Resources/vfx/models.asset`)
+  without deleting or overwriting customized hero VFX assets.
+- Output goes under `Assets/Art/Vfx/Resources/vfx` by Source path (`.vpcf.txt`, `.png`,
+  sprite sheets rebuilt as vtex atlases plus `.sheet.txt` parsed from `--block DATA`).
+- Writes `Assets/Art/Vfx/coverage.txt` listing unsupported classes by effect count, unsupported
+  input types, fields present in data but never read by the port, missing effects, and missing
+  textures. Canonical vpcf66 text sources override stale compiled addon particles before
+  computing closure; rerun after any port change.
+
+## Runtime (`Assets/Fbt/Vfx`, `Fbt.Vfx`)
+
+Source space uses game units (100 = 1 m), Z up, X forward.
+
+- **Definitions & Simulation Loop**: `ParticleSystemDefinition` parses a `.vpcf` (system
+  settings, constants, emitters, initializers, operators, force generators, constraints, and
+  children; disabled and out-of-version functions dropped as VRF drops them).
+  `ParticleSystem` runs one playing instance via `ParticleSystem.Step`: root time scale,
+  substeps, first frame, emitters adding particles at creation times inside the step,
+  initializers obeying VRF's behavior-version-below-6 first-writer rule via
+  `Initializer.WrittenFields`, kills applied after each operator and forwarded to children whose
+  emitters listen for them, end cap, and children with start delays.
+- **Hierarchy & State**: child particles bound to a parent particle (ParentParticleIndex /
+  id) rebind by id after parent kill compaction and unbind when the parent disappears.
+  Control points retain previous state; transforms interpolate to creation time
+  (`TransformInput.AtTime`). `ParticleRandom` matches VRF's draw addressing (seed, operator
+  offset, particle id). `ParticleBuffer` stores all VRF particle attributes plus each particle's
+  initial copy. Inputs (`FloatInput`, `VectorInput`, `AttributeMapping`, `TransformInput`,
+  `Curve`) evaluate parameters; `Noise` and `NoiseTables` implement Source 2 noise. Constraints
+  trace the flat arena floor (`z = 0`, unless `ParticleSystem.SetGroundHeight` binds terrain
+  elevation). `KvAudit` records which KV fields the port reads for the importer's coverage report.
+- **Function Files**:
+  - Emitters and pre-emission operators: `Functions.cs` (`Functions` registry).
+  - Core initializers/operators: Initializers.cs, InitializersSequence.cs, Operators.cs,
+    OperatorsRemap.cs, ForceGenerators.cs, Constraints.cs.
+  - Sequential paths & warps (PathInitializers.cs): `CreateSequentialPathV2` (Bezier path
+    parameters) and `PositionWarp` (persistent path traversal, reversed/pair spans, loops,
+    ping-pong, endpoints, offsets/bulge/jitter, CP-local pos/prev-pos/radius scaling with
+    time/count ramps; unwritten warp scale CPs default to identity).
+  - Model attachments (ModelAttachmentFunctions.cs): `CreateOnModel` and `LockToBone` (named
+    hitboxes/bones, volume/Halton sampling, shell/bias, inherited bone velocity, skinned
+    triangle placement, rigid/fading motion, normal/angle locking). `ModelHitboxCache` shares
+    current/previous world boxes per system/control point. `ParticleBuffer.BoneIndices` stores
+    four lossless 16-bit indices across compaction. `IParticleModel.Geometry` supplies original
+    hitboxes, bind poses, and mesh skin data; `IParticleModelObject.GetBonePose` supplies live
+    poses (UnityParticleModelGeometry.cs converts skeletons/meshes to Source space, sanitizes
+    FBX punctuation in bone names, and reverses reflected triangle winding).
+  - Godspeed functions (GodspeedPaths.cs, GodspeedRemaps.cs, GodspeedVectors.cs): legacy/V2
+    path, `InheritParentOperatorV2` (parent rebinding/freeze/kill, scalar/vector blend rules,
+    direct integer copies, evaluated scale/increment/interpolation), remapping, noise, and
+    endcap operators used by `ZenitsuF`.
+  - Thunder Dance & Pinning (ThunderDanceOperators.cs, PinParticleToCP.cs): maintained
+    emission, child CP assignment/restart (`ParticleSystem.Restart` preserves live particles
+    and age, resets fade time, and calls `Function.Restart`), pinning, CP orientation, and
+    speed/scalar remapping.
+  - Master/Seal operators (MasterOperators.cs): 16 Source 2 operators used by Command Seals
+    and Master effects.
+- **Renderers (`SpriteCard.cs`, `Renderers.cs`, `Ribbons.cs`, `SpriteSheet.cs`, `RenderModels.cs`)**:
+  - `SpriteCard` holds shared settings and up to 5 `TextureLayer` entries (baked gradients);
+    `SpriteCard.Uniforms` fills `SpritecardUniforms` matching VRF's shader uniforms. `SheetCache`
+    resamples sprite sheets parsed by `SpriteSheet`; Dota defaults (not fogged, unsigned blend
+    alpha, clamped layers) are fixed in code.
+  - `FunctionRenderer` (`Renderers.cs`) provides shared scale, color blend, alpha2, visibility,
+    and sorting under both `SpriteCard` and `RenderModels`. `RenderSprites.Fill`,
+    `RenderTrails.Fill`, and `RenderRopes.Fill` emit `CardInstance`, `TrailInstance`, and
+    `RopeVertex` records in Source space against `RenderContext`.
+  - `RenderModels` picks each particle's model once at creation
+    (`FunctionRenderer.InitializeParticles` in a `ParticleBuffer.AddColumn` column) from
+    `ControlPoint.Model`, manual selection, or `m_ModelList`. `ControlPoint.ModelObject`
+    (`IParticleModelObject`) supplies scale, clip, and rate for `RadiusFromCPObject` and
+    `InitialSequenceFromModel`. `ParticleSystem.ControlPointChangeTime` stamps external CP
+    moves at step start after age advance so CONTROL_POINT_CHANGE_AGE reads 0 while tracking
+    moving units. `RenderModels.Fill` emits `ModelInstance` records;
+    `ParticleSystemDefinition.ResolveModels` binds `IParticleModel` paths, and
+    `ParticleModelSkins` + `UnityParticleModel` select matching prefab material slots with
+    fallback preservation.
+
+## View (`Assets/Fbt/View/Vfx`)
+
+- **`VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`)**: scene singleton pooling
+  `ParticleSystem` instances (`ParticleSystem.Reset`, `ParticleBuffer.Reset`), precaching each
+  spawned hero's `HeroVisual.Effects` once via `VfxPlayer.Precache`, stepping independent trees
+  and filling renderers in parallel (main thread only when
+  `ParticleSystemDefinition.NeedsMainThreadStep`), computing tree bounds for frustum culling,
+  and packing per-camera records into shared streaming buffers (`VfxPlayer.Collect`).
+- **Sorting & URP Pass**: non-commutative draws keep far-to-near sort distance +
+  `m_flDepthSortBias` (parents before children); contiguous commutative `SpriteCard.CanBatch`
+  (ADD / LIGHTEN) renderers batch without crossing alpha or MOD2X; screen-space effects
+  draw last. Renderers with `SpriteCard.HasStaticUniforms` share cached `MaterialPropertyBlock`s;
+  per-draw offsets travel in `VfxPlayer.DrawCall`. `VfxRenderFeature` runs a RenderGraph pass
+  binding per-camera globals once (`VfxPlayer.BindGlobals`) and per-draw offsets after
+  transparents, requesting depth/opaque textures when feathering or refraction is active.
+  Shader `Fbt/ParticleSpritecard` ports `particle_spritecard` with mip LOD clamped to 2.
+- **Control Points & Timing**: Unity `(x, y, z)` = Source `(x, z, y) × 0.01`. `VfxPlayer.Play`
+  sets CP0 only and returns `VfxPlayer.Effect`; `VfxPlayer.SetControlPointValue` writes raw
+  numeric CPs. Attached effects sample animated transforms in `LateUpdate` before stepping
+  (`VfxPlayer.ToBoneAttachmentControlPoint`), while `VfxPlayer.Effect` tracks projectile/dash/hero
+  time scales and `UnitViews` routes parent `ParticleSystemDefinition.GroupId` children
+  (`ParticleSystem.ChildrenInGroup`).
+- **Model Renderer & Preview**: `VfxModelDrawer` pools scene model copies per system/renderer,
+  converts Source space via `UnityParticleModel.ToSourceLocal`, poses legacy clips, binds CPs
+  emitted by `SetControlPointsToModelParticles` (`IParticleModel.TryAttachment` via
+  `SceneModelObject`), and renders with `Fbt/ParticleModel` and `VfxLibrary` `.vmat` overrides.
+  `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single effects
+  with scene CP handles and step/pause controls.
+
+## Known Limits
+
+- Projected decals (C_OP_RenderProjected), deferred/control-point particle lights,
+  screen-shake operators, particle snapshots, skeletal bone-index particle streams, motion-vector
+  sprite sheets, and general hero skin/bodygroup remaps (outside `ParticleModelSkins` stock
+  single-material skins) are not implemented.

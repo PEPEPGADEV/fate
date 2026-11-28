@@ -8,7 +8,9 @@ numbers are older than the KV: the KV wins).
 
 <!-- Created by ChatGPT/Codex: cue timing from the Lua and ikki_sounds.vsndevts. -->
 The imported Dota clips play from the hero's world position. The T second hit and F-F
-also play YH-hit from each affected victim.
+also play YH-hit from each affected victim. Rebinding stops old sounds and marks existing
+events as seen; simulation slow motion scales cue timing while keeping recordings at
+their original playback rate.
 
 | Ability | Cue and moment |
 | --- | --- |
@@ -50,9 +52,11 @@ also play YH-hit from each affected victim.
 - Cast 1.2 seconds, also under F; cooldown 50 seconds from completion (KV, overriding
   stale addon documentation). The cast plays spell_channel_one at 0.75. Enemies in
   the forward 270-degree sector within 350 receive 80% movement and 98% turn slow
-  for 1.5 seconds on their own clocks. Leaving the area keeps the slow. Interrupting
-  before the first strike removes only this cast's slows. Absolute move-speed overrides
-  retain their existing precedence; action and attack clocks are unaffected.
+  (`HeavySlashSlowModifier`, tagged with cast id) for 1.5 seconds on their own clocks.
+  Leaving the area keeps the slow. Interrupting before the first strike removes only this
+  cast's slows. Slow percentages feed movement and `Unit.CurrentTurnRate`; absolute
+  move-speed overrides retain their existing precedence; action and attack clocks are
+  unaffected.
 - Completion captures F's timing state: new_3 at 1.5 for 0.5 seconds (0.2 with F),
   then spell_channel_three at 1.5; hit after 0.16 seconds without restarting that clip.
   The same lock remains for 1.34 seconds after the hit (1.1 with F), followed by an
@@ -69,7 +73,8 @@ also play YH-hit from each affected victim.
 - Surviving first-hit targets receive current AGI times 5 and a 1.5-second stun one
   second later on Ikki's clock. No new range/sector test. The delayed hit survives
   recovery interruption, caster death and later casts, and ignores dead targets.
-  Stages, event counters, per-cast slows, pending hits and buffered orders are serialized.
+  Stages, event counters, per-cast slows, pending hits and buffered orders are serialized,
+  and `UnitViews` deduplicates impacts while preserving animation/impact counters across replay.
 - Dota particles: sword flare follows attach_sword for 2 seconds, world-space blade
   slash gets CP2.x = facing degrees and a 1-second registry lifetime; both hits play
   the red impact at each victim's attach_hitloc for 1 second, including its child effect.
@@ -86,7 +91,9 @@ also play YH-hit from each affected victim.
   (inclusive) slows by 85% for 1 second of Ikki's ordinary clock; cooldown 15 seconds,
   beginning at capture. Numbers come from KV. D remains in the HUD while the book is open.
 - Attacks born inside are caught immediately; others are checked in creation order
-  after movement and before clashes. Utility dashes and the non-colliding E marker count.
+  after movement and before clashes. Each dash and projectile carries an `AttackClock`
+  with global creation ids; its multiplier and D slow scale movement and lifetime together.
+  Utility dashes and the non-colliding E marker count.
   Allied attacks and explicitly immune projectiles do not trigger it. Stun does not disable D.
 - Only the captured attack's movement, lifetime and attached animation/effects slow.
   The owner's other actions and cooldowns keep their clock; range is unchanged. One
@@ -202,8 +209,9 @@ also play YH-hit from each affected victim.
 - During Combat Boost, F's slot swaps to F-F, including with the book open. Independent
   5-second cooldown; no relic requirement in the prototype until items exist.
 - Instant point cast captures the direction, falling back to facing for a zero-length
-  aim. Preparation is a separate 1.2-second harmless dash, accelerating from 64 to 182
-  (147.6 units). It ignores D and only direct unit-target effects can affect Ikki.
+  aim. `IkkiFF` advances through `BoostDashStage`: preparation is a separate 1.2-second
+  harmless dash, accelerating from 64 to 182 (147.6 units). It ignores D and sets
+  `Unit.IsDirectOnly` so only direct unit-target effects can affect Ikki.
 - Then an attacking dash travels 900 at 4200, with side/forward reach 120 plus hull,
   front only, base LVL1 without F's bonus. Each enemy is hit once, without stopping,
   for current AGI times 5 plus 100% of Ikki's current missing HP. No stun or knockback.
@@ -213,10 +221,13 @@ also play YH-hit from each affected victim.
   Stun interrupts either moving stage without a miss penalty. Every strike-stage end
   spends F; an interrupted preparation preserves F. Death clears the sequence.
 - The soft lock stores the newest two move/attack-move/cast orders, replaying them
-  when control returns. Phases, direction, impact flag, events and queue are serialized.
-- One spell_channel_two clip runs at 0.05 during preparation, 0.7 during the strike,
-  then freezes. Clip and sword rays use the current dash clock. The sword follows
-  attach_sword1; CP1 has the hero's facing. The one-shot rope spans the full route
+  when control returns. Phases, direction, impact flag, events, `IkkiFF.HitTargetIds`
+  (deduplicating per-victim impacts through dash completion) and queue are serialized;
+  `Simulation.ReadState` validates that active F-F stages have a matching dash.
+- One spell_channel_two clip changes rate without restarting (0.05 during preparation,
+  0.7 during the strike), then freezes. Clip and sword rays use the current dash clock.
+  The sword follows attach_sword1; CP1 has the hero's facing, and a control-selection
+  rebind destroys attached sword effects. The one-shot rope spans the full route
   at height 128, with CP0 facing along the captured direction and CP3 at the end.
   Its particles and 1-second registry lifetime follow the strike clock, including D.
   Ending the dash releases D's factor from the remaining particles.
@@ -275,9 +286,9 @@ also play YH-hit from each affected victim.
 - Full charge reaches LVL3 and deals pure damage. During that dash, only directly
   targeted effects can hit Zenitsu. A dash of LVL3 or higher can still clash.
 - Plays the model's spell9 charge and spell15 dash. The existing Dota charge and
-  lightning systems follow the corresponding clocks. The full dash shows the lightning
-  and ground ring. Release plays either original Zenitsu.Q sample. Portrait and icon
-  come from the addon.
+  lightning systems follow the corresponding clocks. At full charge the lightning hides
+  the mesh and leaves the ground ring and unit targetable. Release plays either original
+  Zenitsu.Q sample. Portrait and icon come from the addon.
 - Q spends up to three units from D's reserve on start. Three units release the
   full dash immediately. A smaller reserve shortens the remaining cast time, and an
   interrupted cast returns its accumulated charge to the reserve.
@@ -286,7 +297,8 @@ also play YH-hit from each affected victim.
 ### W — Zig-Zag Thunder (`ZenitsuW`)
 
 - Hold W to aim and release the key to lock the cursor point and start charging.
-  The local route preview starts with the stored charge and grows as charge builds.
+  The local route preview uses the same waypoint calculation as the simulation, first with
+  the cursor and reserve, then with the locked aim and active charge.
   Press W again to launch early. The full three-second charge launches automatically.
 - W uses the same charge, reserve, cooldown, mark threshold, stun and defenses as Q.
   Its own cooldown starts on release or interruption. A release can trigger a nearby
@@ -309,24 +321,30 @@ also play YH-hit from each affected victim.
 - A partial charge hits all enemies along the route with magical damage. At one
   unit of charge it also marks surviving victims for the ordinary D finisher.
 - Full charge deals pure damage to the first enemy only and drags that living
-  enemy to the dash end. It uses the same direct-only protection as full Q/W.
+  enemy along the resolved dash after hits and clashes. It uses the same direct-only
+  protection as full Q/W, and full E sets `ZenitsuD.FinishDuration` to its flight duration
+  while suppressing the ordinary D finisher pose and clear sound.
   A completed dash lifts both participants for `ZenitsuE.AirDuration`; the
   caster reaches 800 units and the target 600 after `ZenitsuE.RiseDuration`.
   The target descends slowly until the caster catches it during `ZenitsuE.FallDuration`.
-  Flight height is derived from E's snapshot state and is view-only; hit tests stay planar.
+  Snapshots carry motion ownership, flight progress, initial heights and effect events;
+  flight height is derived from that state on the same own/remote timeline as horizontal
+  position (view-only; hit tests stay planar).
 - At normal landing the victim takes another 1.5 × current agility as pure damage,
-  then D's mark bursts for its ordinary magical damage. Flight uses the caster's
-  clock, blocks all orders and loses the dash's area protection.
+  then D's mark bursts for its ordinary magical damage. Flight ticks before D's finisher
+  using the caster's clock (including during stun), blocks all orders and loses the dash's
+  area protection.
 - An external stun makes both participants fall from their current heights in
-  0.2 seconds. Control stays locked to landing; landing damage and D's burst cancel.
-  A newer dash, blink or knockback takes ownership of the displaced unit. A displaced
-  victim receives no landing damage; a displaced caster releases control and cancels
-  the mark while the victim finishes its flight. Death safely releases the pair.
+  0.2 seconds with a separate hard lock through the fall; landing damage and D's burst cancel.
+  Every new dash, knockback and blink entry point releases a displaced unit's E claim.
+  A displaced victim receives no landing damage; a displaced caster releases control and
+  cancels the mark while the victim finishes its flight. Death safely releases the pair.
 - E's icon, hit/lift/drop sounds and particles are original Dota assets. The flight
   uses the imported clip named 1 at 0.7×, rise/fall beams with CP0/CP3, hidden falling
   lightning, landing dust and the supported parts of the aftershock. The ground ring
   and camera focus stay at ground level; health bars follow the airborne models.
-- The landing shockwave's particles use radial normals relative to CP3.
+- `RemapDirectionToCPToVector` sets landing shockwave normals radially from CP3,
+  preserving the source's rotation, scale, previous-step rate and particle-strength blend.
   Its debris glows bind to parent particles and inherit their positions and fivefold size.
 - shortcut: the stock aftershock's projected decals and deferred light remain
   unsupported. Its original flare textures load from core.
@@ -343,22 +361,26 @@ also play YH-hit from each affected victim.
 - From 3 charge: speed 3600–6000 and LVL2 (LVL3 at full). The first target takes the
   initial hit without a D mark; the dash stops 500 beyond its projection, extending
   past the original range when necessary. A lethal hit does not start the series.
-- The victim rises under quadratic air drag to 1000 units at 0.82 seconds and lands
-  after 2 seconds. Its lift/stun cover the series plus the remaining approach.
-  Ordinary knockback is blocked while R owns the lift; a newer dash or blink releases
-  that claim. A captured height blends out during flight. The lift outlives caster death.
+- The victim rises from the serialized launch state under the source's quadratic-drag arc
+  to 1000 units at 0.82 seconds and lands after 2 seconds. Its lift/stun cover the series
+  plus the remaining approach. R owns only its victim's vertical motion;
+  ordinary knockback is blocked while R owns the lift, while a newer dash or blink releases
+  that claim. A captured height blends out during flight. The lift keeps ticking after caster death.
 - After a 0.3-second pause, one harmless routed dash circles eight chords of radius 500,
-  each nominally 0.1 seconds. Back at the stop point, spell9 winds up for 0.6 seconds,
-  facing the target every tick. The final dash crosses its current ground position
-  and ends 500 beyond it. All enemies hit take the same agility damage, 1.5 seconds
-  of stun and D marks; normal completion starts D's usual finisher.
-- All three charged dashes hide the model and have direct-only protection and a clash
-  floor at their current LVL. Only 6 charge changes both hits to pure damage.
-  Stun/death interrupts the caster's sequence and releases its lock; movement and
-  ability orders cannot interrupt the locked stages. Killing the primary during the
-  final dash does not suppress collateral hits further along it.
+  each nominally 0.1 seconds; circle speed is geometric so progress stays independent of
+  dash speed, and circle routes are validated with the fixed point bound. Back at the stop
+  point, spell9 winds up for 0.6 seconds, facing the target every tick. The final dash crosses
+  its current ground position and ends 500 beyond it. All enemies hit take the same agility
+  damage, 1.5 seconds of stun and D marks; normal completion starts D's usual finisher.
+- All three charged dashes hide the model, set `Unit.IsDirectOnly` starting at half charge
+  (unlike full charge on Q/W/E), and hold a clash floor at their current LVL. Only 6 charge
+  changes both hits to pure damage. Stun/death interrupts the caster's sequence and releases
+  its lock; movement and ability orders cannot interrupt the locked stages. Killing the primary
+  during the final dash does not suppress collateral hits further along it. Snapshots carry
+  stage timers, motion ownership, charge and every impact target.
 - Original charge/hidden/simple lightning, hit impulse, spell9/spell15, icon and
-  Zenitsu.R/Zenitsu.E.Drop audio are connected. Active trees and fields are audited.
+  Zenitsu.R/Zenitsu.E.Drop audio are connected; the view replays retained impact sounds once
+  and follows the lifted victim with its original impulse. Active trees and fields are audited.
   Particle lights remain unsupported; see docs/ZENITSU_R_VFX.md. Anchored combo units
   and strong dispels await their systems. Tests cover stages, interruption, damage,
   motion, snapshots, delayed network replay and actual skinned animation movement.
@@ -390,14 +412,16 @@ also play YH-hit from each affected victim.
   spell9 hold, the final dash aims again and travels 1200 at 1200–6000 speed.
   Hits deal 1.5–6 × agility, stun for 0–2 seconds and mark D when sufficiently charged.
   A target escaping the actual dash receives no guaranteed damage.
-- All dashes use LVL1/2/3 for charge below 3 / from 3 / full 6. Protection and model
-  hiding begin at 3; damage becomes pure only at 6. Final dashes hit protected primary
-  targets directly; collateral remains area damage. Completed final dashes use D's
-  ordinary finisher. Stun/death or newer forced movement cancels the sequence/lock.
+- All dashes use LVL1/2/3 for charge below 3 / from 3 / full 6; passes use per-leg
+  contact history. Protection and model hiding begin at 3; damage becomes pure only at 6.
+  Only the final dash carries direct context to its primary target while collateral remains area damage.
+  Completed final dashes use D's ordinary finisher. Stun/death or newer forced movement cancels
+  the sequence/lock; snapshots retain target, route center, progress, pulse schedule and stage timers.
   A reflected close series ignores primary loss, hits both teams and never starts a finisher.
 - The charge stretches spell9 over six units; dash phases use spell15. Original T
-  icon, voice, pass lightning/endcap and aftershock are connected. Final contacts play
-  the original drop sound. See docs/ZENITSU_T_VFX.md for the audited particle limits.
+  icon, voice, pass lightning/endcap and aftershock are connected; the view follows the actual
+  pass trail, starts the seal with the first pulse, plays the drop sound on final contacts and
+  deduplicates final impact audio. See docs/ZENITSU_T_VFX.md for the audited particle limits.
 
 <!-- Created by ChatGPT/Codex. -->
 ### F — Godspeed (`ZenitsuF`)
@@ -406,11 +430,12 @@ also play YH-hit from each affected victim.
   F plans for 15 seconds, spending up to 10 of D's reserve as initial progress.
   Gathered charge caps at 10; the remaining time can be used to place points.
   Cooldown is 75 seconds on release, timeout or interruption.
-- Q/W temporarily become route actions without restarting the cast. Q adds up to
-  one segment per whole charge, at most ten. Each segment starts at the preceding
-  virtual endpoint, clamps to 1000 units and rejects clicks closer than 16 units.
-  Own route beams and precast effects are private; enemies see the original warning
-  line and allies see neither. The owner's camera recentres on each new endpoint.
+- `ZenitsuRouteOrder` swaps Q/W through `Simulation.ActiveForm` into route actions without
+  restarting the cast. Q adds up to one segment per whole charge, at most ten. Each segment
+  starts at the preceding virtual endpoint, clamps to 1000 units and rejects clicks closer than
+  16 units. Own route beams and precast effects are private; enemies see the original warning
+  line and allies see neither (`UnitViews.RouteCamera` follows each new planning endpoint, and
+  route particles follow owner/enemy visibility).
 - W releases early; timeout releases at full charge. No recorded points means no
   blast or dash. Movement and other skill orders cancel planning, refund gathered
   charge to D and restore Q/W. Stun, including a sub-tick stun, also cancels planning.
@@ -418,10 +443,11 @@ also play YH-hit from each affected victim.
   over 0.25 seconds without damage or stun. Area-protected targets are ignored.
   Spell8 then plays for 1.5 seconds with all orders locked. This timer survives stun;
   death cancels it. Knockback/teleport does not shift the recorded world points.
-- The LVL3 dash follows all recorded legs at 1000–10000 units/s. Each enemy is hit
-  once for charge fraction × 10 × current agility and stunned for 0.1–3.5 seconds.
-  Full charge deals pure damage; partial charge deals magical damage. F hides the
-  model under the original lightning but has no area protection or clash floor.
+- The LVL3 routed dash uses the same segment collision and snapshot code as W (retaining
+  route state, release/strike events and hit IDs in snapshots) across all recorded legs at
+  1000–10000 units/s. Each enemy is hit once for charge fraction × 10 × current agility and
+  stunned for 0.1–3.5 seconds. Full charge deals pure damage; partial charge deals magical
+  damage. F hides the model under the original lightning without area protection or a clash floor.
   Surviving hits get D marks; only normal completion starts the ordinary finisher.
 - Spell9 stretches over the remaining planning time after spending reserve. Release
   uses spell8; the hidden dash plays walk on its attack clock. Original charge, route,
@@ -439,16 +465,22 @@ also play YH-hit from each affected victim.
 - Current Dota mechanics, staging, original effects, animations, icon and audio.
   G charges three seconds without spending D reserve. Cooldown 400 starts on press.
   The charge takes damage but resists stun and forced movement, with area pulses.
-- Overcharge blasts/pushes enemies, grants enemy protection and starts arena lightning.
-  Spell8, blink/pause and a camera transition lead into a 30-second hidden flight.
-  Q replaces the ordinary panel; the wheel rotates its ground-cursor line by five degrees.
-- Q spends three flight charge, prepares/blinks, then crosses the arena in 0.75 seconds:
-  LVL3, magical damage 6 × agility, two-second stun and D marks. Equal/higher LVL
-  attacks can clash. It returns above centre after retaining the endpoint for 0.1 seconds.
-  With at most three charge it still runs once and ends the combo at its endpoint.
+- Overcharge (`ThunderComboStage`) blasts/pushes enemies, grants `Unit.IsComboProtected`
+  (rejecting enemy damage, modifiers and targeting while charge also anchors E/R forced
+  motion) and starts arena lightning within `ZenitsuCombo.ArenaHalfSize` (matching Ground).
+  Spell8, blink/pause and a camera transition (`UnitViews.OwnCombo`, leaving saved zoom
+  untouched) lead into a 30-second hidden flight. Q replaces the ordinary panel; the wheel
+  rotates its ground-cursor preview and order angle together by five degrees.
+- Q spends three flight charge, prepares/blinks, then crosses the arena in 0.75 seconds via
+  `ZenitsuComboDash` (retaining full-dash clash floor and D finisher): LVL3, magical damage
+  6 × agility, two-second stun and D marks. Equal/higher LVL attacks can clash. It returns
+  above centre after retaining the endpoint for 0.1 seconds. With at most three charge it
+  still runs once and ends the combo at its endpoint. Stage timers, route endpoints, random
+  stream, latest lightning positions and blink/blast events travel in snapshots.
 - Successful D bursts refill flight by their configured bonus, then reserve after the
   final dash. Base bonus is zero until relic upgrades exist. Expiry/death restores input,
-  panel, music and camera. G is exposed directly in this prototype, without item gating.
+  panel, owner-only music, positional Harpy cues (stopped on rebind) and camera. G is exposed
+  directly in this prototype, without item gating.
 - See docs/ZENITSU_COMBO.md for the complete numbers, prototype map bounds,
   original resource audit and explicit shared renderer limits.
 
@@ -468,8 +500,9 @@ also play YH-hit from each affected victim.
 - Each remaining living target bursts for 3 × current agility as magical damage,
   with a one-second stun. Area protection can block the damage and stun. The base
   mark gives zero reserve back. Relic charge gains and strong dispel await their systems.
-- The reserve meter includes the current Q, W, E, R, T or F charge. D's icon shows when spent and
-  marks appear above affected health bars. The cast uses spell7, breath at attach_breath
+- `ZenitsuD` keeps reserve, active mark targets and finisher events in snapshots; the view uses
+  the drawn caster's marks above health bars and the controlled hero's reserve + active charge
+  for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath
   and Zenitsu.D. The finisher plays spell17 at 0.75× and either Zenitsu.D.Clear.
   Each burst uses the Dota particle at the victim and one Zenitsu.D.Mark sample.
 

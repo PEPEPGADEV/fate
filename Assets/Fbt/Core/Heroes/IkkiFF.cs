@@ -80,7 +80,7 @@ namespace Fbt.Core
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             hitTargetIds.Add(target.Id);
-            sim.ApplyDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f);
+            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -155,7 +155,7 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Pure;
+        public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Distance;
         public override float AreaHint => HitRadius;
         public override bool AimOnHudClick => true;

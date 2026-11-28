@@ -166,7 +166,7 @@ namespace Fbt.Core
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTime, DefenseAngle, ParryKind.Deflect, this);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Pure;
+        public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 1 ? b.Dashes[1] : null;
@@ -202,7 +202,7 @@ namespace Fbt.Core
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
-            IkkiCommon.Hit(sim, caster, target, IkkiCommon.Forward(caster), caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration);
+            IkkiCommon.Hit(sim, caster, target, IkkiCommon.Forward(caster), caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration, magical: true);
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
@@ -210,7 +210,7 @@ namespace Fbt.Core
             var forward = IkkiCommon.Forward(caster);
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried))
                 if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
-                    IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration);
+                    IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration, magical: true);
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), EndDefenseDuration, EndDefenseAngle, ParryKind.Deflect);
             caster.LockRemaining = IkkiCommon.Boosted(caster) ? BoostedPostCastLock : PostCastLock;
         }
@@ -315,7 +315,7 @@ namespace Fbt.Core
         protected override float MinCastTime => Math.Min(CastTime, BoostedStrikeTime);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Pure;
+        public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 2 ? b.Dashes[2] : null;
@@ -357,7 +357,7 @@ namespace Fbt.Core
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
                 if (sim.ResolveDefense(u, level, at - origin, origin, false, out _, at) == DefenseResult.Blocked) continue;
-                sim.ApplyDamage(caster, u, damage);
+                sim.ApplyMagicalDamage(caster, u, damage);
                 if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }
         }
@@ -522,9 +522,9 @@ namespace Fbt.Core
         }
 
         /// <summary>Damage; a survivor is stunned and pushed along forward (ApplyForwardKnockback, no lift).</summary>
-        public static float Hit(Simulation sim, Unit caster, Unit target, Vector2 forward, float damage, float stun, float knockbackDistance, float knockbackDuration)
+        public static float Hit(Simulation sim, Unit caster, Unit target, Vector2 forward, float damage, float stun, float knockbackDistance, float knockbackDuration, bool magical = false)
         {
-            float dealt = sim.ApplyDamage(caster, target, damage);
+            float dealt = magical ? sim.ApplyMagicalDamage(caster, target, damage) : sim.ApplyDamage(caster, target, damage);
             if (!target.IsAlive) return dealt;
             sim.ApplyModifier<StunModifier>(target, caster, stun);
             sim.ApplyKnockback(target, caster, forward, knockbackDistance, knockbackDuration);

@@ -86,9 +86,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(40, t.GetProperty("CameraSmoothPercent").GetValue(s));
             Assert.AreEqual(0.08f, (float)t.GetProperty("CameraSmoothTime").GetValue(s), 0.0001f);
             Assert.AreEqual(true, t.GetProperty("CameraShake").GetValue(s));
-            Assert.AreEqual(true, t.GetProperty("CameraLock").GetValue(s));
+            Assert.AreEqual(false, t.GetProperty("CameraLock").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("EdgePan").GetValue(s));
-            Assert.AreEqual(8, t.GetProperty("EdgePanWidth").GetValue(s));
+            Assert.AreEqual(20, t.GetProperty("EdgePanWidth").GetValue(s));
             Assert.AreEqual(3000, t.GetProperty("FreeCameraSpeed").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("AutoRepeatRightMouse").GetValue(s));
             Assert.AreEqual(false, t.GetProperty("RightClickCancelsAim").GetValue(s));
@@ -110,6 +110,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(true, t.GetProperty("MusicEnabled").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("MusicShuffle").GetValue(s));
             Assert.AreEqual(false, t.GetProperty("MusicRepeat").GetValue(s));
+
+            var actionType = FindViewType("Fbt.View.ActionBinding");
+            var getActionBind = t.GetMethod("GetActionBind");
+            Assert.AreEqual("F1", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectHero") }).ToString());
+            Assert.AreEqual("F2", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectMaster") }).ToString());
+
+            var bindType = FindViewType("Fbt.View.InputBind");
+            var formatDisplay = bindType.GetMethod("FormatDisplay");
+            Assert.AreEqual(6, (int)t.GetField("ItemSlotCount").GetValue(null));
+            var getItemBind = t.GetMethod("GetItemBind");
+            var getRawItemMode = t.GetMethod("GetRawItemCastMode");
+            var inheritMode = Enum.Parse(castModeType, "Inherit");
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.AreEqual((i + 1).ToString(), formatDisplay.Invoke(getItemBind.Invoke(s, new object[] { i }), null));
+                Assert.AreEqual(inheritMode, getRawItemMode.Invoke(s, new object[] { i }));
+            }
+            var normalMode = Enum.Parse(castModeType, "Normal");
+            Assert.AreEqual(normalMode, t.GetProperty("AttackMoveCastMode").GetValue(s));
+            Assert.AreEqual(normalMode, t.GetMethod("GetEffectiveAttackMoveCastMode").Invoke(s, null));
 
             t.GetProperty("MasterVolumePercent").SetValue(s, 999);
             Assert.AreEqual(100, t.GetProperty("MasterVolumePercent").GetValue(s));
@@ -219,12 +239,45 @@ namespace Fbt.Core.Tests
             t.GetMethod("SetCastMode").Invoke(s, new[] { (object)0, quickRelease });
             Assert.AreEqual(quickRelease, t.GetMethod("GetEffectiveSlotCastMode").Invoke(s, new object[] { 0 }));
 
-            // ResetTab resets only the requested tab.
+            // Item binds, item cast modes, AttackMove cast mode, and Hero/Master separate binds.
+            var setItemBind = t.GetMethod("SetItemBind");
+            var getItemBind = t.GetMethod("GetItemBind");
+            var f1Bind = fromKey.Invoke(null, new[] { KeyValue("F1"), (object)false, false, false });
+            string itemDisplaced = (string)setItemBind.Invoke(s, new[] { (object)0, f1Bind });
+            Assert.AreEqual("Выбрать героя", itemDisplaced);
+            Assert.AreEqual("F1", getItemBind.Invoke(s, new object[] { 0 }).ToString());
+            Assert.AreEqual(emptyBind, getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectHero") }));
+
+            var quickMode = Enum.Parse(castModeType, "Quick");
+            t.GetMethod("SetItemCastMode").Invoke(s, new[] { (object)0, quickMode });
+            Assert.AreEqual(quickMode, t.GetMethod("GetEffectiveItemCastMode").Invoke(s, new object[] { 0 }));
+
+            var inheritMode = Enum.Parse(castModeType, "Inherit");
+            t.GetProperty("AttackMoveCastMode").SetValue(s, inheritMode);
+            Assert.AreEqual(normal, t.GetMethod("GetEffectiveAttackMoveCastMode").Invoke(s, null));
+            t.GetProperty("AttackMoveCastMode").SetValue(s, quickRelease);
+            Assert.AreEqual(quickRelease, t.GetMethod("GetEffectiveAttackMoveCastMode").Invoke(s, null));
+
+            // ResetTab resets only the requested tab (and sound resets MusicVolumePercent, camera leaves CameraLock false).
             t.GetProperty("MasterVolumePercent").SetValue(s, 35);
+            t.GetProperty("MusicVolumePercent").SetValue(s, 20);
             t.GetMethod("ResetTab").Invoke(s, new object[] { "keys" });
             Assert.AreEqual("Q", getSlotBind.Invoke(s, new object[] { 0 }).ToString());
+            Assert.AreEqual("Digit1", getItemBind.Invoke(s, new object[] { 0 }).ToString());
+            Assert.AreEqual("F1", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectHero") }).ToString());
+            Assert.AreEqual("F2", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectMaster") }).ToString());
             Assert.AreEqual("Space", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "CameraCenter") }).ToString());
+            Assert.AreEqual(normal, t.GetProperty("AttackMoveCastMode").GetValue(s));
             Assert.AreEqual(35, t.GetProperty("MasterVolumePercent").GetValue(s));
+            Assert.AreEqual(20, t.GetProperty("MusicVolumePercent").GetValue(s));
+
+            t.GetMethod("ResetTab").Invoke(s, new object[] { "sound" });
+            Assert.AreEqual(100, t.GetProperty("MasterVolumePercent").GetValue(s));
+            Assert.AreEqual(100, t.GetProperty("MusicVolumePercent").GetValue(s));
+
+            t.GetProperty("CameraLock").SetValue(s, true);
+            t.GetMethod("ResetTab").Invoke(s, new object[] { "camera" });
+            Assert.AreEqual(false, t.GetProperty("CameraLock").GetValue(s));
             Assert.GreaterOrEqual(store.SaveCount, 1);
         }
 
@@ -246,6 +299,17 @@ namespace Fbt.Core.Tests
             t.GetProperty("ShowPerformanceStats").SetValue(s, true);
             t.GetMethod("RebindSlot").Invoke(s, new[] { (object)0, KeyValue("Digit1") });
 
+            // Missing string key (null) falls back to default, while explicit empty string preserves unbind.
+            var bindType = FindViewType("Fbt.View.InputBind");
+            var formatDisplay = bindType.GetMethod("FormatDisplay");
+            var (fresh, _) = CreateSettings(
+                seed: null,
+                stringSeed: new Dictionary<string, string> { ["Fbt.BindStr.Slot2"] = "" });
+            Assert.AreEqual("Q", t.GetMethod("GetSlotBind").Invoke(fresh, new object[] { 0 }).ToString());
+            Assert.AreEqual("—", formatDisplay.Invoke(t.GetMethod("GetSlotBind").Invoke(fresh, new object[] { 2 }), null));
+            Assert.AreEqual("Tab", t.GetMethod("GetActionBind").Invoke(fresh, new[] { Enum.Parse(FindViewType("Fbt.View.ActionBinding"), "SwitchControl") }).ToString());
+            Assert.AreEqual("1", formatDisplay.Invoke(t.GetMethod("GetItemBind").Invoke(fresh, new object[] { 0 }), null));
+
             // Reload from the same backing store.
             var (reloaded, _) = CreateSettings(store.Data, store.Strings);
             Assert.AreEqual(45, t.GetProperty("SfxVolumePercent").GetValue(reloaded));
@@ -256,7 +320,9 @@ namespace Fbt.Core.Tests
             t.GetMethod("ResetToDefaults").Invoke(s, null);
             Assert.AreEqual(100, t.GetProperty("MasterVolumePercent").GetValue(s));
             Assert.AreEqual(100, t.GetProperty("CameraDistancePercent").GetValue(s));
+            Assert.AreEqual(false, t.GetProperty("CameraLock").GetValue(s));
             Assert.AreEqual(KeyValue("Q"), t.GetMethod("GetSlotKey").Invoke(s, new object[] { 0 }));
+            Assert.AreEqual("Digit1", t.GetMethod("GetItemBind").Invoke(s, new object[] { 0 }).ToString());
             Assert.GreaterOrEqual(store.SaveCount, 1);
         }
 
@@ -313,6 +379,15 @@ namespace Fbt.Core.Tests
                 libType.GetMethod("Rename").Invoke(lib, new object[] { listId, "Boss Mix" });
                 libType.GetMethod("SetVolume").Invoke(lib, new object[] { "user:track2.mp3", 150f });
                 Assert.AreEqual(150f, (float)libType.GetMethod("GetVolume").Invoke(lib, new object[] { "user:track2.mp3" }), 0.01f);
+                var getLinearGain = libType.GetMethod("GetLinearGain");
+                float gain100 = (float)getLinearGain.Invoke(lib, new object[] { "user:track10.mp3" });
+                float gain150 = (float)getLinearGain.Invoke(lib, new object[] { "user:track2.mp3" });
+                libType.GetMethod("SetVolume").Invoke(lib, new object[] { "user:track2.mp3", 200f });
+                float gain200 = (float)getLinearGain.Invoke(lib, new object[] { "user:track2.mp3" });
+                Assert.Greater(gain150, gain100);
+                Assert.Greater(gain200, gain150);
+                Assert.AreEqual(1f, gain200, 0.01f);
+                libType.GetMethod("SetVolume").Invoke(lib, new object[] { "user:track2.mp3", 150f });
 
                 var libReloaded = ctor.Invoke(new object[] { Path.Combine(tempRoot, "lib"), null });
                 libType.GetMethod("Ensure").Invoke(libReloaded, null);
@@ -388,6 +463,55 @@ namespace Fbt.Core.Tests
 
             var missing = required.Where(r => !names.Contains(r)).ToArray();
             Assert.IsEmpty(missing, "Missing elements in GameHud.uxml: " + string.Join(", ", missing));
+            Assert.IsTrue(names.Contains("test-heroes-section"), "Missing test-heroes-section in GameHud.uxml");
+
+            string ussPath = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View/Resources/Hud/GameHud.uss"));
+            string uss = File.ReadAllText(ussPath);
+            Assert.IsFalse(uss.Contains(":last-child"), "GameHud.uss must not use unsupported :last-child pseudo-class.");
+        }
+
+        [Test]
+        public void CameraMobaDefaults_MigratesLegacyLockAndComputesEdgePanAndConfinement()
+        {
+            var seed = new Dictionary<string, int>
+            {
+                ["Fbt.Camera.Lock"] = 1,
+                ["Fbt.Camera.EdgeWidth"] = 8,
+            };
+            var (s, store) = CreateSettings(seed);
+            var t = s.GetType();
+            Assert.AreEqual(false, t.GetProperty("CameraLock").GetValue(s));
+            Assert.AreEqual(20, t.GetProperty("EdgePanWidth").GetValue(s));
+            Assert.AreEqual(1, store.GetInt("Fbt.Camera.MobaDefaultsV1", 0));
+
+            t.GetProperty("CameraLock").SetValue(s, true);
+            t.GetProperty("EdgePanWidth").SetValue(s, 12);
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(true, t.GetProperty("CameraLock").GetValue(reloaded));
+            Assert.AreEqual(12, t.GetProperty("EdgePanWidth").GetValue(reloaded));
+
+            var camType = FindViewType("Fbt.View.FollowCamera");
+            var computeEdgePan = camType.GetMethod("ComputeEdgePan", BindingFlags.NonPublic | BindingFlags.Static);
+            var shouldConfine = camType.GetMethod("ShouldConfineCursor", BindingFlags.NonPublic | BindingFlags.Static);
+
+            Vector3 Pan(float x, float y) =>
+                (Vector3)computeEdgePan.Invoke(null, new object[] { new Vector2(x, y), 1600, 900, 20 });
+
+            Assert.AreEqual(new Vector3(-1f, 0f, 0f), Pan(0f, 450f));
+            Assert.AreEqual(new Vector3(1f, 0f, 0f), Pan(1600f, 450f));
+            Assert.AreEqual(new Vector3(0f, 0f, -1f), Pan(800f, 0f));
+            Assert.AreEqual(new Vector3(0f, 0f, 1f), Pan(800f, 900f));
+            Assert.AreEqual(new Vector3(-1f, 0f, 1f), Pan(10f, 890f));
+            Assert.AreEqual(Vector3.zero, Pan(800f, 450f));
+            Assert.AreEqual(Vector3.zero, Pan(-5f, 450f));
+            Assert.AreEqual(Vector3.zero, Pan(1605f, 450f));
+
+            Assert.IsTrue((bool)shouldConfine.Invoke(null, new object[] { true, false, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { false, false, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, true, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, false, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, true, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, false, false }));
         }
     }
 }

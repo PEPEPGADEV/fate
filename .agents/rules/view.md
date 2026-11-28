@@ -40,3 +40,7 @@ Scope: `Assets/Fbt/View`
 <!-- Created by ChatGPT/Codex. -->
 - Read FBX take metadata in OnPreprocessAnimation, not OnPreprocessModel. Vmdl frame
   ranges are relative to the actual take's first frame; verify that clips move skinned bones.
+- Keep `MonoBehaviour` primary filenames/GUIDs (`UnitViews.cs`, `VfxPlayer.cs`, `PlayerInput.cs`,
+  `GameHud.cs`), `[DefaultExecutionOrder]`, and `[SerializeField]` intact; split large View
+  files into `partial` files (≤ 700 lines), check `docs/API_INDEX.md` first, and keep hero names
+  out of `HeroPanel` and `GameHud`.

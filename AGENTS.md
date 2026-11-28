@@ -51,17 +51,19 @@ Read the matching section of docs/ARCHITECTURE.md before changing a system.
 - What code does: the code and its tests. A contract that can be a test should be one.
 - Where we are, open threads: docs/STATUS.md (imported above, rewritten every session).
 - Layer contracts and traps: .agents/rules/ (loaded automatically for matching files).
-- Systems as they are now: docs/ARCHITECTURE.md. Why: docs/DECISIONS.md.
-  Plan: docs/ROADMAP.md. Per-ability behavior: docs/ABILITIES.md (created with the first hero).
+- Systems as they are now: docs/ARCHITECTURE.md. Public API index: `docs/API_INDEX.md`.
+  VFX runtime: `docs/VFX_RUNTIME.md`. Why: docs/DECISIONS.md. Plan: docs/ROADMAP.md.
+  Per-ability behavior: docs/ABILITIES.md (created with the first hero).
 - Uncommitted work: git (`git status --short`).
 - Never agent memory: it lives outside the repo.
 - At the end of a session or a finished task, run /handoff.
-- `DocsFreshnessTests` checks that every backticked identifier and path in this file,
-  docs/ and .agents/rules/ exists. Write code names exactly (Type or Type.Member).
+- `DocsFreshnessTests` checks every backticked identifier/path in this file, docs/ and
+  .agents/rules/ plus `DocsFreshnessTests.ApiIndex_IsUpToDate`. Write exact code names.
 
 ## Working rules
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here).
-- Smallest change that solves the task; match existing style.
+- Check `docs/API_INDEX.md` and docs/ARCHITECTURE.md before writing helpers or math; extend existing facades instead of duplicating.
+- Smallest change that solves the task; keep `.cs` files ≤ 800 lines (target ≤ 700 via `partial` splits).
 - Every new Core mechanic gets an EditMode test.
 - Collaboration: work on feature branches (`feat/...`, `fix/...`), merge into `main` via PR/rebase;
   avoid parallel edits to `Assets/Scenes/SampleScene.unity` (prefer prefabs); update `docs/STATUS.md`

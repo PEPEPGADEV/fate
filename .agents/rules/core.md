@@ -43,3 +43,6 @@ Scope: `Assets/Fbt/Core`
 <!-- Created by ChatGPT/Codex. -->
 - F-F windup must set slow immunity at dash creation, before D checks it. Windup interruption
   preserves F; every strike-stage end spends F. Its miss hold ticks while stunned.
+- Before adding Core helpers, check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`,
+  `MapNavGrid`, `ItemCatalog`, `RoundState`). `Simulation` splits into partial files
+  (SimulationOrders.cs, SimulationCombat.cs, SimulationMasters.cs); keep files ≤ 700 lines.

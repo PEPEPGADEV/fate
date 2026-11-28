@@ -81,6 +81,7 @@ namespace Fbt.Core
 
             PrepareRoundHeroes();
             OnRoundStart();
+            StartBlackMarketAuction();
             OnHolyGrailRound(Rounds.RoundNumber);
         }
 
@@ -103,13 +104,23 @@ namespace Fbt.Core
             if (!IsAuthority || !Rounds.Enabled || Rounds.RoundNumber > 1 || Rounds.Team0Score > 0 || Rounds.Team1Score > 0)
                 return;
             projectiles.Clear();
+            Rounds.BlackMarket.Reset();
             foreach (var u in units)
             {
+                if (u.Kind == UnitKind.Ward)
+                {
+                    u.Health = 0f;
+                    u.modifiers.Clear();
+                    continue;
+                }
                 if (!IsRoundHero(u)) continue;
                 ForceEndHeroCombos(u);
                 u.Gold = 0;
                 u.GrailShards = 0;
                 u.GrailBoonsMask = 0;
+                u.RoundRevivePending = false;
+                u.AttackWardId = -1;
+                u.WardAttackCooldown = 0f;
                 u.Health = u.MaxHealth;
                 u.modifiers.Clear();
                 u.Casting = null;
@@ -169,10 +180,12 @@ namespace Fbt.Core
                 if (!IsRoundHero(hero)) continue;
                 hero.Gold += RoundState.RoundGold;
                 ResetOncePerRound(hero);
+                hero.modifiers.RemoveAll(m => m is DanteClockModifier);
+                hero.RoundRevivePending = false;
                 if (!hero.IsAlive)
                 {
                     hero.Health = hero.MaxHealth;
-                    hero.modifiers.Clear();
+                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath);
                     hero.Casting = null;
                     hero.Dash = null;
                     hero.Knockback = null;
@@ -274,6 +287,8 @@ namespace Fbt.Core
             if (!Rounds.Active) return;
 
             float globalDt = TickDt * GlobalTimeScale;
+
+            StepBlackMarket(globalDt);
 
             // Defeat confirmation windows (7 simulated seconds per team).
             if (StepTeamDefeatTimer(0, globalDt) || !Rounds.Active) return;
@@ -408,17 +423,125 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>Buys a regular base-shop item (shops.txt consumables) at the Base Shop (or anywhere in solo training).</summary>
+        public bool BuyShopItem(Unit hero, ItemId id)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!ItemCatalog.IsBaseShopItem(id) || !IsInBaseShop(hero)) return false;
+            int cost = ItemCatalog.Cost(id);
+            if (cost <= 0 || hero.Gold < cost) return false;
+            if (!TryAddItem(hero, id, preferMain: true)) return false;
+            hero.Gold -= cost;
+            return true;
+        }
+
+        // ── Kiritsugu Black Market Auction (black_market.lua) ────────────────
+
+        bool IsUpgradedKiritsuguOwner(Unit hero) =>
+            hero != null && hero.Kind == UnitKind.Hero
+            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded;
+
+        public void StartBlackMarketAuction()
+        {
+            if (!IsAuthority || !Rounds.Enabled) return;
+            ResolveBlackMarketAuction();
+            Rounds.BlackMarket.RollNewAuction();
+        }
+
+        void StepBlackMarket(float globalDt)
+        {
+            var bm = Rounds.BlackMarket;
+            if (!bm.Open || bm.Frozen) return;
+            bm.Remaining = Math.Max(0f, bm.Remaining - globalDt);
+            if (bm.Remaining <= Epsilon)
+                ResolveBlackMarketAuction();
+        }
+
+        public bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
+        {
+            var bm = Rounds.BlackMarket;
+            if (!IsAuthority || !bm.Open || lotIndex < 0 || lotIndex >= bm.Lots.Count) return false;
+            if (!IsUpgradedKiritsuguOwner(hero)) return false;
+
+            var lot = bm.Lots[lotIndex];
+            int minimum = lot.LeaderUnitId < 0 ? lot.StartPrice : lot.Price + BlackMarketState.BidStep;
+            if (amount < minimum || (amount - lot.StartPrice) % BlackMarketState.BidStep != 0) return false;
+
+            int reserved = lot.LeaderUnitId == hero.Id ? lot.Price : 0;
+            if (hero.Gold < amount - reserved) return false;
+
+            RefundBlackMarketLot(lot);
+            hero.Gold -= amount;
+            lot.LeaderUnitId = hero.Id;
+            lot.Price = amount;
+            bm.SetLot(lotIndex, lot);
+            return true;
+        }
+
+        public void ResolveBlackMarketAuction()
+        {
+            var bm = Rounds.BlackMarket;
+            if (!IsAuthority || !bm.Open) return;
+            bm.Open = false;
+            bm.Remaining = 0f;
+            for (int i = 0; i < bm.Lots.Count; i++)
+            {
+                var lot = bm.Lots[i];
+                if (lot.LeaderUnitId < 0) continue;
+                var hero = GetUnit(lot.LeaderUnitId);
+                if (GiveBlackMarketLot(hero, lot.Item))
+                {
+                    lot.Sold = true;
+                }
+                else
+                {
+                    RefundBlackMarketLot(lot);
+                    lot.LeaderUnitId = -1;
+                }
+                bm.SetLot(i, lot);
+            }
+        }
+
+        public bool GiveBlackMarketLot(Unit hero, ItemId item)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !BlackMarketState.IsLotItem(item))
+                return false;
+            if (item == ItemId.BlackMarketGuard)
+            {
+                if (hero.HasBlackMarketGuard) return false;
+                hero.modifiers.Add(new BlackMarketGuardModifier { Parent = hero, Caster = hero, Remaining = 1f });
+                return true;
+            }
+            return TryAddItem(hero, item, preferMain: true);
+        }
+
+        void RefundBlackMarketLot(BlackMarketLot lot)
+        {
+            if (lot.LeaderUnitId >= 0 && GetUnit(lot.LeaderUnitId) is Unit prev && prev.Kind == UnitKind.Hero)
+                prev.Gold += lot.Price;
+        }
+
         public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
+            byte addCharges = ItemCatalog.InitialCharges(id);
+            if (ItemCatalog.IsStackable(id))
+            {
+                int existing = hero.FindItemSlot(id);
+                if (existing >= 0 && hero.inventory[existing].Charges + addCharges <= 99)
+                {
+                    hero.inventory[existing].Charges = (byte)(hero.inventory[existing].Charges + addCharges);
+                    return true;
+                }
+            }
             int slot = preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
             if (slot < 0 && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
             if (slot < 0) return false;
             hero.inventory[slot] = new ItemSlot
             {
                 Id = id,
-                Charges = ItemCatalog.InitialCharges(id),
-                CooldownRemaining = 0f,
+                Charges = addCharges,
+                CooldownRemaining = SharedCooldownRemaining(hero, id),
             };
             return true;
         }
@@ -507,86 +630,6 @@ namespace Fbt.Core
         }
 
         // ── Active Item Execution (60 Hz OrderKind.UseItem) ──────────────────
-
-        public bool UseItem(Unit unit, int slot)
-        {
-            if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned || unit.IsSilenced)
-                return false;
-            if (slot < 0 || slot >= ItemCatalog.MainSlotCount) return false;
-            var item = unit.inventory[slot];
-            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id) || !item.IsReady) return false;
-
-            // Starting an item cast breaks invisibility, matching Dota item use.
-            unit.modifiers.RemoveAll(m => m is InvisibleModifier);
-
-            switch (item.Id)
-            {
-                case ItemId.ZelretchSword:
-                    ExecuteZelretchSword(unit, slot);
-                    return true;
-                case ItemId.HolyGrailAntiStun:
-                    ExecuteAntiStun(unit, slot);
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        void ExecuteZelretchSword(Unit hero, int slot)
-        {
-            var master = GetMaster(hero);
-            bool upgraded = master?.MasterUpgraded == true;
-
-            float refreshed = 0f;
-            for (int i = 0; i < hero.abilities.Count; i++)
-            {
-                var a = hero.abilities[i];
-                if (upgraded)
-                {
-                    if (a is IkkiF f) f.Used = false;
-                    else if (a is ZenitsuD d) d.Used = false;
-                }
-                if (!upgraded && a.IsCombo) continue;
-                if (a.CooldownRemaining > 0f)
-                {
-                    refreshed += a.CooldownRemaining;
-                    a.CooldownRemaining = 0f;
-                }
-            }
-            for (int i = 0; i < hero.inventory.Length; i++)
-            {
-                if (i == slot || hero.inventory[i].IsEmpty) continue;
-                if (hero.inventory[i].CooldownRemaining > 0f)
-                {
-                    refreshed += hero.inventory[i].CooldownRemaining;
-                    hero.inventory[i].CooldownRemaining = 0f;
-                }
-            }
-
-            float cd = Wtf ? 0f
-                : upgraded ? (refreshed > 0f ? refreshed : ItemCatalog.ZelretchEmptyCooldown)
-                : ItemCatalog.ZelretchCooldown;
-            hero.inventory[slot].CooldownRemaining = cd;
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.ZelretchSword);
-        }
-
-        void ExecuteAntiStun(Unit hero, int slot)
-        {
-            float duration = ItemCatalog.AntiStunDuration;
-            var mod = ApplyModifier<AntiStunModifier>(hero, hero, duration);
-            if (mod != null) mod.TotalDuration = duration;
-
-            int charges = hero.inventory[slot].Charges - 1;
-            if (charges <= 0)
-            {
-                hero.inventory[slot].Clear();
-            }
-            else
-            {
-                hero.inventory[slot].Charges = (byte)charges;
-                hero.inventory[slot].CooldownRemaining = Wtf ? 0f : ItemCatalog.AntiStunCooldown;
-            }
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HolyGrailAntiStun);
-        }
+        // Full item handlers live in SimulationItems.cs.
     }
 }

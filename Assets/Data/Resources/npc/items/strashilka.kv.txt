@@ -1,0 +1,57 @@
+"DOTAAbilities"
+{
+	"item_strashilka"
+	{
+		"BaseClass" "item_lua"
+		"CombatLevel" "0"
+		"ScriptFile" "items/strashilka"
+		"AbilityTextureName" "item_ward_sentry"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityCastRange" "400"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "10000"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"radius" "300"
+			"stun_duration" "4.5"
+			"hunter_hit_damage" "35"
+			"hunter_hit_stun_duration" "1"
+			"hunter_throw_damage" "75"
+			"hunter_throw_distance" "500"
+		}
+	}
+	"item_strashilka_fake"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/strashilka"
+		"AbilityTextureName" "item_ward_sentry"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityCastRange" "400"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"radius" "300"
+		}
+	}
+}

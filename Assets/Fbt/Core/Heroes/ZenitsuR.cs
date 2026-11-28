@@ -83,7 +83,8 @@ namespace Fbt.Core
             if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return;
             hits.Add(target.Id);
             float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
-            float damage = caster.Agility * multiplier * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
+            float raw = caster.Agility * multiplier;
+            float damage = ChargeProgress >= 1f ? raw : raw * (1f - target.MagicResistance);
             bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash);
             if (launch)
             {
@@ -92,8 +93,9 @@ namespace Fbt.Core
                 caster.Dash.Destination = origin + direction * along;
                 caster.Dash.Arrived = false;
             }
-            sim.ApplyDamage(caster, target, damage);
-            if (!sim.WouldSurvive(target, damage)) return;
+            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, target, raw);
+            else sim.ApplyMagicalDamage(caster, target, raw);
+            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
             if (launch && !target.IsComboAnchored)
             {
                 startHeight = ZenitsuE.HeightOf(sim, target);

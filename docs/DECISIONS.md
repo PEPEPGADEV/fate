@@ -325,8 +325,16 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — The vmdl's ModelModifier_ScaleAndMirror is applied: heroes come out
   2.2–2.4 m, the size Dota showed them at, consistent with ranges and speeds in game
   units. (Raw FBX size: Ikki 1.9 m, Nanaya 3 m, mismatched with each other.)
-- 2026-11-08 — Camera follows the own unit at the scene's fixed angle (`FollowCamera`).
-  A duel never leaves the own hero, so free edge-pan adds nothing. (Dota free camera.)
+- 2026-11-28 — Free camera is the default (`GameSettings.CameraLock` off by default,
+  originally locked on 2026-11-08 when there was only a bare arena): Fuyuki has cliffs,
+  chokepoints, and distant Secret Shop / Capture Zone angles that benefit from free panning
+  with Space (`ActionBinding.CameraCenter`) or Y (`ActionBinding.CameraToggle`) to lock.
+  Active unlocked gameplay confines the cursor (`CursorLockMode.Confined`, released on focus
+  loss or blocking UI), widens the edge pan zone (`GameSettings.DefaultEdgePanWidth`, 20 px),
+  allows edge panning across HUD edges when no widget has pointer capture, and runs a one-time
+  `GameSettings.KeyCameraMobaV1` (Fbt.Camera.MobaDefaultsV1) migration off the old
+  locked-camera `PlayerPrefs` default.
+  (Locked camera default: hid Fuyuki exploration and broke free-camera expectations.)
 - 2026-11-08 — URP Lit opaque with the vmat's base color texture for now; the "trans"
   material group (invisibility) and Dota's hero shader look come with VFX/status effects.
   F_ALPHA_TEST in the addon's vmats is ignored: the user set it by mistake, no model
@@ -545,9 +553,21 @@ entry. Read before re-opening a settled question.
   Fbt.CameraDistancePercent, Fbt.Bind.*) and snapshot/restore runtime URP asset fields
   (`renderScale`, `msaaSampleCount`, `shadowDistance`, SSAO feature) on Play Mode exit so
   `PC_RPAsset.asset`, `PC_Renderer.asset` and `Panel.asset` on disk are never mutated.
-  `shortcut:` standalone settings for unimplemented game systems (items/shop/quick-buy/auto-transfer,
-  Master seals/panel, summons box-select, mana bar, minimap side, chat, scoreboard, English/Chinese
-  localization, voice volume bus, prematch BGM 0) are omitted until those systems exist.
+  - 2026-11-28 — Extend quickcast/quick-release and keybinds across all remaining gameplay
+  actions: items 1–6 (rebindable `InputBind` + per-slot `CastMode` with `CastMode.QuickRelease` hold
+  aiming), `ActionBinding.AttackMove` (`GameSettings.AttackMoveCastMode`, default `CastMode.Normal`
+  so A + LMB remains unchanged unless switched to `CastMode.Quick`/`CastMode.QuickRelease` for
+  Shura Blink / Len Cat Dash), `ZenitsuW` true keydown `CastMode.Quick` vs `CastMode.QuickRelease`,
+  `ZenitsuComboDash` respecting `CastMode` during flight, and dedicated `ActionBinding.SelectHero` (F1) /
+  `ActionBinding.SelectMaster` (F2) alongside toggle `ActionBinding.SwitchControl` (Tab),
+  with second press centering free camera on the hero or active Master. Fix PlayerPrefs
+  empty-string default load (PlayerPrefs.HasKey), `GameSettings.RightClickCancelsAim` with held RMB,
+  `UnitBars` HP numbers layering, URP mainLightShadowmapResolution for Low shadows,
+  Application.runInBackground, audio double-master scaling, and `MusicLibrary.BaseVolume`
+  0.5 for linear 0–200% track gain.
+  `shortcut:` standalone settings for unimplemented game systems (quick-buy/auto-transfer,
+  summons box-select, mana bar, minimap side, chat, scoreboard, English/Chinese
+  localization, voice volume bus, prematch BGM 0) remain omitted until those systems exist.
 - 2026-11-27 — MOBA HUD overhaul (Phases 1–2): replace hero-specific `Zenitsu*`/`Ikki*`
   checks in `HeroPanel` and `MatchMenu` with polymorphic `Ability`/`Simulation` HUD contracts
   (`ResourceBarState`, `Ability.EffectiveCombatLevel`, `Ability.DamageKind`,
@@ -669,3 +689,17 @@ entry. Read before re-opening a settled question.
   Shop rings in `GameHud`, sync `MapSky.PresetForRound` on round changes, and port
   `CreateSpiralSphere` (C_INIT_CreateSpiralSphere in Initializers.cs) + `particles/items2_fx/refresher.vpcf` and item
   audio/icons from the Dota addon and VPK.
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-28 — Regular Shop Items and Kiritsugu Black Market (`Assets/Fbt/Core/Match/SimulationItems.cs`,
+  `BlackMarketState.cs`, `Strashilka.cs`, `BlackMarketPanel.cs`) follow the Dota addon for all 9 Base Shop
+  items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`,
+  `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry`),
+  the 30 s / 250g-step auction (`BlackMarketState`), all 4 Black Market exclusives (`ItemId.FatePig`,
+  `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka`), original Dota `.vpcf` + 10 missing
+  VRF operators (`Assets/Fbt/Vfx/ItemOperators.cs`), 7 stock VPK item models in `VfxImporter`, `bashenan_hei`
+  model, and the original PvZ Crazy Dave trunk UI (`BlackMarketPanel`) with bitmap glyph fonts and sounds.
+  Observer/Sentry wards spawn as visible `UnitKind.Ward` units killed by melee A-click/RMB strikes
+  (`Order.AttackUnit`, 200 u range, 2 HP Observer / 1 HP Sentry); Sentry reveals invisible enemies within
+  1050 u via `Simulation.HasTrueSight` and `Simulation.IsVisibleToTeam`. `Simulation.ApplyMagicalDamage`
+  passes pre-resistance raw damage to `ReactionCharmModifier` thresholds (matching Dota) and brings
+  `IkkiW`, `IkkiEE`, `IkkiT`, and `IkkiFF` in line with Dota magical damage (`IkkiQ` remains Pure).

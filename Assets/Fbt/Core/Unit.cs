@@ -50,8 +50,12 @@ namespace Fbt.Core
         public int GrailShards { get; set; }
         public byte GrailBoonsMask { get; internal set; }
         public bool RoundRevivePending { get; set; }
+        public int AttackWardId { get; internal set; } = -1;
+        public float WardAttackCooldown { get; internal set; }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
+        public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
+        public bool HasBlackMarketGuard => BlackMarketGuardModifier.Of(this) != null;
 
         public bool HasGrailBoon(int boon) =>
             boon >= 1 && boon <= RoundState.GrailBoonCount && (GrailBoonsMask & (1 << (boon - 1))) != 0;
@@ -89,9 +93,9 @@ namespace Fbt.Core
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
         public bool IsTargetable =>
-            IsAlive && Kind != UnitKind.Summon
+            IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenByItem
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
-        public bool IsProtected => ProtectionModifier.Of(this) != null;
+        public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
         public bool IsAnchored => IsComboAnchored || (Kind == UnitKind.Master && MasterState != MasterState.Active);
         public bool IsDirectOnly
         {

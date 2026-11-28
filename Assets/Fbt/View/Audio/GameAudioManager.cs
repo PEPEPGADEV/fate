@@ -124,7 +124,7 @@ namespace Fbt.View
                 MusicNext();
         }
 
-        public void MusicNext()
+        public void MusicNext(bool manual = false)
         {
             var lib = MusicLibrary.Current;
             var settings = GameSettings.Current;
@@ -134,7 +134,7 @@ namespace Fbt.View
                 return;
             }
             string track = MusicTrack;
-            if (!settings.MusicRepeat || !lib.Has(track) || !lib.Playable(track))
+            if (manual || !settings.MusicRepeat || !lib.Has(track) || !lib.Playable(track))
                 track = lib.NextTrack(MusicTrack, settings.MusicShuffle);
 
             if (string.IsNullOrEmpty(track))

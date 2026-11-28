@@ -28,7 +28,7 @@ namespace Fbt.View
         readonly Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
         readonly DropdownField testMaster;
         readonly TextField address;
-        readonly VisualElement testHeroes;
+        readonly VisualElement testHeroes, testHeroesSection;
         readonly List<Button> heroButtons = new List<Button>();
 
         public bool IsOpen { get; private set; }
@@ -63,6 +63,8 @@ namespace Fbt.View
             wtf = root.Q<Toggle>("wtf");
             address = root.Q<TextField>("address");
             testHeroes = root.Q("test-heroes");
+            testHeroesSection = root.Q("test-heroes-section");
+            if (testHeroesSection != null) testHeroesSection.style.display = DisplayStyle.None;
 
             var playable = Loadouts.PlayableHeroes;
             var masters = Loadouts.PlayableMasters;
@@ -105,6 +107,29 @@ namespace Fbt.View
             if (giveShardBtn != null) giveShardBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveGrailShard(); };
             var giveRelicBtn = root.Q<Button>("give-relic-btn");
             if (giveRelicBtn != null) giveRelicBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveRelic(); };
+            var bmResolveBtn = root.Q<Button>("bm-resolve-btn");
+            if (bmResolveBtn != null) bmResolveBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestResolveBlackMarket(); };
+            var bmRestartBtn = root.Q<Button>("bm-restart-btn");
+            if (bmRestartBtn != null) bmRestartBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestRestartBlackMarket(); };
+            var bmLotPicker = root.Q<DropdownField>("bm-lot-picker");
+            if (bmLotPicker != null)
+            {
+                var lotChoices = new List<string>(ItemCatalog.BlackMarketExclusives.Length);
+                for (int i = 0; i < ItemCatalog.BlackMarketExclusives.Length; i++)
+                    lotChoices.Add(ItemVisual.TitleOf(ItemCatalog.BlackMarketExclusives[i]));
+                bmLotPicker.choices = lotChoices;
+                bmLotPicker.index = 0;
+            }
+            var bmGiveLotBtn = root.Q<Button>("bm-give-lot-btn");
+            if (bmGiveLotBtn != null)
+            {
+                bmGiveLotBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
+                    net.TestGiveBlackMarketLot(ItemCatalog.BlackMarketExclusives[idx]);
+                };
+            }
 
             root.Q<Button>("spawn-test-enemy").clicked += () =>
             {
@@ -232,6 +257,7 @@ namespace Fbt.View
                 heroButtons.Add(button);
                 testHeroes.Add(button);
             }
+            int visibleHeroes = 0;
             for (int i = 0; i < heroButtons.Count; i++)
             {
                 var unit = world.GetUnit(i);
@@ -239,12 +265,15 @@ namespace Fbt.View
                 bool show = unit != null && unit.Kind == UnitKind.Hero;
                 button.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!show) continue;
+                visibleHeroes++;
                 bool selected = unit.Id == net.Client.OwnUnitId;
                 string deadSuffix = unit.IsAlive ? "" : " (погиб)";
                 button.text = $"{(selected ? "▶ " : "")}{HeroVisual.For(unit.Loadout).ShortName} #{unit.Id + 1} · К{unit.Team + 1}{deadSuffix}";
                 button.EnableInClassList("selected", selected);
                 button.SetEnabled(unit.IsAlive && !selected);
             }
+            if (testHeroesSection != null)
+                testHeroesSection.style.display = visibleHeroes > 1 ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }

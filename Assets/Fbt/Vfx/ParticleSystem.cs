@@ -160,6 +160,7 @@ namespace Fbt.Vfx
         }
         /// <summary>Parent particles killed in the event being emitted (VRF EmitterEventCount), 0 otherwise.</summary>
         public int EmitterEventCount { get; private set; }
+        internal IReadOnlyList<int> ParentKillEvents => Parent?.killEvents;
         /// <summary>Bit mask of fields written so far for the batch being initialized (VRF InitializedFields).</summary>
         public ulong InitializedFields { get; private set; }
         public int ParticleId(int i) => (int)Particles.Floats(Field.ParticleId)[i];

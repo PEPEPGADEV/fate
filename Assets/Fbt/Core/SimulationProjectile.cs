@@ -92,8 +92,10 @@ namespace Fbt.Core
     {
         public int Id { get; internal set; }
         public int SourceId { get; internal set; }
-        /// <summary>Index of the source's ability that launched it.</summary>
+        /// <summary>Index of the source's ability that launched it, or -1 for item projectiles.</summary>
         public int AbilityIndex { get; internal set; }
+        /// <summary>Item that launched this projectile, or <see cref="ItemId.None"/> for ability projectiles.</summary>
+        public ItemId SourceItem { get; internal set; }
         /// <summary>Current controlling team (starts as source's team; flips to the defender's team on parry).</summary>
         public int Team { get; internal set; }
         public ProjectileParams Params { get; internal set; }
@@ -141,7 +143,7 @@ namespace Fbt.Core
 
         /// <summary>Launches a linear projectile with explicit hit/clash/defense rules (Lua ProjectileManagerEx:CreateLinear).</summary>
         public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration,
-            ProjectileParams p, bool slowImmune = false, Vector2? origin = null)
+            ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
         {
             direction = direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
             var start = origin ?? source.Position;
@@ -152,6 +154,7 @@ namespace Fbt.Core
                 Id = nextProjectileId++,
                 SourceId = source.Id,
                 AbilityIndex = ability == null ? -1 : source.abilities.IndexOf(ability),
+                SourceItem = sourceItem,
                 Team = source.Team,
                 Params = p,
                 Position = start,
@@ -172,7 +175,7 @@ namespace Fbt.Core
 
         /// <summary>Launches a unit-tracking projectile (Lua ProjectileManagerEx:CreateTracking).</summary>
         public Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, float speed, float duration,
-            ProjectileParams p, float distance = 1e9f, bool slowImmune = false, Vector2? origin = null)
+            ProjectileParams p, float distance = 1e9f, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
         {
             if (target == null || !target.IsAlive) return null;
             var start = origin ?? source.Position;
@@ -181,7 +184,7 @@ namespace Fbt.Core
             p.DestroyOnHit = true;
             p.DirectOnly = true;
             p.HitUnits = true;
-            return LaunchProjectile(source, ability, dir, speed, distance, duration, p, slowImmune, start);
+            return LaunchProjectile(source, ability, dir, speed, distance, duration, p, slowImmune, start, sourceItem);
         }
 
         /// <summary>The live projectile <paramref name="ability"/> of <paramref name="source"/> launched last, or null.</summary>
@@ -298,7 +301,12 @@ namespace Fbt.Core
             EmitEvent(parrier?.Id ?? p.SourceId, SimEventKind.Parry, position: p.Position);
 
             var source = GetUnit(p.SourceId);
-            if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
+            if (p.SourceItem != ItemId.None)
+            {
+                if (OnItemProjectileParried(source, p, parrier) && p.PendingEnd == null)
+                    p.PendingEnd = ProjectileEnd.Parried;
+            }
+            else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                 && source.abilities[p.AbilityIndex].OnProjectileParried(this, source, p, parrier)
                 && p.PendingEnd == null)
             {
@@ -403,7 +411,9 @@ namespace Fbt.Core
                     p.PendingEnd = ProjectileEnd.Blocked;
                     break;
                 }
-                if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                if (p.SourceItem != ItemId.None)
+                    OnItemProjectileHit(source, p, target);
+                else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                     source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target);
                 if (p.PendingEnd != null || !projectiles.Contains(p)) break;
                 if (p.Params.DestroyOnHit)
@@ -439,7 +449,9 @@ namespace Fbt.Core
         void NotifyProjectileFinish(Projectile p, ProjectileEnd reason)
         {
             var source = GetUnit(p.SourceId);
-            if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+            if (p.SourceItem != ItemId.None)
+                OnItemProjectileFinish(source, p, reason);
+            else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                 source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason);
         }
     }

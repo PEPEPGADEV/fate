@@ -1,0 +1,244 @@
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Numerics;
+using System.Text;
+
+namespace Fbt.Core
+{
+    public sealed partial class MapNavGrid
+    {
+        public static MapNavGrid Create(
+            int width, int height, float cell, float originX, float originY,
+            int heightWidth, int heightHeight, float heightCell,
+            byte[] flags, byte[] zones, float[] heights)
+        {
+            if (width <= 0 || height <= 0 || cell <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(width));
+            if (heightWidth < 1 || heightHeight < 1 || heightCell <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(heightWidth));
+            int ncells = width * height;
+            int hcells = heightWidth * heightHeight;
+            if (flags == null || flags.Length != ncells) throw new ArgumentException("flags length mismatch", nameof(flags));
+            if (zones == null || zones.Length != ncells) throw new ArgumentException("zones length mismatch", nameof(zones));
+            if (heights == null || heights.Length != hcells) throw new ArgumentException("heights length mismatch", nameof(heights));
+
+            var grid = new MapNavGrid
+            {
+                IsLoaded = true,
+                Width = width,
+                Height = height,
+                Cell = cell,
+                OriginX = originX,
+                OriginY = originY,
+                HeightWidth = heightWidth,
+                HeightHeight = heightHeight,
+                HeightCell = heightCell,
+                flags = (byte[])flags.Clone(),
+                zones = (byte[])zones.Clone(),
+                heights = (float[])heights.Clone(),
+            };
+            grid.BuildNavigationCaches();
+            return grid;
+        }
+
+        public bool TryLoadBytes(ReadOnlySpan<byte> data, out string error)
+        {
+            error = null;
+            if (data.Length < HeaderSize)
+            {
+                error = $"Truncated FNAV header ({data.Length} < {HeaderSize}).";
+                return false;
+            }
+            string magic = Encoding.ASCII.GetString(data.Slice(0, 4));
+            uint version = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(4, 4));
+            if (magic != "FNAV" || version != 1)
+            {
+                error = $"Invalid FNAV magic/version ({magic} v{version}).";
+                return false;
+            }
+
+            int width = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(8, 4));
+            int height = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(12, 4));
+            float cell = ReadSingleLE(data.Slice(16, 4));
+            float originX = ReadSingleLE(data.Slice(20, 4));
+            float originY = ReadSingleLE(data.Slice(24, 4));
+            int heightWidth = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(28, 4));
+            int heightHeight = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(32, 4));
+            float heightCell = ReadSingleLE(data.Slice(36, 4));
+
+            if (width <= 0 || height <= 0 || heightWidth <= 0 || heightHeight <= 0 || cell <= 0f || heightCell <= 0f)
+            {
+                error = "Invalid FNAV grid dimensions.";
+                return false;
+            }
+
+            long cellsLong = (long)width * height;
+            long heightCellsLong = (long)heightWidth * heightHeight;
+            long need = HeaderSize + cellsLong * 2 + heightCellsLong * 4;
+            if (data.Length < need)
+            {
+                error = $"Truncated FNAV payload ({data.Length} < {need}).";
+                return false;
+            }
+
+            int cells = (int)cellsLong;
+            int heightCells = (int)heightCellsLong;
+
+            Width = width;
+            Height = height;
+            Cell = cell;
+            OriginX = originX;
+            OriginY = originY;
+            HeightWidth = heightWidth;
+            HeightHeight = heightHeight;
+            HeightCell = heightCell;
+
+            flags = data.Slice(HeaderSize, cells).ToArray();
+            zones = data.Slice(HeaderSize + cells, cells).ToArray();
+            heights = new float[heightCells];
+            int hOff = HeaderSize + cells * 2;
+            for (int i = 0; i < heightCells; i++)
+                heights[i] = ReadSingleLE(data.Slice(hOff + i * 4, 4));
+            IsLoaded = true;
+            BuildNavigationCaches();
+            return true;
+        }
+
+        // Created by ChatGPT/Codex: precompute O(1) neighbor step bitmasks, connected components, and bounding boxes.
+        void BuildNavigationCaches()
+        {
+            int count = Width * Height;
+            stepMask = new byte[count];
+            exteriorMask = new byte[count];
+            componentIds = new ushort[count];
+            allWalkBounds = default;
+            for (int z = 0; z < zoneBounds.Length; z++) zoneBounds[z] = default;
+
+            for (int r = 0; r < Height; r++)
+            {
+                int rowOff = r * Width;
+                for (int c = 0; c < Width; c++)
+                {
+                    int idx = rowOff + c;
+                    if (!IsCellFlagTraversable(idx)) continue;
+                    byte z = zones[idx];
+                    if (z == ZoneOutside || z >= zoneBounds.Length) continue;
+                    allWalkBounds.Include(c, r, OriginX, OriginY, Cell);
+                    zoneBounds[z].Include(c, r, OriginX, OriginY, Cell);
+
+                    byte mask = 0;
+                    for (int d = 0; d < StepDirs.Length; d++)
+                    {
+                        if (ComputeCanStepCells(c, r, c + StepDirs[d].Dx, r + StepDirs[d].Dy))
+                            mask |= (byte)(1 << d);
+                    }
+                    stepMask[idx] = mask;
+                }
+            }
+
+            var boundsList = new System.Collections.Generic.List<CellBounds> { default };
+            var queue = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (!IsCellFlagTraversable(i) || componentIds[i] != 0) continue;
+                byte z = zones[i];
+                if (z == ZoneOutside) continue;
+
+                ushort cid = boundsList.Count < ushort.MaxValue ? (ushort)boundsList.Count : ushort.MaxValue;
+                if (cid == boundsList.Count) boundsList.Add(default);
+                var bounds = boundsList[cid];
+
+                int qh = 0, qt = 0;
+                componentIds[i] = cid;
+                queue[qt++] = i;
+                while (qh < qt)
+                {
+                    int node = queue[qh++];
+                    int col = node % Width;
+                    int row = node / Width;
+                    bounds.Include(col, row, OriginX, OriginY, Cell);
+                    byte mask = stepMask[node];
+                    for (int d = 0; d < StepDirs.Length; d++)
+                    {
+                        if ((mask & (1 << d)) == 0) continue;
+                        int nc = col + StepDirs[d].Dx;
+                        int nr = row + StepDirs[d].Dy;
+                        int nIdx = nr * Width + nc;
+                        if (componentIds[nIdx] != 0) continue;
+                        componentIds[nIdx] = cid;
+                        queue[qt++] = nIdx;
+                    }
+                }
+                boundsList[cid] = bounds;
+            }
+            compBounds = boundsList.ToArray();
+
+            for (byte z = 1; z < zoneBounds.Length; z++)
+            {
+                if (!zoneBounds[z].Valid) continue;
+                byte bit = (byte)(1 << z);
+                int qh = 0, qt = 0;
+
+                for (int r = 0; r < Height; r++)
+                {
+                    int cStep = (r == 0 || r == Height - 1) ? 1 : Math.Max(1, Width - 1);
+                    for (int c = 0; c < Width; c += cStep)
+                    {
+                        int idx = r * Width + c;
+                        if (zones[idx] == z && IsCellFlagTraversable(idx)) continue;
+                        if ((exteriorMask[idx] & bit) != 0) continue;
+                        exteriorMask[idx] |= bit;
+                        queue[qt++] = idx;
+                    }
+                }
+
+                while (qh < qt)
+                {
+                    int node = queue[qh++];
+                    int col = node % Width;
+                    int row = node / Width;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nc = col + StepDirs[d].Dx;
+                        int nr = row + StepDirs[d].Dy;
+                        if (nc < 0 || nr < 0 || nc >= Width || nr >= Height) continue;
+                        int nIdx = nr * Width + nc;
+                        if ((exteriorMask[nIdx] & bit) != 0) continue;
+                        if (zones[nIdx] == z && IsCellFlagTraversable(nIdx)) continue;
+                        exteriorMask[nIdx] |= bit;
+                        queue[qt++] = nIdx;
+                    }
+                }
+            }
+        }
+
+
+        static float ReadSingleLE(ReadOnlySpan<byte> src) =>
+            BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(src));
+
+        public void WriteBytes(BinaryWriter writer)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (!IsLoaded) throw new InvalidOperationException("Cannot write an unloaded MapNavGrid.");
+            writer.Write((byte)'F');
+            writer.Write((byte)'N');
+            writer.Write((byte)'A');
+            writer.Write((byte)'V');
+            writer.Write(1u);
+            writer.Write(Width);
+            writer.Write(Height);
+            writer.Write(Cell);
+            writer.Write(OriginX);
+            writer.Write(OriginY);
+            writer.Write(HeightWidth);
+            writer.Write(HeightHeight);
+            writer.Write(HeightCell);
+            writer.Write(flags);
+            writer.Write(zones);
+            for (int i = 0; i < heights.Length; i++)
+                writer.Write(heights[i]);
+        }
+
+    }
+}

@@ -145,9 +145,10 @@ namespace Fbt.Core
         {
             hits.Add(target.Id);
             float progress = Math.Clamp((caster.Dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed), 0f, 1f);
-            float damage = caster.Agility * DamageMultiplier * progress;
-            if (progress < 1f) damage *= 1f - target.MagicResistance;
-            sim.ApplyDamage(caster, target, damage);
+            float raw = caster.Agility * DamageMultiplier * progress;
+            float damage = progress < 1f ? raw * (1f - target.MagicResistance) : raw;
+            if (progress < 1f) sim.ApplyMagicalDamage(caster, target, raw);
+            else sim.ApplyDamage(caster, target, raw);
             if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.

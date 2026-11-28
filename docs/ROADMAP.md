@@ -57,7 +57,9 @@ docs/STATUS.md.
    2026-11-27: Masters & Command Seals — Master engine (`MasterCore`), 4 Common Seals + Empowered Seals, all 4 finished Masters (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel` + `HeraclesCharge`, `Loadouts.Len` + cat/traps/juggle/`LenSwap` decoy) + Master Upgrades, Tab HUD switch + Master status card, F10 Master/upgrade/empowered controls, 16 VRF operators, stock VPK meshes/effects, models and audio.
    <!-- Created by ChatGPT/Codex. -->
    2026-11-28: Core Rounds & Match Economy — `RoundState` (120 s rounds, `+2500` gold, 12 wins, 7 s defeat confirm, 1200 u / 15 s capture zone, Base/Secret Shop), 6+6 `Unit.Inventory`, Holy Grail shards & 4 boons (`AntiStunModifier`), Hero Relics (gating Ikki G/F-F and Zenitsu F/G), Rin's `ItemId.ZelretchSword`, `MatchActionBroadcast`, `CreateSpiralSphere` + `refresher.vpcf`, HUD panels/hotkeys/rings and `MatchEconomyTests`.
-   Ikki, Zenitsu, Fuyuki, all 4 Masters and core Rounds/Grail/Relics are ported; regular shop items, Black Market auction, third hero (Nanaya) and user visual review remain.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-28: Regular Shop Items & Kiritsugu Black Market — 9 Base Shop items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`, `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry` with melee ward attacks & Sentry true sight), `BlackMarketState` 30 s auction + 4 exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka` mine + Bashenan hunter), PvZ trunk `BlackMarketPanel`, 10 VRF operators (`ItemOperators.cs`), 7 stock item models + audio/icons, Ikki/Zenitsu Dota sync (`Simulation.ApplyMagicalDamage`), and `ShopAndBlackMarketTests`.
+   Ikki, Zenitsu, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop and Black Market are ported; third hero (Nanaya) and user visual review remain.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)

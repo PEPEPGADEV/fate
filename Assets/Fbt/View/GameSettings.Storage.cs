@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+namespace Fbt.View
+{
+    public sealed partial class GameSettings
+    {
+        public void Load()
+        {
+            for (int i = 0; i < SlotCount; i++)
+            {
+                string raw = getString(KeySlotBindStrPrefix + i, null);
+                if (raw != null && InputBind.TryParse(raw, out var parsed))
+                {
+                    slotBinds[i] = parsed;
+                }
+                else
+                {
+                    var loaded = (Key)getInt(KeySlotPrefix + i, (int)DefaultSlotKeys[i]);
+                    slotBinds[i] = IsBindableKey(loaded) ? InputBind.FromKey(loaded) : DefaultSlotBinds[i];
+                }
+                slotCastModes[i] = ClampRawCastMode((CastMode)getInt(KeySlotCastPrefix + i, (int)CastMode.Inherit));
+            }
+
+            for (int i = 0; i < ItemSlotCount; i++)
+            {
+                string raw = getString(KeyItemBindStrPrefix + i, null);
+                if (raw != null && InputBind.TryParse(raw, out var parsed))
+                    itemBinds[i] = parsed;
+                else
+                    itemBinds[i] = DefaultItemBinds[i];
+                itemCastModes[i] = ClampRawCastMode((CastMode)getInt(KeyItemCastPrefix + i, (int)CastMode.Inherit));
+            }
+
+            attackMoveBind = LoadActionBind(KeyAttackMoveStr, KeyAttackMove, Key.A, DefaultAttackMoveBind);
+            attackMoveCastMode = ClampRawCastMode((CastMode)getInt(KeyAttackMoveCastMode, (int)CastMode.Normal));
+            cameraCenterBind = LoadActionBind(KeyCameraCenterStr, null, Key.None, DefaultCameraCenterBind);
+            cameraToggleBind = LoadActionBind(KeyCameraToggleStr, null, Key.None, DefaultCameraToggleBind);
+            matchMenuBind = LoadActionBind(KeyMatchMenuStr, KeyMatchMenu, Key.F10, DefaultMatchMenuBind);
+            switchControlBind = LoadActionBind(KeySwitchControlStr, KeySwitchControl, Key.Tab, DefaultSwitchControlBind);
+            selectHeroBind = LoadActionBind(KeySelectHeroStr, null, Key.None, DefaultSelectHeroBind);
+            selectMasterBind = LoadActionBind(KeySelectMasterStr, null, Key.None, DefaultSelectMasterBind);
+            SyncLegacyKeyFields();
+
+            defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
+            rightClickCancelsAim = getInt(KeyRightClickCancelsAim, 0) != 0;
+            autoRepeatRightMouse = getInt(KeyAutoRepeatRmb, 1) != 0;
+            wheelCameraZoom = getInt(KeyWheelZoom, 1) != 0;
+
+            if (getInt(KeyCameraMobaV1, 0) == 0)
+            {
+                setInt(KeyCameraLock, 0);
+                setInt(KeyEdgePanWidth, DefaultEdgePanWidth);
+                setInt(KeyCameraMobaV1, 1);
+                saveStore();
+            }
+            cameraLock = getInt(KeyCameraLock, 0) != 0;
+            edgePan = getInt(KeyEdgePan, 1) != 0;
+            edgePanWidth = SnapStep(Mathf.Clamp(getInt(KeyEdgePanWidth, DefaultEdgePanWidth), MinEdgeWidth, MaxEdgeWidth), 2);
+            freeCameraSpeed = SnapStep(Mathf.Clamp(getInt(KeyFreeCameraSpeed, 3000), MinFreeCameraSpeed, MaxFreeCameraSpeed), 250);
+            cameraDistancePercent = Mathf.Clamp(getInt(KeyCameraDistance, 100), MinCameraDistance, MaxCameraDistance);
+            cameraSmoothPercent = Mathf.Clamp(getInt(KeyCameraSmooth, 40), 0, 100);
+            cameraShake = getInt(KeyCameraShake, 1) != 0;
+
+            hoverHighlight = getInt(KeyHoverHighlight, 1) != 0;
+            rangeOnHover = getInt(KeyRangeOnHover, 1) != 0;
+            rangeOnAim = getInt(KeyRangeOnAim, 1) != 0;
+            aoeOnAim = getInt(KeyAoeOnAim, 1) != 0;
+            selectionRings = getInt(KeySelectionRings, 1) != 0;
+            pickRadius = SnapStep(Mathf.Clamp(getInt(KeyPickRadius, 60), MinPickRadius, MaxPickRadius), 5);
+            showBarNumbers = getInt(KeyBarNumbers, 1) != 0;
+
+            showHealthBars = getInt(KeyHealthBars, 1) != 0;
+            showCombatText = getInt(KeyCombatText, 1) != 0;
+            showControlsHint = getInt(KeyControlsHint, 1) != 0;
+            showPerformanceStats = getInt(KeyPerfStats, 0) != 0;
+            uiScalePercent = SnapStep(Mathf.Clamp(getInt(KeyUiScale, 100), MinUiScale, MaxUiScale), 5);
+
+            masterVolumePercent = Mathf.Clamp(getInt(KeyMasterVolume, 100), 0, 100);
+            sfxVolumePercent = Mathf.Clamp(getInt(KeySfxVolume, 100), 0, 100);
+            musicVolumePercent = Mathf.Clamp(getInt(KeyMusicVolume, 100), 0, 100);
+            interfaceVolumePercent = Mathf.Clamp(getInt(KeyInterfaceVolume, 80), 0, 100);
+            uiClicksEnabled = getInt(KeyUiClicks, 1) != 0;
+            audioInBackground = getInt(KeyAudioBg, 1) != 0;
+
+            musicEnabled = getInt(KeyMusicEnabled, 1) != 0;
+            musicShuffle = getInt(KeyMusicShuffle, 1) != 0;
+            musicRepeat = getInt(KeyMusicRepeat, 0) != 0;
+
+            displayMode = ClampDisplayMode((FullScreenMode)getInt(KeyDisplayMode, (int)FullScreenMode.FullScreenWindow));
+            resolutionWidth = Mathf.Max(0, getInt(KeyResWidth, 0));
+            resolutionHeight = Mathf.Max(0, getInt(KeyResHeight, 0));
+            vSync = getInt(KeyVSync, 0) != 0;
+            fpsLimit = SnapFpsLimit(getInt(KeyFpsLimit, 0));
+            renderScalePercent = SnapStep(Mathf.Clamp(getInt(KeyRenderScale, 100), MinRenderScale, MaxRenderScale), 5);
+            textureQuality = Mathf.Clamp(getInt(KeyTextureQuality, 0), 0, 2);
+            antiAliasing = Mathf.Clamp(getInt(KeyAntiAliasing, 0), 0, 5);
+            int legacyShadowBool = getInt(KeyShadows, 1);
+            shadowQuality = Mathf.Clamp(getInt(KeyShadowQuality, legacyShadowBool != 0 ? 2 : 0), 0, 2);
+            ssao = getInt(KeySsao, 1) != 0;
+            postProcessing = getInt(KeyPostProcessing, 1) != 0;
+        }
+
+        InputBind LoadActionBind(string strKey, string legacyIntKey, Key legacyDefault, InputBind defaultBind)
+        {
+            string raw = getString(strKey, null);
+            if (raw != null && InputBind.TryParse(raw, out var parsed))
+                return parsed;
+            if (!string.IsNullOrEmpty(legacyIntKey))
+            {
+                var loaded = (Key)getInt(legacyIntKey, (int)legacyDefault);
+                if (IsBindableKey(loaded)) return InputBind.FromKey(loaded);
+            }
+            return defaultBind;
+        }
+
+
+        public void ResetTab(string tabId)
+        {
+            if (! new HashSet<string>(StringComparer.Ordinal)
+                { "control", "keys", "camera", "selection", "graphics", "sound", "music", "interface" }.Contains(tabId))
+                return;
+
+            ResetTabSilent(tabId);
+            if (tabId == "sound") ApplyAudio(lastFocused);
+            saveStore();
+            Changed?.Invoke();
+        }
+
+        public void ResetToDefaults()
+        {
+            foreach (var tab in new[] { "control", "keys", "camera", "selection", "graphics", "sound", "music", "interface" })
+                ResetTabSilent(tab);
+            ApplyAudio(lastFocused);
+            saveStore();
+            Changed?.Invoke();
+        }
+
+        void ResetTabSilent(string tabId)
+        {
+            switch (tabId)
+            {
+                case "control":
+                    defaultCastMode = CastMode.Quick; setInt(KeyDefaultCastMode, (int)defaultCastMode);
+                    rightClickCancelsAim = false; setInt(KeyRightClickCancelsAim, 0);
+                    autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
+                    break;
+                case "keys":
+                    for (int i = 0; i < SlotCount; i++)
+                    {
+                        slotBinds[i] = DefaultSlotBinds[i];
+                        PersistSlotBind(i, slotBinds[i]);
+                        slotCastModes[i] = CastMode.Inherit;
+                        setInt(KeySlotCastPrefix + i, (int)CastMode.Inherit);
+                    }
+                    for (int i = 0; i < ItemSlotCount; i++)
+                    {
+                        itemBinds[i] = DefaultItemBinds[i];
+                        setString(KeyItemBindStrPrefix + i, itemBinds[i].ToString());
+                        itemCastModes[i] = CastMode.Inherit;
+                        setInt(KeyItemCastPrefix + i, (int)CastMode.Inherit);
+                    }
+                    WriteActionBind(ActionBinding.AttackMove, DefaultAttackMoveBind);
+                    attackMoveCastMode = CastMode.Normal;
+                    setInt(KeyAttackMoveCastMode, (int)CastMode.Normal);
+                    WriteActionBind(ActionBinding.CameraCenter, DefaultCameraCenterBind);
+                    WriteActionBind(ActionBinding.CameraToggle, DefaultCameraToggleBind);
+                    WriteActionBind(ActionBinding.MatchMenu, DefaultMatchMenuBind);
+                    WriteActionBind(ActionBinding.SwitchControl, DefaultSwitchControlBind);
+                    WriteActionBind(ActionBinding.SelectHero, DefaultSelectHeroBind);
+                    WriteActionBind(ActionBinding.SelectMaster, DefaultSelectMasterBind);
+                    SyncLegacyKeyFields();
+                    break;
+                case "camera":
+                    cameraDistancePercent = 100; setInt(KeyCameraDistance, 100);
+                    cameraLock = false; setInt(KeyCameraLock, 0);
+                    wheelCameraZoom = true; setInt(KeyWheelZoom, 1);
+                    edgePan = true; setInt(KeyEdgePan, 1);
+                    edgePanWidth = DefaultEdgePanWidth; setInt(KeyEdgePanWidth, DefaultEdgePanWidth);
+                    freeCameraSpeed = 3000; setInt(KeyFreeCameraSpeed, 3000);
+                    cameraSmoothPercent = 40; setInt(KeyCameraSmooth, 40);
+                    cameraShake = true; setInt(KeyCameraShake, 1);
+                    break;
+                case "selection":
+                    hoverHighlight = true; setInt(KeyHoverHighlight, 1);
+                    rangeOnHover = true; setInt(KeyRangeOnHover, 1);
+                    rangeOnAim = true; setInt(KeyRangeOnAim, 1);
+                    aoeOnAim = true; setInt(KeyAoeOnAim, 1);
+                    selectionRings = true; setInt(KeySelectionRings, 1);
+                    pickRadius = 60; setInt(KeyPickRadius, 60);
+                    showHealthBars = true; setInt(KeyHealthBars, 1);
+                    showBarNumbers = true; setInt(KeyBarNumbers, 1);
+                    showCombatText = true; setInt(KeyCombatText, 1);
+                    break;
+                case "graphics":
+                    displayMode = FullScreenMode.FullScreenWindow; setInt(KeyDisplayMode, (int)displayMode);
+                    resolutionWidth = 0; setInt(KeyResWidth, 0);
+                    resolutionHeight = 0; setInt(KeyResHeight, 0);
+                    vSync = false; setInt(KeyVSync, 0);
+                    fpsLimit = 0; setInt(KeyFpsLimit, 0);
+                    renderScalePercent = 100; setInt(KeyRenderScale, 100);
+                    textureQuality = 0; setInt(KeyTextureQuality, 0);
+                    antiAliasing = 0; setInt(KeyAntiAliasing, 0);
+                    shadowQuality = 2; setInt(KeyShadowQuality, 2); setInt(KeyShadows, 1);
+                    ssao = true; setInt(KeySsao, 1);
+                    postProcessing = true; setInt(KeyPostProcessing, 1);
+                    break;
+                case "sound":
+                    masterVolumePercent = 100; setInt(KeyMasterVolume, 100);
+                    sfxVolumePercent = 100; setInt(KeySfxVolume, 100);
+                    musicVolumePercent = 100; setInt(KeyMusicVolume, 100);
+                    interfaceVolumePercent = 80; setInt(KeyInterfaceVolume, 80);
+                    uiClicksEnabled = true; setInt(KeyUiClicks, 1);
+                    audioInBackground = true; setInt(KeyAudioBg, 1);
+                    break;
+                case "music":
+                    musicVolumePercent = 100; setInt(KeyMusicVolume, 100);
+                    musicEnabled = true; setInt(KeyMusicEnabled, 1);
+                    musicShuffle = true; setInt(KeyMusicShuffle, 1);
+                    musicRepeat = false; setInt(KeyMusicRepeat, 0);
+                    break;
+                case "interface":
+                    uiScalePercent = 100; setInt(KeyUiScale, 100);
+                    showControlsHint = true; setInt(KeyControlsHint, 1);
+                    showPerformanceStats = false; setInt(KeyPerfStats, 0);
+                    break;
+            }
+        }
+
+        public void Save() => saveStore();
+
+
+        static FullScreenMode ClampDisplayMode(FullScreenMode mode) => mode switch
+        {
+            FullScreenMode.ExclusiveFullScreen => FullScreenMode.ExclusiveFullScreen,
+            FullScreenMode.FullScreenWindow => FullScreenMode.FullScreenWindow,
+            FullScreenMode.Windowed => FullScreenMode.Windowed,
+            _ => FullScreenMode.FullScreenWindow,
+        };
+
+        static CastMode ClampGlobalCastMode(CastMode mode) => mode switch
+        {
+            CastMode.Normal => CastMode.Normal,
+            CastMode.Quick => CastMode.Quick,
+            CastMode.QuickRelease => CastMode.QuickRelease,
+            _ => CastMode.Quick,
+        };
+
+        static CastMode ClampRawCastMode(CastMode mode) => mode switch
+        {
+            CastMode.Inherit => CastMode.Inherit,
+            CastMode.Normal => CastMode.Normal,
+            CastMode.Quick => CastMode.Quick,
+            CastMode.QuickRelease => CastMode.QuickRelease,
+            _ => CastMode.Inherit,
+        };
+
+        static int SnapFpsLimit(int value)
+        {
+            if (value <= 0) return 0;
+            for (int i = 0; i < FpsLimitChoices.Length; i++)
+                if (FpsLimitChoices[i] == value) return value;
+            if (value >= 30 && value <= 360 && value % 10 == 0) return value;
+            return 0;
+        }
+
+        static int SnapStep(int value, int step) => step <= 1 ? value : Mathf.RoundToInt(value / (float)step) * step;
+
+        bool SetInt(ref int field, int value, string key)
+        {
+            if (field == value) return false;
+            field = value;
+            setInt(key, value);
+            Changed?.Invoke();
+            return true;
+        }
+
+        bool SetBool(ref bool field, bool value, string key)
+        {
+            if (field == value) return false;
+            field = value;
+            setInt(key, value ? 1 : 0);
+            Changed?.Invoke();
+            return true;
+        }
+    }
+}

@@ -1,0 +1,440 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using Fbt.Net;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    public sealed partial class HeroPanel
+    {
+        void InitEconomyAndPopovers(VisualElement root)
+        {
+            economyCard = root.Q("economy-card");
+            goldLabel = root.Q<Label>("gold-label");
+            shopZoneLabel = root.Q<Label>("shop-zone-label");
+            stashPanel = root.Q("stash-panel");
+            stashTransferBtn = root.Q<Button>("stash-transfer-btn");
+            if (stashTransferBtn != null)
+            {
+                stashTransferBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    this.net?.RequestTransferStash();
+                };
+            }
+            shopToggleBtn = root.Q<Button>("shop-toggle-btn");
+            if (shopToggleBtn != null)
+            {
+                shopToggleBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    shopOpen = !shopOpen;
+                    if (shopOpen) grailOpen = false;
+                    HideTooltip();
+                };
+            }
+            grailToggleBtn = root.Q<Button>("grail-toggle-btn");
+            if (grailToggleBtn != null)
+            {
+                grailToggleBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    grailOpen = !grailOpen;
+                    if (grailOpen) shopOpen = false;
+                    HideTooltip();
+                };
+            }
+            blackMarketBtn = root.Q<Button>("black-market-btn");
+            if (blackMarketBtn != null)
+            {
+                blackMarketBtn.style.display = DisplayStyle.None;
+                blackMarketBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    shopOpen = false;
+                    grailOpen = false;
+                    HideTooltip();
+                    this.toggleBlackMarket?.Invoke();
+                };
+            }
+
+            var invGrid = root.Q("inventory-grid");
+            var stashGrid = root.Q("stash-grid");
+            for (int i = 0; i < ItemCatalog.TotalSlotCount; i++)
+            {
+                var view = CreateItemSlotView(i);
+                itemSlotViews[i] = view;
+                if (i < ItemCatalog.MainSlotCount) invGrid?.Add(view.Root);
+                else stashGrid?.Add(view.Root);
+            }
+
+            holyGrailBoard = root.Q("holy-grail-board");
+            grailShardsLabel = root.Q<Label>("grail-shards-label");
+            var grailClose = root.Q<Button>("grail-close-btn");
+            if (grailClose != null) grailClose.clicked += () => { GameAudioManager.PlayUiClick(); grailOpen = false; HideTooltip(); };
+            for (int b = 1; b <= RoundState.GrailBoonCount; b++)
+            {
+                int boon = b;
+                var card = root.Q($"grail-boon-{b}");
+                var iconEl = root.Q($"grail-boon-{b}-icon");
+                var stateLbl = root.Q<Label>($"grail-boon-{b}-state");
+                grailBoonCards[b - 1] = card;
+                grailBoonStates[b - 1] = stateLbl;
+                if (iconEl != null)
+                {
+                    var tex = ItemVisual.GrailBoonIcon(b);
+                    if (tex != null) iconEl.style.backgroundImage = new StyleBackground(tex);
+                }
+                if (card != null)
+                {
+                    card.RegisterCallback<PointerDownEvent>(e =>
+                    {
+                        if (e.button != 0) return;
+                        e.StopPropagation();
+                        GameAudioManager.PlayUiClick();
+                        this.net?.RequestSpendGrailBoon(boon);
+                    });
+                    card.RegisterCallback<PointerEnterEvent>(_ => OpenGrailTooltip(boon, card));
+                    card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredGrailBoon == boon) HideTooltip(); });
+                }
+            }
+
+            relicShopPanel = root.Q("relic-shop-panel");
+            baseShopHeader = root.Q<Label>("base-shop-header");
+            baseShopGrid = root.Q("base-shop-grid");
+            if (baseShopGrid != null)
+            {
+                for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+                {
+                    var itemId = ItemCatalog.BaseShopItems[i];
+                    var card = new VisualElement();
+                    card.AddToClassList("shop-item-card");
+                    var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+                    icon.AddToClassList("shop-item-icon");
+                    var tex = ItemVisual.IconOf(itemId);
+                    if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+                    var texts = new VisualElement { pickingMode = PickingMode.Ignore };
+                    texts.AddToClassList("shop-item-texts");
+                    var title = new Label(ItemVisual.TitleOf(itemId)) { pickingMode = PickingMode.Ignore };
+                    title.AddToClassList("shop-item-name");
+                    var cost = new Label($"{ItemCatalog.Cost(itemId):N0}") { pickingMode = PickingMode.Ignore };
+                    cost.AddToClassList("shop-item-cost");
+                    texts.Add(title);
+                    texts.Add(cost);
+                    card.Add(icon);
+                    card.Add(texts);
+                    card.RegisterCallback<PointerDownEvent>(e =>
+                    {
+                        if (e.button != 0) return;
+                        e.StopPropagation();
+                        GameAudioManager.PlayUiClick();
+                        this.net?.RequestBuyShopItem(itemId);
+                    });
+                    card.RegisterCallback<PointerEnterEvent>(_ => OpenShopItemTooltip(itemId, card));
+                    card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
+                    baseShopGrid.Add(card);
+                    baseShopCards[i] = card;
+                }
+            }
+            relicOffer = root.Q("relic-offer");
+            relicOfferIcon = root.Q("relic-offer-icon");
+            relicOfferTitle = root.Q<Label>("relic-offer-title");
+            relicOfferCost = root.Q<Label>("relic-offer-cost");
+            relicOfferStatus = root.Q<Label>("relic-offer-status");
+            var shopClose = root.Q<Button>("shop-close-btn");
+            if (shopClose != null) shopClose.clicked += () => { GameAudioManager.PlayUiClick(); shopOpen = false; HideTooltip(); };
+            buyRelicBtn = root.Q<Button>("buy-relic-btn");
+            if (buyRelicBtn != null)
+            {
+                buyRelicBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    this.net?.RequestBuyRelic();
+                };
+            }
+            if (relicOffer != null)
+            {
+                relicOffer.RegisterCallback<PointerEnterEvent>(_ => OpenRelicOfferTooltip(relicOffer));
+                relicOffer.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredRelicOffer) HideTooltip(); });
+            }
+        }
+
+        ItemSlotView CreateItemSlotView(int slotIndex)
+        {
+            bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
+            var root = new VisualElement();
+            root.AddToClassList("item-slot");
+            if (isStash) root.AddToClassList("stash-slot");
+
+            var progress = new AbilityProgress();
+            var cd = new Label { pickingMode = PickingMode.Ignore };
+            cd.AddToClassList("cooldown");
+            var charges = new Label { pickingMode = PickingMode.Ignore };
+            charges.AddToClassList("item-charges");
+
+            Label keycap = null;
+            if (!isStash)
+            {
+                keycap = new Label(FormatItemKey(slotIndex)) { pickingMode = PickingMode.Ignore };
+                keycap.AddToClassList("keycap");
+            }
+
+            root.Add(progress);
+            root.Add(cd);
+            if (keycap != null) root.Add(keycap);
+            root.Add(charges);
+
+            var view = new ItemSlotView
+            {
+                Root = root,
+                Progress = progress,
+                Keycap = keycap,
+                Cooldown = cd,
+                Charges = charges,
+                SlotIndex = slotIndex,
+            };
+
+            root.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.button == 0)
+                {
+                    e.StopPropagation();
+                    if (selectedSwapSlot >= 0)
+                    {
+                        int from = selectedSwapSlot;
+                        selectedSwapSlot = -1;
+                        if (from != slotIndex) net?.RequestSwapItemSlots(from, slotIndex);
+                        return;
+                    }
+                    if (!isStash) playerInput?.ClickItemSlot(slotIndex);
+                }
+                else if (e.button == 1)
+                {
+                    e.StopPropagation();
+                    if (selectedSwapSlot < 0)
+                    {
+                        if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                            selectedSwapSlot = slotIndex;
+                    }
+                    else
+                    {
+                        int from = selectedSwapSlot;
+                        selectedSwapSlot = -1;
+                        if (from != slotIndex) net?.RequestSwapItemSlots(from, slotIndex);
+                    }
+                }
+            });
+            root.RegisterCallback<PointerEnterEvent>(_ =>
+            {
+                if (!isStash && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
+                OpenItemTooltip(slotIndex, root);
+            });
+            root.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (!isStash && playerInput != null && playerInput.HoveredItemSlot == slotIndex)
+                    playerInput.HoveredItemSlot = -1;
+                if (hoveredItemSlot == slotIndex) HideTooltip();
+            });
+            return view;
+        }
+
+        void UpdateEconomy(Simulation world, Unit hero)
+        {
+            if (economyCard == null) return;
+            if (world == null || hero == null)
+            {
+                economyCard.style.display = DisplayStyle.None;
+                if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
+                if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
+                shopOpen = false;
+                grailOpen = false;
+                selectedSwapSlot = -1;
+                return;
+            }
+
+            economyCard.style.display = DisplayStyle.Flex;
+
+            if (hero.Gold != shownGold)
+            {
+                shownGold = hero.Gold;
+                if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0} з.";
+            }
+
+            bool inSecret = world.IsInSecretShop(hero);
+            bool inBase = world.IsInBaseShop(hero);
+            string zoneTag = world.Rounds.UniversalShop ? "ВСЕ ЛАВКИ"
+                : inSecret ? "ПОТ. ЛАВКА"
+                : inBase ? "БАЗА" : "";
+            if (zoneTag != shownShopZone && shopZoneLabel != null)
+            {
+                shownShopZone = zoneTag;
+                shopZoneLabel.text = zoneTag;
+                shopZoneLabel.EnableInClassList("secret", inSecret && !world.Rounds.UniversalShop);
+            }
+
+            bool anyStash = false;
+            for (int i = 0; i < ItemCatalog.TotalSlotCount; i++)
+            {
+                var view = itemSlotViews[i];
+                if (view == null) continue;
+                var item = hero.Inventory[i];
+                if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) anyStash = true;
+
+                if (item.Id != view.ShownId)
+                {
+                    view.ShownId = item.Id;
+                    var tex = ItemVisual.IconOf(item.Id);
+                    view.Root.style.backgroundImage = tex != null
+                        ? new StyleBackground(tex)
+                        : new StyleBackground(StyleKeyword.None);
+                    if (hoveredItemSlot == i && item.IsEmpty) HideTooltip();
+                }
+
+                if (item.Charges != view.ShownCharges)
+                {
+                    view.ShownCharges = item.Charges;
+                    view.Charges.text = item.Charges > 0 ? item.Charges.ToString() : "";
+                    view.Charges.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                }
+
+                float cdRem = item.IsEmpty ? 0f : item.CooldownRemaining;
+                float cdTotal = item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
+                float cdFrac = cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
+                view.Progress.SetProgress(cdFrac, -1f, -1f);
+
+                string cdText = cdRem >= 1f ? Mathf.CeilToInt(cdRem).ToString()
+                    : cdRem > 0f ? FormatTenths(cdRem) : "";
+                if (cdText != view.ShownCd)
+                {
+                    view.ShownCd = cdText;
+                    view.Cooldown.text = cdText;
+                }
+
+                view.Root.EnableInClassList("filled", !item.IsEmpty);
+                view.Root.EnableInClassList("active-item", !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
+                view.Root.EnableInClassList("cooling", cdRem > 0f);
+                view.Root.EnableInClassList("armed", i < ItemCatalog.MainSlotCount && playerInput?.ArmedItemSlot == i);
+                view.Root.EnableInClassList("swap-selected", selectedSwapSlot == i);
+            }
+
+            if (stashPanel != null) stashPanel.style.display = anyStash ? DisplayStyle.Flex : DisplayStyle.None;
+            stashTransferBtn?.SetEnabled(anyStash && inBase);
+
+            bool canBlackMarket = BlackMarketPanel.CanOwnHeroUse(world, hero);
+            if (blackMarketBtn != null)
+            {
+                blackMarketBtn.style.display = canBlackMarket ? DisplayStyle.Flex : DisplayStyle.None;
+                if (canBlackMarket)
+                {
+                    var bm = world.Rounds.BlackMarket;
+                    int bmSec = bm.Open ? Mathf.Max(0, Mathf.CeilToInt(bm.Remaining)) : 0;
+                    if (bmSec != shownBmSec || bm.Open != shownBmOpen)
+                    {
+                        shownBmSec = bmSec;
+                        shownBmOpen = bm.Open;
+                        blackMarketBtn.text = bm.Open ? $"РЫНОК {bmSec}с" : "РЫНОК";
+                    }
+                    blackMarketBtn.EnableInClassList("highlight", bm.Open);
+                }
+            }
+
+            var relicId = ItemCatalog.RelicForHero(hero.Loadout);
+            bool hasRelic = relicId != ItemId.None && hero.HasItem(relicId);
+            int relicCost = ItemCatalog.RelicCost;
+            bool canBuyRelic = relicId != ItemId.None && !hasRelic && inSecret && hero.Gold >= relicCost
+                && hero.FindOpenSlot(includeStash: true) >= 0;
+
+            if (shopToggleBtn != null)
+            {
+                shopToggleBtn.EnableInClassList("highlight", canBuyRelic);
+                shopToggleBtn.EnableInClassList("open", shopOpen);
+            }
+
+            if (hero.GrailShards != shownGrailShards)
+            {
+                shownGrailShards = hero.GrailShards;
+                if (grailToggleBtn != null)
+                    grailToggleBtn.text = hero.GrailShards > 0 ? $"ГРААЛЬ ({hero.GrailShards})" : "ГРААЛЬ";
+                if (grailShardsLabel != null)
+                    grailShardsLabel.text = $"Осколки: {hero.GrailShards}";
+            }
+            if (grailToggleBtn != null)
+            {
+                grailToggleBtn.EnableInClassList("highlight", hero.GrailShards > 0);
+                grailToggleBtn.EnableInClassList("open", grailOpen);
+            }
+
+            if (holyGrailBoard != null)
+            {
+                holyGrailBoard.style.display = grailOpen ? DisplayStyle.Flex : DisplayStyle.None;
+                if (grailOpen)
+                {
+                    for (int b = 1; b <= RoundState.GrailBoonCount; b++)
+                    {
+                        var card = grailBoonCards[b - 1];
+                        var stateLbl = grailBoonStates[b - 1];
+                        if (card == null) continue;
+                        bool used = hero.HasGrailBoon(b);
+                        bool avail = !used && hero.GrailShards > 0;
+                        card.EnableInClassList("used", used);
+                        card.EnableInClassList("available", avail);
+                        card.EnableInClassList("locked", !used && !avail);
+                        if (stateLbl != null)
+                            stateLbl.text = used ? "ВЗЯТО" : avail ? "ВЫБРАТЬ" : "1 ОСК.";
+                    }
+                }
+            }
+
+            if (relicShopPanel != null)
+            {
+                relicShopPanel.style.display = shopOpen ? DisplayStyle.Flex : DisplayStyle.None;
+                if (shopOpen)
+                {
+                    if (baseShopHeader != null)
+                        baseShopHeader.text = inBase ? "ЛАВКА БАЗЫ (ДОСТУПНА)" : "ЛАВКА БАЗЫ (ПОДОЙДИТЕ К БАЗЕ)";
+                    bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
+                    for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+                    {
+                        var card = baseShopCards[i];
+                        if (card == null) continue;
+                        var itemId = ItemCatalog.BaseShopItems[i];
+                        bool canStack = ItemCatalog.IsStackable(itemId) && hero.FindItemSlot(itemId) >= 0;
+                        bool canBuy = inBase && hero.Gold >= ItemCatalog.Cost(itemId) && (hasSlot || canStack);
+                        card.EnableInClassList("can-buy", canBuy);
+                        card.EnableInClassList("disabled", !canBuy);
+                    }
+                    if (hero.Loadout != shownRelicLoadout)
+                    {
+                        shownRelicLoadout = hero.Loadout;
+                        var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;
+                        if (relicOfferIcon != null)
+                            relicOfferIcon.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+                        if (relicOfferTitle != null)
+                            relicOfferTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
+                        if (relicOfferCost != null)
+                            relicOfferCost.text = $"{relicCost:N0} зол.";
+                    }
+                    if (relicOfferStatus != null)
+                    {
+                        string status = relicId == ItemId.None ? "Нет реликвии для этого героя"
+                            : hasRelic ? "Уже куплена"
+                            : !inSecret ? "Подойдите к Потайной лавке"
+                            : hero.Gold < relicCost ? $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})"
+                            : hero.FindOpenSlot(includeStash: true) < 0 ? "Инвентарь и тайник заполнены"
+                            : "Готово к покупке";
+                        relicOfferStatus.text = status;
+                        relicOfferStatus.EnableInClassList("ready", canBuyRelic);
+                    }
+                    if (buyRelicBtn != null)
+                    {
+                        buyRelicBtn.text = hasRelic ? "КУПЛЕНО" : "КУПИТЬ";
+                        buyRelicBtn.SetEnabled(canBuyRelic);
+                    }
+                }
+            }
+        }
+
+    }
+}

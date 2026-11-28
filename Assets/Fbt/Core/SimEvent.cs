@@ -14,6 +14,7 @@ namespace Fbt.Core
         DefensePierced,
         ItemUse,
         RelicAcquired,
+        ItemEffect,
     }
 
     /// <summary>

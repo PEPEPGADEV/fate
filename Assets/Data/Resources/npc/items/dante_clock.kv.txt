@@ -1,0 +1,27 @@
+"DOTAAbilities"
+{
+	"item_dante_clock"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/dante_clock"
+		"AbilityTextureName" "custom/dante_clock"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "6000"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"custom_cooldown" "30"
+			"duration" "5"
+		}
+	}
+}

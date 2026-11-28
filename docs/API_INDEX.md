@@ -1,0 +1,618 @@
+# Public API Index
+
+Auto-generated via `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`).
+Verified against code by `DocsFreshnessTests.ApiIndex_IsUpToDate`.
+
+## Fbt.Core
+
+### Ability
+```csharp
+bool AimOnHudClick { get; }
+float AreaHint { get; }
+int BaseCombatLevel { get; }
+bool CastCountsUp { get; }
+bool CenterRangeOnOwnerHero { get; }
+DamageKind DamageKind { get; }
+bool IsCombo { get; }
+bool IsPassive { get; }
+bool IsReady { get; }
+float RangeHint { get; }
+bool RequiresUnitTarget { get; }
+float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+Ability AltSlotAbility(Simulation sim, Unit caster)
+bool CanUseInCurrentState(Simulation sim, Unit caster)
+float CastDisplayValue(Unit caster)
+float CastFraction(Unit caster)
+float CastTimeFor(Unit caster)
+int EffectiveCombatLevel(Unit caster)
+bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
+bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
+bool IsExhausted(Simulation sim, Unit caster)
+bool IsLocked(Simulation sim, Unit caster)
+bool IsToggleOn(Unit caster)
+bool IsValidTarget(Simulation sim, Unit caster, CastTarget target)
+long MinRecastTicks(float timeScale, bool wtf = false)
+int QueuedOrderCount(Unit caster, int abilityIndex)
+float RangeHintFor(Unit caster)
+ValueTuple<int, int> SlotCounter(Unit caster)
+bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+```
+
+### BlackMarketState
+```csharp
+static bool IsLotItem(ItemId item)
+IReadOnlyList<BlackMarketLot> Lots { get; }
+```
+
+### HeroData
+```csharp
+static Dictionary<string, object> Ability(string name)
+static bool HasAbility(string name)
+static bool HasHero(string name)
+static Dictionary<string, object> Hero(string name)
+static void Load(string kvText)
+static float Value(string ability, string key)
+```
+
+### ItemCatalog
+```csharp
+static byte AntiStunCharges { get; }
+static float AntiStunCooldown { get; }
+static float AntiStunDuration { get; }
+static float BatBehindDistance { get; }
+static float DanteClockCooldown { get; }
+static float DanteClockDuration { get; }
+static float FatePigChargeTime { get; }
+static float FatePigCooldown { get; }
+static float FatePigMaxDamage { get; }
+static float FatePigMaxRadius { get; }
+static float FatePigMaxStun { get; }
+static float FatePigSpeed { get; }
+static float GuardCharmCooldown { get; }
+static float GuardCharmDuration { get; }
+static int GuardCharmLevel { get; }
+static float IkkiRelicBonusAgility { get; }
+static float IkkiRelicDuration { get; }
+static float KawarimiMaxRadius { get; }
+static float KawarimiMinRadius { get; }
+static byte PigBrickCharges { get; }
+static float PigBrickCooldown { get; }
+static float PigBrickDamage { get; }
+static float PigBrickKnockbackDistance { get; }
+static float PigBrickKnockbackDuration { get; }
+static float PigBrickLifetime { get; }
+static float PigBrickPointDistance { get; }
+static float PigBrickRadius { get; }
+static float PigBrickSpeed { get; }
+static float PigBrickStunDuration { get; }
+static float ReactionCharmCooldown { get; }
+static float ReactionCharmDuration { get; }
+static float ReactionCharmThreshold { get; }
+static int RelicCost { get; }
+static float StrashilkaHitDamage { get; }
+static float StrashilkaHitStun { get; }
+static float StrashilkaRadius { get; }
+static float StrashilkaStunDuration { get; }
+static float StrashilkaThrowDamage { get; }
+static float StrashilkaThrowDistance { get; }
+static float TohsakaRadius { get; }
+static float TohsakaStunDuration { get; }
+static float VanishStepBlinkRange { get; }
+static float VanishStepCooldown { get; }
+static float VanishStepHideDelay { get; }
+static float VanishStepHideDuration { get; }
+static float WardObserverLifetime { get; }
+static float WardSentryLifetime { get; }
+static float WardSentryTrueSightRange { get; }
+static float ZelretchCooldown { get; }
+static float ZelretchEmptyCooldown { get; }
+static float ZenitsuRelicMarkChargeGain { get; }
+static float AreaHint(ItemId id)
+static float BaseCooldown(ItemId id)
+static float CastRange(ItemId id)
+static int CombatLevelOf(ItemId id)
+static int Cost(ItemId id)
+static byte InitialCharges(ItemId id)
+static bool IsActive(ItemId id)
+static bool IsBaseShopItem(ItemId id)
+static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
+static bool IsReactionCharm(ItemId id)
+static bool IsRelic(ItemId id)
+static bool IsSoulbound(ItemId id)
+static bool IsStackable(ItemId id)
+static string KeyOf(ItemId id)
+static ItemId RelicForHero(string loadout)
+static string SharedCooldownGroup(ItemId id)
+static ItemTargetKind TargetKindOf(ItemId id)
+```
+
+### Loadouts
+```csharp
+static string HeroKey(string loadout)
+static bool IsKnownLoadout(string loadout)
+static bool IsMaster(string loadout)
+static IReadOnlyList<int> Slots(string loadout)
+```
+
+### MapNavGrid
+```csharp
+static MapNavGrid Create(int width, int height, float cell, float originX, float originY, int heightWidth, int heightHeight, float heightCell, byte[] flags, byte[] zones, float[] heights)
+ReadOnlySpan<byte> Flags { get; }
+ReadOnlySpan<float> Heights { get; }
+float WallMargin { get; }
+ReadOnlySpan<byte> Zones { get; }
+bool CanStepCells(int fromCol, int fromRow, int toCol, int toRow)
+Vector2 CellCenter(int col, int row)
+float CellCenterHeight(int col, int row)
+int CellIndex(float x, float y)
+void CellOf(float x, float y, out int col, out int row)
+Vector2 ClampBlink(Vector2 from, Vector2 desired)
+Vector2 ClampPointInCell(int col, int row, Vector2 pos)
+ushort ComponentId(float x, float y)
+float GroundHeight(float x, float y)
+bool HasTree(float x, float y)
+bool IsBlocked(float x, float y)
+bool IsCellTraversable(int col, int row)
+bool IsExterior(float x, float y, byte zone)
+bool IsTraversable(float x, float y)
+bool IsTraversableInZone(float x, float y, byte requiredZone)
+bool IsWalkablePoint(float x, float y)
+bool LineFree(Vector2 from, Vector2 to)
+Vector2 NearestFree(Vector2 pos, byte requiredZone = 0)
+Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = 0)
+Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
+bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
+bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
+bool TryLoadBytes(ReadOnlySpan<byte> data, out string error)
+void WriteBytes(BinaryWriter writer)
+byte ZoneId(float x, float y)
+```
+
+### Modifier
+```csharp
+float AgilityBonus { get; }
+int CombatLevelBonus { get; }
+bool DisablesPassives { get; }
+bool InfiniteDuration { get; }
+float IntelligenceBonus { get; }
+float MoveSpeedAbsolute { get; }
+float MoveSpeedPercent { get; }
+float OutgoingDamagePercent { get; }
+float ResourceGainPercent { get; }
+bool Silences { get; }
+float StrengthBonus { get; }
+bool Stuns { get; }
+bool SurvivesDeath { get; }
+float TurnRatePercent { get; }
+```
+
+### NavPathfinder
+```csharp
+bool FindPath(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
+```
+
+### RoundState
+```csharp
+bool MatchEnded { get; }
+float DefeatRemainingOf(int team)
+int ScoreOf(int team)
+Vector2 SpawnOf(int team)
+bool TryGetActiveDefeatCountdown(out int team, out float remaining)
+float ZoneProgressOf(int team)
+```
+
+### Simulation
+```csharp
+static int BoostCombatLevel(Unit caster, int level)
+static bool CanUnitAct(Unit unit)
+static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
+static void Face(Unit unit, Vector2 direction, bool instant)
+static bool IsRoundHero(Unit u)
+IReadOnlyList<SimEvent> Events { get; }
+IReadOnlyList<Projectile> Projectiles { get; }
+IReadOnlyList<Unit> Units { get; }
+bool Wtf { get; set; }
+Ability ActiveForm(Unit unit, int index)
+void AddHolyGrailShards(Unit hero, int amount)
+bool AddRoundWin(int team)
+bool Apply(Unit unit, InputFrame frame)
+bool Apply(Unit unit, Order order)
+float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f)
+DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false)
+void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f)
+float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false)
+T ApplyModifier<T>(Unit target, Unit caster, float duration)
+bool BuyHeroRelic(Unit hero)
+bool BuyShopItem(Unit hero, ItemId id)
+void CancelCast(Unit unit, bool startCooldown)
+void CompleteCast(Unit unit)
+void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
+void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
+void EndRound(int winner)
+void ForceEndHeroCombos(Unit hero)
+void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
+Unit GetHero(Unit unit)
+Unit GetMaster(Unit unit)
+Unit GetUnit(int id)
+bool GiveBlackMarketLot(Unit hero, ItemId item)
+bool GiveHeroRelic(Unit hero)
+bool HasLenOrderCancel(Unit unit)
+bool HasTrueSight(Unit target, int viewerTeam)
+float Heal(Unit target, float amount)
+bool IsInBaseShop(Unit hero)
+bool IsInSecretShop(Unit hero)
+bool IsSlotVisible(Unit unit, int abilityIndex)
+bool IsVisibleToTeam(Unit target, int viewerTeam)
+bool IssueAttackMove(Unit unit, Vector2 point)
+bool IssueCast(Unit unit, Ability ability, CastTarget target)
+bool IssueMove(Unit unit, Vector2 point)
+Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
+Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
+Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, float speed, float duration, ProjectileParams p, float distance = 1000000000f, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
+void OnRoundStart()
+bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
+Projectile ProjectileOf(Unit source, Ability ability)
+int QueuedCountForSlot(Unit unit, int abilityIndex)
+void ReadState(BinaryReader r)
+void RemoveDefense(Unit target, Ability source)
+void ResetFirstRoundForMatchStart()
+void ResetOncePerRound(Unit hero)
+void ResolveBlackMarketAuction()
+DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
+void RestartRound()
+void RestoreTrainingUnits()
+Vector2 SeenPosition(Unit attacker, Unit target)
+void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
+Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
+Unit SpawnMaster(Unit hero, string masterLoadout)
+bool SpendHolyGrailShard(Unit hero, int boon)
+void StartBlackMarketAuction()
+void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
+void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true)
+void StartRound()
+void Step()
+bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
+void SyncZelretchSword(Unit master)
+bool TransferStashToInventory(Unit hero)
+bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
+bool TryGetResourceBar(Unit unit, out ResourceBarState state)
+void TweenProjectileDirection(Projectile p, float degrees, float duration)
+float UnitHeight(Unit unit)
+IEnumerable<Unit> UnitsInRadius(Vector2 center, float radius)
+bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
+void WriteState(BinaryWriter w, bool includeHistory = true)
+```
+
+### Unit
+```csharp
+IReadOnlyList<Ability> Abilities { get; }
+float Agility { get; }
+bool AreMasterAbilitiesRevoked { get; }
+bool ArePassivesDisabled { get; }
+bool AreSealsRevoked { get; }
+float BaseTimeScale { get; set; }
+int CombatLevelBonus { get; }
+float CurrentMoveSpeed { get; }
+float CurrentTurnRate { get; }
+bool HasBlackMarketGuard { get; }
+bool HealingDisabled { get; }
+float Intelligence { get; }
+ReadOnlySpan<ItemSlot> Inventory { get; }
+bool IsAlive { get; }
+bool IsAnchored { get; }
+bool IsAntiStunned { get; }
+bool IsComboAnchored { get; }
+bool IsComboProtected { get; }
+bool IsDirectOnly { get; }
+bool IsHiddenByItem { get; }
+bool IsInvisible { get; }
+bool IsProtected { get; }
+bool IsSilenced { get; }
+bool IsStunned { get; }
+bool IsTargetable { get; }
+float MaxStunRemaining { get; }
+IReadOnlyList<Modifier> Modifiers { get; }
+Vector2? MoveTarget { get; }
+IReadOnlyList<Vector2> MoveWaypoints { get; }
+float OutgoingDamageMultiplier { get; }
+float ResourceGainMultiplier { get; }
+float Strength { get; }
+float TimeScale { get; set; }
+T AddAbility<T>(T ability)
+int FindItemSlot(ItemId id)
+int FindOpenSlot(bool includeStash)
+int FindOpenStashSlot()
+bool HasAbility(Ability ability)
+bool HasGrailBoon(int boon)
+bool HasItem(ItemId id)
+```
+
+## Fbt.Net
+
+### GameNet
+```csharp
+static void ClearActiveNav(MapNavGrid nav)
+static void SetActiveNav(MapNavGrid nav)
+bool CanPreview { get; }
+NetworkManager Network { get; }
+float PreviewSpeed { get; set; }
+bool TestNoTimeLimit { get; set; }
+bool Wtf { get; set; }
+void QueueOrder(Order order, bool continuous = false)
+void RequestBlackMarketBid(int lotIndex, int amount)
+void RequestBuyRelic()
+void RequestBuyShopItem(ItemId item)
+void RequestSpendGrailBoon(int boon)
+void RequestSwapItemSlots(int fromSlot, int toSlot)
+void RequestTransferStash()
+bool RestoreTestHeroes()
+bool SelectTestHero(int unitId)
+bool SetTestMaster(string masterLoadout)
+bool SetTestMasterUpgraded(bool upgraded)
+bool SetTestSealsEmpowered(bool empowered)
+bool SpawnTestEnemy(string loadout, string masterLoadout = null)
+bool TestAddRoundWin(int team)
+bool TestEndRound()
+bool TestGiveBlackMarketLot(ItemId item)
+bool TestGiveGold(int amount)
+bool TestGiveGrailShard()
+bool TestGiveRelic()
+bool TestResolveBlackMarket()
+bool TestRestartBlackMarket()
+bool TestRestartRound()
+```
+
+## Fbt.View
+
+### AbilityVisual
+```csharp
+static AbilityVisual BoostOf(Unit unit)
+static AbilityVisual For(Ability ability, bool boosted = false)
+static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
+Texture2D IconTexture { get; }
+string GetDescription(Ability ability, Unit caster)
+```
+
+### FollowCamera
+```csharp
+static void Shake(float magnitude, float seconds)
+void CenterOn(Vector3 worldPos)
+```
+
+### GameSettings
+```csharp
+static GameSettings Current { get; }
+static string FormatKey(Key key)
+static string GetActionLabel(ActionBinding action)
+static string GetItemSlotLabel(int slot)
+static string GetSlotLabel(int slot)
+static bool IsBindableKey(Key key)
+int AntiAliasing { get; set; }
+bool AoeOnAim { get; set; }
+CastMode AttackMoveCastMode { get; set; }
+bool AudioInBackground { get; set; }
+bool AutoRepeatRightMouse { get; set; }
+int CameraDistancePercent { get; set; }
+bool CameraLock { get; set; }
+bool CameraShake { get; set; }
+int CameraSmoothPercent { get; set; }
+float CameraSmoothTime { get; }
+CastMode DefaultCastMode { get; set; }
+FullScreenMode DisplayMode { get; set; }
+bool EdgePan { get; set; }
+int EdgePanWidth { get; set; }
+int FpsLimit { get; set; }
+int FreeCameraSpeed { get; set; }
+bool HoverHighlight { get; set; }
+float InterfaceVolume { get; }
+int InterfaceVolumePercent { get; set; }
+float MasterVolume { get; }
+int MasterVolumePercent { get; set; }
+bool MusicEnabled { get; set; }
+bool MusicRepeat { get; set; }
+bool MusicShuffle { get; set; }
+float MusicVolume { get; }
+int MusicVolumePercent { get; set; }
+int PickRadius { get; set; }
+bool PostProcessing { get; set; }
+bool RangeOnAim { get; set; }
+bool RangeOnHover { get; set; }
+float RenderScale { get; }
+int RenderScalePercent { get; set; }
+int ResolutionHeight { get; set; }
+int ResolutionWidth { get; set; }
+bool RightClickCancelsAim { get; set; }
+bool SelectionRings { get; set; }
+float SfxVolume { get; }
+int SfxVolumePercent { get; set; }
+int ShadowQuality { get; set; }
+bool Shadows { get; set; }
+bool ShowBarNumbers { get; set; }
+bool ShowCombatText { get; set; }
+bool ShowControlsHint { get; set; }
+bool ShowHealthBars { get; set; }
+bool ShowPerformanceStats { get; set; }
+Key[] SlotKeys { get; }
+bool Ssao { get; set; }
+int TextureQuality { get; set; }
+bool UiClicksEnabled { get; set; }
+float UiScale { get; }
+int UiScalePercent { get; set; }
+bool VSync { get; set; }
+bool WheelCameraZoom { get; set; }
+void ApplyAudio(bool appFocused = true)
+void ApplyVideo(Camera cam, bool applyResolution = false)
+InputBind GetActionBind(ActionBinding action)
+CastMode GetEffectiveAttackMoveCastMode()
+CastMode GetEffectiveItemCastMode(int slot)
+CastMode GetEffectiveSlotCastMode(int slot)
+InputBind GetItemBind(int slot)
+CastMode GetRawItemCastMode(int slot)
+CastMode GetRawSlotCastMode(int slot)
+InputBind GetSlotBind(int slot)
+Key GetSlotKey(int slot)
+void Load()
+bool RebindAction(ActionBinding action, Key key)
+bool RebindSlot(int slot, Key key)
+void ResetTab(string tabId)
+void ResetToDefaults()
+void Save()
+string SetActionBind(ActionBinding action, InputBind bind)
+void SetCastMode(int slot, CastMode mode)
+string SetItemBind(int slot, InputBind bind)
+void SetItemCastMode(int slot, CastMode mode)
+string SetSlotBind(int slot, InputBind bind)
+void SetSlotCastMode(int slot, CastMode mode)
+```
+
+### HeroVisual
+```csharp
+static HeroVisual For(string loadout)
+Texture2D PortraitTexture { get; }
+Texture2D TopBannerTexture { get; }
+```
+
+### ItemVisual
+```csharp
+static Texture2D RelicTokenIcon { get; }
+static string DescribeItem(ItemId id, Simulation world, Unit hero)
+static string GrailBoonDescription(int boon)
+static Texture2D GrailBoonIcon(int boon)
+static string GrailBoonTitle(int boon)
+static Texture2D IconOf(ItemId id)
+static string TitleOf(ItemId id)
+```
+
+### MapSky
+```csharp
+static string PresetForRound(int roundNumber)
+string CurrentPresetName { get; }
+float NightShare { get; }
+MapSkyPreset[] Presets { get; }
+void Apply(string presetName, float seconds = 2f)
+void ApplyImmediate(MapSkyPreset preset)
+void CollectReferences()
+void Configure(Light sunLight, MapSkyPreset[] skyPresets, MapSky.GlowEntry[] nightGlowEntries, string startPreset = "day")
+```
+
+### MapWorld
+```csharp
+Transform ArenaBase { get; }
+Transform CityDress { get; }
+MapMetadata Metadata { get; }
+MapNavGrid Nav { get; }
+TextAsset NavAsset { get; set; }
+Transform OutskirtsPort { get; }
+Transform Relief { get; }
+Transform River { get; }
+string ShownZone { get; }
+Transform SpawnsRoot { get; }
+Transform StreetLamps { get; }
+Transform Trees { get; }
+Transform ZonesExtra { get; }
+Vector3 ClampFocus(Vector3 focusWorld)
+void Configure(TextAsset navBytes, MapMetadata meta, Transform arenaBaseRoot, Transform reliefRoot, Transform riverRoot, Transform cityDressRoot, Transform treesRoot, Transform outskirtsPortRoot, Transform zonesExtraRoot, Transform streetLampsRoot, Transform spawns)
+float GroundHeightSim(Vector2 simPos)
+float GroundHeightSim(float simX, float simY)
+float GroundHeightWorld(float worldX, float worldZ)
+bool RayGround(Ray ray, out Vector2 simPoint)
+void ReloadNav()
+void ShowZone(string zoneName)
+Vector3 SoftenFocus(Vector3 focusWorld)
+bool TryGetSpawn(int team, int slotIndex, out Vector2 simPos)
+bool TryGetTeamSpawnCenter(int team, out Vector2 center)
+void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
+```
+
+### UnitViews
+```csharp
+double RemoteDelayMs { get; }
+void ConsumeCallouts(List<CombatCallout> target)
+Transform Drawn(int unitId, out bool hidden)
+bool HasThunderclapMark(int targetId)
+bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
+```
+
+### VfxPlayer
+```csharp
+static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
+static List<VfxPlayer.DrawCall> Collect(Camera camera)
+static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
+static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)
+static void Precache(IEnumerable<string> paths)
+static void Precache(string path)
+static void SetControlPointValue(VfxPlayer.Effect effect, int index, Vector3 sourceValue)
+static void StepFrame()
+static ControlPoint ToBoneAttachmentControlPoint(Vector3 position, Quaternion rotation)
+static Vector3 ToSource(Vector3 u)
+static Vector3 ToUnity(Vector3 s)
+```
+
+### VfxPlayer.Effect
+```csharp
+bool IsAlive { get; }
+void Destroy()
+void SetBoneAttachmentControlPoint(int index, Vector3 position, Quaternion rotation)
+void SetControlPoint(int index, Vector3 position, Quaternion rotation)
+void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInstance = null)
+void Stop()
+```
+
+### WorldScale
+```csharp
+static float GroundY(float worldX, float worldZ)
+static Vector2 ToSim(Vector3 p)
+static Vector3 ToWorld(Vector2 p)
+static Vector3 ToWorld(Vector2 p, float simHeight)
+static Vector3 ToWorldFlat(Vector2 p)
+```
+
+## Fbt.Vfx
+
+### Functions
+```csharp
+static Function Create(string className, Kv kv, int behaviorVersion)
+static bool IsSupported(string className)
+```
+
+### ParticleSystem
+```csharp
+int FreeSlots { get; }
+bool IsFinished { get; }
+ParticleSystem Root { get; }
+void AddParticle(float creationTime)
+IEnumerable<ParticleSystem> ChildrenInGroup(int groupId)
+void ClearControlPointModels()
+ControlPoint ControlPoint(int index)
+float ControlPointChangeTime(int index)
+Vector3 ControlPointPositionAt(int index, float time)
+Matrix4x4 ControlPointTransformAt(int index, float time)
+void EndCap()
+bool HasFinishedEmitting(bool emissionEndIsEnough, bool includeChildren)
+bool IsControlPointSet(int index)
+bool IsUnwritten(Field f)
+float NormalizedAge(int i)
+float ParticleAge(int i)
+int ParticleId(int i)
+int ParticleNumber(int index)
+ControlPoint PreviousControlPoint(int index)
+void Reset(int seed)
+void Restart()
+void SetControlPoint(int index, ControlPoint cp)
+void SetControlPointDirection(int index, Vector3 direction)
+void SetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
+void SetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
+void SetControlPointPosition(int index, Vector3 position)
+void SetGroundHeight(Func<float, float, float> lookup)
+int SpawnIndex(int index)
+T State<T>(object owner)
+void Step(float frameTime)
+float StepFraction(float time)
+```
+
+### ParticleSystemDefinition
+```csharp
+void ApplyConstants(ParticleBuffer b)
+void ResolveModels(Func<string, IParticleModel> load)
+void ResolveSheets(Func<string, SpriteSheet> sheetOf)
+```

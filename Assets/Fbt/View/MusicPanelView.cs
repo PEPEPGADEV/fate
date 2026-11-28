@@ -29,6 +29,7 @@ namespace Fbt.View
         bool seeking;
         bool deleteArmed;
         bool attached;
+        bool cancelingEdit;
 
         public VisualElement Root => root;
         public bool EditingText => playlistName.panel?.focusController.focusedElement == playlistName;
@@ -102,7 +103,7 @@ namespace Fbt.View
             var createBtn = new Button(() =>
             {
                 GameAudioManager.PlayUiClick();
-                MusicLibrary.Current.Create($"Плейлист {MusicLibrary.Current.Playlists.Count}");
+                MusicLibrary.Current.Create(NextUniquePlaylistName());
             }) { text = "Новый", tooltip = "Новый плейлист с тем же составом, что у выбранного" };
             createBtn.AddToClassList("music-small-btn");
             plTop.Add(createBtn);
@@ -249,7 +250,7 @@ namespace Fbt.View
             var audio = GameAudioManager.Instance;
             if (audio == null) return;
             if (audio.PreviewActive || audio.PreviewLoading) StopPreview();
-            else audio.MusicNext();
+            else audio.MusicNext(manual: true);
         }
 
         void PickFiles()
@@ -278,21 +279,37 @@ namespace Fbt.View
             }
         }
 
+        public void CancelEditing()
+        {
+            if (!EditingText) return;
+            cancelingEdit = true;
+            playlistName.SetValueWithoutNotify(MusicLibrary.Current.CurrentPlaylist().Name);
+            playlistName.Blur();
+            cancelingEdit = false;
+        }
+
         void FillPlaylists()
         {
             var lib = MusicLibrary.Current;
             playlistIds.Clear();
             var names = new List<string>(lib.Playlists.Count);
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             int activeIdx = 0;
             for (int i = 0; i < lib.Playlists.Count; i++)
             {
                 var pl = lib.Playlists[i];
                 playlistIds.Add(pl.Id);
-                names.Add(pl.Name);
+                counts.TryGetValue(pl.Name, out int seen);
+                counts[pl.Name] = seen + 1;
+                names.Add(seen == 0 ? pl.Name : $"{pl.Name} ({seen + 1})");
                 if (pl.Id == lib.Active) activeIdx = i;
             }
             playlistList.choices = names;
-            if (names.Count > 0) playlistList.SetValueWithoutNotify(names[activeIdx]);
+            if (names.Count > 0)
+            {
+                playlistList.SetValueWithoutNotify(names[activeIdx]);
+                playlistList.index = activeIdx;
+            }
             if (!EditingText) playlistName.SetValueWithoutNotify(lib.CurrentPlaylist().Name);
 
             deleteArmed = false;
@@ -304,6 +321,7 @@ namespace Fbt.View
 
         void RenamePlaylist()
         {
+            if (cancelingEdit) return;
             var lib = MusicLibrary.Current;
             if (string.IsNullOrWhiteSpace(playlistName.value))
             {
@@ -312,6 +330,18 @@ namespace Fbt.View
             }
             lib.Rename(lib.Active, playlistName.value);
             FillPlaylists();
+        }
+
+        static string NextUniquePlaylistName()
+        {
+            var playlists = MusicLibrary.Current.Playlists;
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < playlists.Count; i++) used.Add(playlists[i].Name);
+            for (int n = 1; ; n++)
+            {
+                string candidate = $"Плейлист {n}";
+                if (!used.Contains(candidate)) return candidate;
+            }
         }
 
         void DeletePlaylist()

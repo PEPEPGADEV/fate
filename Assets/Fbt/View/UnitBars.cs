@@ -151,7 +151,7 @@ namespace Fbt.View
                     : isOwn ? predicted
                     : remote?.GetUnit(predicted.Id) ?? predicted;
 
-                if (unit == null || !unit.IsTargetable || unit.IsProtected)
+                if (unit == null || !unit.IsAlive || (!unit.IsTargetable && unit.Kind != UnitKind.Ward) || unit.IsProtected)
                 {
                     bar.HasLastHp = false;
                     bar.PeakStun = 0f;
@@ -567,6 +567,7 @@ namespace Fbt.View
             hpTrack.Add(damageFill);
             hpTrack.Add(fill);
             hpTrack.Add(ticks);
+            hpTrack.Add(hpText);
 
             var subTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             subTrack.AddToClassList("world-sub-track");
@@ -576,7 +577,6 @@ namespace Fbt.View
             subTrack.Add(subFill);
 
             root.Add(badges);
-            root.Add(hpText);
             root.Add(stunTrack);
             root.Add(hpTrack);
             root.Add(subTrack);
