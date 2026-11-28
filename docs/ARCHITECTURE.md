@@ -396,17 +396,23 @@ On the Game View scene object:
   range/AoE/hover rings and aiming reticle) in `GameHud.LateUpdate` after `FollowCamera` has
   moved the camera:
   <!-- Created by ChatGPT/Codex. -->
-  - `DuelTopBar`: MOBA duel top header flanking the central match clock and alive-team
+  - `DuelTopBar`: MOBA duel top header flanking the central match clock (`RoundState.Remaining`
+    or `∞` when `RoundState.NoTimeLimit`, round label, capture-zone progress bar, defeat-confirm
+    banner, victory overlay, `MapSky.PresetForRound` sync) and round-score (or fallback alive)
     counters with ally/own and enemy hero cards (`HeroVisual.TopBannerTexture`), bottom HP
     strips, ally/own G combo readiness diamonds, competitive fog protection on invisible
     enemies (freezing last-seen HP and hiding stun changes), and click-to-control in solo
-    training (`GameNet.CanPreview` → `GameNet.SelectTestHero`).
+    training (`GameNet.CanPreview` → `GameNet.SelectTestHero`). `GameHud` also projects clipped
+    world-space rings for `RoundState.ZoneCenter` and `RoundState.SecretShopPosition`.
   - `MatchMenu`: lobby (Host / Join, populated from `Loadouts.PlayableHeroes` and
     `Loadouts.PlayableMasters`) and a scrollable obsidian-gold drawer at the left edge
     (`ActionBinding.MatchMenu`, default F10). Contains WTF (`GameNet.Wtf`), solo-host
     preview speed (`GameNet.PreviewSpeed`), enemy creation, `GameNet.RestoreTestHeroes`,
     hero and Master selection (`GameNet.SetTestMaster`, `GameNet.SetTestMasterUpgraded`,
-    `GameNet.SetTestSealsEmpowered`), diagnostics, leave and a shortcut to `SettingsMenu`.
+    `GameNet.SetTestSealsEmpowered`), round/economy controls (`GameNet.TestEndRound`,
+    `GameNet.TestRestartRound`, `GameNet.TestAddRoundWin`, `GameNet.TestNoTimeLimit`,
+    `GameNet.TestGiveGold`, `GameNet.TestGiveGrailShard`, `GameNet.TestGiveRelic`),
+    diagnostics, leave and a shortcut to `SettingsMenu`.
   - `SettingsMenu`: centered 8-tab modal with sidebar navigation, schema-driven option cards,
     rich `InputBind` + per-slot `CastMode` editor (including `ActionBinding.SwitchControl`,
     default Tab), and `MusicPanelView`. Esc cancels an armed order or key capture first, else
@@ -430,7 +436,10 @@ On the Game View scene object:
     `Ability.RangeHint`). LMB clicks/arms slots (`PlayerInput.ClickHudSlot`,
     `Ability.AimOnHudClick`), rejected casts flash the slot and toast, and hover/focus opens a
     slot-anchored structured tooltip with live agility damage (`AbilityVisual.GetDescription`)
-    and LVL badges.
+    and LVL badges. Beside the Master card sits the economy card (`Unit.Gold`, shop-zone tag,
+    6 main `ItemSlot`s bound to keys 1–6 via `PlayerInput.ClickItemSlot` with RMB slot swap,
+    collapsible 6-slot stash + transfer button, and Holy Grail / Secret Shop popovers backed
+    by `ItemVisual` and `GameNet.RequestBuyRelic`/`GameNet.RequestSpendGrailBoon`).
   - `UnitBars`: expanded MOBA overhead bars at each visible hero's measured head anchor
     (`UnitViews.TryGetHudAnchor`), with 250/1000-HP tick marks, delayed damage trail,
     decreasing white stun bar, cast/own-resource micro-bar, defense/invulnerability/dodge

@@ -1,49 +1,40 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-11-27.
+Snapshot of the project; history is in git. Last update: 2026-11-28.
 
 ## Where we are
 
-Step 6: Ikki and Zenitsu full kits (including G combos), the Fuyuki map (`Assets/Scenes/Fuyuki.unity`,
-`MapWorld`, `MapSky`, `FuyukiNavBaker`, `MapNavGrid`, `NavPathfinder`), and the complete Masters &
-Command Seals system (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel`, `Loadouts.Len`,
-4 Common Seals, Empowered Seals and Master Upgrades) work in Core, Net, VFX and View, with
-`Assets/Scenes/SampleScene.unity` retained on flat fallback. Lobby picks both hero and Master; Tab
-(`ActionBinding.SwitchControl`) and the HUD Master card switch Hero ↔ Master; `SettingsMenu` (Esc),
-`MusicPanelView` and `GameAudioManager` configure controls/camera/HUD/audio/video; F10 (`MatchMenu`)
-controls solo training, Master swap, Master Upgrade and Empowered Seals toggles.
+Step 6: Ikki and Zenitsu full kits (including G combos), Fuyuki (`Assets/Scenes/Fuyuki.unity`,
+`MapWorld`, `MapSky`, `FuyukiNavBaker`, `MapNavGrid`, `NavPathfinder`), all 4 Masters & Command
+Seals (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel`, `Loadouts.Len`, 4 Common Seals,
+Empowered Seals, Master Upgrades), and core Rounds & Match Economy (`RoundState`, `ItemCatalog`,
+6+6 `Unit.Inventory`, Holy Grail shards & 4 boons, Hero Relics, Rin's `ItemId.ZelretchSword`,
+Base/Secret Shop zones, `MatchActionBroadcast`, HUD round/economy/Grail/shop panels) work in Core,
+Net, VFX and View, pushed to `origin/main` (`6a83e01`). `Assets/Scenes/SampleScene.unity` remains
+as flat fallback. User Play Mode verification is pending for Fuyuki, Masters, Ikki G and Rounds/Economy.
 
-## Last session (2026-11-27)
+## Last session (2026-11-28)
 
-- Ported Fuyuki with editable layer/tree prefabs, URP shaders, sky presets, `FuyukiNavBaker`,
-  `MapNavGrid`, `NavPathfinder` A* pathfinding, procedural staircases, night lights, `GameAudioManager` /
-  `MusicLibrary` / `MusicPanelView`, and expanded `GameSettings` / `SettingsMenu`.
-- Ported Ikki G combo (`IkkiCombo`), unified attacking projectiles (`SimulationProjectile.cs`),
-  `DuelTopBar`, and segmented `UnitBars` with floating combat text.
-- Ported `MasterCore`, `ManaRestoreAbility`, `Simulation.Dispel`/`Simulation.Heal`, `Order.ForMaster`
-  (`0x80` wire bit), 4 Common Seals (`MasterSeals.cs`) + Empowered Seals, and all 4 Masters
-  (`KiritsuguShot` + Ambush, `RinBarrage` + close stones, `IlyasvielBlessing` + `HeraclesCharge`,
-  `LenDream` + `LenCatDash` clone-trap juggle + `LenSwap` decoy + Last Dream).
-- Imported 6 Master/Summon FBX models (`Assets/Art/Masters`), 20 HUD icons/portraits, 21 audio
-  clips, 16 VRF particle operators (`MasterOperators.cs`), stock VPK effects/override materials
-  and 4 stock glTF particle meshes (`VfxImporter`, `VfxModelTable`) with non-destructive VFX sync.
-- Wired Tab control switching, `HeroPanel` `ResourceBarStyle.Seals`, clickable Master status
-  card in `GameHud`, Lobby/F10 Master & upgrade controls, scene model bindings and EditMode tests
-  (`MasterSealsTests`, `MasterAbilitiesTests`, `MasterSyncTests`, `MasterVfxTests`, `MasterPresentationTests`).
-- Verified and fixed model & VFX presentation: `VmdlModel.StripMeshSuffix` for Blender hand
-  bodygroups (Rin/Ilyasviel), `VmdlModel.BodygroupNodes` removal of unreferenced WC3 floor shadow
-  quads (`qs.fbx`, `lencat.fbx`) and FBX `Renderer` visibility curves (including `htyh2222.fbx`),
-  immediate frame-0 `Bodygroups` evaluation in `UnitViews` and `VfxModelDrawer`, 4-shot
-  `RinBarrage` clip restarts, `IlyasvielBlessing` cast rate, grounded `LenCatDash` clone traps, and
-  Ringmaster/Abaddon stock child VFX extraction.
+- Ported core Rounds & Match Economy (`Assets/Fbt/Core/Match`): 120 s rounds, `+2500` gold, first to
+  12 wins, 7 s defeat confirmation, 1200 u / 15 s capture zone (no decay, ignores `Unit.IsComboProtected`),
+  end-of-round combo termination + spawn return + 50% HP heal, `once_per_round` reset (`IkkiF`, `ZenitsuD`),
+  round 6 Holy Grail shards (2 for Kiritsugu, 1 for others) and all 4 boons (`AntiStunModifier` /
+  `ItemId.HolyGrailAntiStun`), Hero Relics gating Ikki G/F-F and Zenitsu F/G (`Ability.IsLocked`),
+  and Rin's auto-synced `ItemId.ZelretchSword` (base 360 s vs upgraded sum/5 s refresh).
+- Wired `GameNet` (`MatchActionBroadcast`, alternating teams, round auto-start & fair first-round
+  reset, F10 round/economy controls), `MapMetadata` capture zone & Secret Shop geometry,
+  `CreateSpiralSphere` + `particles/items2_fx/refresher.vpcf`, item audio/icons, HUD economy/stash/
+  Grail/shop panels, 1–6 hotkeys, ground zone/shop rings, `MapSky.PresetForRound`, and `MatchEconomyTests` (11 tests).
+- Deferred regular shop items (`pig_brick`, `guard_charm`, `vanish_step`, reaction charms, wards)
+  and Kiritsugu Black Market auction to a separate pass per user scope.
 
 ## Not committed
 
-Clean working tree on `main`.
+Clean except 8 pre-existing `.meta` files (`zenitsu_anim_fixed.fbx.meta`, 7 `ikki_*.png.meta`).
 
 ## Open threads, in order
 
-1. User checks Fuyuki navigation, Masters & Command Seals, HUD switching (`Tab` / Master card), Ikki G and VFX in Play Mode.
-2. User checks Zenitsu G/T/R/F/E and Ikki audio/F-F/T/D/book in Play Mode + Latency Simulator.
-3. Connect the user's Ikki base F and book particles when ready.
-4. Port third hero (Nanaya) or rounds, map zones, relics/Zelretch and Black Market economy.
+1. User verifies Rounds & Match Economy, Relic shop/locks, Holy Grail, Zelretch Sword, Masters & Fuyuki in Play Mode (and runs Unity Editor Test Runner).
+2. Tune default `MapMetadata.SecretShop` placement in Fuyuki and HUD spacing at 1280×720 if needed.
+3. Port regular shop items + Kiritsugu Black Market auction, or third hero (Nanaya).
+4. Connect the user's Ikki base F and book particles when ready.

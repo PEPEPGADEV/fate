@@ -45,8 +45,9 @@ entry. Read before re-opening a settled question.
 
 <!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — F-F follows current Dota Lua/KV, including its 5-second cooldown and
-  forward reach 120 (the addon's prose is older). F alone unlocks it in the prototype;
-  defer relic gating until items exist. Append the hidden ability without changing
+  forward reach 120 (the addon's prose is older). F alone unlocks it in bare sandboxes;
+  match mode (`RoundState.Enabled`) enforces Hero Relic gating (`ItemId.IkkiRelic`, added
+  2026-11-28). Append the hidden ability without changing
   input indexes. Separate windup/strike dash clocks: only the strike can be slowed by D,
   which releases its factor from the rope once the dash ends.
   Share direct-only targeting with book W and serialize F-F's own two-order soft buffer.

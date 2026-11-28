@@ -55,7 +55,9 @@ docs/STATUS.md.
    2026-11-27: Ikki G combo (global time slow, cast push, Q CD reduction, Dota rings/wind/red overlay/audio) and full attacking projectile system (linear/tracking hits, defenses, clashes, book W reflection).
    <!-- Created by ChatGPT/Codex. -->
    2026-11-27: Masters & Command Seals — Master engine (`MasterCore`), 4 Common Seals + Empowered Seals, all 4 finished Masters (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel` + `HeraclesCharge`, `Loadouts.Len` + cat/traps/juggle/`LenSwap` decoy) + Master Upgrades, Tab HUD switch + Master status card, F10 Master/upgrade/empowered controls, 16 VRF operators, stock VPK meshes/effects, models and audio.
-   Ikki, Zenitsu, Fuyuki and all 4 Masters are ported; rounds, shop/auction and user visual review remain.
+   <!-- Created by ChatGPT/Codex. -->
+   2026-11-28: Core Rounds & Match Economy — `RoundState` (120 s rounds, `+2500` gold, 12 wins, 7 s defeat confirm, 1200 u / 15 s capture zone, Base/Secret Shop), 6+6 `Unit.Inventory`, Holy Grail shards & 4 boons (`AntiStunModifier`), Hero Relics (gating Ikki G/F-F and Zenitsu F/G), Rin's `ItemId.ZelretchSword`, `MatchActionBroadcast`, `CreateSpiralSphere` + `refresher.vpcf`, HUD panels/hotkeys/rings and `MatchEconomyTests`.
+   Ikki, Zenitsu, Fuyuki, all 4 Masters and core Rounds/Grail/Relics are ported; regular shop items, Black Market auction, third hero (Nanaya) and user visual review remain.
 7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)
