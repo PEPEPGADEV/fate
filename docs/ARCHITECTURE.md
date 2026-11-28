@@ -120,5 +120,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   retains flat `y = 0` fallback when `MapWorld` is absent); `MapSky` drives `MapSky.PresetForRound`
   lighting (`day`/`sunset`/`night`/`dawn`).
 - **Editor Baking (`Fbt.Tools`)**: `FuyukiImporter` (FuyukiImporter.cs, FuyukiImporter.Assets.cs)
-  generates scene prefabs/materials from `0.0254` to `WorldScale.MetersPerUnit`; `FuyukiNavBaker`
-  (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes scene geometry/trees back into `fuyuki.nav.bytes`.
+  generates scene prefabs/materials from `0.0254` to `WorldScale.MetersPerUnit`; district builders
+  (`FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiChurchRedesignBuilder`, `FuyukiSWParkBuilder`,
+  `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`) rebuild stairs, retaining walls, canals,
+  overlooks, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
+  scene geometry/trees back into `fuyuki.nav.bytes`. Editing workflow & contracts: `.agents/rules/map.md`.

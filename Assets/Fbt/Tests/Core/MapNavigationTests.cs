@@ -484,15 +484,15 @@ namespace Fbt.Core.Tests
             var nav = new MapNavGrid();
             Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
 
-            // Stair_08a_SouthRiverWestSouth is passable, while flanking bare grass slopes are blocked.
-            Assert.IsTrue(nav.LineFree(new Vec2(-1150f, -800f), new Vec2(-550f, -800f)), "Stair_08a must be passable.");
-            Assert.IsFalse(nav.LineFree(new Vec2(-1200f, -1200f), new Vec2(-500f, -1200f)), "South flanking bare grass slope must block.");
-            Assert.IsFalse(nav.LineFree(new Vec2(-1200f, -400f), new Vec2(-500f, -400f)), "North flanking bare grass slope must block.");
+            // Stair_08a_SouthRiverWestSouth is passable, while flanking retaining walls/railings are blocked.
+            Assert.IsTrue(nav.LineFree(new Vec2(-820f, -568f), new Vec2(-280f, -568f)), "Stair_08a must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-560f, -920f), new Vec2(-280f, -920f)), "South flanking embankment/wall must block.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-560f, -200f), new Vec2(-280f, -200f)), "North flanking embankment/wall must block.");
 
             // Walking between the flanking sides crosses the plateau step strictly via Stair_08a.
             var sim = new Simulation(isAuthority: true, nav: nav);
-            var start = new Vec2(-1200f, -1200f);
-            var goal = new Vec2(-500f, -1200f);
+            var start = new Vec2(-560f, -920f);
+            var goal = new Vec2(-280f, -920f);
             var hero = sim.Spawn(0, start, 1000f, 650f);
             Assert.IsTrue(sim.Apply(hero, Order.Move(goal)));
             Assert.IsTrue(hero.MoveTarget.HasValue);
@@ -504,17 +504,17 @@ namespace Fbt.Core.Tests
                 sim.Step();
                 float h = nav.GroundHeight(hero.Position.X, hero.Position.Y);
                 Assert.LessOrEqual(MathF.Abs(h - prevH), MapNavGrid.MaxStepHeight + 1f);
-                if (hero.Position.Y >= -1000f && hero.Position.Y <= -600f && h > 140f && h < 240f)
+                if (hero.Position.Y >= -760f && hero.Position.Y <= -380f && h > 140f && h < 240f)
                     crossedViaStair = true;
                 prevH = h;
             }
             Assert.IsNull(hero.MoveTarget);
             Assert.LessOrEqual(Vec2.Distance(hero.Position, goal), 2f);
-            Assert.IsTrue(crossedViaStair, "Route must descend via Stair_08a rather than the bare grass slope.");
+            Assert.IsTrue(crossedViaStair, "Route must descend via Stair_08a rather than the embankment.");
 
-            // Stair_09_SouthRiverEastSouth is passable, while its south grass flank is blocked.
-            Assert.IsTrue(nav.LineFree(new Vec2(1650f, -950f), new Vec2(2220f, -950f)), "Stair_09 must be passable.");
-            Assert.IsFalse(nav.LineFree(new Vec2(1600f, -1350f), new Vec2(2300f, -1350f)), "Stair_09 south grass flank must block.");
+            // Stair_09_SouthRiverEastSouth is passable, while its south flank is blocked.
+            Assert.IsTrue(nav.LineFree(new Vec2(1620f, -568f), new Vec2(2150f, -568f)), "Stair_09 must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(1620f, -920f), new Vec2(1880f, -920f)), "Stair_09 south flank must block.");
 
             // Previously blocked stairways & Ryuudou Temple share the main arena connected component.
             var leftSpawn = new Vec2(-5357.255f, 504.23538f);

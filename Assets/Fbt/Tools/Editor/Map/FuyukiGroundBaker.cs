@@ -79,12 +79,19 @@ namespace Fbt.Tools
                     int idx = row + px;
                     float h = reliefH[idx];
 
+                    // South River canal bed (0.00m) stays natural river-bed (never concrete tiles underwater)
+                    if (InRect(wx, wz, -1.80f, 19.20f, -22.5f, 18.0f) && h < 1.00f)
+                    {
+                        paved[idx] = false; dirt[idx] = false; pebbles[idx] = false;
+                        continue;
+                    }
+
                     // Riverbed & low banks stay natural (except bridges / stair landings)
                     if (h < 1.15f && !roadMask[idx])
                         continue;
 
                     // Keep Miyama Park, Ryuudou Mountain, and outer southern/western forests natural
-                    if (InRect(wx, wz, -33.5f, -1.5f, 34.0f, 71.0f)) continue; // Fuyuki Park
+                    if (InRect(wx, wz, -33.5f, -1.5f, 34.0f, 71.0f) && h < 3.10f) continue; // Fuyuki Park (low 2.56m basin)
                     if (wx < -61.5f && wz < 46.5f) continue;                    // Ryuudou Mountain
 
                     // --- EAST CITY: SHINTO COMMERCIAL DOWNTOWN & HARBOR ---
@@ -105,13 +112,18 @@ namespace Fbt.Tools
                         }
                     }
 
-                    // --- SOUTH RIVER COMMERCIAL BANKS ---
-                    bool inSouthWestBank = InRect(wx, wz, -23.0f, -5.0f, -14.5f, 15.5f) && h >= 2.25f;
-                    bool inSouthEastBank = InRect(wx, wz, 16.5f, 27.5f, -14.5f, 15.5f) && h >= 2.25f;
-                    if ((inSouthWestBank || inSouthEastBank) && !embankment[idx])
+                    // --- SOUTH MION RIVER QUAYS (1.28m) & UPPER PROMENADES / FOUNTAIN PLAZA (2.56m) ---
+                    bool inSouthWestQuay = InRect(wx, wz, -4.48f, -0.16f, -16.4f, 16.6f) && h >= 1.15f && h < 2.00f;
+                    bool inSouthEastQuay = InRect(wx, wz, 13.12f, 17.44f, -16.4f, 16.6f) && h >= 1.15f && h < 2.00f;
+                    bool inSouthWestProm = InRect(wx, wz, -23.5f, -4.64f, -16.4f, 16.6f) && h >= 2.25f;
+                    bool inSouthEastProm = InRect(wx, wz, 17.60f, 35.8f, -16.4f, 16.8f) && h >= 2.25f;
+                    if (inSouthWestQuay || inSouthEastQuay)
                     {
-                        paved[idx] = true;
-                        style[idx] = (wx > -10.5f && wx < 21.5f) ? StyleGranite : StyleConcrete;
+                        paved[idx] = true; style[idx] = StyleGranite; dirt[idx] = false; pebbles[idx] = false;
+                    }
+                    else if (inSouthWestProm || inSouthEastProm)
+                    {
+                        paved[idx] = true; style[idx] = StyleConcrete; dirt[idx] = false; pebbles[idx] = false;
                     }
 
                     // --- WEST CITY: MIYAMA (Clean commercial core, balanced residential greenery) ---
@@ -151,42 +163,77 @@ namespace Fbt.Tools
                         pebbles[idx] = false;
                     }
 
+                    // --- NW MIYAMA HILLSIDE RESIDENTIAL TERRACES (Y=5.12m & Y=3.84m) ---
+                    if (InRect(wx, wz, -72.0f, -29.80f, 44.5f, 72.65f))
+                    {
+                        if (wx > -30.42f)
+                        {
+                            if (wz >= 62.5f) { paved[idx] = false; dirt[idx] = false; pebbles[idx] = false; }
+                        }
+                        else if (h < 3.55f && InRect(wx, wz, -72.5f, -58.85f, 45.2f, 50.2f))
+                        {
+                            paved[idx] = false; dirt[idx] = false; pebbles[idx] = false;
+                        }
+                        else if (h < 3.55f && InRect(wx, wz, -58.85f, -55.0f, 45.2f, 48.55f) && (-wx + wz) <= 107.45f)
+                        {
+                            paved[idx] = false; dirt[idx] = false; pebbles[idx] = false;
+                        }
+                        else if (h < 3.55f && InRect(wx, wz, -46.5f, -38.5f, 44.5f, 58.2f))
+                        {
+                            bool inStair11Approach = InRect(wx, wz, -44.6f, -41.5f, 47.0f, 50.4f);
+                            paved[idx] = inStair11Approach;
+                            if (inStair11Approach) style[idx] = StyleConcrete;
+                            dirt[idx] = false; pebbles[idx] = false;
+                        }
+                        else if (h >= 3.55f && h < 4.50f && InRect(wx, wz, -41.6f, -32.2f, 45.1f, 58.0f))
+                        {
+                            bool inChamferGarden = InRect(wx, wz, -41.6f, -39.5f, 51.6f, 55.6f);
+                            paved[idx] = !inChamferGarden;
+                            if (!inChamferGarden) style[idx] = StyleConcrete;
+                            dirt[idx] = false; pebbles[idx] = false;
+                        }
+                        else if (h >= 4.75f)
+                        {
+                            bool inMansionForecourt = InRect(wx, wz, -64.8f, -52.2f, 51.8f, 72.5f)
+                                || (InRect(wx, wz, -62.05f, -58.6f, 48.20f, 52.0f) && (wx + wz) <= -10.36f && (-wx + wz) >= 107.82f);
+                            bool inMainAvenue = InRect(wx, wz, -64.8f, -30.42f, 62.75f, 67.6f);
+                            bool inEastOverlook = InRect(wx, wz, -41.4f, -30.42f, 58.0f, 66.2f);
+                            bool inHouseDrives = InRect(wx, wz, -51.4f, -49.6f, 66.5f, 71.2f)
+                                              || InRect(wx, wz, -47.2f, -45.6f, 66.5f, 71.2f)
+                                              || InRect(wx, wz, -42.2f, -40.6f, 66.5f, 71.2f)
+                                              || InRect(wx, wz, -37.2f, -35.6f, 66.5f, 71.2f);
+
+                            if (inMansionForecourt || inMainAvenue || inEastOverlook || inHouseDrives)
+                            {
+                                paved[idx] = true; style[idx] = StyleConcrete;
+                                dirt[idx] = false; pebbles[idx] = false;
+                            }
+                            else if (InRect(wx, wz, -72.0f, -41.4f, 48.0f, 62.75f))
+                            {
+                                paved[idx] = false; dirt[idx] = false; pebbles[idx] = false;
+                            }
+                        }
+                    }
+
                     // --- SE CHURCH & GRAVEYARD PRECINCT ---
-                    // Church hill courtyard (Y >= 3.35m) + straight western approach from city sidewalk
-                    bool inChurchHill = InRect(wx, wz, 66.8f, 83.2f, -5.4f, 7.6f) && h >= 3.35f;
-                    bool inChurchWestApproach = InRect(wx, wz, 60.2f, 67.6f, -3.5f, 0.7f);
-                    if (inChurchHill || inChurchWestApproach)
+                    bool inChurchHill = InRect(wx, wz, 67.50f, 83.20f, -6.10f, 7.22f) && h >= 3.35f;
+                    bool inChurchWestApproach = InRect(wx, wz, 60.20f, 67.50f, -3.62f, 0.82f);
+                    bool inChurchNorthApproach = InRect(wx, wz, 72.18f, 75.42f, 7.22f, 11.10f);
+                    bool inGraveyard = InRect(wx, wz, 62.26f, 79.74f, -15.14f, -6.22f)
+                                    || InRect(wx, wz, 60.20f, 62.30f, -10.02f, -6.58f);
+
+                    if (inChurchHill || inChurchWestApproach || inChurchNorthApproach || inGraveyard)
                     {
                         paved[idx] = true;
                         style[idx] = StyleGothic;
+                        dirt[idx] = false;
+                        pebbles[idx] = false;
                     }
-
-                    // Graveyard structured cross-alleys & mausoleum forecourt (X 61.5..80.0, Z -15.4..-6.2)
-                    bool inGraveyard = InRect(wx, wz, 61.2f, 80.2f, -15.6f, -5.8f);
-                    if (inGraveyard)
+                    else if (InRect(wx, wz, 60.0f, 80.8f, -16.0f, 11.8f) && !roadMask[idx])
                     {
-                        bool onNorthWalk = InRect(wx, wz, 61.4f, 79.6f, -9.6f, -6.8f);
-                        bool onNSWalk = InRect(wx, wz, 69.2f, 72.8f, -15.1f, -5.2f);
-                        bool onWEWalk = InRect(wx, wz, 62.6f, 79.6f, -13.0f, -10.6f);
-                        bool onMausoleumCourt = InRect(wx, wz, 73.2f, 79.6f, -14.8f, -10.4f);
-
-                        if (onNorthWalk || onNSWalk || onWEWalk || onMausoleumCourt)
-                        {
-                            paved[idx] = true;
-                            style[idx] = StyleGothic;
-                            dirt[idx] = false;
-                            pebbles[idx] = false;
-                        }
-                        else
-                        {
-                            // Keep neat grass/gravel grave plots (no random paving blobs)
-                            paved[idx] = false;
-                            // Subtle gravel border frame in the 4 quadrants
-                            bool inPlotBed = InRect(wx, wz, 62.8f, 68.6f, -14.8f, -10.0f)
-                                          || InRect(wx, wz, 73.4f, 79.2f, -10.0f, -7.2f);
-                            pebbles[idx] = inPlotBed;
-                            dirt[idx] = false;
-                        }
+                        paved[idx] = false;
+                        dirt[idx] = false;
+                        pebbles[idx] = false;
                     }
                 }
             }
@@ -200,6 +247,7 @@ namespace Fbt.Tools
             // 5. Morphological cleanup: eliminate tiny scraps and ragged pinholes!
             // Preserve graveyard stone alleys from erosion by backing them up
             var protectedAlleys = new bool[n];
+            var protectedLawns = new bool[n];
             for (int py = 0; py < Height; py++)
             {
                 float wz = PixToWorldZ(py);
@@ -207,10 +255,13 @@ namespace Fbt.Tools
                 for (int px = 0; px < Width; px++)
                 {
                     float wx = PixToWorldX(px);
-                    bool inGraveyardAlley = InRect(wx, wz, 61.0f, 80.5f, -15.6f, -4.5f) && paved[row + px];
+                    bool inGraveyardAlley = InRect(wx, wz, 60.2f, 80.5f, -15.6f, 11.2f) && paved[row + px];
                     bool inSWPark = InRect(wx, wz, -61.0f, -46.8f, -15.6f, -10.5f) && paved[row + px];
-                    if (inGraveyardAlley || inSWPark)
+                    bool inNWTerrace = (InRect(wx, wz, -65.2f, -30.42f, 45.1f, 72.5f) || InRect(wx, wz, -23.5f, 35.8f, -16.4f, 16.8f)) && paved[row + px];
+                    if (inGraveyardAlley || inSWPark || inNWTerrace)
                         protectedAlleys[row + px] = true;
+                    if (InRect(wx, wz, 60.15f, 62.16f, -15.6f, -10.12f) || InRect(wx, wz, 60.15f, 67.32f, -6.48f, -3.72f))
+                        protectedLawns[row + px] = true;
                 }
             }
 
@@ -222,6 +273,7 @@ namespace Fbt.Tools
             for (int i = 0; i < n; i++)
             {
                 if (protectedAlleys[i]) paved[i] = true;
+                if (protectedLawns[i]) paved[i] = false;
                 if (paved[i])
                 {
                     dirt[i] = false;
@@ -263,22 +315,20 @@ namespace Fbt.Tools
 
         static byte ChooseShintoStyle(float wx, float wz)
         {
-            // NE Fountain Plaza & SE Fountain Plaza -> granite tiles
+            // NE Fountain Plaza -> granite tiles; SE Fountain Plaza & South Riverbank -> unified 2.4m concrete slabs
             if (InRect(wx, wz, 63.5f, 77.5f, 54.0f, 65.5f)) return StyleGranite;
-            if (InRect(wx, wz, 21.0f, 35.5f, -15.0f, -1.5f)) return StyleGranite;
+            if (wz <= 16.8f && wx <= 36.2f) return StyleConcrete;
 
             // North Harbor Quay -> concrete slabs
             if (wz >= 57.0f && wx <= 56.0f) return StyleConcrete;
 
-            // Inner commercial blocks (around pedestrian bridge, East towers, Shinto loop) -> dark urban courtyard
+            // Inner commercial blocks -> dark urban courtyard
             if (InRect(wx, wz, 33.5f, 52.0f, 18.0f, 49.0f)) return StyleUrbanDark;
             if (InRect(wx, wz, 28.0f, 44.0f, 44.0f, 57.0f)) return StyleUrbanDark;
             if (InRect(wx, wz, 47.0f, 62.5f, 24.0f, 46.0f)) return StyleUrbanDark;
 
-            // Riverside promenades & bridges -> granite
+            // North riverside promenades -> granite
             if (wx < 26.5f) return StyleGranite;
-
-            // Remaining outer Shinto commercial blocks -> concrete slabs
             return StyleConcrete;
         }
 
@@ -289,7 +339,14 @@ namespace Fbt.Tools
             Vector2 dir = f.Dir;
             Vector2 right = new Vector2(dir.y, -dir.x);
             float len = f.Length;
-            float halfW = f.Width * 0.5f + 0.55f;
+            bool hasCheekWalls = f.Name.StartsWith("Stair_01", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_02", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_03", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_08", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_09", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_11", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_12", StringComparison.Ordinal);
+            float halfW = f.Width * 0.5f + (hasCheekWalls ? 0.12f : 0.55f);
             float sMin = -1.65f;
             float sMax = len + 1.85f;
 

@@ -58,22 +58,22 @@ namespace Fbt.Tools
             new StairFlightSpec
             {
                 Name = "Stair_01_ChurchWest",
-                BottomXZ = new Vector2(63.4f, -1.4f),
-                TopXZ = new Vector2(67.6f, -1.4f),
+                BottomXZ = new Vector2(63.40f, -1.40f),
+                TopXZ = new Vector2(67.44f, -1.40f),
                 LowY = 2.56f, HighY = 3.84f, Width = 4.2f, PavingStyle = 5,
             },
             new StairFlightSpec
             {
                 Name = "Stair_02_ChurchSouth",
-                BottomXZ = new Vector2(71.0f, -8.2f),
-                TopXZ = new Vector2(71.0f, -4.8f),
-                LowY = 2.56f, HighY = 3.84f, Width = 3.8f, PavingStyle = 5,
+                BottomXZ = new Vector2(70.30f, -8.20f),
+                TopXZ = new Vector2(70.30f, -5.00f),
+                LowY = 2.56f, HighY = 3.84f, Width = 3.4f, PavingStyle = 5,
             },
             new StairFlightSpec
             {
                 Name = "Stair_03_ChurchNorth",
-                BottomXZ = new Vector2(73.8f, 10.2f),
-                TopXZ = new Vector2(73.8f, 6.0f),
+                BottomXZ = new Vector2(73.80f, 10.28f),
+                TopXZ = new Vector2(73.80f, 7.28f),
                 LowY = 2.56f, HighY = 3.84f, Width = 3.0f, PavingStyle = 5,
             },
             new StairFlightSpec
@@ -93,23 +93,58 @@ namespace Fbt.Tools
             new StairFlightSpec
             {
                 Name = "Stair_08a_SouthRiverWestSouth",
-                BottomXZ = new Vector2(-6.7f, -8.0f),
-                TopXZ = new Vector2(-10.2f, -8.0f),
-                LowY = 1.28f, HighY = 2.56f, Width = 3.4f, PavingStyle = 0,
+                BottomXZ = new Vector2(-4.56f, -5.68f),
+                TopXZ = new Vector2(-7.44f, -5.68f),
+                LowY = 1.28f, HighY = 2.56f, Width = 3.52f, PavingStyle = 3,
             },
             new StairFlightSpec
             {
                 Name = "Stair_08b_SouthRiverWestNorth",
-                BottomXZ = new Vector2(-4.8f, 10.6f),
-                TopXZ = new Vector2(-8.6f, 10.6f),
-                LowY = 1.28f, HighY = 2.56f, Width = 3.0f, PavingStyle = 0,
+                BottomXZ = new Vector2(-4.56f, 10.64f),
+                TopXZ = new Vector2(-7.44f, 10.64f),
+                LowY = 1.28f, HighY = 2.56f, Width = 3.52f, PavingStyle = 3,
             },
             new StairFlightSpec
             {
                 Name = "Stair_09_SouthRiverEastSouth",
-                BottomXZ = new Vector2(17.5f, -9.5f),
-                TopXZ = new Vector2(21.2f, -9.5f),
-                LowY = 1.28f, HighY = 2.56f, Width = 3.6f, PavingStyle = 0,
+                BottomXZ = new Vector2(17.52f, -5.68f),
+                TopXZ = new Vector2(20.40f, -5.68f),
+                LowY = 1.28f, HighY = 2.56f, Width = 3.52f, PavingStyle = 3,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_09b_SouthRiverEastNorth",
+                BottomXZ = new Vector2(17.52f, 10.64f),
+                TopXZ = new Vector2(20.40f, 10.64f),
+                LowY = 1.28f, HighY = 2.56f, Width = 3.52f, PavingStyle = 3,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_12a_SouthRiverWaterWS",
+                BottomXZ = new Vector2(-0.08f, -5.68f),
+                TopXZ = new Vector2(-2.64f, -5.68f),
+                LowY = 0.00f, HighY = 1.28f, Width = 3.52f, PavingStyle = 0,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_12b_SouthRiverWaterWN",
+                BottomXZ = new Vector2(-0.08f, 10.64f),
+                TopXZ = new Vector2(-2.64f, 10.64f),
+                LowY = 0.00f, HighY = 1.28f, Width = 3.52f, PavingStyle = 0,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_12c_SouthRiverWaterES",
+                BottomXZ = new Vector2(13.04f, -5.68f),
+                TopXZ = new Vector2(15.60f, -5.68f),
+                LowY = 0.00f, HighY = 1.28f, Width = 3.52f, PavingStyle = 0,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_12d_SouthRiverWaterEN",
+                BottomXZ = new Vector2(13.04f, 10.64f),
+                TopXZ = new Vector2(15.60f, 10.64f),
+                LowY = 0.00f, HighY = 1.28f, Width = 3.52f, PavingStyle = 0,
             },
             new StairFlightSpec
             {
@@ -117,6 +152,13 @@ namespace Fbt.Tools
                 BottomXZ = new Vector2(-56.8f, 19.0f),
                 TopXZ = new Vector2(-53.6f, 17.0f),
                 LowY = 2.56f, HighY = 3.84f, Width = 3.0f, PavingStyle = 0,
+            },
+            new StairFlightSpec
+            {
+                Name = "Stair_11_NWMidTerrace",
+                BottomXZ = new Vector2(-42.30f, 48.70f),
+                TopXZ = new Vector2(-39.30f, 48.70f),
+                LowY = 2.56f, HighY = 3.84f, Width = 3.0f, PavingStyle = 3,
             },
         };
 
@@ -230,11 +272,20 @@ namespace Fbt.Tools
                 return new Vector3(xz.x, y, xz.y);
             }
 
+            bool flushTop = f.Name.StartsWith("Stair_01", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_02", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_03", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_08", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_09", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_11", StringComparison.Ordinal)
+                         || f.Name.StartsWith("Stair_12", StringComparison.Ordinal);
+            float overrun = flushTop ? 0.0f : TopOverrun;
+
             for (int k = 1; k <= count; k++)
             {
                 float s0 = (k - 1) * tread;
-                float s1 = k < count ? k * tread : len + TopOverrun;
-                float yTop = f.LowY + k * rise;
+                float s1 = k < count ? k * tread : len + overrun;
+                float yTop = f.LowY + k * rise - (flushTop && k == count ? 0.002f : 0f);
                 float yBot = f.LowY + (k - 1) * rise - (k == 1 ? FirstRiserSink : 0.02f);
 
                 // Tread
@@ -272,7 +323,7 @@ namespace Fbt.Tools
 
             // Left & right sloped kerbs
             float ks0 = -0.05f;
-            float ks1 = len + TopOverrun;
+            float ks1 = len + overrun;
             float kyTop0 = f.LowY + rise * 0.5f + KerbUp;
             float kyTop1 = f.HighY + KerbUp;
             float kyBot0 = f.LowY - KerbSink;
@@ -355,14 +406,20 @@ namespace Fbt.Tools
                 {
                     Vector3 v = verts[i];
                     float targetY = v.y;
+                    FuyukiNWTerracesBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
+                    FuyukiChurchRedesignBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
+                    FuyukiSouthRiverBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
                     foreach (var f in Flights)
                     {
-                        if (TrySampleCarveY(f, v.x, v.z, v.y, out float carvedY) && carvedY < targetY)
+                        if (TrySampleCarveY(f, v.x, v.z, targetY, out float carvedY) && carvedY < targetY)
                         {
                             targetY = carvedY;
-                            modified = true;
                         }
                     }
+                    FuyukiNWTerracesBuilder.PostCarveClamp(v.x, v.z, ref targetY);
+                    FuyukiChurchRedesignBuilder.PostCarveClamp(v.x, v.z, ref targetY);
+                    FuyukiSouthRiverBuilder.PostCarveClamp(v.x, v.z, ref targetY);
+                    HealStairBottomApproaches(v.x, v.z, ref targetY);
                     if (TryFlattenSWPocket(v.x, v.z, targetY, out float flatY))
                         targetY = flatY;
                     foreach (var landing in nativeLandings)
@@ -557,6 +614,15 @@ namespace Fbt.Tools
             return true;
         }
 
+        static bool IsFlushTopFlight(string name) =>
+            name.StartsWith("Stair_01", StringComparison.Ordinal)
+            || name.StartsWith("Stair_02", StringComparison.Ordinal)
+            || name.StartsWith("Stair_03", StringComparison.Ordinal)
+            || name.StartsWith("Stair_08", StringComparison.Ordinal)
+            || name.StartsWith("Stair_09", StringComparison.Ordinal)
+            || name.StartsWith("Stair_11", StringComparison.Ordinal)
+            || name.StartsWith("Stair_12", StringComparison.Ordinal);
+
         static bool TrySampleCarveY(StairFlightSpec f, float wx, float wz, float origY, out float carvedY)
         {
             carvedY = origY;
@@ -567,7 +633,8 @@ namespace Fbt.Tools
             float t = Mathf.Abs(Vector2.Dot(rel, right));
 
             float len = f.Length;
-            if (s < -CarveEndMargin || s > len + TopOverrun + CarveEndMargin)
+            float topEnd = len + (IsFlushTopFlight(f.Name) ? 0f : TopOverrun);
+            if (s < -CarveEndMargin || s > topEnd + CarveEndMargin)
                 return false;
 
             float halfW = f.Width * 0.5f + KerbWidth + CarveSideMargin;
@@ -576,18 +643,34 @@ namespace Fbt.Tools
 
             float frac = Mathf.Clamp01(s / len);
             float walkY = Mathf.Lerp(f.LowY, f.HighY, frac);
-            float depressedY = walkY - CarveDepthBelowWalk;
+            float depressedY = s < 0f ? f.LowY : (s > topEnd ? f.HighY : walkY - CarveDepthBelowWalk);
             if (depressedY >= origY)
                 return false;
 
             float latBlend = t <= halfW ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (t - halfW) / CarveFeatherWidth);
             float endBlend = 1f;
             if (s < 0f) endBlend = 1f - Mathf.SmoothStep(0f, 1f, -s / CarveEndMargin);
-            else if (s > len + TopOverrun) endBlend = 1f - Mathf.SmoothStep(0f, 1f, (s - (len + TopOverrun)) / CarveEndMargin);
+            else if (s > topEnd) endBlend = 1f - Mathf.SmoothStep(0f, 1f, (s - topEnd) / CarveEndMargin);
 
             float w = latBlend * endBlend;
             carvedY = Mathf.Lerp(origY, depressedY, w);
             return w > 0.001f;
+        }
+
+        static void HealStairBottomApproaches(float wx, float wz, ref float y)
+        {
+            // Ensure ground directly in front of Stair_10_SchoolBack's first step never dips below LowY (2.56m)
+            if (wx >= -57.90f && wx <= -56.40f && wz >= 17.40f && wz <= 19.90f)
+            {
+                foreach (var f in Flights)
+                {
+                    if (!f.Name.StartsWith("Stair_10", StringComparison.Ordinal)) continue;
+                    float s = Vector2.Dot(new Vector2(wx - f.BottomXZ.x, wz - f.BottomXZ.y), f.Dir);
+                    float t = Mathf.Abs(Vector2.Dot(new Vector2(wx - f.BottomXZ.x, wz - f.BottomXZ.y), new Vector2(f.Dir.y, -f.Dir.x)));
+                    if (s < -0.02f && s >= -0.80f && t <= f.Width * 0.5f + 1.25f && y < f.LowY)
+                        y = f.LowY;
+                }
+            }
         }
 
         static Dictionary<string, Vector3[]> LoadOrCaptureBaselineVertices(List<(string key, Mesh mesh)> meshes)
@@ -599,6 +682,7 @@ namespace Fbt.Tools
                 int count = br.ReadInt32();
                 if (count == meshes.Count && count > 0)
                 {
+                    bool valid = true;
                     for (int i = 0; i < count; i++)
                     {
                         string name = br.ReadString();
@@ -606,9 +690,11 @@ namespace Fbt.Tools
                         var arr = new Vector3[vCount];
                         for (int k = 0; k < vCount; k++)
                             arr[k] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                        if (name != meshes[i].key || vCount != meshes[i].mesh.vertexCount) valid = false;
                         dict[name] = arr;
                     }
-                    return dict;
+                    if (valid) return dict;
+                    dict.Clear();
                 }
             }
 

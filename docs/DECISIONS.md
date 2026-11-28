@@ -727,3 +727,25 @@ entry. Read before re-opening a settled question.
   stair/terrain joints while leaving monotonic slopes, cliffs, and rivers untouched. (Rejected: keeping vertex
   stamping — left 565 walkable sawtooth cells and 39 deep Arena dips; filtering only in `UnitViews` — still
   left unit feet, `FollowCamera`, and ground VFX dipping on walkable seams.)
+- 2026-11-28 — Fuyuki stone bridge, NW Miyama hillside, and SE Church & Graveyard cleanup
+  (`Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset`, `FuyukiNWTerracesBuilder`,
+  `FuyukiChurchRedesignBuilder`, `FuyukiStairsBuilder`, `FuyukiGroundBaker`): strip the 7 river-bank
+  boulders intersecting `jp_stone_bridge` while preserving the 17 boulders in the water; patch missing
+  0.32 m grid cells in `Relief_meshes.asset`, strip broken NW `walls_0` / `kerbs_1` / `relief_45`
+  segments and curb-clipping `steps_0` flight idempotently into
+  `Assets/Art/Maps/Fuyuki/Meshes/FuyukiNWTerraces_meshes.asset`, replace the mid-terrace entrance with
+  carved flight 11 (`FuyukiStairsBuilder.Flights`), rebuild mitered stone retaining walls and diagonal
+  stair spandrels, level the 5.12 m NW overlook and SW diagonal-stair terrace behind solid retaining
+  walls, and unify NW 3.84 m / 5.12 m paving in `FuyukiGroundBaker.StyleConcrete`. On the SE Church &
+  Graveyard precinct, flatten the 3.84 m Church hill and 2.56 m Cemetery / street approaches behind
+  full-depth stone retaining walls, stair cheek spandrels, and hill balustrades so no unretained
+  embankments remain, pave the entire Cemetery and Church courtyard in seamless
+  `FuyukiGroundBaker.StyleGothic` without blotchy pebble masks, frame burial plots in raised 3D
+  stone kerbs with dark turf beds, and replace the non-tileable UV-atlas gravestone material with
+  tileable speckled dark granite (`Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat`) and
+  dressed stone plinths/plaques. On the Southern Mion River (`FuyukiSouthRiverBuilder`), widen the
+  pinched 4 m ditch to a 13 m urban canal matching the North Canal (two-tier 1.28 m / 2.56 m stone
+  walls, storm-drain outfalls, sloped wing-walls, handrails, and bronze-and-stone railings), relocate
+  the 6 sunken riverside towers onto flat 2.56 m unified `FuyukiGroundBaker.StyleConcrete` promenades,
+  depress the `Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab` southern land-bridge so the river flows unobstructed to the horizon, and
+  mark the `Z = -16 m` Arena boundary with a floating maritime buoy boom line.
