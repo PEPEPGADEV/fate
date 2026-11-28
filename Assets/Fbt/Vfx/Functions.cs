@@ -40,6 +40,7 @@ namespace Fbt.Vfx
             ["C_INIT_CreateWithinSphereTransform"] = (kv, v) => new CreateWithinSphereTransform(kv),
             // Created by ChatGPT/Codex: vpcf45 sources retain the pre-transform sphere spelling.
             ["C_INIT_CreateWithinSphere"] = (kv, v) => new CreateWithinSphereTransform(kv, legacy: true),
+            ["C_INIT_CreateSpiralSphere"] = (kv, v) => new CreateSpiralSphere(kv),
             // Created by ChatGPT/Codex: F-F's path-spanning ropes and flashes.
             ["C_INIT_CreateSequentialPathV2"] = (kv, v) => new CreateSequentialPathV2(kv),
             ["C_INIT_PositionWarp"] = (kv, v) => new PositionWarp(kv),

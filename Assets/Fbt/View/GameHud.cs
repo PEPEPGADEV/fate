@@ -37,16 +37,21 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, controlsPanel, worldOverlay;
-        Label clock, connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
+        VisualElement root, controlsPanel, worldOverlay, roundZoneBar, matchVictory;
+        Label clock, roundLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
+        Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
         MatchMenu menu;
         SettingsMenu settingsMenu;
         HeroPanel hero;
         UnitBars bars;
+        MapSky mapSky;
 
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
+        int lastSkyRound, shownRoundNumber = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
+        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
+        bool shownNoTimeLimit, shownZoneContested, victoryShown;
         float fpsTimer;
         int fpsFrames;
 
@@ -58,6 +63,8 @@ namespace Fbt.View
         readonly List<ProjectedChevron> projectedChevrons = new List<ProjectedChevron>(8);
         readonly List<ProjectedArc> projectedArcs = new List<ProjectedArc>(8);
         readonly List<Vector2> projectedArcPoints = new List<Vector2>(128);
+        readonly List<ProjectedArc> projectedZoneArcs = new List<ProjectedArc>(8);
+        readonly List<Vector2> projectedZonePoints = new List<Vector2>(160);
         bool hasRangeCircle;
         System.Numerics.Vector2 rangeCircleOrigin;
         float rangeCircleRadius;
@@ -108,6 +115,14 @@ namespace Fbt.View
             root.Q("hud-root").Insert(0, worldOverlay);
 
             clock = root.Q<Label>("clock");
+            roundLabel = root.Q<Label>("round-label");
+            roundZoneBar = root.Q("round-zone-bar");
+            zoneAlly = root.Q<Label>("zone-ally");
+            zoneEnemy = root.Q<Label>("zone-enemy");
+            roundCountdown = root.Q<Label>("round-countdown");
+            matchVictory = root.Q("match-victory");
+            victoryTitle = root.Q<Label>("victory-title");
+            victoryScore = root.Q<Label>("victory-score");
             connection = root.Q<Label>("connection");
             speedBadge = root.Q<Label>("speed-badge");
             perfStats = root.Q<Label>("perf-stats");
@@ -127,8 +142,21 @@ namespace Fbt.View
                 hero?.HideTooltip();
                 settingsMenu.Show(true);
             });
-            hero = new HeroPanel(root, playerInput);
+            hero = new HeroPanel(root, playerInput, net);
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
+
+            var victoryLobby = root.Q<Button>("victory-lobby");
+            if (victoryLobby != null)
+            {
+                victoryLobby.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    net.Network.ClientManager.StopConnection();
+                    if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
+                    net.PreviewSpeed = 1f;
+                    menu.Show(false);
+                };
+            }
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -257,9 +285,34 @@ namespace Fbt.View
             projectedChevrons.Clear();
             projectedArcs.Clear();
             projectedArcPoints.Clear();
+            projectedZoneArcs.Clear();
+            projectedZonePoints.Clear();
 
             if (cam != null && !LobbyBlocking)
             {
+                if (world != null && world.Rounds.Enabled)
+                {
+                    if (world.Rounds.HasCaptureZone)
+                    {
+                        int ownTeam = own?.Team ?? 0;
+                        float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
+                        float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
+                        var zoneColor = world.Rounds.ZoneContested
+                            ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
+                            : ownProg > enemyProg + 0.01f
+                                ? new Color(0.42f, 0.80f, 1f, 0.62f)
+                                : enemyProg > ownProg + 0.01f
+                                    ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
+                                    : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+                        ProjectClippedCircle(cam, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, 64, zoneColor, 2.4f);
+                    }
+                    if (world.Rounds.HasSecretShop)
+                    {
+                        ProjectClippedCircle(cam, world.Rounds.SecretShopPosition, RoundState.SecretShopRadius, 48,
+                            new Color(0.98f, 0.80f, 0.30f, 0.50f), 2.0f);
+                    }
+                }
+
                 if (world != null && views != null && GameSettings.Current.ShowHealthBars)
                     ProjectUnitGroundCues(cam, world, remote, own);
 
@@ -286,6 +339,7 @@ namespace Fbt.View
 
             bool hasOverlay = projectedChevrons.Count > 0
                 || projectedArcs.Count > 0
+                || projectedZoneArcs.Count > 0
                 || projectedRoutePoints.Count >= 2
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
@@ -296,6 +350,34 @@ namespace Fbt.View
                 hadProjectedOverlay = hasOverlay;
                 worldOverlay.MarkDirtyRepaint();
             }
+        }
+
+        void ProjectClippedCircle(Camera cam, System.Numerics.Vector2 origin, float radius, int segments, Color color, float width)
+        {
+            if (radius <= 0f || segments < 8) return;
+            float step = Mathf.PI * 2f / segments;
+            int arcStart = -1;
+            int arcCount = 0;
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i * step;
+                var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                {
+                    if (arcStart < 0) arcStart = projectedZonePoints.Count;
+                    projectedZonePoints.Add(pt);
+                    arcCount++;
+                }
+                else
+                {
+                    if (arcCount >= 2)
+                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                    arcStart = -1;
+                    arcCount = 0;
+                }
+            }
+            if (arcCount >= 2)
+                projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
         }
 
         void ProjectCircle(Camera cam, System.Numerics.Vector2 origin, float radius, List<Vector2> dest)
@@ -393,6 +475,19 @@ namespace Fbt.View
             var painter = context.painter2D;
             painter.lineJoin = LineJoin.Round;
             painter.lineCap = LineCap.Round;
+
+            for (int i = 0; i < projectedZoneArcs.Count; i++)
+            {
+                var arc = projectedZoneArcs[i];
+                if (arc.PointCount < 2) continue;
+                painter.lineWidth = arc.Width;
+                painter.strokeColor = arc.Color;
+                painter.BeginPath();
+                painter.MoveTo(projectedZonePoints[arc.StartIndex]);
+                for (int p = 1; p < arc.PointCount; p++)
+                    painter.LineTo(projectedZonePoints[arc.StartIndex + p]);
+                painter.Stroke();
+            }
 
             for (int i = 0; i < projectedChevrons.Count; i++)
             {
@@ -522,7 +617,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || victoryShown) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -530,7 +625,7 @@ namespace Fbt.View
             return picked != null && picked != root;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || EditingMenuText;
 
@@ -543,7 +638,9 @@ namespace Fbt.View
             {
                 if (kb.escapeKey.wasPressedThisFrame)
                 {
-                    if (!settingsMenu.HandleEscape() && !(playerInput?.TryCancelArmedOrder() == true))
+                    if (!settingsMenu.HandleEscape()
+                        && !(hero?.ClosePopovers() == true)
+                        && !(playerInput?.TryCancelArmedOrder() == true))
                     {
                         hero?.HideTooltip();
                         settingsMenu.Show(true);
@@ -596,16 +693,114 @@ namespace Fbt.View
 
             var world = net.Client?.World;
             var remote = net.Client?.Remote.World;
-            long seconds = world != null ? (long)(world.Tick * (double)Simulation.TickDt) : 0;
-            if (seconds != shownSeconds)
-            {
-                shownSeconds = seconds;
-                clock.text = $"{seconds / 60:00}:{seconds % 60:00}";
-            }
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
+            UpdateRoundHud(world, own);
             topBar?.Update(world, remote, own);
             hero.Update(world, own, controlled, suppressTooltip: LobbyBlocking);
+        }
+
+        void UpdateRoundHud(Simulation world, Unit own)
+        {
+            if (world == null || !world.Rounds.Enabled)
+            {
+                long seconds = world != null ? (long)(world.Tick * (double)Simulation.TickDt) : 0;
+                if (seconds != shownSeconds || shownRoundNumber != 0 || shownNoTimeLimit)
+                {
+                    shownSeconds = seconds;
+                    shownRoundNumber = 0;
+                    shownNoTimeLimit = false;
+                    clock.text = $"{seconds / 60:00}:{seconds % 60:00}";
+                    if (roundLabel != null) roundLabel.text = "ДУЭЛЬ";
+                }
+                if (roundZoneBar != null) roundZoneBar.style.display = DisplayStyle.None;
+                if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
+                if (matchVictory != null) matchVictory.style.display = DisplayStyle.None;
+                victoryShown = false;
+                lastSkyRound = 0;
+                return;
+            }
+
+            var rounds = world.Rounds;
+            int ownTeam = own?.Team ?? 0;
+
+            if (rounds.RoundNumber != shownRoundNumber)
+            {
+                shownRoundNumber = rounds.RoundNumber;
+                if (roundLabel != null) roundLabel.text = $"РАУНД {rounds.RoundNumber}";
+            }
+
+            if (rounds.RoundNumber > 0 && rounds.RoundNumber != lastSkyRound)
+            {
+                lastSkyRound = rounds.RoundNumber;
+                if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
+                mapSky?.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
+            }
+
+            long remSec = rounds.NoTimeLimit ? -2 : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
+            if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit)
+            {
+                shownSeconds = remSec;
+                shownNoTimeLimit = rounds.NoTimeLimit;
+                clock.text = rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
+            }
+
+            if (roundZoneBar != null)
+            {
+                bool showZone = rounds.HasCaptureZone;
+                roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showZone)
+                {
+                    int pctAlly = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+                    int pctEnemy = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(1 - ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+                    if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
+                    {
+                        shownZonePctAlly = pctAlly;
+                        shownZonePctEnemy = pctEnemy;
+                        shownZoneOwnTeam = ownTeam;
+                        if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
+                        if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
+                    }
+                    if (rounds.ZoneContested != shownZoneContested)
+                    {
+                        shownZoneContested = rounds.ZoneContested;
+                        roundZoneBar.EnableInClassList("contested", shownZoneContested);
+                    }
+                }
+            }
+
+            if (roundCountdown != null)
+            {
+                if (rounds.TryGetActiveDefeatCountdown(out int losingTeam, out float defeatRem))
+                {
+                    int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
+                    roundCountdown.style.display = DisplayStyle.Flex;
+                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam)
+                    {
+                        shownDefeatSec = sec;
+                        shownDefeatTeam = losingTeam;
+                        roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
+                    }
+                }
+                else
+                {
+                    roundCountdown.style.display = DisplayStyle.None;
+                    shownDefeatSec = -1;
+                }
+            }
+
+            victoryShown = rounds.MatchEnded;
+            if (matchVictory != null)
+            {
+                matchVictory.style.display = victoryShown ? DisplayStyle.Flex : DisplayStyle.None;
+                if (victoryShown)
+                {
+                    if (victoryTitle != null)
+                        victoryTitle.text = rounds.MatchWinner == ownTeam ? "ПОБЕДА" : "ПОРАЖЕНИЕ";
+                    if (victoryScore != null)
+                        victoryScore.text = $"{rounds.ScoreOf(ownTeam)} : {rounds.ScoreOf(1 - ownTeam)}";
+                }
+            }
         }
 
         void LateUpdate()

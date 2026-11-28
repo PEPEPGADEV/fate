@@ -126,15 +126,19 @@ namespace Fbt.View
                 UpdateUltPip(card, drawnSim, unit, showUlt: isAllySide);
             }
 
-            if (scoreAlly != null && allyAlive != shownAllyScore)
+            bool useRoundScore = world != null && world.Rounds.Enabled;
+            int allyVal = useRoundScore ? world.Rounds.ScoreOf(ownTeam) : allyAlive;
+            int enemyVal = useRoundScore ? world.Rounds.ScoreOf(1 - ownTeam) : enemyAlive;
+
+            if (scoreAlly != null && allyVal != shownAllyScore)
             {
-                shownAllyScore = allyAlive;
-                scoreAlly.text = count > 0 ? allyAlive.ToString() : "0";
+                shownAllyScore = allyVal;
+                scoreAlly.text = (useRoundScore || count > 0) ? allyVal.ToString() : "0";
             }
-            if (scoreEnemy != null && enemyAlive != shownEnemyScore)
+            if (scoreEnemy != null && enemyVal != shownEnemyScore)
             {
-                shownEnemyScore = enemyAlive;
-                scoreEnemy.text = count > 0 ? enemyAlive.ToString() : "0";
+                shownEnemyScore = enemyVal;
+                scoreEnemy.text = (useRoundScore || count > 0) ? enemyVal.ToString() : "0";
             }
         }
 
@@ -175,7 +179,7 @@ namespace Fbt.View
                 state = 1;
             else if (unit.IsComboProtected || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
                 state = 3;
-            else if (combo.IsReady && (sim == null || !combo.IsExhausted(sim, unit)))
+            else if (combo.IsReady && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit))))
                 state = 2;
             else
                 state = 1;

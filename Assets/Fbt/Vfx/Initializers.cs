@@ -1030,4 +1030,69 @@ namespace Fbt.Vfx
             return index;
         }
     }
+
+    // Created by ChatGPT/Codex: VRF CreateSpiralSphere (used by stock refresher.vpcf / refresher_b.vpcf).
+    sealed class CreateSpiralSphere : Initializer
+    {
+        static readonly float GoldenAngle = (3f - MathF.Sqrt(5f)) * MathF.PI;
+        readonly TransformInput transform;
+        readonly FloatInput density, initialRadius, initialSpeedMin, initialSpeedMax;
+        readonly bool useParticleCount;
+        sealed class SpiralState { public int Index; public float Azimuth; public float Height = 1f; }
+
+        public CreateSpiralSphere(Kv kv) : base(kv)
+        {
+            transform = kv.Has("m_TransformInput")
+                ? kv.TransformInput("m_TransformInput", TransformInput.Cp0)
+                : kv.TransformInput("m_nControlPointNumber", TransformInput.Cp0);
+            density = kv.Has("m_flDensity")
+                ? kv.FloatInput("m_flDensity", 0f)
+                : kv.FloatInput("m_nDensity", 0f);
+            initialRadius = kv.FloatInput("m_flInitialRadius", 0f);
+            initialSpeedMin = kv.FloatInput("m_flInitialSpeedMin", 0f);
+            initialSpeedMax = kv.FloatInput("m_flInitialSpeedMax", 0f);
+            useParticleCount = kv.Bool("m_bUseParticleCount");
+        }
+
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
+        public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            var st = s.State<SpiralState>(this);
+            int runLen = b.Count - first;
+            float densityScale = useParticleCount ? runLen : 1f;
+            var created = b.Floats(Field.CreationTime);
+            var pos = b.Vectors(Field.Position);
+            var prev = b.Vectors(Field.PositionPrevious);
+            bool writePrev = (WrittenFields & Mask(Field.PositionPrevious)) != 0;
+
+            for (int i = first; i < b.Count; i++)
+            {
+                float pointCount = density.Eval(s, i) * densityScale;
+                float heightStep = 2f / MathF.Max(1f, pointCount);
+                if (st.Index > pointCount || st.Index == 0)
+                {
+                    st.Index = 0;
+                    st.Azimuth = 0f;
+                    st.Height = 1f - heightStep * 0.5f;
+                }
+
+                var xform = transform.AtTime(s, created[i]);
+                float ring = MathF.Sqrt(MathF.Max(0f, 1f - st.Height * st.Height));
+                var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * initialRadius.Eval(s, i);
+                var position = Vector3.Transform(local, xform);
+                float speed = s.Random.Between(initialSpeedMin.Eval(s, i), initialSpeedMax.Eval(s, i));
+                var direction = Init.SafeNormalize(position - xform.Translation);
+
+                pos[i] = position;
+                if (writePrev) prev[i] = position - direction * (speed * s.PreviousStep);
+
+                st.Height -= heightStep;
+                st.Azimuth += GoldenAngle;
+                st.Index++;
+            }
+        }
+    }
 }

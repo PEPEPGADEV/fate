@@ -10,7 +10,19 @@ Label { -unity-text-align: middle-left; }
 .muted { color: rgb(128, 141, 146); font-size: 11px; }
 
 .duel-header { position: absolute; left: 50%; top: 0; translate: -50% 0; flex-direction: row; align-items: flex-start; }
+.duel-center { flex-direction: column; align-items: center; }
 .duel-hub { flex-direction: row; align-items: center; justify-content: center; height: 48px; padding: 0 14px; border-top-width: 0; border-bottom-width: 2px; border-bottom-color: rgb(204, 171, 108); border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; background-color: rgba(10, 14, 18, 0.97); }
+.round-zone-bar { display: none; flex-direction: row; align-items: center; justify-content: center; margin-top: 2px; padding: 2px 10px; border-radius: 3px; background-color: rgba(10, 14, 18, 0.92); }
+.round-zone-bar.contested { border-color: rgb(244, 206, 86); }
+.zone-side { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.4px; }
+.zone-ally { color: rgb(110, 198, 255); }
+.zone-enemy { color: rgb(246, 114, 106); }
+.zone-divider { margin-left: 7px; margin-right: 7px; font-size: 10px; -unity-font-style: bold; color: rgb(138, 144, 146); }
+.round-zone-bar.contested .zone-divider { color: rgb(252, 218, 92); }
+.round-countdown { display: none; position: absolute; top: 82px; left: 50%; translate: -50% 0; padding: 6px 18px; border-width: 2px; border-color: rgb(228, 86, 78); border-radius: 4px; background-color: rgba(24, 10, 12, 0.94); color: rgb(255, 224, 214); font-size: 15px; -unity-font-style: bold; letter-spacing: 1.5px; -unity-text-align: middle-center; text-shadow: 0 1px 3px black; }
+.match-victory { display: none; background-color: rgba(4, 9, 14, 0.82); }
+.victory-card { align-items: center; }
+.victory-score { font-size: 24px; -unity-font-style: bold; color: rgb(244, 214, 138); margin-bottom: 18px; letter-spacing: 2px; }
 .clock-box { align-items: center; justify-content: center; margin-left: 12px; margin-right: 12px; min-width: 68px; }
 .clock-eyebrow { font-size: 8px; letter-spacing: 2px; color: rgb(168, 150, 114); -unity-font-style: bold; }
 .clock { font-size: 19px; letter-spacing: 2px; -unity-font-style: bold; color: rgb(244, 238, 224); }
@@ -98,6 +110,59 @@ Button:active { background-color: rgb(76, 63, 40); }
 .master-card-hp-fill { height: 100%; width: 100%; background-color: rgb(74, 168, 102); }
 .master-card.downed .master-card-hp-fill { background-color: rgb(188, 58, 54); }
 .master-card-seals { margin-top: 3px; font-size: 9px; -unity-font-style: bold; color: rgb(246, 182, 184); -unity-text-align: middle-center; letter-spacing: 0.4px; }
+
+/* Economy Card: Gold, 6 Main Inventory Slots, Stash, Shop & Holy Grail Popovers */
+.economy-card { width: 176px; margin-left: 8px; padding: 6px 7px 6px; border-top-width: 2px; border-top-color: rgb(214, 180, 104); border-bottom-width: 0; border-top-left-radius: 4px; border-top-right-radius: 4px; background-color: rgba(12, 16, 20, 0.97); }
+.economy-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.gold-label { font-size: 12px; -unity-font-style: bold; color: rgb(250, 214, 112); letter-spacing: 0.4px; }
+.shop-zone-label { font-size: 9px; -unity-font-style: bold; color: rgb(118, 226, 152); letter-spacing: 0.4px; }
+.shop-zone-label.secret { color: rgb(250, 212, 104); }
+.inventory-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+.item-slot { width: 51px; height: 38px; margin-bottom: 4px; background-color: rgb(17, 22, 27); border-width: 1px; border-color: rgb(66, 64, 54); border-radius: 2px; background-size: cover; background-position: center; overflow: hidden; }
+.item-slot.filled { border-color: rgb(142, 122, 82); }
+.item-slot.active-item:hover { border-color: rgb(246, 214, 138); border-width: 2px; }
+.item-slot.swap-selected { border-color: rgb(104, 224, 255); border-width: 2px; }
+.item-slot.cooling { -unity-background-image-tint-color: rgb(116, 122, 130); }
+.item-slot .keycap { left: 1px; top: 1px; min-width: 14px; height: 14px; padding: 0 2px; font-size: 8px; }
+.item-slot .cooldown { font-size: 14px; }
+.item-charges { display: none; position: absolute; right: 2px; bottom: 1px; padding: 0 3px; height: 14px; background-color: rgba(10, 14, 18, 0.92); border-width: 1px; border-color: rgb(164, 142, 92); border-radius: 2px; font-size: 9px; -unity-font-style: bold; color: rgb(252, 236, 192); -unity-text-align: middle-center; }
+.stash-panel { display: none; margin-top: 2px; padding-top: 4px; border-top-width: 1px; border-top-color: rgb(46, 50, 48); }
+.stash-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-bottom: 3px; }
+.stash-slot { width: 24px; height: 22px; margin-bottom: 2px; }
+.economy-mini-btn { height: 20px; font-size: 9px; letter-spacing: 0.8px; padding: 0 6px; margin-bottom: 3px; }
+.economy-actions { flex-direction: row; justify-content: space-between; margin-top: 2px; }
+.economy-action-btn { flex-basis: 0; flex-grow: 1; height: 24px; padding: 0 4px; font-size: 9px; -unity-font-style: bold; letter-spacing: 0.6px; }
+#shop-toggle-btn { margin-right: 4px; }
+.economy-action-btn.highlight { background-color: rgb(92, 72, 28); border-color: rgb(244, 206, 98); color: rgb(255, 242, 192); }
+.economy-action-btn.open { border-color: rgb(246, 214, 138); background-color: rgb(52, 46, 34); }
+
+.economy-popovers { align-self: flex-end; align-items: flex-end; margin-bottom: 6px; }
+.popover-panel { display: none; padding: 10px 12px; border-top-width: 2px; border-top-color: rgb(214, 180, 104); border-radius: 4px; background-color: rgba(11, 15, 20, 0.98); margin-bottom: 4px; }
+.popover-header { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.popover-title { font-size: 11px; -unity-font-style: bold; letter-spacing: 1.4px; color: rgb(238, 214, 156); margin-right: 10px; }
+.popover-badge { font-size: 11px; -unity-font-style: bold; color: rgb(252, 218, 114); margin-right: 10px; }
+.popover-close-btn { width: 22px; height: 22px; padding: 0; font-size: 11px; letter-spacing: 0; }
+.grail-boons-row { flex-direction: row; }
+.grail-boon { width: 84px; margin-right: 6px; padding: 6px 4px; align-items: center; background-color: rgb(18, 23, 29); border-width: 1px; border-color: rgb(88, 78, 56); border-radius: 3px; }
+#grail-boon-4 { margin-right: 0; }
+.grail-boon.available:hover { border-color: rgb(248, 214, 112); background-color: rgb(36, 32, 22); }
+.grail-boon.used { border-color: rgb(74, 148, 96); background-color: rgba(18, 42, 26, 0.85); }
+.grail-boon.locked { opacity: 0.56; }
+.grail-boon-icon { width: 46px; height: 46px; border-width: 1px; border-color: rgb(118, 102, 70); border-radius: 2px; background-size: cover; background-position: center; margin-bottom: 4px; }
+.grail-boon-name { font-size: 9px; -unity-font-style: bold; color: rgb(236, 228, 208); -unity-text-align: middle-center; }
+.grail-boon-state { font-size: 9px; -unity-font-style: bold; color: rgb(244, 208, 114); margin-top: 2px; }
+.grail-boon.used .grail-boon-state { color: rgb(114, 232, 144); }
+.relic-offer { flex-direction: row; align-items: center; width: 320px; }
+.relic-offer-icon { width: 54px; height: 54px; flex-shrink: 0; border-width: 1px; border-color: rgb(188, 154, 86); border-radius: 3px; background-size: cover; background-position: center; margin-right: 10px; }
+.relic-offer-info { flex-grow: 1; flex-shrink: 1; margin-right: 8px; }
+.relic-offer-title { font-size: 13px; -unity-font-style: bold; color: rgb(244, 224, 174); }
+.relic-offer-cost { font-size: 11px; -unity-font-style: bold; color: rgb(252, 214, 106); margin-top: 2px; }
+.relic-offer-status { font-size: 10px; color: rgb(168, 178, 182); white-space: normal; margin-top: 2px; }
+.relic-offer-status.ready { color: rgb(116, 236, 148); }
+.relic-buy-btn { height: 34px; padding: 0 12px; flex-shrink: 0; font-size: 11px; }
+.drawer-btn-row { flex-direction: row; margin-bottom: 4px; }
+#menu-panel .drawer-btn-row Button { flex-basis: 0; flex-grow: 1; margin-right: 4px; padding: 0 4px; font-size: 10px; }
+#menu-panel .drawer-btn-row Button:last-child { margin-right: 0; }
 
 /* Left: Portrait + Compact 6-Stat Grid */
 .hero-block { flex-direction: row; align-items: center; margin-right: 14px; padding-right: 12px; border-right-width: 1px; border-right-color: rgb(46, 50, 48); }

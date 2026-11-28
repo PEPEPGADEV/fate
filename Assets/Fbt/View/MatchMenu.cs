@@ -25,7 +25,7 @@ namespace Fbt.View
         readonly Button menuButton;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Label diagnostics, speedLabel, drawerKey;
-        readonly Toggle wtf, masterUpgraded, sealsEmpowered;
+        readonly Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
         readonly DropdownField testMaster;
         readonly TextField address;
         readonly VisualElement testHeroes;
@@ -87,6 +87,24 @@ namespace Fbt.View
             sealsEmpowered = root.Q<Toggle>("seals-empowered");
             if (sealsEmpowered != null)
                 sealsEmpowered.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestSealsEmpowered(e.newValue); });
+
+            noTimeLimit = root.Q<Toggle>("no-time-limit");
+            if (noTimeLimit != null)
+                noTimeLimit.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
+            var roundEndBtn = root.Q<Button>("round-end-btn");
+            if (roundEndBtn != null) roundEndBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestEndRound(); };
+            var roundRestartBtn = root.Q<Button>("round-restart-btn");
+            if (roundRestartBtn != null) roundRestartBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestRestartRound(); };
+            var winBlueBtn = root.Q<Button>("win-blue-btn");
+            if (winBlueBtn != null) winBlueBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestAddRoundWin(0); };
+            var winRedBtn = root.Q<Button>("win-red-btn");
+            if (winRedBtn != null) winRedBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestAddRoundWin(1); };
+            var giveGoldBtn = root.Q<Button>("give-gold-btn");
+            if (giveGoldBtn != null) giveGoldBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveGold(10000); };
+            var giveShardBtn = root.Q<Button>("give-shard-btn");
+            if (giveShardBtn != null) giveShardBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveGrailShard(); };
+            var giveRelicBtn = root.Q<Button>("give-relic-btn");
+            if (giveRelicBtn != null) giveRelicBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveRelic(); };
 
             root.Q<Button>("spawn-test-enemy").clicked += () =>
             {
@@ -177,6 +195,7 @@ namespace Fbt.View
             previewSpeed.style.display = previewDisplay;
             speedLabel.style.display = previewDisplay;
             wtf.SetValueWithoutNotify(net.Wtf);
+            noTimeLimit?.SetValueWithoutNotify(net.TestNoTimeLimit);
             speedLabel.text = $"Время · {net.PreviewSpeed:0.##}x";
             for (int i = 0; i < SpeedChoices.Length; i++)
             {

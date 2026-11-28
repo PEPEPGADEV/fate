@@ -656,3 +656,15 @@ entry. Read before re-opening a settled question.
   for Blender `_meshXXXX` hand bodygroups, `VmdlModel.BodygroupNodes` to strip unreferenced WC3
   shadow quads and FBX `Renderer` visibility curves, and immediate frame-0 bodygroup evaluation
   for paused clips and `VfxModelDrawer` afterimages).
+<!-- Created by ChatGPT/Codex. -->
+- 2026-11-28 — Rounds, Match Economy, Holy Grail, and Core Items (`Assets/Fbt/Core/Match`) follow
+  Dota `round_system.lua`, `holy_grail.lua`, `hero_relics`, `holy_grail_anti_stun`, and
+  `zelretch_sword` (regular shop items and Kiritsugu Black Market auction deferred to a separate
+  pass, per user scope). Keep `RoundState` serialized behind a single enabled flag so bare sandbox
+  simulations pay 1 byte and existing combat unit tests stay unaffected while matches enforce full
+  Relic locking (`Ability.IsLocked`). Build inventory directly on 6 main + 6 stash slots without
+  a backpack, route active item casts through 60 Hz `OrderKind.UseItem` (hotkeys 1–6) and UI
+  economy actions through reliable `MatchActionBroadcast`, draw world-space Capture Zone and Secret
+  Shop rings in `GameHud`, sync `MapSky.PresetForRound` on round changes, and port
+  `CreateSpiralSphere` (C_INIT_CreateSpiralSphere in Initializers.cs) + `particles/items2_fx/refresher.vpcf` and item
+  audio/icons from the Dota addon and VPK.

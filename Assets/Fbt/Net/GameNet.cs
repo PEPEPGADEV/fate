@@ -32,6 +32,22 @@ namespace Fbt.Net
         public int OwnUnit;
     }
 
+    public enum MatchActionKind : byte
+    {
+        BuyRelic = 1,
+        SpendGrailBoon = 2,
+        TransferStash = 3,
+        SwapItemSlots = 4,
+    }
+
+    /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
+    public struct MatchActionBroadcast : IBroadcast
+    {
+        public byte Kind;
+        public int Arg0;
+        public int Arg1;
+    }
+
     // FishNet only carries bytes and ticks; all game logic is in Core. Both directions use the unreliable
     // channel: a lost snapshot is replaced by the next one, a lost input frame comes again with the next packet.
     // Server: applies one input frame per player per tick, steps the world, sends every client the
@@ -63,6 +79,8 @@ namespace Fbt.Net
 
         /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
         public static Func<int, int, Vec2?> SpawnResolver;
+        /// <summary>Optional map geometry resolver (team0Spawn, team1Spawn, captureZoneCenter, secretShopPos); set by MapWorld.</summary>
+        public static Func<(Vec2 team0Spawn, Vec2 team1Spawn, Vec2? zoneCenter, Vec2? secretShop)?> MatchGeometryResolver;
         /// <summary>Optional active map navigation grid shared by server and client prediction; set by MapWorld.</summary>
         public static MapNavGrid ActiveNav { get; private set; }
         static readonly List<GameNet> instances = new List<GameNet>();
@@ -147,7 +165,9 @@ namespace Fbt.Net
                 position = server.Nav.NearestFreeInComponent(position, comp, zone);
             }
             string master = Loadouts.IsMaster(masterLoadout) ? masterLoadout : SelectedMaster;
-            var enemy = SpawnHero(home.Team + 1, position, loadout, master);
+            int enemyTeam = home.Team == 0 ? 1 : 0;
+            var enemy = SpawnHero(enemyTeam, position, loadout, master);
+            if (server.Rounds.Enabled) enemy.Gold = RoundState.RoundGold;
             Simulation.Face(enemy, home.Position - position, instant: true);
             RefreshTestControl(players[0]);
             return true;
@@ -199,6 +219,77 @@ namespace Fbt.Net
             master.MasterEmpowered = empowered;
             RefreshTestControl(players[0]);
             return true;
+        }
+
+        public bool TestNoTimeLimit
+        {
+            get => server != null && server.Rounds.NoTimeLimit;
+            set
+            {
+                if (!CanPreview || server == null || Client == null || players.Count != 1) return;
+                if (server.Rounds.NoTimeLimit == value) return;
+                server.Rounds.NoTimeLimit = value;
+                RefreshTestControl(players[0]);
+            }
+        }
+
+        public bool TestEndRound()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !server.Rounds.Enabled) return false;
+            server.EndRound(-1);
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestRestartRound()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !server.Rounds.Enabled) return false;
+            server.RestartRound();
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestAddRoundWin(int team)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || !server.Rounds.Enabled) return false;
+            if (!server.AddRoundWin(team)) return false;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestGiveGold(int amount)
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1 || amount <= 0) return false;
+            players[0].Unit.Gold += amount;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestGiveGrailShard()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            server.AddHolyGrailShards(players[0].Unit, 1);
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool TestGiveRelic()
+        {
+            if (!CanPreview || server == null || Client == null || players.Count != 1) return false;
+            if (!server.GiveHeroRelic(players[0].Unit)) return false;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);
+        public void RequestSpendGrailBoon(int boon) => SendMatchAction(MatchActionKind.SpendGrailBoon, boon, 0);
+        public void RequestTransferStash() => SendMatchAction(MatchActionKind.TransferStash, 0, 0);
+        public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
+
+        void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
+        {
+            if (Client == null || network == null || !network.ClientManager.Started) return;
+            network.ClientManager.Broadcast(new MatchActionBroadcast { Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1 }, Channel.Reliable);
         }
 
         int CountHeroes()
@@ -265,6 +356,13 @@ namespace Fbt.Net
                 if (text == null) throw new InvalidOperationException($"Master data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
             }
+            foreach (var file in new[] { "hero_relics", "holy_grail_anti_stun", "zelretch_sword" })
+            {
+                string path = $"npc/items/{file}.kv";
+                var text = Resources.Load<TextAsset>(path);
+                if (text == null) throw new InvalidOperationException($"Item data Resources/{path}.txt is missing.");
+                HeroData.Load(text.text);
+            }
         }
 
         // Start, not OnEnable: NetworkManager creates its sub-managers in its own Awake.
@@ -277,6 +375,7 @@ namespace Fbt.Net
             // Created by ChatGPT/Codex: wait for authentication before sending the lobby choice.
             network.ClientManager.OnAuthenticated += SendHeroSelection;
             network.ServerManager.RegisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
+            network.ServerManager.RegisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             network.TimeManager.OnTick += OnTick;
@@ -292,6 +391,7 @@ namespace Fbt.Net
             // Created by ChatGPT/Codex.
             network.ClientManager.OnAuthenticated -= SendHeroSelection;
             network.ServerManager.UnregisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
+            network.ServerManager.UnregisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             network.TimeManager.OnTick -= OnTick;
@@ -317,6 +417,7 @@ namespace Fbt.Net
             if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
             {
                 hadRemotePeer = true;
+                if (server != null) server.Rounds.UniversalShop = false;
                 if (previewSpeed != 1f) PreviewSpeed = 1f;
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit) SwitchTestHero(player, player.HomeUnit);
@@ -337,13 +438,64 @@ namespace Fbt.Net
         {
             if (server == null || Loadouts.HeroKey(msg.Loadout) == null || players.Exists(p => p.Connection == conn)) return;
             string master = Loadouts.IsMaster(msg.MasterLoadout) ? msg.MasterLoadout : Loadouts.Kiritsugu;
-            // shortcut: free-for-all, one team per player, spawned in a row; real spawns come with rounds.
-            int index = CountHeroes();
-            var spawnPos = SpawnResolver?.Invoke(index, index) ?? new Vec2(-300f + 300f * index, 0f);
+
+            int team0Count = 0, team1Count = 0;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].HomeUnit.Team == 0) team0Count++; else team1Count++;
+            int team = team0Count <= team1Count ? 0 : 1;
+            int teamSlot = team == 0 ? team0Count : team1Count;
+
+            bool hadPlayers = players.Count > 0;
+            if (!server.Rounds.Enabled) StartServerMatch();
+
+            var spawnPos = SpawnResolver?.Invoke(team, teamSlot)
+                ?? (server.Rounds.Enabled ? server.Rounds.SpawnOf(team) : new Vec2(team == 0 ? -300f : 300f, 0f));
             if (server.Nav != null && server.Nav.IsLoaded)
                 spawnPos = server.Nav.NearestFree(spawnPos, MapNavGrid.ZoneArena);
-            var unit = SpawnHero(index, spawnPos, msg.Loadout, master);
+            var unit = SpawnHero(team, spawnPos, msg.Loadout, master);
             players.Add(new Player { Connection = conn, Unit = unit, HomeUnit = unit });
+
+            if (!hadPlayers)
+            {
+                server.StartRound();
+            }
+            else if (team == 1 && team1Count == 0 && server.Rounds.RoundNumber == 1
+                && server.Rounds.Team0Score == 0 && server.Rounds.Team1Score == 0)
+            {
+                server.ResetFirstRoundForMatchStart();
+            }
+            else
+            {
+                unit.Gold += RoundState.RoundGold;
+            }
+        }
+
+        void StartServerMatch()
+        {
+            var geom = MatchGeometryResolver?.Invoke();
+            var s0 = geom?.team0Spawn ?? new Vec2(-300f, 0f);
+            var s1 = geom?.team1Spawn ?? new Vec2(300f, 0f);
+            var zone = geom?.zoneCenter ?? (s0 + s1) * 0.5f;
+            var shop = geom?.secretShop ?? new Vec2(0f, 500f);
+            server.StartMatch(s0, s1, zone, shop, startRoundImmediately: false);
+            server.Rounds.UniversalShop = CanPreview;
+        }
+
+        void OnMatchAction(NetworkConnection conn, MatchActionBroadcast msg, Channel channel)
+        {
+            if (server == null) return;
+            var player = players.Find(p => p.Connection == conn);
+            if (player == null || player.Unit == null) return;
+            bool changed = (MatchActionKind)msg.Kind switch
+            {
+                MatchActionKind.BuyRelic => server.BuyHeroRelic(player.Unit),
+                MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(player.Unit, msg.Arg0),
+                MatchActionKind.TransferStash => server.TransferStashToInventory(player.Unit),
+                MatchActionKind.SwapItemSlots => server.SwapItemSlots(player.Unit, msg.Arg0, msg.Arg1),
+                _ => false,
+            };
+            if (changed && CanPreview && Client != null && players.Count == 1)
+                RefreshTestControl(player);
         }
 
         // Created by ChatGPT/Codex: retain Ikki's prototype speed; Zenitsu uses the addon's.

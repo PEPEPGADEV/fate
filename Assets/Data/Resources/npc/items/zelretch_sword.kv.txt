@@ -1,0 +1,25 @@
+"DOTAAbilities"
+{
+	"item_zelretch_sword"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/zelretch_sword"
+		"AbilityTextureName" "custom/zelretch_sword"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"custom_cooldown" "360"
+			"empty_refresh_cooldown" "5"
+		}
+	}
+}

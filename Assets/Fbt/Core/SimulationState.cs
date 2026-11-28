@@ -26,6 +26,7 @@ namespace Fbt.Core
             w.Write(wtf);
             // Created by ChatGPT/Codex: preserve moving-attack creation order across snapshots.
             w.Write(nextAttackId);
+            Rounds.Write(w);
             w.Write(units.Count);
             foreach (var u in units)
             {
@@ -49,7 +50,35 @@ namespace Fbt.Core
                 w.Write(u.BaseIntelligence);
                 w.Write(u.MagicResistance);
                 w.Write(u.MasterUnitId);
-                if (u.Kind == UnitKind.Master)
+                if (u.Kind == UnitKind.Hero)
+                {
+                    ushort itemMask = 0;
+                    for (int s = 0; s < u.inventory.Length; s++)
+                        if (!u.inventory[s].IsEmpty) itemMask |= (ushort)(1 << s);
+                    byte ecoFlags = 0;
+                    if (u.Gold != 0) ecoFlags |= 1 << 0;
+                    if (u.GrailShards != 0) ecoFlags |= 1 << 1;
+                    if (u.GrailBoonsMask != 0) ecoFlags |= 1 << 2;
+                    if (u.RoundRevivePending) ecoFlags |= 1 << 3;
+                    if (itemMask != 0) ecoFlags |= 1 << 4;
+                    w.Write(ecoFlags);
+                    if (u.Gold != 0) w.Write(u.Gold);
+                    if (u.GrailShards != 0) w.Write((ushort)System.Math.Clamp(u.GrailShards, 0, ushort.MaxValue));
+                    if (u.GrailBoonsMask != 0) w.Write(u.GrailBoonsMask);
+                    if (itemMask != 0)
+                    {
+                        w.Write(itemMask);
+                        for (int s = 0; s < u.inventory.Length; s++)
+                        {
+                            if ((itemMask & (1 << s)) == 0) continue;
+                            var slot = u.inventory[s];
+                            w.Write((byte)slot.Id);
+                            w.Write(slot.Charges);
+                            w.Write(slot.CooldownRemaining);
+                        }
+                    }
+                }
+                else if (u.Kind == UnitKind.Master)
                 {
                     byte mFlags = (byte)u.MasterState;
                     if (u.MasterUpgraded) mFlags |= 1 << 2;
@@ -248,6 +277,7 @@ namespace Fbt.Core
             wtf = r.ReadBoolean();
             nextAttackId = r.ReadInt32();
             if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
+            Rounds.Read(r);
             int count = r.ReadInt32();
             if (count < units.Count || count > 4096) throw new InvalidDataException($"Bad unit count {count}.");
             for (int i = 0; i < count; i++)
@@ -309,7 +339,30 @@ namespace Fbt.Core
                 int masterId = r.ReadInt32();
                 if (masterId < -1 || masterId >= units.Count) throw new InvalidDataException("Bad master id.");
                 u.MasterUnitId = masterId;
-                if (u.Kind == UnitKind.Master)
+                if (u.Kind == UnitKind.Hero)
+                {
+                    byte ecoFlags = r.ReadByte();
+                    u.Gold = (ecoFlags & (1 << 0)) != 0 ? r.ReadInt32() : 0;
+                    if (u.Gold < 0 || u.Gold > 10_000_000) throw new InvalidDataException("Bad hero gold.");
+                    u.GrailShards = (ecoFlags & (1 << 1)) != 0 ? r.ReadUInt16() : 0;
+                    u.GrailBoonsMask = (ecoFlags & (1 << 2)) != 0 ? r.ReadByte() : (byte)0;
+                    if (u.GrailBoonsMask > 0x0F) throw new InvalidDataException("Bad grail boon mask.");
+                    u.RoundRevivePending = (ecoFlags & (1 << 3)) != 0;
+                    ushort itemMask = (ecoFlags & (1 << 4)) != 0 ? r.ReadUInt16() : (ushort)0;
+                    if ((itemMask & ~((1 << ItemCatalog.TotalSlotCount) - 1)) != 0)
+                        throw new InvalidDataException("Bad inventory mask.");
+                    for (int s = 0; s < u.inventory.Length; s++)
+                    {
+                        if ((itemMask & (1 << s)) == 0) { u.inventory[s].Clear(); continue; }
+                        byte idByte = r.ReadByte();
+                        byte charges = r.ReadByte();
+                        float cd = ReadFiniteNonNegative(r, "item cooldown");
+                        if (idByte == 0 || idByte > (byte)ItemCatalog.MaxItemId)
+                            throw new InvalidDataException("Bad item id.");
+                        u.inventory[s] = new ItemSlot { Id = (ItemId)idByte, Charges = charges, CooldownRemaining = cd };
+                    }
+                }
+                else if (u.Kind == UnitKind.Master)
                 {
                     byte mFlags = r.ReadByte();
                     byte mState = (byte)(mFlags & 0x3);
@@ -496,10 +549,20 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.DefensePierced)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.RelicAcquired)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
-                int ability = ReadAbilityIndexByte(r, units[unitId]);
+                int ability;
+                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired)
+                {
+                    sbyte itemVal = r.ReadSByte();
+                    if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad item event.");
+                    ability = itemVal;
+                }
+                else
+                {
+                    ability = ReadAbilityIndexByte(r, units[unitId]);
+                }
                 DashEnd dashEnd = default;
                 Vector2 pos = default;
                 if (kind == SimEventKind.DashEnd)

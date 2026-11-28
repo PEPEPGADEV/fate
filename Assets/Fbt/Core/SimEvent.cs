@@ -12,6 +12,8 @@ namespace Fbt.Core
         DefenseBlocked,
         DefenseParried,
         DefensePierced,
+        ItemUse,
+        RelicAcquired,
     }
 
     /// <summary>

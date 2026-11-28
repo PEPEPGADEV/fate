@@ -1,0 +1,53 @@
+"DOTAAbilities"
+{
+	// Secret-shop token: FateGameMode:ExchangeRelicToken (inventory_policy.lua) swaps it for the buyer's relic.
+	"item_hero_relic"
+	{
+		"BaseClass" "item_datadriven"
+		"AbilityTextureName" "item_ultimate_scepter"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "10000"
+		"SecretShop" "1"
+		"ItemShopTags" "hard_to_tag"
+		"ItemQuality" "artifact"
+	}
+	// Hero relics (items/hero_relics.lua): soulbound, only obtained through item_hero_relic.
+	// AbilityValues with an ability special's name override that special on the owner.
+	"item_zenitsu_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/zenitsu_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"mark_charge_gain" "1.5"
+		}
+	}
+	"item_ikki_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/ikki_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"duration" "45"
+			"bonus_agility" "60"
+		}
+	}
+}

@@ -47,6 +47,8 @@ namespace Fbt.View
             public float HeadHeight = 2.25f;
             public long SeenDefenseTick = -1;
             public SimEventKind SeenDefenseKind;
+            public long SeenItemUseTick = -1;
+            public long SeenRelicTick = -1;
             // Created by ChatGPT/Codex: a full Q hides the mesh without hiding the unit's ground ring.
             public string Loadout, ZenitsuEffectPath;
             public VfxPlayer.Effect ZenitsuEffect;
@@ -725,6 +727,21 @@ namespace Fbt.View
                                 if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
                             }
                             break;
+                        case SimEventKind.ItemUse:
+                            if (ev.Tick > e.SeenItemUseTick)
+                            {
+                                bool shifted = e.SeenItemUseTick >= 0 && ev.Tick - e.SeenItemUseTick < 6;
+                                e.SeenItemUseTick = ev.Tick;
+                                if (!shifted) DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
+                            }
+                            break;
+                        case SimEventKind.RelicAcquired:
+                            if (ev.Tick > e.SeenRelicTick)
+                            {
+                                e.SeenRelicTick = ev.Tick;
+                                DispatchSimEvent(e, unit, ev, own: true, hidden, boostLook);
+                            }
+                            break;
                     }
                 }
             }
@@ -830,6 +847,26 @@ namespace Fbt.View
                             VfxPlayer.Play(boostLook.BlinkEffect, from, Quaternion.LookRotation(away));
                         }
                     }
+                    break;
+                case SimEventKind.ItemUse:
+                    if (!hidden)
+                    {
+                        var itemId = (ItemId)ev.AbilityIndex;
+                        if (itemId == ItemId.ZelretchSword)
+                        {
+                            var at = e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up;
+                            SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, e.HitLocation, 3f, at, e.Transform.rotation, boneAttachment: e.HitLocation != null);
+                            PlaySound(e, "Items/refresher");
+                        }
+                        else if (itemId == ItemId.HolyGrailAntiStun)
+                        {
+                            PlaySound(e, "Items/black_king_bar");
+                        }
+                    }
+                    break;
+                case SimEventKind.RelicAcquired:
+                    if (!hidden && (ItemId)ev.AbilityIndex == ItemId.ZenitsuRelic)
+                        PlaySound(e, "Items/zenitsu_relic");
                     break;
             }
         }

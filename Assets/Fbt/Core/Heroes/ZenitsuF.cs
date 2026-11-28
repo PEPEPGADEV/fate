@@ -62,6 +62,11 @@ namespace Fbt.Core
         public float GatheredCharge(Unit caster) => Math.Clamp(CastTime - caster.CastRemaining, 0f, MaxCharge);
         protected override float MinCastTime => CastTime - MaxCharge;
 
+        public override bool IsLocked(Simulation sim, Unit caster) =>
+            sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.ZenitsuRelic));
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            !sim.Rounds.Enabled || caster.HasItem(ItemId.ZenitsuRelic);
+
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             points.Clear(); hits.Clear();

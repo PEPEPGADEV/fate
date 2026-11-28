@@ -386,9 +386,24 @@ namespace Fbt.Core
         public int LevelBonus { get; set; }
         public float TeleportRange { get; set; }
         public float TeleportCooldown { get; set; }
+        public bool Used { get; internal set; }
         // Created by ChatGPT/Codex: F's second press uses its own cooldown while the buff lasts.
         public IkkiFF Dash { get; internal set; }
-        protected internal override Ability ActiveForm(Simulation sim, Unit caster) => IkkiCommon.Boosted(caster) && Dash != null ? Dash : this;
+
+        public static IkkiF Of(Unit unit) =>
+            unit?.Loadout == Loadouts.Ikki && unit.Abilities.Count > 4 ? unit.Abilities[4] as IkkiF : null;
+
+        public float EffectiveDuration(Unit caster) =>
+            caster != null && caster.HasItem(ItemId.IkkiRelic) ? ItemCatalog.IkkiRelicDuration : Duration;
+
+        public float EffectiveBonusAgility(Unit caster) =>
+            caster != null && caster.HasItem(ItemId.IkkiRelic) ? ItemCatalog.IkkiRelicBonusAgility : BonusAgility;
+
+        public bool IsAvailable(bool wtf) => !Used || wtf;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(sim.Wtf);
+        public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            IkkiCommon.Boosted(caster) && Dash != null && (!sim.Rounds.Enabled || caster.HasItem(ItemId.IkkiRelic)) ? Dash : this;
 
         public static IkkiF FromData() => new IkkiF
         {
@@ -404,9 +419,15 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, Duration);
+            if (sim.Rounds.Enabled && !sim.Wtf) Used = true;
+            var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, EffectiveDuration(caster));
             if (boost != null) boost.SourceAbility = caster.abilities.IndexOf(this);
         }
+
+        internal override bool HasSnapshotState => Used;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(Used);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster) => Used = r.ReadBoolean();
+        internal override void ResetSnapshotState() => Used = false;
     }
 
     /// <summary>Lua modifier_ikki_combat_boost; its numbers live on the <see cref="IkkiF"/> that gave it.</summary>
@@ -418,11 +439,11 @@ namespace Fbt.Core
         public float BlinkReadyAt { get; internal set; } = float.PositiveInfinity;
 
         IkkiF Boost => (IkkiF)Parent.Abilities[SourceAbility];
-        public override float AgilityBonus => Boost.BonusAgility;
+        public override float AgilityBonus => Boost.EffectiveBonusAgility(Parent);
         public override float MoveSpeedAbsolute => Boost.MoveSpeed;
         public int LevelBonus => Boost.LevelBonus;
         public bool BlinkReady => Remaining <= BlinkReadyAt;
-        public float TotalDuration => Boost.Duration;
+        public float TotalDuration => Boost.EffectiveDuration(Parent);
         public float TeleportRange => Boost.TeleportRange;
         public float BlinkCooldownDuration => Boost.TeleportCooldown;
         public float BlinkCooldownRemaining => BlinkReady ? 0f : Math.Max(0f, Remaining - BlinkReadyAt);

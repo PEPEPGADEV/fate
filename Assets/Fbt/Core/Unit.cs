@@ -9,6 +9,7 @@ namespace Fbt.Core
         internal readonly List<Modifier> modifiers = new List<Modifier>();
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
+        internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
         Vector2? moveTarget;
         float baseTimeScale = 1f;
         float effectiveTimeScale = 1f;
@@ -45,6 +46,41 @@ namespace Fbt.Core
         public bool MasterEmpowered { get; set; }
         public bool MasterIsLenCat { get; internal set; }
         public bool MasterCastFacingLocked { get; internal set; }
+        public int Gold { get; set; }
+        public int GrailShards { get; set; }
+        public byte GrailBoonsMask { get; internal set; }
+        public bool RoundRevivePending { get; set; }
+        public ReadOnlySpan<ItemSlot> Inventory => inventory;
+        public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
+
+        public bool HasGrailBoon(int boon) =>
+            boon >= 1 && boon <= RoundState.GrailBoonCount && (GrailBoonsMask & (1 << (boon - 1))) != 0;
+
+        public bool HasItem(ItemId id) => FindItemSlot(id) >= 0;
+
+        public int FindItemSlot(ItemId id)
+        {
+            if (id == ItemId.None) return -1;
+            for (int i = 0; i < inventory.Length; i++)
+                if (inventory[i].Id == id) return i;
+            return -1;
+        }
+
+        public int FindOpenSlot(bool includeStash)
+        {
+            int limit = includeStash ? ItemCatalog.TotalSlotCount : ItemCatalog.MainSlotCount;
+            for (int i = 0; i < limit; i++)
+                if (inventory[i].IsEmpty) return i;
+            return -1;
+        }
+
+        public int FindOpenStashSlot()
+        {
+            for (int i = ItemCatalog.MainSlotCount; i < ItemCatalog.TotalSlotCount; i++)
+                if (inventory[i].IsEmpty) return i;
+            return -1;
+        }
+
         /// <summary>Key in <see cref="Loadouts"/>, or null.</summary>
         public string Loadout { get; private set; }
         internal void SetLoadout(string loadout) => Loadout = loadout;

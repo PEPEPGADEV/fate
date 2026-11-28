@@ -54,8 +54,21 @@ namespace Fbt.Core
 
         public override bool IsCombo => true;
         public override float RangeHint => PushRadius;
-        protected internal override bool CanCast(Simulation sim, Unit caster) => IkkiCommon.Boosted(caster);
+        public override bool IsLocked(Simulation sim, Unit caster) =>
+            sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.IkkiRelic));
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            IkkiCommon.Boosted(caster) && (!sim.Rounds.Enabled || caster.HasItem(ItemId.IkkiRelic));
         internal override bool IsComboAnchoredActive(Unit caster) => caster.IsAlive && caster.Casting == this;
+
+        internal override void ForceEndCombo(Simulation sim, Unit caster)
+        {
+            if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
+            if (caster.modifiers.RemoveAll(m => m is IkkiComboTimeSlowModifier) > 0)
+            {
+                caster.modifiers.RemoveAll(m => m is CombatBoostModifier);
+                sim.SyncTimeScales();
+            }
+        }
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

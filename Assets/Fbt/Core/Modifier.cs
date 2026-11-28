@@ -278,6 +278,26 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Holy Grail Shard of Anti-Magic buff: rejects new stuns for 7 s without dispelling existing stuns.</summary>
+    public sealed class AntiStunModifier : Modifier
+    {
+        public float TotalDuration { get; internal set; } = 7f;
+
+        public static AntiStunModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is AntiStunModifier a) return a;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w) => w.Write(TotalDuration);
+        internal override void Read(BinaryReader r)
+        {
+            TotalDuration = r.ReadSingle();
+            if (!(TotalDuration > 0f) || float.IsInfinity(TotalDuration))
+                throw new InvalidDataException("Bad anti-stun modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -300,6 +320,7 @@ namespace Fbt.Core
             Register<RevokeModifier>();
             Register<IlyasvielBlessingModifier>();
             Register<LenJuggleModifier>();
+            Register<AntiStunModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

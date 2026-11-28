@@ -138,6 +138,29 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   (`Loadouts.HeraclesSummon`) and `LenCatDash` advance on the Master's clock.
   `Simulation.TweenProjectileDirection` curves `RinBarrage` projectiles, and
   `Simulation.OnRoundStart` resets downed/active Masters between rounds.
+<!-- Created by ChatGPT/Codex. -->
+- Rounds, Match Economy, Holy Grail, and Core Items (`Assets/Fbt/Core/Match`):
+  `Simulation.Rounds` (`RoundState`, serialized behind 1 bool when disabled) tracks round
+  number, 120 s timer (`RoundState.RoundDuration`, `RoundState.NoTimeLimit`), team scores to
+  `RoundState.RoundWinTarget` (12), 7 s per-team defeat confirmation (`RoundState.DefeatConfirmDuration`,
+  cancelled if any hero is alive or `Unit.RoundRevivePending`), midpoint capture zone
+  (`RoundState.DefaultZoneRadius` 1200 u, `RoundState.ZoneCaptureTime` 15 s uncontested,
+  no decay, `Unit.IsComboProtected` ignored), and shop zones (`Simulation.IsInBaseShop`
+  at team spawn, `Simulation.IsInSecretShop` at `MapMetadata.SecretShop`, or anywhere when
+  `RoundState.UniversalShop` is on in solo training). Each `Simulation.StartRound` awards
+  `RoundState.RoundGold` (2500), revives dead heroes at team spawn, resets `once_per_round`
+  abilities (`IkkiF`, `ZenitsuD`) and Masters, and grants Holy Grail shards at
+  `RoundState.GrailGrantRound` (round 6: 2 for Kiritsugu, 1 for others). `Simulation.EndRound`
+  force-ends active combos (`Ability.ForceEndCombo`), teleports living heroes to spawn and
+  heals 50% max HP. Heroes hold 6 main + 6 stash `ItemSlot`s (`Unit.Inventory`, `ItemId`,
+  `ItemCatalog` read from `Assets/Data/Resources/npc/items`), with `Simulation.BuyHeroRelic`,
+  `Simulation.SyncZelretchSword`, `Simulation.TransferStashToInventory`, `Simulation.SwapItemSlots`,
+  `Simulation.SpendHolyGrailShard` (4 boons: +25 stats, `ItemId.HolyGrailAntiStun` / `AntiStunModifier`,
+  Empowered Seals, Master Upgrade), and 60 Hz `OrderKind.UseItem` (`Simulation.UseItem`).
+  Relics gate `IkkiCombo`, `IkkiFF`, `ZenitsuF` and `ZenitsuCombo` (`Ability.IsLocked`) when
+  `RoundState.Enabled` is true, override `IkkiF.EffectiveDuration`/`IkkiF.EffectiveBonusAgility`
+  and `ZenitsuD.EffectiveMarkChargeGain`, and `ZenitsuCombo` targets living heroes inside the
+  capture zone during round matches.
 - `Loadouts`: abilities and attributes a unit spawns with, by key (`Loadouts.Ikki`,
   `Loadouts.Zenitsu`, `Loadouts.PlayableMasters`); the key travels in snapshots. Numbers
   come from `HeroData` (DOTAUnits and DOTAHeroes blocks).
@@ -201,6 +224,7 @@ the tick rate from `Simulation.TickRate`.
 | Broadcast | Direction | Content |
 |---|---|---|
 | `HeroSelectionBroadcast` | client → server, reliable once after authentication | chosen hero and Master loadouts |
+| `MatchActionBroadcast` | client → server, reliable on UI action | `MatchActionKind` (Relic purchase, Holy Grail boon, stash transfer/swap) |
 | `InputBroadcast` | client → server, every tick | `InputPacket`: the newest unacked frames (seq, order, view tick) |
 | `SnapshotBroadcast` | server → each client, every `SnapshotChunks.TicksPerSnapshot` ticks (30 Hz) | one `SnapshotChunks` chunk of the full state, ack, own unit id |
 

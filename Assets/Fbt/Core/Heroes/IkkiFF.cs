@@ -52,7 +52,8 @@ namespace Fbt.Core
             if (unit != null) foreach (var a in unit.Abilities) if (a is IkkiFF dash) return dash;
             return null;
         }
-        protected internal override bool CanCast(Simulation sim, Unit caster) => IkkiCommon.Boosted(caster);
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            IkkiCommon.Boosted(caster) && (!sim.Rounds.Enabled || caster.HasItem(ItemId.IkkiRelic));
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {

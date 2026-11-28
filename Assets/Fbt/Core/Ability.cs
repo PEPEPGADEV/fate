@@ -132,6 +132,7 @@ namespace Fbt.Core
         internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }
         internal virtual void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt) { }
         internal virtual void FollowMasterMotion(Simulation sim, Unit master) { }
+        internal virtual void ForceEndCombo(Simulation sim, Unit caster) { }
 
         public virtual int BaseCombatLevel => 0;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
@@ -143,6 +144,7 @@ namespace Fbt.Core
         public virtual bool IsCombo => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
+        public virtual bool IsLocked(Simulation sim, Unit caster) => false;
         public virtual bool AimOnHudClick => RequiresUnitTarget;
         public virtual bool CastCountsUp => false;
         public virtual float CastFraction(Unit caster)

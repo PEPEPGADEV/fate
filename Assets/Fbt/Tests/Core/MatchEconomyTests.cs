@@ -1,0 +1,595 @@
+// Created by ChatGPT/Codex.
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Fbt.Vfx;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+using Vector2 = System.Numerics.Vector2;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class MatchEconomyTests
+    {
+        const string HeroRoot = "Assets/Data/Resources/npc/heroes/";
+        const string MasterRoot = "Assets/Data/Resources/npc/masters/";
+        const string ItemRoot = "Assets/Data/Resources/npc/items/";
+        const string VfxRoot = "Assets/Art/Vfx/Resources/vfx/";
+
+        Simulation sim;
+
+        [OneTimeSetUp]
+        public static void LoadAllMatchData()
+        {
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
+                HeroData.Load(File.ReadAllText(MasterRoot + file + ".kv.txt"));
+            foreach (string file in new[] { "hero_relics", "holy_grail_anti_stun", "zelretch_sword" })
+                HeroData.Load(File.ReadAllText(ItemRoot + file + ".kv.txt"));
+        }
+
+        [SetUp]
+        public void SetUp() => sim = new Simulation();
+
+        void Run(double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        static byte[] Snapshot(Simulation s)
+        {
+            var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) s.WriteState(w);
+            return ms.ToArray();
+        }
+
+        static void Restore(Simulation s, byte[] bytes)
+        {
+            using (var r = new BinaryReader(new MemoryStream(bytes))) s.ReadState(r);
+        }
+
+        (Unit hero, Unit master) SpawnPair(int team, Vector2 pos, string heroLoadout, string masterLoadout, float speed = 300f, float maxHp = 2000f)
+        {
+            var hero = sim.Spawn(team, pos, maxHp, speed, heroLoadout);
+            var master = sim.SpawnMaster(hero, masterLoadout);
+            return (hero, master);
+        }
+
+        void WalkTo(Unit u, Vector2 target)
+        {
+            float dist = Vector2.Distance(u.Position, target);
+            sim.IssueMove(u, target);
+            Run(dist / System.Math.Max(100f, u.CurrentMoveSpeed) + 0.15);
+        }
+
+        [Test]
+        public void RoundStart_GrantsGold_ResetsOncePerRound_AndRevivesDeadHeroes()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+
+            sim.StartMatch(s0, s1, Vector2.Zero, new Vector2(0f, 1500f));
+            Assert.IsTrue(sim.Rounds.Enabled);
+            Assert.IsTrue(sim.Rounds.Active);
+            Assert.AreEqual(1, sim.Rounds.RoundNumber);
+            Assert.AreEqual(RoundState.RoundDuration, sim.Rounds.Remaining, 0.01f);
+            Assert.AreEqual(RoundState.RoundGold, ikki.Gold);
+            Assert.AreEqual(RoundState.RoundGold, zen.Gold);
+
+            // Once-per-round: Ikki F can be cast once in round 1, then locks until round 2.
+            var ikkiF = IkkiF.Of(ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(1.6);
+            Assert.IsTrue(ikkiF.Used);
+            Assert.IsTrue(ikkiF.IsExhausted(sim, ikki));
+            Assert.IsFalse(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)), "Ikki F is once per round");
+
+            // Kill Zenitsu, then end round -> next round revives Zenitsu and resets once-per-round.
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Assert.IsFalse(zen.IsAlive);
+            sim.EndRound(0);
+            sim.Step(); // PendingNextRound -> StartRound
+
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.IsTrue(zen.IsAlive);
+            Assert.AreEqual(zen.MaxHealth, zen.Health, 0.01f);
+            Assert.AreEqual(RoundState.RoundGold * 2, ikki.Gold);
+            Assert.IsFalse(ikkiF.Used);
+            Assert.IsFalse(ikkiF.IsExhausted(sim, ikki));
+        }
+
+        [Test]
+        public void DefeatConfirmation_WaitsSevenSeconds_CancelsOnRevivePending_DrawsOnMutualWipeAndTimeout()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Kill team 1 -> 7s defeat confirmation timer starts.
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Assert.AreEqual(RoundState.DefeatConfirmDuration, sim.Rounds.DefeatRemaining1, 0.01f);
+            Assert.IsTrue(sim.Rounds.TryGetActiveDefeatCountdown(out int losing, out float rem));
+            Assert.AreEqual(1, losing);
+            Assert.AreEqual(7f, rem, 0.05f);
+
+            // Revive pending cancels defeat timer.
+            zen.RoundRevivePending = true;
+            sim.Step();
+            Assert.Less(sim.Rounds.DefeatRemaining1, 0f);
+            zen.RoundRevivePending = false;
+
+            // Fresh round: kill team 1 and let 7s expire -> team 0 wins.
+            sim.RestartRound();
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Run(6.5);
+            Assert.AreEqual(0, sim.Rounds.Team0Score, "Still inside 7s confirm window");
+            Run(0.7);
+            Assert.AreEqual(1, sim.Rounds.Team0Score, "Team 0 awarded win after 7s");
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+
+            // Mutual wipe -> draw (no score increment).
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Run(1.0);
+            sim.ApplyDamage(zen, ikki, 9999f);
+            Run(6.5);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
+
+            // Timeout (120s) -> draw.
+            Run(120.2);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.AreEqual(4, sim.Rounds.RoundNumber);
+
+            // Win target 12 ends match.
+            for (int i = 0; i < 11; i++) sim.AddRoundWin(0);
+            Assert.IsTrue(sim.Rounds.MatchEnded);
+            Assert.AreEqual(0, sim.Rounds.MatchWinner);
+            Assert.IsFalse(sim.Rounds.Active);
+        }
+
+        [Test]
+        public void CaptureZone_WinsAtFifteenSeconds_FreezesContested_IgnoresComboProtected_AndNoDecay()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 4000f, maxHp: 50000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f, maxHp: 50000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Team 0 stands in zone for 8s.
+            Run(8.0);
+            Assert.AreEqual(8f, sim.Rounds.ZoneProgress0, 0.1f);
+            Assert.IsFalse(sim.Rounds.ZoneContested);
+
+            // Leave zone -> progress does not decay.
+            WalkTo(ikki, s0);
+            float progressAfterLeave = sim.Rounds.ZoneProgress0;
+            Run(2.0);
+            Assert.AreEqual(progressAfterLeave, sim.Rounds.ZoneProgress0, 0.05f, "Capture progress must not decay");
+
+            // Both teams inside -> contested, neither gains progress.
+            sim.IssueMove(ikki, new Vector2(-100f, 0f));
+            sim.IssueMove(zen, new Vector2(100f, 0f));
+            Run(1.0);
+            float p0BeforeContest = sim.Rounds.ZoneProgress0;
+            float p1BeforeContest = sim.Rounds.ZoneProgress1;
+            Run(2.0);
+            Assert.IsTrue(sim.Rounds.ZoneContested);
+            Assert.AreEqual(p0BeforeContest, sim.Rounds.ZoneProgress0, 0.05f);
+            Assert.AreEqual(p1BeforeContest, sim.Rounds.ZoneProgress1, 0.05f);
+
+            // Zenitsu enters protected combo flight -> cannot contest, Team 0 finishes capture and wins!
+            Assert.IsTrue(sim.GiveHeroRelic(zen));
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(9, Vector2.Zero))); // Zenitsu G combo
+            Run(3.5); // charge (3s) + launch into sky -> IsComboProtected
+            Assert.IsTrue(zen.IsComboProtected);
+            Run(8.0);
+
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.AreEqual(0f, sim.Rounds.ZoneProgress0, 0.01f);
+        }
+
+        [Test]
+        public void RoundEnd_ForcesCombosToEnd_TeleportsToSpawn_AndHealsHalfMaxHp()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, new Vector2(400f, 400f), Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, new Vector2(700f, 400f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.IsTrue(sim.GiveHeroRelic(ikki));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // F
+            Run(1.6);
+            // Drop Ikki to 20% HP so Ikki G time slow is strong, then activate G combo.
+            sim.ApplyDamage(zen, ikki, ikki.MaxHealth * 0.8f);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero))); // G combo
+            Run(5.2);
+            Assert.Less(sim.GlobalTimeScale, 0.99f, "Ikki G time slow is active");
+
+            float hpBeforeEnd = ikki.Health;
+
+            sim.EndRound(0);
+            Assert.AreEqual(1f, sim.GlobalTimeScale, 0.001f, "Combo force-ended on round end");
+            Assert.IsNull(IkkiComboTimeSlowModifier.Of(ikki));
+            Assert.Less(Vector2.Distance(ikki.Position, s0), 5f, "Returned to team spawn");
+            Assert.AreEqual(hpBeforeEnd + ikki.MaxHealth * 0.5f, ikki.Health, 1f, "Healed by 50% max HP");
+        }
+
+        [Test]
+        public void HolyGrail_RoundSixGrantsShards_KiritsuguGetsTwo_AndAllFourBoonsWorkOnce()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, kiri) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, rin) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            for (int r = 2; r <= 6; r++)
+            {
+                sim.EndRound(-1);
+                sim.Step();
+            }
+            Assert.AreEqual(6, sim.Rounds.RoundNumber);
+            Assert.AreEqual(2, ikki.GrailShards, "Kiritsugu grants 2 Holy Grail shards at round 6");
+            Assert.AreEqual(1, zen.GrailShards, "Other masters grant 1 Holy Grail shard at round 6");
+
+            // Give Ikki 2 more shards so we can test all 4 boons.
+            sim.AddHolyGrailShards(ikki, 2);
+            float baseStr = ikki.BaseStrength, baseAgi = ikki.BaseAgility, baseInt = ikki.BaseIntelligence;
+
+            // Boon 1: +25 all stats.
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonStats));
+            Assert.AreEqual(baseStr + 25f, ikki.BaseStrength, 0.01f);
+            Assert.AreEqual(baseAgi + 25f, ikki.BaseAgility, 0.01f);
+            Assert.AreEqual(baseInt + 25f, ikki.BaseIntelligence, 0.01f);
+            Assert.IsFalse(sim.SpendHolyGrailShard(ikki, RoundState.BoonStats), "Each boon can only be taken once");
+
+            // Boon 2: Anti-Stun item (3 charges).
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
+            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
+            Assert.GreaterOrEqual(antiSlot, 0);
+            Assert.AreEqual(3, ikki.Inventory[antiSlot].Charges);
+
+            // Boon 3: Empowered Seals.
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonEmpoweredSeals));
+            Assert.IsTrue(kiri.MasterEmpowered);
+
+            // Boon 4: Master Upgrade.
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonMasterUpgrade));
+            Assert.IsTrue(kiri.MasterUpgraded);
+            Assert.AreEqual(0, ikki.GrailShards);
+
+            // Full inventory + stash rejects Boon 2 without consuming shard.
+            sim.AddHolyGrailShards(zen, 1);
+            for (int s = 0; s < ItemCatalog.TotalSlotCount; s++)
+                sim.TryAddItem(zen, ItemId.IkkiRelic, preferMain: true);
+            int shardsBefore = zen.GrailShards;
+            Assert.IsFalse(sim.SpendHolyGrailShard(zen, RoundState.BoonAntiStun));
+            Assert.AreEqual(shardsBefore, zen.GrailShards, "Shard must not be consumed if item cannot fit");
+        }
+
+        [Test]
+        public void AntiStunItem_BlocksNewStuns_PreservesExistingStun_AndDeletesOnLastCharge()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            sim.AddHolyGrailShards(ikki, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
+            int slot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
+
+            // Use charge 1 via Order.UseItem.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
+            Assert.IsTrue(ikki.IsAntiStunned);
+            Assert.AreEqual(2, ikki.Inventory[slot].Charges);
+            Assert.AreEqual(ItemCatalog.AntiStunCooldown, ikki.Inventory[slot].CooldownRemaining, 0.05f);
+
+            // New stun is rejected while AntiStunModifier is active.
+            Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, zen, 2f));
+            Assert.IsFalse(ikki.IsStunned);
+
+            // Expires after 7s -> stuns work again.
+            Run(7.1);
+            Assert.IsFalse(ikki.IsAntiStunned);
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(ikki, zen, 1f));
+            Assert.IsTrue(ikki.IsStunned);
+            Assert.IsFalse(sim.Apply(ikki, Order.UseItem(slot)), "Cannot use item while stunned");
+
+            // Wait out stun + cooldown, use 2nd and 3rd charges -> last charge removes item.
+            Run(8.2);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
+            Assert.AreEqual(1, ikki.Inventory[slot].Charges);
+            Run(15.2);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
+            Assert.IsTrue(ikki.Inventory[slot].IsEmpty, "Last charge removes item_holy_grail_anti_stun");
+        }
+
+        [Test]
+        public void HeroRelic_RequiresSecretShopAndGold_UnlocksAbilitiesAndOverridesStats()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var secret = new Vector2(0f, 1500f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 4000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f);
+            sim.StartMatch(s0, s1, Vector2.Zero, secret);
+
+            // Relic locks Ikki G / F-F and Zenitsu F / G during matches.
+            Assert.IsTrue(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
+            Assert.IsTrue(ZenitsuF.Of(zen).IsLocked(sim, zen));
+            Assert.IsTrue(ZenitsuCombo.Of(zen).IsLocked(sim, zen));
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(4, Vector2.Zero)), "Zenitsu F locked without relic");
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(9, Vector2.Zero)), "Zenitsu G locked without relic");
+
+            // Ikki F without relic has base duration/agility and does not swap to F-F.
+            var ikkiF = IkkiF.Of(ikki);
+            float baseDur = ikkiF.Duration;
+            float baseAgi = ikkiF.BonusAgility;
+            Assert.AreEqual(baseDur, ikkiF.EffectiveDuration(ikki), 0.01f);
+            Assert.AreEqual(baseAgi, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
+
+            // Cannot buy outside Secret Shop or without 10000 gold.
+            ikki.Gold = 10000;
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Outside Secret Shop");
+            WalkTo(ikki, secret);
+            ikki.Gold = 9999;
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Not enough gold");
+
+            // Buy relic at Secret Shop.
+            ikki.Gold = 10000;
+            Assert.IsTrue(sim.BuyHeroRelic(ikki));
+            Assert.AreEqual(0, ikki.Gold);
+            Assert.IsTrue(ikki.HasItem(ItemId.IkkiRelic));
+            Assert.IsFalse(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
+            Assert.AreEqual(45f, ikkiF.EffectiveDuration(ikki), 0.01f);
+            Assert.AreEqual(60f, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Cannot buy duplicate relic");
+
+            // F swaps to F-F now that Ikki has his relic.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(1.6);
+            Assert.IsInstanceOf<IkkiFF>(sim.ActiveForm(ikki, 4));
+
+            // Zenitsu relic unlocks F/G and boosts mark charge gain from 0 to 1.5.
+            Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
+            WalkTo(zen, secret);
+            zen.Gold = 10000;
+            Assert.IsTrue(sim.BuyHeroRelic(zen));
+            Assert.IsFalse(ZenitsuF.Of(zen).IsLocked(sim, zen));
+            Assert.IsFalse(ZenitsuCombo.Of(zen).IsLocked(sim, zen));
+            Assert.AreEqual(1.5f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
+        }
+
+        [Test]
+        public void ZelretchSword_AutoSyncsWithRin_RefreshesBaseAndUpgradedCooldowns()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, rin) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Rin);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            int swordSlot = ikki.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(swordSlot, 0, "Rin automatically grants Zelretch Sword");
+
+            // Switching master removes and restores the sword.
+            sim.SetMasterLoadout(rin, Loadouts.Kiritsugu);
+            Assert.IsFalse(ikki.HasItem(ItemId.ZelretchSword));
+            sim.SetMasterLoadout(rin, Loadouts.Rin);
+            swordSlot = ikki.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(swordSlot, 0);
+
+            // Base Rin: cast Q, F, G (with relic), and Anti-Stun so all have real cooldowns.
+            Assert.IsTrue(sim.GiveHeroRelic(ikki));
+            sim.AddHolyGrailShards(ikki, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
+            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // F (once per round)
+            Run(1.6);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero))); // G combo (puts G on long CD)
+            Run(5.2);
+            sim.ForceEndHeroCombos(ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(-1900f, 0f)))); // Q
+            Run(0.7);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(antiSlot))); // Anti-Stun (15s CD)
+
+            float comboCdBefore = IkkiCombo.Of(ikki).CooldownRemaining;
+            Assert.Greater(comboCdBefore, 10f);
+            Assert.Greater(ikki.Abilities[0].CooldownRemaining, 0.5f);
+            Assert.Greater(ikki.Inventory[antiSlot].CooldownRemaining, 10f);
+
+            // Base sword refreshes Q and Anti-Stun, leaves G and F.Used untouched, sets sword CD to 360s.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, 0.001f);
+            Assert.AreEqual(0f, ikki.Inventory[antiSlot].CooldownRemaining, 0.001f);
+            Assert.AreEqual(comboCdBefore, IkkiCombo.Of(ikki).CooldownRemaining, 0.1f, "Base sword does not refresh combo");
+            Assert.IsTrue(IkkiF.Of(ikki).Used, "Base sword does not reset once_per_round");
+            Assert.AreEqual(360f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
+
+            // Upgraded Rin: refreshes combo + once_per_round, CD = sum of refreshed CDs (or 5s when empty).
+            rin.MasterUpgraded = true;
+            sim.Wtf = true;
+            sim.Wtf = false; // resets all CDs + F.Used
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // F
+            Run(1.6);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero))); // G
+            Run(5.2);
+            sim.ForceEndHeroCombos(ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(-1900f, 0f)))); // Q
+            Run(0.5);
+
+            float expectedSum = 0f;
+            for (int i = 0; i < ikki.Abilities.Count; i++) expectedSum += ikki.Abilities[i].CooldownRemaining;
+            Assert.Greater(expectedSum, 10f);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, 0.001f);
+            Assert.AreEqual(0f, IkkiCombo.Of(ikki).CooldownRemaining, 0.001f);
+            Assert.IsFalse(IkkiF.Of(ikki).Used, "Upgraded Rin sword resets once_per_round");
+            Assert.AreEqual(expectedSum, ikki.Inventory[swordSlot].CooldownRemaining, 0.1f, "CD = sum of refreshed CDs");
+
+            // Empty refresh -> 5s CD.
+            sim.Wtf = true;
+            sim.Wtf = false;
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
+            Assert.AreEqual(5f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
+        }
+
+        [Test]
+        public void InventoryStash_TransferAndSwapRequireBaseShop()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 4000f);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.IkkiRelic, preferMain: true)); // slot 0
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.HolyGrailAntiStun, preferMain: false)); // stash slot 6
+            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[6].Id);
+
+            // Outside base shop: main-to-main swap works, stash ops fail.
+            Assert.IsFalse(sim.IsInBaseShop(ikki));
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 1));
+            Assert.AreEqual(ItemId.IkkiRelic, ikki.Inventory[1].Id);
+            Assert.IsFalse(sim.TransferStashToInventory(ikki));
+            Assert.IsFalse(sim.SwapItemSlots(ikki, 1, 6));
+
+            // Inside base shop: transfer and stash swap work.
+            WalkTo(ikki, s0);
+            Assert.IsTrue(sim.IsInBaseShop(ikki));
+            Assert.IsTrue(sim.TransferStashToInventory(ikki));
+            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[0].Id);
+            Assert.IsTrue(ikki.Inventory[6].IsEmpty);
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 6));
+            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[6].Id);
+        }
+
+        [Test]
+        public void SnapshotAndInputPacket_RoundTripMatchEconomyAndUseItem()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var secret = new Vector2(0f, 1500f);
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Rin);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero, secret);
+
+            sim.AddHolyGrailShards(ikki, 2);
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
+            Assert.IsTrue(sim.GiveHeroRelic(ikki));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.HolyGrailAntiStun, preferMain: false));
+            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(antiSlot)));
+            Run(3.0);
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Run(1.0);
+
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+
+            Assert.IsTrue(mirror.Rounds.Enabled);
+            Assert.AreEqual(sim.Rounds.RoundNumber, mirror.Rounds.RoundNumber);
+            Assert.AreEqual(sim.Rounds.ZoneProgress0, mirror.Rounds.ZoneProgress0, 0.001f);
+            Assert.AreEqual(sim.Rounds.DefeatRemaining1, mirror.Rounds.DefeatRemaining1, 0.001f);
+            var mIkki = mirror.GetUnit(ikki.Id);
+            Assert.AreEqual(ikki.Gold, mIkki.Gold);
+            Assert.AreEqual(ikki.GrailShards, mIkki.GrailShards);
+            Assert.AreEqual(ikki.GrailBoonsMask, mIkki.GrailBoonsMask);
+            Assert.IsTrue(mIkki.IsAntiStunned);
+            Assert.IsTrue(mIkki.HasItem(ItemId.IkkiRelic));
+            Assert.IsTrue(mIkki.HasItem(ItemId.ZelretchSword));
+            Assert.AreEqual(ItemId.HolyGrailAntiStun, mIkki.Inventory[6].Id);
+
+            // InputPacket preserves OrderKind.UseItem.
+            var frames = new List<InputFrame> { new InputFrame(7, Order.UseItem(3), 12.5) };
+            var packet = InputPacket.Write(frames);
+            var decoded = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(packet, decoded));
+            Assert.AreEqual(1, decoded.Count);
+            Assert.AreEqual(OrderKind.UseItem, decoded[0].Order.Kind);
+            Assert.AreEqual(3, decoded[0].Order.AbilityIndex);
+        }
+
+        [Test]
+        public void RefresherVfx_LoadsAndStepsWithZeroUnsupportedClasses()
+        {
+            const string path = "particles/items2_fx/refresher.vpcf";
+            var defs = new Dictionary<string, ParticleSystemDefinition>();
+            ParticleSystemDefinition Load(string p)
+            {
+                if (defs.TryGetValue(p, out var found)) return found;
+                Assert.IsTrue(File.Exists(VfxRoot + p + ".txt"), "Missing imported effect: " + p);
+                defs[p] = null;
+                return defs[p] = new ParticleSystemDefinition(p, File.ReadAllText(VfxRoot + p + ".txt"), Load);
+            }
+
+            KvAudit.Enabled = true;
+            try
+            {
+                var system = new Fbt.Vfx.ParticleSystem(Load(path), 42);
+                foreach (var def in defs.Values.Where(d => d != null))
+                {
+                    Assert.IsEmpty(def.Unsupported, def.Path + " unsupported classes");
+                    foreach (Match texture in Regex.Matches(File.ReadAllText(VfxRoot + def.Path + ".txt"), "resource:\"([^\"]+\\.vtex)\""))
+                        Assert.IsTrue(File.Exists(VfxRoot + texture.Groups[1].Value.Replace(".vtex", ".png")), def.Path + " missing tex: " + texture.Value);
+                    foreach (string list in ParticleSystemDefinition.FunctionLists)
+                        foreach (var data in new Kv(def.Source).List(list).OfType<Dictionary<string, object>>())
+                        {
+                            var kv = new Kv(data);
+                            if (!Functions.IsSupported(kv.Str("_class")) || kv.Bool("m_bDisableOperator")) continue;
+                            Assert.IsEmpty(KvAudit.Unread(data).ToArray(), def.Path + " " + kv.Str("_class"));
+                        }
+                }
+
+                system.SetControlPoint(0, ControlPoint.At(new Vector3(0f, 0f, 100f)));
+                int maxParticles = 0;
+                for (int i = 0; i < 60; i++)
+                {
+                    system.Step(Simulation.TickDt);
+                    maxParticles = System.Math.Max(maxParticles, CountFiniteParticles(system));
+                }
+                Assert.Greater(maxParticles, 0, "refresher.vpcf + C_INIT_CreateSpiralSphere must emit live finite particles");
+            }
+            finally
+            {
+                KvAudit.Enabled = false;
+            }
+        }
+
+        static int CountFiniteParticles(Fbt.Vfx.ParticleSystem sys)
+        {
+            var pos = sys.Particles.Vectors(Field.Position);
+            int total = sys.Particles.Count;
+            for (int i = 0; i < sys.Particles.Count; i++)
+            {
+                var p = pos[i];
+                Assert.IsTrue(float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z));
+            }
+            for (int c = 0; c < sys.Children.Count; c++)
+                total += CountFiniteParticles(sys.Children[c]);
+            return total;
+        }
+    }
+}

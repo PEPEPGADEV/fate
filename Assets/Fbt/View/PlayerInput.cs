@@ -25,6 +25,7 @@ namespace Fbt.View
         bool controllingMaster;
 
         static readonly Plane Ground = new Plane(Vector3.up, Vector3.zero);
+        static readonly Key[] ItemHotkeys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
 
         public int ArmedSlot => armedSlot >= 0 ? armedSlot : releaseAimSlot;
         public bool IsAttackArmed => attackArmed;
@@ -212,6 +213,18 @@ namespace Fbt.View
                         TryCastSlot(world, own, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster);
                     }
                 }
+                if (keyboard != null)
+                {
+                    for (int i = 0; i < ItemHotkeys.Length; i++)
+                    {
+                        var key = ItemHotkeys[i];
+                        if (!keyboard[key].wasPressedThisFrame) continue;
+                        bool claimedBySlot = false;
+                        for (int s = 0; s < GameSettings.SlotCount; s++)
+                            if (settings.GetSlotBind(s).Key == key) { claimedBySlot = true; break; }
+                        if (!claimedBySlot) ClickItemSlot(i);
+                    }
+                }
             }
 
             UpdateOverlays(world, own, controlled, slots, settings, mousePos, overWorld, worldInput, point);
@@ -250,6 +263,20 @@ namespace Fbt.View
                         net.QueueOrder(Order.Move(point).WithMaster(forMaster), continuous: !rmbDown);
                 }
             }
+        }
+
+        internal void ClickItemSlot(int slot)
+        {
+            var world = net.Client?.World;
+            var own = net.Client?.OwnUnit;
+            if (world == null || own == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
+            var item = own.Inventory[slot];
+            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return;
+            if (!own.IsAlive) { hud?.NotifySlotRejected(-1, "ГЕРОЙ ПОГИБ"); return; }
+            if (own.IsStunned) { hud?.NotifySlotRejected(-1, "ОГЛУШЕНИЕ"); return; }
+            if (own.IsSilenced) { hud?.NotifySlotRejected(-1, "БЕЗМОЛВИЕ"); return; }
+            if (!item.IsReady) { hud?.NotifySlotRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
+            net.QueueOrder(Order.UseItem(slot));
         }
 
         internal void ClickHudSlot(int slot)
@@ -394,6 +421,7 @@ namespace Fbt.View
 
             if (own.IsStunned) { hud?.NotifySlotRejected(slot, "ОГЛУШЕНИЕ"); return false; }
             if (own.IsSilenced) { hud?.NotifySlotRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            if (active.IsLocked(world, own)) { hud?.NotifySlotRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
             if (active.IsExhausted(world, own)) { hud?.NotifySlotRejected(slot, "ИСЧЕРПАНО"); return false; }
             if (!active.IsReady && !(active is IkkiBookDash bd && bd.CanRecastNow(own)) && own.Casting != active)
             {

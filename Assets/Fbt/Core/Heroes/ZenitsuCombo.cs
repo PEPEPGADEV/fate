@@ -75,11 +75,18 @@ namespace Fbt.Core
             LightningDamage = V("zone_lightning_damage_multiplier"); LightningStun = V("zone_lightning_stun_duration");
         }
 
-        // shortcut: G is available on spawn until the relic/item unlock system exists.
         public static ZenitsuCombo FromData() => new ZenitsuCombo();
         public static ZenitsuCombo Of(Unit unit) => unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuCombo)unit.Abilities[9] : null;
-        protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
+        public override bool IsLocked(Simulation sim, Unit caster) =>
+            sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.ZenitsuRelic));
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            !Active && (!sim.Rounds.Enabled || caster.HasItem(ItemId.ZenitsuRelic));
         public override bool IsCombo => true;
+        internal override void ForceEndCombo(Simulation sim, Unit caster)
+        {
+            if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
+            else End(sim, caster);
+        }
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => InFlight && slotAbilityIndex != 0;
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
@@ -297,6 +304,7 @@ namespace Fbt.Core
             lightning.Clear(); LastLightningTick = sim.Tick;
             int count = NextRandom() < 0.5f ? 3 : 4;
             float angle = NextRandom() * MathF.PI * 2f;
+            bool useRoundZone = sim != null && sim.Rounds.Enabled && sim.Rounds.HasCaptureZone;
             bool hasNav = sim?.Nav != null && sim.Nav.IsLoaded;
             float halfW = (arenaMax.X - arenaMin.X) * 0.5f;
             float halfH = (arenaMax.Y - arenaMin.Y) * 0.5f;
@@ -304,9 +312,11 @@ namespace Fbt.Core
             {
                 float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
                 float scale = 0.25f + NextRandom() * 0.75f;
-                var at = hasNav
-                    ? Vector2.Clamp(arenaCenter + new Vector2(MathF.Cos(a) * halfW, MathF.Sin(a) * halfH) * scale, arenaMin, arenaMax)
-                    : new Vector2(MathF.Cos(a), MathF.Sin(a)) * (ArenaHalfSize * scale);
+                var at = useRoundZone
+                    ? sim.Rounds.ZoneCenter + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (sim.Rounds.ZoneRadius * scale)
+                    : hasNav
+                        ? Vector2.Clamp(arenaCenter + new Vector2(MathF.Cos(a) * halfW, MathF.Sin(a) * halfH) * scale, arenaMin, arenaMax)
+                        : new Vector2(MathF.Cos(a), MathF.Sin(a)) * (ArenaHalfSize * scale);
                 lightning.Add(at);
                 AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false, rewind: false);
             }
@@ -376,11 +386,15 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad Zenitsu combo timing.");
             lightning.Clear(); int count = r.ReadInt32();
             if (count < 0 || count > 4 || count > 0 && LastLightningTick < 0) throw new InvalidDataException("Bad combo lightning count.");
+            bool useRoundZone = sim != null && sim.Rounds.Enabled && sim.Rounds.HasCaptureZone;
             bool hasNav = sim?.Nav != null && sim.Nav.IsLoaded;
             for (int i = 0; i < count; i++)
             {
                 var p = ReadPoint(r);
-                if (hasNav ? !Inside(p, 0.1f) : p.Length() > ArenaHalfSize + 0.1f) throw new InvalidDataException("Bad combo lightning position.");
+                bool valid = useRoundZone
+                    ? Vector2.Distance(p, sim.Rounds.ZoneCenter) <= sim.Rounds.ZoneRadius + 1f
+                    : (hasNav ? Inside(p, 0.1f) : p.Length() <= ArenaHalfSize + 0.1f);
+                if (!valid) throw new InvalidDataException("Bad combo lightning position.");
                 lightning.Add(p);
             }
         }

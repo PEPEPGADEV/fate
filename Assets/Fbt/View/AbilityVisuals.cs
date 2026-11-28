@@ -246,6 +246,23 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case AntiStunModifier antiStun:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.HolyGrailAntiStun);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "grail-anti-stun",
+                            Kind = HudBuffKind.Parry,
+                            Icon = icon,
+                            Glyph = icon == null ? "АНТИ" : null,
+                            Badge = "АНТИСТАН",
+                            Remaining = antiStun.Remaining,
+                            Fraction = antiStun.TotalDuration > 0f ? Mathf.Clamp01(antiStun.Remaining / antiStun.TotalDuration) : -1f,
+                            Title = "Осколок анти-магии",
+                            Description = "Новые эффекты оглушения отклоняются. Уже наложенное оглушение не снимается.",
+                        });
+                        break;
+                    }
                 }
             }
 
@@ -622,11 +639,8 @@ namespace Fbt.View
         {
             Icon = "Hud/ikki_f",
             Title = "Шура",
-            Describe = a => a is Core.IkkiF f
-                ? $"Стойка {f.CastTime:0.##} с, затем на {f.Duration:0} с: +{f.BonusAgility:0} ловкости, скорость {f.MoveSpeed:0}, " +
-                  $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. A + ЛКМ — блинк до {f.TeleportRange:0} к курсору " +
-                  $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
-                : null,
+            Describe = a => DescribeIkkiF(a, null),
+            DescribeWithUnit = DescribeIkkiF,
             Clip = "spell_channel",
             Rate = 1f,
             Shake = 30f,
@@ -634,6 +648,11 @@ namespace Fbt.View
             ExecuteSound = "ikki_F",
             BlinkSound = "YY-EXG",
         };
+        static string DescribeIkkiF(Ability a, Unit u) => a is Core.IkkiF f
+            ? $"Раз за раунд. Стойка {f.CastTime:0.##} с, затем на {f.EffectiveDuration(u):0} с: +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.MoveSpeed:0}, " +
+              $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. A + ЛКМ — блинк до {f.TeleportRange:0} к курсору " +
+              $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
+            : null;
 
         // Created by ChatGPT/Codex: F-F phases keep one clip; particles are from the Dota addon.
         static readonly AbilityVisual IkkiFF = new AbilityVisual
@@ -827,9 +846,9 @@ namespace Fbt.View
             DescribeWithUnit = DescribeZenitsuD,
         };
         static string DescribeZenitsuD(Ability a, Unit u) => a is Core.ZenitsuD d
-            ? $"Активно (1 раз за матч): за {d.CastTime:0.##} с пополняет запас на {d.ChargeGain:0.##} заряда (макс. {d.MaxCharge:0}).\n\n" +
+            ? $"Активно (раз за раунд): за {d.CastTime:0.##} с пополняет запас на {d.ChargeGain:0.##} заряда (макс. {d.MaxCharge:0}).\n\n" +
               $"Пассивно: попадания Q, W, E, F и финала R с зарядом от {d.MarkMinCharge:0.##} ставят метки. Через {Core.ZenitsuD.FinisherDelay:0.##} с после рывка они взрываются: " +
-              $"{d.DamageMultiplier:0.##} × ЛОВ{Dmg(u, d.DamageMultiplier)} магического урона и стан {d.StunDuration:0.##} с."
+              $"{d.DamageMultiplier:0.##} × ЛОВ{Dmg(u, d.DamageMultiplier)} магического урона, стан {d.StunDuration:0.##} с и +{d.EffectiveMarkChargeGain(u):0.#} заряда."
             : null;
 
         // Created by ChatGPT/Codex.
@@ -1292,6 +1311,7 @@ namespace Fbt.View
                 AbilityVisual.RinShotStartEffect,
                 AbilityVisual.RinShotEffect,
                 AbilityVisual.RinStoneEffect,
+                "particles/items2_fx/refresher.vpcf",
             },
         };
         static readonly HeroVisual Ilyasviel = new HeroVisual
@@ -1342,6 +1362,92 @@ namespace Fbt.View
             Loadouts.Ilyasviel => Ilyasviel,
             Loadouts.Len => Len,
             _ => Unknown,
+        };
+    }
+
+    // Created by ChatGPT/Codex: HUD icons, titles and tooltips for items and Holy Grail boons.
+    public static class ItemVisual
+    {
+        static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
+
+        static Texture2D LoadIcon(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            if (!iconCache.TryGetValue(path, out var tex))
+            {
+                tex = Resources.Load<Texture2D>(path);
+                iconCache[path] = tex;
+            }
+            return tex;
+        }
+
+        public static Texture2D RelicTokenIcon => LoadIcon("Hud/item_hero_relic");
+
+        public static Texture2D IconOf(ItemId id) => id switch
+        {
+            ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
+            ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
+            ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
+            ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") ?? LoadIcon("Hud/grail_anti_magic"),
+            _ => null,
+        };
+
+        public static string TitleOf(ItemId id) => id switch
+        {
+            ItemId.IkkiRelic => "Реликвия Икки",
+            ItemId.ZenitsuRelic => "Реликвия Зеницу",
+            ItemId.ZelretchSword => "Меч Зельретча",
+            ItemId.HolyGrailAntiStun => "Осколок анти-магии",
+            _ => "Предмет",
+        };
+
+        public static string DescribeItem(ItemId id, Simulation world, Unit hero)
+        {
+            switch (id)
+            {
+                case ItemId.IkkiRelic:
+                    return $"Открывает комбо Итто Шура (G) и Последний рывок (F-F). Шура (F) длится {ItemCatalog.IkkiRelicDuration:0} с и даёт +{ItemCatalog.IkkiRelicBonusAgility:0} ловкости. Не передаётся.";
+                case ItemId.ZenitsuRelic:
+                    return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
+                case ItemId.ZelretchSword:
+                {
+                    bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;
+                    return upg
+                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                        : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.";
+                }
+                case ItemId.HolyGrailAntiStun:
+                    return $"Активно: защищает героя от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с). Не снимает уже наложенный стан. Последний заряд удаляет предмет.";
+                default:
+                    return "";
+            }
+        }
+
+        public static Texture2D GrailBoonIcon(int boon) => boon switch
+        {
+            RoundState.BoonStats => LoadIcon("Hud/grail_avarice"),
+            RoundState.BoonAntiStun => LoadIcon("Hud/grail_anti_magic"),
+            RoundState.BoonEmpoweredSeals => LoadIcon("Hud/grail_replenishment"),
+            RoundState.BoonMasterUpgrade => LoadIcon("Hud/grail_prosperity"),
+            _ => null,
+        };
+
+        public static string GrailBoonTitle(int boon) => boon switch
+        {
+            RoundState.BoonStats => "Осколок алчности",
+            RoundState.BoonAntiStun => "Осколок анти-магии",
+            RoundState.BoonEmpoweredSeals => "Осколок наполнения",
+            RoundState.BoonMasterUpgrade => "Осколок процветания",
+            _ => "Дар Грааля",
+        };
+
+        public static string GrailBoonDescription(int boon) => boon switch
+        {
+            RoundState.BoonStats => $"1 осколок: навсегда +{RoundState.GrailStatBonus:0} ко всем атрибутам героя (Сила, Ловкость, Интеллект).",
+            RoundState.BoonAntiStun => $"1 осколок: предмет на {ItemCatalog.AntiStunCharges} заряда. Активация защищает от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с).",
+            RoundState.BoonEmpoweredSeals => "1 осколок: усиливает Командные Печати (стоимость −1, Q без лимита дальности, W вдвое дальше, E вдвое сильнее, D длится 1 с, сильный диспел).",
+            RoundState.BoonMasterUpgrade => "1 осколок: открывает улучшение вашего Мастера.",
+            _ => "",
         };
     }
 }

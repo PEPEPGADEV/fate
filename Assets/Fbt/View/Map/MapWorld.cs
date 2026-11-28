@@ -137,6 +137,7 @@ namespace Fbt.View
         {
             Current = this;
             GameNet.SpawnResolver = ResolveSpawn;
+            GameNet.MatchGeometryResolver = ResolveMatchGeometry;
             LoadNav();
             GameNet.SetActiveNav(nav.IsLoaded ? nav : null);
             CollectLayers();
@@ -148,6 +149,7 @@ namespace Fbt.View
         {
             if (Current == this) Current = null;
             if (GameNet.SpawnResolver == ResolveSpawn) GameNet.SpawnResolver = null;
+            if (GameNet.MatchGeometryResolver == ResolveMatchGeometry) GameNet.MatchGeometryResolver = null;
             GameNet.ClearActiveNav(nav);
         }
 
@@ -364,6 +366,50 @@ namespace Fbt.View
 
         Num.Vector2? ResolveSpawn(int team, int slotIndex) =>
             TryGetSpawn(team, slotIndex, out var pos) ? pos : (Num.Vector2?)null;
+
+        public bool TryGetTeamSpawnCenter(int team, out Num.Vector2 center)
+        {
+            if (spawnsRoot != null)
+            {
+                string groupName = (team % 2 == 0) ? "Left" : "Right";
+                var group = spawnsRoot.Find(groupName);
+                if (group != null && group.childCount > 0)
+                {
+                    Num.Vector2 sum = default;
+                    for (int i = 0; i < group.childCount; i++)
+                        sum += WorldScale.ToSim(group.GetChild(i).position);
+                    center = sum / group.childCount;
+                    return true;
+                }
+            }
+            if (metadata != null)
+            {
+                var list = (team % 2 == 0) ? metadata.LeftSpawns : metadata.RightSpawns;
+                if (list != null && list.Length > 0)
+                {
+                    Num.Vector2 sum = default;
+                    for (int i = 0; i < list.Length; i++)
+                        sum += new Num.Vector2(list[i].x, list[i].y);
+                    center = sum / list.Length;
+                    return true;
+                }
+            }
+            center = default;
+            return false;
+        }
+
+        (Num.Vector2 team0Spawn, Num.Vector2 team1Spawn, Num.Vector2? zoneCenter, Num.Vector2? secretShop)? ResolveMatchGeometry()
+        {
+            if (!TryGetTeamSpawnCenter(0, out var s0) || !TryGetTeamSpawnCenter(1, out var s1))
+                return null;
+            Num.Vector2? zone = metadata != null && metadata.OverrideCaptureZone
+                ? new Num.Vector2(metadata.CaptureZoneCenter.x, metadata.CaptureZoneCenter.y)
+                : (s0 + s1) * 0.5f;
+            Num.Vector2? shop = metadata != null && metadata.HasSecretShop
+                ? new Num.Vector2(metadata.SecretShop.x, metadata.SecretShop.y)
+                : (Num.Vector2?)null;
+            return (s0, s1, zone, shop);
+        }
 
         void CollectLayers()
         {

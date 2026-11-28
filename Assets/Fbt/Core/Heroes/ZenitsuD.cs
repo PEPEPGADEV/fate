@@ -18,7 +18,7 @@ namespace Fbt.Core
         public float DamageMultiplier { get; private set; }
         public float StunDuration { get; private set; }
         public float StoredCharge { get; private set; }
-        public bool Used { get; private set; }
+        public bool Used { get; internal set; }
         public bool Finishing { get; private set; }
         // Created by ChatGPT/Codex: E bursts at landing instead of the ordinary Q/W delay.
         public float FinishDuration { get; private set; } = FinisherDelay;
@@ -52,7 +52,9 @@ namespace Fbt.Core
             };
         }
 
-        // shortcut: one use per spawned hero; round start and Zelretch can reset it when those systems exist.
+        public float EffectiveMarkChargeGain(Unit caster) =>
+            caster != null && caster.HasItem(ItemId.ZenitsuRelic) ? ItemCatalog.ZenitsuRelicMarkChargeGain : markChargeGain;
+
         public bool IsAvailable(bool wtf) => !Used || wtf;
         protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(sim.Wtf);
 
@@ -115,7 +117,7 @@ namespace Fbt.Core
                 burstTargets.Add(id);
                 if (target.IsDirectOnly) continue;
                 float damage = caster.Agility * DamageMultiplier * (1f - target.MagicResistance);
-                float gain = markChargeGain * caster.ResourceGainMultiplier;
+                float gain = EffectiveMarkChargeGain(caster) * caster.ResourceGainMultiplier;
                 // Created by ChatGPT/Codex: a proc refills the active combo before falling back to the reserve.
                 if (sim.PredictDamageHit(caster, target, damage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddCharge(gain);
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);

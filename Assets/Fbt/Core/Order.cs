@@ -8,6 +8,7 @@ namespace Fbt.Core
         Move,
         Cast,
         AttackMove,
+        UseItem,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -41,6 +42,8 @@ namespace Fbt.Core
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         // Created by ChatGPT/Codex.
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
+        // Created by ChatGPT/Codex: active inventory slot use (0..5) through the 60 Hz input stream.
+        public static Order UseItem(int slot) => new Order(OrderKind.UseItem, default, slot);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster);
     }

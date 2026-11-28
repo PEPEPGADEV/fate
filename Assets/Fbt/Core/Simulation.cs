@@ -125,8 +125,13 @@ namespace Fbt.Core
                 wtf = value;
                 if (wtf)
                     foreach (var u in units)
-                    foreach (var a in u.abilities)
-                        if (!(a is ManaRestoreAbility)) a.CooldownRemaining = 0f;
+                    {
+                        foreach (var a in u.abilities)
+                            if (!(a is ManaRestoreAbility)) a.CooldownRemaining = 0f;
+                        ResetOncePerRound(u);
+                        for (int s = 0; s < u.inventory.Length; s++)
+                            if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
+                    }
             }
         }
         bool wtf;
@@ -178,7 +183,7 @@ namespace Fbt.Core
             int slot = 0;
             for (int i = 0; i < units.Count; i++)
                 if (units[i].Kind == UnitKind.Hero && units[i].Team == hero.Team && units[i].Id < hero.Id) slot++;
-            var hold = MasterCore.HoldingOrigin(slot, hero.Team);
+            var hold = MasterHoldingOrigin(slot, hero.Team);
             var master = Spawn(hero.Team, hold, maxHp, ms, masterLoadout);
             master.Kind = UnitKind.Master;
             master.OwnerUnitId = hero.Id;
@@ -188,6 +193,7 @@ namespace Fbt.Core
             hero.MasterUnitId = master.Id;
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
+            SyncZelretchSword(master);
             return master;
         }
 
@@ -209,6 +215,7 @@ namespace Fbt.Core
             MasterCore.SnapUnit(this, master, hold);
             master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
             if (refill) master.Health = master.MaxHealth;
+            SyncZelretchSword(master);
         }
 
         internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
@@ -321,6 +328,8 @@ namespace Fbt.Core
         public bool Apply(Unit unit, Order order)
         {
             if (unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (order.Kind == OrderKind.UseItem)
+                return UseItem(unit.Kind == UnitKind.Hero ? unit : GetHero(unit), order.AbilityIndex);
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
                 var master = GetMaster(unit);
@@ -733,7 +742,7 @@ namespace Fbt.Core
             // Created by ChatGPT/Codex: charge blocks stuns; launch, flight and D Seal reject enemy effects.
             if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
-            if (modifier.Stuns && target.IsAnchored) return null;
+            if (modifier.Stuns && (target.IsAnchored || target.IsAntiStunned)) return null;
             foreach (var m in target.modifiers)
             {
                 if (m is T existing && existing.Caster == caster)
@@ -796,6 +805,7 @@ namespace Fbt.Core
             BeginProjectileTick();
             // Created by ChatGPT/Codex: check watched attacks after movement and before collisions.
             StepPassiveCooldowns();
+            StepItemCooldowns();
             // Created by ChatGPT/Codex: delayed T hits keep the caster's ordinary clock, also after death.
             foreach (var unit in units) IkkiT.Of(unit)?.StepSecondHits(this, unit);
             // Created by ChatGPT/Codex: a launched victim keeps falling after its caster dies.
@@ -818,7 +828,25 @@ namespace Fbt.Core
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
+            StepRound();
             RecordHistory();
+        }
+
+        void StepItemCooldowns()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                float dt = TickDt * u.TimeScale;
+                for (int s = 0; s < u.inventory.Length; s++)
+                {
+                    if (u.inventory[s].IsEmpty || u.inventory[s].CooldownRemaining <= 0f) continue;
+                    u.inventory[s].CooldownRemaining = u.inventory[s].CooldownRemaining - dt <= Epsilon
+                        ? 0f
+                        : u.inventory[s].CooldownRemaining - dt;
+                }
+            }
         }
 
         void StepUnit(Unit unit)
@@ -1151,6 +1179,9 @@ namespace Fbt.Core
                     a.CooldownRemaining = 0f;
                     a.ResetSnapshotState();
                 }
+                ResetOncePerRound(u);
+                for (int s = 0; s < u.inventory.Length; s++)
+                    if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
             }
             SyncTimeScales();
         }
@@ -1198,6 +1229,7 @@ namespace Fbt.Core
             unit.Knockback = null;
             unit.LockRemaining = 0f;
             SyncTimeScales();
+            NotifyRoundHeroKilled(unit);
         }
 
         // Created by ChatGPT/Codex.

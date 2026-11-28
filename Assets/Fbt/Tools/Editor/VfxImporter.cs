@@ -110,6 +110,7 @@ namespace Fbt.Tools
             "particles/units/heroes/hero_ringmaster/",
             "particles/units/heroes/hero_abaddon/",
             "particles/items2_fx/teleport_",
+            "particles/items2_fx/refresher",
             "particles/econ/events/fall_2021/teleport_",
         };
 
