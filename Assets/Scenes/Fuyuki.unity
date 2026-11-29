@@ -119,64 +119,6 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!114 &55043737
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981738}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &61114487
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981729}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
 --- !u!1 &107283015
 GameObject:
   m_ObjectHideFlags: 0
@@ -242,64 +184,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &271148228
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981732}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &276554461
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981734}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
 --- !u!108 &313566162 stripped
 Light:
   m_CorrespondingSourceObject: {fileID: 4640063837443936061, guid: 1375226167077844488f9c1644c291d8, type: 3}
@@ -618,152 +502,74 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
---- !u!114 &423088198
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981730}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &529820938
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981739}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!1 &602981724 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 8169340056991245284, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981725 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 5813235880226397587, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981726 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6410306105083150632, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981727 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 7197969008893425171, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981728 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 1257311569965083478, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981729 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 8947343152229408368, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981730 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 9203670589885614738, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981731 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 5772990067956157296, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981732 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 2966214264299284905, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981733 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 5154700427929637963, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981734 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6909751696589187658, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981735 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 696341204646100803, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981736 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 7797273678496860806, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981737 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 7059430186881520493, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981738 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 4233525876467198175, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981739 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 3649004983246776208, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &602981740 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 8849551254395110873, guid: 1375226167077844488f9c1644c291d8, type: 3}
-  m_PrefabInstance: {fileID: 1610509919}
-  m_PrefabAsset: {fileID: 0}
---- !u!108 &828067633 stripped
+--- !u!108 &703530090 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 455650291903933206, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 1399416996570592028, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530091 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 675177379105871816, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530092 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 138172307623132882, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530093 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 9212549347084316461, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530094 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 3585380224542257933, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530095 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 1615793557971399825, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530096 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 7808969663977931002, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530097 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 7061404547461948172, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530098 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 2926730666180139795, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530099 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 6721265260322381085, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530100 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 5130646538533671083, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530101 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 85216171076508473, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530102 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 2463725682693530805, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &703530103 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 7265189309571063804, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
 --- !u!1 &832575517
@@ -897,307 +703,71 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &922380810
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981736}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &938062214
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981733}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1019755545
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981731}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1290115282
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981737}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1440690758
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981724}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!108 &1483576773 stripped
+--- !u!108 &925279115 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 1713671858273799957, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 8183262233028233216, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1483576774 stripped
+--- !u!108 &925279116 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 5328544761351742787, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 4007577578985836266, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540699 stripped
+--- !u!108 &925279117 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 6285234450817722350, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 2490316105144341640, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540700 stripped
+--- !u!108 &925279118 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 7166316858061197006, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 2656919342471179184, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540701 stripped
+--- !u!108 &925279119 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 7479988921281117851, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 3905007583489034534, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540702 stripped
+--- !u!108 &925279120 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 7666063537149480090, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 9121511851168588150, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540703 stripped
+--- !u!108 &925279121 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 8707038870660388143, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 6159886600637612921, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!108 &1506540704 stripped
+--- !u!108 &925279122 stripped
 Light:
-  m_CorrespondingSourceObject: {fileID: 2296403150151585545, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_CorrespondingSourceObject: {fileID: 6980099085606400148, guid: 1375226167077844488f9c1644c291d8, type: 3}
   m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &1506540705
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &925279123 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 3530616926929499728, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981725}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1506540706
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &925279124 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4399319661873360847, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981726}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1506540707
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &925279125 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 5328979352057153388, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981727}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &1506540708
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &925279126 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 44603621025034853, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981728}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
+--- !u!108 &1319070204 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 5075370615240037900, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &1610509919
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1210,6 +780,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510056}
+    - target: {fileID: 59736103324626230, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386386}
     - target: {fileID: 125238191020222733, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1230,10 +804,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509956}
-    - target: {fileID: 176657658702235522, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540704}
     - target: {fileID: 195911174918659600, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1246,22 +816,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510101}
-    - target: {fileID: 282154646457775434, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 3.67342e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 282154646457775434, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 282154646457775434, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.0387482e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 282154646457775434, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 2.0277278e-36
-      objectReference: {fileID: 0}
     - target: {fileID: 338057015155154190, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1270,26 +824,42 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509971}
-    - target: {fileID: 422571983635551651, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: -1.932376e+37
-      objectReference: {fileID: 0}
-    - target: {fileID: 422571983635551651, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 0.076090544
-      objectReference: {fileID: 0}
-    - target: {fileID: 422571983635551651, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.60897e+17
-      objectReference: {fileID: 0}
+    - target: {fileID: 397293051703409619, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1319070204}
+    - target: {fileID: 456236414764544763, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386383}
+    - target: {fileID: 558970203979665454, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530100}
     - target: {fileID: 583215949591472833, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509978}
+    - target: {fileID: 592147915368255652, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386391}
+    - target: {fileID: 625287083117968499, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530101}
     - target: {fileID: 635415144246477507, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510049}
+    - target: {fileID: 648635964221343630, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279126}
+    - target: {fileID: 719522355778795281, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386389}
     - target: {fileID: 723493742285914008, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: m_Name
       value: FuyukiMap
@@ -1314,22 +884,26 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509996}
+    - target: {fileID: 921141710277905035, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386387}
     - target: {fileID: 940335369357868936, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510007}
-    - target: {fileID: 973502250953946256, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.7785904e+37
-      objectReference: {fileID: 0}
-    - target: {fileID: 973502250953946256, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 989026965373054114, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510002}
+    - target: {fileID: 993824552581705804, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530092}
+    - target: {fileID: 995648528834761768, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530099}
     - target: {fileID: 1017442899848078399, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1338,10 +912,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509929}
-    - target: {fileID: 1023688470142384388, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 3.324445e-38
-      objectReference: {fileID: 0}
     - target: {fileID: 1148853776646460763, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1350,22 +920,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509957}
-    - target: {fileID: 1254495355579697342, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 4.1326e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 1254495355579697342, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 1254495355579697342, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.0387486e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 1254495355579697342, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.5697343e-37
-      objectReference: {fileID: 0}
     - target: {fileID: 1274533656823172367, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1382,6 +936,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509921}
+    - target: {fileID: 1451707349893854830, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279116}
     - target: {fileID: 1457794764259368991, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1394,6 +952,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510028}
+    - target: {fileID: 1554119543134501935, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530096}
     - target: {fileID: 1570888416621055844, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1402,26 +964,22 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510055}
-    - target: {fileID: 1696268327019600682, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540699}
     - target: {fileID: 1701481967212209178, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509982}
-    - target: {fileID: 1755009875685737919, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
+    - target: {fileID: 1750304031100341494, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386381}
+    - target: {fileID: 1783256230164345212, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386395}
     - target: {fileID: 1802577034713117207, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509994}
-    - target: {fileID: 1827902231974282676, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540702}
     - target: {fileID: 1836617720419746856, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1450,14 +1008,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510092}
-    - target: {fileID: 2018152595511976575, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 4.5193756e-20
-      objectReference: {fileID: 0}
-    - target: {fileID: 2018152595511976575, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 2079169008942789557, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1478,22 +1028,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509984}
-    - target: {fileID: 2169659173904057928, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 252089550
-      objectReference: {fileID: 0}
-    - target: {fileID: 2169659173904057928, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.0695e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 2169659173904057928, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 6.0155455e+28
-      objectReference: {fileID: 0}
-    - target: {fileID: 2169659173904057928, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.543584e+30
-      objectReference: {fileID: 0}
     - target: {fileID: 2195866485487312538, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1502,58 +1036,46 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509969}
+    - target: {fileID: 2273014696735548368, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386396}
     - target: {fileID: 2296363034397840346, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509944}
-    - target: {fileID: 2296403150151585545, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: -7.081554e+11
-      objectReference: {fileID: 0}
-    - target: {fileID: 2296403150151585545, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 0.0032943552
-      objectReference: {fileID: 0}
     - target: {fileID: 2343543814851495222, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509964}
+    - target: {fileID: 2349292281898002425, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530102}
+    - target: {fileID: 2461881325930951051, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386382}
     - target: {fileID: 2464260132834738264, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510065}
+    - target: {fileID: 2467961974625046470, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386385}
     - target: {fileID: 2476097401907431396, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509968}
-    - target: {fileID: 2587896327315408271, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 13.964111
-      objectReference: {fileID: 0}
-    - target: {fileID: 2587896327315408271, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.7077761e+19
-      objectReference: {fileID: 0}
-    - target: {fileID: 2587896327315408271, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 4.5447357e+30
-      objectReference: {fileID: 0}
-    - target: {fileID: 2587896327315408271, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 2.817509e+20
-      objectReference: {fileID: 0}
+    - target: {fileID: 2529675642606453522, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386377}
     - target: {fileID: 2640204443211771647, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509932}
-    - target: {fileID: 2753094102420531518, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 2.5162923e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 2753094102420531518, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: -2
-      objectReference: {fileID: 0}
     - target: {fileID: 2759612748175171081, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1562,6 +1084,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510036}
+    - target: {fileID: 2814258381452392534, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530095}
     - target: {fileID: 2862763991226252907, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1574,14 +1100,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510093}
-    - target: {fileID: 2990445658254701662, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 3.673418e-39
-      objectReference: {fileID: 0}
-    - target: {fileID: 2990445658254701662, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: -9.1835e-41
-      objectReference: {fileID: 0}
     - target: {fileID: 3010796549139687724, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1598,6 +1116,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509961}
+    - target: {fileID: 3103241436912918623, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279117}
+    - target: {fileID: 3174345712061382207, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279122}
     - target: {fileID: 3182896654778543160, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1606,6 +1132,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509995}
+    - target: {fileID: 3360017173183243536, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279125}
     - target: {fileID: 3387438376418814697, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1622,6 +1152,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 313566163}
+    - target: {fileID: 3444775008256968894, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279115}
     - target: {fileID: 3511315218686895473, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1634,6 +1168,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 313566166}
+    - target: {fileID: 3578849665284790364, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386375}
     - target: {fileID: 3612901097340481749, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1642,6 +1180,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510075}
+    - target: {fileID: 3653263334586192869, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386393}
     - target: {fileID: 3680808417017182242, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1650,10 +1192,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510009}
-    - target: {fileID: 3727405173379128830, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_IsActive
-      value: 0
-      objectReference: {fileID: 0}
+    - target: {fileID: 3733157915474357258, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279123}
+    - target: {fileID: 3746290501588313608, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386378}
     - target: {fileID: 3747120928316578875, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1670,14 +1216,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510105}
-    - target: {fileID: 3819622452430364362, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.3641197e+31
-      objectReference: {fileID: 0}
-    - target: {fileID: 3819622452430364362, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 3873671854484484853, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1690,6 +1228,10 @@ PrefabInstance:
       propertyPath: sun
       value: 
       objectReference: {fileID: 410087040}
+    - target: {fileID: 3960164637247942759, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279119}
     - target: {fileID: 3997435818662891927, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1702,18 +1244,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509992}
-    - target: {fileID: 4064625363214401997, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 3.4207707e+14
-      objectReference: {fileID: 0}
-    - target: {fileID: 4064625363214401997, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 4.0644566e+32
-      objectReference: {fileID: 0}
-    - target: {fileID: 4064625363214401997, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: -1.3811113e-10
-      objectReference: {fileID: 0}
+    - target: {fileID: 4081294462031400821, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530097}
     - target: {fileID: 4109596056180970376, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1742,22 +1276,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510108}
-    - target: {fileID: 4521927378114988481, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 3.8842685
-      objectReference: {fileID: 0}
-    - target: {fileID: 4521927378114988481, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
-    - target: {fileID: 4556694268634162663, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 828067633}
-    - target: {fileID: 4557756456265185406, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_IsActive
-      value: 0
-      objectReference: {fileID: 0}
     - target: {fileID: 4560701941335623170, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1766,18 +1284,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510077}
-    - target: {fileID: 4591921074674800176, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 7.714182e-39
-      objectReference: {fileID: 0}
     - target: {fileID: 4623663805523894344, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510079}
-    - target: {fileID: 4718259817216967762, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540703}
     - target: {fileID: 4720535009016705107, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1810,6 +1320,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510041}
+    - target: {fileID: 4801076522280108424, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279118}
+    - target: {fileID: 4830464700267595028, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386394}
     - target: {fileID: 4833982416605198264, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1818,18 +1336,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510030}
-    - target: {fileID: 4911868622475601610, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.607121e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 4911868622475601610, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 4918572300949971599, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1483576773}
     - target: {fileID: 4962511743349994582, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1838,6 +1344,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510083}
+    - target: {fileID: 5033755106955855063, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386390}
     - target: {fileID: 5062875105025233295, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1850,46 +1360,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510087}
-    - target: {fileID: 5089566490505525062, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 1.8e-43
-      objectReference: {fileID: 0}
-    - target: {fileID: 5089566490505525062, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: -1.701412e+38
-      objectReference: {fileID: 0}
-    - target: {fileID: 5089566490505525062, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 4.5474732e-13
-      objectReference: {fileID: 0}
     - target: {fileID: 5097187776295933092, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510076}
-    - target: {fileID: 5125372458306302566, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 2.0111974e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 5131068993058522214, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 5173911080788049957, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510110}
-    - target: {fileID: 5200126439696123220, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 1.9571271e+18
-      objectReference: {fileID: 0}
-    - target: {fileID: 5200126439696123220, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.6931158e+27
-      objectReference: {fileID: 0}
-    - target: {fileID: 5200126439696123220, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: -2.2310924e-23
-      objectReference: {fileID: 0}
     - target: {fileID: 5249165420981819054, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1898,6 +1376,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510025}
+    - target: {fileID: 5317477564389362883, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530090}
     - target: {fileID: 5432997179399474971, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1906,22 +1388,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510047}
-    - target: {fileID: 5451111023212199329, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 3.67342e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 5451111023212199329, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 5451111023212199329, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 1.4785527e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 5451111023212199329, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 6.332976e-37
-      objectReference: {fileID: 0}
     - target: {fileID: 5452027126513211769, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1938,6 +1404,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509923}
+    - target: {fileID: 5523156327395089026, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386392}
     - target: {fileID: 5561945131138574093, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1962,6 +1432,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510069}
+    - target: {fileID: 5772337813370150859, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386380}
+    - target: {fileID: 5795810348830748559, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386374}
     - target: {fileID: 5809487148801288647, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -1994,22 +1472,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509938}
-    - target: {fileID: 6018654653074735022, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 2.4835436e+27
-      objectReference: {fileID: 0}
-    - target: {fileID: 6018654653074735022, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.7938292e+25
-      objectReference: {fileID: 0}
-    - target: {fileID: 6018654653074735022, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 7.4981754e+28
-      objectReference: {fileID: 0}
-    - target: {fileID: 6018654653074735022, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 2.380083e+20
-      objectReference: {fileID: 0}
+    - target: {fileID: 6033874595907976690, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530091}
     - target: {fileID: 6038542222294353567, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2018,22 +1484,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510118}
-    - target: {fileID: 6104844456631645882, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 1.469368e-39
-      objectReference: {fileID: 0}
-    - target: {fileID: 6104844456631645882, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 6104844456631645882, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 1.3988387e-36
-      objectReference: {fileID: 0}
-    - target: {fileID: 6104844456631645882, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 2.8682062e-35
-      objectReference: {fileID: 0}
+    - target: {fileID: 6126671764725265705, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530093}
     - target: {fileID: 6182748212864507136, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2042,30 +1496,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510097}
-    - target: {fileID: 6285234450817722350, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
-    - target: {fileID: 6325525238609667142, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 6356616777264012784, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509925}
-    - target: {fileID: 6376029799023313496, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540700}
     - target: {fileID: 6384865135234837186, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509920}
-    - target: {fileID: 6390007189789260979, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 6436604129884338366, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2074,10 +1512,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509979}
-    - target: {fileID: 6450548716850700928, guid: 1375226167077844488f9c1644c291d8, type: 3}
+    - target: {fileID: 6548387588349485742, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
-      objectReference: {fileID: 1483576774}
+      objectReference: {fileID: 703530098}
+    - target: {fileID: 6586805877419560257, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279124}
     - target: {fileID: 6682916113771691954, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2086,30 +1528,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509998}
-    - target: {fileID: 6733052787505054368, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.1846779e-38
-      objectReference: {fileID: 0}
     - target: {fileID: 6744428832199148537, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509950}
-    - target: {fileID: 6751158506374866227, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 4.1326e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 6751158506374866227, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 6751158506374866227, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.0387486e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 6751158506374866227, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.5697343e-37
-      objectReference: {fileID: 0}
     - target: {fileID: 6753516605867329375, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2130,18 +1552,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510060}
-    - target: {fileID: 6858503258546321298, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 3.2451867e+32
-      objectReference: {fileID: 0}
-    - target: {fileID: 6858503258546321298, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.3509887e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 6858503258546321298, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: -1.0842683e-19
-      objectReference: {fileID: 0}
+    - target: {fileID: 6861011620457211200, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279121}
     - target: {fileID: 6960963393238119312, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2150,14 +1564,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509935}
-    - target: {fileID: 6998063252521362674, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 2.6582157e-17
-      objectReference: {fileID: 0}
-    - target: {fileID: 6998063252521362674, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 7015815384224724373, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2182,22 +1588,14 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509955}
+    - target: {fileID: 7152097449598970919, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530103}
     - target: {fileID: 7163091178710735733, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510000}
-    - target: {fileID: 7166316858061197006, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 2.5298202e+20
-      objectReference: {fileID: 0}
-    - target: {fileID: 7166316858061197006, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 8.817995e-26
-      objectReference: {fileID: 0}
-    - target: {fileID: 7166316858061197006, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: -8.0114603e-25
-      objectReference: {fileID: 0}
     - target: {fileID: 7167464280309282931, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2210,10 +1608,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509926}
-    - target: {fileID: 7234534213544731691, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 7257383094773731333, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2286,10 +1680,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 313566165}
-    - target: {fileID: 7479988921281117851, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 7487452057612434212, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2306,22 +1696,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510038}
-    - target: {fileID: 7619082748939303406, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 1.1428209e+24
-      objectReference: {fileID: 0}
-    - target: {fileID: 7619082748939303406, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.7752586e+28
-      objectReference: {fileID: 0}
-    - target: {fileID: 7619082748939303406, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 9.2099e-39
-      objectReference: {fileID: 0}
-    - target: {fileID: 7619082748939303406, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 7.317312e+28
-      objectReference: {fileID: 0}
     - target: {fileID: 7624022488782673944, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2330,14 +1704,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510061}
-    - target: {fileID: 7666063537149480090, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 1.15083554e-10
-      objectReference: {fileID: 0}
-    - target: {fileID: 7666063537149480090, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 7667287478794269300, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2350,10 +1716,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 313566162}
-    - target: {fileID: 7746109132477098473, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 7780749958980310023, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2394,30 +1756,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510059}
-    - target: {fileID: 8061345510169684029, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: targetLight
-      value: 
-      objectReference: {fileID: 1506540701}
     - target: {fileID: 8113618557342061773, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510029}
-    - target: {fileID: 8232186625044724504, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 1.7077783e+19
-      objectReference: {fileID: 0}
-    - target: {fileID: 8232186625044724504, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 2.7938733e+20
-      objectReference: {fileID: 0}
-    - target: {fileID: 8232186625044724504, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.7722101e+20
-      objectReference: {fileID: 0}
-    - target: {fileID: 8232186625044724504, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.397635e+21
-      objectReference: {fileID: 0}
     - target: {fileID: 8253949206380068048, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2426,10 +1768,22 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510099}
+    - target: {fileID: 8323814931540374522, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386379}
     - target: {fileID: 8336305055621811516, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510004}
+    - target: {fileID: 8351494403929665065, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386376}
+    - target: {fileID: 8402817825902669594, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386388}
     - target: {fileID: 8413278291155692919, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2458,22 +1812,6 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510090}
-    - target: {fileID: 8638128062250992148, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 4.1326e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 8638128062250992148, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 8638128062250992148, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.0387487e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 8638128062250992148, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.5697343e-37
-      objectReference: {fileID: 0}
     - target: {fileID: 8655105665851586520, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -2486,173 +1824,50 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509953}
-    - target: {fileID: 8707038870660388143, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: -5.0578294e+31
-      objectReference: {fileID: 0}
-    - target: {fileID: 8707038870660388143, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.7523502e-14
-      objectReference: {fileID: 0}
     - target: {fileID: 8753137150188713225, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509987}
+    - target: {fileID: 8754129626092219527, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 703530094}
     - target: {fileID: 8812915525082890110, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509943}
+    - target: {fileID: 8828403791749992662, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 925279120}
+    - target: {fileID: 8861733182276616315, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: targetLight
+      value: 
+      objectReference: {fileID: 1893386384}
     - target: {fileID: 8876690678419090799, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510119}
-    - target: {fileID: 8929751440650400677, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
-    - target: {fileID: 8980679819191997137, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: 3.67342e-40
-      objectReference: {fileID: 0}
-    - target: {fileID: 8980679819191997137, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 8980679819191997137, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 1.4785516e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 8980679819191997137, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 5.3080917e-38
-      objectReference: {fileID: 0}
     - target: {fileID: 8984319915520289952, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509942}
-    - target: {fileID: 8988547248267626081, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 4.2219034e-17
-      objectReference: {fileID: 0}
-    - target: {fileID: 8988547248267626081, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 9001010132395204021, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510037}
-    - target: {fileID: 9053468994272245945, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
     - target: {fileID: 9075259932815533160, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510024}
-    - target: {fileID: 9115246169481998172, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: NaN
-      objectReference: {fileID: 0}
-    - target: {fileID: 9115246169481998172, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
-    - target: {fileID: 9115246169481998172, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 4.500305e-39
-      objectReference: {fileID: 0}
-    - target: {fileID: 9115246169481998172, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.545857e-39
-      objectReference: {fileID: 0}
-    - target: {fileID: 9146262331903831040, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.w
-      value: -7.888612e-31
-      objectReference: {fileID: 0}
-    - target: {fileID: 9146262331903831040, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 2.3509887e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 9146262331903831040, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.z
-      value: 4.28689e+37
-      objectReference: {fileID: 0}
     - target: {fileID: 9187423630643805938, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610510114}
-    - target: {fileID: 9215421635403132545, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 2764780
-      objectReference: {fileID: 0}
-    - target: {fileID: 9215421635403132545, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: NaN
-      objectReference: {fileID: 0}
-    - target: {fileID: 9218320371933300112, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.x
-      value: 4.1509644e-38
-      objectReference: {fileID: 0}
-    - target: {fileID: 9218320371933300112, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      propertyPath: m_BoundingSphereOverride.y
-      value: 9.1835e-41
-      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 8849551254395110873, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 2052845256}
-    - targetCorrespondingSourceObject: {fileID: 3649004983246776208, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 529820938}
-    - targetCorrespondingSourceObject: {fileID: 4233525876467198175, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 55043737}
-    - targetCorrespondingSourceObject: {fileID: 7059430186881520493, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1290115282}
-    - targetCorrespondingSourceObject: {fileID: 7797273678496860806, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 922380810}
-    - targetCorrespondingSourceObject: {fileID: 696341204646100803, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1840135231}
-    - targetCorrespondingSourceObject: {fileID: 6909751696589187658, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 276554461}
-    - targetCorrespondingSourceObject: {fileID: 5154700427929637963, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 938062214}
-    - targetCorrespondingSourceObject: {fileID: 2966214264299284905, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 271148228}
-    - targetCorrespondingSourceObject: {fileID: 5772990067956157296, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1019755545}
-    - targetCorrespondingSourceObject: {fileID: 9203670589885614738, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 423088198}
-    - targetCorrespondingSourceObject: {fileID: 8947343152229408368, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 61114487}
-    - targetCorrespondingSourceObject: {fileID: 1257311569965083478, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1506540708}
-    - targetCorrespondingSourceObject: {fileID: 7197969008893425171, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1506540707}
-    - targetCorrespondingSourceObject: {fileID: 6410306105083150632, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1506540706}
-    - targetCorrespondingSourceObject: {fileID: 5813235880226397587, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1506540705}
-    - targetCorrespondingSourceObject: {fileID: 8169340056991245284, guid: 1375226167077844488f9c1644c291d8, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1440690758}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 1375226167077844488f9c1644c291d8, type: 3}
 --- !u!108 &1610509920 stripped
 Light:
@@ -3711,64 +2926,121 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1840135231
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &1893386374 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 8462876463109220630, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981735}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!114 &2052845256
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+--- !u!108 &1893386375 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4080918898041494830, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 602981740}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
+--- !u!108 &1893386376 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 2437358234628724725, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386377 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 393008010302931681, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386378 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 3680273031628163412, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386379 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 6216668806527257565, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386380 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 1355509264946039556, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386381 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4609458297599321904, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386382 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 749514364964311433, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386383 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4416815865732416324, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386384 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 2522326701428095105, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386385 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4780310118297032932, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386386 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 3118860689257673213, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386387 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 9176256824752742411, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386388 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 5847160250555093439, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386389 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 6479279535152220431, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386390 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4147809141071463282, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386391 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 8448395003896030439, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386392 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4557562700172038179, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386393 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4043161580271648101, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386394 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 4665562859265165097, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386395 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 1888412042485197680, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &1893386396 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 9074352743955663105, guid: 1375226167077844488f9c1644c291d8, type: 3}
+  m_PrefabInstance: {fileID: 1610509919}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

@@ -503,6 +503,7 @@ namespace Fbt.Tools
             foreach (var tree in arenaTrees)
             {
                 if (!tree.gameObject.activeInHierarchy) continue;
+                if (tree.transform.parent != null && tree.transform.parent.name == "SouthRiverQuayTrees") continue;
                 var p = tree.transform.position;
                 float sx = p.x / u, sy = p.z / u;
                 int col = Mathf.RoundToInt((sx - ox) / cell);

@@ -80,7 +80,7 @@ namespace Fbt.Tools
                     float h = reliefH[idx];
 
                     // South River canal bed (0.00m) stays natural river-bed (never concrete tiles underwater)
-                    if (InRect(wx, wz, -1.80f, 19.20f, -22.5f, 18.0f) && h < 1.00f)
+                    if (InRect(wx, wz, -1.80f, 19.20f, -22.5f, 25.8f) && h < 1.00f)
                     {
                         paved[idx] = false; dirt[idx] = false; pebbles[idx] = false;
                         continue;
@@ -90,9 +90,9 @@ namespace Fbt.Tools
                     if (h < 1.15f && !roadMask[idx])
                         continue;
 
-                    // Keep Miyama Park, Ryuudou Mountain, and outer southern/western forests natural
+                    // Keep Miyama Park, outer western mountain, and outer southern/western forests natural
                     if (InRect(wx, wz, -33.5f, -1.5f, 34.0f, 71.0f) && h < 3.10f) continue; // Fuyuki Park (low 2.56m basin)
-                    if (wx < -61.5f && wz < 46.5f) continue;                    // Ryuudou Mountain
+                    if (wx < -88.50f && wz < 46.5f) continue; // Outer western mountain remains natural
 
                     // --- EAST CITY: SHINTO COMMERCIAL DOWNTOWN & HARBOR ---
                     bool inShintoNorthHarbor = InRect(wx, wz, 20.0f, 56.0f, 59.5f, 72.5f) && h >= 1.22f;
@@ -113,13 +113,13 @@ namespace Fbt.Tools
                     }
 
                     // --- SOUTH MION RIVER QUAYS (1.28m) & UPPER PROMENADES / FOUNTAIN PLAZA (2.56m) ---
-                    bool inSouthWestQuay = InRect(wx, wz, -4.48f, -0.16f, -16.4f, 16.6f) && h >= 1.15f && h < 2.00f;
-                    bool inSouthEastQuay = InRect(wx, wz, 13.12f, 17.44f, -16.4f, 16.6f) && h >= 1.15f && h < 2.00f;
+                    bool inSouthWestQuay = InRect(wx, wz, -4.48f, -0.16f, -16.4f, 16.20f) && h >= 1.15f && h < 2.00f;
+                    bool inSouthEastQuay = InRect(wx, wz, 13.12f, 17.44f, -16.4f, 16.05f) && h >= 1.15f && h < 2.00f;
                     bool inSouthWestProm = InRect(wx, wz, -23.5f, -4.64f, -16.4f, 16.6f) && h >= 2.25f;
                     bool inSouthEastProm = InRect(wx, wz, 17.60f, 35.8f, -16.4f, 16.8f) && h >= 2.25f;
                     if (inSouthWestQuay || inSouthEastQuay)
                     {
-                        paved[idx] = true; style[idx] = StyleGranite; dirt[idx] = false; pebbles[idx] = false;
+                        paved[idx] = true; style[idx] = StyleBricks; dirt[idx] = false; pebbles[idx] = false;
                     }
                     else if (inSouthWestProm || inSouthEastProm)
                     {
@@ -132,7 +132,8 @@ namespace Fbt.Tools
                     // Diagonal road corridor plaza & shop strip
                     bool inMiyamaMidStrip = InRect(wx, wz, -44.5f, -24.0f, 14.0f, 26.0f) && h >= 2.35f;
                     // School courtyard & back passage on 3.84m plateau
-                    bool inSchoolPlateau = InRect(wx, wz, -62.5f, -44.0f, -2.0f, 19.0f) && h >= 3.40f;
+                    // Created by ChatGPT/Codex.
+                    bool inSchoolPlateau = (InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f) || InRect(wx, wz, -43.48f, -36.68f, 15.55f, 26.36f)) && h >= 3.40f;
 
                     if ((inMiyamaCommercial || inMiyamaMidStrip || inSchoolPlateau) && !embankment[idx])
                     {
@@ -145,15 +146,21 @@ namespace Fbt.Tools
                             style[idx] = StyleConcrete;
                     }
 
+                    // North-of-School 2.56m paved court/stair approach & west park stair landing
+                    if ((InRect(wx, wz, -63.40f, -58.40f, 19.60f, 25.40f) || InRect(wx, wz, -70.40f, -68.60f, 8.20f, 11.48f)) && h >= 2.35f && h < 3.10f)
+                    {
+                        paved[idx] = true; style[idx] = StyleGranite; dirt[idx] = false; pebbles[idx] = false;
+                    }
+
                     // Clean road/sidewalk under-paving in urban areas so ZERO green slivers leak at curbs
-                    if (roadMask[idx] && (wx > 18.0f || (wx > -48.0f && wz > 12.0f && wz < 36.0f)))
+                    if (roadMask[idx] && (wx > 18.0f || (wx > -64.0f && wz > -12.0f && wz < 36.0f)))
                     {
                         paved[idx] = true;
                         if (style[idx] > StyleUrbanDark) style[idx] = StyleConcrete;
                     }
 
-                    // --- SW POCKET PARK (Miyama roadside terrace, Y=2.56m) ---
-                    bool inSWPark = InRect(wx, wz, -61.0f, -46.8f, -15.6f, -10.5f);
+                    // --- SW POCKET PARK (Miyama roadside terrace, Y=2.83m) ---
+                    bool inSWPark = InRect(wx, wz, -61.00f, -46.80f, -15.60f, -11.95f);
                     if (inSWPark)
                     {
                         paved[idx] = true;
@@ -230,19 +237,22 @@ namespace Fbt.Tools
                         pebbles[idx] = false;
                     }
                     else if (InRect(wx, wz, 60.0f, 80.8f, -16.0f, 11.8f) && !roadMask[idx])
+                        { paved[idx] = false; dirt[idx] = false; pebbles[idx] = false; }
+
+                    // Created by ChatGPT/Codex: Ryuudou Temple courtyard, East/North stairs & clean western lawns
+                    if (IsRyuudouPaved(wx, wz, h))
+                        { paved[idx] = true; style[idx] = StyleGothic; dirt[idx] = false; pebbles[idx] = false; }
+                    else if (InRect(wx, wz, -84.50f, -61.20f, -2.00f, 61.40f) && !inSchoolPlateau && !roadMask[idx])
                     {
-                        paved[idx] = false;
-                        dirt[idx] = false;
-                        pebbles[idx] = false;
+                        if (wx <= -66.20f && !InRect(wx, wz, -70.40f, -68.60f, 8.20f, 11.48f) && !InRect(wx, wz, -70.00f, -66.20f, 35.50f, 46.60f))
+                            paved[idx] = false;
+                        if (!paved[idx]) { dirt[idx] = false; pebbles[idx] = false; }
                     }
                 }
             }
 
             // 4. Clean landings around every added staircase
-            foreach (var f in FuyukiStairsBuilder.Flights)
-            {
-                PaintFlightLanding(f, paved, style, dirt, pebbles);
-            }
+            foreach (var f in FuyukiStairsBuilder.Flights) PaintFlightLanding(f, paved, style, dirt, pebbles);
 
             // 5. Morphological cleanup: eliminate tiny scraps and ragged pinholes!
             // Preserve graveyard stone alleys from erosion by backing them up
@@ -255,10 +265,13 @@ namespace Fbt.Tools
                 for (int px = 0; px < Width; px++)
                 {
                     float wx = PixToWorldX(px);
+                    float h = reliefH[row + px];
                     bool inGraveyardAlley = InRect(wx, wz, 60.2f, 80.5f, -15.6f, 11.2f) && paved[row + px];
-                    bool inSWPark = InRect(wx, wz, -61.0f, -46.8f, -15.6f, -10.5f) && paved[row + px];
+                    bool inSWPark = InRect(wx, wz, -61.00f, -46.80f, -15.60f, -11.95f) && paved[row + px];
+                    bool inSchoolProt = ((InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f) || InRect(wx, wz, -43.48f, -36.68f, 15.55f, 26.36f)) && h >= 3.40f
+                        || ((InRect(wx, wz, -63.40f, -58.40f, 19.60f, 25.40f) || InRect(wx, wz, -70.40f, -68.60f, 8.20f, 11.48f)) && h >= 2.35f && h < 3.10f)) && paved[row + px];
                     bool inNWTerrace = (InRect(wx, wz, -65.2f, -30.42f, 45.1f, 72.5f) || InRect(wx, wz, -23.5f, 35.8f, -16.4f, 16.8f)) && paved[row + px];
-                    if (inGraveyardAlley || inSWPark || inNWTerrace)
+                    if (inGraveyardAlley || inSWPark || inSchoolProt || inNWTerrace || IsRyuudouPaved(wx, wz, h))
                         protectedAlleys[row + px] = true;
                     if (InRect(wx, wz, 60.15f, 62.16f, -15.6f, -10.12f) || InRect(wx, wz, 60.15f, 67.32f, -6.48f, -3.72f))
                         protectedLawns[row + px] = true;
@@ -339,13 +352,12 @@ namespace Fbt.Tools
             Vector2 dir = f.Dir;
             Vector2 right = new Vector2(dir.y, -dir.x);
             float len = f.Length;
-            bool hasCheekWalls = f.Name.StartsWith("Stair_01", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_02", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_03", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_08", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_09", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_11", StringComparison.Ordinal)
-                              || f.Name.StartsWith("Stair_12", StringComparison.Ordinal);
+            bool hasCheekWalls = f.Name.StartsWith("Stair_01", StringComparison.Ordinal) || f.Name.StartsWith("Stair_02", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_03", StringComparison.Ordinal) || f.Name.StartsWith("Stair_08", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_09", StringComparison.Ordinal) || f.Name.StartsWith("Stair_10", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_11", StringComparison.Ordinal) || f.Name.StartsWith("Stair_12", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_13", StringComparison.Ordinal) || f.Name.StartsWith("Stair_14", StringComparison.Ordinal)
+                              || f.Name.StartsWith("Stair_15", StringComparison.Ordinal);
             float halfW = f.Width * 0.5f + (hasCheekWalls ? 0.12f : 0.55f);
             float sMin = -1.65f;
             float sMax = len + 1.85f;
@@ -395,39 +407,7 @@ namespace Fbt.Tools
                     if (mesh == null || !seen.Add(mesh)) continue;
                     var verts = mesh.vertices;
                     var tris = mesh.triangles;
-                    for (int t = 0; t + 2 < tris.Length; t += 3)
-                    {
-                        Vector3 a = verts[tris[t]];
-                        Vector3 b = verts[tris[t + 1]];
-                        Vector3 c = verts[tris[t + 2]];
-
-                        int c0 = Mathf.Max(0, WorldXToPix(Mathf.Min(a.x, Mathf.Min(b.x, c.x))));
-                        int c1 = Mathf.Min(Width - 1, WorldXToPix(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
-                        int r0 = Mathf.Max(0, WorldZToPix(Mathf.Min(a.z, Mathf.Min(b.z, c.z))));
-                        int r1 = Mathf.Min(Height - 1, WorldZToPix(Mathf.Max(a.z, Mathf.Max(b.z, c.z))));
-
-                        float den = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
-                        if (Mathf.Abs(den) < 1e-6f) continue;
-                        float invDen = 1f / den;
-
-                        for (int py = r0; py <= r1; py++)
-                        {
-                            float wz = PixToWorldZ(py);
-                            int row = py * Width;
-                            for (int px = c0; px <= c1; px++)
-                            {
-                                float wx = PixToWorldX(px);
-                                float l0 = ((b.z - c.z) * (wx - c.x) + (c.x - b.x) * (wz - c.z)) * invDen;
-                                if (l0 < -0.02f) continue;
-                                float l1 = ((c.z - a.z) * (wx - c.x) + (a.x - c.x) * (wz - c.z)) * invDen;
-                                if (l1 < -0.02f) continue;
-                                float l2 = 1f - l0 - l1;
-                                if (l2 < -0.02f) continue;
-                                float wy = a.y * l0 + b.y * l1 + c.y * l2;
-                                if (wy > grid[row + px]) grid[row + px] = wy;
-                            }
-                        }
-                    }
+                    RasterizeTrianglesXZ(verts, tris, null, grid, null);
                 }
             }
             finally
@@ -436,13 +416,8 @@ namespace Fbt.Tools
             }
 
             // Fill any missed boundary pixel from neighbor
-            for (int py = 0; py < Height; py++)
-            for (int px = 0; px < Width; px++)
-            {
-                int idx = py * Width + px;
-                if (grid[idx] > -500f) continue;
-                grid[idx] = 2.56f;
-            }
+            for (int i = 0; i < grid.Length; i++)
+                if (grid[i] <= -500f) grid[i] = 2.56f;
             return grid;
         }
 
@@ -524,14 +499,20 @@ namespace Fbt.Tools
         {
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
-            var xf = mf.transform.localToWorldMatrix;
-            var verts = mesh.vertices;
-            var tris = mesh.triangles;
+            RasterizeTrianglesXZ(mesh.vertices, mesh.triangles, mf.transform.localToWorldMatrix, null, mask);
+        }
+
+        // Created by ChatGPT/Codex.
+        static void RasterizeTrianglesXZ(Vector3[] verts, int[] tris, Matrix4x4? xf, float[] heightGrid, bool[] boolMask)
+        {
             for (int t = 0; t + 2 < tris.Length; t += 3)
             {
-                Vector3 a = xf.MultiplyPoint3x4(verts[tris[t]]);
-                Vector3 b = xf.MultiplyPoint3x4(verts[tris[t + 1]]);
-                Vector3 c = xf.MultiplyPoint3x4(verts[tris[t + 2]]);
+                Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
+                if (xf.HasValue)
+                {
+                    var m = xf.Value;
+                    a = m.MultiplyPoint3x4(a); b = m.MultiplyPoint3x4(b); c = m.MultiplyPoint3x4(c);
+                }
                 int c0 = Mathf.Max(0, WorldXToPix(Mathf.Min(a.x, Mathf.Min(b.x, c.x))));
                 int c1 = Mathf.Min(Width - 1, WorldXToPix(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
                 int r0 = Mathf.Max(0, WorldZToPix(Mathf.Min(a.z, Mathf.Min(b.z, c.z))));
@@ -550,7 +531,15 @@ namespace Fbt.Tools
                         if (l0 < -0.02f) continue;
                         float l1 = ((c.z - a.z) * (wx - c.x) + (a.x - c.x) * (wz - c.z)) * invDen;
                         if (l1 < -0.02f) continue;
-                        if (1f - l0 - l1 >= -0.02f) mask[row + px] = true;
+                        float l2 = 1f - l0 - l1;
+                        if (l2 < -0.02f) continue;
+                        int idx = row + px;
+                        if (heightGrid != null)
+                        {
+                            float wy = a.y * l0 + b.y * l1 + c.y * l2;
+                            if (wy > heightGrid[idx]) heightGrid[idx] = wy;
+                        }
+                        if (boolMask != null) boolMask[idx] = true;
                     }
                 }
             }
@@ -789,8 +778,16 @@ namespace Fbt.Tools
             }
         }
 
-        static bool InRect(float x, float z, float xMin, float xMax, float zMin, float zMax) =>
-            x >= xMin && x <= xMax && z >= zMin && z <= zMax;
+        // Created by ChatGPT/Codex.
+        static bool IsRyuudouPaved(float wx, float wz, float h) =>
+            (InRect(wx, wz, -86.00f, -73.16f, 16.00f, 34.08f) && h >= 7.10f)
+            || InRect(wx, wz, -73.24f, -61.60f, 21.52f, 26.64f)
+            || InRect(wx, wz, -79.50f, -75.22f, 33.96f, 45.80f)
+            || InRect(wx, wz, -79.50f, -71.90f, 43.20f, 45.80f)
+            || InRect(wx, wz, -74.32f, -72.08f, 43.92f, 60.60f)
+            || (InRect(wx, wz, -74.32f, -64.40f, 56.40f, 58.40f) && h >= 4.75f);
+
+        static bool InRect(float x, float z, float xMin, float xMax, float zMin, float zMax) => x >= xMin && x <= xMax && z >= zMin && z <= zMax;
 
         static float PixToWorldX(int px) => (OriginXSrc + (px + 0.5f) * CellSrc) * 0.01f;
         static float PixToWorldZ(int py) => (OriginYSrc + (py + 0.5f) * CellSrc) * 0.01f;

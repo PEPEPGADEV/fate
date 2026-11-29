@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-11-29.
+Snapshot of the project; history is in git. Last update: 2026-11-30.
 
 ## Where we are
 
@@ -20,6 +20,14 @@ suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-11-29)
 
+- Overhauled Fuyuki South River, SW Miyama / Homurahara School Campus, and Ryuudou Temple
+  Precinct (`FuyukiSouthRiverBuilder`, `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`,
+  `FuyukiStairsBuilder`, `FuyukiGroundBaker`, `Assets/Scenes/Fuyuki.unity`,
+  `Assets/Data/Resources/Maps/fuyuki.nav.bytes`, `MapNavigationTests`): added triple-arch
+  canal footbridge & riverside railings/lamps, smoothed SW road/wires & walled School
+  promenade/athletic court, normalized `2.56 / 5.12 / 7.68 m` Ryuudou bastions with
+  enclosed multi-tier East/North/Emiya-Grove staircases, monolithic `5.12 m` mid-landings,
+  and authentic temple courtyard architecture.
 - Landed visual fog of war (`FogOfWarView`, `MapNavGrid.Sight.cs`, `FuyukiNavBaker`, `HudMinimap`,
   fogged enemy projectiles via `VfxPlayer.Effect.Hidden`), Zenitsu/Len dash terrain handling, world
   LMB unit selection & fog-safe inspection (`HeroPanel`, `DuelTopBar`), and hero melee auto-attacks.

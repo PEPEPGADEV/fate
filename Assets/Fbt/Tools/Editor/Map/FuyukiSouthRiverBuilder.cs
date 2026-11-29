@@ -29,6 +29,7 @@ namespace Fbt.Tools
         public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
 
         public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
+        public const string RiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset";
         public const string OutskirtsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/OutskirtsPort_meshes.asset";
         public const string SouthRiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiSouthRiver_meshes.asset";
 
@@ -39,14 +40,22 @@ namespace Fbt.Tools
         const string DrainCollarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_116.mat";
         const string DrainDarkMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_117.mat";
         const string RailPostMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_109.mat";
-        const string RailCapMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_124.mat";
         const string RailBarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_123.mat";
         const string HandrailMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_110.mat";
         const string WaterMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_river_024.mat";
         const string BuoyRedMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_buoy_red.mat";
         const string BuoyWhiteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_buoy_white.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
         const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
+        const string BridgeDeckMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_092.mat";
+        const string ParkWoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
+        const string PeonyBushMatPath = "Assets/Art/Maps/Fuyuki/Materials/tinted_035.mat";
+        const string FernPlantMatPath = "Assets/Art/Maps/Fuyuki/Materials/plants_journey_001_057.mat";
+        const string WildflowerMatPath = "Assets/Art/Maps/Fuyuki/Materials/flowers_01_046.mat";
+        const string BlossomTexPath = "Assets/Art/Maps/Fuyuki/Textures/tex_046.png";
+        const string PlanterBlossomMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_blossom.mat";
+        const string DeprecatedPlanterFoliageMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_foliage.mat";
+        const string SakuraPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_370_02.prefab";
+        const string ShrubPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_371_01.prefab";
 
         const float BedY = 0.00f;
         const float WaterY = 0.16f;
@@ -80,14 +89,21 @@ namespace Fbt.Tools
             var drainCollarMat = AssetDatabase.LoadAssetAtPath<Material>(DrainCollarMatPath);
             var drainDarkMat = AssetDatabase.LoadAssetAtPath<Material>(DrainDarkMatPath);
             var railPostMat = AssetDatabase.LoadAssetAtPath<Material>(RailPostMatPath);
-            var railCapMat = AssetDatabase.LoadAssetAtPath<Material>(RailCapMatPath);
             var railBarMat = AssetDatabase.LoadAssetAtPath<Material>(RailBarMatPath);
             var handrailMat = AssetDatabase.LoadAssetAtPath<Material>(HandrailMatPath);
             var waterMat = AssetDatabase.LoadAssetAtPath<Material>(WaterMatPath);
-            var ironMat = AssetDatabase.LoadAssetAtPath<Material>(IronMatPath);
-            var glowMat = AssetDatabase.LoadAssetAtPath<Material>(LanternGlowMatPath);
+            var glowMat = EnsureEmissiveMaterial(LanternGlowMatPath, new Color(1.0f, 0.96f, 0.86f), new Color(0.85f, 0.65f, 0.35f));
+            var bridgeDeckMat = AssetDatabase.LoadAssetAtPath<Material>(BridgeDeckMatPath) ?? stoneWallMat;
+            var woodMat = EnsureMaterial(ParkWoodMatPath, new Color(0.50f, 0.31f, 0.17f), 0.0f, 0.28f);
+            var peonyBushMat = AssetDatabase.LoadAssetAtPath<Material>(PeonyBushMatPath) ?? drainDarkMat;
+            var fernPlantMat = AssetDatabase.LoadAssetAtPath<Material>(FernPlantMatPath) ?? drainDarkMat;
+            var wildflowerMat = AssetDatabase.LoadAssetAtPath<Material>(WildflowerMatPath) ?? drainDarkMat;
+            var blossomMat = EnsureAlphaCutoutMaterial(PlanterBlossomMatPath, BlossomTexPath, new Color(1.0f, 0.94f, 0.97f, 1f), 0.52f);
             var buoyRedMat = EnsureMaterial(BuoyRedMatPath, new Color(0.86f, 0.24f, 0.14f), 0.05f, 0.55f);
             var buoyWhiteMat = EnsureMaterial(BuoyWhiteMatPath, new Color(0.95f, 0.95f, 0.93f), 0.05f, 0.55f);
+
+            if (File.Exists(DeprecatedPlanterFoliageMatPath))
+                AssetDatabase.DeleteAsset(DeprecatedPlanterFoliageMatPath);
 
             if (canalWallMat == null || stoneWallMat == null || waterMat == null)
             {
@@ -99,7 +115,7 @@ namespace Fbt.Tools
             EnsureReliefHolesPatched();
             FuyukiStairsBuilder.RebuildAll();
 
-            // 2. Build canal walls, storm drains, wing-walls, railings, handrails, water, lanterns & buoys
+            // 2. Build canal walls, storm drains, wing-walls, North-Canal fences & lamps, planters, water & buoys
             var canalWallGen = new MeshGen();
             var canalCopeGen = new MeshGen();
             var upperWallGen = new MeshGen();
@@ -107,29 +123,26 @@ namespace Fbt.Tools
             var drainCollarGen = new MeshGen();
             var drainDarkGen = new MeshGen();
             var railPostGen = new MeshGen();
-            var railCapGen = new MeshGen();
             var railBarGen = new MeshGen();
             var handrailGen = new MeshGen();
             var buoyRedGen = new MeshGen();
             var buoyWhiteGen = new MeshGen();
             var lanternFrameGen = new MeshGen();
             var lanternGlowGen = new MeshGen();
+            var footbridgeDeckGen = new MeshGen();
+            var quayWoodGen = new MeshGen();
+            var planterBushGen = new MeshGen();
+            var planterFernGen = new MeshGen();
+            var planterBlossomGen = new MeshGen();
+            var planterWildflowerGen = new MeshGen();
 
-            BuildCanalAndUpperWalls(canalWallGen, canalCopeGen, upperWallGen, upperCopeGen, drainCollarGen, drainDarkGen, handrailGen);
-            BuildPromenadeRailings(railPostGen, railCapGen, railBarGen);
+            BuildCanalAndUpperWalls(canalWallGen, canalCopeGen, upperWallGen, upperCopeGen, drainCollarGen, drainDarkGen, handrailGen, railPostGen);
             BuildSouthBuoyBoom(buoyRedGen, buoyWhiteGen, railBarGen);
-
-            var lampPositions = new[]
-            {
-                new Vector3(-4.88f, PromY, -13.20f),
-                new Vector3(-4.88f, PromY,   2.40f),
-                new Vector3(-4.88f, PromY,  14.20f),
-                new Vector3(17.84f, PromY, -13.20f),
-                new Vector3(17.84f, PromY,   2.40f),
-                new Vector3(17.84f, PromY,  14.20f),
-            };
-            foreach (var lp in lampPositions)
-                BuildLanternPost(lanternFrameGen, lanternGlowGen, lp);
+            var allLightPositions = BuildLowerTierQuayProps(
+                canalWallGen, canalCopeGen, upperWallGen, upperCopeGen, drainDarkGen,
+                railPostGen, railBarGen, buoyRedGen, buoyWhiteGen,
+                lanternFrameGen, lanternGlowGen, footbridgeDeckGen, quayWoodGen,
+                planterBushGen, planterFernGen, planterBlossomGen, planterWildflowerGen);
 
             // 3. Idempotently shape OutskirtsPort meshes so the south river flows open without a dam wall
             var (outGroundMesh, outFieldsMesh, southWaterSeamlessZ) = BuildShapedOutskirtsMeshes();
@@ -144,13 +157,18 @@ namespace Fbt.Tools
                 drainCollarGen.ToMesh("sr_drain_collars"),
                 drainDarkGen.ToMesh("sr_drain_bores"),
                 railPostGen.ToMesh("sr_rail_posts"),
-                railCapGen.ToMesh("sr_rail_caps"),
                 railBarGen.ToMesh("sr_rail_bars"),
                 handrailGen.ToMesh("sr_stair_handrails"),
                 buoyRedGen.ToMesh("sr_buoys_red"),
                 buoyWhiteGen.ToMesh("sr_buoys_white"),
                 lanternFrameGen.ToMesh("sr_lantern_frames"),
                 lanternGlowGen.ToMesh("sr_lantern_glow"),
+                footbridgeDeckGen.ToMesh("sr_footbridge_deck"),
+                quayWoodGen.ToMesh("sr_quay_wood"),
+                planterBushGen.ToMesh("sr_planter_bushes"),
+                planterFernGen.ToMesh("sr_planter_ferns"),
+                planterBlossomGen.ToMesh("sr_planter_blossom"),
+                planterWildflowerGen.ToMesh("sr_planter_wildflowers"),
                 waterMesh,
             };
             if (outGroundMesh != null) allMeshes.Add(outGroundMesh);
@@ -163,19 +181,17 @@ namespace Fbt.Tools
 
             // 5. Wire prefabs: River, OutskirtsPort, ArenaBase, CityDress, Trees, StreetLamps
             WireRiverPrefab(
-                allMeshes[0], allMeshes[1], allMeshes[2], allMeshes[3],
-                allMeshes[4], allMeshes[5], allMeshes[6], allMeshes[7],
-                allMeshes[8], allMeshes[9], allMeshes[10], allMeshes[11],
-                allMeshes[12], allMeshes[13],
+                allMeshes,
                 canalWallMat, canalCopeMat, stoneWallMat, stoneCopeMat,
-                drainCollarMat, drainDarkMat, railPostMat, railCapMat, railBarMat,
-                handrailMat, buoyRedMat, buoyWhiteMat, ironMat ?? railBarMat, glowMat);
+                drainCollarMat, drainDarkMat, railPostMat, railBarMat,
+                handrailMat, buoyRedMat, buoyWhiteMat, glowMat,
+                bridgeDeckMat, woodMat, peonyBushMat, fernPlantMat, blossomMat, wildflowerMat);
 
             WireOutskirtsPrefab(outGroundMesh, outFieldsMesh);
             WireArenaBasePrefab(trimmedArena, waterMesh, waterMat);
             RelocateRiversideTowers();
             UpdateRiversideTrees();
-            UpdateRiversideLights(lampPositions);
+            UpdateRiversideLights(allLightPositions);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -184,11 +200,11 @@ namespace Fbt.Tools
 
         public static void EnsureReliefHolesPatched()
         {
-            var box = Rect.MinMaxRect(-24.0f, -22.4f, 34.0f, 18.5f);
+            var box = Rect.MinMaxRect(-24.0f, -22.4f, 34.0f, 26.2f);
             var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
             try
             {
-                foreach (var goName in new[] { "relief_3", "relief_4", "relief_5", "relief_13", "relief_14" })
+                foreach (var goName in new[] { "relief_3", "relief_4", "relief_5", "relief_12", "relief_13", "relief_14", "relief_21", "relief_22", "relief_23" })
                 {
                     Mesh mesh = null;
                     foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
@@ -206,16 +222,16 @@ namespace Fbt.Tools
 
         public static void ApplyReliefHeightShaping(float wx, float wz, ref float y)
         {
-            if (wx < -24.5f || wx > 35.5f || wz < -22.5f || wz > 17.8f)
+            if (wx < -24.5f || wx > 35.5f || wz < -22.5f || wz > 25.80f)
                 return;
 
-            if (TryEvaluateRiverCorridorY(wx, wz, out float shaped))
+            if (TryEvaluateRiverCorridorY(wx, wz, y, out float shaped))
                 y = shaped;
         }
 
         public static void PostCarveClamp(float wx, float wz, ref float y)
         {
-            if (wx < -24.5f || wx > 35.5f || wz < -22.5f || wz > 17.8f)
+            if (wx < -24.5f || wx > 35.5f || wz < -22.5f || wz > 25.80f)
                 return;
 
             // Preserve carved stair treads strictly inside the 8 South River stair footprints
@@ -231,49 +247,64 @@ namespace Fbt.Tools
                     return;
             }
 
-            if (TryEvaluateRiverCorridorY(wx, wz, out float clamped))
+            if (TryEvaluateRiverCorridorY(wx, wz, y, out float clamped))
                 y = clamped;
         }
 
-        static bool TryEvaluateRiverCorridorY(float wx, float wz, out float targetY)
+        static bool TryEvaluateRiverCorridorY(float wx, float wz, float curY, out float targetY)
         {
-            // Both canal walls flare symmetrically into the Red Arch Bridge abutments from Z=14.40 to Z=17.76
-            float tBridge = Mathf.Clamp01((wz - 14.40f) / 3.36f);
-            float westCanalX = wz <= 14.40f ? -0.08f : Mathf.Lerp(-0.08f, -1.68f, tBridge);
-            float eastCanalX = wz <= 14.40f ? 13.04f : Mathf.Lerp(13.04f, 19.12f, tBridge);
-
-            // 1. Wide walkable riverbed (0.00m)
-            if (wx >= westCanalX + 0.12f && wx <= eastCanalX - 0.12f)
+            // Orthogonal south canal & bridge abutments (zero diagonal wedges)
+            if (wz <= 16.08f)
             {
-                targetY = BedY;
-                return true;
-            }
+                // 1. Wide walkable riverbed (0.00m)
+                if (wx >= 0.04f && wx <= 12.92f)
+                {
+                    targetY = BedY;
+                    return true;
+                }
 
-            // 2. Lower 1.28m stone quays (West: [-4.40..westCanalX-0.12], East: [eastCanalX+0.12..17.36])
-            if (wz <= 16.50f)
-            {
-                if ((wx >= -4.44f && wx <= westCanalX - 0.12f) || (wx >= eastCanalX + 0.12f && wx <= 17.40f))
+                // 2. Lower 1.28m stone quays
+                if ((wx >= -4.44f && wx <= -0.20f) || (wx >= 13.16f && wx <= 17.40f))
                 {
                     targetY = QuayY;
                     return true;
                 }
-            }
 
-            // 3. Upper 2.56m city promenades & building blocks (eliminating sunken pits & grass slopes)
-            if (wz >= -16.40f && wz <= 16.50f)
-            {
-                if ((wx >= -23.80f && wx <= -4.68f) || (wx >= 17.64f && wx <= 34.20f))
+                // 3. Upper 2.56m city promenades & building blocks
+                if (wz >= -16.40f)
                 {
-                    targetY = PromY;
-                    return true;
+                    if ((wx >= -23.80f && wx <= -4.68f) || (wx >= 17.64f && wx <= 34.20f))
+                    {
+                        targetY = PromY;
+                        return true;
+                    }
+                }
+                else
+                {
+                    // Smooth outer southern banks matching OutskirtsPort (Y=2.05..2.56m)
+                    if ((wx >= -18.0f && wx <= -4.68f) || (wx >= 17.64f && wx <= 28.0f))
+                    {
+                        targetY = 2.20f;
+                        return true;
+                    }
                 }
             }
-            else if (wz < -16.40f)
+            else if (wz <= 25.72f)
             {
-                // Smooth outer southern banks matching OutskirtsPort (Y=2.05..2.56m)
-                if ((wx >= -18.0f && wx <= -4.68f) || (wx >= 17.64f && wx <= 28.0f))
+                // Under Central Red Bridge & road approaches: flat riverbed + vertical masonry abutment backing
+                if (wx >= -0.24f && wx <= 17.40f)
                 {
-                    targetY = 2.20f;
+                    targetY = BedY;
+                    return true;
+                }
+                if (wx >= -10.40f && wx <= -0.48f)
+                {
+                    targetY = wx >= -4.72f ? Mathf.Max(curY, 2.60f) : Mathf.Max(curY, PromY);
+                    return true;
+                }
+                if (wx >= 17.64f && wx <= 26.40f)
+                {
+                    targetY = wx <= 22.00f ? Mathf.Max(curY, 2.60f) : Mathf.Max(curY, PromY);
                     return true;
                 }
             }
@@ -319,6 +350,9 @@ namespace Fbt.Tools
             var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
             try
             {
+                var oldQuay = root.transform.Find("SouthRiverQuayTrees");
+                if (oldQuay != null) UnityEngine.Object.DestroyImmediate(oldQuay.gameObject);
+
                 var all = root.GetComponentsInChildren<FuyukiTreeInstance>(true);
                 int slot = 0;
                 Vector3[] promenadeSpots =
@@ -351,6 +385,55 @@ namespace Fbt.Tools
                         tr.transform.localPosition = new Vector3(p.x, 2.52f, p.z);
                     }
                 }
+
+                // Created by ChatGPT/Codex: vibrant compact sakura & riverside shrubs in lower-quay corner planters
+                var quayGroup = new GameObject("SouthRiverQuayTrees");
+                quayGroup.transform.SetParent(root.transform, false);
+                var sakuraPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SakuraPrefabPath);
+                var shrubPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ShrubPrefabPath);
+                var sakuraTint = new Color(1f, 0.69f, 0.78f, 0f);
+                var shrubTint = new Color(0.32f, 0.50f, 0.22f, 1f);
+                float planterSoilY = QuayY + 0.16f;
+
+                if (sakuraPrefab != null)
+                {
+                    var sakuraSpots = new (Vector3 pos, float yaw, float scale)[]
+                    {
+                        (new Vector3(-3.88f, planterSoilY, -14.60f), 25f, 0.62f),
+                        (new Vector3(16.84f, planterSoilY, -14.60f), 115f, 0.62f),
+                        (new Vector3(-3.88f, planterSoilY,  15.15f), 205f, 0.50f),
+                        (new Vector3(16.84f, planterSoilY,  15.15f), 295f, 0.50f),
+                    };
+                    for (int i = 0; i < sakuraSpots.Length; i++)
+                    {
+                        var sp = sakuraSpots[i];
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(sakuraPrefab, quayGroup.transform);
+                        inst.name = $"SouthQuaySakura_{i:00}";
+                        inst.transform.localPosition = sp.pos;
+                        inst.transform.localRotation = Quaternion.Euler(0f, sp.yaw, 0f);
+                        inst.transform.localScale = Vector3.one * sp.scale;
+                        if (inst.TryGetComponent<FuyukiTreeInstance>(out var ft)) ft.Tint = sakuraTint;
+                    }
+                }
+                if (shrubPrefab != null)
+                {
+                    var shrubSpots = new (Vector3 pos, float yaw)[]
+                    {
+                        (new Vector3(-3.88f, planterSoilY, 7.75f), 15f),
+                        (new Vector3(16.84f, planterSoilY, 7.75f), 165f),
+                    };
+                    for (int i = 0; i < shrubSpots.Length; i++)
+                    {
+                        var sp = shrubSpots[i];
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(shrubPrefab, quayGroup.transform);
+                        inst.name = $"SouthQuayShrub_{i:00}";
+                        inst.transform.localPosition = sp.pos;
+                        inst.transform.localRotation = Quaternion.Euler(0f, sp.yaw, 0f);
+                        inst.transform.localScale = Vector3.one * 0.44f;
+                        if (inst.TryGetComponent<FuyukiTreeInstance>(out var ft)) ft.Tint = shrubTint;
+                    }
+                }
+
                 PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
             }
             finally
@@ -359,7 +442,7 @@ namespace Fbt.Tools
             }
         }
 
-        static void UpdateRiversideLights(Vector3[] positions)
+        static void UpdateRiversideLights(IReadOnlyList<Vector3> worldPositions)
         {
             var root = PrefabUtility.LoadPrefabContents(StreetLampsPrefabPath);
             try
@@ -369,20 +452,20 @@ namespace Fbt.Tools
 
                 var group = new GameObject("SouthRiverLights");
                 group.transform.SetParent(root.transform, false);
-                for (int i = 0; i < positions.Length; i++)
+                for (int i = 0; i < worldPositions.Count; i++)
                 {
                     var go = new GameObject($"SouthRiverLamp_{i:00}");
                     go.transform.SetParent(group.transform, false);
-                    go.transform.localPosition = positions[i] + Vector3.up * 2.65f;
+                    go.transform.localPosition = worldPositions[i];
                     var light = go.AddComponent<Light>();
                     light.type = LightType.Point;
                     light.color = new Color(1.0f, 0.76f, 0.44f, 1f);
-                    light.range = 9.0f;
+                    light.range = 8.5f;
                     light.intensity = 0f;
                     light.enabled = false;
                     light.shadows = LightShadows.None;
                     var nl = go.AddComponent<MapNightLight>();
-                    nl.MaxIntensity = 5.0f;
+                    nl.MaxIntensity = 4.8f;
                 }
                 PrefabUtility.SaveAsPrefabAsset(root, StreetLampsPrefabPath);
             }

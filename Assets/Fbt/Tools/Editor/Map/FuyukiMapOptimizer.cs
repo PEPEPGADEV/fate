@@ -12,25 +12,6 @@ using Debug = UnityEngine.Debug;
 namespace Fbt.Tools
 {
     /// <summary>
-    /// Stores original mesh/material bindings before FuyukiMapOptimizer merges palette submeshes,
-    /// so optimization is 100% lossless, reversible, and idempotent across repeated runs.
-    /// </summary>
-    public sealed class FuyukiOrigBindings : ScriptableObject
-    {
-        [Serializable]
-        public struct Entry
-        {
-            public string PrefabPath;
-            public string TransformPath;
-            public Mesh OrigMesh;
-            public Material[] OrigMaterials;
-            public ShadowCastingMode OrigShadow;
-        }
-
-        public List<Entry> Entries = new List<Entry>();
-    }
-
-    /// <summary>
     /// Deterministic, idempotent post-bake render optimizer for Fuyuki:
     /// 1. Merges untextured solid-color/night-window URP/Lit building submeshes into 1 vertex-palette submesh.
     /// 2. Spatially chunks &amp; welds map-wide mega-meshes (poles_and_wires, m_road_*, jp_river_*) for frustum culling.
@@ -124,6 +105,11 @@ namespace Fbt.Tools
         public static void RevertAll()
         {
             var bindings = AssetDatabase.LoadAssetAtPath<FuyukiOrigBindings>(OrigBindingsPath);
+            if ((bindings == null || bindings.Entries.Count == 0) && File.Exists(OptMeshesPath))
+            {
+                Debug.LogError("FuyukiMapOptimizer.RevertAll: FuyukiOrigBindings is missing or empty while FuyukiOptimized_meshes.asset exists; aborting to prevent broken mesh references.");
+                return;
+            }
             if (bindings != null)
             {
                 RestoreOriginalBindings(bindings);

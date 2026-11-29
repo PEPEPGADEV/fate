@@ -6,7 +6,7 @@ globs: "**/Assets/Fbt/Tools/Editor/Map/**, **/Assets/Fbt/Core/Map/**, **/Assets/
 
 - Edit Fuyuki through deterministic, repeatable C# builders in `Assets/Fbt/Tools/Editor/Map` (`FuyukiStairsBuilder`,
   `FuyukiGroundBaker`, `FuyukiNavBaker`, `FuyukiNWTerracesBuilder`, `FuyukiChurchRedesignBuilder`, `FuyukiSouthRiverBuilder`,
-  `FuyukiSWParkBuilder`) and layer prefabs in `Assets/Art/Maps/Fuyuki/Prefabs/Layers`, never one-off manual scene tweaks.
+  `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`) and layer prefabs in `Assets/Art/Maps/Fuyuki/Prefabs/Layers`, never one-off manual scene tweaks.
 - Never overwrite original submeshes destructively (except raw-import fixes in `Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset`):
   read pristine sources from `Assets/Art/Maps/Fuyuki/Meshes`, write procedural meshes into a district `.asset`, and rewire prefabs.
 - Never delete `FuyukiStairsBuilder.OrigReliefCachePath`, `FuyukiGroundBaker.OrigMapBackupPath`, `FuyukiGroundBaker.OrigStyleBackupPath`,

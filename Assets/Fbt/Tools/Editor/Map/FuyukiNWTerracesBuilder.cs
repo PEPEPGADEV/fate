@@ -40,6 +40,10 @@ namespace Fbt.Tools
 
         static readonly Rect StairC01TrimXZ = Rect.MinMaxRect(-41.60f, 45.00f, -37.50f, 49.80f);
         static readonly Rect WallsNWTrimXZ = Rect.MinMaxRect(-50.00f, 44.50f, -29.50f, 67.00f);
+        // Created by ChatGPT/Codex.
+        static readonly Rect RyuudouReliefTrimXZ = Rect.MinMaxRect(-83.80f, 19.80f, -62.50f, 46.20f);
+        static readonly Rect NWEmiyaStairTrimXZ = Rect.MinMaxRect(-75.20f, 42.50f, -71.50f, 49.20f);
+        static readonly Rect NWEmiyaWallsTrimXZ = Rect.MinMaxRect(-80.50f, 45.50f, -71.90f, 55.00f);
 
         static readonly Rect[] ArenaFoliageTrimBoxes =
         {
@@ -127,20 +131,21 @@ namespace Fbt.Tools
             };
 
             // 3. Build idempotently trimmed Relief meshes from original Relief_meshes.asset
+            // Created by ChatGPT/Codex: preserve RyuudouReliefTrimXZ trims across NW rebuilds.
             var origRelief = LoadOriginalReliefMeshByGoName();
             var trimmedRelief = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            foreach (var (goName, rect) in new[]
+            foreach (var (goName, rects) in new[]
             {
-                ("steps_0", StairC01TrimXZ),
-                ("nosing_0", StairC01TrimXZ),
-                ("kerbs_0", StairC01TrimXZ),
-                ("walls_0", WallsNWTrimXZ),
-                ("kerbs_1", WallsNWTrimXZ),
-                ("relief_45", WallsNWTrimXZ),
+                ("steps_0", new[] { StairC01TrimXZ, RyuudouReliefTrimXZ, NWEmiyaStairTrimXZ }),
+                ("nosing_0", new[] { StairC01TrimXZ, RyuudouReliefTrimXZ, NWEmiyaStairTrimXZ }),
+                ("kerbs_0", new[] { StairC01TrimXZ, RyuudouReliefTrimXZ, NWEmiyaStairTrimXZ }),
+                ("walls_0", new[] { WallsNWTrimXZ, RyuudouReliefTrimXZ, NWEmiyaWallsTrimXZ }),
+                ("kerbs_1", new[] { WallsNWTrimXZ, RyuudouReliefTrimXZ, NWEmiyaWallsTrimXZ }),
+                ("relief_45", new[] { WallsNWTrimXZ, RyuudouReliefTrimXZ }),
             })
             {
                 if (!origRelief.TryGetValue(goName, out var src) || src == null) continue;
-                var trimmed = TrimMeshOutsideRects(src, goName + "_nw_trimmed", new[] { rect });
+                var trimmed = TrimMeshOutsideRects(src, goName + "_nw_trimmed", rects);
                 trimmedRelief[goName] = trimmed;
                 allMeshes.Add(trimmed);
             }

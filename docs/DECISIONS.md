@@ -615,3 +615,31 @@ entry. Read before re-opening a settled question.
     SRP-Batcher compatible via cached shared materials. (Rejected: adding DepthOnly passes
     to Fuyuki opaque map shaders while URP Depth Priming is disabled, which would double
     opaque draw calls instead of using hardware depth copy.)
+- 2026-11-30 — Fuyuki Southern Mion River, SW Miyama / School Campus & Ryuudou Temple Precinct
+  overhaul (`FuyukiSouthRiverBuilder`, `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`,
+  `FuyukiStairsBuilder.Flights`, `FuyukiGroundBaker`,
+  `Assets/Art/Maps/Fuyuki/Meshes/FuyukiSouthRiver_meshes.asset`,
+  `Assets/Art/Maps/Fuyuki/Meshes/FuyukiSWPark_meshes.asset`,
+  `Assets/Art/Maps/Fuyuki/Meshes/FuyukiRyuudou_meshes.asset`,
+  `Assets/Art/Maps/Fuyuki/Materials/fuyuki_school_court.mat`,
+  `Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab`, `MapNavigationTests`):
+  - **Southern Mion River**: add a walkable triple-arch pedestrian stone footbridge across
+    the canal, North-Canal wrought-iron railings and plinth streetlamps with `_EMISSION`
+    globes, cedar benches, textured botanical planters, depth gauges, unified `2.56 m`
+    tower promenades (`FuyukiGroundBaker.StyleConcrete`, `FuyukiGroundBaker.StyleBricks`),
+    unobstructed south outflow, and a `Z = -16 m` maritime buoy boom line.
+  - **SW Miyama & Homurahara School**: splice the jagged NW road corner into a smooth `135°`
+    curb, straighten the south curb, raise the SW bench pocket park flush to `2.83 m`,
+    connect missing overhead utility wires, wrap the School & Konbini/Zakkyo slopes in
+    mitered retaining walls and wrought-iron fences with a continuous `3.84 m` rear
+    promenade + carved staircase 13 (`FuyukiStairsBuilder.Flights`), straighten rear
+    staircase 10, and build a walled `3.84 m` terracotta School Athletic Court.
+  - **Ryuudou Temple Precinct**: patch `0.32 m` grid holes safely without discarding
+    baselines, normalize hills into two-tier `2.56 / 5.12 / 7.68 m` stone bastions, replace
+    broken walls/decals/cauldrons with enclosed East (`4.48 m`) and North (`3.52 m`)
+    two-tier staircases (staircases 14a/14b & 15a/15b with flat monolithic `5.12 m` granite
+    mid-landings), grounded Main Hall *kidan* plinth & granite steps, *ishidatami* *sando*
+    paths on `FuyukiGroundBaker.StyleGothic`, *tsuijibei* plastered tiled walls, *kitamon*
+    gate, *chozuya*, *shoro* bell tower, *saisenbako*, *ema* rack, 14 `_EMISSION` *ishi-doro*
+    lanterns, and enclosed staircase 16 connecting the North Exit forecourt to Emiya
+    Residence and the `5.12 m` NW Mansion terrace.

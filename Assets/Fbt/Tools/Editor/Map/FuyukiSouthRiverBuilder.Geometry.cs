@@ -9,7 +9,7 @@ namespace Fbt.Tools
 {
     public static partial class FuyukiSouthRiverBuilder
     {
-        sealed class MeshGen
+        internal sealed class MeshGen
         {
             readonly List<Vector3> verts = new List<Vector3>();
             readonly List<Vector3> norms = new List<Vector3>();
@@ -170,6 +170,16 @@ namespace Fbt.Tools
                 else { tris.Add(i); tris.Add(i + 1); tris.Add(i + 2); }
             }
 
+            // Created by ChatGPT/Codex.
+            public void AddRawTri(Vector3 a, Vector3 b, Vector3 c, Vector3 na, Vector3 nb, Vector3 nc, Vector2 uva, Vector2 uvb, Vector2 uvc)
+            {
+                int i = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(na); norms.Add(nb); norms.Add(nc);
+                uvs.Add(uva); uvs.Add(uvb); uvs.Add(uvc);
+                tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
+            }
+
             static Vector2 ProjUV(Vector3 p, Vector3 n)
             {
                 if (Mathf.Abs(n.y) > 0.5f) return new Vector2(p.x * 0.5f, p.z * 0.5f);
@@ -192,25 +202,25 @@ namespace Fbt.Tools
             MeshGen canalWallGen, MeshGen canalCopeGen,
             MeshGen upperWallGen, MeshGen upperCopeGen,
             MeshGen drainCollarGen, MeshGen drainDarkGen,
-            MeshGen handrailGen)
+            MeshGen handrailGen, MeshGen railPostGen)
         {
             const float CanalBot = -0.45f, CanalTop = 1.285f, UpperBot = 0.85f, UpperTop = 2.565f;
             const float Thick = 0.48f, CopeW = 0.56f, CopeH = 0.065f;
 
-            // --- 1. West Lower Canal Wall (X = -0.08, U-recessed around water stairs & flared into Red Bridge west abutment) ---
+            // --- 1. West Lower Canal Wall (X = -0.08, U-recessed around water stairs & orthogonal into West Bridge Abutment) ---
             var wSeg1 = new[] { new Vector2(-0.08f, -24.50f), new Vector2(-0.08f, -7.68f), new Vector2(-2.72f, -7.68f) };
             var wSeg2 = new[] { new Vector2(-2.72f,  -3.68f), new Vector2(-0.08f, -3.68f), new Vector2(-0.08f,  8.64f), new Vector2(-2.72f, 8.64f) };
-            var wSeg3 = new[] { new Vector2(-2.72f,  12.64f), new Vector2(-0.08f, 12.64f), new Vector2(-0.08f, 14.40f), new Vector2(-1.68f, 17.76f) };
+            var wSeg3 = new[] { new Vector2(-2.72f,  12.64f), new Vector2(-0.08f, 12.64f), new Vector2(-0.08f, 16.24f) };
             foreach (var seg in new[] { wSeg1, wSeg2, wSeg3 })
             {
                 canalWallGen.AddMiteredWallRun(seg, CanalBot, CanalTop, Thick);
                 canalCopeGen.AddMiteredCopingRun(seg, CanalTop, CopeH, CopeW);
             }
 
-            // --- 2. East Lower Canal Wall (X = +13.04, U-recessed around water stairs & flared into Red Bridge east abutment) ---
+            // --- 2. East Lower Canal Wall (X = +13.04, U-recessed around water stairs & orthogonal 90° return at Z = 16.00) ---
             var eSeg1 = new[] { new Vector2(13.04f, -24.50f), new Vector2(13.04f, -7.68f), new Vector2(15.68f, -7.68f) };
             var eSeg2 = new[] { new Vector2(15.68f,  -3.68f), new Vector2(13.04f, -3.68f), new Vector2(13.04f,  8.64f), new Vector2(15.68f, 8.64f) };
-            var eSeg3 = new[] { new Vector2(15.68f,  12.64f), new Vector2(13.04f, 12.64f), new Vector2(13.04f, 14.40f), new Vector2(19.12f, 17.76f) };
+            var eSeg3 = new[] { new Vector2(15.68f,  12.64f), new Vector2(13.04f, 12.64f), new Vector2(13.04f, 16.00f), new Vector2(17.52f, 16.00f) };
             foreach (var seg in new[] { eSeg1, eSeg2, eSeg3 })
             {
                 canalWallGen.AddMiteredWallRun(seg, CanalBot, CanalTop, Thick);
@@ -218,10 +228,10 @@ namespace Fbt.Tools
             }
 
             // --- 3. Circular Storm-Drain Outfalls (стоки) on both canal walls (matching Screenshot 2) ---
-            foreach (float dz in new[] { -13.20f, -0.80f, 4.80f, 14.10f })
+            foreach (float dz in new[] { -14.30f, -0.80f, 4.80f, 14.10f })
             {
                 AddStormDrain(drainCollarGen, drainDarkGen, new Vector3(0.16f, 0.72f, dz), dirX: 1f);
-                if (dz < 13.5f)
+                if (dz < 14.5f)
                     AddStormDrain(drainCollarGen, drainDarkGen, new Vector3(12.80f, 0.72f, dz), dirX: -1f);
             }
 
@@ -234,18 +244,36 @@ namespace Fbt.Tools
                 AddStairCenterHandrail(handrailGen, new Vector3(17.52f, 1.28f, sz), new Vector3(20.40f, 2.56f, sz));
             }
 
-            // --- 5. Upper 1.28 -> 2.56m Retaining Walls (U-recessed around upper stairs so 2.56m plazas have zero unretained grass dips) ---
+            // --- 5. Upper 1.28 -> 2.56m Retaining Walls (U-recessed around upper stairs) ---
             var wu1 = new[] { new Vector2(-4.56f, -18.50f), new Vector2(-4.56f, -7.68f), new Vector2(-7.52f, -7.68f) };
             var wu2 = new[] { new Vector2(-7.52f,  -3.68f), new Vector2(-4.56f, -3.68f), new Vector2(-4.56f,  8.64f), new Vector2(-7.52f, 8.64f) };
-            var wu3 = new[] { new Vector2(-7.52f,  12.64f), new Vector2(-4.56f, 12.64f), new Vector2(-4.56f, 16.55f) };
+            var wu3 = new[] { new Vector2(-7.52f,  12.64f), new Vector2(-4.56f, 12.64f), new Vector2(-4.56f, 16.24f) };
             var eu1 = new[] { new Vector2(17.52f, -18.50f), new Vector2(17.52f, -7.68f), new Vector2(20.48f, -7.68f) };
             var eu2 = new[] { new Vector2(20.48f,  -3.68f), new Vector2(17.52f, -3.68f), new Vector2(17.52f,  8.64f), new Vector2(20.48f, 8.64f) };
-            var eu3 = new[] { new Vector2(20.48f,  12.64f), new Vector2(17.52f, 12.64f), new Vector2(17.52f, 16.55f) };
+            var eu3 = new[] { new Vector2(20.48f,  12.64f), new Vector2(17.52f, 12.64f), new Vector2(17.52f, 16.22f) };
             foreach (var seg in new[] { wu1, wu2, wu3, eu1, eu2, eu3 })
             {
                 upperWallGen.AddMiteredWallRun(seg, UpperBot, UpperTop, Thick);
                 upperCopeGen.AddMiteredCopingRun(seg, UpperTop, CopeH, CopeW);
             }
+
+            // --- 6. Central Red Bridge Masonry Abutment Piers & Sidewalk Ramp Retaining Walls (zero curved slopes) ---
+            var westPier = new[] { new Vector2(-4.56f, 16.24f), new Vector2(-0.32f, 16.24f), new Vector2(-0.32f, 25.92f), new Vector2(-4.56f, 25.92f) };
+            var eastPier = new[] { new Vector2(22.00f, 16.22f), new Vector2(17.52f, 16.22f), new Vector2(17.52f, 25.92f), new Vector2(22.00f, 25.92f) };
+            foreach (var pier in new[] { westPier, eastPier })
+            {
+                upperWallGen.AddMiteredWallRun(pier, -0.45f, 3.60f, Thick);
+                upperCopeGen.AddMiteredCopingRun(pier, 3.60f, 0.08f, 0.58f);
+            }
+            upperWallGen.AddBox(new Vector3(-2.44f, 3.50f, 21.08f), new Vector3(4.48f, 0.20f, 9.88f));
+            upperWallGen.AddBox(new Vector3(19.76f, 3.50f, 21.07f), new Vector3(4.68f, 0.20f, 9.90f));
+            railPostGen.AddBox(new Vector3(-4.48f, 1.80f, 16.16f), new Vector3(0.54f, 3.76f, 0.54f));
+            railPostGen.AddBox(new Vector3(-0.24f, 1.60f, 16.16f), new Vector3(0.54f, 4.16f, 0.54f));
+            railPostGen.AddBox(new Vector3(17.44f, 1.60f, 16.14f), new Vector3(0.54f, 4.16f, 0.54f));
+            railPostGen.AddBox(new Vector3(17.44f, 1.60f, 25.84f), new Vector3(0.54f, 4.16f, 0.54f));
+
+            upperWallGen.AddSlopedWingBlock(new Vector2(-9.60f, 16.32f), new Vector2(-4.56f, 16.26f), yBot: 2.15f, yTop0: 2.58f, yTop1: 3.52f, width: 0.46f, upperCopeGen);
+            upperWallGen.AddSlopedWingBlock(new Vector2(17.52f, 16.24f), new Vector2(26.00f, 16.36f), yBot: 2.15f, yTop0: 3.60f, yTop1: 2.62f, width: 0.46f, upperCopeGen);
         }
 
         static void AddStormDrain(MeshGen collarGen, MeshGen darkGen, Vector3 wallFacePos, float dirX)
@@ -270,54 +298,6 @@ namespace Fbt.Tools
             float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             float pitch = -Mathf.Asin(d.y / len) * Mathf.Rad2Deg;
             hg.AddBox((a + b) * 0.5f, new Vector3(0.05f, 0.05f, len + 0.08f), yawDeg: yaw, tiltDegX: pitch);
-        }
-
-        static void BuildPromenadeRailings(MeshGen postGen, MeshGen capGen, MeshGen barGen)
-        {
-            // Upper 2.56m promenade railings matching Screenshot 2 (stone pillars + bronze-iron rails)
-            foreach (var (z0, z1, segs) in new[] { (-16.00f, -7.85f, 3), (-3.50f, 8.46f, 4), (12.82f, 16.20f, 1) })
-            {
-                AddRiverRailRun(postGen, capGen, barGen, new Vector3(-4.60f, PromY, z0), new Vector3(-4.60f, PromY, z1), segs);
-                AddRiverRailRun(postGen, capGen, barGen, new Vector3(17.56f, PromY, z0), new Vector3(17.56f, PromY, z1), segs);
-            }
-
-            // South Z = -16.00m boundary railings across the 1.28m Lower Quays & immediate promenade ends
-            AddRiverRailRun(postGen, capGen, barGen, new Vector3(-4.48f, QuayY, -16.00f), new Vector3(-0.24f, QuayY, -16.00f), 2);
-            AddRiverRailRun(postGen, capGen, barGen, new Vector3(13.20f, QuayY, -16.00f), new Vector3(17.44f, QuayY, -16.00f), 2);
-        }
-
-        static void AddRiverRailRun(MeshGen postGen, MeshGen capGen, MeshGen barGen, Vector3 from, Vector3 to, int segs)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            if (totalLen < 0.25f) return;
-            Vector3 dir = delta / totalLen;
-            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-            float segLen = totalLen / segs;
-
-            for (int s = 0; s <= segs; s++)
-            {
-                Vector3 p = from + dir * (s * segLen);
-                postGen.AddBox(p + Vector3.up * 0.46f, new Vector3(0.34f, 0.92f, 0.34f), yaw);
-                capGen.AddBox(p + Vector3.up * 0.96f, new Vector3(0.42f, 0.08f, 0.42f), yaw);
-            }
-            for (int s = 0; s < segs; s++)
-            {
-                Vector3 p0 = from + dir * (s * segLen + 0.17f);
-                Vector3 p1 = from + dir * ((s + 1) * segLen - 0.17f);
-                float span = Vector3.Distance(p0, p1);
-                if (span < 0.15f) continue;
-                Vector3 mid = (p0 + p1) * 0.5f;
-                barGen.AddBox(mid + Vector3.up * 0.28f, new Vector3(0.045f, 0.045f, span), yaw);
-                barGen.AddBox(mid + Vector3.up * 0.56f, new Vector3(0.045f, 0.045f, span), yaw);
-                barGen.AddBox(mid + Vector3.up * 0.82f, new Vector3(0.055f, 0.055f, span), yaw);
-                int pickets = Mathf.Max(2, Mathf.FloorToInt(span / 0.34f));
-                for (int k = 1; k < pickets; k++)
-                {
-                    Vector3 pk = Vector3.Lerp(p0, p1, k / (float)pickets);
-                    barGen.AddBox(pk + Vector3.up * 0.55f, new Vector3(0.03f, 0.54f, 0.03f), yaw);
-                }
-            }
         }
 
         static void BuildSouthBuoyBoom(MeshGen redGen, MeshGen whiteGen, MeshGen cableGen)
@@ -347,35 +327,22 @@ namespace Fbt.Tools
             }
         }
 
-        static void BuildLanternPost(MeshGen frameGen, MeshGen glowGen, Vector3 pos)
-        {
-            frameGen.AddBox(pos + Vector3.up * 0.18f, new Vector3(0.32f, 0.36f, 0.32f));
-            frameGen.AddBox(pos + Vector3.up * 1.35f, new Vector3(0.10f, 2.05f, 0.10f));
-            frameGen.AddBox(pos + Vector3.up * 2.40f, new Vector3(0.32f, 0.06f, 0.32f));
-            frameGen.AddBox(pos + Vector3.up * 2.74f, new Vector3(0.36f, 0.08f, 0.36f));
-            frameGen.AddBox(pos + Vector3.up * 2.86f, new Vector3(0.16f, 0.16f, 0.16f));
-            foreach (var sx in new[] { -0.12f, 0.12f })
-            foreach (var sz in new[] { -0.12f, 0.12f })
-                frameGen.AddBox(pos + new Vector3(sx, 2.57f, sz), new Vector3(0.03f, 0.30f, 0.03f));
-            glowGen.AddBox(pos + Vector3.up * 2.57f, new Vector3(0.18f, 0.26f, 0.18f));
-        }
-
         static Mesh BuildSouthCanalWaterMesh(string name, float southZ)
         {
             var mg = new MeshGen();
-            // Main straight channel Z in [southZ, 14.40], X in [-0.15, 13.15] (butt-joins outskirts_water seamlessly)
+            // Main straight channel Z in [southZ, 16.00], X in [-0.15, 13.15] (butt-joins outskirts_water seamlessly)
             mg.AddQuad(
                 new Vector3(-0.15f, WaterY, southZ),
-                new Vector3(-0.15f, WaterY, 14.40f),
-                new Vector3(13.15f, WaterY, 14.40f),
+                new Vector3(-0.15f, WaterY, 16.00f),
+                new Vector3(13.15f, WaterY, 16.00f),
                 new Vector3(13.15f, WaterY, southZ),
                 Vector3.up);
-            // Symmetric flare under Red Arch Bridge Z in [14.40, 17.92] (butt-joins m_water_ti10_000_19_* at exact Z = 17.92)
+            // Orthogonal widening under Red Arch Bridge Z in [16.00, 17.92], X in [-0.20, 17.40] (butt-joins m_water_ti10_000_19_*)
             mg.AddQuad(
-                new Vector3(-0.15f, WaterY, 14.40f),
-                new Vector3(-1.75f, WaterY, 17.92f),
-                new Vector3(19.20f, WaterY, 17.92f),
-                new Vector3(13.15f, WaterY, 14.40f),
+                new Vector3(-0.20f, WaterY, 16.00f),
+                new Vector3(-0.20f, WaterY, 17.92f),
+                new Vector3(17.40f, WaterY, 17.92f),
+                new Vector3(17.40f, WaterY, 16.00f),
                 Vector3.up);
             return mg.ToMesh(name);
         }
@@ -467,8 +434,21 @@ namespace Fbt.Tools
                         var src = FindOriginalMesh(origArena, mf.sharedMesh, ArenaMeshesPath, "_sr_trimmed");
                         if (src != null && src.isReadable)
                         {
-                            var tm = TrimMeshOutsideRects(src, mf.transform, n + "_sr_trimmed",
-                                new[] { Rect.MinMaxRect(-5.0f, -5.0f, 22.0f, 17.92f) });
+                            var boxes = n == "m_water_ti10_000_19_0_0"
+                                ? new[] { Rect.MinMaxRect(-5.0f, -5.0f, 22.0f, 17.92f), Rect.MinMaxRect(17.30f, 16.00f, 22.50f, 26.00f) }
+                                : new[] { Rect.MinMaxRect(-5.0f, -5.0f, 22.0f, 17.92f) };
+                            var tm = TrimMeshOutsideRects(src, mf.transform, n + "_sr_trimmed", boxes);
+                            trimmed[n] = tm;
+                            allMeshes.Add(tm);
+                        }
+                    }
+                    else if (n == "m_lilypad_ti10_01_86_0_0" || n == "m_lilyflowers_ti10_01_123_0_0")
+                    {
+                        var src = FindOriginalMesh(origArena, mf.sharedMesh, ArenaMeshesPath, "_sr_trimmed");
+                        var lilyBoxes = new[] { RiverFoliageTrimBoxes[0], Rect.MinMaxRect(17.20f, 16.00f, 22.50f, 26.00f) };
+                        if (src != null && src.isReadable && HasTrianglesInRects(src, mf.transform, lilyBoxes))
+                        {
+                            var tm = TrimMeshOutsideRects(src, mf.transform, n + "_sr_trimmed", lilyBoxes);
                             trimmed[n] = tm;
                             allMeshes.Add(tm);
                         }
@@ -506,13 +486,12 @@ namespace Fbt.Tools
                 || n.StartsWith("m_lily", StringComparison.Ordinal));
 
         static void WireRiverPrefab(
-            Mesh mCanalW, Mesh mCanalC, Mesh mUpperW, Mesh mUpperC,
-            Mesh mDrainCol, Mesh mDrainDark, Mesh mRailPost, Mesh mRailCap,
-            Mesh mRailBar, Mesh mHandrail, Mesh mBuoyR, Mesh mBuoyW,
-            Mesh mLampF, Mesh mLampG,
+            List<Mesh> meshes,
             Material canalWallMat, Material canalCopeMat, Material stoneWallMat, Material stoneCopeMat,
-            Material drainColMat, Material drainDarkMat, Material railPostMat, Material railCapMat, Material railBarMat,
-            Material handrailMat, Material buoyRedMat, Material buoyWhiteMat, Material ironMat, Material glowMat)
+            Material drainColMat, Material drainDarkMat, Material railPostMat, Material railBarMat,
+            Material handrailMat, Material buoyRedMat, Material buoyWhiteMat, Material glowMat,
+            Material bridgeDeckMat, Material woodMat, Material bushMat, Material fernMat,
+            Material blossomMat, Material wildflowerMat)
         {
             var root = PrefabUtility.LoadPrefabContents(RiverPrefabPath);
             try
@@ -524,20 +503,25 @@ namespace Fbt.Tools
                 var g = new GameObject("SouthCanalExtension");
                 g.transform.SetParent(fr, false);
 
-                AddNode(g.transform, "sr_canal_walls", mCanalW, canalWallMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_canal_coping", mCanalC, canalCopeMat != null ? canalCopeMat : stoneCopeMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_upper_walls", mUpperW, stoneWallMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_upper_coping", mUpperC, stoneCopeMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_drain_collars", mDrainCol, drainColMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_drain_bores", mDrainDark, drainDarkMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_rail_posts", mRailPost, railPostMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_rail_caps", mRailCap, railCapMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_rail_bars", mRailBar, railBarMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_stair_handrails", mHandrail, handrailMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_buoys_red", mBuoyR, buoyRedMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_buoys_white", mBuoyW, buoyWhiteMat, MapSurfaceKind.Obstacle, false);
-                AddNode(g.transform, "sr_lantern_frames", mLampF, ironMat, MapSurfaceKind.Ignored, false);
-                AddNode(g.transform, "sr_lantern_glow", mLampG, glowMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_canal_walls", meshes[0], canalWallMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_canal_coping", meshes[1], canalCopeMat != null ? canalCopeMat : stoneCopeMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_upper_walls", meshes[2], stoneWallMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_upper_coping", meshes[3], stoneCopeMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_drain_collars", meshes[4], drainColMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_drain_bores", meshes[5], drainDarkMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_rail_posts", meshes[6], railPostMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_rail_bars", meshes[7], railBarMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_stair_handrails", meshes[8], handrailMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_buoys_red", meshes[9], buoyRedMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_buoys_white", meshes[10], buoyWhiteMat, MapSurfaceKind.Obstacle, false);
+                AddNode(g.transform, "sr_lantern_frames", meshes[11], railBarMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_lantern_glow", meshes[12], glowMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_footbridge_deck", meshes[13], bridgeDeckMat, MapSurfaceKind.WalkableGround, false);
+                AddNode(g.transform, "sr_quay_wood", meshes[14], woodMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_planter_bushes", meshes[15], bushMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_planter_ferns", meshes[16], fernMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_planter_blossom", meshes[17], blossomMat, MapSurfaceKind.Ignored, false);
+                AddNode(g.transform, "sr_planter_wildflowers", meshes[18], wildflowerMat, MapSurfaceKind.Ignored, false);
 
                 PrefabUtility.SaveAsPrefabAsset(root, RiverPrefabPath);
             }
@@ -663,6 +647,36 @@ namespace Fbt.Tools
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null) { mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(mat, path); }
             mat.SetColor("_BaseColor", baseColor); mat.SetFloat("_Metallic", metallic); mat.SetFloat("_Smoothness", smoothness);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        static Material EnsureEmissiveMaterial(string path, Color baseColor, Color emissionColor)
+        {
+            var mat = EnsureMaterial(path, baseColor, 0f, 0.25f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emissionColor);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // Created by ChatGPT/Codex.
+        static Material EnsureAlphaCutoutMaterial(string path, string texPath, Color tint, float cutoff)
+        {
+            var mat = EnsureMaterial(path, tint, 0f, 0.08f);
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (tex != null)
+            {
+                mat.SetTexture("_BaseMap", tex);
+                mat.SetTexture("_MainTex", tex);
+            }
+            mat.SetFloat("_AlphaClip", 1f);
+            mat.SetFloat("_AlphaToMask", 1f);
+            mat.SetFloat("_Cutoff", cutoff);
+            mat.SetFloat("_Cull", 0f);
+            mat.SetOverrideTag("RenderType", "TransparentCutout");
+            mat.renderQueue = 2450;
+            mat.EnableKeyword("_ALPHATEST_ON");
             EditorUtility.SetDirty(mat);
             return mat;
         }

@@ -523,11 +523,35 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(nav.LineFree(new Vec2(100f, 5024f), new Vec2(-540f, 5024f)), "ParkBridgeWest native stair must be passable.");
             Assert.IsTrue(nav.LineFree(new Vec2(-1632f, 7040f), new Vec2(-1632f, 6300f)), "ParkNorth native stair must be passable.");
-            Assert.IsTrue(nav.LineFree(new Vec2(-5780f, 1960f), new Vec2(-5260f, 1640f)), "Stair_10_SchoolBack must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-6040f, 2320f), new Vec2(-6040f, 1880f)), "Stair_10_SchoolBack must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-6950f, 984f), new Vec2(-6500f, 984f)), "Stair_13_SchoolWestPark must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-6360f, 100f), new Vec2(-6360f, 1500f)), "Back-of-School platform must be passable.");
 
             Assert.AreEqual(mainComp, nav.ComponentId(-1550f, 7050f), "Park North must connect to main arena.");
             Assert.AreEqual(mainComp, nav.ComponentId(-7700f, 2400f), "Ryuudou Temple top must connect to main arena.");
-            Assert.AreEqual(mainComp, nav.ComponentId(-6200f, 2400f), "Ryuudou mid approach must connect to main arena.");
+            Assert.AreEqual(mainComp, nav.ComponentId(-6200f, 2408f), "Ryuudou East stair foot must connect to main arena.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-6260f, 2408f), new Vec2(-7400f, 2408f)), "Ryuudou East Grand Staircase must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-6600f, 1950f), new Vec2(-7000f, 1950f)), "Ryuudou East Stair south flank must block.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-6600f, 2850f), new Vec2(-7000f, 2850f)), "Ryuudou East Stair north flank must block.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-7736f, 3300f), new Vec2(-7736f, 4480f)), "Ryuudou North Exit Staircase must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-8050f, 3300f), new Vec2(-8050f, 4050f)), "Ryuudou North Stair west cliff must block.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-7320f, 4480f), new Vec2(-7320f, 5040f)), "Stair_16_NWEmiyaGrove must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-7680f, 4650f), new Vec2(-7680f, 4950f)), "West Emiya Grove retaining wall must block.");
+
+            var start2 = new Vec2(-7736f, 4480f);
+            var goal2 = new Vec2(-6400f, 5740f);
+            var hero2 = sim.Spawn(0, start2, 1000f, 650f);
+            Assert.IsTrue(sim.Apply(hero2, Order.Move(goal2)));
+            bool crossedStair16 = false;
+            for (int i = 0; i < 600 && hero2.MoveTarget.HasValue; i++)
+            {
+                sim.Step();
+                float h = nav.GroundHeight(hero2.Position.X, hero2.Position.Y);
+                if (hero2.Position.X >= -7430f && hero2.Position.X <= -7210f && h > 280f && h < 490f)
+                    crossedStair16 = true;
+            }
+            Assert.IsTrue(crossedStair16, "Route from Ryuudou North Exit must climb Stair_16_NWEmiyaGrove.");
+            Assert.LessOrEqual(Vec2.Distance(hero2.Position, goal2), 8f, "Must reach NW Mansion Forecourt from Ryuudou North Exit via Stair_16.");
         }
 
         [Test]
