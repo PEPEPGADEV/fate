@@ -65,6 +65,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class ChamferFrame : VisualElement
     {
+        readonly Vector2[] octPts = new Vector2[8];
         Color topColor;
         Color bottomColor;
         Color borderColor;
@@ -145,7 +146,7 @@ namespace Fbt.View
             var rect = contentRect;
             if (rect.width <= 2f || rect.height <= 2f) return;
 
-            var pts = new Vector2[8];
+            var pts = octPts;
 
             // 1. Soft drop shadow polygon.
             if (shadow > 0f)

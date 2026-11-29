@@ -128,6 +128,18 @@ namespace Fbt.Vfx
             UpdateBounds();
         }
 
+        public void SetTransformDeferred(in ControlPoint cp)
+        {
+            controlPoint = cp;
+            RebuildInstanceMatrix();
+        }
+
+        public void SetPositionDeferred(Vector3 sourcePosition)
+        {
+            controlPoint.Position = sourcePosition;
+            RebuildInstanceMatrix();
+        }
+
         public void SetSequence(int sequenceIndex)
         {
             stoppedLoopingWithoutDeath = false;

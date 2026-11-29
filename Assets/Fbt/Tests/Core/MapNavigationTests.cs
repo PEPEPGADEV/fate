@@ -12,6 +12,18 @@ namespace Fbt.Core.Tests
 {
     public class MapNavigationTests
     {
+        MapNavGrid fuyukiNav;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            MasterSealsTests.LoadAllMasterAndHeroData();
+            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
+            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
+            fuyukiNav = new MapNavGrid();
+            Assert.IsTrue(fuyukiNav.TryLoadBytes(asset.bytes, out var err), err);
+        }
+
         static MapNavGrid BuildGrid(int w, int h, float cell = 64f, float originX = 0f, float originY = 0f,
             Action<byte[], byte[], float[], int, int> configure = null)
         {
@@ -271,10 +283,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void RealFuyukiNavRoutesAcrossMapWithoutEnteringObstaclesOrJumpingCliffs()
         {
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            var nav = new MapNavGrid();
-            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+            var nav = fuyukiNav;
 
             var leftSpawn = new Vec2(-5357.255f, 504.23538f);
             var rightSpawn = new Vec2(7295.885f, 4160.0347f);
@@ -302,10 +311,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void UnreachableClicksAndIsolatedPocketsResolveInMicrosecondsOnFuyuki()
         {
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            var nav = new MapNavGrid();
-            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+            var nav = fuyukiNav;
 
             var leftSpawn = new Vec2(-5357.255f, 504.23538f);
             ushort heroComp = nav.ComponentId(leftSpawn.X, leftSpawn.Y);
@@ -438,10 +444,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void FuyukiOffMapClicksWalkTowardEdgeWithoutDetouring()
         {
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            var nav = new MapNavGrid();
-            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+            var nav = fuyukiNav;
 
             var sim = new Simulation(isAuthority: true, nav: nav);
 
@@ -479,10 +482,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void FuyukiBareGrassSlopesAreBlockedAndRouteViaStairs()
         {
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            var nav = new MapNavGrid();
-            Assert.IsTrue(nav.TryLoadBytes(asset.bytes, out var err), err);
+            var nav = fuyukiNav;
 
             // Stair_08a_SouthRiverWestSouth is passable, while flanking retaining walls/railings are blocked.
             Assert.IsTrue(nav.LineFree(new Vec2(-820f, -568f), new Vec2(-280f, -568f)), "Stair_08a must be passable.");

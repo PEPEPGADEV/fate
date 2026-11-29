@@ -393,6 +393,33 @@ namespace Fbt.View
                 if (instance.effects[i].HasBoundClock) instance.effects[i].Destroyed = true;
         }
 
+        internal static bool HasBoundModelEffect(IParticleModelObject modelObj)
+        {
+            if (modelObj == null || instance == null) return false;
+            var list = instance.effects;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var ef = list[i];
+                if (!ef.Destroyed && ef.System != null && UsesModelObject(ef.System, modelObj))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool UsesModelObject(ParticleSystem s, IParticleModelObject target)
+        {
+            if (s.Definition.UsesControlPointModel)
+            {
+                int maxCp = s.HighestControlPoint;
+                for (int c = 0; c <= maxCp; c++)
+                    if (ReferenceEquals(s.ControlPoint(c).ModelObject, target)) return true;
+            }
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++)
+                if (UsesModelObject(children[i], target)) return true;
+            return false;
+        }
+
         /// <summary>While paused, advances every effect by one 60 Hz frame.</summary>
         public static void StepFrame() => stepOnce = true;
 
@@ -673,12 +700,26 @@ namespace Fbt.View
                 // Created by ChatGPT/Codex: CP0 follows the current sword/hit-location pose before particles step.
                 if (effect.Attachment != null)
                 {
+                    bool deferMdx = dt > 0f && effect.TimeScale > 0f && effect.Mdx != null && !effect.Mdx.IsFinished;
                     if (effect.AttachmentPositionOnly)
                     {
                         var pos = ToSource(effect.Attachment.position);
                         effect.LastPosition = pos;
-                        if (effect.Mdx != null) effect.Mdx.SetPosition(pos);
+                        if (effect.Mdx != null)
+                        {
+                            if (deferMdx) effect.Mdx.SetPositionDeferred(pos);
+                            else effect.Mdx.SetPosition(pos);
+                        }
                         else effect.System.SetControlPointPosition(0, pos);
+                    }
+                    else if (effect.Mdx != null)
+                    {
+                        var cp = effect.AttachmentIsBone
+                            ? ToBoneAttachmentControlPoint(effect.Attachment.position, effect.Attachment.rotation)
+                            : ToControlPoint(effect.Attachment.position, effect.Attachment.rotation);
+                        effect.LastPosition = cp.Position;
+                        if (deferMdx) effect.Mdx.SetTransformDeferred(in cp);
+                        else effect.Mdx.SetTransform(in cp);
                     }
                     else if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
                     else effect.SetControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);

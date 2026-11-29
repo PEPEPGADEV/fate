@@ -9,12 +9,13 @@ contracts and traps live in .agents/rules/. Keep the matching section updated on
 
 | Assembly | References | Purpose |
 |---|---|---|
-| `Fbt.Core` | none (noEngineReferences) | Simulation, snapshots, prediction math |
-| `Fbt.Net` | Core, FishNet | Transport glue: tick, connections, broadcasts |
-| `Fbt.View` | Core, Net, FishNet, Input System | Presentation and input |
-| `Fbt.Vfx` | Core (noEngineReferences) | Particle runtime for Source 2 `.vpcf` and WC3 `.mdx` effects |
-| `Fbt.Tools` | Core, Vfx, View (editor only) | Importers, converters, inspectors |
-| `Fbt.Core.Tests` | Core | EditMode tests |
+| `Fbt.Core` | none (`noEngineReferences`) | Pure C# simulation, heroes, masters, items, rounds, `MapNavGrid` |
+| `Fbt.Vfx` | `Fbt.Core` (`noEngineReferences`) | Pure C# Source 2 `.vpcf` & WC3 `.mdx` particle runtime |
+| `Fbt.Net` | `Fbt.Core`, FishNet.Runtime | Host/client glue, lobby/draft, chunked snapshots |
+| `Fbt.View` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.Net`, FishNet.Runtime, Unity.InputSystem, URP | Presentation, HUD, fog, audio, `VfxPlayer` |
+| `Fbt.Tools` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.View` (Editor-only) | Model/VFX/MDX importers, Fuyuki map builders/bakers, `ApiIndexGenerator` |
+| `Fbt.Core.Tests` | `Fbt.Core`, `Fbt.Vfx` (Editor EditMode) | Pure Core, VFX, nav, and KV simulation EditMode tests |
+| `Fbt.View.Tests` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.Net`, `Fbt.View`, `Fbt.Tools` (Editor EditMode) | View, Tools, HUD, FBX, and `DocsFreshnessTests` EditMode tests |
 
 Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 

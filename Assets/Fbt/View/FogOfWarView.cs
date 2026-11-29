@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using Num = System.Numerics;
 
 namespace Fbt.View
 {
@@ -18,6 +20,35 @@ namespace Fbt.View
         const float CloseRate = 9f;
         const float Inv255 = 1f / 255f;
 
+        struct VisionHeader
+        {
+            public int OwnTeam;
+            public bool RoundsEnabled;
+            public bool HasCaptureZone;
+            public int ZoneX, ZoneY, ZoneR;
+            public bool HasBaseSpawn;
+            public int SpawnX, SpawnY;
+
+            public bool Equals(in VisionHeader other) =>
+                OwnTeam == other.OwnTeam
+                && RoundsEnabled == other.RoundsEnabled
+                && HasCaptureZone == other.HasCaptureZone
+                && ZoneX == other.ZoneX
+                && ZoneY == other.ZoneY
+                && ZoneR == other.ZoneR
+                && HasBaseSpawn == other.HasBaseSpawn
+                && SpawnX == other.SpawnX
+                && SpawnY == other.SpawnY;
+        }
+
+        struct VisionSource
+        {
+            public int Id;
+            public Num.Vector2 Pos;
+            public float Radius;
+            public int Qx, Qy, Qr;
+        }
+
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
 
         static readonly int IdFowTex = Shader.PropertyToID("_FbtFowTex");
@@ -26,6 +57,7 @@ namespace Fbt.View
         static readonly int IdFowColor = Shader.PropertyToID("_FbtFowColor");
         static readonly int IdFowEnabled = Shader.PropertyToID("_FbtFowEnabled");
 
+        static int cachedR8Support = -1;
         static Texture2D fowTex;
         static bool useR8;
         static byte[] targetMask;
@@ -40,7 +72,21 @@ namespace Fbt.View
         static bool uploaded;
         static double lastStampTime = -100.0;
 
+        static bool hasPrevVisionSig;
+        static VisionHeader prevVisionHeader;
+        static readonly List<VisionSource> prevSources = new List<VisionSource>(8);
+        static readonly List<VisionSource> curSources = new List<VisionSource>(8);
+
+        static bool hasPrevStampRect;
+        static int prevStampC0, prevStampR0, prevStampC1, prevStampR1;
+        static bool isSmoothing;
+        static int smoothC0, smoothR0, smoothC1, smoothR1;
+
+        static Vector4 lastFowBounds;
+        static Vector4 lastFowTexelSize;
+
         internal static bool IsActive { get; private set; }
+        internal static int TextureVersion { get; private set; }
 
         internal static void SnapNext() => hasSnapped = false;
 
@@ -54,6 +100,14 @@ namespace Fbt.View
             boundTeam = -1;
             boundRound = -1;
             lastStampTime = -100.0;
+            hasPrevVisionSig = false;
+            prevSources.Clear();
+            curSources.Clear();
+            hasPrevStampRect = false;
+            isSmoothing = false;
+            lastFowBounds = default;
+            lastFowTexelSize = default;
+            TextureVersion++;
             HoverOutlineRenderFeature.ClearFogOfWar();
             Shader.SetGlobalFloat(IdFowEnabled, 0f);
         }
@@ -65,6 +119,7 @@ namespace Fbt.View
             targetMask = null;
             smoothMask = null;
             uploadBytes = null;
+            TextureVersion++;
         }
 
         static void DestroyTexture()
@@ -93,7 +148,9 @@ namespace Fbt.View
                 return;
             }
 
-            bool r8Supported = SystemInfo.SupportsTextureFormat(TextureFormat.R8);
+            if (cachedR8Support < 0)
+                cachedR8Support = SystemInfo.SupportsTextureFormat(TextureFormat.R8) ? 1 : 0;
+            bool r8Supported = cachedR8Support != 0;
             int requiredUploadBytes = r8Supported ? ncells : ncells * 4;
             if (fowTex == null || fowTex.width != w || fowTex.height != h || useR8 != r8Supported)
             {
@@ -109,8 +166,16 @@ namespace Fbt.View
                 hasSnapped = false;
             }
 
-            if (targetMask == null || targetMask.Length != ncells) targetMask = new byte[ncells];
-            if (smoothMask == null || smoothMask.Length != ncells) smoothMask = new float[ncells];
+            if (targetMask == null || targetMask.Length != ncells)
+            {
+                targetMask = new byte[ncells];
+                hasSnapped = false;
+            }
+            if (smoothMask == null || smoothMask.Length != ncells)
+            {
+                smoothMask = new float[ncells];
+                hasSnapped = false;
+            }
             if (uploadBytes == null || uploadBytes.Length != requiredUploadBytes)
             {
                 uploadBytes = new byte[requiredUploadBytes];
@@ -131,13 +196,19 @@ namespace Fbt.View
             if (snap || Math.Abs(now - lastStampTime) >= StampInterval)
             {
                 lastStampTime = now;
-                StampTeamVision(world, nav, ownTeam, views, ncells);
+                GatherVisionInputs(world, ownTeam, views, out var curHeader);
+                if (snap || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
+                {
+                    SaveVisionInputs(in curHeader);
+                    StampTeamVision(world, nav, ownTeam, ncells, snap);
+                }
             }
 
             bool anyByteChanged = !uploaded;
             if (snap)
             {
                 hasSnapped = true;
+                isSmoothing = false;
                 if (useR8)
                 {
                     for (int i = 0; i < ncells; i++)
@@ -162,52 +233,89 @@ namespace Fbt.View
                 }
                 anyByteChanged = true;
             }
-            else
+            else if (isSmoothing)
             {
                 float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
                 if (dt > 0f)
                 {
                     float kReveal = 1f - Mathf.Exp(-RevealRate * dt);
                     float kClose = 1f - Mathf.Exp(-CloseRate * dt);
+                    int nextC0 = w, nextR0 = h, nextC1 = -1, nextR1 = -1;
                     if (useR8)
                     {
-                        for (int i = 0; i < ncells; i++)
+                        for (int r = smoothR0; r <= smoothR1; r++)
                         {
-                            float target = targetMask[i] * Inv255;
-                            float cur = smoothMask[i];
-                            if (cur == target) continue;
-                            float diff = target - cur;
-                            cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                            smoothMask[i] = cur;
-                            byte b = (byte)(cur * 255f + 0.5f);
-                            if (uploadBytes[i] != b)
+                            int rowOff = r * w;
+                            for (int c = smoothC0; c <= smoothC1; c++)
                             {
-                                uploadBytes[i] = b;
-                                anyByteChanged = true;
+                                int i = rowOff + c;
+                                float target = targetMask[i] * Inv255;
+                                float cur = smoothMask[i];
+                                if (cur == target) continue;
+                                float diff = target - cur;
+                                cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                smoothMask[i] = cur;
+                                if (cur != target)
+                                {
+                                    if (c < nextC0) nextC0 = c;
+                                    if (c > nextC1) nextC1 = c;
+                                    if (r < nextR0) nextR0 = r;
+                                    if (r > nextR1) nextR1 = r;
+                                }
+                                byte b = (byte)(cur * 255f + 0.5f);
+                                if (uploadBytes[i] != b)
+                                {
+                                    uploadBytes[i] = b;
+                                    anyByteChanged = true;
+                                }
                             }
                         }
                     }
                     else
                     {
-                        for (int i = 0; i < ncells; i++)
+                        for (int r = smoothR0; r <= smoothR1; r++)
                         {
-                            float target = targetMask[i] * Inv255;
-                            float cur = smoothMask[i];
-                            if (cur == target) continue;
-                            float diff = target - cur;
-                            cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                            smoothMask[i] = cur;
-                            byte b = (byte)(cur * 255f + 0.5f);
-                            int o = i << 2;
-                            if (uploadBytes[o] != b)
+                            int rowOff = r * w;
+                            for (int c = smoothC0; c <= smoothC1; c++)
                             {
-                                uploadBytes[o] = b;
-                                uploadBytes[o + 1] = b;
-                                uploadBytes[o + 2] = b;
-                                uploadBytes[o + 3] = 255;
-                                anyByteChanged = true;
+                                int i = rowOff + c;
+                                float target = targetMask[i] * Inv255;
+                                float cur = smoothMask[i];
+                                if (cur == target) continue;
+                                float diff = target - cur;
+                                cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                smoothMask[i] = cur;
+                                if (cur != target)
+                                {
+                                    if (c < nextC0) nextC0 = c;
+                                    if (c > nextC1) nextC1 = c;
+                                    if (r < nextR0) nextR0 = r;
+                                    if (r > nextR1) nextR1 = r;
+                                }
+                                byte b = (byte)(cur * 255f + 0.5f);
+                                int o = i << 2;
+                                if (uploadBytes[o] != b)
+                                {
+                                    uploadBytes[o] = b;
+                                    uploadBytes[o + 1] = b;
+                                    uploadBytes[o + 2] = b;
+                                    uploadBytes[o + 3] = 255;
+                                    anyByteChanged = true;
+                                }
                             }
                         }
+                    }
+
+                    if (nextC1 >= nextC0)
+                    {
+                        smoothC0 = nextC0;
+                        smoothR0 = nextR0;
+                        smoothC1 = nextC1;
+                        smoothR1 = nextR1;
+                    }
+                    else
+                    {
+                        isSmoothing = false;
                     }
                 }
             }
@@ -217,28 +325,48 @@ namespace Fbt.View
                 fowTex.LoadRawTextureData(uploadBytes);
                 fowTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
                 uploaded = true;
+                TextureVersion++;
             }
 
             var fowBounds = new Vector4(nav.OriginX, nav.OriginY, 1f / (w * nav.Cell), 1f / (h * nav.Cell));
             var fowTexelSize = new Vector4(1f / w, 1f / h, w, h);
 
+            bool becameActive = !IsActive;
             IsActive = true;
-            Shader.SetGlobalTexture(IdFowTex, fowTex);
-            Shader.SetGlobalVector(IdFowBounds, fowBounds);
-            Shader.SetGlobalVector(IdFowTexelSize, fowTexelSize);
-            Shader.SetGlobalColor(IdFowColor, FogColor);
-            Shader.SetGlobalFloat(IdFowEnabled, 1f);
-            HoverOutlineRenderFeature.SetFogOfWar(fowTex, fowBounds, fowTexelSize, FogColor);
+            if (anyByteChanged || becameActive || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || !HoverOutlineRenderFeature.HasFogOfWar)
+            {
+                lastFowBounds = fowBounds;
+                lastFowTexelSize = fowTexelSize;
+                Shader.SetGlobalTexture(IdFowTex, fowTex);
+                Shader.SetGlobalVector(IdFowBounds, fowBounds);
+                Shader.SetGlobalVector(IdFowTexelSize, fowTexelSize);
+                Shader.SetGlobalColor(IdFowColor, FogColor);
+                Shader.SetGlobalFloat(IdFowEnabled, 1f);
+                HoverOutlineRenderFeature.SetFogOfWar(fowTex, fowBounds, fowTexelSize, FogColor);
+            }
         }
 
-        static void StampTeamVision(Simulation world, MapNavGrid nav, int ownTeam, UnitViews views, int ncells)
+        static void GatherVisionInputs(Simulation world, int ownTeam, UnitViews views, out VisionHeader header)
         {
-            Array.Clear(targetMask, 0, ncells);
-            if (world.Rounds.Enabled && world.Rounds.HasCaptureZone)
-                nav.StampCircleMask(world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, targetMask, FeatherUnits);
-            if (world.Rounds.Enabled && (ownTeam == 0 || ownTeam == 1))
-                nav.StampCircleMask(world.Rounds.SpawnOf(ownTeam), RoundState.BaseShopRadius, targetMask, FeatherUnits);
+            bool roundsEnabled = world.Rounds.Enabled;
+            bool hasZone = roundsEnabled && world.Rounds.HasCaptureZone;
+            bool hasSpawn = roundsEnabled && (ownTeam == 0 || ownTeam == 1);
+            var spawnPos = hasSpawn ? world.Rounds.SpawnOf(ownTeam) : default;
 
+            header = new VisionHeader
+            {
+                OwnTeam = ownTeam,
+                RoundsEnabled = roundsEnabled,
+                HasCaptureZone = hasZone,
+                ZoneX = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneCenter.X * 0.5f) : 0,
+                ZoneY = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneCenter.Y * 0.5f) : 0,
+                ZoneR = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneRadius) : 0,
+                HasBaseSpawn = hasSpawn,
+                SpawnX = hasSpawn ? Mathf.RoundToInt(spawnPos.X * 0.5f) : 0,
+                SpawnY = hasSpawn ? Mathf.RoundToInt(spawnPos.Y * 0.5f) : 0,
+            };
+
+            curSources.Clear();
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
@@ -254,8 +382,125 @@ namespace Fbt.View
                 };
                 if (radius <= 0f) continue;
                 var pos = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos) ? drawnPos : u.Position;
-                nav.StampSightMask(pos, radius, targetMask, FeatherUnits);
+                if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y)) continue;
+                curSources.Add(new VisionSource
+                {
+                    Id = u.Id,
+                    Pos = pos,
+                    Radius = radius,
+                    Qx = Mathf.RoundToInt(pos.X * 0.5f),
+                    Qy = Mathf.RoundToInt(pos.Y * 0.5f),
+                    Qr = Mathf.RoundToInt(radius),
+                });
             }
+        }
+
+        static bool VisionInputsMatch(in VisionHeader header)
+        {
+            if (!header.Equals(in prevVisionHeader) || curSources.Count != prevSources.Count)
+                return false;
+            for (int i = 0; i < curSources.Count; i++)
+            {
+                var a = curSources[i];
+                var b = prevSources[i];
+                if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr)
+                    return false;
+            }
+            return true;
+        }
+
+        static void SaveVisionInputs(in VisionHeader header)
+        {
+            hasPrevVisionSig = true;
+            prevVisionHeader = header;
+            prevSources.Clear();
+            for (int i = 0; i < curSources.Count; i++)
+                prevSources.Add(curSources[i]);
+        }
+
+        static void StampTeamVision(Simulation world, MapNavGrid nav, int ownTeam, int ncells, bool fullClear)
+        {
+            int w = nav.Width;
+            if (fullClear)
+            {
+                Array.Clear(targetMask, 0, ncells);
+                hasPrevStampRect = false;
+                isSmoothing = false;
+            }
+            else if (hasPrevStampRect)
+            {
+                int clearWidth = prevStampC1 - prevStampC0 + 1;
+                for (int r = prevStampR0; r <= prevStampR1; r++)
+                    Array.Clear(targetMask, r * w + prevStampC0, clearWidth);
+            }
+
+            bool hasCurRect = false;
+            int curC0 = 0, curR0 = 0, curC1 = -1, curR1 = -1;
+
+            if (world.Rounds.Enabled && world.Rounds.HasCaptureZone)
+            {
+                nav.StampCircleMask(world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, targetMask, FeatherUnits);
+                ExpandStampBounds(nav, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+            }
+            if (world.Rounds.Enabled && (ownTeam == 0 || ownTeam == 1))
+            {
+                var spawn = world.Rounds.SpawnOf(ownTeam);
+                nav.StampCircleMask(spawn, RoundState.BaseShopRadius, targetMask, FeatherUnits);
+                ExpandStampBounds(nav, spawn, RoundState.BaseShopRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+            }
+
+            for (int i = 0; i < curSources.Count; i++)
+            {
+                var src = curSources[i];
+                nav.StampSightMask(src.Pos, src.Radius, targetMask, FeatherUnits);
+                ExpandStampBounds(nav, src.Pos, src.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+            }
+
+            if (!fullClear)
+            {
+                if (hasPrevStampRect)
+                    IncludeRect(ref isSmoothing, ref smoothC0, ref smoothR0, ref smoothC1, ref smoothR1, prevStampC0, prevStampR0, prevStampC1, prevStampR1);
+                if (hasCurRect)
+                    IncludeRect(ref isSmoothing, ref smoothC0, ref smoothR0, ref smoothC1, ref smoothR1, curC0, curR0, curC1, curR1);
+            }
+
+            hasPrevStampRect = hasCurRect;
+            prevStampC0 = curC0;
+            prevStampR0 = curR0;
+            prevStampC1 = curC1;
+            prevStampR1 = curR1;
+        }
+
+        static void ExpandStampBounds(
+            MapNavGrid nav, Num.Vector2 center, float radius,
+            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR)
+        {
+            if (radius <= 0f || !float.IsFinite(radius) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
+            int c0 = Math.Max(0, (int)MathF.Floor((center.X - radius - nav.OriginX) / nav.Cell));
+            int c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((center.X + radius - nav.OriginX) / nav.Cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((center.Y - radius - nav.OriginY) / nav.Cell));
+            int r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((center.Y + radius - nav.OriginY) / nav.Cell));
+            if (c0 > c1 || r0 > r1) return;
+            IncludeRect(ref hasRect, ref minC, ref minR, ref maxC, ref maxR, c0, r0, c1, r1);
+        }
+
+        static void IncludeRect(
+            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR,
+            int c0, int r0, int c1, int r1)
+        {
+            if (!hasRect)
+            {
+                hasRect = true;
+                minC = c0;
+                minR = r0;
+                maxC = c1;
+                maxR = r1;
+                return;
+            }
+            if (c0 < minC) minC = c0;
+            if (r0 < minR) minR = r0;
+            if (c1 > maxC) maxC = c1;
+            if (r1 > maxR) maxR = r1;
         }
 
         internal static float SampleVisibility(float simX, float simY)
@@ -281,6 +526,126 @@ namespace Fbt.View
             float vis = Mathf.Lerp(v0, v1, ty);
             float s = Mathf.Clamp01((vis - 0.08f) * (1f / 0.84f));
             return s * s * (3f - 2f * s);
+        }
+
+        internal static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)
+        {
+            if (width <= 0 || height <= 0 || rgbaOut == null) return;
+            int totalBytes = width * height * 4;
+            if (rgbaOut.Length < totalBytes) return;
+
+            if (!IsActive || boundNav == null || smoothMask == null || mapBounds.width <= 0f || mapBounds.height <= 0f)
+            {
+                Array.Clear(rgbaOut, 0, totalBytes);
+                return;
+            }
+
+            int navW = boundNav.Width;
+            int navH = boundNav.Height;
+            float cell = boundNav.Cell;
+            if (navW <= 0 || navH <= 0 || cell <= 0f || smoothMask.Length < navW * navH)
+            {
+                Array.Clear(rgbaOut, 0, totalBytes);
+                return;
+            }
+
+            float invCell = 1f / cell;
+            float stepSimX = mapBounds.width / width;
+            float stepSimY = mapBounds.height / height;
+            float stepFx = stepSimX * invCell;
+            float startFx = (mapBounds.xMin + 0.5f * stepSimX - boundNav.OriginX) * invCell - 0.5f;
+            float startSimY = mapBounds.yMin + 0.5f * stepSimY;
+            float originY = boundNav.OriginY;
+            int maxCol = navW - 1;
+            int maxRow = navH - 1;
+            const float invSpan = 1f / 0.84f;
+            float[] mask = smoothMask;
+
+            for (int py = 0; py < height; py++)
+            {
+                float simY = startSimY + py * stepSimY;
+                float fy = (simY - originY) * invCell - 0.5f;
+                int y0, y1;
+                float ty;
+                if (fy <= 0f)
+                {
+                    y0 = 0;
+                    y1 = 0;
+                    ty = 0f;
+                }
+                else
+                {
+                    y0 = (int)fy;
+                    if (y0 >= maxRow)
+                    {
+                        y0 = maxRow;
+                        y1 = maxRow;
+                        ty = 0f;
+                    }
+                    else
+                    {
+                        y1 = y0 + 1;
+                        ty = fy - y0;
+                    }
+                }
+
+                int r0 = y0 * navW;
+                int r1 = y1 * navW;
+                float fx = startFx;
+                int outIdx = py * width * 4;
+
+                for (int px = 0; px < width; px++, fx += stepFx)
+                {
+                    float rawVis;
+                    if (fx <= 0f)
+                    {
+                        float v0 = mask[r0];
+                        rawVis = v0 + (mask[r1] - v0) * ty;
+                    }
+                    else
+                    {
+                        int x0 = (int)fx;
+                        if (x0 >= maxCol)
+                        {
+                            float v0 = mask[r0 + maxCol];
+                            rawVis = v0 + (mask[r1 + maxCol] - v0) * ty;
+                        }
+                        else
+                        {
+                            float tx = fx - x0;
+                            int i0 = r0 + x0;
+                            int i1 = r1 + x0;
+                            float m00 = mask[i0];
+                            float v0 = m00 + (mask[i0 + 1] - m00) * tx;
+                            float m10 = mask[i1];
+                            float v1 = m10 + (mask[i1 + 1] - m10) * tx;
+                            rawVis = v0 + (v1 - v0) * ty;
+                        }
+                    }
+
+                    float s = (rawVis - 0.08f) * invSpan;
+                    byte alpha;
+                    if (s <= 0f)
+                    {
+                        alpha = 185;
+                    }
+                    else if (s >= 1f)
+                    {
+                        alpha = 0;
+                    }
+                    else
+                    {
+                        float vis = s * s * (3f - 2f * s);
+                        alpha = (byte)((1f - vis) * 185f + 0.5f);
+                    }
+
+                    rgbaOut[outIdx] = 6;
+                    rgbaOut[outIdx + 1] = 10;
+                    rgbaOut[outIdx + 2] = 18;
+                    rgbaOut[outIdx + 3] = alpha;
+                    outIdx += 4;
+                }
+            }
         }
     }
 }

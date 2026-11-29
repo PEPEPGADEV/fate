@@ -78,7 +78,8 @@ namespace Fbt.Net
         [SerializeField] NetworkManager network;
 
         readonly List<Player> players = new List<Player>();
-        readonly MemoryStream stateBuffer = new MemoryStream();
+        readonly MemoryStream stateBuffer = new MemoryStream(2048);
+        readonly List<byte[]> snapshotChunks = new List<byte[]>(4);
         BinaryWriter stateWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         const int BroadcastOverhead = 64;
@@ -389,7 +390,9 @@ namespace Fbt.Net
         {
             queuedOrders.Clear();
             stateBuffer.SetLength(0);
-            using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true)) server.WriteState(writer);
+            stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
+            server.WriteState(stateWriter);
+            stateWriter.Flush();
             int unitId = player.Unit != null ? player.Unit.Id : -1;
             uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.timeAsDouble);
             player.Inputs.DiscardThrough(discarded);
@@ -611,7 +614,8 @@ namespace Fbt.Net
             server.WriteState(stateWriter, includeHistory: false);
             stateWriter.Flush();
             int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
-            return SnapshotChunks.Split(stateBuffer.ToArray(), mtu);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks);
+            return snapshotChunks;
         }
 
         void SendSnapshotChunksToPlayer(Player p, List<byte[]> chunks)

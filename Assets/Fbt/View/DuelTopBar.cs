@@ -26,6 +26,11 @@ namespace Fbt.View
             public int UltState = -1;
             public bool ShownDisconnected;
             public string ShownOverlay;
+            public long LastVisTick = -1;
+            public Vector2 LastVisPos;
+            public Vector2 LastOwnPos;
+            public int LastOwnTeam = -1;
+            public bool LastFogged;
         }
 
         readonly GameNet net;
@@ -78,7 +83,11 @@ namespace Fbt.View
                     continue;
                 }
 
-                card.UnitId = predicted.Id;
+                if (card.UnitId != predicted.Id)
+                {
+                    card.UnitId = predicted.Id;
+                    card.LastVisTick = -1;
+                }
                 card.Root.style.display = DisplayStyle.Flex;
                 card.Root.pickingMode = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
 
@@ -94,7 +103,33 @@ namespace Fbt.View
 
                 bool dead = !unit.IsAlive;
                 bool disconnected = !dead && net != null && net.IsUnitDisconnected(unit.Id);
-                bool fogged = !isAllySide && !dead && (unit.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(unit, own.Team)));
+                bool fogged = false;
+                if (!isAllySide && !dead)
+                {
+                    if (unit.IsHiddenByItem)
+                    {
+                        fogged = true;
+                    }
+                    else if (own != null)
+                    {
+                        var unitPos = new Vector2(unit.Position.X, unit.Position.Y);
+                        var ownPos = new Vector2(own.Position.X, own.Position.Y);
+                        if (drawnSim.Tick == card.LastVisTick && card.LastVisPos == unitPos
+                            && card.LastOwnPos == ownPos && card.LastOwnTeam == own.Team)
+                        {
+                            fogged = card.LastFogged;
+                        }
+                        else
+                        {
+                            fogged = !drawnSim.IsVisibleToTeam(unit, own.Team);
+                            card.LastVisTick = drawnSim.Tick;
+                            card.LastVisPos = unitPos;
+                            card.LastOwnPos = ownPos;
+                            card.LastOwnTeam = own.Team;
+                            card.LastFogged = fogged;
+                        }
+                    }
+                }
 
                 if (card.ShownLoadout != unit.Loadout || card.ShownDisconnected != disconnected)
                 {

@@ -32,6 +32,9 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "ItemCatalog", Display = "ItemCatalog" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "RoundState", Display = "RoundState" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "BlackMarketState", Display = "BlackMarketState" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "TrainingDummyState", Display = "TrainingDummyState" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Order", Display = "Order" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "ClientOrderQueue", Display = "ClientOrderQueue" },
             new TypeSpec { Assembly = "Fbt.Net", Lookup = "GameNet", Display = "GameNet" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "WorldScale", Display = "WorldScale" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "VfxPlayer", Display = "VfxPlayer" },
@@ -44,6 +47,15 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.View", Lookup = "AbilityVisual", Display = "AbilityVisual" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "HeroVisual", Display = "HeroVisual" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "ItemVisual", Display = "ItemVisual" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "FogOfWarView", Display = "FogOfWarView" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "ViewClock", Display = "ViewClock" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "ScoreboardPanel", Display = "ScoreboardPanel" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "HudMinimap", Display = "HudMinimap" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "UnitBars", Display = "UnitBars" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "DuelTopBar", Display = "DuelTopBar" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "MatchMenu", Display = "MatchMenu" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "PlayerInput", Display = "PlayerInput" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "GameCursor", Display = "GameCursor" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystem", Display = "ParticleSystem" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystemDefinition", Display = "ParticleSystemDefinition" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "Functions", Display = "Functions" },
@@ -163,19 +175,54 @@ namespace Fbt.Tools
 
         static List<string> CollectMembers(Type type)
         {
-            const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            var pub = CollectMembers(type, includeInternal: false);
+            if (pub.Count > 0 || type.IsPublic || type.IsNestedPublic) return pub;
+            return CollectMembers(type, includeInternal: true);
+        }
+
+        static List<string> CollectMembers(Type type, bool includeInternal)
+        {
+            var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly
+                        | (includeInternal ? BindingFlags.NonPublic : 0);
             var items = new List<(bool IsStatic, int KindOrder, string Name, int ParamCount, string Text)>();
+
+            static bool Visible(bool isPublic, bool isAssembly, bool allowInternal) =>
+                isPublic || (allowInternal && isAssembly);
+
+            if (!type.IsEnum)
+            {
+                foreach (var field in type.GetFields(flags))
+                {
+                    if (!field.IsStatic) continue;
+                    if (!Visible(field.IsPublic, field.IsAssembly, includeInternal)) continue;
+                    if (field.IsSpecialName || field.Name == "value__") continue;
+                    if (field.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
+                    if (IsGeneratedWeaveName(field.Name)) continue;
+
+                    if (field.IsLiteral && !field.IsInitOnly)
+                    {
+                        var sig = $"const {FormatType(field.FieldType)} {field.Name} = {FormatDefault(field.GetRawConstantValue(), field.FieldType)}";
+                        items.Add((true, -1, field.Name, 0, sig));
+                    }
+                    else if (field.IsInitOnly)
+                    {
+                        var sig = $"static readonly {FormatType(field.FieldType)} {field.Name}";
+                        items.Add((true, -1, field.Name, 0, sig));
+                    }
+                }
+            }
 
             foreach (var prop in type.GetProperties(flags))
             {
                 if (prop.GetIndexParameters().Length > 0) continue;
                 var getter = prop.GetMethod;
-                if (getter == null || !getter.IsPublic) continue;
+                if (getter == null || !Visible(getter.IsPublic, getter.IsAssembly, includeInternal)) continue;
                 if (getter.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsInheritedNoise(getter)) continue;
 
                 var setter = prop.SetMethod;
-                var accessor = setter != null && setter.IsPublic ? "{ get; set; }" : "{ get; }";
+                var setterVisible = setter != null && Visible(setter.IsPublic, setter.IsAssembly, includeInternal);
+                var accessor = setterVisible ? "{ get; set; }" : "{ get; }";
                 var prefix = getter.IsStatic ? "static " : string.Empty;
                 var sig = $"{prefix}{FormatType(prop.PropertyType)} {prop.Name} {accessor}";
                 items.Add((getter.IsStatic, 0, prop.Name, 0, sig));
@@ -184,6 +231,7 @@ namespace Fbt.Tools
             foreach (var method in type.GetMethods(flags))
             {
                 if (method.IsSpecialName) continue;
+                if (!Visible(method.IsPublic, method.IsAssembly, includeInternal)) continue;
                 if (method.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsGeneratedWeaveName(method.Name)) continue;
                 if (IsInheritedNoise(method)) continue;
@@ -257,6 +305,7 @@ namespace Fbt.Tools
             if (value == null) return pt.IsValueType && Nullable.GetUnderlyingType(pt) == null ? "default" : "null";
             if (value is bool b) return b ? "true" : "false";
             if (value is string s) return $"\"{s}\"";
+            if (value is char c) return $"'{c}'";
             if (value is float f) return f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "f";
             if (value is double d) return d.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             if (pt.IsEnum)

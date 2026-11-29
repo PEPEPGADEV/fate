@@ -37,6 +37,12 @@ namespace Fbt.View
             public Bodygroups Bodygroups;
             public ClipFades Fades;
             public Renderer Ring;
+            public Color32 ShownRingColor;
+            public bool HasRingColor;
+            public Vector3 LastRingGroundPos = new Vector3(float.NaN, 0f, 0f);
+            public float LastRingDiameter;
+            public float LastRingY;
+            public Quaternion LastRingRotation = Quaternion.identity;
             public Renderer[] Renderers;
             // Created by ChatGPT/Codex: every bound effect shares one live pose provider for this drawn hero.
             public GameObject ModelPrefab;
@@ -479,20 +485,22 @@ namespace Fbt.View
                     ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
                 var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
+                var curPos = e.Transform.position;
                 // Created by ChatGPT/Codex: vertical staging does not count as walking speed.
-                var delta = new Vector3(pos.x - e.Transform.position.x, 0f, pos.z - e.Transform.position.z);
-                e.Transform.position = pos;
+                var delta = new Vector3(pos.x - curPos.x, 0f, pos.z - curPos.z);
 
                 // Created by ChatGPT/Codex: flight lifts the model and bars; its target ring stays on the ground.
                 bool drawnHeight = usePredicted
                     ? smoothing.TryGetHeight(unit.Id, t, out var h)
                     : remote.TryGetHeight(unit.Id, out h);
                 float height = (drawnHeight ? h : drawnWorld.UnitHeight(unit)) * WorldScale.MetersPerUnit;
-                e.Transform.position += Vector3.up * height;
-                PlaceSelectionRing(e, unit, pos);
+                var worldPos = new Vector3(pos.x, pos.y + height, pos.z);
+                bool transformMoved = (curPos - worldPos).sqrMagnitude > 1e-10f;
+                if (transformMoved) e.Transform.position = worldPos;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
                 float unitSpeed = speed / Mathf.Max(0.05f, unit.TimeScale);
+                bool rotChanged = false;
                 if (unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
                     // Created by ChatGPT/Codex: W's corners and Master manifestations turn without lag.
@@ -500,9 +508,16 @@ namespace Fbt.View
                     bool snapTurn = unit.Kind != UnitKind.Hero
                         || (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
                         || ZenitsuR.Of(unit)?.Sequencing == true || ZenitsuT.Of(unit)?.Sequencing == true;
-                    e.Transform.rotation = snapTurn ? rotation
-                        : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime * unit.TimeScale);
+                    var prevRot = e.Transform.rotation;
+                    var nextRot = snapTurn ? rotation
+                        : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * Time.deltaTime * unit.TimeScale);
+                    if (prevRot.x != nextRot.x || prevRot.y != nextRot.y || prevRot.z != nextRot.z || prevRot.w != nextRot.w)
+                    {
+                        e.Transform.rotation = nextRot;
+                        rotChanged = true;
+                    }
                 }
+                PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged);
 
                 if (e.Resync || e.WasUsingPredicted != usePredicted)
                 {
@@ -576,9 +591,12 @@ namespace Fbt.View
                     && e.Clip != null && e.Animation?[e.Clip] is AnimationState actSt)
                     actSt.speed = e.ActionBaseRate * unit.TimeScale;
                 bool acting = (unit.IsAlive && !downedMaster && specialActing) || clipActing;
+                bool stopHiddenIdle = hidden
+                    && (e.ParticleModel == null || !VfxPlayer.HasBoundModelEffect(e.ParticleModel))
+                    && !HasActiveBoneEffects(e, i);
                 if (vanishFading)
                     Play(e, "stand", unit.TimeScale, unit.TimeScale);
-                else if (!acting && !parkedMaster && !despawnedCompanion && unit.Kind != UnitKind.Ward)
+                else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
                 {
                     float idleRate = !unit.IsAlive || downedMaster ? drawnWorld.GlobalTimeScale : unit.TimeScale;
                     Play(e, (!unit.IsAlive || downedMaster) ? "death"
@@ -586,7 +604,7 @@ namespace Fbt.View
                         : !unit.IsStunned && unitSpeed > RunThreshold ? "walk"
                         : "stand", idleRate, idleRate);
                 }
-                else if ((parkedMaster || despawnedCompanion) && e.Clip != null)
+                else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)
                 {
                     if (e.Animation != null) e.Animation.Stop();
                     e.Clip = null;
@@ -623,14 +641,19 @@ namespace Fbt.View
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 if (e.Ring.enabled)
                 {
-                    block.Clear();
                     var ringColor = unit.Kind == UnitKind.Ward
                         ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
                         : localOwned ? OwnColor : sameTeam ? AllyColor : EnemyColor;
                     if (playerInput?.InspectedUnitId == unit.Id)
                         ringColor = Color.Lerp(ringColor, Color.white, 0.45f);
-                    block.SetColor("_BaseColor", ringColor);
-                    e.Ring.SetPropertyBlock(block);
+                    Color32 c32 = ringColor;
+                    if (!e.HasRingColor || e.ShownRingColor.r != c32.r || e.ShownRingColor.g != c32.g
+                        || e.ShownRingColor.b != c32.b || e.ShownRingColor.a != c32.a)
+                    {
+                        e.ShownRingColor = c32;
+                        e.HasRingColor = true;
+                        e.Ring.sharedMaterial = GetRingMaterial(c32);
+                    }
                 }
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
                 ShowPassive(e, unit, hidden);

@@ -138,13 +138,13 @@ namespace Fbt.Core
                 byte kindByte = r.ReadByte();
                 int ownerId = r.ReadInt32();
                 int team = r.ReadInt32();
-                string loadout = r.ReadString();
+                string hint = i < units.Count ? units[i].Loadout : null;
+                string normLoadout = ReadLoadout(r, hint);
                 float maxHealth = r.ReadSingle();
                 if (kindByte > (byte)UnitKind.Ward) throw new InvalidDataException("Bad unit kind.");
                 if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
-                string normLoadout = loadout.Length == 0 ? null : loadout;
                 if (normLoadout != null && !Loadouts.IsKnownLoadout(normLoadout))
-                    throw new InvalidDataException($"Bad loadout {loadout}.");
+                    throw new InvalidDataException($"Bad loadout {normLoadout}.");
                 var kind = (UnitKind)kindByte;
                 if (i >= units.Count)
                 {
@@ -335,6 +335,40 @@ namespace Fbt.Core
                     u.history[HistorySlot(t)] = remote.SamplePositionAtTick(u.Id, t, out var p) ? p : u.Position;
                 }
             }
+        }
+
+        static string ReadLoadout(BinaryReader r, string hint)
+        {
+            int byteLen = 0, shift = 0;
+            while (true)
+            {
+                if (shift >= 35) throw new InvalidDataException("Bad loadout length.");
+                byte b = r.ReadByte();
+                byteLen |= (b & 0x7F) << shift;
+                if ((b & 0x80) == 0) break;
+                shift += 7;
+            }
+            if (byteLen == 0) return null;
+            if (byteLen < 0 || byteLen > 64) throw new InvalidDataException($"Bad loadout length {byteLen}.");
+            System.Span<byte> buf = stackalloc byte[64];
+            var slice = buf.Slice(0, byteLen);
+            int read = 0;
+            while (read < byteLen)
+            {
+                int n = r.Read(slice.Slice(read));
+                if (n <= 0) throw new EndOfStreamException();
+                read += n;
+            }
+            if (hint != null && hint.Length == byteLen)
+            {
+                bool same = true;
+                for (int k = 0; k < byteLen; k++)
+                {
+                    if (slice[k] != hint[k]) { same = false; break; }
+                }
+                if (same) return hint;
+            }
+            return System.Text.Encoding.UTF8.GetString(slice);
         }
     }
 }

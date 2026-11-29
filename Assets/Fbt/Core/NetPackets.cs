@@ -93,24 +93,36 @@ namespace Fbt.Core
         /// <param name="maxChunk">Largest chunk, header included.</param>
         public static List<byte[]> Split(byte[] state, int maxChunk)
         {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            var chunks = new List<byte[]>();
+            Split(state, state.Length, maxChunk, chunks);
+            return chunks;
+        }
+
+        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into)
+        {
+            if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
+            if (into == null) throw new ArgumentNullException(nameof(into));
+            into.Clear();
             int payload = maxChunk - HeaderBytes;
             if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
-            int count = Math.Max(1, (state.Length + payload - 1) / payload);
-            if (count > byte.MaxValue) throw new InvalidOperationException($"Snapshot of {state.Length} bytes needs {count} chunks.");
-            long tick = BinaryPrimitives.ReadInt64LittleEndian(state);
-            var chunks = new List<byte[]>(count);
+            if (stateLength < 8 || stateLength > stateBuffer.Length)
+                throw new ArgumentOutOfRangeException(nameof(stateLength));
+            int count = Math.Max(1, (stateLength + payload - 1) / payload);
+            if (count > byte.MaxValue) throw new InvalidOperationException($"Snapshot of {stateLength} bytes needs {count} chunks.");
+            if (into.Capacity < count) into.Capacity = count;
+            long tick = BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
             for (int i = 0; i < count; i++)
             {
                 int offset = i * payload;
-                int length = Math.Min(payload, state.Length - offset);
+                int length = Math.Min(payload, stateLength - offset);
                 var chunk = new byte[HeaderBytes + length];
                 BinaryPrimitives.WriteInt64LittleEndian(chunk, tick);
                 chunk[8] = (byte)i;
                 chunk[9] = (byte)count;
-                Buffer.BlockCopy(state, offset, chunk, HeaderBytes, length);
-                chunks.Add(chunk);
+                Buffer.BlockCopy(stateBuffer, offset, chunk, HeaderBytes, length);
+                into.Add(chunk);
             }
-            return chunks;
         }
     }
 

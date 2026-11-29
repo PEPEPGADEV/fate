@@ -34,7 +34,92 @@ namespace Fbt.View
     /// </summary>
     public static class HudModifiers
     {
-        public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results)
+        static readonly string[] DefenseKeys = BuildIndexedKeys("defense-", -1, 16);
+        static readonly string[] ToggleKeys = BuildIndexedKeys("toggle-", 0, 16);
+        static readonly string[] LvlBadges = { "ЩИТ", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "LVL 6" };
+        static readonly string[] PlusBadges = BuildPlusBadges(256);
+        static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
+        static readonly string[] ReactionKeys = BuildReactionKeys();
+        static readonly Dictionary<int, string> SlashSlowKeys = new Dictionary<int, string>(16);
+        static readonly Dictionary<(int, int), string> MarkKeys = new Dictionary<(int, int), string>(32);
+        static readonly Dictionary<string, string> MarkTitles = new Dictionary<string, string>(16);
+
+        static string[] BuildIndexedKeys(string prefix, int start, int maxExclusive)
+        {
+            var arr = new string[maxExclusive - start];
+            for (int i = 0; i < arr.Length; i++) arr[i] = prefix + (start + i);
+            return arr;
+        }
+
+        static string[] BuildPlusBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "+" + i;
+            return arr;
+        }
+
+        static string[] BuildMinusPctBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "-" + i + "%";
+            return arr;
+        }
+
+        static string[] BuildReactionKeys()
+        {
+            int count = (int)ItemCatalog.MaxItemId + 1;
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "reaction-" + (ItemId)i;
+            return arr;
+        }
+
+        static string FormatDefenseKey(int src)
+        {
+            int idx = src + 1;
+            return (uint)idx < (uint)DefenseKeys.Length ? DefenseKeys[idx] : $"defense-{src}";
+        }
+
+        static string FormatToggleKey(int slot) =>
+            (uint)slot < (uint)ToggleKeys.Length ? ToggleKeys[slot] : $"toggle-{slot}";
+
+        static string FormatLvlBadge(int lvl) =>
+            lvl <= 0 ? "ЩИТ" : (uint)lvl < (uint)LvlBadges.Length ? LvlBadges[lvl] : $"LVL {lvl}";
+
+        static string FormatPlus(int val) =>
+            (uint)val < (uint)PlusBadges.Length ? PlusBadges[val] : $"+{val}";
+
+        static string FormatMinusPct(int pct) =>
+            (uint)pct < (uint)MinusPctBadges.Length ? MinusPctBadges[pct] : $"-{pct}%";
+
+        static string FormatReactionKey(ItemId id)
+        {
+            int idx = (int)id;
+            return (uint)idx < (uint)ReactionKeys.Length ? ReactionKeys[idx] : "reaction-" + id;
+        }
+
+        static string FormatSlashSlowKey(int castId)
+        {
+            if (SlashSlowKeys.TryGetValue(castId, out var key)) return key;
+            if (SlashSlowKeys.Count >= 64) SlashSlowKeys.Clear();
+            return SlashSlowKeys[castId] = $"slash-slow-{castId}";
+        }
+
+        static string FormatMarkKey(int otherId, int abilityIdx)
+        {
+            var pair = (otherId, abilityIdx);
+            if (MarkKeys.TryGetValue(pair, out var key)) return key;
+            if (MarkKeys.Count >= 256) MarkKeys.Clear();
+            return MarkKeys[pair] = $"mark-{otherId}-{abilityIdx}";
+        }
+
+        static string FormatMarkTitle(string abilityTitle)
+        {
+            if (string.IsNullOrEmpty(abilityTitle)) return "Вражеская метка";
+            if (MarkTitles.TryGetValue(abilityTitle, out var cached)) return cached;
+            return MarkTitles[abilityTitle] = "Метка: " + abilityTitle;
+        }
+
+        public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
         {
             results.Clear();
             if (world == null || unit == null || !unit.IsAlive) return;
@@ -60,7 +145,9 @@ namespace Fbt.View
                     Remaining = 0f,
                     Fraction = -1f,
                     Title = "Неуязвимость комбо",
-                    Description = "Герой неуязвим для вражеского урона и эффектов контроля во время комбо.",
+                    Description = includeTooltipText
+                        ? "Герой неуязвим для вражеского урона и эффектов контроля во время комбо."
+                        : null,
                 });
             }
 
@@ -81,11 +168,13 @@ namespace Fbt.View
                             Kind = HudBuffKind.Buff,
                             Icon = icon,
                             Glyph = icon == null ? "F" : null,
-                            Badge = $"+{Mathf.RoundToInt(boost.AgilityBonus)}",
+                            Badge = FormatPlus(Mathf.RoundToInt(boost.AgilityBonus)),
                             Remaining = boost.Remaining,
                             Fraction = boost.TotalDuration > 0f ? Mathf.Clamp01(boost.Remaining / boost.TotalDuration) : -1f,
                             Title = fVis?.Title ?? "Усиление",
-                            Description = $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}.",
+                            Description = includeTooltipText
+                                ? $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}."
+                                : null,
                         });
 
                         bool ready = boost.BlinkReady;
@@ -101,7 +190,7 @@ namespace Fbt.View
                             Remaining = ready ? 0f : blinkRem,
                             Fraction = !ready && blinkDur > 0f ? Mathf.Clamp01(blinkRem / blinkDur) : -1f,
                             Title = ready ? "Блинк Шуры — Готов" : "Блинк Шуры — Перезарядка",
-                            Description = ready
+                            Description = !includeTooltipText ? null : ready
                                 ? $"A + ЛКМ мгновенно переносит до {boost.TeleportRange:0} к курсору. Перезарядка {blinkDur:0.#} с."
                                 : $"До готовности: {blinkRem:0.0} с. Попадание Q мгновенно сбрасывает перезарядку блинка.",
                         });
@@ -119,11 +208,13 @@ namespace Fbt.View
                             Kind = HudBuffKind.Parry,
                             Icon = icon,
                             Glyph = icon == null ? "G" : null,
-                            Badge = $"-{timeSlow.SlowPercentRounded}%",
+                            Badge = FormatMinusPct(timeSlow.SlowPercentRounded),
                             Remaining = timeSlow.Remaining,
                             Fraction = timeSlow.TotalDuration > 0f ? Mathf.Clamp01(timeSlow.Remaining / timeSlow.TotalDuration) : -1f,
                             Title = gVis?.Title ?? "Замедление времени",
-                            Description = $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно), исцеление отключено. Попадание Q сокращает КД других умений.",
+                            Description = includeTooltipText
+                                ? $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно), исцеление отключено. Попадание Q сокращает КД других умений."
+                                : null,
                         });
                         break;
                     }
@@ -135,16 +226,18 @@ namespace Fbt.View
                         bool parry = def.Parry != ParryKind.None;
                         results.Add(new HudBuffInfo
                         {
-                            Key = $"defense-{def.SourceAbility}",
+                            Key = FormatDefenseKey(def.SourceAbility),
                             Kind = parry ? HudBuffKind.Parry : HudBuffKind.Shield,
                             Icon = srcVis?.IconTexture,
                             Glyph = srcVis?.IconTexture == null ? (parry ? "ПАРИР" : "ЩИТ") : null,
-                            Badge = def.Level > 0 ? $"LVL {def.Level}" : "ЩИТ",
+                            Badge = FormatLvlBadge(def.Level),
                             Remaining = def.Remaining,
                             Fraction = -1f,
                             CombatLevel = def.Level,
                             Title = parry ? "Стойка парирования" : "Защитная стойка",
-                            Description = $"Сектор {def.Angle:0}°: {(parry ? "парирует и разворачивает" : "блокирует")} входящие атаки до LVL {def.Level}. Более высокий LVL пробивает защиту.",
+                            Description = includeTooltipText
+                                ? $"Сектор {def.Angle:0}°: {(parry ? "парирует и разворачивает" : "блокирует")} входящие атаки до LVL {def.Level}. Более высокий LVL пробивает защиту."
+                                : null,
                         });
                         break;
                     }
@@ -160,7 +253,9 @@ namespace Fbt.View
                             Remaining = inv.Remaining,
                             Fraction = -1f,
                             Title = "Невидимость",
-                            Description = "Враги не видят юнита. Раскрывается при начале применения способности или нанесении урона.",
+                            Description = includeTooltipText
+                                ? "Враги не видят юнита. Раскрывается при начале применения способности или нанесении урона."
+                                : null,
                         });
                         break;
                     }
@@ -172,11 +267,13 @@ namespace Fbt.View
                             Kind = HudBuffKind.Buff,
                             Icon = AbilityVisual.SealEIcon,
                             Glyph = AbilityVisual.SealEIcon == null ? "+СТАТ" : null,
-                            Badge = $"+{Mathf.RoundToInt(stats.Bonus)}",
+                            Badge = FormatPlus(Mathf.RoundToInt(stats.Bonus)),
                             Remaining = stats.Remaining,
                             Fraction = stats.TotalDuration > 0f ? Mathf.Clamp01(stats.Remaining / stats.TotalDuration) : -1f,
                             Title = "Всплеск восстановления",
-                            Description = $"+{stats.Bonus:0} к Силе, Ловкости и Интеллекту героя.",
+                            Description = includeTooltipText
+                                ? $"+{stats.Bonus:0} к Силе, Ловкости и Интеллекту героя."
+                                : null,
                         });
                         break;
                     }
@@ -192,7 +289,9 @@ namespace Fbt.View
                             Remaining = prot.Remaining,
                             Fraction = prot.TotalDuration > 0f ? Mathf.Clamp01(prot.Remaining / prot.TotalDuration) : -1f,
                             Title = "Защита Командной Печати",
-                            Description = "Герой неуязвим для вражеского урона и контроля; полоска здоровья скрыта.",
+                            Description = includeTooltipText
+                                ? "Герой неуязвим для вражеского урона и контроля; полоска здоровья скрыта."
+                                : null,
                         });
                         break;
                     }
@@ -208,7 +307,9 @@ namespace Fbt.View
                             Remaining = bless.Remaining,
                             Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
                             Title = "Благословение Иллии",
-                            Description = $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост заряда и ресурсов +{bless.GainPct:0}%.",
+                            Description = includeTooltipText
+                                ? $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост заряда и ресурсов +{bless.GainPct:0}%."
+                                : null,
                         });
                         break;
                     }
@@ -224,7 +325,9 @@ namespace Fbt.View
                             Remaining = bullet.Remaining,
                             Fraction = bullet.TotalDuration > 0f ? Mathf.Clamp01(bullet.Remaining / bullet.TotalDuration) : -1f,
                             Title = "Пуля Истока",
-                            Description = "Безмолвие, отключение пассивных способностей, скорость движения и поворота −99%.",
+                            Description = includeTooltipText
+                                ? "Безмолвие, отключение пассивных способностей, скорость движения и поворота −99%."
+                                : null,
                         });
                         break;
                     }
@@ -240,7 +343,7 @@ namespace Fbt.View
                             Remaining = revoke.Remaining,
                             Fraction = revoke.TotalDuration > 0f ? Mathf.Clamp01(revoke.Remaining / revoke.TotalDuration) : -1f,
                             Title = "Блокировка печатей",
-                            Description = revoke.BlocksMasterAbilities
+                            Description = !includeTooltipText ? null : revoke.BlocksMasterAbilities
                                 ? "Командные печати и способности мастера заблокированы."
                                 : "Командные печати Q / W / E / D заблокированы.",
                         });
@@ -259,7 +362,9 @@ namespace Fbt.View
                             Remaining = antiStun.Remaining,
                             Fraction = antiStun.TotalDuration > 0f ? Mathf.Clamp01(antiStun.Remaining / antiStun.TotalDuration) : -1f,
                             Title = "Осколок анти-магии",
-                            Description = "Новые эффекты оглушения отклоняются. Уже наложенное оглушение не снимается.",
+                            Description = includeTooltipText
+                                ? "Новые эффекты оглушения отклоняются. Уже наложенное оглушение не снимается."
+                                : null,
                         });
                         break;
                     }
@@ -278,7 +383,7 @@ namespace Fbt.View
                                 ? Mathf.Clamp01(vanish.Remaining / Mathf.Max(0.01f, vanish.HideDuration))
                                 : Mathf.Clamp01(vanish.Remaining / Mathf.Max(0.01f, vanish.HideDelay)),
                             Title = "Шаг в тень",
-                            Description = vanish.Hidden
+                            Description = !includeTooltipText ? null : vanish.Hidden
                                 ? "Герой скрыт, неуязвим и перемещён к выбранной точке."
                                 : "Герой растворяется и готовится исчезнуть.",
                         });
@@ -289,7 +394,7 @@ namespace Fbt.View
                         var icon = ItemVisual.IconOf(charm.CharmId);
                         results.Add(new HudBuffInfo
                         {
-                            Key = "reaction-" + charm.CharmId,
+                            Key = FormatReactionKey(charm.CharmId),
                             Kind = HudBuffKind.Shield,
                             Icon = icon,
                             Glyph = icon == null ? "РЕАКЦ" : null,
@@ -297,7 +402,9 @@ namespace Fbt.View
                             Remaining = charm.Remaining,
                             Fraction = charm.TotalDuration > 0f ? Mathf.Clamp01(charm.Remaining / charm.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(charm.CharmId),
-                            Description = $"Окно реакции: при получении урона > {charm.DamageThreshold:0} снимает дебаффы и активирует эффект предмета.",
+                            Description = includeTooltipText
+                                ? $"Окно реакции: при получении урона > {charm.DamageThreshold:0} снимает дебаффы и активирует эффект предмета."
+                                : null,
                         });
                         break;
                     }
@@ -314,7 +421,9 @@ namespace Fbt.View
                             Remaining = 0f,
                             Fraction = -1f,
                             Title = ItemVisual.TitleOf(ItemId.BlackMarketGuard),
-                            Description = ItemVisual.DescribeItem(ItemId.BlackMarketGuard, world, unit),
+                            Description = includeTooltipText
+                                ? ItemVisual.DescribeItem(ItemId.BlackMarketGuard, world, unit)
+                                : null,
                         });
                         break;
                     }
@@ -331,7 +440,9 @@ namespace Fbt.View
                             Remaining = dante.Remaining,
                             Fraction = dante.TotalDuration > 0f ? Mathf.Clamp01(dante.Remaining / dante.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.DanteClock),
-                            Description = $"Записано {Mathf.CeilToInt(dante.SavedHealth)} ХП. По окончании вернёт здоровье и воскресит героя на месте гибели (снимается сильным развеиванием).",
+                            Description = includeTooltipText
+                                ? $"Записано {Mathf.CeilToInt(dante.SavedHealth)} ХП. По окончании вернёт здоровье и воскресит героя на месте гибели (снимается сильным развеиванием)."
+                                : null,
                         });
                         break;
                     }
@@ -353,7 +464,7 @@ namespace Fbt.View
                         Remaining = 0f,
                         Fraction = -1f,
                         Title = "Улучшение мастера",
-                        Description = "Персональные способности мастера усилены.",
+                        Description = includeTooltipText ? "Персональные способности мастера усилены." : null,
                     });
                 }
                 if (unit.MasterEmpowered)
@@ -368,7 +479,9 @@ namespace Fbt.View
                         Remaining = 0f,
                         Fraction = -1f,
                         Title = "Усиленные печати",
-                        Description = "Стоимость печатей Q/W/E/D снижена на 1; дальность, исцеление, статы и длительность усилены вдвое, диспел усилен до сильного.",
+                        Description = includeTooltipText
+                            ? "Стоимость печатей Q/W/E/D снижена на 1; дальность, исцеление, статы и длительность усилены вдвое, диспел усилен до сильного."
+                            : null,
                     });
                 }
             }
@@ -384,7 +497,9 @@ namespace Fbt.View
                     Remaining = 0f,
                     Fraction = -1f,
                     Title = "Защита от ударов по площади",
-                    Description = "Ненаправленные атаки и способности по площади не поражают героя во время маневра.",
+                    Description = includeTooltipText
+                        ? "Ненаправленные атаки и способности по площади не поражают героя во время маневра."
+                        : null,
                 });
             }
 
@@ -395,7 +510,7 @@ namespace Fbt.View
                 var vis = AbilityVisual.For(ability);
                 results.Add(new HudBuffInfo
                 {
-                    Key = $"toggle-{i}",
+                    Key = FormatToggleKey(i),
                     Kind = HudBuffKind.Buff,
                     Icon = vis?.IconTexture,
                     Glyph = vis?.IconTexture == null ? "СТОЙКА" : null,
@@ -403,7 +518,9 @@ namespace Fbt.View
                     Remaining = 0f,
                     Fraction = -1f,
                     Title = vis?.Title ?? "Активная стойка",
-                    Description = vis?.GetDescription(ability, unit) ?? "Альтернативный набор способностей активен.",
+                    Description = includeTooltipText
+                        ? (vis?.GetDescription(ability, unit) ?? "Альтернативный набор способностей активен.")
+                        : null,
                 });
             }
 
@@ -419,7 +536,9 @@ namespace Fbt.View
                     Remaining = stunRem,
                     Fraction = -1f,
                     Title = "Оглушение",
-                    Description = "Герой не может двигаться, поворачиваться и применять способности.",
+                    Description = includeTooltipText
+                        ? "Герой не может двигаться, поворачиваться и применять способности."
+                        : null,
                 });
             }
 
@@ -432,11 +551,13 @@ namespace Fbt.View
                     Kind = HudBuffKind.Debuff,
                     Icon = AbilityVisual.IkkiComboIcon,
                     Glyph = AbilityVisual.IkkiComboIcon == null ? "ВРЕМЯ" : null,
-                    Badge = $"-{slowPct}%",
+                    Badge = FormatMinusPct(slowPct),
                     Remaining = 0f,
                     Fraction = -1f,
                     Title = "Замедление времени",
-                    Description = $"Скорость течения времени для героя снижена на {slowPct}%.",
+                    Description = includeTooltipText
+                        ? $"Скорость течения времени для героя снижена на {slowPct}%."
+                        : null,
                 });
             }
 
@@ -446,15 +567,17 @@ namespace Fbt.View
                 {
                     results.Add(new HudBuffInfo
                     {
-                        Key = $"slash-slow-{slow.CastId}",
+                        Key = FormatSlashSlowKey(slow.CastId),
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeavySlashIcon,
                         Glyph = AbilityVisual.HeavySlashIcon == null ? "ЗАМЕДЛ" : null,
-                        Badge = $"-{Mathf.RoundToInt(slow.MovePercent)}%",
+                        Badge = FormatMinusPct(Mathf.RoundToInt(slow.MovePercent)),
                         Remaining = slow.Remaining,
                         Fraction = -1f,
                         Title = "Тяжёлое замедление",
-                        Description = $"Скорость движения снижена на {slow.MovePercent:0}%, скорость поворота — на {slow.TurnPercent:0}%.",
+                        Description = includeTooltipText
+                            ? $"Скорость движения снижена на {slow.MovePercent:0}%, скорость поворота — на {slow.TurnPercent:0}%."
+                            : null,
                     });
                 }
             }
@@ -470,7 +593,7 @@ namespace Fbt.View
                     var vis = AbilityVisual.For(ability);
                     results.Add(new HudBuffInfo
                     {
-                        Key = $"mark-{other.Id}-{a}",
+                        Key = FormatMarkKey(other.Id, a),
                         Kind = HudBuffKind.Debuff,
                         Icon = vis?.IconTexture,
                         Glyph = vis?.IconTexture == null ? "МЕТКА" : null,
@@ -478,8 +601,8 @@ namespace Fbt.View
                         Remaining = markRem,
                         Fraction = -1f,
                         CombatLevel = ability.EffectiveCombatLevel(other),
-                        Title = vis != null ? $"Метка: {vis.Title}" : "Вражеская метка",
-                        Description = markRem > 0f
+                        Title = FormatMarkTitle(vis?.Title),
+                        Description = !includeTooltipText ? null : markRem > 0f
                             ? $"Отложенный удар сработает через {markRem:0.0} с."
                             : "На герое активна боевая метка врага — при завершении серии последует детонация.",
                     });

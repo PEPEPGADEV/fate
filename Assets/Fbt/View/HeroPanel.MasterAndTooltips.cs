@@ -361,6 +361,19 @@ namespace Fbt.View
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
             hoveredRelicOffer = false;
+            hoveredShopItem = ItemId.None;
+            hoveredShopAnchor = null;
+            if (view.Info.Description == null && world != null && unit != null && !inspectedFogged)
+            {
+                HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: true);
+                for (int i = 0; i < buffBuffer.Count; i++)
+                {
+                    if (i < buffViews.Count && buffViews[i].Key == buffBuffer[i].Key)
+                        buffViews[i].Info = buffBuffer[i];
+                    if (buffBuffer[i].Key == view.Key)
+                        view.Info = buffBuffer[i];
+                }
+            }
             RefreshBuffTooltipContent(view.Info);
             tooltip.style.display = DisplayStyle.Flex;
             PositionTooltipAbove(view.Root);

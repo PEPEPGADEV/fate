@@ -13,6 +13,20 @@ namespace Fbt.View
         Color flashStart, flashEnd;
         float flashElapsed, flashDuration;
 
+        readonly List<ProjectedArc> cachedStaticZoneArcs = new List<ProjectedArc>(4);
+        readonly List<Vector2> cachedStaticZonePoints = new List<Vector2>(128);
+        bool staticZonesValid;
+        Matrix4x4 cachedWorldToCam, cachedProj;
+        Vector2 cachedOverlaySize;
+        int cachedScreenW, cachedScreenH;
+        MapWorld cachedMapWorld;
+        bool cachedHasCap, cachedHasShop;
+        System.Numerics.Vector2 cachedCapCenter, cachedShopPos;
+        float cachedCapRadius;
+        Color32 cachedCapColor;
+        VisualElement hashedOverlayElement;
+        ulong lastOverlayHash;
+
         internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration)
         {
             if (activeHud == null || duration <= 0f) return;
@@ -66,6 +80,13 @@ namespace Fbt.View
         void ProjectWorldOverlays(Simulation world, Simulation remote, Unit own)
         {
             if (worldOverlay?.panel == null) return;
+            if (hashedOverlayElement != worldOverlay)
+            {
+                hashedOverlayElement = worldOverlay;
+                hadProjectedOverlay = false;
+                lastOverlayHash = 0UL;
+                staticZonesValid = false;
+            }
             var cam = Camera.main;
             projectedRoutePoints.Clear();
             projectedCirclePoints.Clear();
@@ -95,27 +116,7 @@ namespace Fbt.View
             if (cam != null && !LobbyBlocking)
             {
                 if (world != null && world.Rounds.Enabled)
-                {
-                    if (world.Rounds.HasCaptureZone)
-                    {
-                        int ownTeam = own?.Team ?? 0;
-                        float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
-                        float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
-                        var zoneColor = world.Rounds.ZoneContested
-                            ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
-                            : ownProg > enemyProg + 0.01f
-                                ? new Color(0.42f, 0.80f, 1f, 0.62f)
-                                : enemyProg > ownProg + 0.01f
-                                    ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
-                                    : new Color(0.86f, 0.82f, 0.68f, 0.44f);
-                        ProjectClippedCircle(cam, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, 64, zoneColor, 2.4f);
-                    }
-                    if (world.Rounds.HasSecretShop)
-                    {
-                        ProjectClippedCircle(cam, world.Rounds.SecretShopPosition, RoundState.SecretShopRadius, 48,
-                            new Color(0.98f, 0.80f, 0.30f, 0.50f), 2.0f);
-                    }
-                }
+                    AppendCachedStaticZones(cam, world, own);
                 if (world != null && own != null)
                 {
                     for (int i = 0; i < world.Units.Count; i++)
@@ -158,6 +159,7 @@ namespace Fbt.View
                     ProjectGroundClicks(cam);
             }
 
+            bool aimVisible = hasAimReticle && !LobbyBlocking;
             bool hasOverlay = projectedChevrons.Count > 0
                 || projectedArcs.Count > 0
                 || projectedZoneArcs.Count > 0
@@ -168,15 +170,154 @@ namespace Fbt.View
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
                 || projectedHoverPoints.Count >= 3
-                || (hasAimReticle && !LobbyBlocking);
-            if (hasOverlay || hadProjectedOverlay)
+                || aimVisible;
+            ulong overlayHash = hasOverlay ? ComputeWorldOverlayHash(aimVisible) : 0UL;
+            if (hasOverlay != hadProjectedOverlay || (hasOverlay && overlayHash != lastOverlayHash))
             {
                 hadProjectedOverlay = hasOverlay;
+                lastOverlayHash = overlayHash;
                 worldOverlay.MarkDirtyRepaint();
             }
         }
 
-        void ProjectClippedCircle(Camera cam, System.Numerics.Vector2 origin, float radius, int segments, Color color, float width)
+        void AppendCachedStaticZones(Camera cam, Simulation world, Unit own)
+        {
+            bool hasCap = world.Rounds.HasCaptureZone;
+            var capCenter = hasCap ? world.Rounds.ZoneCenter : default;
+            float capRadius = hasCap ? world.Rounds.ZoneRadius : 0f;
+            Color zoneColor = default;
+            Color32 capColor32 = default;
+            if (hasCap)
+            {
+                int ownTeam = own?.Team ?? 0;
+                float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
+                float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
+                zoneColor = world.Rounds.ZoneContested
+                    ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
+                    : ownProg > enemyProg + 0.01f
+                        ? new Color(0.42f, 0.80f, 1f, 0.62f)
+                        : enemyProg > ownProg + 0.01f
+                            ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
+                            : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+                capColor32 = zoneColor;
+            }
+            bool hasShop = world.Rounds.HasSecretShop;
+            var shopPos = hasShop ? world.Rounds.SecretShopPosition : default;
+            if (!hasCap && !hasShop) return;
+
+            var worldToCam = cam.worldToCameraMatrix;
+            var proj = cam.projectionMatrix;
+            var overlaySize = worldOverlay.contentRect.size;
+            int sw = Screen.width, sh = Screen.height;
+            var mw = MapWorld.Current;
+
+            if (!staticZonesValid
+                || cachedWorldToCam != worldToCam || cachedProj != proj
+                || cachedOverlaySize != overlaySize || cachedScreenW != sw || cachedScreenH != sh
+                || cachedMapWorld != mw || cachedHasCap != hasCap || cachedHasShop != hasShop
+                || (hasCap && (cachedCapCenter != capCenter || cachedCapRadius != capRadius
+                    || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
+                    || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a))
+                || (hasShop && cachedShopPos != shopPos))
+            {
+                staticZonesValid = true;
+                cachedWorldToCam = worldToCam;
+                cachedProj = proj;
+                cachedOverlaySize = overlaySize;
+                cachedScreenW = sw;
+                cachedScreenH = sh;
+                cachedMapWorld = mw;
+                cachedHasCap = hasCap;
+                cachedCapCenter = capCenter;
+                cachedCapRadius = capRadius;
+                cachedCapColor = capColor32;
+                cachedHasShop = hasShop;
+                cachedShopPos = shopPos;
+
+                cachedStaticZoneArcs.Clear();
+                cachedStaticZonePoints.Clear();
+                if (hasCap)
+                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                if (hasShop)
+                    ProjectClippedCircleInto(cam, shopPos, RoundState.SecretShopRadius, 48,
+                        new Color(0.98f, 0.80f, 0.30f, 0.50f), 2.0f, cachedStaticZoneArcs, cachedStaticZonePoints);
+            }
+
+            for (int i = 0; i < cachedStaticZonePoints.Count; i++)
+                projectedZonePoints.Add(cachedStaticZonePoints[i]);
+            for (int i = 0; i < cachedStaticZoneArcs.Count; i++)
+                projectedZoneArcs.Add(cachedStaticZoneArcs[i]);
+        }
+
+        ulong ComputeWorldOverlayHash(bool aimVisible)
+        {
+            const ulong fnvOffset = 14695981039346656037UL;
+            const ulong fnvPrime = 1099511628211UL;
+            static ulong Mix(ulong h, int v) => unchecked((h ^ (uint)v) * fnvPrime);
+            static ulong MixPt(ulong h, Vector2 pt) => Mix(Mix(h, Mathf.RoundToInt(pt.x * 4f)), Mathf.RoundToInt(pt.y * 4f));
+            static ulong MixCol(ulong h, Color col)
+            {
+                Color32 c = col;
+                return Mix(h, c.r | (c.g << 8) | (c.b << 16) | (c.a << 24));
+            }
+            static ulong MixArcs(ulong h, List<ProjectedArc> arcs, List<Vector2> pts)
+            {
+                h = Mix(h, arcs.Count);
+                for (int i = 0; i < arcs.Count; i++)
+                {
+                    var arc = arcs[i];
+                    h = MixCol(Mix(Mix(h, arc.PointCount), Mathf.RoundToInt(arc.Width * 10f)), arc.Color);
+                    for (int p = arc.StartIndex, end = p + arc.PointCount; p < end; p++)
+                        h = MixPt(h, pts[p]);
+                }
+                return h;
+            }
+            static ulong MixPoly(ulong h, List<Vector2> pts, Color col)
+            {
+                h = Mix(h, pts.Count);
+                if (pts.Count < 2) return h;
+                h = MixCol(h, col);
+                for (int i = 0; i < pts.Count; i++) h = MixPt(h, pts[i]);
+                return h;
+            }
+
+            ulong hash = fnvOffset;
+            hash = MixArcs(hash, projectedZoneArcs, projectedZonePoints);
+            hash = Mix(hash, projectedChevrons.Count);
+            for (int i = 0; i < projectedChevrons.Count; i++)
+            {
+                var c = projectedChevrons[i];
+                hash = MixCol(MixPt(MixPt(MixPt(hash, c.Left), c.Tip), c.Right), c.Color);
+            }
+            hash = MixArcs(hash, projectedArcs, projectedArcPoints);
+            hash = MixPoly(hash, projectedHoverPoints, hoverRingColor);
+            hash = MixPoly(hash, projectedCirclePoints, rangeCircleColor);
+            hash = MixPoly(hash, projectedCursorPoints, cursorRingColor);
+            hash = Mix(hash, projectedRoutePoints.Count);
+            for (int i = 0; i < projectedRoutePoints.Count; i++) hash = MixPt(hash, projectedRoutePoints[i]);
+            hash = MixArcs(hash, projectedClickRings, projectedClickRingPoints);
+            hash = Mix(hash, projectedClickArrows.Count);
+            for (int i = 0; i < projectedClickArrows.Count; i++)
+            {
+                var c = projectedClickArrows[i];
+                hash = Mix(MixCol(MixPt(MixPt(MixPt(hash, c.Left), c.Tip), c.Right), c.Color), Mathf.RoundToInt(c.Width * 10f));
+            }
+            hash = Mix(hash, projectedClickDots.Count);
+            for (int i = 0; i < projectedClickDots.Count; i++)
+            {
+                var d = projectedClickDots[i];
+                hash = MixCol(Mix(MixPt(hash, d.Center), Mathf.RoundToInt(d.Radius * 4f)), d.Color);
+            }
+            hash = Mix(hash, aimVisible ? 1 : 0);
+            if (aimVisible) hash = MixPt(hash, aimReticleScreen);
+            return hash;
+        }
+
+        void ProjectClippedCircle(Camera cam, System.Numerics.Vector2 origin, float radius, int segments, Color color, float width) =>
+            ProjectClippedCircleInto(cam, origin, radius, segments, color, width, projectedZoneArcs, projectedZonePoints);
+
+        void ProjectClippedCircleInto(Camera cam, System.Numerics.Vector2 origin, float radius, int segments, Color color, float width,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
         {
             if (radius <= 0f || segments < 8) return;
             float step = Mathf.PI * 2f / segments;
@@ -188,20 +329,20 @@ namespace Fbt.View
                 var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
                 if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
                 {
-                    if (arcStart < 0) arcStart = projectedZonePoints.Count;
-                    projectedZonePoints.Add(pt);
+                    if (arcStart < 0) arcStart = targetPoints.Count;
+                    targetPoints.Add(pt);
                     arcCount++;
                 }
                 else
                 {
                     if (arcCount >= 2)
-                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                        targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
                     arcStart = -1;
                     arcCount = 0;
                 }
             }
             if (arcCount >= 2)
-                projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
         }
 
         void ProjectClippedSegment(Camera cam, System.Numerics.Vector2 from, System.Numerics.Vector2 to, int steps, Color color, float width)

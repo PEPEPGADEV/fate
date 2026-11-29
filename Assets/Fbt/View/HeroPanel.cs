@@ -679,7 +679,7 @@ namespace Fbt.View
 
         void UpdateBuffBar(Simulation world, Unit unit)
         {
-            HudModifiers.Collect(world, unit, buffBuffer);
+            HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null);
             while (buffViews.Count < buffBuffer.Count)
                 buffViews.Add(CreateBuffView());
 

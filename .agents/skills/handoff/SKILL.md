@@ -11,36 +11,37 @@ Work through the steps in order; skip a step only when nothing changed for it.
 1. **Facts from git.** Run `git status --short` and `git log --oneline -5`. Note what is
    uncommitted. Do not commit unless the user asked.
 
-2. **docs/STATUS.md — rewrite in full** (≤ 40 lines, keep its sections):
+2. **`docs/STATUS.md` — rewrite in full** (≤ 40 lines, keep its sections):
    - Where we are: roadmap step, what works, what the user has and has not verified.
    - Last session: 2–5 bullets of what changed and what was tried and rejected.
    - Not committed: one line, from step 1.
    - Open threads, in order: concrete next actions, each one line.
    - Update the date in the header. Drop anything already done or no longer true.
 
-3. **docs/DECISIONS.md** — one entry per non-obvious decision made this session, in its
-   topic section. A decision that replaces an older one: edit the old entry in place and
-   keep the old choice in its rejected list with the reason. Never leave two contradicting
-   entries.
+3. **`docs/DECISIONS.md`** (keep ≤ 750 lines) — one entry per non-obvious decision made this
+   session, in its topic section. A decision that replaces an older one: edit the old entry in
+   place and keep the old choice in its rejected list with the reason. Never leave two
+   contradicting entries.
 
-4. **docs/ARCHITECTURE.md & API/VFX docs** — keep docs/ARCHITECTURE.md as a compact map
-   (≤ 250 lines) for systems changed this session, put VFX internals in docs/VFX_RUNTIME.md,
+4. **`docs/ARCHITECTURE.md` & API/VFX docs** — keep `docs/ARCHITECTURE.md` as a compact map
+   (≤ 250 lines) for systems changed this session, put VFX internals in `docs/VFX_RUNTIME.md`,
    and regenerate `docs/API_INDEX.md` via `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`)
    if public facades changed. No history, no step numbers; name types/constants instead of numbers.
 
-5. **.agents/rules/** — every trap hit this session (a tool quirk, a broken version, an
-   ordering rule, an easy mistake) goes into the rule file of the layer it belongs to.
-   Editor and tool traps that are not tied to a layer go into AGENTS.md "Unity editor:
-   commands and traps". Keep each file ≤ 50 lines; merge or delete stale lines.
+5. **`.agents/rules`** — every trap hit this session (a tool quirk, a broken version, an
+   ordering rule, an easy mistake) goes into the rule file of the layer it belongs to (keeping
+   its `trigger: glob` frontmatter intact). Editor and tool traps not tied to a layer go into
+   `AGENTS.md` "Unity editor: commands and traps". Keep each rule file ≤ 50 lines; merge or delete stale lines.
 
 6. **User preferences** learned this session (how they want to work, what they check
-   themselves) go into AGENTS.md "The user". Keep AGENTS.md ≤ 100 lines.
+   themselves) go into `AGENTS.md` "The user". Keep `AGENTS.md` ≤ 100 lines.
 
-7. **docs/ROADMAP.md** — mark finished steps with the date; add or reorder steps if the
+7. **`docs/ROADMAP.md`** — mark finished steps with the date; add or reorder steps if the
    plan changed.
 
-8. **Verify.** Run the EditMode tests through the Unity MCP (stop Play Mode first).
-   `DocsFreshnessTests` must pass: it fails when a doc names a missing type/member/path or
-   when `docs/API_INDEX.md` is stale (`ApiIndex_IsUpToDate`). Fix the doc or regenerate the index, not the test.
+8. **Verify.** Run the full EditMode test suite (`Fbt.Core.Tests` and `Fbt.View.Tests`) through
+   the Unity MCP (stop Play Mode first). `DocsFreshnessTests` (in `Fbt.View.Tests`) must pass:
+   it fails when a doc names a missing type/member/filename/path or when `docs/API_INDEX.md` is
+   stale (`DocsFreshnessTests.ApiIndex_IsUpToDate`). Fix the doc or regenerate the index, not the test.
 
 9. **Report** to the user in two or three lines: what was updated, what is uncommitted.

@@ -1,0 +1,462 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Xml.Linq;
+using Fbt.View;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Fbt.View.Tests
+{
+    public sealed class GameSettingsTests
+    {
+        static readonly ConstructorInfo SettingsCtor = typeof(GameSettings).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            new[]
+            {
+                typeof(Func<string, int, int>),
+                typeof(Action<string, int>),
+                typeof(Func<string, string, string>),
+                typeof(Action<string, string>),
+                typeof(Action),
+            },
+            null);
+
+        static readonly ConstructorInfo MusicLibraryCtor = typeof(MusicLibrary).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            new[] { typeof(string), typeof(Func<IEnumerable<MusicTrackEntry>>) },
+            null);
+
+        sealed class MemoryStore
+        {
+            public readonly Dictionary<string, int> Data = new Dictionary<string, int>();
+            public readonly Dictionary<string, string> Strings = new Dictionary<string, string>();
+            public int SaveCount;
+            public int GetInt(string key, int def) => Data.TryGetValue(key, out int v) ? v : def;
+            public void SetInt(string key, int val) => Data[key] = val;
+            public string GetString(string key, string def) => Strings.TryGetValue(key, out string v) ? v : def;
+            public void SetString(string key, string val) => Strings[key] = val;
+            public void Save() => SaveCount++;
+        }
+
+        static (GameSettings settings, MemoryStore store) CreateSettings(
+            Dictionary<string, int> seed = null,
+            Dictionary<string, string> stringSeed = null)
+        {
+            var store = new MemoryStore();
+            if (seed != null)
+                foreach (var kv in seed) store.Data[kv.Key] = kv.Value;
+            if (stringSeed != null)
+                foreach (var kv in stringSeed) store.Strings[kv.Key] = kv.Value;
+
+            var settings = (GameSettings)SettingsCtor.Invoke(new object[]
+            {
+                (Func<string, int, int>)store.GetInt,
+                (Action<string, int>)store.SetInt,
+                (Func<string, string, string>)store.GetString,
+                (Action<string, string>)store.SetString,
+                (Action)store.Save,
+            });
+            return (settings, store);
+        }
+
+        static MusicLibrary CreateMusicLibrary(string rootFolder) =>
+            (MusicLibrary)MusicLibraryCtor.Invoke(new object[] { rootFolder, null });
+
+        [Test]
+        public void DefaultsAndClamping_MatchSpec()
+        {
+            var (s, _) = CreateSettings();
+
+            Assert.AreEqual(100, s.MasterVolumePercent);
+            Assert.AreEqual(100, s.SfxVolumePercent);
+            Assert.AreEqual(100, s.MusicVolumePercent);
+            Assert.AreEqual(80, s.InterfaceVolumePercent);
+            Assert.AreEqual(true, s.UiClicksEnabled);
+            Assert.AreEqual(100, s.CameraDistancePercent);
+            Assert.AreEqual(40, s.CameraSmoothPercent);
+            Assert.AreEqual(0.08f, s.CameraSmoothTime, 0.0001f);
+            Assert.AreEqual(true, s.CameraShake);
+            Assert.AreEqual(false, s.CameraLock);
+            Assert.AreEqual(true, s.EdgePan);
+            Assert.AreEqual(20, s.EdgePanWidth);
+            Assert.AreEqual(3000, s.FreeCameraSpeed);
+            Assert.AreEqual(true, s.AutoRepeatRightMouse);
+            Assert.AreEqual(false, s.RightClickCancelsAim);
+            Assert.AreEqual(CastMode.Quick, s.DefaultCastMode);
+            Assert.AreEqual(true, s.HoverHighlight);
+            Assert.AreEqual(true, s.RangeOnHover);
+            Assert.AreEqual(true, s.RangeOnAim);
+            Assert.AreEqual(true, s.AoeOnAim);
+            Assert.AreEqual(true, s.SelectionRings);
+            Assert.AreEqual(true, s.ShowHealthBars);
+            Assert.AreEqual(true, s.ShowBarNumbers);
+            Assert.AreEqual(true, s.ShowCombatText);
+            Assert.AreEqual(false, s.ShowPerformanceStats);
+            Assert.AreEqual(100, s.RenderScalePercent);
+            Assert.AreEqual(2, s.ShadowQuality);
+            Assert.AreEqual(true, s.Ssao);
+            Assert.AreEqual(100, s.UiScalePercent);
+            Assert.AreEqual(true, s.MusicEnabled);
+            Assert.AreEqual(true, s.MusicShuffle);
+            Assert.AreEqual(false, s.MusicRepeat);
+
+            Assert.AreEqual("F1", s.GetActionBind(ActionBinding.SelectHero).ToString());
+            Assert.AreEqual("F2", s.GetActionBind(ActionBinding.SelectMaster).ToString());
+            Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
+            Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
+
+            Assert.AreEqual("`", s.GetActionBind(ActionBinding.Scoreboard).FormatDisplay());
+            Assert.AreEqual(6, GameSettings.ItemSlotCount);
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.AreEqual((i + 1).ToString(), s.GetItemBind(i).FormatDisplay());
+                Assert.AreEqual(CastMode.Inherit, s.GetRawItemCastMode(i));
+            }
+            Assert.AreEqual(CastMode.Normal, s.AttackMoveCastMode);
+            Assert.AreEqual(CastMode.Normal, s.GetEffectiveAttackMoveCastMode());
+
+            s.MasterVolumePercent = 999;
+            Assert.AreEqual(100, s.MasterVolumePercent);
+            s.MasterVolumePercent = -50;
+            Assert.AreEqual(0, s.MasterVolumePercent);
+
+            s.CameraDistancePercent = 5;
+            Assert.AreEqual(15, s.CameraDistancePercent);
+            s.CameraDistancePercent = 500;
+            Assert.AreEqual(200, s.CameraDistancePercent);
+
+            s.RenderScalePercent = 10;
+            Assert.AreEqual(50, s.RenderScalePercent);
+            s.UiScalePercent = 200;
+            Assert.AreEqual(150, s.UiScalePercent);
+
+            s.FpsLimit = 77;
+            Assert.AreEqual(0, s.FpsLimit);
+            s.FpsLimit = 144;
+            Assert.AreEqual(144, s.FpsLimit);
+            s.FpsLimit = 240;
+            Assert.AreEqual(240, s.FpsLimit);
+        }
+
+        [Test]
+        public void InputBind_ParsesFormatsModifiersAndMouse()
+        {
+            var altQ = InputBind.FromKey(Key.Q, ctrl: false, alt: true, shift: false);
+            Assert.AreEqual("Alt+Q", altQ.ToString());
+            Assert.AreEqual("Alt+Q", altQ.FormatDisplay());
+            Assert.AreEqual("A-Q", altQ.FormatShort());
+
+            var mouse4Ctrl = InputBind.FromMouse(BindMouseButton.Back, ctrl: true, alt: false, shift: false);
+            Assert.AreEqual("Ctrl+Mouse4", mouse4Ctrl.ToString());
+            Assert.AreEqual("C-M4", mouse4Ctrl.FormatShort());
+
+            var wheelUp = InputBind.FromMouse(BindMouseButton.WheelUp, ctrl: false, alt: false, shift: true);
+            Assert.AreEqual("Shift+WheelUp", wheelUp.ToString());
+            Assert.AreEqual("S-WU", wheelUp.FormatShort());
+
+            Assert.IsTrue(InputBind.TryParse("Ctrl+Alt+Mouse5", out var parsed));
+            Assert.AreEqual("Ctrl+Alt+Mouse5", parsed.ToString());
+            Assert.AreEqual("C-A-M5", parsed.FormatShort());
+
+            Assert.AreEqual("—", InputBind.Empty.FormatDisplay());
+            Assert.AreEqual("", InputBind.Empty.FormatShort());
+        }
+
+        [Test]
+        public void Rebinding_RichConflictClearingCastModesAndResetTab()
+        {
+            var (s, store) = CreateSettings();
+
+            // Legacy RebindSlot / RebindAction still swap conflicts and reject Escape/None.
+            Assert.IsFalse(s.RebindSlot(0, Key.Escape));
+            Assert.IsFalse(s.RebindSlot(0, Key.None));
+            Assert.AreEqual(Key.Q, s.GetSlotKey(0));
+            Assert.IsTrue(s.RebindSlot(0, Key.W));
+            Assert.AreEqual(Key.W, s.GetSlotKey(0));
+            Assert.AreEqual(Key.Q, s.GetSlotKey(1));
+
+            Assert.IsTrue(s.RebindAction(ActionBinding.AttackMove, Key.W));
+            Assert.AreEqual(Key.W, s.AttackMoveKey);
+            Assert.AreEqual(Key.A, s.GetSlotKey(0));
+
+            // Rich SetSlotBind clears conflicting holder and returns displaced label.
+            var spaceBind = InputBind.FromKey(Key.Space);
+            string displaced = s.SetSlotBind(2, spaceBind);
+            Assert.AreEqual("Камера на героя", displaced);
+            Assert.AreEqual(spaceBind, s.GetSlotBind(2));
+            Assert.AreEqual(InputBind.Empty, s.GetActionBind(ActionBinding.CameraCenter));
+
+            // Unbind slot 2 with Empty.
+            Assert.AreEqual("", s.SetSlotBind(2, InputBind.Empty));
+            Assert.AreEqual(InputBind.Empty, s.GetSlotBind(2));
+
+            // Per-slot cast mode inheritance.
+            s.DefaultCastMode = CastMode.Normal;
+            Assert.AreEqual(CastMode.Normal, s.GetEffectiveSlotCastMode(0));
+            s.SetCastMode(0, CastMode.QuickRelease);
+            Assert.AreEqual(CastMode.QuickRelease, s.GetEffectiveSlotCastMode(0));
+
+            // Item binds, item cast modes, AttackMove cast mode, and Hero/Master separate binds.
+            var f1Bind = InputBind.FromKey(Key.F1);
+            string itemDisplaced = s.SetItemBind(0, f1Bind);
+            Assert.AreEqual("Выбрать героя", itemDisplaced);
+            Assert.AreEqual("F1", s.GetItemBind(0).ToString());
+            Assert.AreEqual(InputBind.Empty, s.GetActionBind(ActionBinding.SelectHero));
+
+            s.SetItemCastMode(0, CastMode.Quick);
+            Assert.AreEqual(CastMode.Quick, s.GetEffectiveItemCastMode(0));
+
+            s.AttackMoveCastMode = CastMode.Inherit;
+            Assert.AreEqual(CastMode.Normal, s.GetEffectiveAttackMoveCastMode());
+            s.AttackMoveCastMode = CastMode.QuickRelease;
+            Assert.AreEqual(CastMode.QuickRelease, s.GetEffectiveAttackMoveCastMode());
+
+            // ResetTab resets only the requested tab (and sound resets MusicVolumePercent, camera leaves CameraLock false).
+            s.MasterVolumePercent = 35;
+            s.MusicVolumePercent = 20;
+            s.ResetTab("keys");
+            Assert.AreEqual("Q", s.GetSlotBind(0).ToString());
+            Assert.AreEqual("Digit1", s.GetItemBind(0).ToString());
+            Assert.AreEqual("F1", s.GetActionBind(ActionBinding.SelectHero).ToString());
+            Assert.AreEqual("F2", s.GetActionBind(ActionBinding.SelectMaster).ToString());
+            Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
+            Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
+            Assert.AreEqual("Space", s.GetActionBind(ActionBinding.CameraCenter).ToString());
+            Assert.AreEqual(CastMode.Normal, s.AttackMoveCastMode);
+            Assert.AreEqual(35, s.MasterVolumePercent);
+            Assert.AreEqual(20, s.MusicVolumePercent);
+
+            s.ResetTab("sound");
+            Assert.AreEqual(100, s.MasterVolumePercent);
+            Assert.AreEqual(100, s.MusicVolumePercent);
+
+            s.CameraLock = true;
+            s.ResetTab("camera");
+            Assert.AreEqual(false, s.CameraLock);
+            Assert.GreaterOrEqual(store.SaveCount, 1);
+        }
+
+        [Test]
+        public void Persistence_PreservesLegacyKeysAndResetsToDefaults()
+        {
+            var seed = new Dictionary<string, int>
+            {
+                ["Fbt.MasterVolumePercent"] = 65,
+                ["Fbt.CameraDistancePercent"] = 140,
+            };
+            var (s, store) = CreateSettings(seed);
+
+            Assert.AreEqual(65, s.MasterVolumePercent);
+            Assert.AreEqual(140, s.CameraDistancePercent);
+
+            s.SfxVolumePercent = 45;
+            s.ShowPerformanceStats = true;
+            s.RebindSlot(0, Key.Digit1);
+
+            // Missing string key (null) falls back to default, while explicit empty string preserves unbind.
+            var (fresh, _) = CreateSettings(
+                seed: null,
+                stringSeed: new Dictionary<string, string> { ["Fbt.BindStr.Slot2"] = "" });
+            Assert.AreEqual("Q", fresh.GetSlotBind(0).ToString());
+            Assert.AreEqual("—", fresh.GetSlotBind(2).FormatDisplay());
+            Assert.AreEqual("Tab", fresh.GetActionBind(ActionBinding.SwitchControl).ToString());
+            Assert.AreEqual("1", fresh.GetItemBind(0).FormatDisplay());
+
+            // Reload from the same backing store.
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(45, reloaded.SfxVolumePercent);
+            Assert.AreEqual(true, reloaded.ShowPerformanceStats);
+            Assert.AreEqual(Key.Digit1, reloaded.GetSlotKey(0));
+
+            // Reset restores defaults and saves.
+            s.ResetToDefaults();
+            Assert.AreEqual(100, s.MasterVolumePercent);
+            Assert.AreEqual(100, s.CameraDistancePercent);
+            Assert.AreEqual(false, s.CameraLock);
+            Assert.AreEqual(Key.Q, s.GetSlotKey(0));
+            Assert.AreEqual("Digit1", s.GetItemBind(0).ToString());
+            Assert.GreaterOrEqual(store.SaveCount, 1);
+        }
+
+        [Test]
+        public void MusicLibrary_PlaylistsNaturalSortId3AndVolumes()
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "fbt_music_test_" + Guid.NewGuid().ToString("N"));
+            string srcDir = Path.Combine(tempRoot, "src");
+            Directory.CreateDirectory(srcDir);
+
+            try
+            {
+                // Create synthetic mp3 files (track10, track2 with ID3v2.3 TIT2/TPE1) and an invalid .txt file.
+                string mp3Two = Path.Combine(srcDir, "track2.mp3");
+                string mp3Ten = Path.Combine(srcDir, "track10.mp3");
+                string badTxt = Path.Combine(srcDir, "notes.txt");
+                WriteFakeId3Mp3(mp3Two, "Thunder Theme", "Hero Band");
+                File.WriteAllBytes(mp3Ten, new byte[] { 0xFF, 0xFB, 0x90, 0x00 });
+                File.WriteAllText(badTxt, "not audio");
+
+                var lib = CreateMusicLibrary(Path.Combine(tempRoot, "lib"));
+                lib.Ensure();
+
+                // Default playlist exists and cannot be removed.
+                Assert.AreEqual(1, lib.Playlists.Count);
+                lib.Remove("default");
+                Assert.AreEqual(1, lib.Playlists.Count);
+
+                // Add files: 2 added, 1 skipped.
+                var addResult = lib.AddFiles(new[] { mp3Ten, mp3Two, badTxt });
+                Assert.AreEqual(2, addResult.Added);
+                Assert.AreEqual(1, addResult.Skipped.Count);
+
+                // Natural sort puts track2 before track10 and reads ID3 tags.
+                Assert.AreEqual(2, lib.Catalog.Count);
+                Assert.AreEqual("user:track2.mp3", lib.Catalog[0].Id);
+                Assert.AreEqual("Thunder Theme", lib.Catalog[0].Title);
+                Assert.AreEqual("Hero Band", lib.Catalog[0].Artist);
+                Assert.AreEqual("user:track10.mp3", lib.Catalog[1].Id);
+
+                // Create/rename playlist, set volume, reload from disk.
+                string listId = lib.Create("Duel Mix");
+                lib.Rename(listId, "Boss Mix");
+                lib.SetVolume("user:track2.mp3", 150f);
+                Assert.AreEqual(150f, lib.GetVolume("user:track2.mp3"), 0.01f);
+                float gain100 = lib.GetLinearGain("user:track10.mp3");
+                float gain150 = lib.GetLinearGain("user:track2.mp3");
+                lib.SetVolume("user:track2.mp3", 200f);
+                float gain200 = lib.GetLinearGain("user:track2.mp3");
+                Assert.Greater(gain150, gain100);
+                Assert.Greater(gain200, gain150);
+                Assert.AreEqual(1f, gain200, 0.01f);
+                lib.SetVolume("user:track2.mp3", 150f);
+
+                var libReloaded = CreateMusicLibrary(Path.Combine(tempRoot, "lib"));
+                libReloaded.Ensure();
+                Assert.AreEqual(listId, libReloaded.Active);
+                Assert.AreEqual(150f, libReloaded.GetVolume("user:track2.mp3"), 0.01f);
+
+                // Remove custom track deletes file and playlist membership.
+                typeof(MusicLibrary).GetMethod("RemoveCustom").Invoke(libReloaded, new object[] { "user:track10.mp3" });
+                Assert.AreEqual(1, libReloaded.Catalog.Count);
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+
+        static void WriteFakeId3Mp3(string path, string title, string artist)
+        {
+            byte[] Frame(string id, string text)
+            {
+                byte[] utf8 = Encoding.UTF8.GetBytes(text);
+                byte[] frame = new byte[10 + 1 + utf8.Length];
+                Encoding.ASCII.GetBytes(id, 0, 4, frame, 0);
+                int size = 1 + utf8.Length;
+                frame[4] = (byte)((size >> 24) & 0xFF);
+                frame[5] = (byte)((size >> 16) & 0xFF);
+                frame[6] = (byte)((size >> 8) & 0xFF);
+                frame[7] = (byte)(size & 0xFF);
+                frame[10] = 3; // UTF-8
+                Buffer.BlockCopy(utf8, 0, frame, 11, utf8.Length);
+                return frame;
+            }
+
+            byte[] f1 = Frame("TIT2", title);
+            byte[] f2 = Frame("TPE1", artist);
+            int payloadLen = f1.Length + f2.Length;
+            byte[] header = new byte[10];
+            header[0] = (byte)'I'; header[1] = (byte)'D'; header[2] = (byte)'3';
+            header[3] = 3; // ID3v2.3
+            header[6] = (byte)((payloadLen >> 21) & 0x7F);
+            header[7] = (byte)((payloadLen >> 14) & 0x7F);
+            header[8] = (byte)((payloadLen >> 7) & 0x7F);
+            header[9] = (byte)(payloadLen & 0x7F);
+
+            using var fs = File.Create(path);
+            fs.Write(header, 0, header.Length);
+            fs.Write(f1, 0, f1.Length);
+            fs.Write(f2, 0, f2.Length);
+            fs.Write(new byte[] { 0xFF, 0xFB, 0x90, 0x00 }, 0, 4);
+        }
+
+        [Test]
+        public void GameHudUxml_HasAllSettingsElements()
+        {
+            string uxmlPath = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View/Resources/Hud/GameHud.uxml"));
+            Assert.IsTrue(File.Exists(uxmlPath), "Missing GameHud.uxml");
+            var doc = XDocument.Load(uxmlPath);
+            var names = new HashSet<string>(doc.Descendants()
+                .Select(e => (string)e.Attribute("name"))
+                .Where(n => !string.IsNullOrEmpty(n)));
+
+            string[] required =
+            {
+                "settings-button", "perf-stats", "lobby-settings", "open-settings",
+                "controls-panel", "controls-abilities", "controls-attack",
+                "settings-overlay", "settings-tabs", "settings-tab-title", "settings-note",
+                "settings-body", "settings-content",
+                "settings-reset-tab", "settings-reset", "settings-close", "settings-close-x",
+                "tab-control", "tab-keys", "tab-camera", "tab-selection",
+                "tab-graphics", "tab-sound", "tab-music", "tab-interface",
+            };
+
+            var missing = required.Where(r => !names.Contains(r)).ToArray();
+            Assert.IsEmpty(missing, "Missing elements in GameHud.uxml: " + string.Join(", ", missing));
+            Assert.IsTrue(names.Contains("test-heroes-section"), "Missing test-heroes-section in GameHud.uxml");
+
+            string ussPath = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View/Resources/Hud/GameHud.uss"));
+            string uss = File.ReadAllText(ussPath);
+            Assert.IsFalse(uss.Contains(":last-child"), "GameHud.uss must not use unsupported :last-child pseudo-class.");
+        }
+
+        [Test]
+        public void CameraMobaDefaults_MigratesLegacyLockAndComputesEdgePanAndConfinement()
+        {
+            var seed = new Dictionary<string, int>
+            {
+                ["Fbt.Camera.Lock"] = 1,
+                ["Fbt.Camera.EdgeWidth"] = 8,
+            };
+            var (s, store) = CreateSettings(seed);
+            Assert.AreEqual(false, s.CameraLock);
+            Assert.AreEqual(20, s.EdgePanWidth);
+            Assert.AreEqual(1, store.GetInt("Fbt.Camera.MobaDefaultsV1", 0));
+
+            s.CameraLock = true;
+            s.EdgePanWidth = 12;
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(true, reloaded.CameraLock);
+            Assert.AreEqual(12, reloaded.EdgePanWidth);
+
+            var camType = typeof(FollowCamera);
+            var computeEdgePan = camType.GetMethod("ComputeEdgePan", BindingFlags.NonPublic | BindingFlags.Static);
+            var shouldConfine = camType.GetMethod("ShouldConfineCursor", BindingFlags.NonPublic | BindingFlags.Static);
+
+            Vector3 Pan(float x, float y) =>
+                (Vector3)computeEdgePan.Invoke(null, new object[] { new Vector2(x, y), 1600, 900, 20 });
+
+            Assert.AreEqual(new Vector3(-1f, 0f, 0f), Pan(0f, 450f));
+            Assert.AreEqual(new Vector3(1f, 0f, 0f), Pan(1600f, 450f));
+            Assert.AreEqual(new Vector3(0f, 0f, -1f), Pan(800f, 0f));
+            Assert.AreEqual(new Vector3(0f, 0f, 1f), Pan(800f, 900f));
+            Assert.AreEqual(new Vector3(-1f, 0f, 1f), Pan(10f, 890f));
+            Assert.AreEqual(Vector3.zero, Pan(800f, 450f));
+            Assert.AreEqual(Vector3.zero, Pan(-5f, 450f));
+            Assert.AreEqual(Vector3.zero, Pan(1605f, 450f));
+
+            Assert.IsTrue((bool)shouldConfine.Invoke(null, new object[] { true, false, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { false, false, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, true, true, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, false, false, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, true, true }));
+            Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, false, false }));
+        }
+    }
+}

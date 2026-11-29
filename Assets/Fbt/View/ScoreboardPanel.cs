@@ -73,7 +73,7 @@ namespace Fbt.View
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedMatchEnded;
-        long lastEventWorldTick = -1, lastFogWorldTick = -1;
+        long lastEventWorldTick = -1, lastFogWorldTick = -1, lastSampledFogTick = -1;
         string shownPauseKey;
         int shownDummyHits = -1, shownDummyDmg = -1, shownDummyLast = -1, shownDummyDps = -1;
 
@@ -243,7 +243,7 @@ namespace Fbt.View
             trackedRound = -1;
             trackedBuyPhase = trackedMatchEnded = false;
             roundEndTimer = fightTimer = 0f;
-            lastEventWorldTick = lastFogWorldTick = -1;
+            lastEventWorldTick = lastFogWorldTick = lastSampledFogTick = -1;
             seenWorldEvents.Clear(); seenRemoteEvents.Clear();
             fogCache.Clear(); killFeedRoot.Clear(); killRows.Clear();
         }
@@ -441,9 +441,15 @@ namespace Fbt.View
 
         void UpdateFogCacheAndScoreboard(Simulation world, Simulation remote, Unit own)
         {
-            if (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30) fogCache.Clear();
+            if (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30)
+            {
+                fogCache.Clear();
+                lastSampledFogTick = -1;
+            }
             lastFogWorldTick = world.Tick;
             scoreboardBackdrop.style.display = IsOpen ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!IsOpen && world.Tick == lastSampledFogTick) return;
+            lastSampledFogTick = world.Tick;
             if (IsOpen)
             {
                 var rounds = world.Rounds;

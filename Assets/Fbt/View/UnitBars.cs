@@ -36,7 +36,11 @@ namespace Fbt.View
             public float ShownSubFraction = -1f;
             public float LastHp;
             public bool HasLastHp;
-            public string ShownName, ShownMark, ShownStatus;
+            public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
+            public string ShownName;
+            public int ShownMarkTenths = -2;
+            public int ShownStatusKind;
+            public int ShownDefLevel = -1;
             public int TeamStyle = -1;
             public int KindStyle = -1;
             public int StatusStyle;
@@ -50,6 +54,7 @@ namespace Fbt.View
             public CombatCalloutKind Kind;
             public bool IsCallout;
             public Vector3 WorldOrigin;
+            public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
             public float Elapsed;
             public float DriftX;
         }
@@ -178,6 +183,7 @@ namespace Fbt.View
         {
             bar.HasLastHp = false;
             bar.PeakStun = 0f;
+            bar.ShownPos = new Vector2(float.NaN, float.NaN);
             bar.Root.style.display = DisplayStyle.None;
         }
 
@@ -195,8 +201,12 @@ namespace Fbt.View
 
             bar.Root.style.display = DisplayStyle.Flex;
             // Position via left/top so USS `translate: -50% -100%` centers horizontally and anchors bottom at headWorld.
-            bar.Root.style.left = localPosition.x;
-            bar.Root.style.top = localPosition.y;
+            if (float.IsNaN(bar.ShownPos.x) || (localPosition - bar.ShownPos).sqrMagnitude >= 0.01f)
+            {
+                bar.ShownPos = localPosition;
+                bar.Root.style.left = localPosition.x;
+                bar.Root.style.top = localPosition.y;
+            }
 
             bool localOwned = own != null && world != null
                 && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id);
@@ -230,26 +240,28 @@ namespace Fbt.View
         static void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
         {
             bool hasMark = HasAnyTargetMark(world, remote, own, unit, out float markRem);
+            int markTenths = hasMark && markRem > 0.05f ? Mathf.Max(1, Mathf.RoundToInt(markRem * 10f)) : (hasMark ? 0 : -1);
             if (hasMark)
             {
-                string markText = markRem > 0.05f ? $"МЕТКА {markRem:0.0}" : "МЕТКА";
-                if (bar.ShownMark != markText)
+                if (bar.ShownMarkTenths != markTenths)
                 {
-                    bar.ShownMark = markText;
-                    bar.MarkPill.text = markText;
+                    bar.ShownMarkTenths = markTenths;
+                    bar.MarkPill.text = markTenths > 0 ? $"МЕТКА {markTenths / 10}.{markTenths % 10}" : "МЕТКА";
                 }
                 bar.MarkPill.style.display = DisplayStyle.Flex;
             }
             else
             {
+                bar.ShownMarkTenths = -1;
                 bar.MarkPill.style.display = DisplayStyle.None;
             }
 
-            string statusText = null;
+            int statusKind = 0; // 1 = invuln, 2 = parry, 3 = shield, 4 = anti-stun, 5 = evade, 6 = silence
+            int defLevel = 0;
             int statusStyle = 0; // 1 = gold, 2 = cyan, 3 = crimson
             if (unit.IsComboProtected)
             {
-                statusText = "НЕУЯЗВИМ";
+                statusKind = 1;
                 statusStyle = 1;
             }
             else
@@ -263,34 +275,42 @@ namespace Fbt.View
                 if (activeDef != null)
                 {
                     bool parry = activeDef.Parry != ParryKind.None;
-                    statusText = activeDef.Level > 0
-                        ? $"{(parry ? "ПАРИР" : "ЩИТ")} LVL {activeDef.Level}"
-                        : (parry ? "ПАРИР" : "ЩИТ");
+                    statusKind = parry ? 2 : 3;
+                    defLevel = activeDef.Level > 0 ? activeDef.Level : 0;
                     statusStyle = parry ? 1 : 2;
                 }
                 else if (unit.IsAntiStunned)
                 {
-                    statusText = "АНТИСТАН";
+                    statusKind = 4;
                     statusStyle = 1;
                 }
                 else if (unit.IsDirectOnly)
                 {
-                    statusText = "УКЛОН";
+                    statusKind = 5;
                     statusStyle = 2;
                 }
                 else if (unit.IsSilenced)
                 {
-                    statusText = "НЕМОТА";
+                    statusKind = 6;
                     statusStyle = 3;
                 }
             }
 
-            if (statusText != null)
+            if (statusKind != 0)
             {
-                if (bar.ShownStatus != statusText)
+                if (bar.ShownStatusKind != statusKind || bar.ShownDefLevel != defLevel)
                 {
-                    bar.ShownStatus = statusText;
-                    bar.StatusPill.text = statusText;
+                    bar.ShownStatusKind = statusKind;
+                    bar.ShownDefLevel = defLevel;
+                    bar.StatusPill.text = statusKind switch
+                    {
+                        1 => "НЕУЯЗВИМ",
+                        2 => defLevel > 0 ? $"ПАРИР LVL {defLevel}" : "ПАРИР",
+                        3 => defLevel > 0 ? $"ЩИТ LVL {defLevel}" : "ЩИТ",
+                        4 => "АНТИСТАН",
+                        5 => "УКЛОН",
+                        _ => "НЕМОТА",
+                    };
                 }
                 if (bar.StatusStyle != statusStyle)
                 {
@@ -306,7 +326,7 @@ namespace Fbt.View
                 bar.StatusPill.style.display = DisplayStyle.None;
             }
 
-            bar.BadgesRow.style.display = hasMark || statusText != null ? DisplayStyle.Flex : DisplayStyle.None;
+            bar.BadgesRow.style.display = hasMark || statusKind != 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         static bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
@@ -458,6 +478,7 @@ namespace Fbt.View
             pop.IsCallout = false;
             pop.Elapsed = 0f;
             pop.WorldOrigin = headWorld + Vector3.up * 0.16f;
+            pop.ShownPos = new Vector2(float.NaN, float.NaN);
             pop.DriftX = ((popupCursor % 5) - 2) * 7f;
 
             var lbl = pop.Label;
@@ -494,6 +515,7 @@ namespace Fbt.View
             pop.Kind = callout.Kind;
             pop.Elapsed = 0f;
             pop.WorldOrigin = callout.WorldPosition + Vector3.up * 0.25f;
+            pop.ShownPos = new Vector2(float.NaN, float.NaN);
             pop.DriftX = 0f;
 
             var lbl = pop.Label;
@@ -573,8 +595,13 @@ namespace Fbt.View
                 float lift = 1f - (1f - u) * (1f - u);
                 var pt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
                 var localPt = combatTextContainer != null ? combatTextContainer.WorldToLocal(pt) : pt;
-                pop.Label.style.left = localPt.x + pop.DriftX * lift;
-                pop.Label.style.top = localPt.y - 40f * lift;
+                var pos = new Vector2(localPt.x + pop.DriftX * lift, localPt.y - 40f * lift);
+                if (float.IsNaN(pop.ShownPos.x) || (pos - pop.ShownPos).sqrMagnitude >= 0.01f)
+                {
+                    pop.ShownPos = pos;
+                    pop.Label.style.left = pos.x;
+                    pop.Label.style.top = pos.y;
+                }
                 pop.Label.style.opacity = u < 0.62f ? 1f : Mathf.Clamp01((1f - u) / 0.38f);
             }
         }

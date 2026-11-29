@@ -219,7 +219,7 @@ namespace Fbt.View
             if (!combatActive)
                 TryCancelArmedOrder();
 
-            bool hasAimPoint = worldInput || CursorOnGround(mouse, out point);
+            bool hasAimPoint = worldInput || (combatActive && CursorOnGround(mouse, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : own;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
 

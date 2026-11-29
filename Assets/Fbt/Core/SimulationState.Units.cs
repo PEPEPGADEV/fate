@@ -326,7 +326,6 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad history mode.");
             }
 
-            u.Knockback = null;
             if (r.ReadBoolean())
             {
                 var start = ReadFiniteVector(r, "knockback start");
@@ -335,8 +334,20 @@ namespace Fbt.Core
                 int owner = r.ReadInt32();
                 float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
                 float height = ReadFiniteNonNegative(r, "knockback height");
-                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f || GetUnit(owner) == null) throw new InvalidDataException("Bad knockback.");
-                u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height);
+                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f || GetUnit(owner) == null)
+                {
+                    u.Knockback = null;
+                    throw new InvalidDataException("Bad knockback.");
+                }
+                if (u.Knockback is KnockbackState kb && kb.Start == start && kb.End == end
+                    && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height)
+                    kb.Elapsed = elapsed;
+                else
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height);
+            }
+            else
+            {
+                u.Knockback = null;
             }
 
             if (r.ReadBoolean())
@@ -437,17 +448,26 @@ namespace Fbt.Core
                 u.Dash = dash;
             }
 
-            u.modifiers.Clear();
             int modifiers = CheckCount(r.ReadInt32(), -1);
             for (int i = 0; i < modifiers; i++)
             {
-                var m = ModifierTypes.Create(r.ReadInt32());
+                int modTypeId = r.ReadInt32();
+                Modifier m;
+                if (i < u.modifiers.Count && ModifierTypes.IdOf(u.modifiers[i]) == modTypeId)
+                    m = u.modifiers[i];
+                else
+                {
+                    m = ModifierTypes.Create(modTypeId);
+                    if (i < u.modifiers.Count) u.modifiers[i] = m;
+                    else u.modifiers.Add(m);
+                }
                 m.Parent = u;
                 m.Caster = GetUnit(r.ReadInt32());
                 m.Remaining = ReadFiniteNonNegative(r, "modifier remaining");
                 m.Read(r);
-                u.modifiers.Add(m);
             }
+            if (u.modifiers.Count > modifiers)
+                u.modifiers.RemoveRange(modifiers, u.modifiers.Count - modifiers);
             for (int i = 0; i < u.abilities.Count; i++) u.abilities[i].ValidateSnapshotState(u);
         }
 

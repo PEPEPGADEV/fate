@@ -33,11 +33,14 @@ namespace Fbt.Core
 
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly Stopwatch resimTimer = new Stopwatch();
+        readonly MemoryStream readStream = new MemoryStream(2048);
+        readonly BinaryReader readReader;
         uint nextSeq = 1;
         long lastSnapshotTick = -1;
 
         public ClientPrediction(MapNavGrid nav = null)
         {
+            readReader = new BinaryReader(readStream, System.Text.Encoding.UTF8, leaveOpen: true);
             Nav = nav;
         }
 
@@ -83,8 +86,7 @@ namespace Fbt.Core
             lastSnapshotTick = -1;
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
-            using (var reader = new BinaryReader(new MemoryStream(state)))
-                World.ReadState(reader);
+            ReadWorldState(state);
             OwnUnitId = ownUnitId;
             Remote.ResetForControlSwitch(World, ownUnitId, now, state);
             World.SyncHistoryFrom(Remote, ownUnitId);
@@ -102,8 +104,7 @@ namespace Fbt.Core
             if (tick <= lastSnapshotTick) return false;
             lastSnapshotTick = tick;
             resimTimer.Restart();
-            using (var reader = new BinaryReader(new MemoryStream(state)))
-                World.ReadState(reader);
+            ReadWorldState(state);
             OwnUnitId = ownUnitId;
             // World holds exactly the server's state at its tick until the replay below.
             Remote.Record(World, ownUnitId, now, state);
@@ -114,6 +115,15 @@ namespace Fbt.Core
             for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
             return true;
+        }
+
+        void ReadWorldState(byte[] state)
+        {
+            readStream.Position = 0;
+            readStream.SetLength(0);
+            readStream.Write(state, 0, state.Length);
+            readStream.Position = 0;
+            World.ReadState(readReader);
         }
 
         // Same order as the server tick: apply input, then step the whole world.

@@ -46,6 +46,7 @@ namespace Fbt.View
         static Vector4 fowTexelSize;
         static Color fowColor;
         static bool hasFogOfWar;
+        static int cachedHoverMaskR8 = -1;
 
         [SerializeField] Shader outlineShader;
         [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
@@ -320,7 +321,9 @@ namespace Fbt.View
                 desc.depthBufferBits = 0;
                 desc.msaaSamples = 1;
                 desc.bindMS = false;
-                desc.graphicsFormat = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UNorm, GraphicsFormatUsage.Render)
+                if (cachedHoverMaskR8 < 0)
+                    cachedHoverMaskR8 = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UNorm, GraphicsFormatUsage.Render) ? 1 : 0;
+                desc.graphicsFormat = cachedHoverMaskR8 != 0
                     ? GraphicsFormat.R8_UNorm
                     : GraphicsFormat.R8G8B8A8_UNorm;
 
@@ -340,7 +343,6 @@ namespace Fbt.View
                     builder.AllowPassCulling(false);
                     builder.SetRenderFunc((MaskData d, RasterGraphContext ctx) =>
                     {
-                        ctx.cmd.ClearRenderTarget(false, true, Color.clear);
                         ctx.cmd.SetGlobalFloat(IdHoverUseDepth, d.UseDepth ? 1f : 0f);
                         for (int i = 0; i < d.Renderers.Count; i++)
                         {

@@ -1,10 +1,6 @@
 // Created by ChatGPT/Codex.
-using System;
 using System.IO;
-using System.Linq;
-using System.Reflection;
 using NUnit.Framework;
-using UnityEngine;
 using static Fbt.Core.Tests.TestTime;
 using Vector2 = System.Numerics.Vector2;
 
@@ -230,45 +226,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(501f, rin.Health, 0.01f, "+50% MaxHealth recovered on round start");
             Assert.AreEqual(3, rin.MasterMana, "+1 Seal recovered on round start");
             Assert.IsTrue(sim.Apply(hero, Order.Cast(1, new Vector2(200f, 0f)).WithMaster()));
-        }
-
-        [Test]
-        public void MasterHudVisuals_CoverAllMastersUpgradedFormsAndModifiers()
-        {
-            var abilityVisualType = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Fbt.View.AbilityVisual")).First(t => t != null);
-            var heroVisualType = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Fbt.View.HeroVisual")).First(t => t != null);
-            var forMethod = abilityVisualType.GetMethod("For", BindingFlags.Public | BindingFlags.Static);
-            var heroForMethod = heroVisualType.GetMethod("For", BindingFlags.Public | BindingFlags.Static);
-            var iconTexProp = abilityVisualType.GetProperty("IconTexture", BindingFlags.Public | BindingFlags.Instance);
-            var getDescMethod = abilityVisualType.GetMethod("GetDescription", BindingFlags.Public | BindingFlags.Instance);
-            var portraitTexProp = heroVisualType.GetProperty("PortraitTexture", BindingFlags.Public | BindingFlags.Instance);
-            var topBannerTexProp = heroVisualType.GetProperty("TopBannerTexture", BindingFlags.Public | BindingFlags.Instance);
-
-            foreach (string mLoadout in Loadouts.PlayableMasters)
-            {
-                var (_, master) = SpawnPair(Loadouts.Ikki, mLoadout);
-                foreach (bool upgraded in new[] { false, true })
-                {
-                    master.MasterUpgraded = upgraded;
-                    foreach (var ability in master.Abilities)
-                    {
-                        if (ability is MasterCoreAbility || ability is LenCatDash) continue;
-                        var vis = forMethod.Invoke(null, new object[] { ability, upgraded });
-                        Assert.IsNotNull(vis, $"Missing AbilityVisual for {mLoadout} {ability.GetType().Name} (upgraded={upgraded})");
-                        var tex = (Texture2D)iconTexProp.GetValue(vis);
-                        Assert.IsNotNull(tex, $"Missing icon texture for {ability.GetType().Name}");
-                        Assert.AreEqual(1, tex.mipmapCount, $"Mipmaps must be disabled on {tex.name}");
-                        string desc = (string)getDescMethod.Invoke(vis, new object[] { ability, master });
-                        Assert.IsFalse(string.IsNullOrWhiteSpace(desc), $"Empty tooltip for {ability.GetType().Name}");
-                    }
-                }
-                var hVis = heroForMethod.Invoke(null, new object[] { mLoadout });
-                var portrait = (Texture2D)portraitTexProp.GetValue(hVis);
-                var banner = (Texture2D)topBannerTexProp.GetValue(hVis);
-                Assert.IsNotNull(portrait, $"Missing Master portrait for {mLoadout}");
-                Assert.AreEqual(1, portrait.mipmapCount);
-                if (banner != null) Assert.AreEqual(1, banner.mipmapCount);
-            }
         }
     }
 }

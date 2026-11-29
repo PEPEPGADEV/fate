@@ -59,7 +59,11 @@ namespace Fbt.View
         readonly List<Marker> markers = new List<Marker>(16);
 
         Texture2D fogTex;
-        Color32[] fogPixels;
+        byte[] fogBytes;
+        int shownFogVersion = -1;
+        Rect shownFogBounds;
+        bool hasOverlayHash;
+        ulong lastOverlayHash;
 
         FollowCamera followCam;
         MapWorld boundMap;
@@ -139,6 +143,9 @@ namespace Fbt.View
             }
             proceduralTextures.Clear();
             textures.Clear();
+            shownFogVersion = -1;
+            shownFogBounds = default;
+            hasOverlayHash = false;
             if (fogTex != null)
             {
                 UnityEngine.Object.Destroy(fogTex);
@@ -187,6 +194,7 @@ namespace Fbt.View
             if (!show)
             {
                 dragging = false;
+                hasOverlayHash = false;
                 return;
             }
 
@@ -246,7 +254,52 @@ namespace Fbt.View
             hasSecretShop = world.Rounds.Enabled && world.Rounds.HasSecretShop;
             if (hasSecretShop) secretShopPos = world.Rounds.SecretShopPosition;
 
-            overlay?.MarkDirtyRepaint();
+            ulong overlayHash = ComputeOverlayHash();
+            if (!hasOverlayHash || overlayHash != lastOverlayHash)
+            {
+                hasOverlayHash = true;
+                lastOverlayHash = overlayHash;
+                overlay?.MarkDirtyRepaint();
+            }
+        }
+
+        ulong ComputeOverlayHash()
+        {
+            const ulong fnvOffset = 14695981039346656037UL;
+            const ulong fnvPrime = 1099511628211UL;
+            static ulong Mix(ulong h, int v) => unchecked((h ^ (uint)v) * fnvPrime);
+            static ulong MixQ(ulong h, float v) => Mix(h, float.IsNaN(v) ? int.MinValue : Mathf.RoundToInt(v * 2f));
+
+            ulong hash = fnvOffset;
+            if (overlay != null)
+            {
+                var sz = overlay.contentRect.size;
+                hash = MixQ(MixQ(hash, sz.x), sz.y);
+            }
+            hash = MixQ(MixQ(MixQ(MixQ(hash, bounds.xMin), bounds.yMin), bounds.width), bounds.height);
+            hash = MixQ(MixQ(hash, camSimPos.X), camSimPos.Y);
+            hash = MixQ(MixQ(hash, camHalfExtents.x), camHalfExtents.y);
+
+            hash = Mix(hash, hasCaptureZone ? 1 : 0);
+            if (hasCaptureZone)
+            {
+                Color32 c32 = captureZoneColor;
+                hash = MixQ(MixQ(MixQ(hash, captureZoneCenter.X), captureZoneCenter.Y), captureZoneRadius);
+                hash = Mix(hash, c32.r | (c32.g << 8) | (c32.b << 16) | (c32.a << 24));
+            }
+
+            hash = Mix(hash, hasSecretShop ? 1 : 0);
+            if (hasSecretShop)
+                hash = MixQ(MixQ(hash, secretShopPos.X), secretShopPos.Y);
+
+            hash = Mix(hash, markers.Count);
+            for (int i = 0; i < markers.Count; i++)
+            {
+                var m = markers[i];
+                int flags = (m.IsSelf ? 1 : 0) | (m.IsFriend ? 2 : 0) | (m.IsHero ? 4 : 0) | (m.IsMaster ? 8 : 0);
+                hash = Mix(MixQ(MixQ(hash, m.SimPos.X), m.SimPos.Y), flags);
+            }
+            return hash;
         }
 
         void SyncMapMetadata()
@@ -446,7 +499,9 @@ namespace Fbt.View
             if (fogLayer == null) return;
             if (!FogOfWarView.IsActive || bounds.width <= 0f || bounds.height <= 0f)
             {
-                fogLayer.style.display = DisplayStyle.None;
+                if (fogLayer.style.display != DisplayStyle.None)
+                    fogLayer.style.display = DisplayStyle.None;
+                shownFogVersion = -1;
                 return;
             }
 
@@ -458,28 +513,21 @@ namespace Fbt.View
                     wrapMode = TextureWrapMode.Clamp,
                     name = "MinimapFog",
                 };
-                fogPixels = new Color32[FogTexWidth * FogTexHeight];
+                fogBytes ??= new byte[FogTexWidth * FogTexHeight * 4];
                 fogLayer.style.backgroundImage = new StyleBackground(fogTex);
+                shownFogVersion = -1;
             }
-            fogLayer.style.display = DisplayStyle.Flex;
+            if (fogLayer.style.display != DisplayStyle.Flex)
+                fogLayer.style.display = DisplayStyle.Flex;
 
-            float invW = bounds.width / FogTexWidth;
-            float invH = bounds.height / FogTexHeight;
-            float xMin = bounds.xMin;
-            float yMin = bounds.yMin;
-            for (int py = 0; py < FogTexHeight; py++)
-            {
-                float simY = yMin + (py + 0.5f) * invH;
-                int rowOffset = py * FogTexWidth;
-                for (int px = 0; px < FogTexWidth; px++)
-                {
-                    float simX = xMin + (px + 0.5f) * invW;
-                    float vis = FogOfWarView.SampleVisibility(simX, simY);
-                    byte alpha = (byte)Mathf.RoundToInt((1f - vis) * 185f);
-                    fogPixels[rowOffset + px] = new Color32(6, 10, 18, alpha);
-                }
-            }
-            fogTex.SetPixels32(fogPixels);
+            int texVer = FogOfWarView.TextureVersion;
+            if (shownFogVersion == texVer && shownFogBounds == bounds)
+                return;
+
+            shownFogVersion = texVer;
+            shownFogBounds = bounds;
+            FogOfWarView.SampleMinimapRect(bounds, FogTexWidth, FogTexHeight, fogBytes);
+            fogTex.LoadRawTextureData(fogBytes);
             fogTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
         }
 

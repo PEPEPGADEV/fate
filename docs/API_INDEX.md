@@ -40,8 +40,20 @@ bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 
 ### BlackMarketState
 ```csharp
+const float AuctionDuration = 30f
+const int BidStep = 250
+const int MaxLots = 8
 static bool IsLotItem(ItemId item)
 IReadOnlyList<BlackMarketLot> Lots { get; }
+```
+
+### ClientOrderQueue
+```csharp
+const int MaxDiscrete = 4
+int PendingDiscreteCount { get; }
+void Clear()
+Order DequeueTick()
+void Enqueue(Order order, bool continuous = false)
 ```
 
 ### HeroData
@@ -56,6 +68,30 @@ static float Value(string ability, string key)
 
 ### ItemCatalog
 ```csharp
+static readonly ItemId[] BaseShopItems
+const string BatKey = "item_bat"
+static readonly ItemId[] BlackMarketExclusives
+const string BlackMarketGuardKey = "item_black_market_guard"
+const string DanteClockKey = "item_dante_clock"
+const string FatePigKey = "item_fate_pig"
+const string GuardCharmKey = "item_guard_charm"
+const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun"
+const string IkkiRelicKey = "item_ikki_relic"
+const string KawarimiKey = "item_kawarimi"
+const int MainSlotCount = 6
+const ItemId MaxItemId = ItemId.Strashilka
+const string PigBrickKey = "item_pig_brick"
+const string PigBrickPointKey = "item_pig_brick_point"
+const string RelicTokenKey = "item_hero_relic"
+const int StashSlotCount = 6
+const string StrashilkaKey = "item_strashilka"
+const string TohsakaTokiomiKey = "item_tohsaka_tokiomi"
+const int TotalSlotCount = 12
+const string VanishStepKey = "item_vanish_step"
+const string WardObserverKey = "item_fate_ward_observer"
+const string WardSentryKey = "item_fate_ward_sentry"
+const string ZelretchSwordKey = "item_zelretch_sword"
+const string ZenitsuRelicKey = "item_zenitsu_relic"
 static byte AntiStunCharges { get; }
 static float AntiStunCooldown { get; }
 static float AntiStunDuration { get; }
@@ -128,6 +164,23 @@ static ItemTargetKind TargetKindOf(ItemId id)
 
 ### Loadouts
 ```csharp
+const string HeraclesSummon = "heracles_summon"
+const string HeroDecoy = "hero_decoy"
+const string Ikki = "ikki"
+const string IkkiHero = "npc_dota_hero_juggernaut_template"
+const string Ilyasviel = "ilyasviel"
+const string Kiritsugu = "kiritsugu"
+const string Len = "len"
+static readonly IReadOnlyList<string> PlayableHeroes
+static readonly IReadOnlyList<string> PlayableMasters
+const string Proto = "proto"
+const string Rin = "rin"
+const string StrashilkaHunter = "strashilka_hunter"
+const string StrashilkaMine = "strashilka_mine"
+const string WardObserver = "ward_observer"
+const string WardSentry = "ward_sentry"
+const string Zenitsu = "zenitsu"
+const string ZenitsuHero = "npc_dota_hero_zuus_template"
 static string HeroKey(string loadout)
 static bool IsKnownLoadout(string loadout)
 static bool IsMaster(string loadout)
@@ -136,6 +189,17 @@ static IReadOnlyList<int> Slots(string loadout)
 
 ### MapNavGrid
 ```csharp
+const float CliffSightHeight = 118f
+const int HeaderSize = 40
+const int MaxMoveWaypoints = 64
+const float MaxStepHeight = 48f
+const byte NavSightBlocked = 4
+const byte NavTree = 2
+const byte NavWalkable = 1
+const byte ZoneAotk = 2
+const byte ZoneArena = 1
+const byte ZoneOutside = 0
+const byte ZoneUbw = 3
 static MapNavGrid Create(int width, int height, float cell, float originX, float originY, int heightWidth, int heightHeight, float heightCell, byte[] flags, byte[] zones, float[] heights)
 ReadOnlySpan<byte> Flags { get; }
 ReadOnlySpan<float> Heights { get; }
@@ -195,8 +259,37 @@ float TurnRatePercent { get; }
 bool FindPath(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
 ```
 
+### Order
+```csharp
+static Order None { get; }
+static Order AttackMove(Vector2 point)
+static Order AttackUnit(int unitId, Vector2 point)
+static Order Cast(int abilityIndex, Vector2 point)
+static Order CastLine(int abilityIndex, Vector2 point, float angle)
+static Order CastOn(int abilityIndex, int unitId, Vector2 point)
+static Order Move(Vector2 point)
+static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
+Order WithMaster(bool forMaster = true)
+```
+
 ### RoundState
 ```csharp
+const float BaseShopRadius = 900f
+const int BoonAntiStun = 2
+const int BoonEmpoweredSeals = 3
+const int BoonMasterUpgrade = 4
+const int BoonStats = 1
+const float DefaultBuyTime = 5f
+const float DefaultZoneRadius = 1200f
+const float DefeatConfirmDuration = 7f
+const int GrailBoonCount = 4
+const int GrailGrantRound = 6
+const float GrailStatBonus = 25f
+const float RoundDuration = 120f
+const int RoundGold = 2500
+const int RoundWinTarget = 12
+const float SecretShopRadius = 600f
+const float ZoneCaptureTime = 15f
 bool InBuyPhase { get; }
 bool MatchEnded { get; }
 float DefeatRemainingOf(int team)
@@ -208,6 +301,20 @@ float ZoneProgressOf(int team)
 
 ### Simulation
 ```csharp
+const int EventRetentionTicks = 30
+const float HeroAttackAcquireRange = 400f
+const float HeroAttackInterval = 1.5f
+const float HeroAttackPoint = 0.35f
+const float HeroVisionRange = 1800f
+const float HullRadius = 24f
+const float MasterVisionRange = 1200f
+const int MaxEvents = 64
+const int MaxRewindTicks = 12
+const float ObserverWardVisionRange = 1600f
+const float TickDt = 0.017f
+const int TickRate = 60
+const float WardAttackInterval = 0.6f
+const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
 static bool CanUnitAct(Unit unit)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
@@ -290,6 +397,14 @@ bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1
 void WriteState(BinaryWriter w, bool includeHistory = true)
 ```
 
+### TrainingDummyState
+```csharp
+const float AutoHealDelay = 2f
+const float ComboResetDelay = 2f
+float ComboDps { get; }
+void ResetCombo()
+```
+
 ### Unit
 ```csharp
 IReadOnlyList<Ability> Abilities { get; }
@@ -338,6 +453,9 @@ bool HasItem(ItemId id)
 
 ### GameNet
 ```csharp
+const float DraftHeroDuration = 30f
+const float DraftMasterDuration = 45f
+const string PlayerNamePrefKey = "Fbt.Lobby.PlayerName"
 static void ClearActiveNav(MapNavGrid nav)
 static void SetActiveNav(MapNavGrid nav)
 bool CanPreview { get; }
@@ -393,11 +511,71 @@ bool TryGetSlotForUnit(int unitId, out LobbySlotInfo slot)
 
 ### AbilityVisual
 ```csharp
+const string HeraclesAppearEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_fire_appereance.vpcf"
+const string HeraclesChargeEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_ground_charge.vpcf"
+const string HeraclesHitEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_hit.vpcf"
+const string HeraclesRoarEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_roar.vpcf"
+const string IkkiComboRedOverlayEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_red_overlay.vpcf"
+const string IkkiComboRingsEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_rings2.vpcf"
+const string IkkiDProcEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring.vpcf"
+const string IkkiDRingEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring_always.vpcf"
+const string IkkiFBlinkRingEffect = "war3mapimported/white-qiquan.mdx"
+const string IkkiFBurstBbbEffect = "war3mapimported/bbb.mdx"
+const string IkkiFBurstEruptEffect = "war3mapimported/ldqs_tx.mdx"
+const string IkkiFBurstWhiteEffect = "war3mapimported/tx_white2.mdx"
+const string IkkiFCastHandEffect = "war3mapimported/supershinythingy.mdx"
+const string IkkiFFBeamCoreEffect = "war3mapimported/zhanji-bluex-shu.mdx"
+const string IkkiFFBeamFlashEffect = "war3mapimported/zhanji-blue-shu.mdx"
+const string IkkiFFHitBloodEffect = "war3mapimported/bloodex2.mdx"
+const string IkkiFFHitBurstEffect = "war3mapimported/kuriyamaq.mdx"
+const string IkkiFFHitSlashEffect = "war3mapimported/qqqqq.mdx"
+const string IkkiFFSwordEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_pin_rays.vpcf"
+const string IkkiFHandEffect = "abilities/weapons/avengermissile/avengermissile.mdx"
+const string IkkiTCastRingEffect = "war3mapimported/sprint_cast_base.mdx"
+const string IkkiTCastVortexEffect = "war3mapimported/az_airfloww12.mdx"
+const string IkkiTFirstHitBloodEffect = "abilities/spells/other/stampede/stampedemissiledeath.mdx"
+const string IkkiTStrikeBurstEffect = "war3mapimported/tx_white1.mdx"
+const string IkkiTStrikeSlashEffect = "war3mapimported/rb7 orange.mdx"
+const string IlyaCastEffect = "particles/main/masters/ilyasviel/ilyasviel_f/illya_buff_v2.vpcf"
+const string IlyaCompleteEffect = "particles/units/heroes/hero_obsidian_destroyer/obsidian_destroyer_loadout.vpcf"
+const string KiritsuguBulletEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf"
+const string KiritsuguBulletStartEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet_start.vpcf"
+const string KiritsuguDashEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_dash.vpcf"
+const string KiritsuguHitEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_hit_main.vpcf"
+const string KiritsuguMarkEffect = "particles/main/masters/kiritsugu/kiritsugu_f/phantom_assassin_mark_overhead.vpcf"
+const string LenCloneEffect = "particles/main/masters/len/len_f/len_clone.vpcf"
+const string LenDashEffect = "particles/main/masters/len/len_f/len_dash.vpcf"
+const string LenHitImpulseEffect = "particles/main/vfx/vfx_hit_impulse.vpcf"
+const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf"
+const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf"
+const string RinShotEffect = "particles/main/masters/rin/rin_f/rin_projectile.vpcf"
+const string RinShotStartEffect = "particles/main/masters/rin/rin_f/rin_projectile_start.vpcf"
+const string RinStoneEffect = "particles/main/masters/rin/rin_f/rin_explosion_explode_cracker_intact.vpcf"
+const string SealDEffect = "particles/valve/abaddon/abaddon_death_coil_explosion.vpcf"
+const string SealEEffect = "particles/main/masters/e_seal_release.vpcf"
+const string SealQPreviewEffect = "particles/main/masters/q_seal_fadein.vpcf"
+const string SealQWEffect = "particles/main/masters/q_w_seal.vpcf"
+const string StunEffect = "particles/main/vfx/vfx_stun.vpcf"
 static AbilityVisual BoostOf(Unit unit)
 static AbilityVisual For(Ability ability, bool boosted = false)
 static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
 Texture2D IconTexture { get; }
 string GetDescription(Ability ability, Unit caster)
+```
+
+### DuelTopBar
+```csharp
+void Update(Simulation world, Simulation remote, Unit own)
+```
+
+### FogOfWarView
+```csharp
+static void Clear()
+static void Dispose()
+static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)
+static float SampleVisibility(float simX, float simY)
+static void SnapNext()
+static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
 ```
 
 ### FollowCamera
@@ -406,8 +584,43 @@ static void Shake(float magnitude, float seconds)
 void CenterOn(Vector3 worldPos)
 ```
 
+### GameCursor
+```csharp
+const int Size = 32
+static void Apply(CursorState state)
+static Texture2D GetTexture(CursorState state)
+static void Reset()
+static CursorState ResolveState(bool overWorld, bool lobbyBlocking, bool attackArmed, bool abilityOrItemArmed, bool hasHoveredUnit, bool hoveredIsEnemy)
+```
+
 ### GameSettings
 ```csharp
+static readonly InputBind DefaultAttackMoveBind
+static readonly InputBind DefaultCameraCenterBind
+static readonly InputBind DefaultCameraToggleBind
+const int DefaultEdgePanWidth = 20
+static readonly InputBind[] DefaultItemBinds
+static readonly InputBind DefaultMatchMenuBind
+static readonly InputBind DefaultPauseMatchBind
+static readonly InputBind DefaultScoreboardBind
+static readonly InputBind DefaultSelectHeroBind
+static readonly InputBind DefaultSelectMasterBind
+static readonly InputBind[] DefaultSlotBinds
+static readonly Key[] DefaultSlotKeys
+static readonly InputBind DefaultSwitchControlBind
+static readonly int[] FpsLimitChoices
+const int ItemSlotCount = 6
+const int MaxCameraDistance = 200
+const int MaxEdgeWidth = 40
+const int MaxFreeCameraSpeed = 6000
+const int MaxRenderScale = 100
+const int MaxUiScale = 150
+const int MinCameraDistance = 15
+const int MinEdgeWidth = 2
+const int MinFreeCameraSpeed = 1000
+const int MinRenderScale = 50
+const int MinUiScale = 70
+const int SlotCount = 8
 static GameSettings Current { get; }
 static string FormatKey(Key key)
 static string GetActionLabel(ActionBinding action)
@@ -498,6 +711,13 @@ Texture2D PortraitTexture { get; }
 Texture2D TopBannerTexture { get; }
 ```
 
+### HudMinimap
+```csharp
+VisualElement Root { get; }
+void Dispose()
+void Update(Simulation world, Simulation remote, Unit own, bool visible)
+```
+
 ### ItemVisual
 ```csharp
 static Texture2D RelicTokenIcon { get; }
@@ -511,6 +731,8 @@ static string TitleOf(ItemId id)
 
 ### MapSky
 ```csharp
+const float ArenaLightMarginUnits = 650f
+static readonly string[] RoundOrder
 static string PresetForRound(int roundNumber)
 string CurrentPresetName { get; }
 float NightShare { get; }
@@ -523,6 +745,22 @@ void Configure(Light sunLight, MapSkyPreset[] skyPresets, MapSky.GlowEntry[] nig
 
 ### MapWorld
 ```csharp
+const string ArenaZone = "arena"
+const float CityOccluderMarginUnits = 500f
+const float FadeHoldSeconds = 0.12f
+const float FadeInSpeed = 5.5f
+const float FadeOutSpeed = 10f
+const float FadedAlpha = 0.22f
+const float MinOccluderHeightMeters = 2.2f
+const float OccluderCheckInterval = 0.033f
+const float OccluderPadMeters = 0.12f
+const float RayMaxUnits = 12000f
+const float RaySkySkipCeilingUnits = 950f
+const float RayStepUnits = 24f
+const float ViewInsetBottom = 260f
+const float ViewInsetSide = 420f
+const float ViewInsetTop = 300f
+const float ViewSoft = 320f
 Transform ArenaBase { get; }
 Transform CityDress { get; }
 MapMetadata Metadata { get; }
@@ -550,6 +788,42 @@ bool TryGetTeamSpawnCenter(int team, out Vector2 center)
 void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
 ```
 
+### MatchMenu
+```csharp
+void RefreshKeyLabels()
+void Show(bool show)
+void Update()
+```
+
+### PlayerInput
+```csharp
+static Key[] SlotKeys { get; }
+int ArmedItemSlot { get; }
+int ArmedSlot { get; }
+bool ControllingMaster { get; }
+int InspectedUnitId { get; }
+bool IsAttackArmed { get; }
+void ClearInspect()
+void InspectUnit(int unitId)
+void SetControllingMaster(bool value)
+void ToggleMasterControl()
+bool TryClearInspect()
+```
+
+### ScoreboardPanel
+```csharp
+bool IsOpen { get; }
+void AttachVictoryActions(VisualElement root)
+bool Close()
+bool CloseScoreboard()
+void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
+```
+
+### UnitBars
+```csharp
+void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views)
+```
+
 ### UnitViews
 ```csharp
 double RemoteDelayMs { get; }
@@ -561,6 +835,7 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 
 ### VfxPlayer
 ```csharp
+const float Wc3UnitScale = 0.65f
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
 static List<VfxPlayer.DrawCall> Collect(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
@@ -589,8 +864,19 @@ void SetSequence(int index)
 void Stop()
 ```
 
+### ViewClock
+```csharp
+static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale)
+static float EffectiveAudioPitch(float unitTimeScale)
+static float EffectiveLowPassCutoff(float unitTimeScale, out bool active)
+static void ResetMapShaderClock()
+static float ScaledCrossFade(float baseFade, float unitTimeScale)
+static void StepMapShaderClock(float deltaTime, float globalTimeScale, bool paused)
+```
+
 ### WorldScale
 ```csharp
+const float MetersPerUnit = 0.01f
 static float GroundY(float worldX, float worldZ)
 static Vector2 ToSim(Vector3 p)
 static Vector3 ToWorld(Vector2 p)
@@ -623,8 +909,10 @@ void EndCap()
 void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
 void Reset(int seed)
 void SetPosition(Vector3 sourcePosition)
+void SetPositionDeferred(Vector3 sourcePosition)
 void SetSequence(int sequenceIndex)
 void SetTransform(in ControlPoint cp)
+void SetTransformDeferred(in ControlPoint cp)
 void Step(float dt)
 ```
 
@@ -637,6 +925,7 @@ static string StripExtension(string path)
 
 ### ParticleSystem
 ```csharp
+const int MaxControlPoints = 64
 int FreeSlots { get; }
 bool IsFinished { get; }
 ParticleSystem Root { get; }
@@ -672,6 +961,8 @@ float StepFraction(float time)
 
 ### ParticleSystemDefinition
 ```csharp
+static readonly string[] FunctionLists
+const int ParticleCeiling = 20000
 void ApplyConstants(ParticleBuffer b)
 void ResolveModels(Func<string, IParticleModel> load)
 void ResolveSheets(Func<string, SpriteSheet> sheetOf)

@@ -109,6 +109,14 @@ namespace Fbt.Core
         void BuildNavigationCaches()
         {
             int count = Width * Height;
+            cellHeights = new float[count];
+            for (int r = 0; r < Height; r++)
+            {
+                int rowOff = r * Width;
+                float cy = OriginY + (r + 0.5f) * Cell;
+                for (int c = 0; c < Width; c++)
+                    cellHeights[rowOff + c] = GroundHeight(OriginX + (c + 0.5f) * Cell, cy);
+            }
             stepMask = new byte[count];
             exteriorMask = new byte[count];
             componentIds = new ushort[count];

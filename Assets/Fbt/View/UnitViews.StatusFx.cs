@@ -7,9 +7,19 @@ namespace Fbt.View
     public sealed partial class UnitViews
     {
         const float HitFlashDuration = 0.12f;
+        static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
+
+        sealed class RingColorComparer : IEqualityComparer<Color32>
+        {
+            public static readonly RingColorComparer Instance = new RingColorComparer();
+            public bool Equals(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+            public int GetHashCode(Color32 c) => (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
+        }
 
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
+        readonly Dictionary<Color32, Material> ringMaterials =
+            new Dictionary<Color32, Material>(RingColorComparer.Instance);
         Mesh selectionRingMesh;
         Material selectionRingMaterial;
 
@@ -46,34 +56,77 @@ namespace Fbt.View
             return selectionRingMaterial;
         }
 
+        Material GetRingMaterial(Color32 color)
+        {
+            if (ringMaterials.TryGetValue(color, out var mat) && mat != null) return mat;
+            mat = new Material(GetSelectionRingMaterial())
+            {
+                name = $"SelectionRing_{color.r:X2}{color.g:X2}{color.b:X2}{color.a:X2}",
+            };
+            mat.SetColor(IdRingBaseColor, color);
+            ringMaterials[color] = mat;
+            return mat;
+        }
+
         void DisposeSelectionRing()
         {
+            foreach (var mat in ringMaterials.Values)
+                if (mat != null) Destroy(mat);
+            ringMaterials.Clear();
             if (selectionRingMaterial != null) { Destroy(selectionRingMaterial); selectionRingMaterial = null; }
             if (selectionRingMesh != null) { Destroy(selectionRingMesh); selectionRingMesh = null; }
         }
 
-        static void PlaceSelectionRing(Entry e, Unit unit, Vector3 groundPos)
+        static void PlaceSelectionRing(Entry e, Unit unit, Vector3 groundPos, bool parentChanged = false)
         {
             float diameter = unit.Kind == UnitKind.Ward
                 || unit.Loadout == Loadouts.StrashilkaMine
                 || (unit.Kind == UnitKind.Master && unit.MasterIsLenCat) ? 0.88f
                 : unit.Kind == UnitKind.Master ? 1.12f
                 : RingDiameter;
-            float r = diameter * 0.44f;
-            float hL = WorldScale.GroundY(groundPos.x - r, groundPos.z);
-            float hR = WorldScale.GroundY(groundPos.x + r, groundPos.z);
-            float hD = WorldScale.GroundY(groundPos.x, groundPos.z - r);
-            float hU = WorldScale.GroundY(groundPos.x, groundPos.z + r);
-            float maxSlope = r * 0.8f;
-            var normal = new Vector3(
-                Mathf.Clamp(hL - hR, -maxSlope, maxSlope),
-                2f * r,
-                Mathf.Clamp(hD - hU, -maxSlope, maxSlope)).normalized;
-            float ringY = Mathf.Max(groundPos.y, 0.25f * (hL + hR + hD + hU)) + 0.045f;
+            bool sameGround = (groundPos - e.LastRingGroundPos).sqrMagnitude < 1e-6f && diameter == e.LastRingDiameter;
+            if (sameGround && !parentChanged) return;
+
             var rt = e.Ring.transform;
-            rt.position = new Vector3(groundPos.x, ringY, groundPos.z);
-            rt.rotation = Quaternion.FromToRotation(Vector3.up, normal);
-            rt.localScale = new Vector3(diameter, 1f, diameter);
+            if (!sameGround)
+            {
+                float r = diameter * 0.44f;
+                float hL = WorldScale.GroundY(groundPos.x - r, groundPos.z);
+                float hR = WorldScale.GroundY(groundPos.x + r, groundPos.z);
+                float hD = WorldScale.GroundY(groundPos.x, groundPos.z - r);
+                float hU = WorldScale.GroundY(groundPos.x, groundPos.z + r);
+                float maxSlope = r * 0.8f;
+                var normal = new Vector3(
+                    Mathf.Clamp(hL - hR, -maxSlope, maxSlope),
+                    2f * r,
+                    Mathf.Clamp(hD - hU, -maxSlope, maxSlope)).normalized;
+                e.LastRingGroundPos = groundPos;
+                e.LastRingY = Mathf.Max(groundPos.y, 0.25f * (hL + hR + hD + hU)) + 0.045f;
+                e.LastRingRotation = Quaternion.FromToRotation(Vector3.up, normal);
+                if (diameter != e.LastRingDiameter)
+                {
+                    e.LastRingDiameter = diameter;
+                    rt.localScale = new Vector3(diameter, 1f, diameter);
+                }
+            }
+            rt.SetPositionAndRotation(new Vector3(groundPos.x, e.LastRingY, groundPos.z), e.LastRingRotation);
+        }
+
+        bool HasActiveBoneEffects(Entry e, int entryIndex)
+        {
+            if ((e.BoostDashSword != null && e.BoostDashSword.IsAlive)
+                || (e.IkkiFCastHand != null && e.IkkiFCastHand.IsAlive)
+                || (e.IkkiBoostLeftHand != null && e.IkkiBoostLeftHand.IsAlive)
+                || (e.IkkiBoostRightHand != null && e.IkkiBoostRightHand.IsAlive))
+                return true;
+            for (int i = 0; i < timedEffects.Count; i++)
+            {
+                var fx = timedEffects[i];
+                if (fx.Effect.IsAlive && fx.Attachment != null
+                    && (fx.TargetId == entryIndex || fx.Attachment.IsChildOf(e.Transform)))
+                    return true;
+            }
+            return false;
         }
 
         void BeginStatusFxFrame() => statusDrawList.Clear();

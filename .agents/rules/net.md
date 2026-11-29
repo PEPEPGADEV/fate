@@ -1,21 +1,24 @@
+---
+trigger: glob
+globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
+---
 # Fbt.Net rules
-Scope: `Assets/Fbt/Net`, `Packages/manifest.json`
 
 - FishNet carries connections, the tick and broadcasts only. No game state in
-  NetworkBehaviours, no FishNet prediction attributes: all state and prediction live in
-  Core (docs/DECISIONS.md).
+  `NetworkBehaviour`s, no FishNet prediction attributes: all state and prediction live in
+  Core (`docs/DECISIONS.md`).
 - FishNet is pinned to git tag 4.7.3 in `Packages/manifest.json`. Tag 4.7.4 does not
   compile from git. Before bumping, check that the new tag compiles.
 - Server tick in `GameNet`: `ServerInputQueue.ApplyTick` for each player, then
   `Simulation.Step`, then `SnapshotBroadcast` to authenticated connections only.
   Client tick: `ClientPrediction.Tick`, then `InputBroadcast`.
-- Broadcast fields are primitives and byte arrays; GameNet converts game types. Every
+- Broadcast fields are primitives and byte arrays; `GameNet` converts game types. Every
   value from a client is validated by `Simulation.Apply`.
-- The tick rate comes from `Simulation.TickRate` and is set on the TimeManager in
+- The tick rate comes from `Simulation.TickRate` and is set on `TimeManager` in
   `GameNet`. Never set it in the inspector.
 - Local training control transfers use `ClientPrediction.ResetControl` together with
   `ServerInputQueue.DiscardThrough`; clear old orders on both sides without restarting input sequences.
-- Subscribe to NetworkManager events in Start, not OnEnable: NetworkManager creates its
+- Subscribe to `NetworkManager` events in Start, not OnEnable: `NetworkManager` creates its
   sub-managers in its own Awake.
 - Game traffic is on the unreliable channel: inputs as `InputPacket` (resent until acked),
   snapshots as `SnapshotChunks`. Every unreliable message must fit the transport's MTU, or

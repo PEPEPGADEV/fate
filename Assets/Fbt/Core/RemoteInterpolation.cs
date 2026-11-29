@@ -51,11 +51,18 @@ namespace Fbt.Core
         readonly List<(long tick, byte[] state)> states = new List<(long, byte[])>();
         // Arrival time minus the tick's nominal time; its spread is the jitter.
         readonly Queue<double> lateness = new Queue<double>();
+        readonly MemoryStream readStream = new MemoryStream(2048);
+        readonly BinaryReader readReader;
         double minLateness;
         double lastNow = double.NaN;
         double lastRecordNow = double.NaN;
         long latestTick = -1;
         long worldTick = -1;
+
+        public RemoteInterpolation()
+        {
+            readReader = new BinaryReader(readStream, System.Text.Encoding.UTF8, leaveOpen: true);
+        }
 
         public double DelayTicks { get; private set; } = MinDelayTicks + 1;
         public double RenderTick { get; private set; } = double.NaN;
@@ -175,7 +182,11 @@ namespace Fbt.Core
                 if (tick > RenderTick) continue;
                 if (tick > worldTick)
                 {
-                    using (var r = new BinaryReader(new MemoryStream(state))) World.ReadState(r);
+                    readStream.Position = 0;
+                    readStream.SetLength(0);
+                    readStream.Write(state, 0, state.Length);
+                    readStream.Position = 0;
+                    World.ReadState(readReader);
                     worldTick = tick;
                 }
                 return;

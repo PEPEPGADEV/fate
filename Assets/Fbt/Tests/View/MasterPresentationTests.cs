@@ -5,16 +5,37 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Fbt.Core;
+using Fbt.View;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
-namespace Fbt.Core.Tests
+namespace Fbt.View.Tests
 {
     public sealed class MasterPresentationTests
     {
-        static Type ViewType(string name) =>
-            AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Fbt.View." + name)).First(t => t != null);
+        const string HeroRoot = "Assets/Data/Resources/npc/heroes/";
+        const string MasterRoot = "Assets/Data/Resources/npc/masters/";
+
+        static readonly Dictionary<string, GameObject> Prefabs = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+
+        [OneTimeSetUp]
+        public static void LoadAllMasterAndHeroData()
+        {
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
+                HeroData.Load(File.ReadAllText(MasterRoot + file + ".kv.txt"));
+        }
+
+        static GameObject LoadPrefab(string path)
+        {
+            if (Prefabs.TryGetValue(path, out var cached) && cached != null) return cached;
+            return Prefabs[path] = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
 
         [Test]
         public void StripMeshSuffix_MatchesBlenderMultiMeshNodesOnly()
@@ -36,7 +57,7 @@ namespace Fbt.Core.Tests
         public void MasterAndSummonPrefabs_HaveExpectedClipsAttachmentsAndNoRendererEnableCurves(
             string fbxPath, string[] requiredClips, string[] requiredAttachments)
         {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var prefab = LoadPrefab(fbxPath);
             Assert.IsNotNull(prefab, "Missing prefab: " + fbxPath);
             var anim = prefab.GetComponent<Animation>();
             Assert.IsNotNull(anim, "Missing Animation on " + fbxPath);
@@ -59,20 +80,20 @@ namespace Fbt.Core.Tests
         [Test]
         public void PermanentlyExcludedShadowQuads_AreRemovedAndBodygroupsSelectExactMeshes()
         {
-            var bgType = ViewType("Bodygroups");
+            var bgType = typeof(Bodygroups);
             var init = bgType.GetMethod("Init", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             var applyAt = bgType.GetMethod("ApplyAt", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             var setHidden = bgType.GetMethod("SetMeshHidden", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
             // Kiritsugu: Geoset_12 shadow quad removed; Geoset_5 pistol enabled on stand, spell_5, and paused spell_7.
-            var kiriPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Masters/Kiritsugu/qs.fbx");
+            var kiriPrefab = LoadPrefab("Assets/Art/Masters/Kiritsugu/qs.fbx");
             Assert.IsNull(kiriPrefab.transform.Find("Geoset_12")?.GetComponent<Renderer>(), "Kiritsugu Geoset_12 floor quad must not have a Renderer");
             var kiri = UnityEngine.Object.Instantiate(kiriPrefab);
             kiri.hideFlags = HideFlags.HideAndDontSave;
             try
             {
                 var renderers = kiri.GetComponentsInChildren<Renderer>(true);
-                var bg = kiri.AddComponent(bgType);
+                var bg = kiri.AddComponent<Bodygroups>();
                 init.Invoke(bg, new object[] { renderers });
                 var anim = kiri.GetComponent<Animation>();
                 foreach (string clip in new[] { "stand", "spell_5", "spell_7" })
@@ -93,17 +114,17 @@ namespace Fbt.Core.Tests
             }
 
             // LenCat: Geoset_3 shadow quad removed.
-            var catPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Masters/LenCat/lencat.fbx");
+            var catPrefab = LoadPrefab("Assets/Art/Masters/LenCat/lencat.fbx");
             Assert.IsNull(catPrefab.transform.Find("Geoset_3")?.GetComponent<Renderer>(), "LenCat Geoset_3 floor quad must not have a Renderer");
 
             // Rin: exactly 2 hand meshes enabled (1 left + 1 right) instead of all 7.
-            var rinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Masters/Rin/rin2.fbx");
+            var rinPrefab = LoadPrefab("Assets/Art/Masters/Rin/rin2.fbx");
             var rin = UnityEngine.Object.Instantiate(rinPrefab);
             rin.hideFlags = HideFlags.HideAndDontSave;
             try
             {
                 var renderers = rin.GetComponentsInChildren<Renderer>(true);
-                var bg = rin.AddComponent(bgType);
+                var bg = rin.AddComponent<Bodygroups>();
                 init.Invoke(bg, new object[] { renderers });
                 var anim = rin.GetComponent<Animation>();
                 foreach (string clip in new[] { "stand", "rin2", "rin_shot", "rin_stones", "death" })
@@ -119,13 +140,13 @@ namespace Fbt.Core.Tests
             }
 
             // Ilyasviel: exactly 2 hand meshes enabled instead of all 4.
-            var ilyaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Masters/Ilyasviel/iliya.fbx");
+            var ilyaPrefab = LoadPrefab("Assets/Art/Masters/Ilyasviel/iliya.fbx");
             var ilya = UnityEngine.Object.Instantiate(ilyaPrefab);
             ilya.hideFlags = HideFlags.HideAndDontSave;
             try
             {
                 var renderers = ilya.GetComponentsInChildren<Renderer>(true);
-                var bg = ilya.AddComponent(bgType);
+                var bg = ilya.AddComponent<Bodygroups>();
                 init.Invoke(bg, new object[] { renderers });
                 var anim = ilya.GetComponent<Animation>();
                 foreach (string clip in new[] { "stand", "iliya_spell", "death" })
@@ -145,8 +166,7 @@ namespace Fbt.Core.Tests
         public void AllMasterVfxConstantsIconsAndAudio_ExistWithFullChildClosure()
         {
             const string vfxRoot = "Assets/Art/Vfx/Resources/vfx/";
-            var avType = ViewType("AbilityVisual");
-            var effectConstants = avType.GetFields(BindingFlags.Public | BindingFlags.Static)
+            var effectConstants = typeof(AbilityVisual).GetFields(BindingFlags.Public | BindingFlags.Static)
                 .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name.EndsWith("Effect", StringComparison.Ordinal))
                 .Select(f => (string)f.GetRawConstantValue())
                 .Where(v => v.StartsWith("particles/", StringComparison.Ordinal))
@@ -203,13 +223,40 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void MasterHudVisuals_CoverAllMastersUpgradedFormsAndModifiers()
+        {
+            var sim = new Simulation();
+            foreach (string mLoadout in Loadouts.PlayableMasters)
+            {
+                var hero = sim.Spawn(0, System.Numerics.Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+                var master = sim.SpawnMaster(hero, mLoadout);
+                foreach (bool upgraded in new[] { false, true })
+                {
+                    master.MasterUpgraded = upgraded;
+                    foreach (var ability in master.Abilities)
+                    {
+                        if (ability is MasterCoreAbility || ability is LenCatDash) continue;
+                        var vis = AbilityVisual.For(ability, upgraded);
+                        Assert.IsNotNull(vis, $"Missing AbilityVisual for {mLoadout} {ability.GetType().Name} (upgraded={upgraded})");
+                        var tex = vis.IconTexture;
+                        Assert.IsNotNull(tex, $"Missing icon texture for {ability.GetType().Name}");
+                        Assert.AreEqual(1, tex.mipmapCount, $"Mipmaps must be disabled on {tex.name}");
+                        string desc = vis.GetDescription(ability, master);
+                        Assert.IsFalse(string.IsNullOrWhiteSpace(desc), $"Empty tooltip for {ability.GetType().Name}");
+                    }
+                }
+                var hVis = HeroVisual.For(mLoadout);
+                var portrait = hVis.PortraitTexture;
+                var banner = hVis.TopBannerTexture;
+                Assert.IsNotNull(portrait, $"Missing Master portrait for {mLoadout}");
+                Assert.AreEqual(1, portrait.mipmapCount);
+                if (banner != null) Assert.AreEqual(1, banner.mipmapCount);
+            }
+        }
+
+        [Test]
         public void SwitchingControlledHero_PreservesIkkiTPreparingAnimationAndGhosts()
         {
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu_abilities.kv.txt"));
-
             var server = new Simulation();
             var ikki = server.Spawn(0, System.Numerics.Vector2.Zero, 10000f, 300f, Loadouts.Ikki);
             var zenitsu = server.Spawn(1, new System.Numerics.Vector2(400f, 0f), 10000f, 300f, Loadouts.Zenitsu);
@@ -226,7 +273,7 @@ namespace Fbt.Core.Tests
             var client = new ClientPrediction();
             client.ResetControl(Snapshot(server), ikki.Id, 0.0);
 
-            var uvType = ViewType("UnitViews");
+            var uvType = typeof(UnitViews);
             var entryType = uvType.GetNestedType("Entry", BindingFlags.NonPublic);
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
             var bind = uvType.GetMethod("Bind", flags);
@@ -237,12 +284,12 @@ namespace Fbt.Core.Tests
 
             var hostGo = new GameObject("UnitViewsTestHost") { hideFlags = HideFlags.HideAndDontSave };
             hostGo.SetActive(false);
-            var ikkiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/Ikki/htyh2222.fbx");
+            var ikkiPrefab = LoadPrefab("Assets/Art/Heroes/Ikki/htyh2222.fbx");
             var modelGo = UnityEngine.Object.Instantiate(ikkiPrefab);
             modelGo.hideFlags = HideFlags.HideAndDontSave;
             try
             {
-                var uv = hostGo.AddComponent(uvType);
+                var uv = hostGo.AddComponent<UnitViews>();
                 bind.Invoke(uv, new object[] { client });
 
                 var entry = Activator.CreateInstance(entryType);

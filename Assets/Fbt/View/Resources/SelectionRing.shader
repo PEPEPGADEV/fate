@@ -30,7 +30,9 @@ Shader "Fbt/SelectionRing"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float4 _BaseColor;
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseColor;
+            CBUFFER_END
 
             struct Attributes
             {

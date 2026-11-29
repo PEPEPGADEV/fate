@@ -381,12 +381,14 @@ their original playback rate.
   its lock; movement and ability orders cannot interrupt the locked stages. Killing the primary
   during the final dash does not suppress collateral hits further along it. Snapshots carry
   stage timers, motion ownership, charge and every impact target.
-- Original charge/hidden/simple lightning, hit impulse, spell9/spell15, icon and
-  Zenitsu.R/Zenitsu.E.Drop audio are connected; the view replays retained impact sounds once
-  and follows the lifted victim with its original impulse. Active trees and fields are audited.
-  Particle lights remain unsupported; see docs/ZENITSU_R_VFX.md. Anchored combo units
-  and strong dispels await their systems. Tests cover stages, interruption, damage,
-  motion, snapshots, delayed network replay and actual skinned animation movement.
+- 4 roots / 22 active effects (charge, simple dash, hidden dash, and
+  `particles/main/vfx/vfx_hit_impulse.vpcf`), `spell9`/`spell15`, icon and
+  Zenitsu.R/Zenitsu.E.Drop audio are connected: the dash follows CP2 on the caster + dash clock,
+  charge and the lifted victim's impulse follow CP0 on the caster clock, retained impact sounds
+  replay once, legacy vpcf45 sphere/offset fields map through VRF upgrade rules to the transform
+  initializer, and original shockwave/flare textures load at authored paths without aliases.
+- shortcut: C_OP_RenderDeferredLight on the three light children does not illuminate the
+  arena/models (source data retained).
 
 <!-- Created by ChatGPT/Codex. -->
 ### T — Thunder Dance (`ZenitsuT`)
@@ -421,10 +423,20 @@ their original playback rate.
   Completed final dashes use D's ordinary finisher. Stun/death or newer forced movement cancels
   the sequence/lock; snapshots retain target, route center, progress, pulse schedule and stage timers.
   A reflected close series ignores primary loss, hits both teams and never starts a finisher.
-- The charge stretches spell9 over six units; dash phases use spell15. Original T
-  icon, voice, pass lightning/endcap and aftershock are connected; the view follows the actual
-  pass trail, starts the seal with the first pulse, plays the drop sound on final contacts and
-  deduplicates final impact audio. See docs/ZENITSU_T_VFX.md for the audited particle limits.
+- The charge stretches spell9 over six units; dash phases use spell15. 48 active effects (charge,
+  simple/protected lightning, canonical close-pass trail/endcap overriding stale compiled copies,
+  opening aftershock, charge seal) plus implicit `SpriteCard` defaults `base_sprite` and
+  `base_trail` from the Dota VPK, T icon, voice, and deduplicated final-contact drop audio are
+  connected. Pass trail updates CP2 on the drawn dash clock (`Effect.Stop` runs its endcap); seal
+  follows CP0 on the caster clock (`ParticleSystem.Restart` preserves live particles/age while
+  restarting burst/finite emitters and path/warp/count state); opening aftershock renders the stock
+  Source sphere (`Assets/Art/Vfx/Models/SourceSphere/README.md`: 354 verts / 648 tris,
+  `ParticleModelSkins` skin 12 `sphere_shield` with additive blend, backfaces, color/translucency
+  maps, and 90° UV rotation on neutral-light `Fbt/ParticleModel`).
+- shortcut: C_OP_RenderProjected decals, C_OP_RenderDeferredLight, and C_OP_RenderScreenShake
+  remain unsupported in the shared aftershock renderer (source data retained); `MaintainEmitter`
+  uses authored counts without particle snapshots (none bound here), and `PinParticleToCP`
+  center-distance release uses live position bounds (seal uses no-break mode).
 
 <!-- Created by ChatGPT/Codex. -->
 ### F — Godspeed (`ZenitsuF`)
@@ -465,27 +477,39 @@ their original playback rate.
 <!-- Created by ChatGPT/Codex. -->
 ### G — Thunder combo (`ZenitsuCombo`, `ZenitsuComboDash`)
 
-- Current Dota mechanics, staging, original effects, animations, icon and audio.
-  G charges three seconds without spending D reserve. Cooldown 400 starts on press.
-  The charge takes damage but resists stun and forced movement, with area pulses.
-- Overcharge (`ThunderComboStage`) blasts/pushes enemies, grants `Unit.IsComboProtected`
-  (rejecting enemy damage, modifiers and targeting while charge also anchors E/R forced
-  motion) and starts arena lightning within `ZenitsuCombo.ArenaHalfSize` (matching Ground).
-  Spell8, blink/pause and a camera transition (`UnitViews.OwnCombo`, leaving saved zoom
-  untouched) lead into a 30-second hidden flight. Q replaces the ordinary panel; the wheel
-  rotates its ground-cursor preview and order angle together by five degrees.
-- Q spends three flight charge, prepares/blinks, then crosses the arena in 0.75 seconds via
-  `ZenitsuComboDash` (retaining full-dash clash floor and D finisher): LVL3, magical damage
-  6 × agility, two-second stun and D marks. Equal/higher LVL attacks can clash. It returns
-  above centre after retaining the endpoint for 0.1 seconds. With at most three charge it
-  still runs once and ends the combo at its endpoint. Stage timers, route endpoints, random
-  stream, latest lightning positions and blink/blast events travel in snapshots.
-- Successful D bursts refill flight by their configured bonus, then reserve after the
-  final dash. Base bonus is zero until relic upgrades exist. Expiry/death restores input,
-  panel, owner-only music, positional Harpy cues (stopped on rebind) and camera. G is exposed
-  directly in this prototype, without item gating.
-- See docs/ZENITSU_COMBO.md for the complete numbers, prototype map bounds,
-  original resource audit and explicit shared renderer limits.
+- Current Dota mechanics, staging, original effects, animations, icon and audio (index 9, hidden
+  Q index 10; gated by `ItemId.ZenitsuRelic` when `RoundState.Enabled`). G charges `3` s without
+  spending or gaining D reserve; `400` s cooldown starts on press; ordinary orders cannot cancel.
+  During charge, `Unit.IsComboAnchored` takes damage while rejecting stun, knockback, E drag and
+  R lift, pulsing every `0.25` s within `256` (`0.5 × AGI` magical damage, `0.3` s stun; skips
+  area-protected targets).
+- Overcharge (`ThunderComboStage`) deals `0.25 × AGI` magical damage within `400` (`2` s stun,
+  `350` push over `0.25` s), grants `Unit.IsComboProtected` (rejecting enemy damage, modifiers and
+  targeting), plays `spell8` (`1.5` s), blinks to the arena centre + `0.3` s pause + `3` s top-down
+  camera transition (`UnitViews.OwnCombo`, framing active walkable zone bounds or
+  `±ZenitsuCombo.ArenaHalfSize` `1500` u fallback via Unity FOV/aspect without altering saved zoom)
+  into a `30` s hidden flight (model and HP bar hidden, only hidden Q exposed; wheel rotates
+  ground-cursor preview and `Order` angle by `5°`). From overcharge through flight, every `0.1` s
+  spawns `3–4` lightning strikes at `25–100%` of arena radius (`r = 172`, `5 × AGI` magical damage,
+  `0.7` s stun; seeded random stream and `ZenitsuCombo.LightningPositions` serialized).
+- Hidden Q spends `3` s flight charge once, holds `spell8_reserve` `0.25` s at `1.2×`, blinks
+  `0.3` s, then crosses the clipped arena line in `0.75` s via `ZenitsuComboDash` (`LVL 3` with
+  full-dash clash floor, `r = 250`, `6 × AGI` magical damage, `2` s stun, D marks) and holds its
+  endpoint `0.1` s before returning above centre. With `<= 3` charge remaining it still runs once
+  with retained flight lifetime and ends the combo at its endpoint; natural expiry lowers the hidden
+  hero over the final `1` s. Stage timers, route endpoints, random stream, latest lightning
+  positions and blink/blast events travel in snapshots.
+- Successful D bursts refill flight charge (capped at `30`), or D reserve after the final dash
+  (`0` base, `ItemCatalog.ZenitsuRelicMarkChargeGain` with `ItemId.ZenitsuRelic`). Expiry/death
+  restores input, panel, owner-only music (2 tracks), 3 Q 2D cues, positional Harpy strike cues
+  (stopped on rebind) and camera.
+- 6 roots / 63 active `.vpcf` effects (charge, seal, release, blink, arena lightning, enlarged dash
+  trail) use `CreateOnModel` / `LockToBone` on original hitboxes and the live skeleton even while
+  renderers are hidden, plus legacy CP distance/percentage (CP1 end default) and local
+  velocity-noise (CP0 orientation) upgrades.
+- shortcut: C_OP_RenderDeferredLight, control-point lighting, and general C_OP_RenderSound remain
+  unsupported (source data retained; the Harpy strike cue plays explicitly without the source
+  event's small pitch jitter).
 
 <!-- Created by ChatGPT/Codex. -->
 ### D — Thunderclap Finisher (`ZenitsuD`)

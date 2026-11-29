@@ -88,6 +88,7 @@ namespace Fbt.Core
         byte[] flags = Array.Empty<byte>();
         byte[] zones = Array.Empty<byte>();
         float[] heights = Array.Empty<float>();
+        float[] cellHeights = Array.Empty<float>();
         byte[] stepMask = Array.Empty<byte>();
         byte[] exteriorMask = Array.Empty<byte>();
         ushort[] componentIds = Array.Empty<ushort>();
@@ -149,7 +150,9 @@ namespace Fbt.Core
             IsLoaded && col >= 0 && row >= 0 && col < Width && row < Height && IsCellFlagTraversable(row * Width + col);
 
         public float CellCenterHeight(int col, int row) =>
-            GroundHeight(OriginX + (col + 0.5f) * Cell, OriginY + (row + 0.5f) * Cell);
+            (uint)col < (uint)Width && (uint)row < (uint)Height && cellHeights.Length == Width * Height
+                ? cellHeights[row * Width + col]
+                : GroundHeight(OriginX + (col + 0.5f) * Cell, OriginY + (row + 0.5f) * Cell);
 
         // Created by ChatGPT/Codex: O(1) lookup against precomputed neighbor step bitmasks.
         public bool CanStepCells(int fromCol, int fromRow, int toCol, int toRow)

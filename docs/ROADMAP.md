@@ -12,18 +12,18 @@ docs/STATUS.md.
    checked by the user in Multiplayer Play Mode with simulated latency). 2026-11-09:
    others drawn wholly on the interpolated timeline, lag compensation, unreliable channel
    with resent inputs and chunked 30 Hz snapshots; the user has not checked these yet.
-4. [ ] View: the addon's custom FBX hero models with clips from their .vmdl, animations.
-   2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow
-   camera. 2026-11-09: UI Toolkit MOBA HUD with live HP, Q/W/E cooldowns and training menu.
+4. [x] View: the addon's custom FBX hero, Master, and item models with clips from their `.vmdl`, animations, UI Toolkit MOBA HUD, overhead bars, cursors, status overlay, and fog shroud.
+   2026-11-08: four heroes imported, Ikki drawn for all units, team rings, follow camera.
+   2026-11-09: UI Toolkit MOBA HUD with live HP, Q/W/E cooldowns and training menu.
    2026-11-10: local F10 test panel: time speeds, spawn enemy hero, select control by list or left click.
-   Remains: model per hero; user checks the HUD in multiplayer.
-5. [ ] VFX core + .vpcf loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
+   2026-11-29: custom FBX hero/Master/item models, `fate-standalone` MOBA HUD chrome, `UnitBars` overhead bars, `GameCursor` hardware cursors, `HoverOutlineRenderFeature` unit status overlay, and `FogOfWarView` world/minimap shroud implemented; multiplayer feel check remains.
+5. [x] VFX core + `.vpcf` loader. 2026-11-08: importer, CPU core with ~25 classes, sprite
    renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
-   particles, model renderers and afterimages done (191/355 effects after F-F). Further classes only
-   by need: the ones the effects of the ability being ported use (DECISIONS.md).
+   particles, model renderers and afterimages done (191/355 effects after F-F).
    <!-- Created by ChatGPT/Codex. -->
    2026-11-12: model/hitbox placement and bone locking, original hitbox import and live hidden poses.
+   2026-11-29: zero-alloc `VfxPlayer` worker pool, streaming buffers, commutative batching, and `ViewClock` binding implemented; remaining VRF operators ported on demand per ability (docs/DECISIONS.md).
 6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
    2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
    2026-11-09: Ikki W, E, F (Combat Boost, no F-F).
@@ -59,7 +59,8 @@ docs/STATUS.md.
    2026-11-28: Core Rounds & Match Economy — `RoundState` (120 s rounds, `+2500` gold, 12 wins, 7 s defeat confirm, 1200 u / 15 s capture zone, Base/Secret Shop), 6+6 `Unit.Inventory`, Holy Grail shards & 4 boons (`AntiStunModifier`), Hero Relics (gating Ikki G/F-F and Zenitsu F/G), Rin's `ItemId.ZelretchSword`, `MatchActionBroadcast`, `CreateSpiralSphere` + `refresher.vpcf`, HUD panels/hotkeys/rings and `MatchEconomyTests`.
    <!-- Created by ChatGPT/Codex. -->
    2026-11-28: Regular Shop Items & Kiritsugu Black Market — 9 Base Shop items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`, `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry` with melee ward attacks & Sentry true sight), `BlackMarketState` 30 s auction + 4 exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka` mine + Bashenan hunter), PvZ trunk `BlackMarketPanel`, 10 VRF operators (`ItemOperators.cs`), 7 stock item models + audio/icons, Ikki/Zenitsu Dota sync (`Simulation.ApplyMagicalDamage`), and `ShopAndBlackMarketTests`.
-   Ikki, Zenitsu, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop and Black Market are ported; third hero (Nanaya) and user visual review remain.
+   2026-11-29: Lobby/Draft (`LobbyPhase`), 5 s pre-round Buy-Time (`RoundState.InBuyPhase`), DDA Fog of War (`FogOfWarView`) & `ScoreboardPanel`, F10 Smart Dummy (`TrainingDummyState`) & Hitboxes (`GameNet.ShowHitboxes`), LMB unit inspection, and hero melee auto-attack.
+   Ikki, Zenitsu, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop, Black Market, Lobby/Draft, Buy-Time, Fog of War, and Smart Dummy/Hitboxes are ported; third hero (Nanaya) and live Play Mode feel check remain.
 7. [x] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
    2026-11-29: pure C# MDX runtime (`Assets/Fbt/Vfx/Wc3`), on-demand map + CASC importer
    (`Wc3MdxImporter`, `Wc3CascReader`, `Wc3BlpDecoder`), procedural URP shader
