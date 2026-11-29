@@ -78,7 +78,7 @@ Shader "Fbt/Map/FuyukiLeaf"
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 float4 card = v.custom0;
-                float t = _Time.y;
+                float t = FbtMapTime();
                 float3 posWS;
                 float scale;
                 float2 corner;
@@ -258,6 +258,9 @@ Shader "Fbt/Map/FuyukiLeaf"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             static const float UNITY_TO_FUYUKI = 2.54;
+            float _FbtMapTime;
+            float _FbtMapTimeActive;
+            float FbtMapTime() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
             TEXTURE2D(_Atlas); SAMPLER(sampler_Atlas);
             CBUFFER_START(UnityPerMaterial)
                 float _Sway;
@@ -296,7 +299,7 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float3 p = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
                 if (v.custom0.w <= 0.5)
                 {
-                    float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                     float lift = max(p.y, 0.0);
                     p.x += sin(phase) * _Sway * lift;
                     p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
@@ -312,7 +315,7 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
                 if (v.custom0.w <= 0.5)
                 {
-                    float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                     float lift = max(p.y, 0.0);
                     p.x += sin(phase) * _Sway * lift;
                     p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;

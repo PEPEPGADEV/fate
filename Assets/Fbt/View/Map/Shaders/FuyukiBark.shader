@@ -63,7 +63,7 @@ Shader "Fbt/Map/FuyukiBark"
                 float treeScale = max(v.treeOrigin.w, 0.001);
                 float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / treeScale;
                 float2 originXZ = UnityPosToFuyukiXZ(originWS);
-                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(relOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 swayedOS = v.positionOS.xyz;
                 swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI * treeScale;
@@ -72,7 +72,7 @@ Shader "Fbt/Map/FuyukiBark"
                 #else
                 float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
                 float2 originXZ = UnityPosToFuyukiXZ(originWS);
-                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(v.positionOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 swayedOS = v.positionOS.xyz;
                 swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
@@ -111,6 +111,9 @@ Shader "Fbt/Map/FuyukiBark"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             static const float UNITY_TO_FUYUKI = 2.54;
+            float _FbtMapTime;
+            float _FbtMapTimeActive;
+            float FbtMapTime() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
             CBUFFER_START(UnityPerMaterial)
                 half4 _Tint;
                 float _Sway;
@@ -136,7 +139,7 @@ Shader "Fbt/Map/FuyukiBark"
                 float treeScale = max(v.treeOrigin.w, 0.001);
                 float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / treeScale;
                 float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
-                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(relOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 p = v.positionOS.xyz;
                 p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI * treeScale;
@@ -144,7 +147,7 @@ Shader "Fbt/Map/FuyukiBark"
                 #else
                 float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
                 float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
-                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(v.positionOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 p = v.positionOS.xyz;
                 p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;

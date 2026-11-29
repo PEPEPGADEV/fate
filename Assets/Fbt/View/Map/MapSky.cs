@@ -70,7 +70,7 @@ namespace Fbt.View
         void Update()
         {
             if (toPreset == null || transitionDuration <= 0f) return;
-            transitionElapsed += Application.isPlaying ? Time.deltaTime : 0.016f;
+            transitionElapsed += Application.isPlaying ? (VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale) : 0.016f;
             float t = Mathf.Clamp01(transitionElapsed / transitionDuration);
             float s = Mathf.SmoothStep(0f, 1f, t);
 

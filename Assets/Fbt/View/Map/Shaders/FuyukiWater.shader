@@ -58,7 +58,7 @@ Shader "Fbt/Map/FuyukiWater"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float t = _Time.y;
+                float t = FbtMapTime();
                 if (_Falling > 0.5)
                 {
                     float run = frac(i.uv.y * 1.8 + t * 1.7 + sin(i.uv.x * 37.7) * 0.2);

@@ -14,6 +14,39 @@ namespace Fbt.View
         static readonly Dictionary<string, ParticleSystemDefinition> definitions = new Dictionary<string, ParticleSystemDefinition>();
         static readonly Dictionary<string, (Texture2D, SpriteSheet)> textures = new Dictionary<string, (Texture2D, SpriteSheet)>();
         static readonly Dictionary<byte[], Texture2D> gradients = new Dictionary<byte[], Texture2D>();
+        static readonly Dictionary<string, MdxDefinition> mdxDefinitions = new Dictionary<string, MdxDefinition>();
+        static readonly Dictionary<string, Texture2D> wc3Textures = new Dictionary<string, Texture2D>();
+
+        /// <summary>Loads and caches an imported Warcraft 3 .mdx model definition from Resources/wc3.</summary>
+        public static MdxDefinition Mdx(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            string normalized = MdxPath.Normalize(path);
+            if (mdxDefinitions.TryGetValue(normalized, out var def)) return def;
+            string stem = MdxPath.StripExtension(normalized);
+            var bytes = Resources.Load<TextAsset>("wc3/" + stem + ".mdx");
+            if (bytes == null)
+            {
+                Debug.LogWarning($"VFX: no imported WC3 model {normalized}");
+                return mdxDefinitions[normalized] = null;
+            }
+            def = MdxDefinition.Parse(normalized, bytes.bytes);
+            if (def.UnsupportedChunks.Count > 0)
+                Debug.Log($"VFX {normalized}: skipping unsupported {string.Join(", ", def.UnsupportedChunks)}");
+            return mdxDefinitions[normalized] = def;
+        }
+
+        /// <summary>Loads and caches an imported Warcraft 3 texture by normalized stem (without extension) from Resources/wc3.</summary>
+        public static Texture2D Wc3Texture(string normalizedStem)
+        {
+            if (string.IsNullOrEmpty(normalizedStem)) return null;
+            string key = MdxPath.StripExtension(normalizedStem);
+            if (wc3Textures.TryGetValue(key, out var tex) && tex != null) return tex;
+            bool hadEntry = wc3Textures.ContainsKey(key);
+            tex = Resources.Load<Texture2D>("wc3/" + key);
+            if (tex == null && !hadEntry) Debug.LogWarning($"VFX: no imported WC3 texture {key}");
+            return wc3Textures[key] = tex;
+        }
 
         public static ParticleSystemDefinition Definition(string path)
         {

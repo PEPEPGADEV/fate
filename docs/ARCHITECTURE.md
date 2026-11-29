@@ -12,7 +12,7 @@ contracts and traps live in .agents/rules/. Keep the matching section updated on
 | `Fbt.Core` | none (noEngineReferences) | Simulation, snapshots, prediction math |
 | `Fbt.Net` | Core, FishNet | Transport glue: tick, connections, broadcasts |
 | `Fbt.View` | Core, Net, FishNet, Input System | Presentation and input |
-| `Fbt.Vfx` | Core (noEngineReferences) | Particle runtime for Source 2 effects |
+| `Fbt.Vfx` | Core (noEngineReferences) | Particle runtime for Source 2 `.vpcf` and WC3 `.mdx` effects |
 | `Fbt.Tools` | Core, Vfx, View (editor only) | Importers, converters, inspectors |
 | `Fbt.Core.Tests` | Core | EditMode tests |
 
@@ -70,11 +70,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.Ikki.cs,
-  UnitViews.Zenitsu.cs, UnitViews.Masters.cs, UnitViews.Items.cs) manages model instances, ground
-  rings, WC3-staged legacy animation fades, `Bodygroups`, projectiles, and spatial audio cues for
-  `UnitViews.Own` (smoothed mirror) and remote units (`RemoteInterpolation.World`). `WorldScale`
-  converts between simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock,
-  wheel zoom, and WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles
+  UnitViews.Zenitsu.cs, UnitViews.Masters.cs, UnitViews.Items.cs) and `ViewClock`
+  (`Assets/Fbt/View/ViewClock.cs`) manage model instances, ground rings, WC3-staged legacy
+  animation fades, unit-clock action timers, `Bodygroups`, projectiles, time-scaled 3D audio pitch,
+  and monotonic `_FbtMapTime` shader time for `UnitViews.Own` (smoothed mirror) and remote units
+  (`RemoteInterpolation.World`). `WorldScale` converts between simulation and Unity coordinates.
+  `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and 60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles
   `CastMode` casting, hover target picking, hardware MOBA cursors (`GameCursor`), MOBA silhouette
   hover outlines (`HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`), range/AoE
   reticles, and Hero/Master switching.
@@ -105,14 +106,20 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## VFX (`Assets/Fbt/Vfx`, `Assets/Fbt/View/Vfx`)
 
-- **Core Runtime (`Fbt.Vfx`)**: Source-space (Z up) CPU port of Source2Viewer `.vpcf` logic:
-  `ParticleSystemDefinition`, `ParticleSystem.Step`, `Functions`, initializers, operators, model
-  attachments, force generators, `SpriteCard`, `RenderModels`, and Ribbons.cs.
-- **Unity Scene & Importer**: `VfxPlayer` (`VfxPlayer.cs`, VfxPlayer.Collect.cs) pools, steps
-  in parallel, culls, and uploads particle buffers to `VfxRenderFeature` (`Fbt/ParticleSpritecard`),
-  while `VfxModelDrawer` renders pooled model copies (`VfxModelTable`). `VfxImporter`
-  (VfxImporter.cs, VfxImporter.Assets.cs) decompiles `.vpcf` + textures into
-  `Assets/Art/Vfx/Resources/vfx`. `VfxPreview` inspects single effects. Full details: docs/VFX_RUNTIME.md.
+- **Core Runtime (`Fbt.Vfx`)**: Source-space (Z up) CPU port of Source2Viewer `.vpcf` logic
+  (`ParticleSystemDefinition`, `ParticleSystem.Step`, `Functions`, initializers, operators, model
+  attachments, force generators, `SpriteCard`, `RenderModels`, and Ribbons.cs) plus classic WC3
+  `.mdx` runtime in `Assets/Fbt/Vfx/Wc3` (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`).
+- **Unity Scene & Importers**: `VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`,
+  `VfxPlayer.Workers.cs`, `VfxPlayer.Wc3.cs`) pools, steps in parallel, culls, and uploads Source 2
+  and WC3 buffers to `VfxRenderFeature` (`Assets/Fbt/View/Vfx/ParticleSpritecard.shader`,
+  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`), while `VfxModelDrawer` renders pooled model copies
+  (`VfxModelTable`). `VfxImporter` (`Assets/Fbt/Tools/Editor/VfxImporter.cs`,
+  `Assets/Fbt/Tools/Editor/VfxImporter.Assets.cs`) decompiles `.vpcf` + textures into
+  `Assets/Art/Vfx/Resources/vfx`; `Wc3MdxImporter` (`Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`,
+  `Wc3CascReader`, `Wc3BlpDecoder`) imports WC3 `.mdx` + `.blp`/`.dds`/`.tga` textures from the map
+  and local CASC into `Assets/Art/VfxWc3/Resources/wc3`. `VfxPreview` inspects both `.vpcf` and
+  `.mdx` effects. Full details: docs/VFX_RUNTIME.md.
 
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 

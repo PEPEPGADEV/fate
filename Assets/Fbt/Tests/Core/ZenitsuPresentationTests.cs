@@ -137,6 +137,7 @@ namespace Fbt.Core.Tests
             var forMethod = heroVisualType.GetMethod("For");
             var effectsField = heroVisualType.GetField("Effects");
             var defMethod = vfxLibraryType.GetMethod("Definition");
+            var mdxMethod = vfxLibraryType.GetMethod("Mdx");
 
             foreach (var loadout in new[] { Loadouts.Ikki, Loadouts.Zenitsu })
             {
@@ -145,7 +146,8 @@ namespace Fbt.Core.Tests
                 Assert.IsNotEmpty(paths, $"Expected precache effect list for {loadout}");
                 foreach (var path in paths)
                 {
-                    var def = defMethod.Invoke(null, new object[] { path });
+                    var loader = Fbt.Vfx.MdxPath.IsMdx(path) ? mdxMethod : defMethod;
+                    var def = loader.Invoke(null, new object[] { path });
                     Assert.IsNotNull(def, $"Missing imported effect in {loadout} precache list: {path}");
                 }
             }

@@ -41,6 +41,15 @@ namespace Fbt.Tools
             {
                 EditorGUILayout.LabelField("Not playing (finished, or loop is off: press Restart).");
             }
+            else if (effect.Mdx != null)
+            {
+                var mdx = effect.Mdx;
+                EditorGUILayout.LabelField("Effect", $"age {mdx.Age:0.00} s{(mdx.InEndCap ? ", end cap" : "")}", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("Sequence", mdx.ActiveSequenceName ?? "-");
+                EditorGUILayout.LabelField("Live Particles", mdx.LiveParticleCount.ToString());
+                if (mdx.Definition.UnsupportedChunks.Count > 0)
+                    EditorGUILayout.LabelField("skips: " + string.Join(", ", mdx.Definition.UnsupportedChunks), EditorStyles.miniLabel);
+            }
             else
             {
                 var root = effect.System;

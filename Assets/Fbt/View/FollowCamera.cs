@@ -41,24 +41,29 @@ namespace Fbt.View
             set => GameSettings.Current.CameraDistancePercent = value;
         }
 
-        static float shakeAmplitude, shakeUntil;
+        const float ShakeSampleInterval = 1f / 60f;
+        static float shakeAmplitude, shakeRemaining, shakeStepAccum;
+        static Vector3 shakeOffset;
 
         /// <summary>
         /// WC3 CameraSetEQNoiseForPlayer for the local player: source and target jitter by 2 × magnitude game
-        /// units (Blizzard.j; its noise speed is so high that it reads as a new offset every frame) until
-        /// <paramref name="seconds"/> pass, then CameraClearNoiseForPlayer. A new shake replaces the old.
+        /// units (Blizzard.j; sampled at 60 Hz simulation rate) until <paramref name="seconds"/> pass, then
+        /// CameraClearNoiseForPlayer. A new shake replaces the old.
         /// </summary>
         public static void Shake(float magnitude, float seconds)
         {
             if (!GameSettings.Current.CameraShake) return;
             shakeAmplitude = 2f * magnitude * WorldScale.MetersPerUnit;
-            shakeUntil = Time.time + seconds;
+            shakeRemaining = seconds;
+            shakeStepAccum = ShakeSampleInterval;
         }
 
         internal static void ClearShake()
         {
             shakeAmplitude = 0f;
-            shakeUntil = 0f;
+            shakeRemaining = 0f;
+            shakeOffset = Vector3.zero;
+            shakeStepAccum = 0f;
         }
 
         void Awake()
@@ -241,9 +246,10 @@ namespace Fbt.View
                 return;
             }
             wasCinematic = false;
+            float camDt = Time.unscaledDeltaTime;
             float smooth = settings.CameraSmoothTime;
             transform.rotation = smooth > 0.0001f
-                ? Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-Time.deltaTime / smooth))
+                ? Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
                 : normalRotation;
             // Created by ChatGPT/Codex: paired airborne moves keep both participants in the ground-centred view.
             if (MapWorld.Current != null)
@@ -262,10 +268,21 @@ namespace Fbt.View
             renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
             // Created by ChatGPT/Codex: every route endpoint recentres immediately, as Dota's camera anchor does.
             if (snapInitial || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag) { basePosition = renderFocus + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
-            else basePosition = Vector3.SmoothDamp(basePosition, renderFocus + offset * (DistancePercent / 100f), ref velocity, smooth);
-            bool allowShake = settings.CameraShake && Time.time < shakeUntil;
-            transform.position = allowShake ? basePosition + Random.insideUnitSphere * shakeAmplitude : basePosition;
-            MapWorld.Current?.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, Time.deltaTime);
+            else basePosition = Vector3.SmoothDamp(basePosition, renderFocus + offset * (DistancePercent / 100f), ref velocity, smooth, Mathf.Infinity, camDt);
+            float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale;
+            if (shakeRemaining > 0f && shakeDt > 0f)
+            {
+                shakeRemaining = Mathf.Max(0f, shakeRemaining - shakeDt);
+                shakeStepAccum += shakeDt;
+                if (shakeStepAccum >= ShakeSampleInterval)
+                {
+                    shakeStepAccum %= ShakeSampleInterval;
+                    shakeOffset = Random.insideUnitSphere * shakeAmplitude;
+                }
+            }
+            bool allowShake = settings.CameraShake && shakeRemaining > 0f;
+            transform.position = allowShake ? basePosition + shakeOffset : basePosition;
+            MapWorld.Current?.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
         }
 
         static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud)

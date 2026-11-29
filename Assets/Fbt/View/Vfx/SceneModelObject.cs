@@ -22,6 +22,7 @@ namespace Fbt.View
         System.Numerics.Matrix4x4[] cachedBonePose;
         float cachedScale, cachedSequenceRate;
         int cachedSequenceIndex;
+        internal float UnitTimeScale = 1f;
 
         public IParticleModel Model => model;
         public System.Numerics.Matrix4x4 Transform => useSnapshot ? cachedTransform
@@ -76,7 +77,7 @@ namespace Fbt.View
             if (Active(out var state, out int seqIdx))
             {
                 cachedSequenceIndex = seqIdx;
-                cachedSequenceRate = animation.enabled ? state.speed : 0f;
+                cachedSequenceRate = animation.enabled ? state.speed / Mathf.Max(0.0001f, UnitTimeScale) : 0f;
             }
             else
             {
@@ -103,7 +104,8 @@ namespace Fbt.View
 
         public int SequenceIndex => useSnapshot ? cachedSequenceIndex : (Active(out _, out int seqIdx) ? seqIdx : -1);
 
-        public float SequenceRate => useSnapshot ? cachedSequenceRate : (!Active(out var state, out _) ? 1f : animation.enabled ? state.speed : 0f);
+        public float SequenceRate => useSnapshot ? cachedSequenceRate
+            : (!Active(out var state, out _) ? 1f : animation.enabled ? state.speed / Mathf.Max(0.0001f, UnitTimeScale) : 0f);
 
         // The playing state with the most weight, as VRF reads the controller's active animation.
         bool Active(out AnimationState active, out int sequenceIndex)

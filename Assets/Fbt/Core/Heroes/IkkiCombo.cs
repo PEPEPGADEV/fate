@@ -85,7 +85,7 @@ namespace Fbt.Core
         {
             CooldownRemaining = sim.Wtf ? 0f : Cooldown;
             if (CombatBoostModifier.Of(caster) is CombatBoostModifier boost)
-                boost.Remaining = Math.Max(boost.Remaining, boost.TotalDuration);
+                boost.RefreshDuration(boost.TotalDuration);
             caster.Knockback = null;
             LastCastAborted = false;
             CastEvent++;

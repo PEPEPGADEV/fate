@@ -4,36 +4,34 @@ Snapshot of the project; history is in git. Last update: 2026-11-29.
 
 ## Where we are
 
-Step 6: Ikki and Zenitsu full kits, rebuilt & batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
-`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `.agents/rules/map.md`), all 4 Masters & Seals
-(`Loadouts`), Rounds & Economy (`RoundState`, Grail, Relics), 9 Base Shop items, Kiritsugu's Black Market
-(`BlackMarketState`, `BlackMarketPanel`), `fate-standalone` MOBA HUD (`HudChrome.cs`, `HudMinimap.cs`,
-`HeroPanel`, `DuelTopBar`, `MatchMenu`), hardware cursors & hover outline (`GameCursor`,
-`HoverOutlineRenderFeature`), and optimized CPU/GPU VFX runtime (`VfxPlayer`) work across Core, Net, VFX,
-and View (`Assets/Scenes/SampleScene.unity` remains flat fallback).
+Step 6 & Step 7 (done 2026-11-29): Ikki and Zenitsu full kits, batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
+`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`), all 4 Masters & Seals (`Loadouts`), Rounds & Economy
+(`RoundState`, Grail, Relics), 9 Base Shop items, Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`),
+`fate-standalone` MOBA HUD (`HeroPanel`, `DuelTopBar`, `MatchMenu`, `HudMinimap`), hardware cursors & hover outline,
+both Source 2 `.vpcf` and Warcraft 3 classic SD `.mdx` VFX runtimes (`VfxPlayer`, `MdxInstance`, `Wc3RibbonTrail`,
+`Wc3MdxImporter`), and unified presentation time scaling (`ViewClock`, `Effect.BindClock`) work across Core, Net,
+VFX, and View (`640/640` EditMode tests; user checked time-slow audio feel and is checking remaining Ikki WC3 `.mdx` visuals).
 
 ## Last session (2026-11-29)
 
-- Optimized Fuyuki map, URP, and shaders (`FuyukiMapOptimizer`, `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`,
-  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader`, `MapWorld`, `MapSky`, `Assets/Settings/PC_RPAsset.asset`,
-  `Assets/Settings/PC_Renderer.asset`): fixed Forward+/SSAO screen-UV bug, 12/12 SRP Batcher shaders, Early-Z on
-  `Assets/Fbt/View/Map/Shaders/Tinted.shader`, half-res Depth SSAO, 2 shadow cascades (42 m), merged untextured
-  building submeshes + chunked mega-meshes/trees (`3,612 -> 1,338` draw calls, `4,757 -> 732` renderers,
-  `3,687 -> 0` MPBs, night CityEast CPU `4.39 -> 1.38` ms), and OBB + 4x4 Bayer dither building fade.
-- Cut Core/Net/View/VFX allocations & spikes: O(1) `Ikki*.Of` & `AbilityVisual.BoostOf` slot lookups,
-  `Simulation.IssueMove` 1-segment fast-path + held-RMB throttle + `MapNavGrid.TraceSegment` fast-path,
-  scissored `HoverOutlineRenderFeature` composite, cached HUD timer strings, and `VfxPlayer` thread threshold.
-- Added MOBA hardware cursors (`GameCursor`), R8 silhouette hover outline + 3D capsule picking
-  (`HoverOutlineRenderFeature`, `PlayerInput`), and terrain-projected ground click indicators (`GameHud`).
-- Rejected: `isReadable = false` on source `.asset` map meshes (breaks Editor `FuyukiNavBaker` /
-  `FuyukiStairsBuilder` / `FuyukiGroundBaker`) and R8 format on `tex_066.png` (swizzles `.g = 0` in
-  `Assets/Fbt/View/Map/Shaders/FuyukiGround.shader`).
+- Built and audited native WC3 classic SD `.mdx` VFX runtime, blade ribbon trail, and importer (`MdxDefinition`,
+  `MdxParser`, `MdxInstance`, `Wc3RibbonTrail`, `Wc3MdxImporter`, `Wc3CascReader`, `Wc3BlpDecoder`,
+  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `VfxPlayer`, `Wc3MdxTests`, `Wc3MdxSpecTests`) across `1,963/1,963` map `.mdx`
+  files; wired Ikki's `htyh2222.mdx` RibbonBlur1 sword trail (`VfxPlayer.CreateBladeRibbon`, `IkkiEE`
+  `Unit.LastTeleportTick`) and Ikki F `.mdx` cast/stance/blink effects + pooled 0.20 s walk afterimages.
+- Unified presentation time scaling (`ViewClock`, `Effect.BindClock`, `VfxPlayer.UnitClockResolver`,
+  `SceneModelObject.UnitTimeScale`): bound all `.vpcf` and `.mdx` one-shots, loops, and `Effect.Stop` / Death endcaps
+  to unit/global/dash/projectile clocks; replaced wall-clock `Time.time` deadlines with remaining unit-clock timers
+  (`Entry.ActionRemaining`, `Entry.KiritsuguHideRemaining`), live clip speeds, scaled crossfades, unit-clock walk
+  thresholds, 60 Hz `FollowCamera.Shake`, `_FbtMapTime` map foliage/water shaders, and bullet-time 3D audio
+  (`ViewClock.ApplyBulletTimeAudio`: `[0.82..1.0]` pitch + logarithmic `AudioLowPassFilter`).
+- Rejected: Dota's `ikki_shura_afterimage.vpcf` (36 frozen clones/s smear), cutting `ldqs_tx.mdx` early on WC3
+  TimedLife, and raw `AudioSource.pitch = scale` (2+ octave demonic growl at `0.20x`).
 
 ## Not committed
 
-None.
+Nothing.
 
 ## Open threads, in order
 
-1. User verifies Fuyuki dither building fade, Day/Sunset/Night lighting + SSAO, cursors/hover outline, and Shop/Rounds/Masters in Play Mode.
-2. Port third hero (Nanaya) or hook Ikki F/book particles; tune `MapMetadata.SecretShop` and 1280x720 HUD spacing if needed.
+1. Port third hero (Nanaya) or remaining Ikki book particles; tune `MapMetadata.SecretShop` and 1280×720 HUD spacing if needed.

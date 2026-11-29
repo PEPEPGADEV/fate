@@ -151,7 +151,7 @@ namespace Fbt.View
             playing = VfxPlayer.Play(effect, transform.position, transform.rotation);
             if (playing == null) return;
             if (cp0Model != null) playing.SetControlPointModel(0, cp0Model, cp0Instance);
-            ApplyDisabled(playing.System, "");
+            if (playing.System != null) ApplyDisabled(playing.System, "");
             PushControlPoints();
         }
 

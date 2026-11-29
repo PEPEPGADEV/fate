@@ -7,6 +7,13 @@
 // Convert Unity world meters (1 unit = 0.01 m, +Z North) to Godot Fuyuki meters (1 unit = 0.0254 m, -Z North).
 static const float UNITY_TO_FUYUKI = 2.54;
 float _MapNightShare;
+float _FbtMapTime;
+float _FbtMapTimeActive;
+
+float FbtMapTime()
+{
+    return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y;
+}
 
 float2 UnityPosToFuyukiXZ(float3 posWS)
 {

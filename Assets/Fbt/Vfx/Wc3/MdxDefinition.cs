@@ -1,0 +1,357 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Fbt.Vfx
+{
+    public static class MdxPath
+    {
+        public static string Normalize(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            return path.Trim().Replace('\\', '/').ToLowerInvariant();
+        }
+
+        public static string StripExtension(string path)
+        {
+            string norm = Normalize(path);
+            if (norm.Length == 0) return norm;
+            int lastSlash = norm.LastIndexOf('/');
+            int lastDot = norm.LastIndexOf('.');
+            return lastDot > lastSlash ? norm.Substring(0, lastDot) : norm;
+        }
+
+        public static bool IsMdx(string path) =>
+            !string.IsNullOrWhiteSpace(path) && path.Trim().EndsWith(".mdx", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public enum MdxFilterMode : byte
+    {
+        None = 0,
+        Transparent = 1,
+        Blend = 2,
+        Additive = 3,
+        AddAlpha = 4,
+        Modulate = 5,
+        Modulate2x = 6,
+        AlphaKey = 7,
+    }
+
+    [Flags]
+    public enum MdxShadingFlags : uint
+    {
+        None = 0,
+        Unshaded = 1,
+        SphereEnvMap = 2,
+        TwoSided = 16,
+        Unfogged = 32,
+        NoDepthTest = 64,
+        NoDepthSet = 128,
+    }
+
+    [Flags]
+    public enum MdxTextureFlags : uint
+    {
+        None = 0,
+        WrapWidth = 1,
+        WrapHeight = 2,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Wc3Vertex
+    {
+        public Vector3 Position; // Source space (game units, X forward, Y left, Z up)
+        public Vector3 Normal;   // Source space unit normal
+        public Vector2 Uv;       // WC3 UV (v = 0 at top)
+        public Vector4 Color;    // sRGB RGBA (0..1)
+    }
+
+    public struct Wc3DrawCommand
+    {
+        public string TexturePath;          // Normalized texture stem without extension, e.g. "textures/genericglow2c"
+        public MdxTextureFlags TextureFlags;
+        public MdxFilterMode FilterMode;
+        public MdxShadingFlags Shading;
+        public int PriorityPlane;
+        public int VertexStart;
+        public int VertexCount;
+    }
+
+    public sealed class MdxSequence
+    {
+        public string Name;
+        public int StartFrame;
+        public int EndFrame;
+        public bool NonLooping;
+        public float MoveSpeed;
+        public int Rarity;
+        public Vector3 MinimumExtent;
+        public Vector3 MaximumExtent;
+        public float BoundsRadius;
+    }
+
+    public sealed class MdxTexture
+    {
+        public int ReplaceableId;
+        public string Image;
+        public string NormalizedStem;
+        public MdxTextureFlags Flags;
+    }
+
+    public sealed class MdxDefinition
+    {
+        public string Path { get; }
+        public int Version { get; }
+        public string ModelName { get; }
+        public Vector3 MinimumExtent { get; }
+        public Vector3 MaximumExtent { get; }
+        public float BoundsRadius { get; }
+        public int BlendTime { get; }
+        public IReadOnlyList<MdxSequence> Sequences { get; }
+        public IReadOnlyList<int> GlobalSequences { get; }
+        public IReadOnlyList<MdxTexture> Textures { get; }
+        public IReadOnlyList<string> UnsupportedChunks { get; }
+        public int GeosetCount => Geosets.Length;
+        public int ParticleEmitter2Count => ParticleEmitters2.Length;
+        public int RibbonEmitterCount => RibbonEmitters.Length;
+
+        internal readonly MdxMaterial[] Materials;
+        internal readonly MdxTextureAnim[] TextureAnims;
+        internal readonly MdxGeoset[] Geosets;
+        internal readonly MdxGeosetAnim[] GeosetAnimsByGeoset;
+        internal readonly MdxNode[] NodesById;
+        internal readonly int[] NodeEvalOrder;
+        internal readonly bool HasBillboardedNodes;
+        internal readonly MdxParticleEmitter2[] ParticleEmitters2;
+        internal readonly MdxRibbonEmitter[] RibbonEmitters;
+        internal readonly int BirthSequenceIndex;
+        internal readonly int StandSequenceIndex;
+        internal readonly int DeathSequenceIndex;
+
+        internal MdxDefinition(
+            string path,
+            int version,
+            string modelName,
+            Vector3 minExtent,
+            Vector3 maxExtent,
+            float boundsRadius,
+            int blendTime,
+            MdxSequence[] sequences,
+            int[] globalSequences,
+            MdxTexture[] textures,
+            string[] unsupportedChunks,
+            MdxMaterial[] materials,
+            MdxTextureAnim[] textureAnims,
+            MdxGeoset[] geosets,
+            MdxGeosetAnim[] geosetAnimsByGeoset,
+            MdxNode[] nodesById,
+            int[] nodeEvalOrder,
+            bool hasBillboardedNodes,
+            MdxParticleEmitter2[] particleEmitters2,
+            MdxRibbonEmitter[] ribbonEmitters,
+            int birthSeq,
+            int standSeq,
+            int deathSeq)
+        {
+            Path = MdxPath.Normalize(path);
+            Version = version;
+            ModelName = modelName ?? string.Empty;
+            MinimumExtent = minExtent;
+            MaximumExtent = maxExtent;
+            BoundsRadius = boundsRadius;
+            BlendTime = blendTime;
+            Sequences = sequences;
+            GlobalSequences = globalSequences;
+            Textures = textures;
+            UnsupportedChunks = unsupportedChunks;
+            Materials = materials;
+            TextureAnims = textureAnims;
+            Geosets = geosets;
+            GeosetAnimsByGeoset = geosetAnimsByGeoset;
+            NodesById = nodesById;
+            NodeEvalOrder = nodeEvalOrder;
+            HasBillboardedNodes = hasBillboardedNodes;
+            ParticleEmitters2 = particleEmitters2;
+            RibbonEmitters = ribbonEmitters;
+            BirthSequenceIndex = birthSeq;
+            StandSequenceIndex = standSeq;
+            DeathSequenceIndex = deathSeq;
+        }
+
+        public static MdxDefinition Parse(string path, byte[] data) => MdxParser.Parse(path, data);
+    }
+
+    internal enum MdxLineType : byte
+    {
+        DontInterp = 0,
+        Linear = 1,
+        Hermite = 2,
+        Bezier = 3,
+    }
+
+    [Flags]
+    internal enum MdxNodeFlags : uint
+    {
+        None = 0,
+        DontInheritTranslation = 1,
+        DontInheritRotation = 2,
+        DontInheritScaling = 4,
+        Billboarded = 8,
+        BillboardedLockX = 16,
+        BillboardedLockY = 32,
+        BillboardedLockZ = 64,
+        CameraAnchored = 128,
+        Bone = 256,
+        Light = 512,
+        EventObject = 1024,
+        Attachment = 2048,
+        ParticleEmitter = 4096,
+        CollisionShape = 8192,
+        RibbonEmitter = 16384,
+        Unshaded = 32768,
+        SortPrimsFarZ = 65536,
+        LineEmitter = 131072,
+        Unfogged = 262144,
+        ModelSpace = 524288,
+        XYQuad = 1048576,
+        Head = 2097152,
+        Tail = 4194304,
+    }
+
+    internal sealed class MdxMaterial
+    {
+        public int PriorityPlane;
+        public int RenderMode;
+        public MdxLayer[] Layers;
+    }
+
+    internal sealed class MdxLayer
+    {
+        public MdxFilterMode FilterMode;
+        public MdxShadingFlags Shading;
+        public int TextureId;
+        public int TVertexAnimId = -1;
+        public int CoordId;
+        public float Alpha = 1f;
+        public MdxTrack<int> TextureIdTrack;
+        public MdxTrack<float> AlphaTrack;
+    }
+
+    internal sealed class MdxTextureAnim
+    {
+        public MdxTrack<Vector3> Translation;
+        public MdxTrack<Quaternion> Rotation;
+        public MdxTrack<Vector3> Scaling;
+    }
+
+    internal sealed class MdxGeoset
+    {
+        public Vector3[] Vertices;
+        public Vector3[] Normals;
+        public ushort[] Faces;
+        public byte[] VertexGroup;
+        public int[][] Groups;
+        public int[] UniqueBones = Array.Empty<int>();
+        public Vector2[][] UvSets;
+        public int MaterialId;
+        public Vector3 MinimumExtent;
+        public Vector3 MaximumExtent;
+        public float BoundsRadius;
+        public Vector3 VertexMin;
+        public Vector3 VertexMax;
+        public bool HasVertexBounds;
+    }
+
+    internal sealed class MdxGeosetAnim
+    {
+        public float Alpha = 1f;
+        public int Flags;
+        public Vector3 Color = Vector3.One;
+        public int GeosetId = -1;
+        public MdxTrack<float> AlphaTrack;
+        public MdxTrack<Vector3> ColorTrack;
+    }
+
+    internal sealed class MdxNode
+    {
+        public string Name;
+        public int ObjectId = -1;
+        public int ParentId = -1;
+        public MdxNodeFlags Flags;
+        public Vector3 PivotPoint;
+        public MdxTrack<Vector3> Translation;
+        public MdxTrack<Quaternion> Rotation;
+        public MdxTrack<Vector3> Scaling;
+        public int GeosetId = -1;
+        public int GeosetAnimId = -1;
+    }
+
+    internal struct MdxUvAnim
+    {
+        public int Start;
+        public int End;
+        public int Repeat;
+    }
+
+    internal sealed class MdxParticleEmitter2
+    {
+        public MdxNode Node;
+        public float Speed;
+        public float Variation;
+        public float Latitude;
+        public float Gravity;
+        public float LifeSpan;
+        public float EmissionRate;
+        public float Width;
+        public float Length;
+        public int FilterMode;
+        public int Rows = 1;
+        public int Columns = 1;
+        public bool EmitsHead;
+        public bool EmitsTail;
+        public float TailLength;
+        public float Time = 0.5f;
+        public Vector3 SegColor0, SegColor1, SegColor2;
+        public byte Alpha0, Alpha1, Alpha2;
+        public float Scale0, Scale1, Scale2;
+        public MdxUvAnim LifeSpanUvAnim;
+        public MdxUvAnim DecayUvAnim;
+        public MdxUvAnim TailUvAnim;
+        public MdxUvAnim TailDecayUvAnim;
+        public int TextureId = -1;
+        public bool Squirt;
+        public int PriorityPlane;
+        public int ReplaceableId;
+        public MdxTrack<float> VisibilityTrack;
+        public MdxTrack<float> EmissionRateTrack;
+        public MdxTrack<float> WidthTrack;
+        public MdxTrack<float> LengthTrack;
+        public MdxTrack<float> SpeedTrack;
+        public MdxTrack<float> LatitudeTrack;
+        public MdxTrack<float> GravityTrack;
+        public MdxTrack<float> VariationTrack;
+    }
+
+    internal sealed class MdxRibbonEmitter
+    {
+        public MdxNode Node;
+        public float HeightAbove;
+        public float HeightBelow;
+        public float Alpha = 1f;
+        public Vector3 Color = Vector3.One;
+        public float LifeSpan;
+        public int TextureSlot;
+        public int EmissionRate;
+        public int Rows = 1;
+        public int Columns = 1;
+        public int MaterialId = -1;
+        public float Gravity;
+        public MdxTrack<float> VisibilityTrack;
+        public MdxTrack<float> HeightAboveTrack;
+        public MdxTrack<float> HeightBelowTrack;
+        public MdxTrack<float> AlphaTrack;
+        public MdxTrack<Vector3> ColorTrack;
+        public MdxTrack<int> TextureSlotTrack;
+    }
+}

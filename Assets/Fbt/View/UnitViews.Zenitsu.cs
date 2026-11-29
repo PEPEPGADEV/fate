@@ -10,15 +10,22 @@ namespace Fbt.View
         // Created by ChatGPT/Codex: matches the imported Harpy RenderSound event used by each lightning root.
         const int MaxLightningVoices = 20;
         readonly List<AudioSource> lightningPool = new List<AudioSource>();
+        readonly List<AudioLowPassFilter> lightningLowPassPool = new List<AudioLowPassFilter>();
+        readonly List<int> lightningOwners = new List<int>();
         int nextLightningVoice;
 
         AudioSource CreateLightningVoice()
         {
-            var source = new GameObject("Combo lightning sound").AddComponent<AudioSource>();
-            source.transform.SetParent(transform);
+            var voiceGo = new GameObject("Combo lightning sound");
+            voiceGo.transform.SetParent(transform);
+            var source = voiceGo.AddComponent<AudioSource>();
             source.playOnAwake = false; source.spatialBlend = 1f; source.dopplerLevel = 0f;
             source.rolloffMode = AudioRolloffMode.Linear; source.minDistance = 12f; source.maxDistance = 95f;
+            var lowPass = voiceGo.AddComponent<AudioLowPassFilter>();
+            lowPass.cutoffFrequency = 22000f; lowPass.lowpassResonanceQ = 1.15f; lowPass.enabled = false;
             lightningPool.Add(source);
+            lightningLowPassPool.Add(lowPass);
+            lightningOwners.Add(-1);
             return source;
         }
 
@@ -40,7 +47,7 @@ namespace Fbt.View
             while (lightningPool.Count < MaxLightningVoices) CreateLightningVoice();
         }
 
-        void PlayLightningSound(Vector3 position)
+        void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1)
         {
             string key = "Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5);
             if (!soundClips.TryGetValue(key, out var clip))
@@ -49,13 +56,19 @@ namespace Fbt.View
                 soundClips.Add(key, clip);
             }
             if (clip == null) return;
-            AudioSource source = null;
+            int idx = -1;
             for (int i = 0; i < lightningPool.Count; i++)
-                if (lightningPool[i] != null && !lightningPool[i].isPlaying) { source = lightningPool[i]; break; }
-            if (source == null)
-                source = lightningPool.Count < MaxLightningVoices ? CreateLightningVoice() : lightningPool[nextLightningVoice++ % lightningPool.Count];
+                if (lightningPool[i] != null && !lightningPool[i].isPlaying) { idx = i; break; }
+            if (idx < 0)
+            {
+                if (lightningPool.Count < MaxLightningVoices) { CreateLightningVoice(); idx = lightningPool.Count - 1; }
+                else idx = nextLightningVoice++ % lightningPool.Count;
+            }
+            var source = lightningPool[idx];
+            lightningOwners[idx] = unitId;
             source.transform.position = position;
             source.volume = GameSettings.Current.SfxVolume;
+            ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale);
             source.clip = clip;
             source.Play();
         }
@@ -94,7 +107,7 @@ namespace Fbt.View
             float rate = ZenitsuD.FinisherRate * unit.TimeScale;
             if (e.Animation != null && e.Animation[clip] is AnimationState state)
             {
-                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                if (e.Clip != clip && PlayFromStart(e, clip, rate, unit.TimeScale))
                     state.time = (ZenitsuD.FinisherDelay - unit.LockRemaining) * ZenitsuD.FinisherRate;
                 state.speed = rate;
             }
@@ -159,7 +172,7 @@ namespace Fbt.View
             float rate = 0.7f * unit.TimeScale;
             if (e.Animation != null && e.Animation[clip] is AnimationState state)
             {
-                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                if (e.Clip != clip && PlayFromStart(e, clip, rate, unit.TimeScale))
                     state.time = (ZenitsuE.AirDuration - air.AirRemaining) * 0.7f;
                 state.speed = rate;
             }
@@ -189,6 +202,7 @@ namespace Fbt.View
                     var beam = VfxPlayer.Play(own ? root + "zenitsu_f/zenitsu_range.vpcf" : "particles/main/vfx/warning/zenitsu_f.vpcf", start, Quaternion.identity);
                     if (beam != null)
                     {
+                        beam.BindClock(unit.Id);
                         beam.SetControlPoint(2, own ? start : end, Quaternion.identity);
                         if (own)
                         {
@@ -201,13 +215,17 @@ namespace Fbt.View
                     if (own)
                     {
                         var precast = VfxPlayer.Play(root + "zenitsu_f/zenitsu_precast_a.vpcf", start, Quaternion.identity);
-                        if (precast != null) { precast.SetControlPoint(2, end, Quaternion.identity); e.RouteEffects.Add(precast); }
+                        if (precast != null)
+                        {
+                            precast.BindClock(unit.Id);
+                            precast.SetControlPoint(2, end, Quaternion.identity);
+                            e.RouteEffects.Add(precast);
+                        }
                     }
                     start = end;
                 }
                 e.ShownRouteCount = shown;
             }
-            foreach (var beam in e.RouteEffects) beam.TimeScale = unit.TimeScale;
             if (own && planning && f.Points.Count > 0) RouteCamera = WorldScale.ToWorld(f.Points[f.Points.Count - 1]);
             if (f.LastReleaseTick > e.SeenFRelease)
             {
@@ -241,7 +259,7 @@ namespace Fbt.View
             const string clip = "spell8";
             if (e.Animation?[clip] is AnimationState state)
             {
-                if (e.Clip != clip && PlayFromStart(e, clip, unit.TimeScale)) state.time = ZenitsuF.ReleaseDuration - f.ReleaseRemaining;
+                if (e.Clip != clip && PlayFromStart(e, clip, unit.TimeScale, unit.TimeScale)) state.time = ZenitsuF.ReleaseDuration - f.ReleaseRemaining;
                 state.speed = unit.TimeScale;
             }
             return true;
@@ -294,13 +312,14 @@ namespace Fbt.View
             if (!pulsing) { e.TPulse?.Stop(); e.TPulse = null; }
             else
             {
-                if (e.TPulse == null) e.TPulse = VfxPlayer.Play("particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf",
-                    e.Transform.position, e.Transform.rotation);
-                if (e.TPulse != null)
+                if (e.TPulse == null)
                 {
-                    e.TPulse.TimeScale = unit.TimeScale;
-                    e.TPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                    e.TPulse = VfxPlayer.Play("particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf",
+                        e.Transform.position, e.Transform.rotation);
+                    e.TPulse?.BindClock(unit.Id);
                 }
+                if (e.TPulse != null)
+                    e.TPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
             }
             while (e.DanceHitCount < t.HitTargets.Count)
             {
@@ -315,17 +334,21 @@ namespace Fbt.View
         {
             var g = ZenitsuCombo.Of(unit);
             if (g == null) return false;
+            for (int i = 0; i < lightningPool.Count; i++)
+                if ((lightningOwners[i] == unit.Id || lightningOwners[i] < 0) && lightningPool[i] != null && lightningPool[i].isPlaying)
+                    ViewClock.ApplyBulletTimeAudio(lightningPool[i], null, lightningLowPassPool[i], unit.TimeScale);
             const string root = "particles/main/heroes/zenitsu/";
             bool pulsing = !hidden && unit.IsAlive && unit.Casting == g && g.LastPulseTick >= 0;
             if (!pulsing) { e.ComboPulse?.Stop(); e.ComboPulse = null; }
             else
             {
-                if (e.ComboPulse == null) e.ComboPulse = VfxPlayer.Play(root + "zenitsu_shared/4261000_seal.vpcf", e.Transform.position, e.Transform.rotation);
-                if (e.ComboPulse != null)
+                if (e.ComboPulse == null)
                 {
-                    e.ComboPulse.TimeScale = unit.TimeScale;
-                    e.ComboPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                    e.ComboPulse = VfxPlayer.Play(root + "zenitsu_shared/4261000_seal.vpcf", e.Transform.position, e.Transform.rotation);
+                    e.ComboPulse?.BindClock(unit.Id);
                 }
+                if (e.ComboPulse != null)
+                    e.ComboPulse.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
             }
             if (g.BlinkEvent < e.SeenComboBlink) e.SeenComboBlink = g.BlinkEvent;
             if (g.LastBlastTick > e.SeenComboBlast)
@@ -355,7 +378,7 @@ namespace Fbt.View
                         var at = WorldScale.ToWorld(position);
                         var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, 0.9f, at, Quaternion.identity, destroyImmediate: true);
                         fx?.SetControlPoint(2, at, Quaternion.identity);
-                        PlayLightningSound(at);
+                        PlayLightningSound(at, unit.TimeScale, unit.Id);
                     }
             }
             bool music = GameSettings.Current.MusicEnabled && own && unit.IsAlive && g.Stage >= ThunderComboStage.Cinematic;
@@ -413,7 +436,7 @@ namespace Fbt.View
             if (pose != null && !ZenitsuD.Of(unit).Finishing && e.Animation?[pose] is AnimationState state)
             {
                 float rate = (g.Stage == ThunderComboStage.DashPrecast ? 1.2f : 1f) * unit.TimeScale;
-                if (e.ComboStage != g.Stage || e.Clip != pose) PlayFromStart(e, pose, rate);
+                if (e.ComboStage != g.Stage || e.Clip != pose) PlayFromStart(e, pose, rate, unit.TimeScale);
                 state.speed = rate;
             }
             e.ComboStage = g.Stage;
@@ -451,13 +474,16 @@ namespace Fbt.View
                     if (hidden) previous.Destroy();
                     else
                     {
-                        if (e.ZenitsuEffectPath != chargePath)
+                        if (e.ZenitsuEffectPath == chargePath)
+                            previous.ClockMultiplier = 1f;
+                        else
                             previous.SetControlPoint(2, at.position, at.rotation);
                         previous.Stop();
                     }
                 }
                 e.ZenitsuEffectPath = path;
                 e.ZenitsuEffect = path != null ? VfxPlayer.Play(path, at.position, at.rotation) : null;
+                e.ZenitsuEffect?.BindClock(unit.Id);
                 // Created by ChatGPT/Codex.
                 BindParticleModel(e.ZenitsuEffect, e);
             }
@@ -467,13 +493,16 @@ namespace Fbt.View
             {
                 if (e.ZenitsuEffect != null)
                 {
-                    e.ZenitsuEffect.TimeScale = unit.TimeScale;
+                    e.ZenitsuEffect.ClockMultiplier = 1f;
                     e.ZenitsuEffect.SetControlPoint(2, at.position, at.rotation);
                 }
                 return false;
             }
             string clip = charging || preparing ? "spell9" : routeDash ? "walk" : "spell15";
-            float rate = unit.TimeScale * (dashing ? dash.Clock.Scale : 1f);
+            float clockMultiplier = charging && (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF)
+                ? unit.ResourceGainMultiplier
+                : dashing ? dash.Clock.Scale : 1f;
+            float rate = unit.TimeScale * clockMultiplier;
             // Created by ChatGPT/Codex: F stretches the entire charge pose over its remaining cast after spending D.
             float poseScale = charging && unit.Casting is ZenitsuF f && e.Animation?[clip] != null
                 ? e.Animation[clip].length / f.ChargeCastDuration
@@ -482,7 +511,7 @@ namespace Fbt.View
             if (charging && unit.Casting is ZenitsuCombo g && e.Animation?[clip] != null) poseScale = e.Animation[clip].length / g.CastTime;
             if (e.Animation != null && e.Animation[clip] is AnimationState state)
             {
-                if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                if (e.Clip != clip && PlayFromStart(e, clip, rate * poseScale, unit.TimeScale))
                 {
                     float elapsed = charging ? unit.Casting is ZenitsuF godspeed ? godspeed.ChargeCastDuration - unit.CastRemaining
                         : unit.Casting.CastTime - unit.CastRemaining
@@ -495,7 +524,7 @@ namespace Fbt.View
             }
             if (e.ZenitsuEffect != null)
             {
-                e.ZenitsuEffect.TimeScale = rate;
+                e.ZenitsuEffect.ClockMultiplier = clockMultiplier;
                 e.ZenitsuEffect.SetControlPoint(charging ? 0 : 2, at.position, at.rotation);
             }
             return true;

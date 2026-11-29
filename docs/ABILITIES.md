@@ -196,12 +196,15 @@ their original playback rate.
 - Blink: an attack-move order (A + left click) teleports Ikki toward the point, up to
   `teleport_range` 500, facing it; then `teleport_cooldown` 8 s, during which attack-move is a
   plain move. A Q that dealt damage makes the blink ready at once.
-- View: spell_channel at 1 for the stance, camera noise 30 for 0.7 s at its end (WC3); Q at
-  1.5, W's dash end at 2, E2 at 1.75 while boosted. HUD slot F, state "ШУРА".
-- Not ported: F's effects (the user makes them in Unity),
-  the speed limit 750, the blink's settle out of hulls,
-  once per round (rounds), the combo (ikki_g) applying the boost. WC3's end-of-buff pause
-  and cripple and its speed 950 / blink 600 are mechanics: Dota's kept.
+- View: spell_channel at 1 for the stance with `war3mapimported/supershinythingy.mdx` on right
+  palm (`bone_016`, fallback `bone_010`), camera noise 30 for 0.7 s and triple WC3 burst (`bbb.mdx`
+  1.0 s, `tx_white2.mdx` 0.4 s, `ldqs_tx.mdx` 0.4 s stand + 2.0 s death flipbook) at completion;
+  persistent `avengermissile.mdx` palm trails (`bone_025`, `bone_016`) + WC3 0.20 s moving `"walk"`
+  hero afterimage clones while boosted; `bbb.mdx` + `white-qiquan.mdx` at each blink's departure;
+  Q at 1.5, W's dash end at 2, E2 at 1.75 while boosted. HUD slot F, state "ШУРА".
+- Not ported: WC3 terrain vertex ripple (TerrainDeformationRippleBJ, static map mesh),
+  the speed limit 750, the blink's settle out of hulls.
+  WC3's end-of-buff pause and cripple and its speed 950 / blink 600 are mechanics: Dota's kept.
 
 <!-- Created by ChatGPT/Codex: Dota F-F and its effects, requested 2026-11-10. -->
 ### F-F — boost dash (`IkkiFF`, ikki_f.lua)

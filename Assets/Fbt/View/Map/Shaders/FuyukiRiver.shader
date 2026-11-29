@@ -85,7 +85,7 @@ Shader "Fbt/Map/FuyukiRiver"
                 float thickness = max(0.0, sceneEye - surfEye) * UNITY_TO_FUYUKI;
 
                 float2 p = i.worldXZ;
-                float t = _Time.y;
+                float t = FbtMapTime();
                 float2 drift = _Flow * t;
                 float broad = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - drift * 0.5) / 34.0).r;
                 float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - drift) / 3.1).r;

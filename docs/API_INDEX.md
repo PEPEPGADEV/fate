@@ -537,10 +537,12 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
 static List<VfxPlayer.DrawCall> Collect(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
+static VfxPlayer.BladeRibbon CreateBladeRibbon(Transform bladeBase, Transform bladeTip, string texturePath = "textures/ribbonblur1", float lifeSpan = 0.25f, float emissionRate = 50f, float alpha = 0.6f, float baseLerp = 0.08f, float tipLerp = 1f)
 static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)
 static void Precache(IEnumerable<string> paths)
 static void Precache(string path)
 static void Precache(string path, int count)
+static void PrecacheWc3Texture(string textureStem)
 static void SetControlPointValue(VfxPlayer.Effect effect, int index, Vector3 sourceValue)
 static void StepFrame()
 static ControlPoint ToBoneAttachmentControlPoint(Vector3 position, Quaternion rotation)
@@ -551,10 +553,12 @@ static Vector3 ToUnity(Vector3 s)
 ### VfxPlayer.Effect
 ```csharp
 bool IsAlive { get; }
+float Scale { get; set; }
 void Destroy()
 void SetBoneAttachmentControlPoint(int index, Vector3 position, Quaternion rotation)
 void SetControlPoint(int index, Vector3 position, Quaternion rotation)
 void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInstance = null)
+void SetSequence(int index)
 void Stop()
 ```
 
@@ -573,6 +577,35 @@ static Vector3 ToWorldFlat(Vector2 p)
 ```csharp
 static Function Create(string className, Kv kv, int behaviorVersion)
 static bool IsSupported(string className)
+```
+
+### MdxDefinition
+```csharp
+static MdxDefinition Parse(string path, byte[] data)
+int GeosetCount { get; }
+int ParticleEmitter2Count { get; }
+int RibbonEmitterCount { get; }
+```
+
+### MdxInstance
+```csharp
+string ActiveSequenceName { get; }
+int LiveParticleCount { get; }
+float Scale { get; set; }
+void EndCap()
+void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
+void Reset(int seed)
+void SetPosition(Vector3 sourcePosition)
+void SetSequence(int sequenceIndex)
+void SetTransform(in ControlPoint cp)
+void Step(float dt)
+```
+
+### MdxPath
+```csharp
+static bool IsMdx(string path)
+static string Normalize(string path)
+static string StripExtension(string path)
 ```
 
 ### ParticleSystem

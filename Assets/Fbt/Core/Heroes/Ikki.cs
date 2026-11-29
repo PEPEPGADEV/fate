@@ -336,6 +336,7 @@ namespace Fbt.Core
             var p = sim.ProjectileOf(caster, Marker);
             sim.DestroyProjectile(p);
             caster.Position = sim.ClampBlink(caster.Position, p.Position);
+            caster.LastTeleportTick = sim.Tick;
             Simulation.Face(caster, p.Direction, instant: true);
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTimeFor(caster), DefenseAngle, ParryKind.None, this);
         }
@@ -421,7 +422,11 @@ namespace Fbt.Core
         {
             if (sim.Rounds.Enabled && !sim.Wtf) Used = true;
             var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, EffectiveDuration(caster));
-            if (boost != null) boost.SourceAbility = caster.abilities.IndexOf(this);
+            if (boost != null)
+            {
+                boost.SourceAbility = caster.abilities.IndexOf(this);
+                boost.ResetBlink();
+            }
         }
 
         internal override bool HasSnapshotState => Used;
@@ -467,6 +472,14 @@ namespace Fbt.Core
             Simulation.Face(Parent, direction, instant: true);
             BlinkReadyAt = Remaining - Boost.TeleportCooldown;
             return true;
+        }
+
+        public void RefreshDuration(float duration)
+        {
+            if (duration <= Remaining) return;
+            if (BlinkReady) BlinkReadyAt = float.PositiveInfinity;
+            else BlinkReadyAt += duration - Remaining;
+            Remaining = duration;
         }
 
         /// <summary>Lua ikki_q: a Q that dealt damage clears teleport_end_time.</summary>

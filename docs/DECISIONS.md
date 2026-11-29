@@ -40,7 +40,9 @@ entry. Read before re-opening a settled question.
 - 2026-11-11 — Play the Dota addon's original Ikki clips from the drawn units. Reuse
   the existing visual events and keep F-F's successful contacts in its snapshot state
   to play the original victim sounds even if a render frame misses the end of the dash.
-  Preserve the sample pitch and volume. Adapt Dota's 3D attenuation to the arena's Unity
+  Preserve the sample pitch and volume at normal speed (under slow-motion time scales,
+  `ViewClock.ApplyBulletTimeAudio` applies a `[0.82..1.0]` bullet-time pitch floor and
+  logarithmic `AudioLowPassFilter`; see 2026-11-29). Adapt Dota's 3D attenuation to the arena's Unity
   scale and camera height. D's proc audio follows the same visibility check as its burst.
 
 <!-- Created by ChatGPT/Codex. -->
@@ -150,7 +152,9 @@ entry. Read before re-opening a settled question.
   shaped like our Q (sector, frontal defense) with W's damage and stun, as the user asked.
   (WC3's circle 325 around a point ahead: the user prefers the Q sector.)
 - 2026-11-08 — Camera shake follows Blizzard.j CameraSetEQNoiseForPlayer: offset up to
-  2 × magnitude game units, a new one every frame, own player only (FollowCamera.Shake).
+  2 × magnitude game units, sampled at 60 Hz on `ViewClock.GlobalTimeScale` (originally every
+  render frame on `Time.time`; updated 2026-11-29 so 240 FPS and `IkkiCombo` time-slow stay
+  consistent), own player only (`FollowCamera.Shake`).
   Taken from memory of Blizzard.j, which the map file does not contain; the user checks the feel.
 - 2026-11-08 — Projectiles are ported only as far as Ikki E's marker needs: straight flight,
   a slow after a distance, end by distance or lifetime, death with the source. Hits, defenses,
@@ -172,8 +176,9 @@ entry. Read before re-opening a settled question.
   reset by a Q hit (both), no end-of-buff penalty (WC3: a 0.5 s pause and a cripple when it
   ends). Staging from WC3: stance 1.5 s (Dota 2), camera noise 30 for 0.7 s, boosted Q strike
   0.24 / pause 0.12 / rate 1.5, W dash-end pause 0.06 / rate 2, E2 strike 0.18 / pause 0.12 /
-  rate 1.75 (Dota: E2 0.22, pauses 0.1, rates 2). F's effects are the user's own Unity
-  particles; the view has empty hooks (`AbilityVisual.BoostEffect`, `AbilityVisual.BlinkEffect`).
+  rate 1.75 (Dota: E2 0.22, pauses 0.1, rates 2). F's visuals now use the native WC3 `.mdx` port
+  and pooled 0.20 s walk afterimages (see the 2026-11-29 WC3 `.mdx` decision below; generic
+  `AbilityVisual.BoostEffect` and `AbilityVisual.BlinkEffect` hooks remain available for other boosts).
   Attack-move is its own order kind (`OrderKind.AttackMove`, A + left click), a plain move
   while nothing consumes it. F-F swaps into F while boosted (see its own decision). Stats from buffs come from
   modifiers (`Modifier.AgilityBonus`, `Modifier.MoveSpeedAbsolute`); a boosted cast time comes
@@ -830,3 +835,70 @@ entry. Read before re-opening a settled question.
     pooled `ParticleBuffer` custom columns. (Rejected: `isReadable = false` on source `.asset` map meshes —
     breaks Editor `FuyukiNavBaker`, `FuyukiStairsBuilder`, and `FuyukiGroundBaker`; R8 format on
     `tex_066.png` — swizzles `.g = 0` in `Assets/Fbt/View/Map/Shaders/FuyukiGround.shader`.)
+
+- 2026-11-29 — Native Warcraft 3 classic SD `.mdx` VFX runtime + on-demand importer, starting with
+  Ikki F (`MdxDefinition`, `MdxInstance`, `MdxParser`, `Wc3MdxImporter`, `Wc3CascReader`,
+  `Wc3BlpDecoder`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `VfxPlayer`, `UnitViews`, `Wc3MdxTests`):
+  - **Runtime & URP integration**: pure C# MDX binary parser and CPU simulator in `Assets/Fbt/Vfx/Wc3`
+    (`Fbt.Vfx`, `noEngineReferences`) covering classic geosets, geoset-anim alpha/RGB color, UV
+    texture animations, node hierarchies with topological parent-before-child ordering and
+    billboarded/axis-locked pivots, sequence-scoped keyframe interpolation (step, linear, Hermite,
+    Bezier, quaternion squad with strict per-sequence isolation so out-of-sequence keys fall back to
+    defaults rather than clamping), birth/stand/death lifecycle (`MdxInstance.EndCap`), and classic
+    particleemitter2 + ribbon emitters. Active geoset triangles, particle quads, and ribbon strips
+    stream as `Wc3Vertex` records into `VfxPlayer`'s per-camera `GraphicsBuffer` and render through
+    `Assets/Fbt/View/Vfx/Wc3Mdx.shader` inside `VfxRenderFeature` in exact back-to-front camera
+    order alongside `.vpcf` effects, with zero per-effect `GameObject` or `Mesh` allocations.
+    (Rejected: offline `.mdx` → Unity Shuriken/Prefab conversion — loses sequence-scoped
+    birth/stand/death transitions, multi-bone animated geoset bursts, UV matrices, and 3-segment
+    particle curves.)
+  - **Importer (`Fbt/VFX/Import WC3 Effects`)**: `Wc3MdxImporter` discovers `.mdx` paths referenced
+    by `AbilityVisual` and `UnitViews`, resolves models and `.blp`/`.dds`/`.tga` textures from the
+    unpacked WC3 map (env FBT_WC3_MAP, honoring WC3 root/war3mapImported overrides) and local
+    Reforged classic CASC (env FBT_WC3_CASC via `Wc3CascReader` mounting `war3.w3mod` TVFS + BLTE),
+    decodes textures to `.png` (`alphaIsTransparency = false`, top-down UV parity) under
+    `Assets/Art/VfxWc3/Resources/wc3`, and writes `Assets/Art/VfxWc3/wc3_coverage.txt`.
+  - **Ikki F VFX (WC3 Trig_YH_F & Trig_YH_F_Duang)**: WC3 effects scale by `VfxPlayer.Wc3UnitScale`
+    (`0.65f`, matching the WC3-to-FBT world ratio), and `Assets/Fbt/View/Vfx/Wc3Mdx.shader` lifts
+    midtone texture energy and alpha fade curves on additive/blend modes to compensate WC3's
+    Gamma-space authoring against URP Linear `sRGB` decode and tonemapping. Cast start attaches
+    `supershinythingy.mdx` to Ikki's right palm (`bone_016`, fallback `bone_010`, scale `0.75`,
+    immediate `Effect.Stop`, destroyed if interrupted or rolled back); completion spawns `bbb.mdx`
+    (scale 1.35, `Effect.Stop` at 1.0 s), `tx_white2.mdx` (scale 2.25, `Effect.Stop` at 0.4 s), and
+    `ldqs_tx.mdx` (scale 1.55, `Effect.Stop` at 0.4 s so its full 2.0 s 20-frame Death flipbook
+    dissipates smoothly — WC3 UnitApplyTimedLife kills the dummy rather than removing it, and
+    `ldqs_tx.mdx`'s base smoke geoset fades to alpha 0 by frame 5000 before its bone's late scale);
+    active `CombatBoostModifier` (`CombatBoostModifier.RefreshDuration` preserving blink cooldown across
+    `IkkiCombo` refreshes) attaches `avengermissile.mdx` (scale 1.0) to both palms (`bone_025`,
+    `bone_016`, ending via `Effect.Stop` tracked in `UnitViews` timed effects for invisibility/rebind
+    cleanup) plus pooled WC3 0.20 s moving `"walk"` afterimage clones (`UnitViews.SpawnIkkiAfterimage`,
+    alpha `130/255`, 0.10 s walk step then frozen pose, `-10/255` per 0.08 s fade; rejected Dota's
+    `ikki_shura_afterimage.vpcf` which emitted 36 clones/s frozen at frame 0 into a dense smear);
+    each attack-move blink spawns `bbb.mdx` (scale 1.18) and `white-qiquan.mdx` (scale 1.02, `+5`
+    WC3 u height) with `Effect.Stop` at 1.0 s at departure.
+- 2026-11-29 — Ikki sword blade ribbon (`Wc3RibbonTrail`, `VfxPlayer.BladeRibbon`,
+  `UnitViews.ShowIkkiSwordRibbon`): ports the RIBB emitter attached to `bone_weapon` in WC3
+  `htyh2222.mdx` (`Textures\RibbonBlur1.blp`, white `MdxFilterMode.Additive`, `Alpha = 0.6`,
+  `EmissionRate = 50`, keyed by KRVS on swing clips `attack_1/2`, `spell_one/two/three/four/ready`,
+  `spell_channel_two` from `0.198`, `spell_channel_three`, `new_3`). Sampled directly from
+  `attach_sword`..`attach_sword1` (`[0.08..1.0]` matching the MDX blade span) and rendered through
+  `VfxPlayer`'s existing `Fbt/Wc3Mdx` pass with teleport/blink strip breaks and age-based UV fade.
+  Because `htyh2222.mdx` stores `LifeSpan = 0.0` in its RIBB chunk (invisible literally), we use
+  `0.25 s`, matching the `0.30 s` sword trails on other WC3 map sword heroes.
+- 2026-11-29 — Unified presentation time scaling (`ViewClock`, `VfxPlayer.UnitClockResolver`,
+  `Effect.BindClock`, `SceneModelObject.UnitTimeScale`, `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`):
+  matching Dota's ParticleRegistry + SimulationClock, every gameplay `.vpcf` and WC3 `.mdx`
+  effect binds its clock owner id via `Effect.BindClock` so one-shots, looping effects, and
+  lingering `Effect.Stop` endcaps / `.mdx` Death sequences all track dynamic `Unit.TimeScale`,
+  `Simulation.GlobalTimeScale`, `AttackClock`, and `Unit.ResourceGainMultiplier` changes without GC
+  allocations or stale `Unit` references across predicted/remote switches. `SceneModelObject`
+  divides `AnimationState.speed` by `SceneModelObject.UnitTimeScale` to avoid `TimeScale²` double
+  scaling in `RenderModels`. `UnitViews` replaces wall-clock `Time.time` deadlines with remaining
+  unit-clock timers (`Entry.ActionRemaining`, `Entry.KiritsuguHideRemaining`), updates active action
+  and `UnitViews.PlayOut` clip speeds, crossfades (`ViewClock.ScaledCrossFade`), unit-clock walk thresholds,
+  and bullet-time 3D combat audio (`ViewClock.ApplyBulletTimeAudio`: gentle `[0.82..1.0]` pitch + logarithmic
+  `AudioLowPassFilter` muffle down to `1500 Hz`, isolated on a child `"Audio"` object away from 2D combo music)
+  every frame; `FollowCamera` uses `Time.unscaledDeltaTime` for viewer follow/occluder fade responsiveness
+  while scaling 60 Hz camera shake, `MapSky` transitions, and monotonic `_FbtMapTime` map foliage/water shaders
+  by `ViewClock.GlobalTimeScale`. (Rejected: raw `AudioSource.pitch = scale` — drops voices/slashes by 2+
+  octaves into a demonic growl at `0.20x`.)

@@ -57,7 +57,7 @@ Shader "Fbt/Map/WaterSimple"
             half4 Frag(Varyings i) : SV_Target
             {
                 float2 p = i.fuyukiXZ;
-                float t = _Time.y;
+                float t = FbtMapTime();
                 float3 first = UnpackNormal(SAMPLE_TEXTURE2D(_Ripples, sampler_Ripples, p * 0.11 + t * float2(0.012, 0.008)));
                 float3 second = UnpackNormal(SAMPLE_TEXTURE2D(_Ripples, sampler_Ripples, p * 0.23 - t * float2(0.009, 0.014)));
                 float3 nTS = normalize(first + second);

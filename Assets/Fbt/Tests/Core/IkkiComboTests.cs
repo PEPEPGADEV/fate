@@ -54,6 +54,79 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void G_RefreshAfterExpiredBlinkCooldown_KeepsBlinkReady()
+        {
+            ActivateBoost();
+            Run(10.0);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(0f, 500f))));
+            Assert.AreEqual(new Vector2(0f, 500f), ikki.Position);
+            var boost = CombatBoostModifier.Of(ikki);
+            Assert.IsFalse(boost.BlinkReady);
+
+            // Wait past the 8 s blink cooldown so BlinkReady is true with ~11.5 s boost remaining.
+            Run(8.5);
+            Assert.IsTrue(boost.BlinkReady);
+            Assert.AreEqual(0f, boost.BlinkCooldownRemaining, 1e-4f);
+
+            // Casting G refreshes Remaining to 30 s without re-locking blink for 18+ s.
+            Assert.IsTrue(CastG());
+            Assert.That(boost.Remaining, Is.EqualTo(30f).Within(0.1f));
+            Assert.IsTrue(boost.BlinkReady);
+            Assert.AreEqual(0f, boost.BlinkCooldownRemaining, 1e-4f);
+
+            Run(Combo.CastTime + 0.05);
+            var target = ikki.Position + new Vector2(300f, 0f);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(target)));
+            Assert.AreEqual(target, ikki.Position);
+        }
+
+        [Test]
+        public void G_RefreshDuringActiveBlinkCooldown_PreservesRemainingBlinkCooldown()
+        {
+            ActivateBoost();
+            Run(10.0);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(0f, 500f))));
+            var boost = CombatBoostModifier.Of(ikki);
+            Assert.That(boost.BlinkCooldownRemaining, Is.EqualTo(8f).Within(0.05f));
+
+            Run(3.0);
+            float cdBefore = boost.BlinkCooldownRemaining;
+            Assert.That(cdBefore, Is.EqualTo(5f).Within(0.1f));
+
+            Assert.IsTrue(CastG());
+            Assert.That(boost.Remaining, Is.EqualTo(30f).Within(0.1f));
+            Assert.IsFalse(boost.BlinkReady);
+            Assert.That(boost.BlinkCooldownRemaining, Is.EqualTo(cdBefore).Within(1e-4f));
+        }
+
+        [Test]
+        public void Wtf_RecastingIkkiFWhileBlinkOnCooldown_ResetsBlinkReady()
+        {
+            sim.Wtf = true;
+            sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f));
+            ActivateBoost();
+            var boost = CombatBoostModifier.Of(ikki);
+            Assert.IsNotNull(boost);
+
+            var firstDest = ikki.Position + new Vector2(0f, 400f);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(firstDest)));
+            Assert.AreEqual(firstDest, ikki.Position);
+            Assert.IsFalse(boost.BlinkReady);
+            Assert.Greater(boost.BlinkCooldownRemaining, 7f);
+
+            // In Rounds + Wtf without IkkiRelic, slot 4 stays IkkiF while boosted; recasting F resets blink.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Assert.IsInstanceOf<IkkiF>(ikki.Casting);
+            Run(IkkiF.StanceTime + 0.05);
+
+            Assert.IsTrue(boost.BlinkReady);
+            Assert.AreEqual(0f, boost.BlinkCooldownRemaining, 1e-4f);
+            var secondDest = ikki.Position + new Vector2(300f, 0f);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(secondDest)));
+            Assert.AreEqual(secondDest, ikki.Position);
+        }
+
+        [Test]
         public void G_StartsCooldownOnCastStart_PreservesElapsedTimeOnExecute_AndBlocksStunAndKnockback()
         {
             ActivateBoost();

@@ -57,7 +57,7 @@ Shader "Fbt/Map/FuyukiSea"
             half4 Frag(Varyings i) : SV_Target
             {
                 float2 p = i.fuyukiXZ;
-                float t = _Time.y;
+                float t = FbtMapTime();
                 float3 a = UnpackNormal(SAMPLE_TEXTURE2D(_WaveA, sampler_WaveA, p * 0.031 + float2(t * 0.011, t * 0.006)));
                 float3 b = UnpackNormal(SAMPLE_TEXTURE2D(_WaveB, sampler_WaveB, p * 0.057 + float2(-t * 0.008, t * 0.010)));
                 float3 nTS = normalize(lerp(a, b, 0.5));

@@ -39,12 +39,12 @@ namespace Fbt.View
             {
                 var overhead = e.Transform.position + Vector3.up * (e.HeadHeight + 0.35f);
                 if (e.KiritsuguMark == null || !e.KiritsuguMark.IsAlive)
-                    e.KiritsuguMark = VfxPlayer.Play(AbilityVisual.KiritsuguMarkEffect, overhead, Quaternion.identity);
-                if (e.KiritsuguMark != null)
                 {
-                    e.KiritsuguMark.TimeScale = unit.TimeScale;
-                    e.KiritsuguMark.SetControlPoint(0, overhead, Quaternion.identity);
+                    e.KiritsuguMark = VfxPlayer.Play(AbilityVisual.KiritsuguMarkEffect, overhead, Quaternion.identity);
+                    e.KiritsuguMark?.BindClock(unit.Id);
                 }
+                if (e.KiritsuguMark != null)
+                    e.KiritsuguMark.SetControlPoint(0, overhead, Quaternion.identity);
             }
             else if (e.KiritsuguMark != null)
             {
@@ -54,12 +54,12 @@ namespace Fbt.View
             }
         }
 
-        bool ShowMasterAndCompanions(Entry e, Simulation drawnWorld, Unit unit, bool localOwned, bool hidden, Unit viewer, float speed)
+        bool ShowMasterAndCompanions(Entry e, Simulation drawnWorld, Unit unit, bool localOwned, bool hidden, Unit viewer, float unitSpeed)
         {
             if (unit.Kind == UnitKind.Summon && unit.Loadout == Loadouts.HeraclesSummon)
                 return ShowHeraclesSummon(e, drawnWorld, unit, localOwned, hidden);
             if (unit.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy)
-                return ShowHeroDecoy(e, drawnWorld, unit, hidden, speed);
+                return ShowHeroDecoy(e, drawnWorld, unit, hidden, unitSpeed);
             if (unit.Kind != UnitKind.Master) return false;
 
             var hero = drawnWorld.GetHero(unit);
@@ -85,6 +85,7 @@ namespace Fbt.View
                         var fx = VfxPlayer.Play(AbilityVisual.SealQPreviewEffect, dest, rot);
                         if (fx != null)
                         {
+                            fx.BindClock(hero.Id);
                             BindParticleModel(fx, heroEntry);
                             fx.SetControlPoint(0, dest, rot);
                             fx.SetControlPoint(1, dest, rot);
@@ -161,17 +162,17 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         // kiritsugu_f.lua KIRITSUGU_DASH_HIDE_SOURCE: hide caster mesh 0.03s so the afterimage trail leads his arrival.
-                        e.KiritsuguHideUntil = Time.time + 0.03f;
+                        e.KiritsuguHideRemaining = 0.03f;
                         PlaySound(e, "Masters/kiritsugu_f");
-                        var dashFx = SpawnTimed(AbilityVisual.KiritsuguDashEffect, unit, unit.Id, e.Transform, 1.0f, e.Transform.position, e.Transform.rotation);
+                        var dashFx = SpawnTimed(AbilityVisual.KiritsuguDashEffect, unit, unit.Id, e.Transform, 1.0f, e.Transform.position, e.Transform.rotation, followDashClock: true);
                         if (dashFx != null)
                         {
                             BindParticleModel(dashFx, e);
                             dashFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
                             dashFx.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
                         }
-                        if (!ks.IsAmbush) PlayFromStart(e, "spell_5", (1.33f / 1.1f) * unit.TimeScale);
-                        else PlayFromStart(e, "spell_7", 0f);
+                        if (!ks.IsAmbush) PlayFromStart(e, "spell_5", (1.33f / 1.1f) * unit.TimeScale, unit.TimeScale);
+                        else PlayFromStart(e, "spell_7", 0f, unit.TimeScale);
                     }
                 }
                 if (ks.ShotEvent > e.SeenKiritsuguShot)
@@ -206,7 +207,7 @@ namespace Fbt.View
                 {
                     if (unit.Casting == ks && ks.IsAmbush)
                     {
-                        if (e.Clip != "spell_7") PlayFromStart(e, "spell_7", 0f);
+                        if (e.Clip != "spell_7") PlayFromStart(e, "spell_7", 0f, unit.TimeScale);
                         if (e.Animation?["spell_7"] is AnimationState st) { st.time = 0f; st.speed = 0f; }
                         return true;
                     }
@@ -214,7 +215,7 @@ namespace Fbt.View
                     float kRate = (kClip == "spell_5" ? 1.33f / 1.1f : 1f) * unit.TimeScale;
                     if (e.Animation?[kClip] is AnimationState kSt)
                     {
-                        if (e.Clip != kClip) PlayFromStart(e, kClip, kRate);
+                        if (e.Clip != kClip) PlayFromStart(e, kClip, kRate, unit.TimeScale);
                         kSt.speed = kRate;
                         return true;
                     }
@@ -236,7 +237,7 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         PlaySound(e, rb.StonesMode ? "Masters/rin_f_gem_voice" : "Masters/rin_f_voice");
-                        PlayFromStart(e, "rin2", 0.8f * unit.TimeScale);
+                        PlayFromStart(e, "rin2", 0.8f * unit.TimeScale, unit.TimeScale);
                     }
                 }
                 if (rb.ShotEvent > e.SeenRinShot)
@@ -268,7 +269,7 @@ namespace Fbt.View
                     if (elapsed < RinBarrage.JumpDuration)
                     {
                         e.SeenRinAnimCycle = -1;
-                        Play(e, "rin2", 0.8f * unit.TimeScale);
+                        Play(e, "rin2", 0.8f * unit.TimeScale, unit.TimeScale);
                     }
                     else if (rb.StonesMode)
                     {
@@ -277,9 +278,9 @@ namespace Fbt.View
                         if (e.SeenRinAnimCycle != 10 || e.Clip != "rin_stones")
                         {
                             e.SeenRinAnimCycle = 10;
-                            PlayFromStart(e, "rin_stones", stonesRate);
+                            PlayFromStart(e, "rin_stones", stonesRate, unit.TimeScale);
                         }
-                        else Play(e, "rin_stones", stonesRate);
+                        else Play(e, "rin_stones", stonesRate, unit.TimeScale);
                     }
                     else
                     {
@@ -291,7 +292,7 @@ namespace Fbt.View
                         if (e.SeenRinAnimCycle != cycle || e.Clip != "rin_shot")
                         {
                             e.SeenRinAnimCycle = cycle;
-                            PlayFromStart(e, "rin_shot", shotRate);
+                            PlayFromStart(e, "rin_shot", shotRate, unit.TimeScale);
                         }
                         else if (e.Animation?["rin_shot"] is AnimationState rs)
                         {
@@ -315,18 +316,18 @@ namespace Fbt.View
                 if (ib.CastStartEvent > e.SeenIlyaStart)
                 {
                     e.SeenIlyaStart = ib.CastStartEvent;
-                    if (!hidden) PlayFromStart(e, "iliya_spell", ilyaRate);
+                    if (!hidden) PlayFromStart(e, "iliya_spell", ilyaRate, unit.TimeScale);
                 }
                 bool fxOn = ib.CastFxActive && heroVisible;
                 if (fxOn)
                 {
                     if (e.IlyaCastFx == null || !e.IlyaCastFx.IsAlive)
-                        e.IlyaCastFx = VfxPlayer.Play(AbilityVisual.IlyaCastEffect, heroEntry.Transform.position, heroEntry.Transform.rotation);
-                    if (e.IlyaCastFx != null)
                     {
-                        e.IlyaCastFx.TimeScale = unit.TimeScale;
-                        e.IlyaCastFx.SetControlPoint(0, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                        e.IlyaCastFx = VfxPlayer.Play(AbilityVisual.IlyaCastEffect, heroEntry.Transform.position, heroEntry.Transform.rotation);
+                        e.IlyaCastFx?.BindClock(unit.Id);
                     }
+                    if (e.IlyaCastFx != null)
+                        e.IlyaCastFx.SetControlPoint(0, heroEntry.Transform.position, heroEntry.Transform.rotation);
                 }
                 else if (e.IlyaCastFx != null)
                 {
@@ -342,7 +343,7 @@ namespace Fbt.View
                 }
                 if (unit.MasterState == MasterState.Active && unit.Casting == ib)
                 {
-                    Play(e, "iliya_spell", ilyaRate);
+                    Play(e, "iliya_spell", ilyaRate, unit.TimeScale);
                     return true;
                 }
             }
@@ -376,7 +377,7 @@ namespace Fbt.View
                 }
                 if (unit.MasterState == MasterState.LenLastStand)
                 {
-                    Play(e, "spell14", MasterCore.LenLastStandRate * unit.TimeScale);
+                    Play(e, "spell14", MasterCore.LenLastStandRate * unit.TimeScale, unit.TimeScale);
                     return true;
                 }
                 if (LenCatDash.Of(unit) is LenCatDash lcd)
@@ -395,7 +396,7 @@ namespace Fbt.View
                             var startPos = WorldScale.ToWorld(lcd.DashStartPosition);
                             var dir = new Vector3(lcd.Direction.X, 0f, lcd.Direction.Y);
                             var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : e.Transform.rotation;
-                            SpawnTimed(AbilityVisual.LenDashEffect, unit, -1, null, 2f, startPos, rot);
+                            SpawnTimed(AbilityVisual.LenDashEffect, unit, -1, null, 2f, startPos, rot, followDashClock: true);
                         }
                     }
                     if (lcd.CatHitEvent > e.SeenLenCatHit)
@@ -412,7 +413,7 @@ namespace Fbt.View
                         e.SeenLenPause = lcd.PauseEvent;
                         if (!hidden)
                         {
-                            PlayFromStart(e, "spell1", unit.TimeScale);
+                            PlayFromStart(e, "spell1", unit.TimeScale, unit.TimeScale);
                             SpawnTimed(AbilityVisual.LenSweepEffect, unit, unit.Id, e.Transform, 1.5f, e.Transform.position, e.Transform.rotation);
                         }
                     }
@@ -423,7 +424,7 @@ namespace Fbt.View
                         {
                             PlaySound(e, Random.Range(0, 2) == 0 ? "Masters/len_f_attack_1" : "Masters/len_f_attack_2");
                             PlaySound(e, "Masters/len_f_attack_3");
-                            PlayFromStart(e, "spell14", 0.5f * unit.TimeScale);
+                            PlayFromStart(e, "spell14", 0.5f * unit.TimeScale, unit.TimeScale);
                         }
                     }
                     if (lcd.TrapHitEvent > e.SeenLenTrapHit)
@@ -443,9 +444,9 @@ namespace Fbt.View
                     if (unit.MasterState == MasterState.Active && lcd.Stage != LenDashStage.None)
                     {
                         float dashScale = unit.Dash?.Clock.Scale ?? 1f;
-                        if (lcd.Stage == LenDashStage.CatDash) Play(e, "walk", 0.5f * unit.TimeScale * dashScale);
-                        else if (lcd.Stage == LenDashStage.Pause) Play(e, "spell1", unit.TimeScale);
-                        else Play(e, "spell14", 0.5f * unit.TimeScale * dashScale);
+                        if (lcd.Stage == LenDashStage.CatDash) Play(e, "walk", 0.5f * unit.TimeScale * dashScale, unit.TimeScale);
+                        else if (lcd.Stage == LenDashStage.Pause) Play(e, "spell1", unit.TimeScale, unit.TimeScale);
+                        else Play(e, "spell14", 0.5f * unit.TimeScale * dashScale, unit.TimeScale);
                         return true;
                     }
                 }
@@ -473,14 +474,12 @@ namespace Fbt.View
                 if (!hidden && (e.HeraclesAppearFx == null || !e.HeraclesAppearFx.IsAlive))
                 {
                     e.HeraclesAppearFx = VfxPlayer.Play(AbilityVisual.HeraclesAppearEffect, e.Transform.position, e.Transform.rotation);
+                    e.HeraclesAppearFx?.BindClock(heracles.Id);
                     BindParticleModel(e.HeraclesAppearFx, e);
                 }
                 if (e.HeraclesAppearFx != null)
-                {
-                    e.HeraclesAppearFx.TimeScale = heracles.TimeScale;
                     e.HeraclesAppearFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-                }
-                Play(e, "stand", heracles.TimeScale);
+                Play(e, "stand", heracles.TimeScale, heracles.TimeScale);
                 e.SeenHeraclesStage = hc.Stage;
                 return true;
             }
@@ -497,20 +496,18 @@ namespace Fbt.View
                 if (!hidden)
                 {
                     PlaySound(e, Random.Range(0, 2) == 0 ? "Masters/pupugus_rage_1" : "Masters/pupugus_rage_2");
-                    PlayFromStart(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale);
+                    PlayFromStart(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale, heracles.TimeScale);
                     e.HeraclesRoarFx?.Destroy();
                     e.HeraclesRoarFx = VfxPlayer.Play(AbilityVisual.HeraclesRoarEffect, e.Transform.position, e.Transform.rotation);
+                    e.HeraclesRoarFx?.BindClock(heracles.Id);
                     if (localOwned) FollowCamera.Shake(16f, 0.8f);
                 }
             }
             if (hc.Stage == HeraclesStage.Roar)
             {
                 if (e.HeraclesRoarFx != null)
-                {
-                    e.HeraclesRoarFx.TimeScale = heracles.TimeScale;
                     e.HeraclesRoarFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-                }
-                Play(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale);
+                Play(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale, heracles.TimeScale);
                 e.SeenHeraclesStage = hc.Stage;
                 return true;
             }
@@ -518,7 +515,7 @@ namespace Fbt.View
 
             if (hc.Stage == HeraclesStage.Charge)
             {
-                Play(e, "spell_two", heracles.TimeScale * (heracles.Dash?.Clock.Scale ?? 1f));
+                Play(e, "spell_two", heracles.TimeScale * (heracles.Dash?.Clock.Scale ?? 1f), heracles.TimeScale);
                 e.SeenHeraclesStage = hc.Stage;
                 return true;
             }
@@ -526,18 +523,16 @@ namespace Fbt.View
             string slamClip = hc.Carried ? "spell_five" : "spell_three";
             if (e.SeenHeraclesStage != hc.Stage && hc.Stage == HeraclesStage.StrikeWindup)
             {
-                PlayFromStart(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale);
+                PlayFromStart(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale, heracles.TimeScale);
                 if (!hidden && hc.Carried)
                 {
                     e.HeraclesChargeFx?.Destroy();
                     e.HeraclesChargeFx = VfxPlayer.Play(AbilityVisual.HeraclesChargeEffect, e.Transform.position, e.Transform.rotation);
+                    e.HeraclesChargeFx?.BindClock(heracles.Id);
                 }
             }
             if (hc.Stage == HeraclesStage.StrikeWindup && e.HeraclesChargeFx != null)
-            {
-                e.HeraclesChargeFx.TimeScale = heracles.TimeScale;
                 e.HeraclesChargeFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-            }
             else if (e.HeraclesChargeFx != null)
             {
                 e.HeraclesChargeFx.Stop();
@@ -560,14 +555,14 @@ namespace Fbt.View
 
             if (e.Animation?[slamClip] is AnimationState sState)
             {
-                if (e.Clip != slamClip) Play(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale);
+                if (e.Clip != slamClip) Play(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale, heracles.TimeScale);
                 sState.speed = HeraclesCharge.StrikeAnimRate * heracles.TimeScale;
             }
             e.SeenHeraclesStage = hc.Stage;
             return true;
         }
 
-        bool ShowHeroDecoy(Entry e, Simulation drawnWorld, Unit decoy, bool hidden, float speed)
+        bool ShowHeroDecoy(Entry e, Simulation drawnWorld, Unit decoy, bool hidden, float unitSpeed)
         {
             if (!decoy.IsAlive || hidden) return false;
             var master = drawnWorld.GetUnit(decoy.OwnerUnitId);
@@ -586,7 +581,7 @@ namespace Fbt.View
                         : ability is ZenitsuCombo zg && zg.CastTime > 0.01f ? st.length / zg.CastTime
                         : vis?.Rate ?? 1f;
                     float rate = poseScale * decoy.TimeScale;
-                    if (e.Clip != clip && PlayFromStart(e, clip, rate))
+                    if (e.Clip != clip && PlayFromStart(e, clip, rate, decoy.TimeScale))
                     {
                         float elapsed = swap.DecoyCastElapsed + Mathf.Max(0f, swap.DecoyDuration - swap.DecoyRemaining);
                         st.time = Mathf.Min(elapsed * poseScale, Mathf.Max(0f, st.length - 0.01f));
@@ -596,7 +591,7 @@ namespace Fbt.View
                     return true;
                 }
             }
-            Play(e, speed > RunThreshold ? "walk" : "stand", decoy.TimeScale);
+            Play(e, unitSpeed > RunThreshold ? "walk" : "stand", decoy.TimeScale, decoy.TimeScale);
             return true;
         }
 

@@ -104,9 +104,10 @@ namespace Fbt.View
               $"и оглушение {ee.StunDuration:0.##} с. Защита врага того же LVL блокирует удар."
             : null;
 
-        // Staging from WC3 Trig_YH_F: paused 1.5 s in the stance (Dota clip spell_channel at 1), then a camera
-        // noise of 30 for 0.7 s. Effects are the user's own Unity particles (DECISIONS.md): Effect at the
-        // stance end, BoostEffect while the buff lasts, BlinkEffect per blink; none exist yet.
+        // Staging from WC3 Trig_YH_F & Trig_YH_F_Duang: paused 1.5 s in the stance (Dota clip spell_channel at 1)
+        // with supershinythingy.mdx on the right hand, then camera noise 30 for 0.7 s, bbb/tx_white2/ldqs_tx ground
+        // bursts, AvengerMissile.mdx on both hands and 0.20 s moving hero afterimages while the buff lasts, and
+        // bbb/white-qiquan bursts at departure on each attack-move blink.
         // shortcut: WC3's end-of-buff 0.5 s pause and cripple are a mechanic the Dota copy dropped; not staged.
         static readonly AbilityVisual IkkiF = new AbilityVisual
         {
@@ -126,6 +127,13 @@ namespace Fbt.View
               $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. A + ЛКМ — блинк до {f.TeleportRange:0} к курсору " +
               $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
             : null;
+
+        public const string IkkiFCastHandEffect = "war3mapimported/supershinythingy.mdx";
+        public const string IkkiFBurstBbbEffect = "war3mapimported/bbb.mdx";
+        public const string IkkiFBurstWhiteEffect = "war3mapimported/tx_white2.mdx";
+        public const string IkkiFBurstEruptEffect = "war3mapimported/ldqs_tx.mdx";
+        public const string IkkiFHandEffect = "abilities/weapons/avengermissile/avengermissile.mdx";
+        public const string IkkiFBlinkRingEffect = "war3mapimported/white-qiquan.mdx";
 
         // Created by ChatGPT/Codex: F-F phases keep one clip; particles are from the Dota addon.
         static readonly AbilityVisual IkkiFF = new AbilityVisual

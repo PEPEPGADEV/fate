@@ -1,0 +1,150 @@
+// URP procedural shader for Warcraft 3 classic SD .mdx effects (geosets, ParticleEmitter2, RibbonEmitter).
+// Reads Wc3Vertex records from _Wc3Vertices starting at _RecordBase, issued by VfxRenderFeature alongside
+// Source 2 spritecards in back-to-front camera order. Simulates in Source/WC3 space (game units, X forward,
+// Y left, Z up) and converts to Unity world space on projection.
+Shader "Fbt/Wc3Mdx"
+{
+    Properties
+    {
+        _MainTex ("Texture", 2D) = "white" {}
+        _SrcBlend ("Src", Float) = 1
+        _DstBlend ("Dst", Float) = 0
+        _ZWrite ("ZWrite", Float) = 1
+        _ZTest ("ZTest", Float) = 4
+        _Cull ("Cull", Float) = 2
+        _WrapMode ("Wrap Mode", Float) = 3
+        _AlphaClip ("Alpha Clip", Float) = 0
+        _IgnoreTexAlpha ("Ignore Tex Alpha", Float) = 0
+        _Unshaded ("Unshaded", Float) = 1
+        _FilterMode ("Filter Mode", Float) = 0
+    }
+    SubShader
+    {
+        Tags { "RenderType" = "Transparent" "Queue" = "Transparent" "RenderPipeline" = "UniversalPipeline" "IgnoreProjector" = "True" }
+        Pass
+        {
+            Name "Wc3Mdx"
+            Blend [_SrcBlend] [_DstBlend]
+            BlendOp Add
+            ZWrite [_ZWrite]
+            ZTest [_ZTest]
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct Wc3Vertex
+            {
+                float3 Position;
+                float3 Normal;
+                float2 Uv;
+                float4 Color;
+            };
+
+            StructuredBuffer<Wc3Vertex> _Wc3Vertices;
+
+            float _VfxMetersPerUnit;
+            float _RecordBase;
+
+            float _WrapMode;
+            float _AlphaClip;
+            float _IgnoreTexAlpha;
+            float _Unshaded;
+            float _FilterMode;
+
+            TEXTURE2D(_MainTex);
+            SamplerState sampler_trilinear_repeat_aniso16;
+            SamplerState sampler_trilinear_clamp_aniso16;
+            SamplerState sampler_trilinear_repeatU_clampV_aniso16;
+            SamplerState sampler_trilinear_clampU_repeatV_aniso16;
+
+            float3 SrgbGammaToLinear(float3 c)
+            {
+                float3 lin = c / 12.92;
+                float3 ex = pow(max(c / 1.055 + 0.0521327, 0.0), 2.4);
+                return float3(c.r > 0.04045 ? ex.r : lin.r, c.g > 0.04045 ? ex.g : lin.g, c.b > 0.04045 ? ex.b : lin.b);
+            }
+
+            float3 LinearToSrgbGamma(float3 c)
+            {
+                float3 lin = c * 12.92;
+                float3 ex = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+                return float3(c.r <= 0.0031308 ? lin.r : ex.r, c.g <= 0.0031308 ? lin.g : ex.g, c.b <= 0.0031308 ? lin.b : ex.b);
+            }
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 normalWS : TEXCOORD0;
+                float2 uv : TEXCOORD1;
+                float4 color : TEXCOORD2;
+            };
+
+            Varyings vert(uint vertexID : SV_VertexID)
+            {
+                Wc3Vertex v = _Wc3Vertices[(uint)round(_RecordBase) + vertexID];
+                Varyings o;
+                float3 worldPos = float3(v.Position.x, v.Position.z, v.Position.y) * _VfxMetersPerUnit;
+                float3 rawNrm = float3(v.Normal.x, v.Normal.z, v.Normal.y);
+                float nrmLen = length(rawNrm);
+                o.positionCS = TransformWorldToHClip(worldPos);
+                o.normalWS = nrmLen > 1e-5 ? rawNrm / nrmLen : float3(0.0, 1.0, 0.0);
+                o.uv = float2(v.Uv.x, 1.0 - v.Uv.y);
+                o.color = float4(SrgbGammaToLinear(saturate(v.Color.rgb)), saturate(v.Color.a));
+                return o;
+            }
+
+            float4 SampleMainTex(float2 uv, int wrapMode)
+            {
+                if (wrapMode == 0) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_clamp_aniso16, uv);
+                if (wrapMode == 1) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_repeatU_clampV_aniso16, uv);
+                if (wrapMode == 2) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_clampU_repeatV_aniso16, uv);
+                return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_repeat_aniso16, uv);
+            }
+
+            float4 frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target
+            {
+                float4 tex = SampleMainTex(i.uv, (int)round(_WrapMode));
+                if (_AlphaClip > 0.0) clip(tex.a - _AlphaClip);
+
+                int filterMode = (int)round(_FilterMode);
+                float outAlpha = (_IgnoreTexAlpha > 0.5 ? 1.0 : tex.a) * i.color.a;
+                if (filterMode != 0 && outAlpha <= 0.001) discard;
+
+                float3 baseRgb;
+                if (filterMode == 3 || filterMode == 4)
+                {
+                    // WC3 classic SD additive effects were authored for Gamma-space blending without sRGB^2.2 decode
+                    // or URP tonemapping; lift midtone texture energy and fade curve so soft tails do not vanish early.
+                    baseRgb = sqrt(max(tex.rgb, 0.0)) * i.color.rgb * 1.35;
+                    outAlpha = pow(saturate(outAlpha), 0.72);
+                }
+                else
+                {
+                    baseRgb = tex.rgb * i.color.rgb;
+                    if (filterMode == 2) outAlpha = pow(saturate(outAlpha), 0.72);
+                }
+
+                if (_Unshaded < 0.5)
+                {
+                    float3 worldNormal = normalize(i.normalWS) * (isFrontFace ? 1.0 : -1.0);
+                    float3 lightDir = normalize(float3(0.3, 0.85, -0.4));
+                    baseRgb *= saturate(0.55 + 0.45 * dot(worldNormal, lightDir));
+                }
+
+                if (filterMode == 0) return float4(baseRgb, 1.0);
+                if (filterMode == 5) return float4(lerp(float3(1.0, 1.0, 1.0), baseRgb, outAlpha), outAlpha);
+                if (filterMode == 6)
+                {
+                    baseRgb = LinearToSrgbGamma(saturate(baseRgb));
+                    return float4(lerp(float3(0.5, 0.5, 0.5), baseRgb, outAlpha), outAlpha);
+                }
+                return float4(baseRgb, outAlpha);
+            }
+            ENDHLSL
+        }
+    }
+}

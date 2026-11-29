@@ -7,6 +7,8 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        static readonly string[] StrashilkaHitSounds = { "Items/Strashilka/BS-Hit2", "Items/Strashilka/BS-Hit3" };
+
         void ShowItemVisuals(Entry e, Simulation world, Unit unit, bool hidden)
         {
             // Persistent Guard Charm sphere attached to hitloc.
@@ -15,12 +17,12 @@ namespace Fbt.View
             {
                 var at = e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * 0.9f;
                 if (e.GuardCharmFx == null || !e.GuardCharmFx.IsAlive)
-                    e.GuardCharmFx = VfxPlayer.Play("particles/valve/other/items_fx/immunity_sphere_buff.vpcf", at, e.Transform.rotation);
-                if (e.GuardCharmFx != null)
                 {
-                    e.GuardCharmFx.TimeScale = unit.TimeScale;
-                    e.GuardCharmFx.SetControlPoint(0, at, e.Transform.rotation);
+                    e.GuardCharmFx = VfxPlayer.Play("particles/valve/other/items_fx/immunity_sphere_buff.vpcf", at, e.Transform.rotation);
+                    e.GuardCharmFx?.BindClock(unit.Id);
                 }
+                if (e.GuardCharmFx != null)
+                    e.GuardCharmFx.SetControlPoint(0, at, e.Transform.rotation);
             }
             else if (e.GuardCharmFx != null)
             {
@@ -41,13 +43,13 @@ namespace Fbt.View
                 {
                     e.DanteClockFx = VfxPlayer.Play("particles/main/items/dante_clock/shrine_recharge_timer.vpcf", e.Transform.position, e.Transform.rotation);
                     if (e.DanteClockFx != null)
+                    {
+                        e.DanteClockFx.BindClock(unit.Id);
                         VfxPlayer.SetControlPointValue(e.DanteClockFx, 24, new Vector3(202f, 150f, 61f));
+                    }
                 }
                 if (e.DanteClockFx != null)
-                {
-                    e.DanteClockFx.TimeScale = unit.TimeScale;
                     e.DanteClockFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-                }
                 int elapsedSec = Mathf.FloorToInt(Mathf.Max(0f, dante.TotalDuration - dante.Remaining));
                 if (elapsedSec > e.DanteTickCount)
                 {
@@ -121,12 +123,12 @@ namespace Fbt.View
                 {
                     var baitPos = e.Transform.position + Vector3.up * 0.45f;
                     if (e.StrashilkaBaitFx == null || !e.StrashilkaBaitFx.IsAlive)
-                        e.StrashilkaBaitFx = VfxPlayer.Play("particles/main/items/strashilka/strashilka_bait.vpcf", baitPos, e.Transform.rotation);
-                    if (e.StrashilkaBaitFx != null)
                     {
-                        e.StrashilkaBaitFx.TimeScale = unit.TimeScale;
-                        e.StrashilkaBaitFx.SetControlPoint(0, baitPos, e.Transform.rotation);
+                        e.StrashilkaBaitFx = VfxPlayer.Play("particles/main/items/strashilka/strashilka_bait.vpcf", baitPos, e.Transform.rotation);
+                        e.StrashilkaBaitFx?.BindClock(unit.Id);
                     }
+                    if (e.StrashilkaBaitFx != null)
+                        e.StrashilkaBaitFx.SetControlPoint(0, baitPos, e.Transform.rotation);
                 }
                 else if (e.StrashilkaBaitFx != null)
                 {
@@ -162,13 +164,15 @@ namespace Fbt.View
                         SpawnTimed("particles/main/emoji/bo_sinn.vpcf", unit, unit.Id, e.Transform, 5f, e.Transform.position, e.Transform.rotation);
                         if (e.StrashilkaWaitAudio == null)
                         {
-                            e.StrashilkaWaitAudio = e.Transform.gameObject.AddComponent<AudioSource>();
+                            var audioHost = e.Audio != null ? e.Audio.gameObject : e.Transform.gameObject;
+                            e.StrashilkaWaitAudio = audioHost.AddComponent<AudioSource>();
                             e.StrashilkaWaitAudio.spatialBlend = 1f;
                             e.StrashilkaWaitAudio.minDistance = 8f;
                             e.StrashilkaWaitAudio.maxDistance = 42f;
                             e.StrashilkaWaitAudio.rolloffMode = AudioRolloffMode.Linear;
                             e.StrashilkaWaitAudio.playOnAwake = false;
                         }
+                        ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unit.TimeScale);
                         PlayOneShotOn(e.StrashilkaWaitAudio, "Items/Strashilka/freddy_laugh");
                         PlayOneShotOn(e.StrashilkaWaitAudio, "Items/Strashilka/freddy_music_box");
                     }
@@ -179,7 +183,7 @@ namespace Fbt.View
 
                 if (hunter.Stage == StrashilkaHunterStage.Dash && unit.IsAlive)
                 {
-                    Play(e, "strashilka", 0.5f * unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f));
+                    Play(e, "strashilka", 0.5f * unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f), unit.TimeScale);
                     return true;
                 }
 
@@ -190,7 +194,7 @@ namespace Fbt.View
                     if (!hidden && idx >= 0 && idx < StrashilkaHunterAbility.ComboSteps.Length)
                     {
                         var step = StrashilkaHunterAbility.ComboSteps[idx];
-                        PlayFromStart(e, step.Sequence, unit.TimeScale);
+                        PlayFromStart(e, step.Sequence, unit.TimeScale, unit.TimeScale);
                         if (step.Hit)
                         {
                             PlaySound(e, StrashilkaHitSounds[Random.Range(0, StrashilkaHitSounds.Length)]);
@@ -226,7 +230,12 @@ namespace Fbt.View
                     }
                 }
 
-                return hunter.Stage == StrashilkaHunterStage.Combo;
+                if (hunter.Stage == StrashilkaHunterStage.Combo)
+                {
+                    if (e.Clip != null && e.Animation?[e.Clip] is AnimationState hcSt) hcSt.speed = unit.TimeScale;
+                    return true;
+                }
+                return false;
             }
 
             return false;

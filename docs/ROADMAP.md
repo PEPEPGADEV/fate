@@ -60,7 +60,12 @@ docs/STATUS.md.
    <!-- Created by ChatGPT/Codex. -->
    2026-11-28: Regular Shop Items & Kiritsugu Black Market — 9 Base Shop items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`, `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry` with melee ward attacks & Sentry true sight), `BlackMarketState` 30 s auction + 4 exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka` mine + Bashenan hunter), PvZ trunk `BlackMarketPanel`, 10 VRF operators (`ItemOperators.cs`), 7 stock item models + audio/icons, Ikki/Zenitsu Dota sync (`Simulation.ApplyMagicalDamage`), and `ShopAndBlackMarketTests`.
    Ikki, Zenitsu, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop and Black Market are ported; third hero (Nanaya) and user visual review remain.
-7. [ ] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
+7. [x] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
+   2026-11-29: pure C# MDX runtime (`Assets/Fbt/Vfx/Wc3`), on-demand map + CASC importer
+   (`Wc3MdxImporter`, `Wc3CascReader`, `Wc3BlpDecoder`), procedural URP shader
+   (`Assets/Fbt/View/Vfx/Wc3Mdx.shader`), `VfxPlayer` + `VfxPreview` integration, `Wc3MdxTests`,
+   and Ikki F (`IkkiF` cast hand, triple stance burst, persistent hand ribbons + moving
+   afterimages, and departure blink effects).
 
 ## Reference numbers (Dota addon, measured 2026-11-08)
 

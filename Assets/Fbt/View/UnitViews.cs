@@ -41,6 +41,8 @@ namespace Fbt.View
             // Created by ChatGPT/Codex: every bound effect shares one live pose provider for this drawn hero.
             public GameObject ModelPrefab;
             public SceneModelObject ParticleModel;
+            public Unit CurrentUnit;
+            public float CurrentTimeScale = 1f;
             public bool Hidden;
             public bool HiddenByInvisibility;
             public bool HiddenInSky;
@@ -100,6 +102,7 @@ namespace Fbt.View
             public int SeenDashAbility = -1;
             // Combat Boost blink already shown (Unit.LastBlinkTick) and the effect kept while the boost lasts.
             public long SeenBlink;
+            public long SeenTeleportTick = -1;
             public VfxPlayer.Effect BoostFx;
             // Created by ChatGPT/Codex: persistent passive ring and the two-second proc burst.
             public VfxPlayer.Effect PassiveRing, PassiveProc;
@@ -108,10 +111,13 @@ namespace Fbt.View
             // Created by ChatGPT/Codex: T's stage and impact events are independent of ordinary cast completions.
             public int SeenTSwing, SeenTStrike, SeenTSecond;
             public HeavySlashStage TStage;
-            public Transform Sword, HitLocation;
+            public Transform Sword, SwordTip, HitLocation, LeftHand, RightHand;
             // Created by ChatGPT/Codex: F-F keeps one pose and its sword effect across both moving stages.
-            public Transform SwordTip;
-            public VfxPlayer.Effect BoostDashSword;
+            public VfxPlayer.Effect BoostDashSword, IkkiFCastHand, IkkiBoostLeftHand, IkkiBoostRightHand;
+            public VfxPlayer.BladeRibbon IkkiSwordRibbon;
+            public float IkkiAfterimageAccum;
+            public Vector3 IkkiAfterimageLastPos;
+            public bool IkkiAfterimageHasPos;
             public BoostDashStage FFStage;
             public int SeenFFSequence, SeenFFStrike;
             // Ikki G combo cast rings, owner-only screen overlay, and music state.
@@ -123,7 +129,7 @@ namespace Fbt.View
             public VfxPlayer.Effect SealQPreview, KiritsuguMark, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx, HeraclesChargeFx;
             public int SeenSealQPreview, SeenSealQArrival, SeenSealW, SeenSealE, SeenSealD;
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
-            public float KiritsuguHideUntil;
+            public float KiritsuguHideRemaining;
             public int SeenRinStart, SeenRinShot, SeenRinStones, SeenRinHit;
             public int SeenRinAnimCycle = -1;
             public int SeenIlyaStart, SeenIlyaComplete;
@@ -132,12 +138,14 @@ namespace Fbt.View
             public int SeenLenSummon, SeenLenCatDash, SeenLenCatHit, SeenLenPause, SeenLenCarry, SeenLenTrapHit, SeenLenSwap;
             // Created by ChatGPT/Codex: positional one-shots share the unit's drawn transform.
             public AudioSource Audio;
+            public AudioLowPassFilter AudioLowPass;
             public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
-            public float ActionUntil;
-            // After ActionUntil the clip plays on at this rate until an order or its end; negative: none.
+            public float ActionRemaining, ActionBaseRate = 1f;
+            // After ActionRemaining the clip plays on at this rate until an order or its end; negative: none.
             public float PlayOutRate = -1f;
             public bool PlayingOut;
             public bool Resync;
+            public bool WasUsingPredicted;
             public bool WasPairedWithOwn;
             public long PredictedUntilTick = -1;
         }
@@ -180,17 +188,18 @@ namespace Fbt.View
         static readonly Dictionary<string, AudioClip> soundClips = new Dictionary<string, AudioClip>();
         readonly List<int> deadProjectiles = new List<int>();
         // Effects whose CP0 follows a unit (PATTACH_ABSORIGIN_FOLLOW).
-        readonly List<(VfxPlayer.Effect effect, Transform at, Entry entry, Unit owner)> follows = new List<(VfxPlayer.Effect, Transform, Entry, Unit)>();
+        readonly List<(VfxPlayer.Effect effect, Transform at, Entry entry, int ownerId)> follows = new List<(VfxPlayer.Effect, Transform, Entry, int)>();
         // Created by ChatGPT/Codex: particle registry lifetimes run on the effect owner's ordinary clock.
         sealed class TimedEffect
         {
             public VfxPlayer.Effect Effect;
             public Transform Attachment;
-            public Unit ClockOwner;
+            public int ClockUnitId = -1;
             // Created by ChatGPT/Codex: F-F's rope uses the strike timeline, including the release of D's slow.
             public IkkiFF BoostDash;
             public int TargetId;
             public float Remaining;
+            public bool FollowDashClock;
             public bool DestroyImmediate;
         }
         readonly List<TimedEffect> timedEffects = new List<TimedEffect>();
@@ -226,11 +235,7 @@ namespace Fbt.View
 
         void SyncHoverOutline()
         {
-            if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count)
-            {
-                HoverOutlineRenderFeature.Clear();
-                return;
-            }
+            if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count) { HoverOutlineRenderFeature.Clear(); return; }
             var e = entries[hoveredUnitId];
             if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.Hidden || e.MeshHidden)
             {
@@ -259,63 +264,6 @@ namespace Fbt.View
             groundPosition = e.Ring != null ? e.Ring.transform.position : e.Transform.position;
             headPosition = e.Transform.position + Vector3.up * e.HeadHeight;
             return true;
-        }
-
-        internal bool TryGetPickCapsule(int unitId, Unit unit, out Vector3 bottom, out Vector3 top, out float radius)
-        {
-            var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
-            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.Hidden)
-            {
-                bottom = top = default;
-                radius = 0f;
-                return false;
-            }
-
-            float bodyHeight;
-            if (unit != null && unit.Kind == UnitKind.Ward)
-            {
-                bodyHeight = 1.15f;
-                radius = 0.42f;
-            }
-            else if (unit != null && unit.Loadout == Loadouts.StrashilkaMine)
-            {
-                bodyHeight = 0.85f;
-                radius = 0.45f;
-            }
-            else if (unit != null && unit.Kind == UnitKind.Master && unit.MasterIsLenCat)
-            {
-                bodyHeight = 0.90f;
-                radius = 0.45f;
-            }
-            else if (unit != null && unit.Kind == UnitKind.Master)
-            {
-                bodyHeight = Mathf.Clamp(e.HeadHeight - 0.35f, 1.50f, 2.30f);
-                radius = 0.50f;
-            }
-            else
-            {
-                bodyHeight = Mathf.Clamp(e.HeadHeight - 0.35f, 1.65f, 2.50f);
-                radius = 0.58f;
-            }
-
-            var basePos = e.Transform.position;
-            bottom = basePos + Vector3.up * radius;
-            top = basePos + Vector3.up * Mathf.Max(radius, bodyHeight - radius);
-            return true;
-        }
-
-        public void ConsumeCallouts(List<CombatCallout> target)
-        {
-            target.Clear();
-            if (pendingCallouts.Count == 0) return;
-            target.AddRange(pendingCallouts);
-            pendingCallouts.Clear();
-        }
-
-        void AddCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
-        {
-            if (pendingCallouts.Count >= 24) pendingCallouts.RemoveAt(0);
-            pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
         }
 
         // Created by ChatGPT/Codex: marks follow the drawn caster's timeline, including local prediction.
@@ -350,12 +298,8 @@ namespace Fbt.View
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
-                Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null
-                    ? lenCatModel
-                    : (lenModel != null ? lenModel : unitModel),
-                Loadouts.HeroDecoy => world?.GetHero(unit)?.Loadout == Loadouts.Zenitsu && zenitsuModel != null
-                    ? zenitsuModel
-                    : unitModel,
+                Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
+                Loadouts.HeroDecoy => world?.GetHero(unit)?.Loadout == Loadouts.Zenitsu && zenitsuModel != null ? zenitsuModel : unitModel,
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl") ?? unitModel,
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl") ?? unitModel,
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl") ?? unitModel,
@@ -363,9 +307,9 @@ namespace Fbt.View
             };
         }
 
-
         void OnEnable()
         {
+            VfxPlayer.UnitClockResolver = ResolveUnitClock;
             net.ClientTicked += OnClientTicked;
             net.SnapshotApplied += OnSnapshotApplied;
         }
@@ -376,7 +320,12 @@ namespace Fbt.View
             net.SnapshotApplied -= OnSnapshotApplied;
             ClearHoveredUnit();
             Bind(null);
+            VfxPlayer.UnitClockResolver = null;
+            ViewClock.GlobalTimeScale = 1f;
+            ViewClock.ResetMapShaderClock();
         }
+
+        void OnDestroy() => DisposeIkkiAfterimages();
 
         void OnClientTicked()
         {
@@ -399,6 +348,7 @@ namespace Fbt.View
             int activeCount = client != null ? client.World.Units.Count : 0;
             for (int i = activeCount; i < entries.Count; i++)
             {
+                entries[i].CurrentUnit = null;
                 if (entries[i].Transform.gameObject.activeSelf)
                     entries[i].Transform.gameObject.SetActive(false);
             }
@@ -407,7 +357,12 @@ namespace Fbt.View
             RouteCamera = null;
             // Created by ChatGPT/Codex.
             OwnCombo = null;
-            if (client == null) { GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); Bind(null); return; }
+            if (client == null)
+            {
+                GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); Bind(null);
+                ViewClock.GlobalTimeScale = 1f; ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
+                return;
+            }
             Bind(client);
 
             bool ownComboMusicPlaying = false;
@@ -417,6 +372,8 @@ namespace Fbt.View
             var remote = client.Remote;
             float t = (float)net.Network.TimeManager.GetTickPercentAsDouble();
             var world = client.World;
+            ViewClock.GlobalTimeScale = world.GlobalTimeScale;
+            ViewClock.StepMapShaderClock(Time.deltaTime, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
             var ownMaster = world.GetMaster(ownUnit);
             var ownHeracles = HeraclesCharge.Of(ownMaster);
@@ -459,20 +416,28 @@ namespace Fbt.View
                     CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant);
                     Destroy(prev.Transform.gameObject);
                     var next = Create(i, loadout, desiredPrefab);
-                    if (sameLoadoutVariant) CopyMasterCounters(prev, next);
+                    if (sameLoadoutVariant) { CopyMasterCounters(prev, next); next.WasUsingPredicted = prev.WasUsingPredicted; }
                     entries[i] = next;
                 }
                 var e = entries[i];
                 if (pairedWithOwn) { e.WasPairedWithOwn = true; e.PredictedUntilTick = world.Tick; }
                 if (unit == null)
                 {
+                    e.CurrentUnit = null; e.CurrentTimeScale = ViewClock.GlobalTimeScale;
                     // Created by ChatGPT/Codex: no passive effect for a hero missing from this timeline.
                     CleanupEntry(e, i, dropTimed: false);
-                    if (e.Transform.gameObject.activeSelf)
-                        e.Transform.gameObject.SetActive(false);
+                    if (e.Transform.gameObject.activeSelf) e.Transform.gameObject.SetActive(false);
                     e.Resync = true;
                     continue;
                 }
+                e.CurrentUnit = unit;
+                e.CurrentTimeScale = unit.TimeScale;
+                if (e.ParticleModel != null) e.ParticleModel.UnitTimeScale = unit.TimeScale;
+                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unit.TimeScale);
+                float unitDt = Time.deltaTime * unit.TimeScale;
+                if (e.KiritsuguHideRemaining > 0f) e.KiritsuguHideRemaining = Mathf.Max(0f, e.KiritsuguHideRemaining - unitDt);
+                if (e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining))
+                    e.ActionRemaining = Mathf.Max(0f, e.ActionRemaining - unitDt);
                 if (!e.Transform.gameObject.activeSelf)
                     e.Transform.gameObject.SetActive(true);
                 bool drawn = usePredicted
@@ -492,6 +457,7 @@ namespace Fbt.View
                 e.Ring.transform.position = pos + Vector3.up * 0.02f;
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
+                float unitSpeed = speed / Mathf.Max(0.05f, unit.TimeScale);
                 if (unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
                     // Created by ChatGPT/Codex: W's corners and Master manifestations turn without lag.
@@ -503,13 +469,18 @@ namespace Fbt.View
                         : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime);
                 }
 
-                if (e.Resync) { MarkSeen(e, drawnWorld, unit); e.Resync = false; }
+                if (e.Resync || e.WasUsingPredicted != usePredicted)
+                {
+                    MarkSeen(e, drawnWorld, unit);
+                    e.Resync = false;
+                    e.WasUsingPredicted = usePredicted;
+                }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
                 bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem
                     || (unit.IsInvisible && ownUnit != null && !drawnWorld.IsVisibleToTeam(unit, ownUnit.Team));
 
-                ShowCastEvents(e, drawnWorld, unit, localOwned, hidden);
+                ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
                 ShowItemVisuals(e, drawnWorld, unit, hidden);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
                 // Created by ChatGPT/Codex: windup, swing and recovery do not masquerade as new casts.
@@ -517,7 +488,7 @@ namespace Fbt.View
                 // Created by ChatGPT/Codex: a miss preserves the frozen pose during the first part of its stun.
                 ShowBoostDash(e, unit, hidden);
                 ShowIkkiCombo(e, unit, hidden, ownHeroUnit);
-                bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, speed);
+                bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
                 // Created by ChatGPT/Codex: read the charge and dash from the drawn simulation timeline.
                 bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
@@ -538,16 +509,24 @@ namespace Fbt.View
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick;
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool vanishFading = !hidden && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool acting = unit.IsAlive && !downedMaster && (masterActing || zenitsuActing || strashilkaActing || vanishFading
-                    || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold
-                    || (!unit.IsStunned && !interrupted && (Time.time < e.ActionUntil || PlayOut(e, unit))));
+                bool specialActing = masterActing || zenitsuActing || strashilkaActing || vanishFading
+                    || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
+                bool clipActing = unit.IsAlive && !downedMaster && !specialActing && !unit.IsStunned && !interrupted
+                    && (e.ActionRemaining > 0f || PlayOut(e, unit));
+                if (clipActing && e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining)
+                    && e.Clip != null && e.Animation?[e.Clip] is AnimationState actSt)
+                    actSt.speed = e.ActionBaseRate * unit.TimeScale;
+                bool acting = (unit.IsAlive && !downedMaster && specialActing) || clipActing;
                 if (vanishFading)
-                    Play(e, "stand", unit.TimeScale);
+                    Play(e, "stand", unit.TimeScale, unit.TimeScale);
                 else if (!acting && !parkedMaster && !despawnedCompanion && unit.Kind != UnitKind.Ward)
+                {
+                    float idleRate = !unit.IsAlive || downedMaster ? drawnWorld.GlobalTimeScale : unit.TimeScale;
                     Play(e, (!unit.IsAlive || downedMaster) ? "death"
                         : unit.Dash != null ? "spell_one"
-                        : !unit.IsStunned && speed > RunThreshold ? "walk"
-                        : "stand", unit.IsAlive && !downedMaster ? unit.TimeScale : 1f);
+                        : !unit.IsStunned && unitSpeed > RunThreshold ? "walk"
+                        : "stand", idleRate, idleRate);
+                }
                 else if ((parkedMaster || despawnedCompanion) && e.Clip != null)
                 {
                     if (e.Animation != null) e.Animation.Stop();
@@ -558,17 +537,13 @@ namespace Fbt.View
 
                 if (localOwned && unit.Kind == UnitKind.Master && playerInput?.ControllingMaster == true
                     && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
-                {
                     Own = e.Transform;
-                }
                 else if (ownHeroUnit && Own == null)
-                {
                     Own = e.Transform;
-                }
 
                 bool heraclesHidden = unit.Loadout == Loadouts.HeraclesSummon
                     && HeraclesCharge.Of(drawnWorld.GetUnit(unit.OwnerUnitId))?.Stage == HeraclesStage.Appear;
-                bool kiritsuguDashHidden = unit.Loadout == Loadouts.Kiritsugu && Time.time < e.KiritsuguHideUntil;
+                bool kiritsuguDashHidden = unit.Loadout == Loadouts.Kiritsugu && e.KiritsuguHideRemaining > 0f;
                 bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden
                     || (ZenitsuChargedDash.IsFullDash(unit) && e.ZenitsuEffect != null)
                     || (unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
@@ -587,22 +562,16 @@ namespace Fbt.View
                 e.Ring.enabled = !hidden && !e.HiddenInSky && unit.Kind != UnitKind.Summon && !downedMaster && GameSettings.Current.SelectionRings;
                 if (e.ComboMusic != null && e.ComboMusic.isPlaying) ownComboMusicPlaying = true;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
-                if (unit.Kind == UnitKind.Ward)
-                {
-                    block.SetColor("_BaseColor", unit.Loadout == Loadouts.WardSentry
-                        ? new Color(0.28f, 0.78f, 1f) : new Color(0.96f, 0.80f, 0.28f));
-                }
-                else
-                {
-                    block.SetColor("_BaseColor", (!unit.IsAlive || downedMaster) ? DeadColor
-                        : ownHeroUnit ? OwnColor
-                        : sameTeam ? AllyColor
-                        : EnemyColor);
-                }
+                block.SetColor("_BaseColor", unit.Kind == UnitKind.Ward
+                    ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f) : new Color(0.96f, 0.80f, 0.28f))
+                    : (!unit.IsAlive || downedMaster) ? DeadColor : ownHeroUnit ? OwnColor : sameTeam ? AllyColor : EnemyColor);
                 e.Ring.SetPropertyBlock(block);
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
                 ShowPassive(e, unit, hidden);
+                ShowIkkiCombatBoost(e, i, unit, hidden);
+                ShowIkkiSwordRibbon(e, unit, hidden);
             }
+            StepIkkiAfterimages();
             SyncHoverOutline();
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
@@ -612,9 +581,12 @@ namespace Fbt.View
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {
                 var fx = timedEffects[i];
-                float scale = fx.ClockOwner.TimeScale;
-                if (fx.BoostDash != null) scale *= fx.BoostDash.Stage == BoostDashStage.Strike
-                    ? fx.ClockOwner.Dash?.Clock.Scale ?? fx.BoostDash.StrikeClockScale : fx.BoostDash.StrikeClockScale;
+                var owner = ResolveDrawnUnit(fx.ClockUnitId);
+                float mult = fx.BoostDash != null
+                    ? (fx.BoostDash.Stage == BoostDashStage.Strike ? owner?.Dash?.Clock.Scale ?? fx.BoostDash.StrikeClockScale : fx.BoostDash.StrikeClockScale)
+                    : fx.FollowDashClock ? owner?.Dash?.Clock.Scale ?? 1f : 1f;
+                fx.Effect.ClockMultiplier = mult;
+                float scale = ResolveUnitClock(fx.ClockUnitId) * mult;
                 fx.Remaining -= Time.deltaTime * scale;
                 bool hidden = fx.TargetId >= 0 && (fx.TargetId >= entries.Count || entries[fx.TargetId].HiddenByInvisibility
                     || !entries[fx.TargetId].Transform.gameObject.activeSelf);
@@ -624,30 +596,32 @@ namespace Fbt.View
                 }
                 if (fx.Remaining <= 0f)
                 {
-                    if (fx.DestroyImmediate) fx.Effect.Destroy(); else fx.Effect.Stop();
-                    timedEffects.RemoveAt(i); continue;
+                    if (fx.DestroyImmediate) fx.Effect.Destroy();
+                    else fx.Effect.Stop();
+                    timedEffects.RemoveAt(i);
                 }
-                fx.Effect.TimeScale = scale;
             }
 
             for (int i = follows.Count - 1; i >= 0; i--)
             {
-                var (effect, at, entry, owner) = follows[i];
+                var (effect, at, entry, ownerId) = follows[i];
                 if (!effect.IsAlive || at == null) { follows.RemoveAt(i); continue; }
                 if (entry.HiddenByInvisibility || !entry.Transform.gameObject.activeSelf)
                 {
                     effect.Destroy(); follows.RemoveAt(i); continue;
                 }
-                effect.TimeScale = owner.TimeScale * (owner.Dash?.Clock.Scale ?? 1f);
+                effect.ClockMultiplier = ResolveDrawnUnit(ownerId)?.Dash?.Clock.Scale ?? 1f;
                 effect.SetControlPoint(0, at.position, at.rotation);
             }
         }
 
-
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
+            e.CurrentUnit = null;
             if (e.Audio != null) e.Audio.Stop();
             ClearPassive(e);
+            ClearIkkiCombatBoost(e);
+            e.IkkiSwordRibbon?.Destroy(); e.IkkiSwordRibbon = null;
             ClearZenitsuEffect(e);
             e.BoostDashSword?.Destroy(); e.BoostDashSword = null;
             e.BoostFx?.Destroy(); e.BoostFx = null;
@@ -666,7 +640,7 @@ namespace Fbt.View
             e.DanteClockActive = false;
             e.DanteTickCount = 0;
             e.VanishFadeAlpha = 1f;
-            e.KiritsuguHideUntil = 0f;
+            e.KiritsuguHideRemaining = 0f;
             e.SeenRinAnimCycle = -1;
             e.IkkiComboCasting = false;
             if (e.IkkiComboMusicStarted)
@@ -674,11 +648,13 @@ namespace Fbt.View
                 if (e.ComboMusic != null) e.ComboMusic.Stop();
                 e.IkkiComboMusicStarted = false;
             }
-            e.ActionUntil = 0f;
+            e.ActionRemaining = 0f;
+            e.ActionBaseRate = 1f;
             e.PlayOutRate = -1f;
             e.PlayingOut = false;
             if (dropTimed)
             {
+                HideIkkiAfterimagesFor(id);
                 for (int i = follows.Count - 1; i >= 0; i--)
                     if (follows[i].at == e.Transform) { follows[i].effect?.Destroy(); follows.RemoveAt(i); }
                 for (int i = timedEffects.Count - 1; i >= 0; i--)
@@ -696,6 +672,7 @@ namespace Fbt.View
             if (client == boundClient && (client?.OwnUnitId ?? -1) == boundUnitId) return;
             boundClient = client;
             boundUnitId = client?.OwnUnitId ?? -1;
+            VfxPlayer.ClearBoundEffects();
             smoothing.Clear();
             FollowCamera.ClearShake();
             foreach (var source in lightningPool) if (source != null) source.Stop();
@@ -710,16 +687,15 @@ namespace Fbt.View
             {
                 var e = entries[i];
                 e.Resync = true;
+                e.WasUsingPredicted = false;
                 e.WasPairedWithOwn = false;
                 e.PredictedUntilTick = -1;
                 CleanupEntry(e, i, dropTimed: false);
             }
             foreach (var fx in timedEffects) fx.Effect.Destroy();
             timedEffects.Clear();
+            HideAllIkkiAfterimages();
         }
-
-        static readonly string[] StrashilkaHitSounds = { "Items/Strashilka/BS-Hit2", "Items/Strashilka/BS-Hit3" };
-
 
         // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
         Entry Create(int id, string loadout, GameObject modelPrefab)
@@ -769,19 +745,27 @@ namespace Fbt.View
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
+                if (loadout == Loadouts.Ikki) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
             }
             // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
-            // Created by ChatGPT/Codex: keep the Dota 3D cue local to each hero without dash Doppler shifts.
-            var audio = go.AddComponent<AudioSource>();
+            // Created by ChatGPT/Codex: keep 3D cues + bullet-time low-pass isolated from 2D combo music on the root.
+            var audioGo = new GameObject("Audio");
+            audioGo.transform.SetParent(go.transform, false);
+            var audio = audioGo.AddComponent<AudioSource>();
             audio.playOnAwake = false;
             audio.spatialBlend = 1f;
             audio.dopplerLevel = 0f;
             audio.rolloffMode = AudioRolloffMode.Linear;
             audio.minDistance = 12f;
             audio.maxDistance = 95f;
+            var lowPass = audioGo.AddComponent<AudioLowPassFilter>();
+            lowPass.cutoffFrequency = 22000f;
+            lowPass.lowpassResonanceQ = 1.15f;
+            lowPass.enabled = false;
             entry.Audio = audio;
+            entry.AudioLowPass = lowPass;
             // Created by ChatGPT/Codex: these named attachments are imported from the hero's vmdl.
             foreach (var at in go.GetComponentsInChildren<Transform>(true))
             {
@@ -793,6 +777,8 @@ namespace Fbt.View
                 if (at.name == "attach_breath") entry.Breath = at;
                 if (at.name == "attach_gun") entry.Gun = at;
                 if (at.name == "attach_hand_hit") entry.HandHit = at;
+                if (at.name == "bone_016" || (at.name == "bone_010" && entry.RightHand == null)) entry.RightHand = at;
+                if (at.name == "bone_025" || (at.name == "bone_020" && entry.LeftHand == null)) entry.LeftHand = at;
             }
             return entry;
         }

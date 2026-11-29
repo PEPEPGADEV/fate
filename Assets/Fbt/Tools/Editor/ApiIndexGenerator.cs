@@ -47,6 +47,9 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystem", Display = "ParticleSystem" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystemDefinition", Display = "ParticleSystemDefinition" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "Functions", Display = "Functions" },
+            new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxDefinition", Display = "MdxDefinition" },
+            new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxInstance", Display = "MdxInstance" },
+            new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxPath", Display = "MdxPath" },
         };
 
         static readonly Dictionary<Type, string> Aliases = new Dictionary<Type, string>

@@ -1,8 +1,8 @@
 # VFX Runtime & Importer
 
-Detailed internal documentation for the custom Source 2 (`.vpcf`) particle runtime,
-importers, and scene presentation. Overview and cross-system contracts live in
-docs/ARCHITECTURE.md; design rationale lives in docs/DECISIONS.md; public facade methods
+Detailed internal documentation for the custom Source 2 (`.vpcf`) and Warcraft 3 classic SD
+(`.mdx`) particle runtimes, importers, and scene presentation. Overview and cross-system contracts
+live in docs/ARCHITECTURE.md; design rationale lives in docs/DECISIONS.md; public facade methods
 are indexed in docs/API_INDEX.md.
 
 ## Import (`Assets/Fbt/Tools/Editor`)
@@ -117,9 +117,11 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 - **Control Points & Timing**: Unity `(x, y, z)` = Source `(x, z, y) × 0.01`. `VfxPlayer.Play`
   sets CP0 only and returns `VfxPlayer.Effect`; `VfxPlayer.SetControlPointValue` writes raw
   numeric CPs. Attached effects sample animated transforms in `LateUpdate` before stepping
-  (`VfxPlayer.ToBoneAttachmentControlPoint`), while `VfxPlayer.Effect` tracks projectile/dash/hero
-  time scales and `UnitViews` routes parent `ParticleSystemDefinition.GroupId` children
-  (`ParticleSystem.ChildrenInGroup`).
+  (`VfxPlayer.ToBoneAttachmentControlPoint`), while `Effect.BindClock` + `VfxPlayer.UnitClockResolver`
+  keep one-shots, looping effects, and `Effect.Stop` endcaps / `.mdx` Death sequences synced to
+  unit/global/dash/projectile clocks (`SceneModelObject.UnitTimeScale` strips `Unit.TimeScale` from
+  `SceneModelObject.SequenceRate` so `RenderModels` never double-scales) and `UnitViews` routes parent
+  `ParticleSystemDefinition.GroupId` children (`ParticleSystem.ChildrenInGroup`).
 - **Model Renderer & Preview**: `VfxModelDrawer` pools scene model copies per system/renderer,
   converts Source space via `UnityParticleModel.ToSourceLocal`, poses legacy clips, binds CPs
   emitted by `SetControlPointsToModelParticles` (`IParticleModel.TryAttachment` via
@@ -127,9 +129,34 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single effects
   with scene CP handles and step/pause controls.
 
+## Warcraft 3 Classic MDX (`Assets/Fbt/Vfx/Wc3`, `Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`)
+
+- **Import (`Fbt/VFX/Import WC3 Effects`)**: `Wc3MdxImporter` discovers `.mdx` paths declared on
+  `AbilityVisual` and `UnitViews` (plus seeded paths), resolves models and textures from
+  FBT_WC3_MAP (exact relative path, then map root / `war3mapImported` overrides) and local
+  Reforged classic CASC (FBT_WC3_CASC via `Wc3CascReader` mounting `war3.w3mod` TVFS + BLTE),
+  decodes `.blp`/`.dds`/`.tga` via `Wc3BlpDecoder` to `.png` (`alphaIsTransparency = false`) under
+  `Assets/Art/VfxWc3/Resources/wc3`, writes `.mdx.bytes` plus `_shader_ref.mat`, and audits chunk
+  and texture closure in `Assets/Art/VfxWc3/wc3_coverage.txt`.
+- **Runtime (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`)**: pure C# in Source/WC3
+  space (`100 u = 1 m`, Z up, X forward). Evaluates sequence-scoped keyframes with strict
+  `[StartFrame, EndFrame]` isolation, global sequences, birth → stand → death transitions
+  (`MdxInstance.EndCap`), pivot-origin node hierarchies, billboarded and axis-locked nodes,
+  multi-bone geoset skinning with reversed triangle winding `(i0, i2, i1)`, geoset-anim alpha and
+  RGB color, texture-anim UV transforms, 3-segment particle emitters (head/tail/both, xy-quad,
+  model-space, squirt bursts, flipbooks), and ribbon emitter trails.
+- **View (`VfxLibrary.Mdx`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`)**:
+  `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s scaled by
+  `VfxPlayer.Wc3UnitScale` (`0.65f`), steps them on the worker pool, streams `Wc3Vertex` triangles
+  into `GraphicsBuffer`, and issues procedural draws in `VfxRenderFeature` sorted by camera distance
+  and `Wc3DrawCommand.PriorityPlane` with Gamma-to-Linear/tonemapping compensation on additive and
+  alpha-blended modes. `Wc3RibbonTrail` and `VfxPlayer.CreateBladeRibbon` drive live model-attached
+  WC3 weapon ribbons (such as Ikki's `htyh2222.mdx` RibbonBlur1 sword trail) through the same pass.
+
 ## Known Limits
 
 - Projected decals (C_OP_RenderProjected), deferred/control-point particle lights,
   screen-shake operators, particle snapshots, skeletal bone-index particle streams, motion-vector
-  sprite sheets, and general hero skin/bodygroup remaps (outside `ParticleModelSkins` stock
-  single-material skins) are not implemented.
+  sprite sheets, general hero skin/bodygroup remaps (outside `ParticleModelSkins` stock
+  single-material skins), and WC3 classic model-spawning emitters / Reforged PopcornFX are not
+  implemented.
