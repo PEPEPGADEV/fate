@@ -10,7 +10,8 @@ batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `Fuy
 `RoundState.InBuyPhase`, Grail, Relics, `Simulation.Rematch`), 9 Base Shop items, Kiritsugu's Black
 Market (`BlackMarketState`, `BlackMarketPanel`), connected pre-match lobby & two-stage Servant/Master
 draft + pause/reconnect (`GameNet`, `LobbyPhase`, `MatchMenu`), fog of war & line of sight
-(`MapNavGrid.HasLineOfSight`, `Simulation.IsVisibleToTeam`), `fate-standalone` MOBA HUD (`HeroPanel`,
+(`MapNavGrid.HasLineOfSight`, `MapNavGrid.CliffSightHeight`, `MapNavGrid.StampSightMask`,
+`Simulation.IsVisibleToTeam`, `FogOfWarView`), `fate-standalone` MOBA HUD (`HeroPanel`,
 `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`), model hit-flash/status shader pass &
 hardware cursors (`HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`, `GameCursor`),
 F10 smart training dummy & hitbox viewer (`TrainingDummyState`, `GameNet.ShowHitboxes`), Source 2
@@ -30,10 +31,13 @@ and View.
     `Assets/Fbt/View/MatchMenu.Lobby.cs`).
   - 5 s inter-round `RoundState.InBuyPhase`, `RoundEndReason` banners, deduplicated kill feed
     (`SimEventKind.HeroKilled`), and fog-safe `ScoreboardPanel` (`ActionBinding.Scoreboard`).
-  - Elevation/tree/building fog of war (`MapNavGrid.NavSightBlocked` baked into
-    `Assets/Data/Resources/Maps/fuyuki.nav.bytes`, `MapNavGrid.HasLineOfSight`,
-    `Simulation.HasTeamSight`, `Simulation.IsVisibleToTeam`) and URP status overlay shader pass
-    (hit-flash, invulnerable/anti-stun, stun/silence, stealth in `Assets/Fbt/View/UnitViews.StatusFx.cs`).
+  - Elevation/tree/building fog of war (`MapNavGrid.NavSightBlocked` baked on tall opaque structures
+    in `Assets/Data/Resources/Maps/fuyuki.nav.bytes` excluding river railings/retaining walls/props,
+    `MapNavGrid.CliffSightHeight`, `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
+    `Simulation.HasTeamSight`, `Simulation.IsVisibleToTeam`), world/water/minimap fog shroud + fogged
+    enemy projectiles (`FogOfWarView`, `HoverOutlineRenderFeature` Pass 3, `HudMinimap`, `Effect.Hidden`),
+    and URP status overlay shader pass (hit-flash, invulnerable/anti-stun, stun/silence, stealth in
+    `Assets/Fbt/View/UnitViews.StatusFx.cs`).
   - Smart training dummy (`TrainingDummyState`, `Simulation.Dummy`: auto-face, LVL 1–5 block/parry,
     auto-heal, combo DPS card) and live combat hitbox overlay (`GameNet.ShowHitboxes`,
     `Assets/Fbt/View/GameHud.Overlays.cs`).

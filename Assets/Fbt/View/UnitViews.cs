@@ -63,6 +63,7 @@ namespace Fbt.View
             public bool StealthDimmed;
             public long SeenDamagedTick = -1;
             public float HitFlashRemaining;
+            public VfxPlayer.Effect StunFx;
             // Created by ChatGPT/Codex: a full Q hides the mesh without hiding the unit's ground ring.
             public string Loadout, ZenitsuEffectPath;
             public VfxPlayer.Effect ZenitsuEffect;
@@ -146,6 +147,8 @@ namespace Fbt.View
             public AudioLowPassFilter AudioLowPass;
             public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
             public float ActionRemaining, ActionBaseRate = 1f;
+            public long SeenAttackTick = -1;
+            public bool AttackAnimToggle;
             // After ActionRemaining the clip plays on at this rate until an order or its end; negative: none.
             public float PlayOutRate = -1f;
             public bool PlayingOut;
@@ -161,12 +164,11 @@ namespace Fbt.View
         const float TurnDegreesPerSecond = 1440f;
         // Blend for a model without ClipFades (not imported from a vmdl).
         const float CrossFade = 0.15f;
-        const float RingDiameter = 1.2f;
+        const float RingDiameter = 1.28f;
 
-        static readonly Color OwnColor = new Color(0.2f, 0.8f, 0.3f);
-        static readonly Color AllyColor = new Color(0.28f, 0.65f, 0.92f);
-        static readonly Color EnemyColor = new Color(0.85f, 0.25f, 0.2f);
-        static readonly Color DeadColor = Color.gray;
+        static readonly Color OwnColor = new Color(0.28f, 0.96f, 0.48f, 0.95f);
+        static readonly Color AllyColor = new Color(0.32f, 0.74f, 0.98f, 0.92f);
+        static readonly Color EnemyColor = new Color(0.96f, 0.30f, 0.26f, 0.94f);
 
         [SerializeField] GameNet net;
         [SerializeField] GameObject unitModel;
@@ -258,6 +260,18 @@ namespace Fbt.View
             return e?.Transform;
         }
 
+        internal bool TryGetDrawnSimPosition(int unitId, out System.Numerics.Vector2 simPos)
+        {
+            var e = (uint)unitId < (uint)entries.Count ? entries[unitId] : null;
+            if (e == null || e.CurrentUnit == null || e.Transform == null || !e.Transform.gameObject.activeSelf)
+            {
+                simPos = default;
+                return false;
+            }
+            simPos = WorldScale.ToSim(e.Transform.position);
+            return true;
+        }
+
         public bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
         {
             var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
@@ -325,6 +339,7 @@ namespace Fbt.View
             net.SnapshotApplied -= OnSnapshotApplied;
             ClearHoveredUnit();
             HoverOutlineRenderFeature.ClearStatusEntries();
+            FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
             ViewClock.GlobalTimeScale = 1f;
@@ -332,7 +347,12 @@ namespace Fbt.View
             ViewClock.ResetMapShaderClock();
         }
 
-        void OnDestroy() => DisposeIkkiAfterimages();
+        void OnDestroy()
+        {
+            FogOfWarView.Dispose();
+            DisposeIkkiAfterimages();
+            DisposeSelectionRing();
+        }
 
         void OnClientTicked()
         {
@@ -367,7 +387,7 @@ namespace Fbt.View
             BeginStatusFxFrame();
             if (client == null)
             {
-                GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); HoverOutlineRenderFeature.ClearStatusEntries(); Bind(null);
+                GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); HoverOutlineRenderFeature.ClearStatusEntries(); FogOfWarView.Clear(); Bind(null);
                 ViewClock.GlobalTimeScale = 1f; ViewClock.OwnTimeScale = 1f; ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
                 return;
             }
@@ -469,7 +489,7 @@ namespace Fbt.View
                     : remote.TryGetHeight(unit.Id, out h);
                 float height = (drawnHeight ? h : drawnWorld.UnitHeight(unit)) * WorldScale.MetersPerUnit;
                 e.Transform.position += Vector3.up * height;
-                e.Ring.transform.position = pos + Vector3.up * 0.02f;
+                PlaceSelectionRing(e, unit, pos);
 
                 float speed = Time.deltaTime > 0f ? delta.magnitude / Time.deltaTime : 0f;
                 float unitSpeed = speed / Mathf.Max(0.05f, unit.TimeScale);
@@ -497,6 +517,29 @@ namespace Fbt.View
                     || (ownUnit != null && !drawnWorld.IsVisibleToTeam(unit, ownUnit.Team));
 
                 ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
+                if (unit.LastAttackTick < e.SeenAttackTick) e.SeenAttackTick = unit.LastAttackTick;
+                if (unit.LastAttackTick > e.SeenAttackTick)
+                {
+                    bool shifted = usePredicted && e.SeenAttackTick >= 0 && unit.LastAttackTick - e.SeenAttackTick < 6;
+                    e.SeenAttackTick = unit.LastAttackTick;
+                    if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null)
+                    {
+                        e.AttackAnimToggle = !e.AttackAnimToggle;
+                        string clip = e.AttackAnimToggle ? "attack_1" : "attack_2";
+                        if (e.Animation[clip] == null) clip = "attack_1";
+                        if (e.Animation[clip] != null)
+                        {
+                            e.ActionBaseRate = 1.25f;
+                            e.ActionRemaining = 0.65f;
+                            e.PlayOutRate = -1f;
+                            e.PlayingOut = false;
+                            PlayFromStart(e, clip, e.ActionBaseRate * unit.TimeScale, unit.TimeScale);
+                        }
+                    }
+                }
+                if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
+                    && (e.Clip == "attack_1" || e.Clip == "attack_2"))
+                    e.ActionRemaining = 0f;
                 ShowItemVisuals(e, drawnWorld, unit, hidden);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
                 // Created by ChatGPT/Codex: windup, swing and recovery do not masquerade as new casts.
@@ -575,13 +618,20 @@ namespace Fbt.View
                 e.HiddenByInvisibility = hidden;
                 e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
                 e.Hidden = hidden || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
-                e.Ring.enabled = !hidden && !e.HiddenInSky && unit.Kind != UnitKind.Summon && !downedMaster && GameSettings.Current.SelectionRings;
+                e.Ring.enabled = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && GameSettings.Current.SelectionRings;
                 if (e.ComboMusic != null && e.ComboMusic.isPlaying) ownComboMusicPlaying = true;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
-                block.SetColor("_BaseColor", unit.Kind == UnitKind.Ward
-                    ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f) : new Color(0.96f, 0.80f, 0.28f))
-                    : (!unit.IsAlive || downedMaster) ? DeadColor : ownHeroUnit ? OwnColor : sameTeam ? AllyColor : EnemyColor);
-                e.Ring.SetPropertyBlock(block);
+                if (e.Ring.enabled)
+                {
+                    block.Clear();
+                    var ringColor = unit.Kind == UnitKind.Ward
+                        ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
+                        : localOwned ? OwnColor : sameTeam ? AllyColor : EnemyColor;
+                    if (playerInput?.InspectedUnitId == unit.Id)
+                        ringColor = Color.Lerp(ringColor, Color.white, 0.45f);
+                    block.SetColor("_BaseColor", ringColor);
+                    e.Ring.SetPropertyBlock(block);
+                }
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
                 ShowPassive(e, unit, hidden);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
@@ -592,6 +642,7 @@ namespace Fbt.View
             StepPendingIkkiFFHits();
             SyncHoverOutline();
             CommitStatusFxFrame();
+            FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch);
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);

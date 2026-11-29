@@ -19,6 +19,8 @@ namespace Fbt.View
         internal const float AspectRatio = 300f / 164f;
         internal const float ZonePad = 150f;
         const float FallbackArenaHalf = 3000f;
+        const int FogTexWidth = 180;
+        const int FogTexHeight = 100;
 
         static readonly (string Id, string Label)[] ZoneDefs =
         {
@@ -48,12 +50,16 @@ namespace Fbt.View
         readonly VisualElement container;
         readonly VisualElement canvasHost;
         readonly VisualElement mapImage;
+        readonly VisualElement fogLayer;
         readonly VisualElement overlay;
         readonly Dictionary<string, Button> zoneButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
         readonly Dictionary<string, Rect> zoneWalks = new Dictionary<string, Rect>(StringComparer.Ordinal);
         readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         readonly List<Texture2D> proceduralTextures = new List<Texture2D>();
         readonly List<Marker> markers = new List<Marker>(16);
+
+        Texture2D fogTex;
+        Color32[] fogPixels;
 
         FollowCamera followCam;
         MapWorld boundMap;
@@ -106,6 +112,13 @@ namespace Fbt.View
             mapImage = container.Q("minimap-image");
             if (canvasHost != null)
             {
+                fogLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+                fogLayer.AddToClassList("minimap-image");
+                fogLayer.StretchToParentSize();
+                fogLayer.style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
+                fogLayer.style.display = DisplayStyle.None;
+                canvasHost.Add(fogLayer);
+
                 overlay = new VisualElement { pickingMode = PickingMode.Ignore };
                 overlay.StretchToParentSize();
                 overlay.generateVisualContent += DrawOverlay;
@@ -126,6 +139,12 @@ namespace Fbt.View
             }
             proceduralTextures.Clear();
             textures.Clear();
+            if (fogTex != null)
+            {
+                UnityEngine.Object.Destroy(fogTex);
+                fogTex = null;
+                if (fogLayer != null) fogLayer.style.backgroundImage = new StyleBackground(StyleKeyword.None);
+            }
         }
 
         internal static Rect ComputeZoneRect(Rect rawWalk)
@@ -181,6 +200,7 @@ namespace Fbt.View
             AutoSelectZoneFromCamera();
             UpdateBoundsAndTexture();
             UpdateZoneButtons();
+            UpdateFogLayer();
 
             markers.Clear();
             int ownTeam = own?.Team ?? 0;
@@ -413,11 +433,54 @@ namespace Fbt.View
             if (boundMap != null) boundMap.ShowZone(zoneId);
             UpdateBoundsAndTexture();
             UpdateZoneButtons();
+            UpdateFogLayer();
             if (zoneWalks.TryGetValue(zoneId, out var raw))
             {
                 var c = raw.center;
                 PanCameraTo(new Num.Vector2(c.x, c.y));
             }
+        }
+
+        void UpdateFogLayer()
+        {
+            if (fogLayer == null) return;
+            if (!FogOfWarView.IsActive || bounds.width <= 0f || bounds.height <= 0f)
+            {
+                fogLayer.style.display = DisplayStyle.None;
+                return;
+            }
+
+            if (fogTex == null)
+            {
+                fogTex = new Texture2D(FogTexWidth, FogTexHeight, TextureFormat.RGBA32, mipChain: false)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    name = "MinimapFog",
+                };
+                fogPixels = new Color32[FogTexWidth * FogTexHeight];
+                fogLayer.style.backgroundImage = new StyleBackground(fogTex);
+            }
+            fogLayer.style.display = DisplayStyle.Flex;
+
+            float invW = bounds.width / FogTexWidth;
+            float invH = bounds.height / FogTexHeight;
+            float xMin = bounds.xMin;
+            float yMin = bounds.yMin;
+            for (int py = 0; py < FogTexHeight; py++)
+            {
+                float simY = yMin + (py + 0.5f) * invH;
+                int rowOffset = py * FogTexWidth;
+                for (int px = 0; px < FogTexWidth; px++)
+                {
+                    float simX = xMin + (px + 0.5f) * invW;
+                    float vis = FogOfWarView.SampleVisibility(simX, simY);
+                    byte alpha = (byte)Mathf.RoundToInt((1f - vis) * 185f);
+                    fogPixels[rowOffset + px] = new Color32(6, 10, 18, alpha);
+                }
+            }
+            fogTex.SetPixels32(fogPixels);
+            fogTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
         }
 
         void OnPointerDown(PointerDownEvent e)

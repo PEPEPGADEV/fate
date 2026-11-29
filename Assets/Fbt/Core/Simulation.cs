@@ -335,6 +335,8 @@ namespace Fbt.Core
                     cast.OnCastInterrupted(this, unit);
                 }
                 unit.MoveTarget = null;
+                unit.AttackWardId = -1;
+                unit.AttackSwingRemaining = 0f;
                 // Created by ChatGPT/Codex: stun releases T's lock and removes its pre-strike slows.
                 IkkiT.Of(unit)?.Cancel(this, unit);
                 // Created by ChatGPT/Codex: an external stun ends a successful F-F hold; a miss keeps its short pose.
@@ -559,6 +561,8 @@ namespace Fbt.Core
                 }
                 u.AttackWardId = -1;
                 u.WardAttackCooldown = 0f;
+                u.AttackSwingRemaining = 0f;
+                u.LastAttackTick = -1;
                 u.RoundRevivePending = false;
                 u.Health = u.MaxHealth;
                 if (u.Kind == UnitKind.Master)
@@ -627,6 +631,7 @@ namespace Fbt.Core
             }
             unit.modifiers.RemoveAll(m => !m.SurvivesDeath);
             unit.AttackWardId = -1;
+            unit.AttackSwingRemaining = 0f;
             unit.Casting = null;
             unit.MoveTarget = null;
             unit.Dash = null;

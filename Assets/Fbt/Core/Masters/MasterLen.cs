@@ -391,12 +391,13 @@ namespace Fbt.Core
                 FirstTrapLifted = true;
                 float interval = dream.CarryDistance / dream.CarrySpeed * 0.5f;
                 float ahead = Vector2.Dot(target.Position - Trap1Center, Direction);
+                float trapStep = JuggleSpeed * interval;
                 Trap2Pending = true;
                 Trap2Timer = Math.Max(0f, interval - ahead / JuggleSpeed);
-                Trap2Position = Trap1Center + Direction * (JuggleSpeed * interval);
+                Trap2Position = Simulation.SlidePath(sim.Nav, Trap1Center, Direction, trapStep);
                 Trap3Pending = true;
                 Trap3Timer = Math.Max(0f, interval * 2f - ahead / JuggleSpeed);
-                Trap3Position = Trap1Center + Direction * (JuggleSpeed * interval * 2f);
+                Trap3Position = Simulation.SlidePath(sim.Nav, Trap2Position, Direction, trapStep);
             }
         }
 

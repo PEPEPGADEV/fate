@@ -69,7 +69,7 @@ namespace Fbt.View
             for (int i = 0; i < effects.Count; i++)
             {
                 var effect = effects[i];
-                if (effect.Destroyed) continue;
+                if (effect.Destroyed || effect.Hidden) continue;
                 if (effect.Mdx != null)
                 {
                     bool hasBounds = effect.Mdx.HasBounds;
@@ -196,7 +196,7 @@ namespace Fbt.View
                             unbatchedDraws.Add((n, fd));
                             continue;
                         }
-                        if (fd.Card.CanBatch)
+                        if (fd.Card.CanBatch && !visEffect.DisableDepthTest)
                         {
                             if (!activeBatchMap.TryGetValue(fd.Card, out var group))
                             {
@@ -220,16 +220,19 @@ namespace Fbt.View
                         }
                         var wf = workerFills[fd.Worker];
                         int globalStart = UploadOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
+                        bool opaqueDraw = fd.Card is RenderRopes ro && ro.DrawAsOpaque;
                         if (fd.Card.HasStaticUniforms)
                         {
                             var entry = GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant);
                             if (entry == null) continue;
-                            batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
+                            var mat = visEffect.DisableDepthTest ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant) : entry.Material;
+                            batch.Draws.Add(new DrawCall { Material = mat, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
                             continue;
                         }
                         var dynEntry = AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visAlpha);
                         if (dynEntry == null) continue;
-                        batch.Draws.Add(new DrawCall { Material = dynEntry.Material, Properties = dynEntry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
+                        var dynMat = visEffect.DisableDepthTest ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant) : dynEntry.Material;
+                        batch.Draws.Add(new DrawCall { Material = dynMat, Properties = dynEntry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
                     }
                 }
             }

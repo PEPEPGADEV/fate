@@ -10,7 +10,7 @@ namespace Fbt.View
     /// <summary>
     /// Renders a MOBA-style screen-space silhouette outline and subtle inner rim around the currently
     /// hovered unit (red for enemies, green for allies), plus surface status FX overlays (hit-flash,
-    /// invulnerability, stun/silence, stealth). Skips RenderGraph passes with zero cost when idle.
+    /// invulnerability, silence, stealth). Skips RenderGraph passes with zero cost when idle.
     /// </summary>
     public sealed class HoverOutlineRenderFeature : ScriptableRendererFeature
     {
@@ -30,6 +30,10 @@ namespace Fbt.View
         static readonly int IdStatusFillColor = Shader.PropertyToID("_StatusFillColor");
         static readonly int IdStatusRimColor = Shader.PropertyToID("_StatusRimColor");
         static readonly int IdStatusRimPower = Shader.PropertyToID("_StatusRimPower");
+        static readonly int IdFowTex = Shader.PropertyToID("_FbtFowTex");
+        static readonly int IdFowBounds = Shader.PropertyToID("_FbtFowBounds");
+        static readonly int IdFowTexelSize = Shader.PropertyToID("_FbtFowTexelSize");
+        static readonly int IdFowColor = Shader.PropertyToID("_FbtFowColor");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
@@ -37,6 +41,11 @@ namespace Fbt.View
         static Color targetColor;
         static bool hasTarget;
         static readonly List<StatusDrawEntry> statusEntries = new List<StatusDrawEntry>(8);
+        static Texture fowTexture;
+        static Vector4 fowBounds;
+        static Vector4 fowTexelSize;
+        static Color fowColor;
+        static bool hasFogOfWar;
 
         [SerializeField] Shader outlineShader;
         [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
@@ -73,14 +82,44 @@ namespace Fbt.View
 
         internal static void ClearStatusEntries() => statusEntries.Clear();
 
+        internal static void SetFogOfWar(Texture tex, Vector4 bounds, Vector4 texelSize, Color color)
+        {
+            if (tex == null)
+            {
+                ClearFogOfWar();
+                return;
+            }
+            fowTexture = tex;
+            fowBounds = bounds;
+            fowTexelSize = texelSize;
+            fowColor = color;
+            hasFogOfWar = true;
+        }
+
+        internal static void ClearFogOfWar()
+        {
+            hasFogOfWar = false;
+            fowTexture = null;
+        }
+
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
         internal static bool HasStatusEntries => statusEntries.Count > 0;
+        internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
 
         sealed class Pass : ScriptableRenderPass
         {
             readonly List<Renderer> drawList = new List<Renderer>(8);
             readonly List<Material> matScratch = new List<Material>(8);
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
+
+            sealed class FogData
+            {
+                public Texture Texture;
+                public Material Material;
+                public Vector4 Bounds;
+                public Vector4 TexelSize;
+                public Color Color;
+            }
 
             sealed class StatusData
             {
@@ -165,11 +204,37 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
+                if (HasFogOfWar && resources.cameraDepthTexture.IsValid())
+                    RecordFogPass(renderGraph, resources);
+
                 if (statusEntries.Count > 0)
                     RecordStatusPass(renderGraph, resources);
 
                 if (hasTarget && targetRenderers != null)
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
+            }
+
+            void RecordFogPass(RenderGraph renderGraph, UniversalResourceData resources)
+            {
+                Material.SetTexture(IdFowTex, fowTexture);
+                using (var builder = renderGraph.AddRasterRenderPass<FogData>("Fbt Fog Of War", out var data))
+                {
+                    data.Material = Material;
+                    data.Bounds = fowBounds;
+                    data.TexelSize = fowTexelSize;
+                    data.Color = fowColor;
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((FogData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.SetGlobalVector(IdFowBounds, d.Bounds);
+                        ctx.cmd.SetGlobalVector(IdFowTexelSize, d.TexelSize);
+                        ctx.cmd.SetGlobalColor(IdFowColor, d.Color);
+                        ctx.cmd.DrawProcedural(Matrix4x4.identity, d.Material, 3, MeshTopology.Triangles, 3, 1);
+                    });
+                }
             }
 
             void RecordStatusPass(RenderGraph renderGraph, UniversalResourceData resources)
@@ -333,7 +398,7 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (!HasActiveTarget && !HasStatusEntries) return;
+            if (!HasFogOfWar && !HasActiveTarget && !HasStatusEntries) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (material == null)

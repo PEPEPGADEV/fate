@@ -446,6 +446,86 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void LineOfSightAndSightMasks_HandleSlopesCliffsMeleeWalls2x2TreesAndVisualParity()
+        {
+            // 30x15 grid (Cell = 64):
+            // - row 1, cols 2..5: gentle ramp (0 -> 32 -> 64 -> 96u, <= CliffSightHeight)
+            // - rows 3..5, cols 6..9: 128u cliff plateau (> CliffSightHeight)
+            // - col 15, rows 0..14: solid building wall (NavSightBlocked)
+            // - cols 3..4, rows 8..9: 2x2 NavTree trunk patch; (9, 8) & (12, 1): standalone NavTree cells
+            var nav = BuildGrid(30, 15, configure: (flags, zones, heights, hw, _) =>
+            {
+                SetCellHeight(heights, hw, 2, 1, 0f);
+                SetCellHeight(heights, hw, 3, 1, 32f);
+                SetCellHeight(heights, hw, 4, 1, 64f);
+                SetCellHeight(heights, hw, 5, 1, 96f);
+
+                for (int r = 3; r <= 5; r++)
+                    for (int c = 6; c <= 9; c++)
+                        SetCellHeight(heights, hw, c, r, 128f);
+
+                for (int r = 0; r < 15; r++)
+                {
+                    flags[r * 30 + 15] = MapNavGrid.NavSightBlocked;
+                    zones[r * 30 + 15] = MapNavGrid.ZoneOutside;
+                }
+
+                for (int r = 8; r <= 9; r++)
+                    for (int c = 3; c <= 4; c++)
+                        flags[r * 30 + c] = MapNavGrid.NavWalkable | MapNavGrid.NavTree;
+
+                flags[8 * 30 + 9] = MapNavGrid.NavWalkable | MapNavGrid.NavTree;
+                flags[1 * 30 + 12] = MapNavGrid.NavWalkable | MapNavGrid.NavTree;
+            });
+
+            // 1. Gentle slope (0 -> 96u) is visible both ways; 128u cliff blocks low -> high (even adjacent) and allows high -> low.
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(1, 1), nav.CellCenter(5, 1)), "Gentle 96u slope visible upward");
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(5, 1), nav.CellCenter(1, 1)), "Gentle 96u slope visible downward");
+            Assert.IsFalse(nav.HasLineOfSight(nav.CellCenter(5, 4), nav.CellCenter(6, 4)), "128u cliff blocks upward sight even at 64u");
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(6, 4), nav.CellCenter(5, 4)), "128u cliff sees down onto low ground");
+
+            // 2. Melee unit (<= 150u) on/against a NavSightBlocked wall cell remains visible, without leaking through the wall.
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(13, 6), nav.CellCenter(15, 6)), "Melee target (128u <= 150u) against wall cell stays visible");
+            Assert.IsFalse(nav.HasLineOfSight(nav.CellCenter(12, 6), nav.CellCenter(15, 6)), "Wall cell blocks beyond 150u melee range");
+            Assert.IsFalse(nav.HasLineOfSight(nav.CellCenter(14, 6), nav.CellCenter(16, 6)), "Intermediate wall cell still blocks across wall within 150u");
+
+            // 3. Viewer brushing/standing in a 2x2 NavTree patch sees outward past its own 2x2 trunk, while distant trees still block.
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(3, 8), nav.CellCenter(7, 8)), "Viewer in 2x2 tree patch sees east past (4,8)");
+            Assert.IsTrue(nav.HasLineOfSight(nav.CellCenter(3, 8), nav.CellCenter(6, 10)), "Viewer in 2x2 tree patch sees diagonally past (4,9)");
+            Assert.IsFalse(nav.HasLineOfSight(nav.CellCenter(3, 8), nav.CellCenter(11, 8)), "Distant NavTree at (9,8) still blocks LoS");
+            Assert.IsFalse(nav.HasLineOfSight(nav.CellCenter(1, 8), nav.CellCenter(7, 8)), "Outside viewer is blocked by 2x2 NavTree patch");
+
+            // 4. StampSightMask & StampCircleMask light visible ground and front wall/tree faces while keeping occluded/cliff cells at 0.
+            var mask = new byte[nav.Width * nav.Height];
+            nav.StampSightMask(nav.CellCenter(12, 4), radius: 640f, mask, featherUnits: 96f);
+
+            Assert.AreEqual(255, mask[4 * 30 + 12], "Viewer cell is fully lit");
+            Assert.AreEqual(255, mask[4 * 30 + 14], "Open cell before wall is fully lit");
+            Assert.AreEqual(255, mask[4 * 30 + 15], "Front cell of NavSightBlocked wall facing viewer is lit");
+            Assert.AreEqual(0, mask[4 * 30 + 16], "Cell behind NavSightBlocked wall stays dark");
+            Assert.AreEqual(0, mask[4 * 30 + 17], "Deeper cell behind wall stays dark");
+
+            Assert.AreEqual(255, mask[1 * 30 + 12], "Front cell of NavTree facing viewer is lit");
+            Assert.AreEqual(0, mask[0 * 30 + 12], "Cell behind NavTree stays dark");
+
+            Assert.AreEqual(0, mask[4 * 30 + 9], "128u cliff edge cell stays dark from low ground");
+            Assert.AreEqual(0, mask[4 * 30 + 8], "128u cliff interior stays dark from low ground");
+            Assert.AreEqual(0, mask[4 * 30 + 3], "Low ground behind 128u cliff plateau stays in shadow");
+
+            // Feather band (dist = 576u in (544u..640u)) produces smooth intermediate alpha on unobstructed north ray.
+            byte feathered = mask[13 * 30 + 12];
+            Assert.Greater(feathered, 0);
+            Assert.Less(feathered, 255);
+
+            // StampCircleMask lights unobstructed zones (even behind walls) with feathering and monotonic max-merge.
+            nav.StampCircleMask(nav.CellCenter(17, 4) + new Vector2(16f, 0f), radius: 192f, mask, featherUnits: 64f);
+            Assert.AreEqual(255, mask[4 * 30 + 17], "StampCircleMask reveals center behind wall");
+            Assert.Greater(mask[4 * 30 + 20], 0, "StampCircleMask feathers outer rim");
+            Assert.Less(mask[4 * 30 + 20], 255);
+            Assert.AreEqual(255, mask[4 * 30 + 15], "StampCircleMask preserves existing brighter mask values");
+        }
+
+        [Test]
         public void SmartTrainingDummy_BlocksParriesPiercesAutoHealsTracksCombosAndSnapshots()
         {
             var (ikki, ilya) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Ilyasviel, speed: 2500f);

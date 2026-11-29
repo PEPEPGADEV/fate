@@ -122,7 +122,13 @@ namespace Fbt.View
         string loadout;
         Simulation world;
         Unit ownHero;
+        Unit economyHero;
         Unit unit;
+        bool isInspecting;
+        bool inspectedFogged;
+        bool hasSeenInspectData;
+        readonly ItemSlot[] seenInspectInventory = new ItemSlot[ItemCatalog.MainSlotCount];
+        int displayedUnitId = -1;
 
         int shownHp = -1, shownMaxHp = -1;
         float damageTrailFraction = 1f;
@@ -204,14 +210,14 @@ namespace Fbt.View
                 comboBanner.tabIndex = 0;
                 comboBanner.RegisterCallback<PointerDownEvent>(e =>
                 {
-                    if (e.button != 0 || comboSlot == null) return;
+                    if (e.button != 0 || comboSlot == null || isInspecting) return;
                     e.StopPropagation();
                     this.playerInput?.ClickHudSlot(comboSlot.SlotIndex);
                 });
                 comboBanner.RegisterCallback<PointerEnterEvent>(_ =>
                 {
                     if (comboSlot == null) return;
-                    if (this.playerInput != null) this.playerInput.HoveredSlot = comboSlot.SlotIndex;
+                    if (!isInspecting && this.playerInput != null) this.playerInput.HoveredSlot = comboSlot.SlotIndex;
                     OpenSlotTooltip(comboSlot, comboBanner);
                 });
                 comboBanner.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -275,32 +281,78 @@ namespace Fbt.View
             else followCam?.CenterOn(WorldScale.ToWorld(unit.Position));
         }
 
-        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false)
+        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true)
         {
             this.world = world;
             this.ownHero = ownHero;
             this.unit = unit;
-            if (unit?.Loadout != loadout) Build(unit?.Loadout);
+            isInspecting = inspecting && unit != null;
+            bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
+            inspectedFogged = isInspecting && !inspectedVisible && unit.IsAlive;
+
+            int nextUnitId = unit?.Id ?? -1;
+            if (nextUnitId != displayedUnitId)
+            {
+                displayedUnitId = nextUnitId;
+                hasSeenInspectData = false;
+                Array.Clear(seenInspectInventory, 0, seenInspectInventory.Length);
+                HideTooltip();
+                damageTrailFraction = -1f;
+                peakLockDuration = 0f;
+                shownHp = shownMaxHp = -1;
+                shownStatusKind = -1;
+                shownGold = shownGrailShards = -1;
+                shownResTenths = shownResMaxTenths = -1;
+            }
+
+            if (isInspecting && inspectedVisible)
+            {
+                hasSeenInspectData = true;
+                var srcHero = unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null;
+                if (srcHero != null)
+                    for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
+                        seenInspectInventory[i] = srcHero.Inventory[i];
+            }
+
+            string displayLoadout = unit?.Kind == UnitKind.Decoy
+                ? (world?.GetHero(unit)?.Loadout ?? unit.Loadout)
+                : unit?.Loadout;
+            if (displayLoadout != loadout) Build(displayLoadout);
 
             float now = Time.unscaledTime;
             if (castToast != null && castToast.style.display == DisplayStyle.Flex && now >= toastUntil)
                 castToast.style.display = DisplayStyle.None;
 
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
+            var heroForStats = isInspecting
+                ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
+                : ownHero;
             bool dead = unit != null && (!unit.IsAlive || (isMaster && unit.MasterState == MasterState.Downed));
-            bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (ownHero == null || !ownHero.IsAlive));
-            deck.EnableInClassList("master-mode", isMaster);
-            deck.EnableInClassList("unavailable", unavailable);
+            bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
+            deck.EnableInClassList("master-mode", isMaster && !isInspecting);
+            deck.EnableInClassList("unavailable", !isInspecting && unavailable);
             deck.EnableInClassList("dead", dead);
-            deckFrame?.SetColors(
-                isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
-                isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+            if (isInspecting)
+            {
+                var accent = isEnemyInspect ? new Color(0.86f, 0.27f, 0.27f, 1f) : new Color(0.28f, 0.72f, 0.92f, 1f);
+                deckFrame?.SetColors(accent, new Color(accent.r, accent.g, accent.b, 0.75f));
+            }
+            else
+            {
+                deckFrame?.SetColors(
+                    isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
+                    isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+            }
 
             if (portraitBadge != null)
             {
-                var relicId = ownHero != null ? ItemCatalog.RelicForHero(ownHero.Loadout) : ItemId.None;
-                bool hasRelic = relicId != ItemId.None && ownHero != null && ownHero.HasItem(relicId);
-                string badge = isMaster ? "М" : hasRelic ? "★" : "1";
+                var relicUnit = heroForStats;
+                var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
+                bool hasRelic = relicId != ItemId.None && relicUnit != null && (!inspectedFogged && relicUnit.HasItem(relicId));
+                string badge = isMaster ? "М"
+                    : unit != null && unit.Kind == UnitKind.Ward ? "В"
+                    : hasRelic ? "★"
+                    : isInspecting ? (isEnemyInspect ? "ВР" : "С") : "1";
                 if (badge != shownBadgeText)
                 {
                     shownBadgeText = badge;
@@ -309,11 +361,24 @@ namespace Fbt.View
             }
 
             UpdateHealthAndStatus(unit);
-            UpdateStats(unit, ownHero);
-            UpdateResourceBar(world, unit);
-            UpdateBuffBar(world, unit);
-            UpdateMasterCard(world, ownHero, unit);
-            UpdateEconomy(world, ownHero);
+            if (!inspectedFogged) UpdateStats(unit, heroForStats);
+            else if (!hasSeenInspectData) UpdateStats(null, null);
+            if (inspectedFogged)
+            {
+                resourceTrack.style.display = DisplayStyle.None;
+                shownResTenths = -1;
+                ClearBuffBar();
+            }
+            else
+            {
+                UpdateResourceBar(world, unit);
+                UpdateBuffBar(world, unit);
+            }
+            UpdateMasterCard(world, ownHero, isInspecting ? (playerInput?.ControllingMaster == true ? world?.GetMaster(ownHero) : ownHero) : unit);
+            var econHero = isInspecting
+                ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
+                : ownHero;
+            UpdateEconomy(world, econHero, readOnly: isInspecting);
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
             if (comboSlot != null) UpdateComboBanner(comboSlot, now);
@@ -366,6 +431,29 @@ namespace Fbt.View
 
         void UpdateHealthAndStatus(Unit unit)
         {
+            if (inspectedFogged)
+            {
+                if (!hasSeenInspectData)
+                {
+                    shownHp = shownMaxHp = -1;
+                    healthLabel.text = "В ТУМАНЕ";
+                    healthBar.SetFill(0f, 0f);
+                }
+                if (shownState != "В ТУМАНЕ")
+                {
+                    shownState = "В ТУМАНЕ";
+                    stateLabel.text = "В ТУМАНЕ";
+                    stateLabel.style.display = DisplayStyle.Flex;
+                }
+                stateLabel.EnableInClassList("state-danger", false);
+                stateLabel.EnableInClassList("state-buff", false);
+                peakLockDuration = 0f;
+                shownStatusKind = 0;
+                shownStatusTenths = -1;
+                statusBar.style.display = DisplayStyle.None;
+                return;
+            }
+
             int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
             int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
             float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
@@ -379,7 +467,7 @@ namespace Fbt.View
                 healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             }
 
-            if (unit == null || hpFraction >= damageTrailFraction)
+            if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
                 damageTrailFraction = hpFraction;
             else
                 damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
@@ -577,6 +665,18 @@ namespace Fbt.View
             }
         }
 
+        void ClearBuffBar()
+        {
+            for (int i = 0; i < buffViews.Count; i++)
+            {
+                var view = buffViews[i];
+                if (hoveredBuff == view) HideTooltip();
+                view.Root.style.display = DisplayStyle.None;
+                view.Key = null;
+                view.PeakRemaining = 0f;
+            }
+        }
+
         void UpdateBuffBar(Simulation world, Unit unit)
         {
             HudModifiers.Collect(world, unit, buffBuffer);
@@ -677,112 +777,6 @@ namespace Fbt.View
             view.Root.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredBuff == view) HideTooltip(); });
             buffBar.Add(view.Root);
             return view;
-        }
-
-        void Build(string newLoadout)
-        {
-            HideTooltip();
-            if (playerInput != null) playerInput.HoveredSlot = -1;
-            loadout = newLoadout;
-            abilities.Clear();
-            slots.Clear();
-            comboSlot = null;
-
-            var look = HeroVisual.For(loadout);
-            heroName.text = look.ShortName ?? look.Name;
-            var portraitTex = look.PortraitTexture;
-            portrait.style.backgroundImage = portraitTex != null
-                ? new StyleBackground(portraitTex)
-                : new StyleBackground(StyleKeyword.None);
-
-            var topTex = look.TopBannerTexture ?? portraitTex;
-            if (comboArt != null)
-            {
-                comboArt.style.backgroundImage = topTex != null
-                    ? new StyleBackground(topTex)
-                    : new StyleBackground(StyleKeyword.None);
-            }
-
-            var indexes = Loadouts.Slots(loadout);
-            for (int i = 0; i < indexes.Count && i < PlayerInput.SlotKeys.Length; i++)
-            {
-                int abilityIndex = indexes[i];
-                if (abilityIndex < 0) continue;
-
-                bool isCombo = unit != null && abilityIndex < unit.Abilities.Count && unit.Abilities[abilityIndex].IsCombo;
-                var slot = new Slot
-                {
-                    SlotIndex = i,
-                    AbilityIndex = abilityIndex,
-                    Key = FormatSlotKey(i),
-                };
-
-                if (isCombo && comboBanner != null)
-                {
-                    comboSlot = slot;
-                    comboKeycap.text = slot.Key;
-                    continue;
-                }
-
-                slot.Root = new VisualElement { focusable = true, tabIndex = 0 };
-                slot.Root.AddToClassList("ability");
-                slot.Image = new VisualElement { pickingMode = PickingMode.Ignore };
-                slot.Image.AddToClassList("ability-image");
-                slot.Progress = new AbilityProgress();
-                slot.Cooldown = new Label { pickingMode = PickingMode.Ignore };
-                slot.Cooldown.AddToClassList("cooldown");
-                slot.Keycap = new Label(slot.Key) { pickingMode = PickingMode.Ignore };
-                slot.Keycap.AddToClassList("keycap");
-                slot.Counter = new Label { pickingMode = PickingMode.Ignore };
-                slot.Counter.AddToClassList("slot-counter");
-                slot.QueueBadge = new Label { pickingMode = PickingMode.Ignore };
-                slot.QueueBadge.AddToClassList("slot-queue");
-                slot.AltPip = new VisualElement { pickingMode = PickingMode.Ignore };
-                slot.AltPip.AddToClassList("alt-pip");
-
-                slot.Image.Add(slot.Progress);
-                slot.Image.Add(slot.Cooldown);
-                slot.Image.Add(slot.Keycap);
-                slot.Image.Add(slot.Counter);
-                slot.Image.Add(slot.QueueBadge);
-                slot.Root.Add(slot.Image);
-                slot.Root.Add(slot.AltPip);
-
-                slot.Root.RegisterCallback<PointerDownEvent>(e =>
-                {
-                    if (e.button != 0) return;
-                    e.StopPropagation();
-                    if (unit != null && slot.AbilityIndex < unit.Abilities.Count
-                        && unit.Abilities[slot.AbilityIndex] is MasterProvisionPassive prov
-                        && prov.MasterType == Loadouts.Kiritsugu && unit.MasterUpgraded)
-                    {
-                        GameAudioManager.PlayUiClick();
-                        toggleBlackMarket?.Invoke();
-                        return;
-                    }
-                    playerInput?.ClickHudSlot(slot.SlotIndex);
-                });
-                slot.Root.RegisterCallback<PointerEnterEvent>(_ =>
-                {
-                    if (playerInput != null) playerInput.HoveredSlot = slot.SlotIndex;
-                    OpenSlotTooltip(slot, slot.Root);
-                });
-                slot.Root.RegisterCallback<PointerLeaveEvent>(_ =>
-                {
-                    if (playerInput != null && playerInput.HoveredSlot == slot.SlotIndex)
-                        playerInput.HoveredSlot = -1;
-                    if (hoveredSlot == slot) HideTooltip();
-                });
-                slot.Root.RegisterCallback<FocusInEvent>(_ => OpenSlotTooltip(slot, slot.Root));
-                slot.Root.RegisterCallback<FocusOutEvent>(_ => { if (hoveredSlot == slot) HideTooltip(); });
-
-                abilities.Add(slot.Root);
-                slots.Add(slot);
-            }
-
-            bool hasCombo = comboSlot != null;
-            if (comboCol != null) comboCol.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
-            if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }

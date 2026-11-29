@@ -8,6 +8,9 @@ namespace Fbt.Core
     {
         public const float WardAttackRange = 200f;
         public const float WardAttackInterval = 0.6f;
+        public const float HeroAttackInterval = 1.5f;
+        public const float HeroAttackPoint = 0.35f;
+        public const float HeroAttackAcquireRange = 400f;
         public const float HeroVisionRange = 1800f;
         public const float MasterVisionRange = 1200f;
         public const float ObserverWardVisionRange = 1600f;
@@ -366,6 +369,7 @@ namespace Fbt.Core
             {
                 hero.MoveTarget = null;
                 hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
             }
         }
 
@@ -376,6 +380,7 @@ namespace Fbt.Core
             if (!hero.IsAlive) return;
             hero.MoveTarget = null;
             hero.AttackWardId = -1;
+            hero.AttackSwingRemaining = 0f;
             var offset = vanish.TargetPoint - hero.Position;
             float len = offset.Length();
             if (len > vanish.BlinkRange && len > 1e-4f)
@@ -588,10 +593,35 @@ namespace Fbt.Core
             return spawned;
         }
 
-        bool IssueAttackWard(Unit hero, Unit ward)
+        internal bool IsValidAttackTarget(Unit hero, Unit target) =>
+            hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team
+            && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
+
+        Unit FindAttackMoveTarget(Unit hero, Vector2 point)
+        {
+            Unit best = null;
+            float bestDistSq = HeroAttackAcquireRange * HeroAttackAcquireRange;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsValidAttackTarget(hero, u) || !IsVisibleToTeam(u, hero.Team)) continue;
+                float dPoint = Vector2.DistanceSquared(u.Position, point);
+                float dSelf = Vector2.DistanceSquared(u.Position, hero.Position);
+                if (dPoint > bestDistSq && dSelf > WardAttackRange * WardAttackRange) continue;
+                float score = Math.Min(dPoint, dSelf);
+                if (score < bestDistSq)
+                {
+                    bestDistSq = score;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
+        bool IssueAttackTarget(Unit hero, Unit target)
         {
             if (Paused || Rounds.InBuyPhase) return false;
-            if (ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive || ward.Team == hero.Team || !IsVisibleToTeam(ward, hero.Team))
+            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
                 return false;
             CancelBookW(hero);
             if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
@@ -600,17 +630,21 @@ namespace Fbt.Core
                 ZenitsuF.Of(hero)?.CancelCharge(this, hero);
             if (!CanAct(hero)) return false;
 
-            hero.AttackWardId = ward.Id;
-            if (Vector2.DistanceSquared(hero.Position, ward.Position) <= WardAttackRange * WardAttackRange)
+            if (hero.AttackWardId == target.Id && hero.AttackSwingRemaining > 0f)
+                return true;
+
+            hero.AttackWardId = target.Id;
+            hero.AttackSwingRemaining = 0f;
+            if (Vector2.DistanceSquared(hero.Position, target.Position) <= WardAttackRange * WardAttackRange)
             {
                 hero.MoveTarget = null;
-                Face(hero, ward.Position - hero.Position, instant: false);
-                TryStrikeWard(hero, ward);
+                Face(hero, target.Position - hero.Position, instant: false);
+                TryBeginOrStrikeTarget(hero, target);
                 return true;
             }
-            if (IssueMove(hero, ward.Position))
+            if (IssueMove(hero, target.Position))
             {
-                hero.AttackWardId = ward.Id;
+                hero.AttackWardId = target.Id;
                 return true;
             }
             return false;
@@ -618,33 +652,75 @@ namespace Fbt.Core
 
         bool StepWardAttack(Unit hero, float dt)
         {
-            var ward = GetUnit(hero.AttackWardId);
-            if (ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive || ward.Team == hero.Team || !IsVisibleToTeam(ward, hero.Team))
+            var target = GetUnit(hero.AttackWardId);
+            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
             {
                 hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
                 return false;
             }
-            if (Vector2.DistanceSquared(hero.Position, ward.Position) <= WardAttackRange * WardAttackRange)
+            if (hero.AttackSwingRemaining > 0f)
             {
                 hero.MoveTarget = null;
-                Face(hero, ward.Position - hero.Position, instant: false);
-                TryStrikeWard(hero, ward);
+                Face(hero, target.Position - hero.Position, instant: false);
+                hero.AttackSwingRemaining = Math.Max(0f, hero.AttackSwingRemaining - dt);
+                if (hero.AttackSwingRemaining <= Epsilon)
+                {
+                    hero.AttackSwingRemaining = 0f;
+                    float landRange = WardAttackRange + 60f;
+                    if (Vector2.DistanceSquared(hero.Position, target.Position) <= landRange * landRange)
+                        LandHeroAttack(hero, target);
+                }
                 return true;
             }
-            if (!hero.MoveTarget.HasValue)
+            if (Vector2.DistanceSquared(hero.Position, target.Position) <= WardAttackRange * WardAttackRange)
             {
-                if (IssueMove(hero, ward.Position) && hero.MoveTarget.HasValue)
-                    hero.AttackWardId = ward.Id;
+                hero.MoveTarget = null;
+                Face(hero, target.Position - hero.Position, instant: false);
+                TryBeginOrStrikeTarget(hero, target);
+                return true;
+            }
+            var finalGoal = hero.moveWaypoints.Count > 0
+                ? hero.moveWaypoints[hero.moveWaypoints.Count - 1]
+                : (hero.MoveTarget ?? hero.Position);
+            if (!hero.MoveTarget.HasValue || Vector2.DistanceSquared(finalGoal, target.Position) > 48f * 48f)
+            {
+                if (IssueMove(hero, target.Position) && hero.MoveTarget.HasValue)
+                    hero.AttackWardId = target.Id;
                 else
                     hero.AttackWardId = -1;
             }
             return false;
         }
 
+        void TryBeginOrStrikeTarget(Unit hero, Unit target)
+        {
+            if (hero.WardAttackCooldown > 0f) return;
+            if (target.Kind == UnitKind.Ward)
+            {
+                TryStrikeWard(hero, target);
+                return;
+            }
+            hero.AttackSwingRemaining = HeroAttackPoint;
+            hero.LastAttackTick = Tick;
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+        }
+
+        void LandHeroAttack(Unit hero, Unit target)
+        {
+            hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (!IsAuthority) return;
+            ApplyDamage(hero, target, hero.Agility);
+            if (!target.IsAlive)
+                hero.AttackWardId = -1;
+        }
+
         void TryStrikeWard(Unit hero, Unit ward)
         {
             if (hero.WardAttackCooldown > 0f) return;
             hero.WardAttackCooldown = WardAttackInterval;
+            hero.LastAttackTick = Tick;
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
             ward.Health = Math.Max(0f, ward.Health - 1f);

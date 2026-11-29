@@ -33,7 +33,7 @@ namespace Fbt.Core
                 if (u.GrailBoonsMask != 0) ecoFlags |= 1 << 2;
                 if (u.RoundRevivePending) ecoFlags |= 1 << 3;
                 if (itemMask != 0) ecoFlags |= 1 << 4;
-                if (u.AttackWardId >= 0 || u.WardAttackCooldown > 0f) ecoFlags |= 1 << 5;
+                if (u.AttackWardId >= 0 || u.WardAttackCooldown > 0f || u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0) ecoFlags |= 1 << 5;
                 if (hasStats) ecoFlags |= 1 << 6;
                 w.Write(ecoFlags);
                 if (u.Gold != 0) w.Write(u.Gold);
@@ -55,6 +55,8 @@ namespace Fbt.Core
                 {
                     w.Write(u.AttackWardId);
                     w.Write(u.WardAttackCooldown);
+                    w.Write(u.AttackSwingRemaining);
+                    w.Write(u.LastAttackTick);
                 }
                 if ((ecoFlags & (1 << 6)) != 0)
                 {
@@ -240,14 +242,21 @@ namespace Fbt.Core
                 {
                     int wardId = r.ReadInt32();
                     float wardCd = ReadFiniteNonNegative(r, "ward attack cooldown");
-                    if (wardId < -1 || wardId >= units.Count) throw new InvalidDataException("Bad ward target.");
+                    float swingRem = ReadFiniteNonNegative(r, "attack swing remaining");
+                    long attackTick = r.ReadInt64();
+                    if (wardId < -1 || wardId >= units.Count) throw new InvalidDataException("Bad attack target.");
+                    if (attackTick < -1 || attackTick > Tick) throw new InvalidDataException("Bad attack tick.");
                     u.AttackWardId = wardId;
                     u.WardAttackCooldown = wardCd;
+                    u.AttackSwingRemaining = swingRem;
+                    u.LastAttackTick = attackTick;
                 }
                 else
                 {
                     u.AttackWardId = -1;
                     u.WardAttackCooldown = 0f;
+                    u.AttackSwingRemaining = 0f;
+                    u.LastAttackTick = -1;
                 }
                 if ((ecoFlags & (1 << 6)) != 0)
                 {

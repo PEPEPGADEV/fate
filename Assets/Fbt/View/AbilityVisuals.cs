@@ -138,6 +138,7 @@ namespace Fbt.View
 
         /// <summary>DashManager:Parry's burst at the deflected dasher.</summary>
         public const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf";
+        public const string StunEffect = "particles/main/vfx/vfx_stun.vpcf";
 
 
         public static AbilityVisual For(Ability ability, bool boosted = false)

@@ -59,6 +59,8 @@ namespace Fbt.Core
         public bool RoundRevivePending { get; set; }
         public int AttackWardId { get; internal set; } = -1;
         public float WardAttackCooldown { get; internal set; }
+        public float AttackSwingRemaining { get; internal set; }
+        public long LastAttackTick { get; internal set; } = -1;
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
         public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;

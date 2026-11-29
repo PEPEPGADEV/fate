@@ -529,5 +529,97 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(mainComp, nav.ComponentId(-7700f, 2400f), "Ryuudou Temple top must connect to main arena.");
             Assert.AreEqual(mainComp, nav.ComponentId(-6200f, 2400f), "Ryuudou mid approach must connect to main arena.");
         }
+
+        [Test]
+        public void ZenitsuLightningDashesPassThroughBuildingsAndSettleOutOfBlockedCells()
+        {
+            // 20x5 grid (1280x320u): building wall on cols 4..6 (x=256..448), wide block on cols 14..17 (x=896..1152).
+            var nav = BuildGrid(20, 5, configure: (flags, _, _, _, _) =>
+            {
+                for (int r = 0; r < 5; r++)
+                {
+                    for (int c = 4; c <= 6; c++) flags[r * 20 + c] = 0;
+                    for (int c = 14; c <= 17; c++) flags[r * 20 + c] = 0;
+                }
+            });
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var zen = sim.Spawn(0, nav.CellCenter(2, 2), 1000f, 300f, Loadouts.Zenitsu);
+            var q = (ZenitsuQ)zen.Abilities[0];
+            float startX = zen.Position.X;
+
+            // Charge Q to full toward +X: passes straight through the cols 4..6 building and completes on the far side.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vec2(startX + 1000f, zen.Position.Y))));
+            int chargeTicks = (int)MathF.Ceiling(q.CastTime * Simulation.TickRate) + 2;
+            for (int i = 0; i < chargeTicks + 60 && (zen.Casting != null || zen.Dash != null); i++) sim.Step();
+
+            Assert.AreEqual(DashEnd.Completed, zen.LastDashEnd);
+            Assert.Greater(zen.Position.X, 7f * nav.Cell, "Zenitsu Q must pass through the building to the far side.");
+            Assert.IsTrue(nav.IsWalkablePoint(zen.Position.X, zen.Position.Y));
+
+            // Full-charge Q whose destination lands inside the wide cols 14..17 building settles onto nearest free cell.
+            var zen2 = sim.Spawn(0, new Vec2(1024f - q.Distance, nav.CellCenter(0, 2).Y), 1000f, 300f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zen2, Order.Cast(0, new Vec2(zen2.Position.X + 1000f, zen2.Position.Y))));
+            for (int i = 0; i < chargeTicks + 60 && (zen2.Casting != null || zen2.Dash != null); i++) sim.Step();
+
+            Assert.AreEqual(DashEnd.Completed, zen2.LastDashEnd);
+            Assert.IsTrue(nav.IsWalkablePoint(zen2.Position.X, zen2.Position.Y), "Ending inside a building must settle onto walkable ground.");
+        }
+
+        [Test]
+        public void LenCatDashSlidesAlongWallsAndClonesFollowSlidPath()
+        {
+            // 14x16 grid: vertical building wall blocking cols 8..13 (x >= 512).
+            var nav = BuildGrid(14, 16, configure: (flags, _, _, _, _) =>
+            {
+                for (int r = 0; r < 16; r++)
+                    for (int c = 8; c < 14; c++)
+                        flags[r * 14 + c] = 0;
+            });
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hero = sim.Spawn(0, nav.CellCenter(2, 2), 1000f, 300f, Loadouts.Ikki);
+            hero.BaseAgility = 60f;
+            var len = sim.SpawnMaster(hero, Loadouts.Len);
+            len.MasterUpgraded = true;
+            var enemy = sim.Spawn(1, nav.CellCenter(6, 3), 4000f, 300f);
+
+            // Summon Len's cat (200u ahead at x=360, y=160) and aim angled (+X, +Y) into the vertical wall at x=512.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vec2.Zero).WithMaster()));
+
+            var aim = len.Position + new Vec2(400f, 400f);
+            Assert.IsTrue(sim.Apply(hero, Order.AttackMove(aim).WithMaster()));
+
+            var lcd = LenCatDash.Of(len);
+            // Step through cat pounce -> hit enemy -> 0.5s pause -> carry dash sliding along wall + clones!
+            float startY = len.Position.Y;
+            bool slidDuringCarry = false;
+            bool lifted = false;
+            Vec2 trap2 = default, trap3 = default;
+            for (int i = 0; i < 160; i++)
+            {
+                sim.Step();
+                if (len.MasterState == MasterState.Active)
+                    Assert.Less(len.Position.X, 8f * nav.Cell, "Len must not pass into the building.");
+                if (lcd.Stage == LenDashStage.CarryDash && len.Position.Y > startY + 120f)
+                    slidDuringCarry = true;
+                if (lcd.FirstTrapLifted)
+                {
+                    lifted = true;
+                    trap2 = lcd.Trap2Position;
+                    trap3 = lcd.Trap3Position;
+                }
+            }
+
+            Assert.IsTrue(slidDuringCarry, "CarryDash must keep sliding along the wall instead of stopping.");
+            Assert.IsTrue(lifted, "First clone trap must lift the victim.");
+            Assert.IsTrue(nav.IsWalkablePoint(trap2.X, trap2.Y), "Clone 2 must follow Len's slid path outside the building.");
+            Assert.IsTrue(nav.IsWalkablePoint(trap3.X, trap3.Y), "Clone 3 must follow Len's slid path outside the building.");
+            Assert.Less(trap2.X, 8f * nav.Cell);
+            Assert.Less(trap3.X, 8f * nav.Cell);
+            Assert.Greater(trap3.Y, trap2.Y + 50f, "Clones must advance along the wall slide.");
+            Assert.Less(enemy.Position.X, 8f * nav.Cell, "Juggled victim must stay outside the building.");
+            Assert.GreaterOrEqual(lcd.TrapHitEvent, 2, "Sliding juggle must carry the victim into follow-up clones along the wall.");
+        }
     }
 }

@@ -206,5 +206,87 @@ Shader "Fbt/HoverOutline"
             }
             ENDHLSL
         }
+
+        // Pass 3: Screen-space Fog of War overlay reconstructed from scene depth.
+        Pass
+        {
+            Name "FogOfWarOverlay"
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            ZTest Always
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertFog
+            #pragma fragment FragFog
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            TEXTURE2D(_FbtFowTex);
+            SAMPLER(sampler_FbtFowTex);
+            float4 _FbtFowBounds;    // (originX, originY, 1/sizeX, 1/sizeY)
+            float4 _FbtFowTexelSize; // (1/w, 1/h, w, h)
+            half4 _FbtFowColor;
+
+            struct AttributesFog
+            {
+                uint vertexID : SV_VertexID;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsFog
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsFog VertFog(AttributesFog input)
+            {
+                VaryingsFog output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = GetFullScreenTriangleVertexPosition(input.vertexID);
+                return output;
+            }
+
+            float SampleFow(float2 uv)
+            {
+                return SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, uv, 0).r;
+            }
+
+            half4 FragFog(VaryingsFog input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                float rawDepth = SampleSceneDepth(screenUV);
+                #if UNITY_REVERSED_Z
+                    if (rawDepth <= 0.00001) discard;
+                    float ndcDepth = rawDepth;
+                #else
+                    if (rawDepth >= 0.99999) discard;
+                    float ndcDepth = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
+                #endif
+
+                float3 posWS = ComputeWorldSpacePosition(screenUV, ndcDepth, UNITY_MATRIX_I_VP);
+                float2 simXY = posWS.xz * 100.0;
+                float2 fowUV = saturate((simXY - _FbtFowBounds.xy) * _FbtFowBounds.zw);
+
+                float2 d = _FbtFowTexelSize.xy * 0.85;
+                float vis = SampleFow(fowUV) * 4.0
+                    + SampleFow(saturate(fowUV + float2( d.x,  d.y)))
+                    + SampleFow(saturate(fowUV + float2(-d.x,  d.y)))
+                    + SampleFow(saturate(fowUV + float2( d.x, -d.y)))
+                    + SampleFow(saturate(fowUV + float2(-d.x, -d.y)));
+                vis *= 0.125;
+                vis = smoothstep(0.08, 0.92, vis);
+
+                half shroud = (half)((1.0 - vis) * _FbtFowColor.a);
+                if (shroud <= 0.004h) discard;
+                return half4(_FbtFowColor.rgb, shroud);
+            }
+            ENDHLSL
+        }
     }
 }

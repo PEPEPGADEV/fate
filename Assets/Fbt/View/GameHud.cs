@@ -183,7 +183,7 @@ namespace Fbt.View
             settings.ApplyVideo(Camera.main, applyResolution: !Application.isEditor);
 
             settingsMenu = new SettingsMenu(root, settings, Camera.main);
-            topBar = new DuelTopBar(root, net);
+            topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
             menu = new MatchMenu(root, net, views, () =>
             {
@@ -451,7 +451,8 @@ namespace Fbt.View
                 }
                 else if (!settingsMenu.HandleEscape()
                     && !(hero?.ClosePopovers() == true)
-                    && !(playerInput?.TryCancelArmedOrder() == true))
+                    && !(playerInput?.TryCancelArmedOrder() == true)
+                    && !(playerInput?.TryClearInspect() == true))
                 {
                     hero?.HideTooltip();
                     settingsMenu.Show(true);
@@ -509,10 +510,26 @@ namespace Fbt.View
             var remote = net.Client?.Remote.World;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
+            Unit inspected = null;
+            Simulation inspectedSim = world;
+            bool inspectedVisible = true;
+            int inspId = playerInput?.InspectedUnitId ?? -1;
+            if (inspId >= 0 && world != null && own != null)
+            {
+                inspectedSim = remote ?? world;
+                var cand = inspectedSim.GetUnit(inspId);
+                if (cand != null)
+                {
+                    inspected = cand;
+                    inspectedVisible = cand.Team == own.Team || inspectedSim.IsVisibleToTeam(cand, own.Team) || net.CanPreview;
+                }
+            }
+            bool inspecting = inspected != null;
             UpdateRoundHud(world, own);
             topBar?.Update(world, remote, own);
             minimap?.Update(world, remote, own, visible: !LobbyBlocking);
-            hero.Update(world, own, controlled, suppressTooltip: LobbyBlocking);
+            hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
+                suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible);
             blackMarket?.Update(world, own);
             if (scoreboard != null)
             {

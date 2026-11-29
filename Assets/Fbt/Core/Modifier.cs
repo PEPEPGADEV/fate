@@ -254,11 +254,10 @@ namespace Fbt.Core
             float dt = Simulation.TickDt * owner.TimeScale * ClockScale;
             TotalElapsed += dt;
             ArcElapsed += dt;
-            var desired = StartPosition + Direction * (LenCatDash.JuggleSpeed * TotalElapsed);
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceSegment(unit.Position, desired, out var safe))
-                unit.Position = safe;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                unit.Position = Simulation.SlideStep(sim.Nav, unit.Position, Direction, LenCatDash.JuggleSpeed * dt);
             else
-                unit.Position = desired;
+                unit.Position = StartPosition + Direction * (LenCatDash.JuggleSpeed * TotalElapsed);
             if (ArcElapsed >= LenCatDash.JuggleTime - 1e-4f)
                 unit.modifiers.Remove(this);
         }

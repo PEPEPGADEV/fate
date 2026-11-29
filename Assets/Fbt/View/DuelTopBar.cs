@@ -29,15 +29,17 @@ namespace Fbt.View
         }
 
         readonly GameNet net;
+        readonly PlayerInput playerInput;
         readonly VisualElement alliesContainer, enemiesContainer;
         readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy;
         readonly List<Card> cards = new List<Card>();
         int shownAllyScore = -1, shownEnemyScore = -1;
         int shownAllyAlive = -1, shownEnemyAlive = -1;
 
-        public DuelTopBar(VisualElement root, GameNet net)
+        public DuelTopBar(VisualElement root, GameNet net, PlayerInput playerInput = null)
         {
             this.net = net;
+            this.playerInput = playerInput;
             alliesContainer = root.Q("top-allies");
             enemiesContainer = root.Q("top-enemies");
             scoreAlly = root.Q<Label>("score-ally");
@@ -78,7 +80,7 @@ namespace Fbt.View
 
                 card.UnitId = predicted.Id;
                 card.Root.style.display = DisplayStyle.Flex;
-                card.Root.pickingMode = canSelect ? PickingMode.Position : PickingMode.Ignore;
+                card.Root.pickingMode = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
 
                 bool isAllySide = unit.Team == ownTeam;
                 if (isAllySide && unit.IsAlive) allyAliveCount++;
@@ -294,9 +296,17 @@ namespace Fbt.View
 
             root.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button != 0 || net == null || !net.CanPreview) return;
-                e.StopPropagation();
-                net.SelectTestHero(card.UnitId);
+                if (e.button != 0 || net == null) return;
+                if (net.CanPreview)
+                {
+                    e.StopPropagation();
+                    net.SelectTestHero(card.UnitId);
+                }
+                else if (playerInput != null)
+                {
+                    e.StopPropagation();
+                    playerInput.InspectUnit(card.UnitId);
+                }
             });
 
             return card;

@@ -10,6 +10,28 @@ float _MapNightShare;
 float _FbtMapTime;
 float _FbtMapTimeActive;
 
+TEXTURE2D(_FbtFowTex);
+SAMPLER(sampler_FbtFowTex);
+float4 _FbtFowBounds;
+float4 _FbtFowTexelSize;
+half4 _FbtFowColor;
+float _FbtFowEnabled;
+
+half3 FbtApplyFogOfWar(half3 rgb, float3 positionWS)
+{
+    if (_FbtFowEnabled < 0.5) return rgb;
+    float2 fowUV = saturate((positionWS.xz * 100.0 - _FbtFowBounds.xy) * _FbtFowBounds.zw);
+    float2 d = _FbtFowTexelSize.xy * 0.85;
+    float vis = SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, fowUV, 0).r * 4.0
+        + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2( d.x,  d.y)), 0).r
+        + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2(-d.x,  d.y)), 0).r
+        + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2( d.x, -d.y)), 0).r
+        + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2(-d.x, -d.y)), 0).r;
+    vis *= 0.125;
+    float shroud = (1.0 - smoothstep(0.08, 0.92, vis)) * _FbtFowColor.a;
+    return lerp(rgb, _FbtFowColor.rgb, (half)shroud);
+}
+
 float FbtMapTime()
 {
     return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y;
@@ -77,6 +99,9 @@ half4 FbtLitPBR(
 
     half4 col = UniversalFragmentPBR(inputData, surfaceData);
     col.rgb = MixFog(col.rgb, inputData.fogCoord);
+#if defined(_SURFACE_TYPE_TRANSPARENT)
+    col.rgb = FbtApplyFogOfWar(col.rgb, positionWS);
+#endif
     return col;
 }
 

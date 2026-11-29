@@ -192,18 +192,29 @@ namespace Fbt.View
         /// <summary>Keys of the ability slots, in <see cref="Loadouts.Slots"/> order.</summary>
         public static Key[] SlotKeys => GameSettings.Current.SlotKeys;
 
+        int EnemyAttackTargetUnderCursor(Simulation world, Unit own, Vector2 cursor)
+        {
+            if (world == null || own == null) return -1;
+            int id = PickUnitByRay(world, own, cursor, excludeUnitId: own.Id, includeTargetable: true, includeEnemyWardsOnly: true, includeAllWards: false);
+            return id >= 0 && world.GetUnit(id) is Unit u && u.Team != own.Team ? id : -1;
+        }
+
         int EnemyWardUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
             PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: false, includeEnemyWardsOnly: true, includeAllWards: false);
 
         int HoverUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
-            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true);
+            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true);
+
+        int SelectUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
+            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true, preferEnemy: false);
 
         // Created by ChatGPT/Codex: use the drawn world, including remote interpolation and invisibility.
         int TargetUnderCursor(Vector2 cursor, int ownId) =>
             PickUnitByRay(net.Client?.World, net.Client?.OwnUnit, cursor, excludeUnitId: ownId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
-            bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards)
+            bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards,
+            bool includeProtected = false, bool preferEnemy = true)
         {
             if (world == null || views == null || cam == null || net.Client == null) return -1;
             var ray = cam.ScreenPointToRay(cursor);
@@ -214,12 +225,14 @@ namespace Fbt.View
             int bestAlly = -1;
             float bestEnemyDist = float.MaxValue;
             float bestAllyDist = float.MaxValue;
+            int bestAny = -1;
+            float bestAnyDist = float.MaxValue;
 
             foreach (var predicted in world.Units)
             {
                 if (predicted.Id == excludeUnitId) continue;
                 var unit = predicted.Id == net.Client.OwnUnitId ? predicted : (remote.GetUnit(predicted.Id) ?? predicted);
-                bool matches = (includeTargetable && unit.IsTargetable && !unit.IsProtected)
+                bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected))
                     || (includeAllWards && unit.Kind == UnitKind.Ward && unit.IsAlive)
                     || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && unit.Team != own.Team);
                 if (!matches) continue;
@@ -229,6 +242,11 @@ namespace Fbt.View
                 if (!RayIntersectsVerticalCapsule(ray, bottom, top, radius, out float hitDist))
                     continue;
 
+                if (!preferEnemy)
+                {
+                    if (hitDist < bestAnyDist) { bestAnyDist = hitDist; bestAny = unit.Id; }
+                    continue;
+                }
                 bool enemy = ownTeam >= 0 && unit.Team != ownTeam;
                 if (enemy)
                 {
@@ -239,7 +257,7 @@ namespace Fbt.View
                     if (hitDist < bestAllyDist) { bestAllyDist = hitDist; bestAlly = unit.Id; }
                 }
             }
-            return bestEnemy >= 0 ? bestEnemy : bestAlly;
+            return preferEnemy ? (bestEnemy >= 0 ? bestEnemy : bestAlly) : bestAny;
         }
 
         internal static bool RayIntersectsVerticalCapsule(Ray ray, Vector3 bottom, Vector3 top, float radius, out float hitDistance)

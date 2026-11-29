@@ -51,6 +51,7 @@ namespace Fbt.View
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
                 "particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf",
                 "particles/main/heroes/ikki/ikki_w/ikki_w_maybe.vpcf",
                 "particles/main/heroes/ikki/ikki_w/ikki_w_hit.vpcf",
@@ -89,6 +90,7 @@ namespace Fbt.View
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
                 "particles/main/heroes/zenitsu/zenitsu_d/zen_breath.vpcf",
                 "particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf",
                 "particles/main/heroes/zenitsu/zenitsu_e/kez_katana_impale.vpcf",

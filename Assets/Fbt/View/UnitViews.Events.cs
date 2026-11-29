@@ -88,6 +88,7 @@ namespace Fbt.View
             e.SeenParry = unit.LastParriedTick;
             e.SeenBlink = unit.LastBlinkTick;
             e.SeenTeleportTick = unit.LastTeleportTick;
+            e.SeenAttackTick = unit.LastAttackTick;
             e.SeenDefenseTick = drawnWorld.Tick;
             e.SeenItemUseTick = drawnWorld.Tick;
             e.SeenItemUseId = -1;
@@ -552,6 +553,8 @@ namespace Fbt.View
         // t: ticks past world.Tick to draw at (a tick fraction for the predicted world, up to a snapshot interval for the remote one).
         void DrawProjectiles(Simulation world, float t, Dictionary<int, ProjectileView> projectileViews, int ownUnitId, bool own)
         {
+            var visionWorld = boundClient?.World;
+            int ownTeam = ownUnitId >= 0 && visionWorld != null ? (visionWorld.GetUnit(ownUnitId)?.Team ?? -1) : -1;
             foreach (var v in projectileViews.Values) v.Seen = false;
             foreach (var p in world.Projectiles)
             {
@@ -582,6 +585,8 @@ namespace Fbt.View
                     var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
                     var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
                     fx?.BindClock(p.SourceId, p.Clock.Scale);
+                    if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
+                        fx.Hidden = !visionWorld.HasTeamSight(p.Position, ownTeam);
                     view = new ProjectileView
                     {
                         Effect = fx,
@@ -603,6 +608,7 @@ namespace Fbt.View
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
                 var simPos = p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled);
+                view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam);
                 float groundY = SampleGroundY(simPos, p.Direction);
                 var pos = WorldScale.ToWorldFlat(simPos) + Vector3.up * (groundY + heightOffset);
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
@@ -628,7 +634,7 @@ namespace Fbt.View
                 if (effect == null || !effect.IsAlive) continue;
                 if (kv.Value.IsRinShot && !kv.Value.NearEnd)
                     effect.SetControlPoint(4, kv.Value.LastPos, kv.Value.LastRot);
-                if (!kv.Value.DestroyImmediately && (kv.Value.NearEnd || kv.Value.StopOnDestroy)) effect.Stop();
+                if (!effect.Hidden && !kv.Value.DestroyImmediately && (kv.Value.NearEnd || kv.Value.StopOnDestroy)) effect.Stop();
                 else effect.Destroy();
             }
             for (int i = 0; i < deadProjectiles.Count; i++) projectileViews.Remove(deadProjectiles[i]);

@@ -924,16 +924,27 @@ entry. Read before re-opening a settled question.
     unit tests). `ActionBinding.Scoreboard` defaults to backquote (`Key.Backquote`, since Tab cycles
     Hero/Master) with tap-to-toggle / hold-to-peek and caches enemy inventories only while
     `Simulation.IsVisibleToTeam` is true so fogged purchases never leak.
-  - **Map Line of Sight & Model Status FX (`MapNavGrid.NavSightBlocked`, `MapNavGrid.HasLineOfSight`,
-    `Simulation.HasTeamSight`, `HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`,
-    `Assets/Fbt/View/UnitViews.StatusFx.cs`)**: `FuyukiNavBaker` stamps `MapNavGrid.NavSightBlocked`
-    on non-river buildings/walls while keeping open Mion River water clear; Amanatides-Woo DDA enforces
-    high-ground cliffs (`> 48` u), trees (`MapNavGrid.NavTree`), buildings, `ItemId.WardObserver` (`1600`
-    sight), `ItemId.WardSentry` (`0` sight + `1050` true sight requiring team vision), and unobstructed
-    `RoundState.ZoneCenter` (`1200`) vision. Because imported hero `Universal Render Pipeline/Lit`
-    materials are opaque with `_EMISSION` disabled, Hit-Flash (`0.12` s white on `Unit.LastDamagedTick`),
-    Invulnerable/Anti-Stun gold aura, Stun/Silence rim, and Stealth rim render via Pass 2
-    ("UnitStatusOverlay" with MSAA-safe depth test) in `Assets/Fbt/View/HoverOutline.shader`.
+  - **Map Line of Sight, Visual Fog of War & Model Status FX (`MapNavGrid.NavSightBlocked`,
+    `MapNavGrid.CliffSightHeight`, `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
+    `Simulation.HasTeamSight`, `FogOfWarView`, `HoverOutlineRenderFeature`,
+    `Assets/Fbt/View/HoverOutline.shader`, `Assets/Fbt/View/UnitViews.StatusFx.cs`)**: `FuyukiNavBaker`
+    separates walkability (`16..96` u) from sight blockers, stamping `MapNavGrid.NavSightBlocked` only
+    on tall opaque structures (`>= 2.2` m `o_*` / `MapSurfaceRole.IsOccluder` walls spanning `[g + 125,
+    g + 175]`, excluding `River` railings/parapets, `Relief` retaining walls, cars, poles, gates, and
+    roof eaves) so Mion River crossings and high-ground cliff lips stay open. Amanatides-Woo DDA enforces
+    discrete `128` u cliffs via `MapNavGrid.CliffSightHeight` (`118` u, keeping gentle paved ramps and the
+    arched stone bridge visible instead of `MaxStepHeight = 48` u), `closeMelee` (`<= 150` u) before
+    endpoint `MapNavGrid.NavSightBlocked`, `2x2` `MapNavGrid.NavTree` trunk escape when standing inside a
+    tree patch, `ItemId.WardObserver` (`1600` sight), `ItemId.WardSentry` (`0` sight + `1050` true sight
+    requiring team vision), and unobstructed `RoundState.ZoneCenter` (`1200`) / allied base shop vision.
+    `FogOfWarView` smoothly fades a bilinear `TextureFormat.R8` visibility map (`MapNavGrid.StampSightMask` /
+    `MapNavGrid.StampCircleMask`, lighting front wall/tree faces) rendered onto opaques via Pass 3
+    ("FogOfWarOverlay" depth reconstruction) in `Assets/Fbt/View/HoverOutline.shader`, onto transparent
+    water via `#if defined(_SURFACE_TYPE_TRANSPARENT)` in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`,
+    and onto `HudMinimap`, while enemy projectiles in fog set `Effect.Hidden`. Because imported hero
+    `Universal Render Pipeline/Lit` materials are opaque with `_EMISSION` disabled, Hit-Flash (`0.12` s
+    white on `Unit.LastDamagedTick`), Invulnerable/Anti-Stun gold aura, Stun/Silence rim, and Stealth rim
+    render via Pass 2 ("UnitStatusOverlay" with MSAA-safe depth test) in `Assets/Fbt/View/HoverOutline.shader`.
   - **Smart Training Dummy & Hitboxes (`TrainingDummyState`, `Simulation.Dummy`, `GameNet.ShowHitboxes`,
     `Assets/Fbt/View/GameHud.Overlays.cs`)**: F10 training tools configure auto-facing, persistent
     `DummyDefenseMode` (`DummyDefenseMode.Block`/`DummyDefenseMode.Parry`, LVL 1–5, 180°/360°), 2.0 s
@@ -944,3 +955,36 @@ entry. Read before re-opening a settled question.
     as scene `0` on IL2CPP (Release, OptimizeSpeed) for native C++ vectorization of `Fbt.Core`
     and `Fbt.Vfx` worker loops; `Assets/link.xml` preserves `ScriptableRenderer.rendererFeatures` so
     UnityLinker does not strip runtime SSAO toggling in `GameSettings`.
+- 2026-11-29 — Terrain interaction for Zenitsu lightning dashes and Len cat dash (`Assets/Fbt/Core/SimulationDash.cs`,
+  `Assets/Fbt/Core/Heroes/ZenitsuE.cs`, `Assets/Fbt/Core/Masters/MasterLen.cs`, `Assets/Fbt/Core/Modifier.cs`):
+  - Let all Zenitsu lightning dashes (`ZenitsuChargedDash`, `ZenitsuF`, `ZenitsuComboDash`) pass through
+    obstacles during flight, then settle onto the nearest walkable cell via `MapNavGrid.NearestFree` when
+    the dash ends (plus settling a dragged `ZenitsuE` victim on interrupt) so neither hero can get stuck
+    inside buildings or outside the arena.
+  - Keep ordinary ground dashes stopping on `MapNavGrid.TraceSegment`, but let `LenCatDash` slide along
+    walls/corners for its full dash duration (shifting `DashState.Destination` by the deflected offset so
+    heading stays constant and prediction matches snapshots without schema changes), and advance follow-up
+    clone positions (`LenCatDash.Trap2Position`/`LenCatDash.Trap3Position`) and `LenJuggleModifier` along the same wall-slide
+    path so clones and juggled victims follow Len's dash instead of spawning inside buildings.
+- 2026-11-29 — World LMB unit selection & read-only foreign unit inspection (`PlayerInput`,
+  `HeroPanel`, `GameHud`, `UnitViews`):
+  - Decouple world LMB unit picking from `GameNet.CanPreview` and `PlayerInput.ControllingMaster`: clicking own
+    hero switches control back to hero (`PlayerInput.SetControllingMaster`), clicking own active
+    master switches to master, clicking any other visible unit inspects it in `HeroPanel` without
+    losing hero/master control (`PlayerInput.InspectedUnitId`), and clicking empty ground or pressing
+    Escape / F1 / F2 / Tab exits inspection. Solo-preview hero switching remains on `DuelTopBar` and
+    `MatchMenu` (F10).
+  - Read-only inspection in `HeroPanel` stays open even if the inspected enemy enters fog of war,
+    turns invisible, or dies so the player can keep reading enemy abilities (matching MOBA UX), while
+    freezing last-seen HP/stats/items and hiding live buffs, resource bars, and enemy cooldowns
+    (outside `GameNet.CanPreview`) to prevent fog leaks. Clicking enemy/ally cards on `DuelTopBar` in
+    real matches (when `GameNet.CanPreview` is false) also opens inspection.
+- 2026-11-29 — Hero melee auto-attack (`Unit.AttackSwingRemaining`, `Unit.LastAttackTick`,
+  `Simulation.HeroAttackInterval`, `Simulation.HeroAttackPoint`, `PlayerInput`, `UnitViews`):
+  - Extend the existing `Order.AttackUnit` / `Unit.AttackWardId` attack path to enemy heroes, active
+    masters, and decoys alongside wards: `1.5` s fixed attack rate (matching Dota
+    modifier_disable_hero_attacks), `0.35` s melee windup (attack_1/attack_2 alternating clips),
+    `200` u melee range, `Unit.Agility` damage, invisibility break on swing start, and windup cancel
+    without cooldown loss on move/cast. Triggered by RMB on an enemy or `Order.AttackMove` (after
+    `CombatBoostModifier` blink priority), with no idle auto-acquire so invisibility and spacing stay
+    under player control.

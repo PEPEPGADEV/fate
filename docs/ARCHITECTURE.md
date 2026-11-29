@@ -86,13 +86,17 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, UnitViews.Masters.cs,
-  UnitViews.Items.cs) and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances,
-  fog-of-war visibility (`Simulation.IsVisibleToTeam`), ground rings, WC3-staged legacy animation
-  fades, unit-clock action timers, `Bodygroups`, projectiles, time-scaled 3D audio pitch, and
-  monotonic `_FbtMapTime` shader time for `UnitViews.Own` (smoothed mirror) and remote units
-  (`RemoteInterpolation.World`). `HoverOutlineRenderFeature` (`Assets/Fbt/View/HoverOutline.shader`)
-  renders both silhouette hover outlines and Pass 2 ("UnitStatusOverlay") model feedback (white hit-flash,
-  golden invulnerable/anti-stun aura, stun/silence rim, stealth rim). `WorldScale` converts between
+  UnitViews.Items.cs), `FogOfWarView` (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock`
+  (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
+  (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
+  WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
+  time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
+  (smoothed mirror) and remote units (`RemoteInterpolation.World`). `HoverOutlineRenderFeature`
+  (`Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
+  world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
+  shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
+  hit-flash, golden invulnerable/anti-stun aura, silence rim, stealth rim), and silhouette hover
+  outlines; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
   60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles `CastMode`
   casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
@@ -106,7 +110,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `MusicPanelView`.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
   `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
-  fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
+  live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
   pre-match room, draft, F10 smart dummy & hitbox toggles), `ScoreboardPanel` (buy/fight/round-end
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal, dummy DPS card, and
   victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
@@ -146,9 +150,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
-- **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Serialization.cs) loads
-  FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) exposing `MapNavGrid.GroundHeight` (32u),
-  walkability/trees/`MapNavGrid.NavSightBlocked` (64u), `MapNavGrid.HasLineOfSight`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution
+- **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Sight.cs,
+  MapNavGrid.Serialization.cs) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) exposing
+  `MapNavGrid.GroundHeight` (32u), walkability/trees/`MapNavGrid.NavSightBlocked` (64u),
+  `MapNavGrid.CliffSightHeight` (`118`u), `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
+  `MapNavGrid.StampCircleMask`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution
   (`MapNavGrid.ResolveMoveGoal`), `MapNavGrid.TraceSegment`, and `NavPathfinder` smoothed A*.
 - **World & Lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground queries, zone
   switching, and camera occluder fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`

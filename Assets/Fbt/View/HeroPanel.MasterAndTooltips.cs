@@ -175,7 +175,7 @@ namespace Fbt.View
                             toggleBlackMarket?.Invoke();
                             return;
                         }
-                        if (playerInput != null && !playerInput.ControllingMaster)
+                        if (playerInput != null && (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0))
                             playerInput.SetControllingMaster(true);
                         else
                             playerInput?.ClickHudSlot(ms.SlotIndex);
@@ -311,8 +311,10 @@ namespace Fbt.View
         void FillAbilityTooltip(Unit targetUnit, int abilityIndex, string keyText)
         {
             var look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out var ability);
+            bool foreign = isInspecting && targetUnit == unit;
+            bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net?.CanPreview == true);
             tooltipTitle.text = look?.Title ?? "Способность";
-            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : keyText;
+            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : foreign ? "ОСМОТР" : keyText;
             ApplyLvlBadge(ability.EffectiveCombatLevel(targetUnit));
 
             var dmg = ability.DamageKind;
@@ -340,7 +342,7 @@ namespace Fbt.View
             bool exhausted = !lockedByRelic && ability.IsExhausted(world, targetUnit);
             string cdText = lockedByRelic ? "Нужна реликвия"
                 : exhausted ? "Раз за раунд (использовано)"
-                : cd > 0f ? (ability.CooldownRemaining > 0f
+                : cd > 0f ? (!hideEnemyCd && ability.CooldownRemaining > 0f
                     ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
                     : $"КД: {cd:0.#} с")
                 : "";
@@ -365,10 +367,16 @@ namespace Fbt.View
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
 
+        ItemSlot DisplayedItemSlot(Unit itemHero, int slotIndex) =>
+            isInspecting && inspectedFogged
+                ? (hasSeenInspectData && slotIndex < seenInspectInventory.Length ? seenInspectInventory[slotIndex] : default)
+                : itemHero.Inventory[slotIndex];
+
         void OpenItemTooltip(int slotIndex, VisualElement anchor)
         {
-            if (ownHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
-            if (ownHero.Inventory[slotIndex].IsEmpty) return;
+            var itemHero = economyHero ?? ownHero;
+            if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
+            if (DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
             hoveredItemSlot = slotIndex;
             hoveredSlot = null;
             hoveredMasterSlot = null;
@@ -383,13 +391,15 @@ namespace Fbt.View
 
         void RefreshItemTooltipContent(int slotIndex)
         {
-            if (ownHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
-            var item = ownHero.Inventory[slotIndex];
+            var itemHero = economyHero ?? ownHero;
+            if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
+            var item = DisplayedItemSlot(itemHero, slotIndex);
             if (item.IsEmpty) { HideTooltip(); return; }
 
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
+            bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net?.CanPreview == true);
             tooltipTitle.text = ItemVisual.TitleOf(item.Id);
-            tooltipKey.text = isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
+            tooltipKey.text = isInspecting ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
             ApplyLvlBadge(0);
 
             tooltipMeta.style.display = DisplayStyle.Flex;
@@ -402,13 +412,13 @@ namespace Fbt.View
             tooltipCast.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
             float baseCd = ItemCatalog.BaseCooldown(item.Id);
-            string cdText = item.CooldownRemaining > 0f
+            string cdText = !hideEnemyCd && item.CooldownRemaining > 0f
                 ? $"КД: {FormatTenths(item.CooldownRemaining)} с"
                 : baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
             tooltipCd.text = cdText;
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
 
-            tooltipBody.text = ItemVisual.DescribeItem(item.Id, world, ownHero);
+            tooltipBody.text = ItemVisual.DescribeItem(item.Id, world, itemHero);
         }
 
         void OpenGrailTooltip(int boon, VisualElement anchor)

@@ -53,9 +53,9 @@ namespace Fbt.Core
                     return TryBufferOrder(unit, order) || IssueMove(unit, order.Point);
                 case OrderKind.AttackMove:
                     if (unit.Kind == UnitKind.Hero && order.TargetUnitId >= 0
-                        && GetUnit(order.TargetUnitId) is Unit targetWard && targetWard.Kind == UnitKind.Ward
-                        && targetWard.IsAlive && targetWard.Team != unit.Team)
-                        return IssueAttackWard(unit, targetWard);
+                        && GetUnit(order.TargetUnitId) is Unit attackTarget
+                        && IsValidAttackTarget(unit, attackTarget))
+                        return IssueAttackTarget(unit, attackTarget);
                     return TryBufferOrder(unit, order) || IssueAttackMove(unit, order.Point);
                 case OrderKind.Cast:
                     if (Rounds.InBuyPhase) return false;
@@ -137,6 +137,7 @@ namespace Fbt.Core
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked))
                 return false;
             unit.AttackWardId = -1;
+            unit.AttackSwingRemaining = 0f;
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
             else
@@ -262,6 +263,7 @@ namespace Fbt.Core
             // Lua modifier_custom_invisible: starting any cast breaks invisibility.
             unit.modifiers.RemoveAll(m => m is InvisibleModifier);
             unit.AttackWardId = -1;
+            unit.AttackSwingRemaining = 0f;
             unit.MoveTarget = null;
             // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
             // unfinished move turn going, an engine side effect the addon itself works around for book W.
@@ -300,9 +302,8 @@ namespace Fbt.Core
 
         /// <summary>
         /// Lua DOTA_UNIT_ORDER_ATTACK_MOVE: a unit under Ikki's Combat Boost blinks toward the point
-        /// (AbilityOrderBuffer late consumer); otherwise a move, as there are no auto-attacks yet.
+        /// (AbilityOrderBuffer late consumer); otherwise engages the nearest visible enemy near the click or moves there.
         /// </summary>
-        // shortcut: no auto-attacks: attack-move is a plain move unless something consumes it.
         public bool IssueAttackMove(Unit unit, Vector2 point)
         {
             if (Paused) return false;
@@ -311,6 +312,9 @@ namespace Fbt.Core
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
             if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
+            if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
+                && FindAttackMoveTarget(unit, point) is Unit target)
+                return IssueAttackTarget(unit, target);
             return IssueMove(unit, point);
         }
 

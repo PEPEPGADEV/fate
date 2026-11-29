@@ -83,8 +83,84 @@ namespace Fbt.Core
         }
 
         static bool IgnoresTerrainDuringDash(Unit unit, DashState dash) =>
-            dash.AbilityIndex >= 0 && (unit.abilities[dash.AbilityIndex] is ZenitsuComboDash
+            dash.AbilityIndex >= 0 && (unit.abilities[dash.AbilityIndex] is ZenitsuChargedDash
+                || unit.abilities[dash.AbilityIndex] is ZenitsuF
+                || unit.abilities[dash.AbilityIndex] is ZenitsuComboDash
                 || unit.abilities[dash.AbilityIndex] is StrashilkaHunterAbility);
+
+        static bool SlidesAlongTerrainDuringDash(Unit unit, DashState dash) =>
+            dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex] is LenCatDash;
+
+        // Advances along dir by step, sliding along MapNavGrid walls/corners instead of stopping on contact.
+        internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, float step)
+        {
+            if (step <= 1e-4f || dir.LengthSquared() <= 1e-6f) return pos;
+            dir = Vector2.Normalize(dir);
+            var desired = pos + dir * step;
+            if (nav == null || !nav.IsLoaded || nav.TraceSegment(pos, desired, out var safe))
+                return desired;
+
+            float moved = Vector2.Distance(pos, safe);
+            pos = safe;
+            float rem = step - moved;
+            if (rem <= 1e-4f) return pos;
+
+            var best = pos;
+            float bestDistSq = 0f;
+            TryAxis(new Vector2(dir.X * rem, 0f));
+            TryAxis(new Vector2(0f, dir.Y * rem));
+            if (bestDistSq > 1e-4f) return best;
+
+            ReadOnlySpan<float> sinVals = stackalloc float[] { 0.5f, 0.70710678f, 0.8660254f };
+            ReadOnlySpan<float> cosVals = stackalloc float[] { 0.8660254f, 0.70710678f, 0.5f };
+            for (int i = 0; i < sinVals.Length; i++)
+            {
+                float c = cosVals[i], s = sinVals[i];
+                var left = new Vector2(dir.X * c - dir.Y * s, dir.X * s + dir.Y * c);
+                var right = new Vector2(dir.X * c + dir.Y * s, -dir.X * s + dir.Y * c);
+                float dLeft = Probe(left, out var pLeft);
+                float dRight = Probe(right, out var pRight);
+                if (dLeft > 1e-4f || dRight > 1e-4f)
+                    return dLeft >= dRight ? pLeft : pRight;
+            }
+            return pos;
+
+            void TryAxis(Vector2 delta)
+            {
+                if (delta.LengthSquared() <= 1e-6f) return;
+                var cand = pos + delta;
+                var end = nav.TraceSegment(pos, cand, out var s) ? cand : s;
+                float d2 = Vector2.DistanceSquared(pos, end);
+                if (d2 > bestDistSq) { bestDistSq = d2; best = end; }
+            }
+
+            float Probe(Vector2 probeDir, out Vector2 end)
+            {
+                float proj = MathF.Max(0f, Vector2.Dot(probeDir, dir));
+                var cand = pos + probeDir * (rem * proj);
+                end = nav.TraceSegment(pos, cand, out var s) ? cand : s;
+                return Vector2.DistanceSquared(pos, end);
+            }
+        }
+
+        internal static Vector2 SlidePath(MapNavGrid nav, Vector2 start, Vector2 dir, float distance)
+        {
+            if (distance <= 1e-4f || dir.LengthSquared() <= 1e-6f) return start;
+            dir = Vector2.Normalize(dir);
+            if (nav == null || !nav.IsLoaded) return start + dir * distance;
+            const float chunk = 16f;
+            var pos = start;
+            float remaining = distance;
+            while (remaining > 1e-4f)
+            {
+                float step = MathF.Min(chunk, remaining);
+                var next = SlideStep(nav, pos, dir, step);
+                if (Vector2.DistanceSquared(pos, next) <= 1e-6f) break;
+                pos = next;
+                remaining -= step;
+            }
+            return pos;
+        }
 
         // Lua MoveDash: one straight step, clipped where the dash's duration runs out.
         void MoveDash(Unit unit, DashState dash, float dt)
@@ -110,10 +186,20 @@ namespace Fbt.Core
             float distance = to.Length();
             // Lua snaps the sub-unit rounding left on the last step onto the destination.
             bool arrived = distance <= step || distance - step < 1f;
-            var desired = arrived ? dash.Destination : unit.Position + to / distance * step;
+            var dir = distance > 1e-4f ? to / distance : (unit.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX);
+            var desired = arrived ? dash.Destination : unit.Position + dir * step;
             if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(unit, dash)
                 && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
+                if (SlidesAlongTerrainDuringDash(unit, dash))
+                {
+                    var slid = SlideStep(Nav, unit.Position, dir, arrived ? distance : step);
+                    // Keep the remaining heading constant while counting down the dash distance along walls.
+                    dash.Destination += slid - desired;
+                    unit.Position = slid;
+                    if (arrived) dash.Arrived = true;
+                    return;
+                }
                 unit.Position = safe;
                 dash.Arrived = true;
                 return;
@@ -555,8 +641,19 @@ namespace Fbt.Core
             var dash = unit.Dash;
             if (dash == null) return;
             unit.Dash = null;
+            if (Nav != null && Nav.IsLoaded && dash.AbilityIndex >= 0
+                && (unit.abilities[dash.AbilityIndex] is ZenitsuChargedDash || unit.abilities[dash.AbilityIndex] is ZenitsuF))
+                unit.Position = SettleOnNav(unit.Position);
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
+        }
+
+        internal Vector2 SettleOnNav(Vector2 pos)
+        {
+            if (Nav == null || !Nav.IsLoaded) return pos;
+            byte zone = Nav.ZoneId(pos.X, pos.Y);
+            if (zone != MapNavGrid.ZoneOutside && Nav.IsTraversableInZone(pos.X, pos.Y, zone)) return pos;
+            return Nav.NearestFree(pos, zone);
         }
 
         static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)

@@ -10,6 +10,71 @@ namespace Fbt.View
 
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
+        Mesh selectionRingMesh;
+        Material selectionRingMaterial;
+
+        Mesh GetSelectionRingMesh()
+        {
+            if (selectionRingMesh != null) return selectionRingMesh;
+            selectionRingMesh = new Mesh { name = "SelectionRingQuad" };
+            selectionRingMesh.vertices = new[]
+            {
+                new Vector3(-0.5f, 0f, -0.5f),
+                new Vector3(-0.5f, 0f,  0.5f),
+                new Vector3( 0.5f, 0f,  0.5f),
+                new Vector3( 0.5f, 0f, -0.5f),
+            };
+            selectionRingMesh.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(1f, 0f),
+            };
+            selectionRingMesh.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            selectionRingMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            selectionRingMesh.RecalculateBounds();
+            return selectionRingMesh;
+        }
+
+        Material GetSelectionRingMaterial()
+        {
+            if (selectionRingMaterial != null) return selectionRingMaterial;
+            var shader = Resources.Load<Shader>("SelectionRing") ?? Shader.Find("Fbt/SelectionRing")
+                ?? Shader.Find("Universal Render Pipeline/Unlit");
+            selectionRingMaterial = new Material(shader) { name = "SelectionRing" };
+            return selectionRingMaterial;
+        }
+
+        void DisposeSelectionRing()
+        {
+            if (selectionRingMaterial != null) { Destroy(selectionRingMaterial); selectionRingMaterial = null; }
+            if (selectionRingMesh != null) { Destroy(selectionRingMesh); selectionRingMesh = null; }
+        }
+
+        static void PlaceSelectionRing(Entry e, Unit unit, Vector3 groundPos)
+        {
+            float diameter = unit.Kind == UnitKind.Ward
+                || unit.Loadout == Loadouts.StrashilkaMine
+                || (unit.Kind == UnitKind.Master && unit.MasterIsLenCat) ? 0.88f
+                : unit.Kind == UnitKind.Master ? 1.12f
+                : RingDiameter;
+            float r = diameter * 0.44f;
+            float hL = WorldScale.GroundY(groundPos.x - r, groundPos.z);
+            float hR = WorldScale.GroundY(groundPos.x + r, groundPos.z);
+            float hD = WorldScale.GroundY(groundPos.x, groundPos.z - r);
+            float hU = WorldScale.GroundY(groundPos.x, groundPos.z + r);
+            float maxSlope = r * 0.8f;
+            var normal = new Vector3(
+                Mathf.Clamp(hL - hR, -maxSlope, maxSlope),
+                2f * r,
+                Mathf.Clamp(hD - hU, -maxSlope, maxSlope)).normalized;
+            float ringY = Mathf.Max(groundPos.y, 0.25f * (hL + hR + hD + hU)) + 0.045f;
+            var rt = e.Ring.transform;
+            rt.position = new Vector3(groundPos.x, ringY, groundPos.z);
+            rt.rotation = Quaternion.FromToRotation(Vector3.up, normal);
+            rt.localScale = new Vector3(diameter, 1f, diameter);
+        }
 
         void BeginStatusFxFrame() => statusDrawList.Clear();
 
@@ -34,6 +99,8 @@ namespace Fbt.View
                 if (!hidden && !e.MeshHidden) e.HitFlashRemaining = HitFlashDuration;
             }
 
+            UpdateStunFx(e, unit, hidden, downedMaster);
+
             if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster || e.Renderers == null || e.Renderers.Length == 0)
                 return;
 
@@ -48,13 +115,6 @@ namespace Fbt.View
                 baseFill = new Color(1f, 0.86f, 0.35f, 0.14f);
                 baseRim = new Color(1f, 0.88f, 0.38f, 0.78f);
                 baseRimPower = 2.4f;
-            }
-            else if (unit.IsStunned)
-            {
-                hasBase = true;
-                baseFill = new Color(0.75f, 0.88f, 1f, 0.14f);
-                baseRim = new Color(0.88f, 0.95f, 1f, 0.72f);
-                baseRimPower = 2.2f;
             }
             else if (unit.IsSilenced)
             {
@@ -100,6 +160,29 @@ namespace Fbt.View
             }
         }
 
+        static void UpdateStunFx(Entry e, Unit unit, bool hidden, bool downedMaster)
+        {
+            bool stunned = !hidden && !e.MeshHidden && unit.IsAlive && !downedMaster && unit.IsStunned;
+            if (stunned)
+            {
+                // vfx_stun places its orbit halo +35 Source units (+0.35 m) above CP0; anchor CP0 at head top so it sits at HeadHeight (PATTACH_OVERHEAD_FOLLOW).
+                var overhead = e.Transform.position + Vector3.up * (e.HeadHeight - 0.35f);
+                if (e.StunFx == null || !e.StunFx.IsAlive)
+                {
+                    e.StunFx = VfxPlayer.Play(AbilityVisual.StunEffect, overhead, Quaternion.identity);
+                    e.StunFx?.BindClock(unit.Id);
+                }
+                if (e.StunFx != null)
+                    e.StunFx.SetControlPoint(0, overhead, Quaternion.identity);
+            }
+            else if (e.StunFx != null)
+            {
+                if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster) e.StunFx.Destroy();
+                else e.StunFx.Stop();
+                e.StunFx = null;
+            }
+        }
+
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
             e.CurrentUnit = null;
@@ -115,6 +198,7 @@ namespace Fbt.View
             e.IkkiComboOverlay?.Destroy(); e.IkkiComboOverlay = null;
             e.SealQPreview?.Destroy(); e.SealQPreview = null;
             e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
+            e.StunFx?.Destroy(); e.StunFx = null;
             e.IlyaCastFx?.Destroy(); e.IlyaCastFx = null;
             e.HeraclesAppearFx?.Destroy(); e.HeraclesAppearFx = null;
             e.HeraclesRoarFx?.Destroy(); e.HeraclesRoarFx = null;
@@ -212,15 +296,16 @@ namespace Fbt.View
             bg.Init(renderers);
             if (anim?.clip != null) bg.ApplyAt(anim.clip, 0f);
 
-            // Ground ring: team and state at a glance (own, enemy, stunned, dead).
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "Ring";
-            Destroy(ring.GetComponent<Collider>());
+            // Ground selection ring: hollow MOBA ring aligned to local terrain slope.
+            var ring = new GameObject("Ring");
             ring.transform.SetParent(go.transform, false);
-            ring.transform.localPosition = new Vector3(0f, 0.01f, 0f);
-            ring.transform.localScale = new Vector3(RingDiameter, 0.005f, RingDiameter);
-            var ringRenderer = ring.GetComponent<Renderer>();
+            ring.transform.localPosition = new Vector3(0f, 0.045f, 0f);
+            ring.transform.localScale = new Vector3(RingDiameter, 1f, RingDiameter);
+            ring.AddComponent<MeshFilter>().sharedMesh = GetSelectionRingMesh();
+            var ringRenderer = ring.AddComponent<MeshRenderer>();
+            ringRenderer.sharedMaterial = GetSelectionRingMaterial();
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ringRenderer.receiveShadows = false;
 
             // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
             var entry = new Entry

@@ -26,7 +26,7 @@ namespace Fbt.View
             public readonly ParticleSystem System;
             /// <summary>The WC3 MDX model instance when playing an imported .mdx effect (null for Source 2 .vpcf effects).</summary>
             public readonly MdxInstance Mdx;
-            internal bool Destroyed;
+            internal bool Destroyed, Hidden;
             internal Num.Vector3 BoundsMin, BoundsMax;
             internal Num.Vector3 LastPosition;
             internal bool HasBounds;
@@ -55,6 +55,7 @@ namespace Fbt.View
             }
 
             float effectScale = 1f;
+            internal bool DisableDepthTest;
 
             public float Scale
             {
@@ -596,6 +597,7 @@ namespace Fbt.View
 
         void RecycleEffect(Effect effect)
         {
+            effect.Hidden = false;
             if (effect.Mdx != null)
             {
                 RecycleWc3(effect.Mdx);
@@ -736,7 +738,7 @@ namespace Fbt.View
                 if (dt > 0f && finished) effect.Destroyed = true;
                 if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
                 if (dt == 0f) UpdateBounds(effect);
-                if (effect.Mdx != null) continue;
+                if (effect.Mdx != null || effect.Hidden) continue;
                 var def = effect.System.Definition;
                 if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
                 if (def.NeedsMainThreadStep)

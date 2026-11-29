@@ -28,6 +28,7 @@ namespace Fbt.View
         bool attackReleaseArmed;
         bool suppressRmbMoveUntilRelease;
         bool controllingMaster;
+        int inspectedUnitId = -1;
         float nextHeldMovePulseTime;
         float nextHeldMoveSendTime;
         System.Numerics.Vector2 lastHeldMovePoint;
@@ -40,12 +41,33 @@ namespace Fbt.View
         public int ArmedItemSlot => armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
         public bool IsAttackArmed => attackArmed || attackReleaseArmed;
         public bool ControllingMaster => controllingMaster;
+        public int InspectedUnitId => inspectedUnitId;
         public int HoveredSlot { get; internal set; } = -1;
         public int HoveredItemSlot { get; internal set; } = -1;
         public bool ConsumedWheelThisFrame { get; private set; }
 
+        public void ClearInspect() => inspectedUnitId = -1;
+
+        public void InspectUnit(int unitId)
+        {
+            var world = net?.Client?.World;
+            var own = net?.Client?.OwnUnit;
+            var master = own != null && world != null ? world.GetMaster(own) : null;
+            if (own != null && unitId == own.Id) SetControllingMaster(false);
+            else if (master != null && unitId == master.Id) SetControllingMaster(true);
+            else inspectedUnitId = unitId;
+        }
+
+        public bool TryClearInspect()
+        {
+            if (inspectedUnitId < 0) return false;
+            inspectedUnitId = -1;
+            return true;
+        }
+
         public void SetControllingMaster(bool value)
         {
+            inspectedUnitId = -1;
             if (controllingMaster == value) return;
             controllingMaster = value;
             attackArmed = false;
@@ -92,6 +114,7 @@ namespace Fbt.View
             {
                 lastOwnId = ownId;
                 controllingMaster = false;
+                inspectedUnitId = -1;
                 attackArmed = false;
                 attackReleaseArmed = false;
                 armedSlot = -1;
@@ -109,7 +132,7 @@ namespace Fbt.View
                 if (selectHeroBind.WasPressedThisFrame(keyboard, mouse))
                 {
                     if (selectHeroBind.UsesWheel) ConsumedWheelThisFrame = true;
-                    if (controllingMaster)
+                    if (controllingMaster || inspectedUnitId >= 0)
                         SetControllingMaster(false);
                     else if (views?.Drawn(own.Id, out _) is Transform heroTr)
                         followCam?.CenterOn(heroTr.position);
@@ -121,7 +144,7 @@ namespace Fbt.View
                     if (selectMasterBind.WasPressedThisFrame(keyboard, mouse))
                     {
                         if (selectMasterBind.UsesWheel) ConsumedWheelThisFrame = true;
-                        if (!controllingMaster)
+                        if (!controllingMaster || inspectedUnitId >= 0)
                             SetControllingMaster(true);
                         else if (master.MasterState == MasterState.Active && views?.Drawn(master.Id, out _) is Transform masterTr)
                             followCam?.CenterOn(masterTr.position);
@@ -136,6 +159,7 @@ namespace Fbt.View
                 }
             }
             if (controllingMaster && master == null) controllingMaster = false;
+            ValidateInspectedUnit(world, own, master);
 
             var controlled = controllingMaster && master != null ? master : own;
             bool forMaster = controlled != null && controlled.Kind == UnitKind.Master;
@@ -356,10 +380,25 @@ namespace Fbt.View
                 attackArmed = false;
                 ExecuteAttackMove(world, own, point, mousePos, forMaster);
             }
-            else if (net.CanPreview && !forMaster && mouse.leftButton.wasPressedThisFrame)
+            else if (mouse.leftButton.wasPressedThisFrame)
             {
-                int target = TargetUnderCursor(mousePos, own?.Id ?? -1);
-                if (target >= 0 && world?.GetUnit(target)?.Kind == UnitKind.Hero) net.SelectTestHero(target);
+                int picked = SelectUnitUnderCursor(world, own, mousePos);
+                if (picked >= 0 && own != null && picked == own.Id)
+                {
+                    SetControllingMaster(false);
+                }
+                else if (picked >= 0 && master != null && picked == master.Id)
+                {
+                    SetControllingMaster(true);
+                }
+                else if (picked >= 0)
+                {
+                    inspectedUnitId = picked;
+                }
+                else if (inspectedUnitId >= 0)
+                {
+                    inspectedUnitId = -1;
+                }
             }
             else
             {
@@ -387,11 +426,12 @@ namespace Fbt.View
                     }
                     if ((!hadAim || !settings.RightClickCancelsAim) && !suppressRmbMoveUntilRelease)
                     {
-                        int wardId = rmbDown && !forMaster ? EnemyWardUnderCursor(world, own, mousePos) : -1;
-                        if (wardId >= 0)
+                        int attackTargetId = rmbDown && !forMaster ? EnemyAttackTargetUnderCursor(world, own, mousePos) : -1;
+                        if (attackTargetId >= 0)
                         {
-                            net.QueueOrder(Order.AttackUnit(wardId, point));
+                            net.QueueOrder(Order.AttackUnit(attackTargetId, point));
                             hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 0.9f);
+                            suppressRmbMoveUntilRelease = true;
                         }
                         else
                         {
@@ -421,8 +461,9 @@ namespace Fbt.View
 
         void ExecuteAttackMove(Simulation world, Unit own, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
-            int wardId = !forMaster ? EnemyWardUnderCursor(world, own, mousePos) : -1;
-            if (wardId >= 0) net.QueueOrder(Order.AttackUnit(wardId, point));
+            bool boostBlinkReady = !forMaster && CombatBoostModifier.Of(own)?.BlinkReady == true;
+            int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, own, mousePos) : -1;
+            if (targetId >= 0) net.QueueOrder(Order.AttackUnit(targetId, point));
             else net.QueueOrder(Order.AttackMove(point).WithMaster(forMaster));
             hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
         }
@@ -661,8 +702,22 @@ namespace Fbt.View
         }
 
 
+        void ValidateInspectedUnit(Simulation world, Unit own, Unit master)
+        {
+            if (inspectedUnitId < 0) return;
+            if (world == null || own == null || inspectedUnitId == own.Id || (master != null && inspectedUnitId == master.Id))
+            {
+                inspectedUnitId = -1;
+                return;
+            }
+            var drawnSim = net.Client?.Remote.World ?? world;
+            if (drawnSim.GetUnit(inspectedUnitId) == null)
+                inspectedUnitId = -1;
+        }
+
         void OnDisable()
         {
+            inspectedUnitId = -1;
             aimingW = -1;
             armedSlot = -1;
             armedItemSlot = -1;

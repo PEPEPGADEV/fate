@@ -95,11 +95,12 @@ namespace Fbt.Tools
             var arenaWalkMeshes = new List<MeshEntry>();
             var arenaWaterMeshes = new List<MeshEntry>();
             var arenaBlockMeshes = new List<MeshEntry>();
+            var arenaSightMeshes = new List<MeshFilter>();
 
-            CollectArenaBase(map.ArenaBase, arenaWalkMeshes, arenaWaterMeshes, arenaBlockMeshes);
+            CollectArenaBase(map.ArenaBase, arenaWalkMeshes, arenaWaterMeshes, arenaBlockMeshes, arenaSightMeshes);
             CollectRelief(map.Relief, arenaWalkMeshes, arenaBlockMeshes);
             CollectRiver(map.River, arenaWalkMeshes, arenaBlockMeshes);
-            CollectCityDress(map.CityDress, arenaWalkMeshes, arenaBlockMeshes);
+            CollectCityDress(map.CityDress, arenaWalkMeshes, arenaBlockMeshes, arenaSightMeshes);
 
             var nativeRiverStairs = CollectNativeRiverStairCorridors(map.River);
 
@@ -110,6 +111,8 @@ namespace Fbt.Tools
 
             var aotkBlock = new List<MeshEntry>();
             var ubwBlock = new List<MeshEntry>();
+            var aotkSightMeshes = new List<MeshFilter>();
+            var ubwSightMeshes = new List<MeshFilter>();
             if (map.ZonesExtra != null)
             {
                 var aotk = map.ZonesExtra.Find("aotk");
@@ -118,6 +121,7 @@ namespace Fbt.Tools
                     foreach (var mf in aotk.GetComponentsInChildren<MeshFilter>(true))
                     {
                         if (mf.sharedMesh == null || !mf.gameObject.activeSelf) continue;
+                        if (IsSightBlockerMesh(mf)) aotkSightMeshes.Add(mf);
                         var role = mf.GetComponent<MapSurfaceRole>();
                         string nm = mf.gameObject.name;
                         if (role != null && role.Role != MapSurfaceKind.Auto)
@@ -140,6 +144,7 @@ namespace Fbt.Tools
                     foreach (var mf in ubw.GetComponentsInChildren<MeshFilter>(true))
                     {
                         if (mf.sharedMesh == null || !mf.gameObject.activeSelf) continue;
+                        if (IsSightBlockerMesh(mf)) ubwSightMeshes.Add(mf);
                         var role = mf.GetComponent<MapSurfaceRole>();
                         string nm = mf.gameObject.name;
                         if (role != null && role.Role != MapSurfaceKind.Auto)
@@ -161,13 +166,11 @@ namespace Fbt.Tools
             BridgeSingleCellTrenches(hgrid, hw, hh);
 
             var addedStairCorridor = BuildAddedStairCorridorMask(ox, oy, navW, navH, cell, nativeRiverStairs);
-            var sightBlockedArena = new byte[ncells];
             foreach (var e in arenaBlockMeshes)
             {
                 if (e.OnlySurface != -2)
-                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, sightBlockedArena);
+                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena);
             }
-            Buffer.BlockCopy(sightBlockedArena, 0, blockedArena, 0, ncells);
             foreach (var e in arenaBlockMeshes)
             {
                 if (e.OnlySurface == -2)
@@ -177,6 +180,16 @@ namespace Fbt.Tools
                 RasterizeObstacles(e.Filter, -1, 0f, ObstacleLow, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedAotk);
             foreach (var e in ubwBlock)
                 RasterizeObstacles(e.Filter, -1, 0f, ObstacleLow, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedUbw);
+
+            var sightBlockedArena = new byte[ncells];
+            var sightBlockedAotk = new byte[ncells];
+            var sightBlockedUbw = new byte[ncells];
+            foreach (var mf in arenaSightMeshes)
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedArena);
+            foreach (var mf in aotkSightMeshes)
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedAotk);
+            foreach (var mf in ubwSightMeshes)
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedUbw);
 
             var zones = new byte[ncells];
             var flags = new byte[ncells];
@@ -204,7 +217,7 @@ namespace Fbt.Tools
                 else if (aotkIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneAotk; flags[idx] = MapNavGrid.NavWalkable; aotkCells++; }
                 else if (ubwIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneUbw; flags[idx] = MapNavGrid.NavWalkable; ubwCells++; }
                 if ((flags[idx] & MapNavGrid.NavWalkable) == 0
-                    && (sightBlockedArena[idx] == 1 || blockedAotk[idx] == 1 || blockedUbw[idx] == 1))
+                    && (sightBlockedArena[idx] == 1 || sightBlockedAotk[idx] == 1 || sightBlockedUbw[idx] == 1))
                 {
                     flags[idx] |= MapNavGrid.NavSightBlocked;
                     sightBlockedCells++;
@@ -266,12 +279,13 @@ namespace Fbt.Tools
             return fallback;
         }
 
-        static void CollectArenaBase(Transform root, List<MeshEntry> walk, List<MeshEntry> water, List<MeshEntry> block)
+        static void CollectArenaBase(Transform root, List<MeshEntry> walk, List<MeshEntry> water, List<MeshEntry> block, List<MeshFilter> sight)
         {
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (IsSightBlockerMesh(mf)) sight.Add(mf);
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)
                 {
@@ -352,12 +366,13 @@ namespace Fbt.Tools
             }
         }
 
-        static void CollectCityDress(Transform root, List<MeshEntry> walk, List<MeshEntry> block)
+        static void CollectCityDress(Transform root, List<MeshEntry> walk, List<MeshEntry> block, List<MeshFilter> sight)
         {
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (IsSightBlockerMesh(mf)) sight.Add(mf);
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)
                 {
@@ -370,6 +385,35 @@ namespace Fbt.Tools
                 block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad });
             }
         }
+
+        static float WorldBoundsHeightMeters(MeshFilter mf)
+        {
+            Bounds b = mf.sharedMesh.bounds;
+            Matrix4x4 m = mf.transform.localToWorldMatrix;
+            Vector3 e = b.extents;
+            return 2f * (Mathf.Abs(m.m10) * e.x + Mathf.Abs(m.m11) * e.y + Mathf.Abs(m.m12) * e.z);
+        }
+
+        static bool IsSightBlockerMesh(MeshFilter mf)
+        {
+            if (mf == null || mf.sharedMesh == null) return false;
+            if (WorldBoundsHeightMeters(mf) < 2.2f) return false;
+            var role = mf.GetComponent<MapSurfaceRole>();
+            if (role != null && role.Role != MapSurfaceKind.Auto)
+                return role.Role == MapSurfaceKind.Obstacle && role.IsOccluder;
+            string nm = mf.gameObject.name;
+            return nm.StartsWith("o_", StringComparison.Ordinal) && !IsExcludedSightBlockerName(nm);
+        }
+
+        static bool IsExcludedSightBlockerName(string nm) =>
+            nm.StartsWith("o_light_pole", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_fountain", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_arch_bridge", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_ryuudou_gate", StringComparison.Ordinal)
+            || nm.StartsWith("o_ubw_gear", StringComparison.Ordinal)
+            || nm.StartsWith("o_unnamed_7226_7_hammer_mesh_2", StringComparison.Ordinal)
+            || nm.StartsWith("o_unnamed_7226_7_hammer_mesh_4", StringComparison.Ordinal)
+            || nm.StartsWith("jp_", StringComparison.Ordinal);
 
         static void AddByRole(MeshFilter mf, MapSurfaceKind role, List<MeshEntry> walk, List<MeshEntry> water, List<MeshEntry> block)
         {

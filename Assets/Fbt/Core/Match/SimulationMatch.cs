@@ -132,6 +132,8 @@ namespace Fbt.Core
             u.RoundRevivePending = false;
             u.AttackWardId = -1;
             u.WardAttackCooldown = 0f;
+            u.AttackSwingRemaining = 0f;
+            u.LastAttackTick = -1;
             for (int s = 0; s < u.inventory.Length; s++)
             {
                 if (clearInventory) u.inventory[s].Clear();

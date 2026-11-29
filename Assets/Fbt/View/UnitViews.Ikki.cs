@@ -413,6 +413,7 @@ namespace Fbt.View
                 e.PassiveRing = VfxPlayer.Play(AbilityVisual.IkkiDRingEffect, e.Transform.position, e.Transform.rotation);
                 if (e.PassiveRing != null)
                 {
+                    e.PassiveRing.DisableDepthTest = true;
                     e.PassiveRing.BindClock(unit.Id);
                     VfxPlayer.SetControlPointValue(e.PassiveRing, 1, new Vector3(passive.Radius, 0f, 0f));
                 }
@@ -428,7 +429,11 @@ namespace Fbt.View
                     PlaySound(e, Random.Range(0, 2) == 0 ? "YH-D" : "YH-D2");
                     e.PassiveProc?.Destroy();
                     e.PassiveProc = VfxPlayer.Play(AbilityVisual.IkkiDProcEffect, e.Transform.position, e.Transform.rotation);
-                    e.PassiveProc?.BindClock(unit.Id);
+                    if (e.PassiveProc != null)
+                    {
+                        e.PassiveProc.DisableDepthTest = true;
+                        e.PassiveProc.BindClock(unit.Id);
+                    }
                     e.PassiveProcRemaining = 2f;
                 }
             }

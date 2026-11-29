@@ -21,6 +21,7 @@ namespace Fbt.Core.Tests
             "C_OP_RenderProjected", "C_OP_RenderScreenShake",
         };
 
+        [TestCase("particles/main/vfx/vfx_stun.vpcf")]
         [TestCase("particles/main/masters/q_seal_fadein.vpcf")]
         [TestCase("particles/main/masters/q_w_seal.vpcf")]
         [TestCase("particles/main/masters/e_seal_release.vpcf")]
@@ -122,6 +123,41 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sysDecay.InEndCap, "Stays out of EndCap while particle is alive");
             for (int i = 0; i < 20; i++) sysDecay.Step(Simulation.TickDt);
             Assert.IsTrue(sysDecay.InEndCap, "Enters EndCap automatically once all particles decay");
+        }
+
+        [Test]
+        public void StunVfx_OrbitsAboveCp0_AndFinishesOnEndCap()
+        {
+            var definitions = new Dictionary<string, ParticleSystemDefinition>();
+            ParticleSystemDefinition Load(string p)
+            {
+                if (definitions.TryGetValue(p, out var found)) return found;
+                definitions[p] = null;
+                return definitions[p] = new ParticleSystemDefinition(p, File.ReadAllText(Root + p + ".txt"), Load);
+            }
+
+            var system = new Fbt.Vfx.ParticleSystem(Load("particles/main/vfx/vfx_stun.vpcf"), 42);
+            var cp0 = new Vector3(100f, 200f, 180f);
+            system.SetControlPoint(0, ControlPoint.At(cp0));
+            system.Step(Simulation.TickDt);
+
+            Assert.AreEqual(1f, system.SimulationRate, 1e-4f, "Unset CP59 must keep default 1x simulation rate.");
+            Assert.AreEqual(2, system.Children.Count, "Expected halo and orbit children.");
+            var halo = system.Children[0];
+            var orbit = system.Children[1];
+            Assert.AreEqual(11, halo.Particles.Count, "Halo ring should emit 11 particles.");
+            Assert.AreEqual(1, orbit.Particles.Count, "Orbit should emit 1 orbiting particle.");
+
+            var p0 = orbit.Particles.Vectors(Field.Position)[0];
+            Assert.AreEqual(cp0.Z + 35f, p0.Z, 0.5f, "Orbit should sit +35 Source units above CP0.");
+            for (int i = 0; i < 12; i++) system.Step(Simulation.TickDt);
+            var p1 = orbit.Particles.Vectors(Field.Position)[0];
+            Assert.Greater(Vector3.Distance(p0, p1), 20f, "Orbit particle should rotate around CP0.");
+            Assert.Greater(orbit.Children[0].Particles.Count, 0, "Orbit rope child should emit along CP4.");
+
+            system.EndCap();
+            for (int i = 0; i < 120 && !system.IsFinished; i++) system.Step(Simulation.TickDt);
+            Assert.IsTrue(system.IsFinished, "vfx_stun should finish cleanly after EndCap.");
         }
 
         static void CheckFinite(Fbt.Vfx.ParticleSystem system)

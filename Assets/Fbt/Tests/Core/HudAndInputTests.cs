@@ -342,7 +342,10 @@ namespace Fbt.Core.Tests
             var hoverShader = Shader.Find("Fbt/HoverOutline");
             Assert.IsNotNull(hoverShader, "Missing Fbt/HoverOutline shader.");
             Assert.IsTrue(hoverShader.isSupported, "Fbt/HoverOutline shader failed to compile.");
-            Assert.AreEqual(3, hoverShader.passCount, "Fbt/HoverOutline must expose 3 passes (HoverMask, OutlineComposite, UnitStatusOverlay).");
+            Assert.AreEqual(4, hoverShader.passCount, "Fbt/HoverOutline must expose 4 passes (HoverMask, HoverComposite, UnitStatusOverlay, FogOfWarOverlay).");
+            var ringShader = Resources.Load<Shader>("SelectionRing") ?? Shader.Find("Fbt/SelectionRing");
+            Assert.IsNotNull(ringShader, "Missing Fbt/SelectionRing shader in Resources.");
+            Assert.IsTrue(ringShader.isSupported, "Fbt/SelectionRing shader failed to compile.");
             foreach (string rendererPath in new[] { "Assets/Settings/PC_Renderer.asset", "Assets/Settings/Mobile_Renderer.asset" })
             {
                 string yaml = File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", rendererPath)));
@@ -498,7 +501,7 @@ namespace Fbt.Core.Tests
             HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/guard_charm.kv.txt"));
             HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/pig_brick.kv.txt"));
 
-            // 1. Baked fuyuki.nav.bytes carries NavSightBlocked on buildings while keeping open river water clear.
+            // 1. Baked fuyuki.nav.bytes carries NavSightBlocked on buildings while keeping open river water and gentle slopes clear.
             var navBytes = File.ReadAllBytes("Assets/Data/Resources/Maps/fuyuki.nav.bytes");
             var fuyukiNav = new MapNavGrid();
             Assert.IsTrue(fuyukiNav.TryLoadBytes(navBytes, out string navErr), navErr);
@@ -509,8 +512,10 @@ namespace Fbt.Core.Tests
                 if ((flags[i] & MapNavGrid.NavSightBlocked) != 0) sightBlockedCount++;
                 if ((flags[i] & MapNavGrid.NavTree) != 0) treeCount++;
             }
-            Assert.Greater(sightBlockedCount, 4000, "Baked fuyuki.nav.bytes must stamp NavSightBlocked on Fuyuki buildings/walls.");
+            Assert.Greater(sightBlockedCount, 1500, "Baked fuyuki.nav.bytes must stamp NavSightBlocked on Fuyuki buildings/walls.");
             Assert.Greater(treeCount, 1000, "Baked fuyuki.nav.bytes must preserve NavTree cells.");
+            Assert.IsTrue(fuyukiNav.HasLineOfSight(new Vector2(-450f, 1500f), new Vector2(450f, 1500f)), "River railings must not block LoS across Mion River.");
+            Assert.IsTrue(fuyukiNav.HasLineOfSight(new Vector2(-4300f, 350f), new Vector2(-4600f, 600f)), "Gentle paved slope near Left Spawn must not block LoS.");
 
             // 2. ScoreboardPanel: buy-time banner, fight transition, pause overlay, dummy card, kill feed, and fog-safe items.
             var sbType = FindViewType("Fbt.View.ScoreboardPanel");
@@ -573,6 +578,106 @@ namespace Fbt.Core.Tests
             TickHud();
             var killFeed = UnityEngine.UIElements.UQueryExtensions.Q(root, "kill-feed");
             Assert.AreEqual(1, killFeed.childCount, "HeroKilled event must add one deduplicated row to #kill-feed.");
+        }
+
+        [Test]
+        public void HeroPanel_InspectEnemyShowsStatsAndItemsReadOnlyWithoutLeakingGoldOrCooldowns()
+        {
+            var uxml = Resources.Load<UnityEngine.UIElements.VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panelType = FindViewType("Fbt.View.HeroPanel");
+            Assert.IsNotNull(panelType);
+            var panel = Activator.CreateInstance(panelType, new object[] { root, null, null, null });
+            var update = panelType.GetMethod("Update", BindingFlags.Public | BindingFlags.Instance);
+            Assert.IsNotNull(update);
+
+            var sim = new Simulation();
+            var ownHero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var enemyHero = sim.Spawn(1, new Vector2(300f, 0f), 1800f, 320f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.TryAddItem(enemyHero, ItemId.GuardCharm));
+            // Put enemy Q on cooldown to verify inspect mode does not leak live enemy cooldowns.
+            Assert.IsTrue(sim.Apply(enemyHero, Order.Cast(0, ownHero.Position)));
+            Assert.IsTrue(sim.Apply(enemyHero, Order.Cast(0, ownHero.Position)));
+            Run(sim, 0.2);
+            Assert.Greater(enemyHero.Abilities[0].CooldownRemaining, 0.5f);
+
+            // Inspect visible enemy hero.
+            update.Invoke(panel, new object[] { sim, ownHero, enemyHero, false, true, true });
+
+            var heroName = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(root, "hero-name");
+            var goldLabel = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(root, "gold-label");
+            var shopBtn = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(root, "shop-toggle-btn");
+            var stateLabel = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(root, "hero-state");
+            var invGrid = UnityEngine.UIElements.UQueryExtensions.Q(root, "inventory-grid");
+            var abilities = UnityEngine.UIElements.UQueryExtensions.Q(root, className: "abilities");
+
+            Assert.AreEqual("ЗЕНИЦУ", heroName.text);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, goldLabel.style.display.value, "Enemy gold must be hidden in inspect mode.");
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, shopBtn.style.display.value, "Shop button must be hidden in inspect mode.");
+            Assert.IsTrue(invGrid[0].ClassListContains("filled"), "Enemy inventory item must be visible in inspect mode.");
+            var firstCd = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(abilities[0], className: "cooldown");
+            Assert.AreEqual("", firstCd.text, "Enemy live ability cooldown must not leak in inspect mode.");
+
+            // When enemy enters fog of war, inspection stays open to read skills, freezes last-seen items, and hides new fogged purchases.
+            Assert.IsTrue(sim.TryAddItem(enemyHero, ItemId.VanishStep));
+            update.Invoke(panel, new object[] { sim, ownHero, enemyHero, false, true, false });
+            Assert.AreEqual("ЗЕНИЦУ", heroName.text);
+            Assert.AreEqual("В ТУМАНЕ", stateLabel.text);
+            Assert.IsTrue(invGrid[0].ClassListContains("filled"), "Last-seen item stays visible.");
+            Assert.IsFalse(invGrid[1].ClassListContains("filled"), "Fogged purchase must not leak during persistent inspect.");
+
+            // Returning to own hero restores name and economy controls.
+            update.Invoke(panel, new object[] { sim, ownHero, ownHero, false, false, true });
+            Assert.AreEqual("ИККИ", heroName.text);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, goldLabel.style.display.value);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, shopBtn.style.display.value);
+        }
+
+        [Test]
+        public void HeroAutoAttack_ChasesSwingsDealsAgilityDamageBreaksInvisAndRoundTripsSnapshots()
+        {
+            var sim = new Simulation();
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var zen = sim.Spawn(1, new Vector2(360f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            sim.ApplyModifier<InvisibleModifier>(ikki, ikki, 5f);
+            Assert.IsTrue(ikki.IsInvisible);
+
+            // AttackUnit chases enemy into melee range (200u), breaks invis on swing start, and lands Agility damage after HeroAttackPoint.
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackUnit(zen.Id, zen.Position)));
+            Run(sim, 0.55); // ~160u chase at 350 u/s (~0.46s) -> swing started
+            Assert.IsFalse(ikki.IsInvisible, "Starting an auto-attack swing breaks invisibility.");
+            Assert.Greater(ikki.AttackSwingRemaining, 0f, "Hero should be mid-swing.");
+            Assert.AreEqual(2000f, zen.Health, "Damage must not land before HeroAttackPoint completes.");
+
+            // Snapshot preserves mid-swing state and LastAttackTick.
+            byte[] snap;
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                sim.WriteState(w);
+                snap = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new BinaryReader(new MemoryStream(snap)))
+                mirror.ReadState(r);
+            Assert.AreEqual(ikki.AttackWardId, mirror.GetUnit(ikki.Id).AttackWardId);
+            Assert.AreEqual(ikki.AttackSwingRemaining, mirror.GetUnit(ikki.Id).AttackSwingRemaining, 1e-4f);
+            Assert.AreEqual(ikki.LastAttackTick, mirror.GetUnit(ikki.Id).LastAttackTick);
+
+            Run(sim, 0.45);
+            Assert.AreEqual(2000f - ikki.Agility, zen.Health, 1e-3f, "First auto-attack deals Agility damage.");
+
+            // Second swing lands after HeroAttackInterval (1.5s total cycle).
+            Run(sim, 1.55);
+            Assert.AreEqual(2000f - 2f * ikki.Agility, zen.Health, 1e-3f, "Second auto-attack lands after fixed 1.5s interval.");
+
+            // AttackMove on ground near an enemy automatically engages them.
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(-250f, 0f))));
+            Assert.AreEqual(-1, ikki.AttackWardId);
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(zen.Position + new Vector2(80f, 0f))));
+            Assert.AreEqual(zen.Id, ikki.AttackWardId);
         }
     }
 }

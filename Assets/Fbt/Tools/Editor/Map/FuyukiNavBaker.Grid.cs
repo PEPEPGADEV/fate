@@ -257,6 +257,80 @@ namespace Fbt.Tools
             }
         }
 
+        static void RasterizeSightBlockers(MeshFilter mf,
+            float ox, float oy, int nw, int nh, float cell, int hw, int hh,
+            float[] hgrid, byte[] sightBlocked)
+        {
+            var mesh = mf.sharedMesh;
+            if (mesh == null || !mesh.isReadable) return;
+            var xf = mf.transform.localToWorldMatrix;
+            var verts = mesh.vertices;
+            var norms = mesh.normals;
+            bool hasNorms = norms != null && norms.Length == verts.Length;
+            float u = WorldScale.MetersPerUnit;
+
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                var tris = mesh.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    Vector3 w0 = xf.MultiplyPoint3x4(verts[i0]);
+                    Vector3 w1 = xf.MultiplyPoint3x4(verts[i1]);
+                    Vector3 w2 = xf.MultiplyPoint3x4(verts[i2]);
+                    float ny;
+                    if (hasNorms)
+                    {
+                        ny = Mathf.Abs(xf.MultiplyVector(norms[i0] + norms[i1] + norms[i2]).normalized.y);
+                    }
+                    else
+                    {
+                        Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
+                        float ln = fn.magnitude;
+                        if (ln < 1e-9f) continue;
+                        ny = Mathf.Abs(fn.y / ln);
+                    }
+                    if (ny > 0.72f) continue;
+
+                    float x0 = w0.x / u, y0 = w0.z / u, z0 = w0.y / u;
+                    float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
+                    float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
+                    float minz = Mathf.Min(z0, Mathf.Min(z1, z2));
+                    float maxz = Mathf.Max(z0, Mathf.Max(z1, z2));
+
+                    float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
+                    float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
+                    float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
+                    float maxy = Mathf.Max(y0, Mathf.Max(y1, y2));
+                    int c0 = Mathf.Max(0, Mathf.FloorToInt((minx - ox) / cell));
+                    int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
+                    int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
+                    int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
+
+                    for (int r = r0; r <= r1; r++)
+                    {
+                        float cy0 = oy + r * cell;
+                        float cy1 = cy0 + cell;
+                        int rowOff = r * nw;
+                        int hr = Mathf.Clamp(r * 2, 0, hh - 1);
+                        int hr1 = Mathf.Min(hr + 1, hh - 1);
+                        for (int c = c0; c <= c1; c++)
+                        {
+                            if (sightBlocked[rowOff + c] != 0) continue;
+                            float cx0 = ox + c * cell;
+                            float cx1 = cx0 + cell;
+                            if (!TriOverlapsRect(x0, y0, x1, y1, x2, y2, cx0, cy0, cx1, cy1)) continue;
+                            int hc = Mathf.Clamp(c * 2, 0, hw - 1);
+                            int hc1 = Mathf.Min(hc + 1, hw - 1);
+                            float g = (hgrid[hr * hw + hc] + hgrid[hr * hw + hc1] + hgrid[hr1 * hw + hc] + hgrid[hr1 * hw + hc1]) * 0.25f;
+                            if (minz > g + 125f || maxz < g + 175f) continue;
+                            sightBlocked[rowOff + c] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
         static bool TriOverlapsRect(float x0, float y0, float x1, float y1, float x2, float y2,
             float rx0, float ry0, float rx1, float ry1)
         {

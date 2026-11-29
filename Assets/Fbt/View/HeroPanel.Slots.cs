@@ -21,14 +21,15 @@ namespace Fbt.View
 
             var baseAbility = unit.Abilities[slot.AbilityIndex];
             var look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out var ability);
-            bool recast = ability != baseAbility;
+            bool recast = !inspectedFogged && ability != baseAbility;
             bool passive = ability.IsPassive;
-            bool toggled = ability.IsToggleOn(unit);
-            bool casting = unit.Casting == ability;
-            bool lockedByRelic = ability.IsLocked(world, unit);
-            bool spent = !lockedByRelic && ability.IsExhausted(world, unit);
-            int queued = world.QueuedCountForSlot(unit, slot.AbilityIndex);
-            bool usable = passive || casting || queued > 0 || (!lockedByRelic && ability.CanUseInCurrentState(world, unit));
+            bool toggled = !inspectedFogged && ability.IsToggleOn(unit);
+            bool casting = !inspectedFogged && unit.Casting == ability;
+            bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
+            bool spent = !inspectedFogged && !lockedByRelic && ability.IsExhausted(world, unit);
+            bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net?.CanPreview == true);
+            int queued = hideEnemyCd ? 0 : world.QueuedCountForSlot(unit, slot.AbilityIndex);
+            bool usable = passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyCd || ability.CanUseInCurrentState(world, unit)));
 
             var icon = look?.IconTexture;
             if (icon != slot.ShownIcon)
@@ -39,11 +40,11 @@ namespace Fbt.View
                     : new StyleBackground(StyleKeyword.None);
             }
 
-            float remaining = ability.CooldownRemaining;
+            float remaining = hideEnemyCd ? 0f : ability.CooldownRemaining;
             float cdTotal = ability is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(unit) : ability.Cooldown;
             float cdFraction = cdTotal > 0f ? remaining / cdTotal : 0f;
             float castFraction = casting ? ability.CastFraction(unit) : -1f;
-            float activeWindow = ability.ActiveWindowFraction(world, unit, out _);
+            float activeWindow = hideEnemyCd ? -1f : ability.ActiveWindowFraction(world, unit, out _);
             slot.Progress.SetProgress(cdFraction, castFraction, activeWindow);
 
             string text = lockedByRelic ? "РЕЛ."
@@ -53,7 +54,7 @@ namespace Fbt.View
                 : remaining > 0f ? FormatTenths(remaining) : "";
             if (text != slot.ShownCooldown) slot.Cooldown.text = slot.ShownCooldown = text;
 
-            var (curCount, maxCount) = ability.SlotCounter(unit);
+            var (curCount, maxCount) = hideEnemyCd ? (0, 0) : ability.SlotCounter(unit);
             int sealCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(unit) : 0;
             string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
             if (counterText != slot.ShownCounter)
@@ -71,9 +72,12 @@ namespace Fbt.View
                 slot.QueueBadge.style.display = queued > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
-            var alt = ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit);
+            var alt = hideEnemyCd ? null : (ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit));
             slot.AltPip.EnableInClassList("alt-ready", alt != null && alt.IsReady);
             slot.AltPip.EnableInClassList("alt-cooling", alt != null && !alt.IsReady);
+
+            if (slot.Keycap != null)
+                slot.Keycap.style.display = isInspecting || passive ? DisplayStyle.None : DisplayStyle.Flex;
 
             slot.Root.EnableInClassList("passive", passive);
             slot.Root.EnableInClassList("recast", recast && !toggled);
@@ -82,8 +86,8 @@ namespace Fbt.View
             slot.Root.EnableInClassList("cooling", remaining > 0f);
             slot.Root.EnableInClassList("spent", spent);
             slot.Root.EnableInClassList("locked", !usable && remaining <= 0f && !spent);
-            slot.Root.EnableInClassList("armed", playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
-            slot.Root.EnableInClassList("rejected", now < slot.RejectUntil);
+            slot.Root.EnableInClassList("armed", !isInspecting && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
+            slot.Root.EnableInClassList("rejected", !isInspecting && now < slot.RejectUntil);
         }
 
         void UpdateComboBanner(Slot slot, float now)
@@ -110,15 +114,19 @@ namespace Fbt.View
                 comboArt.style.backgroundImage = new StyleBackground(look.IconTexture);
             }
 
-            float rem = ability.CooldownRemaining;
-            bool casting = unit.Casting == ability;
-            bool lockedByRelic = ability.IsLocked(world, unit);
-            float activeWin = ability.ActiveWindowFraction(world, unit, out float activeRem);
-            bool active = unit.IsComboProtected || activeWin >= 0f;
-            bool canCastNow = !lockedByRelic && ability.CanUseInCurrentState(world, unit);
+            bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net?.CanPreview == true);
+            float rem = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
+            bool casting = !inspectedFogged && unit.Casting == ability;
+            bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
+            float activeRem = 0f;
+            float activeWin = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out activeRem);
+            bool active = !inspectedFogged && (unit.IsComboProtected || activeWin >= 0f);
+            bool canCastNow = !lockedByRelic && (hideEnemyCd || ability.CanUseInCurrentState(world, unit));
             float cdFrac = ability.Cooldown > 0f && rem > 0f ? Mathf.Clamp01(rem / ability.Cooldown) : 0f;
             float castFrac = casting ? ability.CastFraction(unit) : -1f;
             comboProgress?.SetProgress(cdFrac, castFrac, activeWin);
+            if (comboKeycap != null)
+                comboKeycap.style.display = isInspecting ? DisplayStyle.None : DisplayStyle.Flex;
 
             bool ready = rem <= 0f && !active && unit.IsAlive && canCastNow;
             bool cooling = rem > 0f || lockedByRelic || (!active && !casting && !canCastNow);
@@ -138,6 +146,127 @@ namespace Fbt.View
                 : "нужна F";
             if (cText != shownComboStatus)
                 comboStatus.text = shownComboStatus = cText;
+        }
+
+        void Build(string newLoadout)
+        {
+            HideTooltip();
+            if (playerInput != null) playerInput.HoveredSlot = -1;
+            loadout = newLoadout;
+            abilities.Clear();
+            slots.Clear();
+            comboSlot = null;
+
+            var look = HeroVisual.For(loadout);
+            if (loadout == Loadouts.WardObserver)
+            {
+                heroName.text = "НАБЛЮДАТЕЛЬ";
+                var wardTex = ItemVisual.IconOf(ItemId.WardObserver);
+                portrait.style.backgroundImage = wardTex != null ? new StyleBackground(wardTex) : new StyleBackground(StyleKeyword.None);
+            }
+            else if (loadout == Loadouts.WardSentry)
+            {
+                heroName.text = "ЧАСОВОЙ";
+                var wardTex = ItemVisual.IconOf(ItemId.WardSentry);
+                portrait.style.backgroundImage = wardTex != null ? new StyleBackground(wardTex) : new StyleBackground(StyleKeyword.None);
+            }
+            else
+            {
+                heroName.text = look.ShortName ?? look.Name;
+                var portraitTex = look.PortraitTexture;
+                portrait.style.backgroundImage = portraitTex != null
+                    ? new StyleBackground(portraitTex)
+                    : new StyleBackground(StyleKeyword.None);
+            }
+
+            var topTex = look.TopBannerTexture ?? look.PortraitTexture;
+            if (comboArt != null)
+            {
+                comboArt.style.backgroundImage = topTex != null
+                    ? new StyleBackground(topTex)
+                    : new StyleBackground(StyleKeyword.None);
+            }
+
+            var indexes = Loadouts.Slots(loadout);
+            for (int i = 0; i < indexes.Count && i < PlayerInput.SlotKeys.Length; i++)
+            {
+                int abilityIndex = indexes[i];
+                if (abilityIndex < 0) continue;
+
+                bool isCombo = unit != null && abilityIndex < unit.Abilities.Count && unit.Abilities[abilityIndex].IsCombo;
+                var slot = new Slot
+                {
+                    SlotIndex = i,
+                    AbilityIndex = abilityIndex,
+                    Key = FormatSlotKey(i),
+                };
+
+                if (isCombo && comboBanner != null)
+                {
+                    comboSlot = slot;
+                    comboKeycap.text = slot.Key;
+                    continue;
+                }
+
+                slot.Root = new VisualElement { focusable = true, tabIndex = 0 };
+                slot.Root.AddToClassList("ability");
+                slot.Image = new VisualElement { pickingMode = PickingMode.Ignore };
+                slot.Image.AddToClassList("ability-image");
+                slot.Progress = new AbilityProgress();
+                slot.Cooldown = new Label { pickingMode = PickingMode.Ignore };
+                slot.Cooldown.AddToClassList("cooldown");
+                slot.Keycap = new Label(slot.Key) { pickingMode = PickingMode.Ignore };
+                slot.Keycap.AddToClassList("keycap");
+                slot.Counter = new Label { pickingMode = PickingMode.Ignore };
+                slot.Counter.AddToClassList("slot-counter");
+                slot.QueueBadge = new Label { pickingMode = PickingMode.Ignore };
+                slot.QueueBadge.AddToClassList("slot-queue");
+                slot.AltPip = new VisualElement { pickingMode = PickingMode.Ignore };
+                slot.AltPip.AddToClassList("alt-pip");
+
+                slot.Image.Add(slot.Progress);
+                slot.Image.Add(slot.Cooldown);
+                slot.Image.Add(slot.Keycap);
+                slot.Image.Add(slot.Counter);
+                slot.Image.Add(slot.QueueBadge);
+                slot.Root.Add(slot.Image);
+                slot.Root.Add(slot.AltPip);
+
+                slot.Root.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (e.button != 0 || isInspecting) return;
+                    e.StopPropagation();
+                    if (unit != null && slot.AbilityIndex < unit.Abilities.Count
+                        && unit.Abilities[slot.AbilityIndex] is MasterProvisionPassive prov
+                        && prov.MasterType == Loadouts.Kiritsugu && unit.MasterUpgraded)
+                    {
+                        GameAudioManager.PlayUiClick();
+                        toggleBlackMarket?.Invoke();
+                        return;
+                    }
+                    playerInput?.ClickHudSlot(slot.SlotIndex);
+                });
+                slot.Root.RegisterCallback<PointerEnterEvent>(_ =>
+                {
+                    if (!isInspecting && playerInput != null) playerInput.HoveredSlot = slot.SlotIndex;
+                    OpenSlotTooltip(slot, slot.Root);
+                });
+                slot.Root.RegisterCallback<PointerLeaveEvent>(_ =>
+                {
+                    if (playerInput != null && playerInput.HoveredSlot == slot.SlotIndex)
+                        playerInput.HoveredSlot = -1;
+                    if (hoveredSlot == slot) HideTooltip();
+                });
+                slot.Root.RegisterCallback<FocusInEvent>(_ => OpenSlotTooltip(slot, slot.Root));
+                slot.Root.RegisterCallback<FocusOutEvent>(_ => { if (hoveredSlot == slot) HideTooltip(); });
+
+                abilities.Add(slot.Root);
+                slots.Add(slot);
+            }
+
+            bool hasCombo = comboSlot != null;
+            if (comboCol != null) comboCol.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
+            if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         /// <summary>Radial cooldown mask, cast/charge reveal, and golden active-window perimeter sweep.</summary>

@@ -107,7 +107,11 @@ namespace Fbt.Core
             var target = sim.GetUnit(TargetId);
             if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || !OwnTarget || target?.IsAlive != true)
             {
-                if (OwnTarget && target?.IsAlive == true) SyncDrag(caster, target);
+                if (OwnTarget && target?.IsAlive == true)
+                {
+                    SyncDrag(caster, target);
+                    target.Position = sim.SettleOnNav(target.Position);
+                }
                 OwnTarget = false;
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
                 return;

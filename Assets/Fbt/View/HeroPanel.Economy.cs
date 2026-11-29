@@ -200,6 +200,7 @@ namespace Fbt.View
 
             slotRoot.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (isInspecting) return;
                 if (e.button == 0)
                 {
                     e.StopPropagation();
@@ -294,7 +295,7 @@ namespace Fbt.View
             slotRoot.RegisterCallback<PointerEnterEvent>(_ =>
             {
                 if (draggingItem) return;
-                if (!isStash && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
+                if (!isStash && !isInspecting && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
                 OpenItemTooltip(slotIndex, slotRoot);
             });
             slotRoot.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -354,8 +355,9 @@ namespace Fbt.View
             if (itemDragGhost != null) itemDragGhost.style.display = DisplayStyle.None;
         }
 
-        void UpdateEconomy(Simulation world, Unit hero)
+        void UpdateEconomy(Simulation world, Unit hero, bool readOnly = false)
         {
+            economyHero = hero;
             if (economyCard == null) return;
             if (world == null || hero == null)
             {
@@ -372,32 +374,61 @@ namespace Fbt.View
             }
 
             economyCard.style.display = DisplayStyle.Flex;
-            if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
+            bool hideEnemyCd = readOnly && ownHero != null && hero.Team != ownHero.Team && !(net?.CanPreview == true);
 
-            if (hero.Gold != shownGold)
+            if (readOnly)
             {
-                shownGold = hero.Gold;
-                if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
+                shopOpen = false;
+                grailOpen = false;
+                selectedSwapSlot = -1;
+                ClearItemDragVisuals();
+                if (goldLabel != null) goldLabel.style.display = DisplayStyle.None;
+                if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.None;
+                if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.None;
+                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
+                if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
+                if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
+                if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
+                if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
+            }
+            else
+            {
+                if (goldLabel != null) goldLabel.style.display = DisplayStyle.Flex;
+                if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.Flex;
+                if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.Flex;
+                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
+
+                if (hero.Gold != shownGold)
+                {
+                    shownGold = hero.Gold;
+                    if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
+                }
             }
 
-            bool inSecret = world.IsInSecretShop(hero);
-            bool inBase = world.IsInBaseShop(hero);
-            string zoneTag = world.Rounds.UniversalShop ? "ВСЕ"
-                : inSecret ? "ПОТАЙНАЯ"
-                : inBase ? "БАЗА" : "";
-            if (zoneTag != shownShopZone && shopZoneLabel != null)
+            bool inSecret = !readOnly && world.IsInSecretShop(hero);
+            bool inBase = !readOnly && world.IsInBaseShop(hero);
+            if (!readOnly)
             {
-                shownShopZone = zoneTag;
-                shopZoneLabel.text = zoneTag;
-                shopZoneLabel.EnableInClassList("secret", inSecret && !world.Rounds.UniversalShop);
+                string zoneTag = world.Rounds.UniversalShop ? "ВСЕ"
+                    : inSecret ? "ПОТАЙНАЯ"
+                    : inBase ? "БАЗА" : "";
+                if (zoneTag != shownShopZone && shopZoneLabel != null)
+                {
+                    shownShopZone = zoneTag;
+                    shopZoneLabel.text = zoneTag;
+                    shopZoneLabel.EnableInClassList("secret", inSecret && !world.Rounds.UniversalShop);
+                }
             }
 
             bool anyStash = false;
-            for (int i = 0; i < ItemCatalog.TotalSlotCount; i++)
+            int slotLimit = readOnly ? ItemCatalog.MainSlotCount : ItemCatalog.TotalSlotCount;
+            for (int i = 0; i < slotLimit; i++)
             {
                 var view = itemSlotViews[i];
                 if (view == null) continue;
-                var item = hero.Inventory[i];
+                var item = readOnly && inspectedFogged
+                    ? (hasSeenInspectData && i < seenInspectInventory.Length ? seenInspectInventory[i] : default)
+                    : hero.Inventory[i];
                 if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) anyStash = true;
 
                 if (item.Id != view.ShownId)
@@ -417,7 +448,7 @@ namespace Fbt.View
                     view.Charges.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 }
 
-                float cdRem = item.IsEmpty ? 0f : item.CooldownRemaining;
+                float cdRem = item.IsEmpty || hideEnemyCd ? 0f : item.CooldownRemaining;
                 float cdTotal = item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
                 float cdFrac = cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
                 view.Progress.SetProgress(cdFrac, -1f, -1f);
@@ -430,12 +461,17 @@ namespace Fbt.View
                     view.Cooldown.text = cdText;
                 }
 
+                if (view.Keycap != null && i < ItemCatalog.MainSlotCount)
+                    view.Keycap.style.display = readOnly ? DisplayStyle.None : DisplayStyle.Flex;
+
                 view.Root.EnableInClassList("filled", !item.IsEmpty);
-                view.Root.EnableInClassList("active-item", !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
+                view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 view.Root.EnableInClassList("cooling", cdRem > 0f);
-                view.Root.EnableInClassList("armed", i < ItemCatalog.MainSlotCount && playerInput?.ArmedItemSlot == i);
-                view.Root.EnableInClassList("swap-selected", selectedSwapSlot == i);
+                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput?.ArmedItemSlot == i);
+                view.Root.EnableInClassList("swap-selected", !readOnly && selectedSwapSlot == i);
             }
+
+            if (readOnly) return;
 
             if (stashPanel != null) stashPanel.style.display = anyStash ? DisplayStyle.Flex : DisplayStyle.None;
             stashTransferBtn?.SetEnabled(anyStash && inBase);
