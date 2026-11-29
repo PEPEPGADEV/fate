@@ -439,6 +439,8 @@ namespace Fbt.Vfx
             interpolation = kv.FloatInput("m_flInterpolation", 1f);
         }
 
+        public override bool UsesControlPointModel => true;
+
         public override void Restart(ParticleSystem s)
         {
             var st = s.State<State>(this);

@@ -62,9 +62,9 @@ namespace Fbt.Vfx
 
         static Vector3 CurlSample(Vector3 p)
         {
-            uint bx = BitConverter.ToUInt32(BitConverter.GetBytes(p.X + 32768f), 0) & 0xFFFFu;
-            uint by = BitConverter.ToUInt32(BitConverter.GetBytes(p.Y + 32768f), 0) & 0xFFFFu;
-            uint bz = BitConverter.ToUInt32(BitConverter.GetBytes(p.Z + 32768f), 0) & 0xFFFFu;
+            uint bx = (uint)BitConverter.SingleToInt32Bits(p.X + 32768f) & 0xFFFFu;
+            uint by = (uint)BitConverter.SingleToInt32Bits(p.Y + 32768f) & 0xFFFFu;
+            uint bz = (uint)BitConverter.SingleToInt32Bits(p.Z + 32768f) & 0xFFFFu;
             int ix = (int)(bx >> 8), iy = (int)(by >> 8), iz = (int)(bz >> 8);
             float fx = (bx & 0xFF) * (1f / 256f), fy = (by & 0xFF) * (1f / 256f), fz = (bz & 0xFF) * (1f / 256f);
             int rowX0 = (NoiseTables.PermX[ix] + iy) & 0xFF;
@@ -89,7 +89,7 @@ namespace Fbt.Vfx
         /// <summary>VRF WorleyOffset3D: offset to the nearest jittered feature point in the 3x3x3 cells.</summary>
         public static Vector3 WorleyOffset3D(Vector3 p, float jitter, float offset)
         {
-            uint seed = BitConverter.ToUInt32(BitConverter.GetBytes(offset), 0);
+            uint seed = (uint)BitConverter.SingleToInt32Bits(offset);
             int ix = Cell(p.X, out float fx), iy = Cell(p.Y, out float fy), iz = Cell(p.Z, out float fz);
             float nearest = float.MaxValue;
             var best = Vector3.Zero;

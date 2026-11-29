@@ -8,9 +8,10 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// MOBA bottom deck for the local hero: square portrait + 6-stat grid, regular ability row, dedicated
-    /// combo banner, full-width HP bar with delayed damage trail + 250-HP ticks, universal resource/charge
-    /// bar with threshold ticks, circular buff/debuff row, and structured anchored tooltips.
+    /// Bottom hero &amp; master deck styled after fate-standalone (HudHero + HudSide + HudBuffs):
+    /// chamfered frames, gradient vitals bars with notches, crimson seal pips, Master quick-ability
+    /// strip, square buff row with timers below, circular combo medallion, drag-and-drop inventory,
+    /// shop/grail flyouts, and structured anchored tooltips.
     /// </summary>
     public sealed partial class HeroPanel
     {
@@ -25,6 +26,17 @@ namespace Fbt.View
             public Texture2D ShownIcon;
             public string ShownCooldown, ShownCounter, ShownQueue;
             public float RejectUntil;
+        }
+
+        sealed class MasterSlotView
+        {
+            public VisualElement Root;
+            public AbilityProgress Progress;
+            public Label Keycap, Cooldown;
+            public int SlotIndex;
+            public int AbilityIndex;
+            public Texture2D ShownIcon;
+            public string ShownCooldown;
         }
 
         sealed class BuffView
@@ -56,13 +68,15 @@ namespace Fbt.View
         readonly GameNet net;
         readonly Action toggleBlackMarket;
         readonly VisualElement hudRoot, deck, abilities, buffBar, portrait;
+        readonly ChamferFrame deckFrame, masterFrame;
         readonly VisualElement statusBar, statusFill;
-        readonly VisualElement healthDamageFill, healthFill;
-        readonly BarTicks healthTicks, resourceTicks;
-        readonly VisualElement resourceTrack, resourceReserveFill, resourceFill;
-        readonly VisualElement comboBanner, comboArt, comboCurtain;
-        readonly VisualElement masterCard, masterCardArt, masterCardHp;
-        VisualElement economyCard, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid;
+        readonly GradientBar healthBar, resourceBar, masterHpBar;
+        readonly SealPipsView masterSealPips;
+        readonly VisualElement resourceTrack;
+        readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
+        readonly AbilityProgress comboProgress;
+        readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
+        VisualElement economyCard, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
         readonly VisualElement[] grailBoonCards = new VisualElement[RoundState.GrailBoonCount];
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
@@ -70,18 +84,22 @@ namespace Fbt.View
         Button stashTransferBtn, shopToggleBtn, grailToggleBtn, blackMarketBtn, buyRelicBtn;
         Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         readonly VisualElement tooltip, tooltipMeta;
-        readonly Label heroName, stateLabel, statusLabel, healthLabel, resourceLabel, castToast;
-        readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals;
+        readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, castToast;
+        readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals, masterHpLabel;
         readonly Label statAgi, statStr, statInt, statSpd, statMr, statTurn;
         readonly Label comboKeycap, comboTitle, comboStatus;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
 
         readonly List<Slot> slots = new List<Slot>();
+        readonly List<MasterSlotView> masterSlots = new List<MasterSlotView>(6);
         readonly List<BuffView> buffViews = new List<BuffView>();
         readonly List<HudBuffInfo> buffBuffer = new List<HudBuffInfo>(12);
 
+        FollowCamera followCam;
+        UnitViews unitViews;
         Slot comboSlot;
         Slot hoveredSlot;
+        MasterSlotView hoveredMasterSlot;
         BuffView hoveredBuff;
         int hoveredItemSlot = -1;
         int hoveredGrailBoon;
@@ -89,10 +107,14 @@ namespace Fbt.View
         ItemId hoveredShopItem;
         VisualElement hoveredShopAnchor;
         int selectedSwapSlot = -1;
+        int dragItemSlot = -1;
+        int dropTargetSlot = -1;
+        bool draggingItem;
+        Vector2 dragStartPanel;
         bool shopOpen, grailOpen;
         int shownGold = -1, shownGrailShards = -1, shownBmSec = -1;
         bool shownBmOpen;
-        string shownShopZone, shownRelicLoadout;
+        string shownShopZone, shownRelicLoadout, masterSlotsLoadout;
 
         string loadout;
         Simulation world;
@@ -105,9 +127,9 @@ namespace Fbt.View
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
         int shownResTenths = -1, shownResMaxTenths = -1;
         ResourceBarStyle shownResStyle;
-        string shownState;
+        string shownState, shownBadgeText;
         Texture2D shownCardPortrait;
-        string shownCardName, shownCardState, shownCardSeals;
+        string shownCardName, shownCardState, shownCardSeals, shownMasterHpLabel;
         bool lastCardInMaster;
         float toastUntil;
         float nextTooltipRefresh;
@@ -122,10 +144,23 @@ namespace Fbt.View
             abilities = root.Q(className: "abilities");
             buffBar = root.Q("buff-bar");
             portrait = root.Q("portrait-frame") ?? root.Q(className: "portrait");
+            portraitBadge = root.Q<Label>("portrait-badge");
+
+            deckFrame = ChamferFrame.Attach(deck, cut: 10f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
 
             heroName = root.Q<Label>("hero-name");
             stateLabel = root.Q<Label>("hero-state");
             castToast = root.Q<Label>("cast-toast");
+
+            if (portrait != null)
+            {
+                portrait.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (e.button != 0) return;
+                    e.StopPropagation();
+                    CenterCameraOnControlled();
+                });
+            }
 
             statAgi = root.Q<Label>("stat-agi");
             statStr = root.Q<Label>("stat-str");
@@ -138,19 +173,19 @@ namespace Fbt.View
             statusFill = root.Q("status-fill");
             statusLabel = root.Q<Label>("status-label");
 
-            healthDamageFill = root.Q("health-damage-fill");
-            healthFill = root.Q("health-fill");
             healthLabel = root.Q<Label>("health");
-            healthTicks = new BarTicks();
-            root.Q("health-ticks")?.Add(healthTicks);
+            healthBar = new GradientBar();
+            healthBar.SetColor(HudTheme.HealthFill);
+            root.Q("health-track")?.Insert(0, healthBar);
 
             resourceTrack = root.Q("resource-bar");
-            resourceReserveFill = root.Q("resource-reserve-fill");
-            resourceFill = root.Q("resource-fill");
             resourceLabel = root.Q<Label>("resource-label");
-            resourceTicks = new BarTicks();
-            root.Q("resource-ticks")?.Add(resourceTicks);
+            resourceBar = new GradientBar();
+            resourceBar.SetColor(HudTheme.ManaFill);
+            resourceTrack?.Insert(0, resourceBar);
 
+            comboCol = root.Q("combo-col");
+            comboDivider = root.Q("combo-divider");
             comboBanner = root.Q("combo-banner");
             comboArt = root.Q("combo-art");
             comboCurtain = root.Q("combo-curtain");
@@ -159,6 +194,9 @@ namespace Fbt.View
             comboStatus = root.Q<Label>("combo-status");
             if (comboBanner != null)
             {
+                comboProgress = new AbilityProgress();
+                comboBanner.Insert(comboArt != null ? 1 : 0, comboProgress);
+                if (comboCurtain != null) comboCurtain.style.display = DisplayStyle.None;
                 comboBanner.focusable = true;
                 comboBanner.tabIndex = 0;
                 comboBanner.RegisterCallback<PointerDownEvent>(e =>
@@ -184,6 +222,7 @@ namespace Fbt.View
             }
 
             tooltip = root.Q("ability-tooltip");
+            ChamferFrame.Attach(tooltip, cut: 8f, border: HudTheme.Gold, accent: Color.clear, shadow: 8f, sheen: 0.06f);
             tooltipTitle = root.Q<Label>("tooltip-title");
             tooltipLvl = root.Q<Label>("tooltip-lvl");
             tooltipKey = root.Q<Label>("tooltip-key");
@@ -194,12 +233,21 @@ namespace Fbt.View
             tooltipBody = root.Q<Label>("tooltip-body");
 
             masterCard = root.Q("master-card");
+            masterFrame = ChamferFrame.Attach(masterCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
             masterCardArt = root.Q("master-card-art");
-            masterCardHp = root.Q("master-card-hp");
+            masterAbilitiesRow = root.Q("master-abilities-row");
             masterCardKey = root.Q<Label>("master-card-key");
             masterCardState = root.Q<Label>("master-card-state");
             masterCardName = root.Q<Label>("master-card-name");
             masterCardSeals = root.Q<Label>("master-card-seals");
+            masterHpLabel = root.Q<Label>("master-hp-label");
+            masterHpBar = new GradientBar();
+            masterHpBar.SetColor(HudTheme.HealthFill);
+            root.Q("master-hp-track")?.Insert(0, masterHpBar);
+            masterSealPips = new SealPipsView();
+            masterSealPips.StretchToParentSize();
+            root.Q("master-seal-pips")?.Add(masterSealPips);
+
             if (masterCard != null)
             {
                 masterCard.RegisterCallback<PointerDownEvent>(e =>
@@ -211,10 +259,18 @@ namespace Fbt.View
             }
 
             InitEconomyAndPopovers(root);
-
             RefreshKeyLabels();
         }
 
+        void CenterCameraOnControlled()
+        {
+            if (unit == null) return;
+            if (followCam == null) followCam = UnityEngine.Object.FindFirstObjectByType<FollowCamera>();
+            if (unitViews == null) unitViews = UnityEngine.Object.FindFirstObjectByType<UnitViews>();
+            var tr = unitViews?.Drawn(unit.Id, out _);
+            if (tr != null) followCam?.CenterOn(tr.position);
+            else followCam?.CenterOn(WorldScale.ToWorld(unit.Position));
+        }
 
         public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false)
         {
@@ -233,6 +289,21 @@ namespace Fbt.View
             deck.EnableInClassList("master-mode", isMaster);
             deck.EnableInClassList("unavailable", unavailable);
             deck.EnableInClassList("dead", dead);
+            deckFrame?.SetColors(
+                isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
+                isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+
+            if (portraitBadge != null)
+            {
+                var relicId = ownHero != null ? ItemCatalog.RelicForHero(ownHero.Loadout) : ItemId.None;
+                bool hasRelic = relicId != ItemId.None && ownHero != null && ownHero.HasItem(relicId);
+                string badge = isMaster ? "М" : hasRelic ? "★" : "1";
+                if (badge != shownBadgeText)
+                {
+                    shownBadgeText = badge;
+                    portraitBadge.text = badge;
+                }
+            }
 
             UpdateHealthAndStatus(unit);
             UpdateStats(unit, ownHero);
@@ -256,6 +327,11 @@ namespace Fbt.View
                     var anchor = hoveredSlot == comboSlot ? comboBanner : hoveredSlot.Root;
                     RefreshSlotTooltipContent(hoveredSlot);
                     PositionTooltipAbove(anchor);
+                }
+                else if (hoveredMasterSlot != null)
+                {
+                    RefreshMasterSlotTooltipContent(hoveredMasterSlot);
+                    PositionTooltipAbove(hoveredMasterSlot.Root);
                 }
                 else if (hoveredBuff != null)
                 {
@@ -293,24 +369,19 @@ namespace Fbt.View
 
             if (hp != shownHp || max != shownMaxHp)
             {
-                if (shownMaxHp != max) healthTicks.SetHealthMax(max);
+                if (shownMaxHp != max) healthBar.SetHealthTicks(max);
                 shownHp = hp;
                 shownMaxHp = max;
                 healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max);
-                healthFill.style.width = Length.Percent(hpFraction * 100f);
-                healthFill.EnableInClassList("low-health", max > 0 && hpFraction <= 0.3f);
+                healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             }
 
             if (unit == null || hpFraction >= damageTrailFraction)
-            {
                 damageTrailFraction = hpFraction;
-            }
             else
-            {
                 damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
-            }
-            if (healthDamageFill != null)
-                healthDamageFill.style.width = Length.Percent(damageTrailFraction * 100f);
+
+            healthBar.SetFill(hpFraction, damageTrailFraction);
 
             var s = StateBadge(unit, out bool danger, out bool buffed);
             if (s != shownState)
@@ -393,7 +464,7 @@ namespace Fbt.View
             {
                 shownAgi = totalAgi;
                 shownAgiBonus = bonusAgi;
-                statAgi.text = bonusAgi > 0 ? $"{totalAgi} (+{bonusAgi})" : totalAgi.ToString();
+                statAgi.text = totalAgi.ToString();
                 statAgi.EnableInClassList("buffed", bonusAgi > 0);
             }
 
@@ -404,7 +475,7 @@ namespace Fbt.View
             {
                 shownStr = totalStr;
                 shownStrBonus = bonusStr;
-                statStr.text = bonusStr > 0 ? $"{totalStr} (+{bonusStr})" : totalStr.ToString();
+                statStr.text = totalStr.ToString();
                 statStr.EnableInClassList("buffed", bonusStr > 0);
             }
 
@@ -415,7 +486,7 @@ namespace Fbt.View
             {
                 shownInt = totalIntel;
                 shownIntBonus = bonusIntel;
-                statInt.text = bonusIntel > 0 ? $"{totalIntel} (+{bonusIntel})" : totalIntel.ToString();
+                statInt.text = totalIntel.ToString();
                 statInt.EnableInClassList("buffed", bonusIntel > 0);
             }
 
@@ -455,16 +526,20 @@ namespace Fbt.View
             if (res.Style != shownResStyle)
             {
                 shownResStyle = res.Style;
-                resourceTrack.EnableInClassList("style-overcharge", res.Style == ResourceBarStyle.Overcharge);
-                resourceTrack.EnableInClassList("style-combo", res.Style == ResourceBarStyle.ComboFlight);
-                resourceTrack.EnableInClassList("style-seals", res.Style == ResourceBarStyle.Seals);
+                var fill = res.Style == ResourceBarStyle.Overcharge ? HudTheme.OverchargeFill
+                    : res.Style == ResourceBarStyle.ComboFlight ? HudTheme.ComboFill
+                    : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
+                    : HudTheme.ManaFill;
+                var reserve = res.Style == ResourceBarStyle.Seals
+                    ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
+                    : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                resourceBar.SetColor(fill, reserve);
             }
 
-            float fillPct = Mathf.Clamp01(res.Value / res.Max) * 100f;
-            float reservePct = Mathf.Clamp01(res.Reserve / res.Max) * 100f;
-            resourceFill.style.width = Length.Percent(fillPct);
-            resourceReserveFill.style.width = Length.Percent(reservePct);
-            resourceTicks.SetResourceThresholds(res.Max, res.StepTick, res.Threshold1, res.Threshold2, res.Threshold3);
+            float fillFrac = Mathf.Clamp01(res.Value / res.Max);
+            float reserveFrac = Mathf.Clamp01(res.Reserve / res.Max);
+            resourceBar.SetFill(fillFrac, 0f, reserveFrac);
+            resourceBar.SetResourceTicks(res.Max, res.StepTick, res.Threshold1, res.Threshold2, res.Threshold3);
 
             int valTenths = Mathf.RoundToInt(res.Value * 10f);
             int maxTenths = Mathf.RoundToInt(res.Max * 10f);
@@ -474,7 +549,7 @@ namespace Fbt.View
                 shownResMaxTenths = maxTenths;
                 if (res.Style == ResourceBarStyle.Seals)
                 {
-                    resourceLabel.text = $"КОМАНДНЫЕ ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                    resourceLabel.text = $"ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else
                 {
@@ -484,7 +559,6 @@ namespace Fbt.View
                 }
             }
         }
-
 
         void UpdateBuffBar(Simulation world, Unit unit)
         {
@@ -531,7 +605,15 @@ namespace Fbt.View
                         : new StyleBackground(StyleKeyword.None);
                 }
 
-                string glyph = info.Icon == null ? (info.Glyph ?? "") : "";
+                string timer = info.Remaining >= 10f ? Mathf.CeilToInt(info.Remaining).ToString()
+                    : info.Remaining > 0.05f ? FormatTenths(info.Remaining) : "";
+                if (view.ShownTimer != timer)
+                {
+                    view.ShownTimer = timer;
+                    view.Timer.text = timer;
+                }
+
+                string glyph = info.Icon == null && string.IsNullOrEmpty(timer) ? (info.Glyph ?? "") : "";
                 if (view.ShownGlyph != glyph)
                 {
                     view.ShownGlyph = glyph;
@@ -542,14 +624,6 @@ namespace Fbt.View
                     : info.Remaining > 0f && view.PeakRemaining > 0f ? Mathf.Clamp01(info.Remaining / view.PeakRemaining)
                     : 0f;
                 view.Sweep.SetFraction(sweep, info.Kind == HudBuffKind.Debuff || info.Kind == HudBuffKind.Cooldown);
-
-                string timer = info.Remaining >= 10f ? Mathf.CeilToInt(info.Remaining).ToString()
-                    : info.Remaining > 0.05f ? FormatTenths(info.Remaining) : "";
-                if (view.ShownTimer != timer)
-                {
-                    view.ShownTimer = timer;
-                    view.Timer.text = timer;
-                }
 
                 string badge = info.Badge ?? "";
                 if (view.ShownBadge != badge)
@@ -689,9 +763,9 @@ namespace Fbt.View
                 slots.Add(slot);
             }
 
-            if (comboBanner != null)
-                comboBanner.style.display = comboSlot != null ? DisplayStyle.Flex : DisplayStyle.None;
+            bool hasCombo = comboSlot != null;
+            if (comboCol != null) comboCol.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
+            if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
         }
-
     }
 }

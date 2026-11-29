@@ -12,6 +12,34 @@ namespace Fbt.View
         readonly List<AudioSource> lightningPool = new List<AudioSource>();
         int nextLightningVoice;
 
+        AudioSource CreateLightningVoice()
+        {
+            var source = new GameObject("Combo lightning sound").AddComponent<AudioSource>();
+            source.transform.SetParent(transform);
+            source.playOnAwake = false; source.spatialBlend = 1f; source.dopplerLevel = 0f;
+            source.rolloffMode = AudioRolloffMode.Linear; source.minDistance = 12f; source.maxDistance = 95f;
+            lightningPool.Add(source);
+            return source;
+        }
+
+        void PrewarmZenitsuCombo()
+        {
+            // 0.1s waves of 3-4 strikes over 0.9s keep ~36 trees alive simultaneously (+4 pending LateUpdate recycle).
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 42);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zen_blinkv2.vpcf", 4);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf", 4);
+            string[] clips =
+            {
+                "Zenitsu/harpystorm_transfer_01", "Zenitsu/harpystorm_transfer_02",
+                "Zenitsu/harpystorm_transfer_03", "Zenitsu/harpystorm_transfer_04",
+                "Zenitsu/zenitsu_combo", "Zenitsu/zenitsu_G_ost", "Zenitsu/zenitsu_G_ost2",
+                "Zenitsu/zenitsu_G_q", "Zenitsu/zenitsu_G_q2", "Zenitsu/zenitsu_G_q3",
+            };
+            for (int i = 0; i < clips.Length; i++)
+                if (!soundClips.ContainsKey(clips[i])) soundClips[clips[i]] = Resources.Load<AudioClip>("Audio/" + clips[i]);
+            while (lightningPool.Count < MaxLightningVoices) CreateLightningVoice();
+        }
+
         void PlayLightningSound(Vector3 position)
         {
             string key = "Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5);
@@ -25,20 +53,7 @@ namespace Fbt.View
             for (int i = 0; i < lightningPool.Count; i++)
                 if (lightningPool[i] != null && !lightningPool[i].isPlaying) { source = lightningPool[i]; break; }
             if (source == null)
-            {
-                if (lightningPool.Count < MaxLightningVoices)
-                {
-                    source = new GameObject("Combo lightning sound").AddComponent<AudioSource>();
-                    source.transform.SetParent(transform);
-                    source.playOnAwake = false; source.spatialBlend = 1f; source.dopplerLevel = 0f;
-                    source.rolloffMode = AudioRolloffMode.Linear; source.minDistance = 12f; source.maxDistance = 95f;
-                    lightningPool.Add(source);
-                }
-                else
-                {
-                    source = lightningPool[nextLightningVoice++ % lightningPool.Count];
-                }
-            }
+                source = lightningPool.Count < MaxLightningVoices ? CreateLightningVoice() : lightningPool[nextLightningVoice++ % lightningPool.Count];
             source.transform.position = position;
             source.volume = GameSettings.Current.SfxVolume;
             source.clip = clip;

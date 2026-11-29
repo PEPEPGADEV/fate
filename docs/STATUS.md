@@ -1,36 +1,36 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-11-28.
+Snapshot of the project; history is in git. Last update: 2026-11-29.
 
 ## Where we are
 
-Step 6: Ikki and Zenitsu full kits, Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiNavBaker`, `MapNavGrid`),
-all 4 Masters & Seals (`Loadouts`), Rounds & Economy (`RoundState`, Grail, Relics), 9 Base Shop items,
-and Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`) work in Core, Net, VFX and View
-(`Assets/Scenes/SampleScene.unity` remains flat fallback). Fuyuki districts (Stone Bridge, NW Miyama
-terraces, SE Church & Graveyard, widened South Mion River canal & Fountain Plaza) are rebuilt, baked,
-and documented in `.agents/rules/map.md`.
+Step 6: Ikki and Zenitsu full kits, rebuilt Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiNavBaker`,
+`MapNavGrid`, `.agents/rules/map.md`), all 4 Masters & Seals (`Loadouts`), Rounds & Economy (`RoundState`,
+Grail, Relics), 9 Base Shop items, Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`),
+`fate-standalone` procedural MOBA HUD (`HudChrome.cs`, `HudMinimap.cs`, `HeroPanel`, `DuelTopBar`,
+`MatchMenu`), and optimized CPU/GPU VFX runtime (`VfxPlayer`, `VfxPlayer.Workers.cs`) work in Core, Net,
+VFX and View (`Assets/Scenes/SampleScene.unity` remains flat fallback).
 
-## Last session (2026-11-28)
+## Last session (2026-11-29)
 
-- Stripped the 7 boulders intersecting `jp_stone_bridge` in `Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset`.
-- Built `FuyukiNWTerracesBuilder` (`FuyukiNWTerraces_meshes.asset`): patched 0.32 m relief holes, stripped
-  broken NW `walls_0`/`kerbs_1`/`steps_0` segments, added `FuyukiStairsBuilder.Flights` flight 11, mitered
-  retaining walls + stair cheek spandrels, and unified 3.84 m / 5.12 m `FuyukiGroundBaker` paving.
-- Rebuilt SE Church & Graveyard (`FuyukiChurchRedesignBuilder`): leveled 3.84 m Church hill and 2.56 m
-  Cemetery behind full-depth retaining walls/balustrades, paved in smooth Gothic flagstones, framed
-  burial beds in 3D stone kerbs, and replaced broken UV-atlas tombstones with tileable `fuyuki_tomb_granite.mat`.
-- Built `FuyukiSouthRiverBuilder`: widened South Mion River to a 13 m two-tier stone canal with storm drains,
-  8 handrail stairs, railings, lanterns, relocated riverside towers on unified `2.56` m concrete plazas,
-  opened the south river outflow in `Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab` behind a
-  `Z = -16` m maritime buoy boom, rebaked `Assets/Data/Resources/Maps/fuyuki.nav.bytes`, and recorded map
-  editing rules in `.agents/rules/map.md` (605/605 EditMode tests green).
+- Ported `fate-standalone` HUD & lobby layout (`HudChrome.cs`, `HudMinimap.cs`, `DuelTopBar.cs`,
+  `HeroPanel*.cs`, `MatchMenu.cs`, `GameHud.uxml`/`GameHud.uss`, `HudAndInputTests`), keeping circular
+  radial-sweep buff icons and 2D portraits (`ikki_portrait.png`).
+- Optimized VFX runtime & Zenitsu W/G (`Ribbons.cs`, `SpriteCard.cs`, `Noise.cs`, `ParticleBuffer.cs`,
+  `ParticleSystem.cs`, `VfxPlayer.cs`, `VfxPlayer.Collect.cs`, `VfxPlayer.Workers.cs`, `VfxModelDrawer.cs`,
+  `VfxRenderFeature.cs`, `ParticleSpritecard.shader`, `UnitViews.Zenitsu.cs`, `RendererTests`):
+  invisible/zero-radius ribbon culling, `RenderRopes.TryShareGeometry`, persistent zero-alloc worker pool
+  with per-worker fill buffers, `SpriteCard.UpdateDynamicUniforms` partial property blocks, conditional
+  RenderGraph depth/color inputs, single-tap sheetless sampling, and 42-instance Zenitsu G pool/audio
+  prewarm (Zenitsu W: 146 -> 276 FPS; Zenitsu G flight: 49 -> 75 FPS in dual-camera editor, ramp GC -95%).
+- Rejected: `.NET` Parallel.For on Mono (Task GC + wakeup stalls), per-node fill pool (745-slot bloat),
+  and cross-effect ALPHA batching / vertex-color overbright (breaks `m_flDepthSortBias` and gamma shading).
 
 ## Not committed
 
-None (clean map + rules commit; local Unity `Packages/` / `ProjectSettings/` editor bumps left unstaged).
+None.
 
 ## Open threads, in order
 
-1. User checks Shop/Black Market, Rounds, Masters, and rebuilt Fuyuki districts in Play Mode.
+1. User verifies the new HUD/minimap, Zenitsu W/G performance, Shop/Black Market, Rounds, Masters, and rebuilt Fuyuki districts in Play Mode.
 2. Tune `MapMetadata.SecretShop` and 1280x720 HUD spacing if needed; port Nanaya or hook Ikki F/book particles.

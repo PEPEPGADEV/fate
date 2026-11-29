@@ -257,6 +257,8 @@ namespace Fbt.Vfx
         }
 
         // shortcut: water and bloom effects-pass renderers draw nowhere (this game has neither pass).
+        public override bool UsesControlPointModel => true;
+
         public bool Draws(ParticleSystem s) =>
             s.Particles.Count > 0 && !OnlyRenderInEffectsWaterPass && !OnlyRenderInEffectsBloomPass && Strength(s) > 0f;
 

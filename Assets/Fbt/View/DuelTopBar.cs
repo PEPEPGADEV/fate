@@ -7,20 +7,21 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// MOBA duel top header: team hero portrait cards flanking the match clock and alive-team counters,
-    /// with bottom HP strips, ally/own combo readiness diamonds, competitive fog protection on invisible
-    /// enemies, and solo-training click-to-control.
+    /// Top duel header styled after fate-standalone HudTop: team alive counts, compact hero portrait
+    /// cards with HP strips, ally gold readouts and circular combo readiness pips, competitive fog
+    /// protection on invisible enemies, match scores, and solo-training click-to-control.
     /// </summary>
     public sealed class DuelTopBar
     {
         sealed class Card
         {
             public int UnitId;
-            public VisualElement Root, Art, HpFill, UltPip;
-            public Label Overlay, NamePlate;
+            public VisualElement Root, Holder, Art, HpFill, UltPip;
+            public Label Overlay, GoldLabel;
             public string ShownLoadout;
             public float LastVisibleHp = 1f;
             public float ShownHp = -1f;
+            public int ShownGold = -1;
             public bool InAllies;
             public int UltState = -1;
             public string ShownOverlay;
@@ -28,9 +29,10 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly VisualElement alliesContainer, enemiesContainer;
-        readonly Label scoreAlly, scoreEnemy;
+        readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy;
         readonly List<Card> cards = new List<Card>();
         int shownAllyScore = -1, shownEnemyScore = -1;
+        int shownAllyAlive = -1, shownEnemyAlive = -1;
 
         public DuelTopBar(VisualElement root, GameNet net)
         {
@@ -39,6 +41,8 @@ namespace Fbt.View
             enemiesContainer = root.Q("top-enemies");
             scoreAlly = root.Q<Label>("score-ally");
             scoreEnemy = root.Q<Label>("score-enemy");
+            aliveAlly = root.Q<Label>("alive-ally");
+            aliveEnemy = root.Q<Label>("alive-enemy");
         }
 
         public void Update(Simulation world, Simulation remote, Unit own)
@@ -49,7 +53,7 @@ namespace Fbt.View
             while (cards.Count < count) cards.Add(CreateCard(cards.Count));
 
             int ownTeam = own?.Team ?? 0;
-            int allyAlive = 0, enemyAlive = 0;
+            int allyAliveCount = 0, enemyAliveCount = 0;
             bool canSelect = net != null && net.CanPreview;
 
             for (int i = 0; i < cards.Count; i++)
@@ -71,12 +75,13 @@ namespace Fbt.View
                     continue;
                 }
 
+                card.UnitId = predicted.Id;
                 card.Root.style.display = DisplayStyle.Flex;
                 card.Root.pickingMode = canSelect ? PickingMode.Position : PickingMode.Ignore;
 
                 bool isAllySide = unit.Team == ownTeam;
-                if (isAllySide && unit.IsAlive) allyAlive++;
-                else if (!isAllySide && unit.IsAlive) enemyAlive++;
+                if (isAllySide && unit.IsAlive) allyAliveCount++;
+                else if (!isAllySide && unit.IsAlive) enemyAliveCount++;
 
                 if (card.Root.parent == null || card.InAllies != isAllySide)
                 {
@@ -90,7 +95,6 @@ namespace Fbt.View
                     var vis = HeroVisual.For(unit.Loadout);
                     var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
                     card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
-                    card.NamePlate.text = vis.ShortName;
                     card.Root.tooltip = vis.Name;
                 }
 
@@ -115,6 +119,23 @@ namespace Fbt.View
                     card.HpFill.style.scale = new Scale(new Vector2(hpFrac, 1f));
                 }
 
+                if (card.GoldLabel != null)
+                {
+                    if (isAllySide)
+                    {
+                        card.GoldLabel.style.visibility = Visibility.Visible;
+                        if (unit.Gold != card.ShownGold)
+                        {
+                            card.ShownGold = unit.Gold;
+                            card.GoldLabel.text = unit.Gold.ToString();
+                        }
+                    }
+                    else
+                    {
+                        card.GoldLabel.style.visibility = Visibility.Hidden;
+                    }
+                }
+
                 string overlay = dead ? "✕" : fogged ? "?" : "";
                 if (card.ShownOverlay != overlay)
                 {
@@ -126,9 +147,22 @@ namespace Fbt.View
                 UpdateUltPip(card, drawnSim, unit, showUlt: isAllySide);
             }
 
+            if (aliveAlly != null && (allyAliveCount != shownAllyAlive || enemyAliveCount != shownEnemyAlive))
+            {
+                shownAllyAlive = allyAliveCount;
+                aliveAlly.text = allyAliveCount.ToString();
+                aliveAlly.EnableInClassList("low", allyAliveCount < enemyAliveCount);
+            }
+            if (aliveEnemy != null && (enemyAliveCount != shownEnemyAlive || allyAliveCount != shownAllyAlive))
+            {
+                shownEnemyAlive = enemyAliveCount;
+                aliveEnemy.text = enemyAliveCount.ToString();
+                aliveEnemy.EnableInClassList("low", enemyAliveCount < allyAliveCount);
+            }
+
             bool useRoundScore = world != null && world.Rounds.Enabled;
-            int allyVal = useRoundScore ? world.Rounds.ScoreOf(ownTeam) : allyAlive;
-            int enemyVal = useRoundScore ? world.Rounds.ScoreOf(1 - ownTeam) : enemyAlive;
+            int allyVal = useRoundScore ? world.Rounds.ScoreOf(ownTeam) : allyAliveCount;
+            int enemyVal = useRoundScore ? world.Rounds.ScoreOf(1 - ownTeam) : enemyAliveCount;
 
             if (scoreAlly != null && allyVal != shownAllyScore)
             {
@@ -199,15 +233,23 @@ namespace Fbt.View
             var root = new VisualElement();
             root.AddToClassList("top-card");
 
+            var holder = new VisualElement { pickingMode = PickingMode.Ignore };
+            holder.AddToClassList("top-card-holder");
+
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.AddToClassList("top-card-art");
-
-            var namePlate = new Label { pickingMode = PickingMode.Ignore };
-            namePlate.AddToClassList("top-card-name");
 
             var overlay = new Label { pickingMode = PickingMode.Ignore };
             overlay.AddToClassList("top-card-overlay");
             overlay.style.display = DisplayStyle.None;
+
+            var ultPip = new VisualElement { pickingMode = PickingMode.Ignore };
+            ultPip.AddToClassList("top-ult-pip");
+            ultPip.style.display = DisplayStyle.None;
+
+            holder.Add(art);
+            holder.Add(overlay);
+            holder.Add(ultPip);
 
             var hpTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             hpTrack.AddToClassList("top-hp-track");
@@ -215,25 +257,23 @@ namespace Fbt.View
             hpFill.AddToClassList("top-hp-fill");
             hpTrack.Add(hpFill);
 
-            var ultPip = new VisualElement { pickingMode = PickingMode.Ignore };
-            ultPip.AddToClassList("top-ult-pip");
-            ultPip.style.display = DisplayStyle.None;
+            var goldLabel = new Label { pickingMode = PickingMode.Ignore };
+            goldLabel.AddToClassList("top-card-gold");
 
-            root.Add(art);
-            root.Add(namePlate);
-            root.Add(overlay);
+            root.Add(holder);
             root.Add(hpTrack);
-            root.Add(ultPip);
+            root.Add(goldLabel);
 
             var card = new Card
             {
                 UnitId = unitId,
                 Root = root,
+                Holder = holder,
                 Art = art,
                 HpFill = hpFill,
                 UltPip = ultPip,
                 Overlay = overlay,
-                NamePlate = namePlate,
+                GoldLabel = goldLabel,
             };
 
             root.RegisterCallback<PointerDownEvent>(e =>

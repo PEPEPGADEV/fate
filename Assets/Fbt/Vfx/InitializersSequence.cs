@@ -281,6 +281,7 @@ namespace Fbt.Vfx
     {
         readonly int controlPoint;
         public RadiusFromCPObject(Kv kv) : base(kv) { controlPoint = kv.Int("m_nControlPoint"); }
+        public override bool UsesControlPointModel => true;
         public override ulong WrittenFields => Mask(Field.Radius);
 
         public override void Initialize(ParticleSystem s, int first)
@@ -319,6 +320,7 @@ namespace Fbt.Vfx
             method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
         }
 
+        public override bool UsesControlPointModel => true;
         public override ulong WrittenFields => Mask(output) | (outputAnim != Field.NoneDisabled ? Mask(outputAnim) : 0);
 
         public override void Initialize(ParticleSystem s, int first)

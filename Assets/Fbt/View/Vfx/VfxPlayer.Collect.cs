@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using Fbt.Vfx;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -97,16 +96,33 @@ namespace Fbt.View
             }
             if (visibleEffects.Count == 0) return batch.Draws;
 
-            while (fillPool.Count < visibleEffects.Count) fillPool.Add(new EffectFill());
-            if (visibleEffects.Count >= 4)
-                Parallel.For(0, visibleEffects.Count, e => FillEffect(e, view, screenView));
-            else
-                for (int e = 0; e < visibleEffects.Count; e++) FillEffect(e, view, screenView);
+            foreach (var kv in batch.DynamicBlocks) kv.Value.Used = 0;
+
+            fillNodes.Clear();
+            int heavyFillNodes = 0, ropeNodeCount = 0, totalParticles = 0;
+            for (int e = 0; e < visibleEffects.Count; e++)
+                CollectFillNodes(e, visibleEffects[e].effect.System, visibleEffects[e].alpha, fillNodes, ref heavyFillNodes, ref ropeNodeCount, ref totalParticles);
 
             batch.Cards.Clear();
             batch.Trails.Clear();
             batch.Ropes.Clear();
+            if (fillNodes.Count == 0) return batch.Draws;
+
+            while (workerFills.Count < MaxWorkerSlots) workerFills.Add(new WorkerFill());
+            while (nodeDraws.Count < fillNodes.Count) nodeDraws.Add(new List<FilledDraw>(4));
+            currentView = view;
+            currentScreenView = screenView;
+            bool parallelFill = bgWorkerCount >= 0 && fillNodes.Count >= 2
+                && (heavyFillNodes >= 2 || ropeNodeCount >= 4 || totalParticles >= 256 || fillNodes.Count >= 12);
+            int usedWorkers = parallelFill ? MaxWorkerSlots : 1;
+            for (int w = 0; w < usedWorkers; w++) workerFills[w].Clear();
+            if (parallelFill)
+                RunParallel(ParallelJob.Fill, fillNodes.Count, fillNodes.Count >= 64 ? 4 : 1);
+            else
+                for (int n = 0; n < fillNodes.Count; n++) FillNodeAt(n, 0);
+
             activeBatchMap.Clear();
+            sharedRopeStarts.Clear();
             for (int i = 0; i < activeBatches.Count; i++)
             {
                 activeBatches[i].Slices.Clear();
@@ -116,12 +132,12 @@ namespace Fbt.View
             unbatchedDraws.Clear();
 
             int totalCards = 0, totalTrails = 0, totalRopes = 0;
-            for (int e = 0; e < visibleEffects.Count; e++)
+            for (int w = 0; w < usedWorkers; w++)
             {
-                var ef = fillPool[e];
-                totalCards += ef.Cards.Count;
-                totalTrails += ef.Trails.Count;
-                totalRopes += ef.Ropes.Count;
+                var wf = workerFills[w];
+                totalCards += wf.Cards.Count;
+                totalTrails += wf.Trails.Count;
+                totalRopes += wf.Ropes.Count;
             }
             batch.Cards.EnsureCapacity(totalCards);
             batch.Trails.EnsureCapacity(totalTrails);
@@ -130,19 +146,20 @@ namespace Fbt.View
             // Phase 1: Pack non-commutative world-space draws in exact back-to-front order; collect commutative
             // ADD/LIGHTEN static-uniform draws across all effects into Phase 2 so identical bolts merge into 1 draw call.
             // shortcut: batched ADD/LIGHTEN draws render after ALPHA/MOD2X draws so 32+ interleaved lightning bolts batch instead of flushing per bolt.
-            int worldDrawIdx = 0, screenDrawIdx = 0;
+            int screenDrawIdx = 0;
             bool hasScreenSpace = false;
 
-            for (int e = 0; e < visibleEffects.Count; e++)
+            for (int n = 0; n < fillNodes.Count; n++)
             {
-                var ef = fillPool[e];
-                for (int d = 0; d < ef.Draws.Count; d++)
+                int e = fillNodes[n].EffectIndex;
+                var draws = nodeDraws[n];
+                for (int d = 0; d < draws.Count; d++)
                 {
-                    var fd = ef.Draws[d];
+                    var fd = draws[d];
                     if (fd.ScreenSpace)
                     {
                         hasScreenSpace = true;
-                        unbatchedDraws.Add((e, fd));
+                        unbatchedDraws.Add((n, fd));
                         continue;
                     }
                     if (fd.Card.CanBatch)
@@ -164,10 +181,11 @@ namespace Fbt.View
                             activeBatches.Add(group);
                         }
                         group.TotalVertices += fd.VertexCount;
-                        group.Slices.Add(new BatchSlice { Fill = ef, LocalStart = fd.LocalStart, LocalCount = fd.LocalCount });
+                        group.Slices.Add(new BatchSlice { NodeIndex = n, Worker = fd.Worker, LocalStart = fd.LocalStart, LocalCount = fd.LocalCount });
                         continue;
                     }
-                    int globalStart = AppendSlice(batch, ef, fd.Variant, fd.LocalStart, fd.LocalCount);
+                    var wf = workerFills[fd.Worker];
+                    int globalStart = UploadOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
                     if (fd.Card.HasStaticUniforms)
                     {
                         var entry = GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant);
@@ -175,15 +193,9 @@ namespace Fbt.View
                         batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
                         continue;
                     }
-                    context.EffectAlpha = visibleEffects[e].alpha;
-                    context.ScreenSpaceView = null;
-                    var u = sharedUniforms;
-                    fd.Card.Uniforms(fd.System, context, u);
-                    var p = batch.WorldBlock(worldDrawIdx);
-                    if (!BindLayers(p, fd.Card)) continue;
-                    SetUniforms(p, u);
-                    batch.Draws.Add(new DrawCall { Material = MaterialFor(u, fd.Variant), Properties = p, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant });
-                    worldDrawIdx++;
+                    var dynEntry = AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visibleEffects[e].alpha);
+                    if (dynEntry == null) continue;
+                    batch.Draws.Add(new DrawCall { Material = dynEntry.Material, Properties = dynEntry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
                 }
             }
 
@@ -191,11 +203,21 @@ namespace Fbt.View
             for (int g = 0; g < activeBatches.Count; g++)
             {
                 var group = activeBatches[g];
-                int globalStart = GroupStart(batch, group.Variant);
-                for (int s = 0; s < group.Slices.Count; s++)
+                int globalStart;
+                if (group.Variant == 0 && group.Slices.Count == 1)
                 {
-                    var sl = group.Slices[s];
-                    AppendSlice(batch, sl.Fill, group.Variant, sl.LocalStart, sl.LocalCount);
+                    var sl = group.Slices[0];
+                    globalStart = UploadOrShareSlice(batch, sl.NodeIndex, workerFills[sl.Worker], 0, sl.LocalStart, sl.LocalCount);
+                }
+                else
+                {
+                    globalStart = GroupStart(batch, group.Variant);
+                    for (int s = 0; s < group.Slices.Count; s++)
+                    {
+                        var sl = group.Slices[s];
+                        int st = AppendSlice(batch, workerFills[sl.Worker], group.Variant, sl.LocalStart, sl.LocalCount);
+                        if (group.Variant == 0) sharedRopeStarts.TryAdd((sl.NodeIndex, sl.LocalStart), st);
+                    }
                 }
                 var entry = GetOrCreateStaticBlock(batch, group.Card, group.SampleSystem, group.Variant);
                 if (entry != null)
@@ -212,9 +234,10 @@ namespace Fbt.View
             {
                 for (int i = 0; i < unbatchedDraws.Count; i++)
                 {
-                    var (e, fd) = unbatchedDraws[i];
-                    var ef = fillPool[e];
-                    int globalStart = AppendSlice(batch, ef, fd.Variant, fd.LocalStart, fd.LocalCount);
+                    var (n, fd) = unbatchedDraws[i];
+                    int e = fillNodes[n].EffectIndex;
+                    var wf = workerFills[fd.Worker];
+                    int globalStart = UploadOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
                     context.EffectAlpha = visibleEffects[e].alpha;
                     context.ScreenSpaceView = screenView;
                     var u = sharedUniforms;
@@ -245,23 +268,12 @@ namespace Fbt.View
             bool sheetChanged = UploadSheetCache();
             bool sheetRebind = sheetChanged || !ReferenceEquals(batch.BoundSheet, sheetTexture);
 
-            // Rebind cached static blocks when a GraphicsBuffer or sheetTexture was created or grew; dynamic draws bind every frame.
+            // Rebind cached static and pooled dynamic blocks when a GraphicsBuffer or sheetTexture was created or grew.
             if (cardChanged || trailChanged || ropeChanged || sheetRebind)
             {
-                foreach (var entry in batch.StaticBlocks.Values)
-                {
-                    var buf = entry.Variant == 1 ? batch.CardBuffer : entry.Variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
-                    if (buf != null && !ReferenceEquals(entry.BoundBuffer, buf))
-                    {
-                        entry.Block.SetBuffer(IdRecords, buf);
-                        entry.BoundBuffer = buf;
-                    }
-                    if (sheetTexture != null && !ReferenceEquals(entry.BoundSheet, sheetTexture))
-                    {
-                        entry.Block.SetTexture(IdSheetCache, sheetTexture);
-                        entry.BoundSheet = sheetTexture;
-                    }
-                }
+                foreach (var entry in batch.StaticBlocks.Values) RebindEntry(batch, entry);
+                foreach (var pool in batch.DynamicBlocks.Values)
+                    for (int i = 0; i < pool.Entries.Count; i++) RebindEntry(batch, pool.Entries[i]);
                 batch.BoundSheet = sheetTexture;
             }
             for (int i = 0; i < batch.Draws.Count; i++)
@@ -284,69 +296,127 @@ namespace Fbt.View
             return batch.Draws;
         }
 
+        void RebindEntry(CameraBatch batch, StaticBatchEntry entry)
+        {
+            var buf = entry.Variant == 1 ? batch.CardBuffer : entry.Variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
+            if (buf != null && !ReferenceEquals(entry.BoundBuffer, buf))
+            {
+                entry.Block.SetBuffer(IdRecords, buf);
+                entry.BoundBuffer = buf;
+            }
+            if (sheetTexture != null && !ReferenceEquals(entry.BoundSheet, sheetTexture))
+            {
+                entry.Block.SetTexture(IdSheetCache, sheetTexture);
+                entry.BoundSheet = sheetTexture;
+            }
+        }
+
         static int GroupStart(CameraBatch batch, int variant) =>
             variant == 1 ? batch.Cards.Count : variant == 2 ? batch.Trails.Count : batch.Ropes.Count;
 
-        static int AppendSlice(CameraBatch batch, EffectFill ef, int variant, int localStart, int localCount) =>
-            variant == 1 ? batch.Cards.AppendSlice(ef.Cards, localStart, localCount)
-            : variant == 2 ? batch.Trails.AppendSlice(ef.Trails, localStart, localCount)
-            : batch.Ropes.AppendSlice(ef.Ropes, localStart, localCount);
+        static int AppendSlice(CameraBatch batch, WorkerFill wf, int variant, int localStart, int localCount) =>
+            variant == 1 ? batch.Cards.AppendSlice(wf.Cards, localStart, localCount)
+            : variant == 2 ? batch.Trails.AppendSlice(wf.Trails, localStart, localCount)
+            : batch.Ropes.AppendSlice(wf.Ropes, localStart, localCount);
 
-        void FillEffect(int index, in RenderView view, in RenderView screenView)
+        int UploadOrShareSlice(CameraBatch batch, int nodeIndex, WorkerFill wf, int variant, int localStart, int localCount)
         {
-            var (effect, alpha) = visibleEffects[index];
-            var ef = fillPool[index];
-            ef.Cards.Clear();
-            ef.Trails.Clear();
-            ef.Ropes.Clear();
-            ef.Draws.Clear();
-            ef.Context.Camera = view;
-            ef.Context.EffectAlpha = alpha;
-            FillSystem(effect.System, ef, screenView);
+            if (variant != 0) return AppendSlice(batch, wf, variant, localStart, localCount);
+            if (sharedRopeStarts.TryGetValue((nodeIndex, localStart), out int existing)) return existing;
+            int start = batch.Ropes.AppendSlice(wf.Ropes, localStart, localCount);
+            sharedRopeStarts[(nodeIndex, localStart)] = start;
+            return start;
         }
 
-        static void FillSystem(ParticleSystem s, EffectFill ef, in RenderView screenView)
+        static void CollectFillNodes(int effectIndex, ParticleSystem s, float alpha, List<FillNode> into, ref int heavyCount, ref int ropeCount, ref int totalParticles)
         {
             if (s.Disabled) return;
+            int pCount = s.Particles.Count;
+            if (pCount > 0)
+            {
+                var renderers = s.Definition.Renderers;
+                bool hasCard = false, hasRope = false;
+                for (int i = 0; i < renderers.Count; i++)
+                {
+                    if (renderers[i] is SpriteCard)
+                    {
+                        hasCard = true;
+                        if (renderers[i] is RenderRopes) { hasRope = true; break; }
+                    }
+                }
+                if (hasCard)
+                {
+                    totalParticles += pCount;
+                    if (hasRope) ropeCount++;
+                    bool heavy = (hasRope && pCount >= 96) || pCount >= 400;
+                    if (heavy) heavyCount++;
+                    into.Add(new FillNode { EffectIndex = effectIndex, System = s, Alpha = alpha, Heavy = heavy });
+                }
+            }
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++)
+                CollectFillNodes(effectIndex, children[i], alpha, into, ref heavyCount, ref ropeCount, ref totalParticles);
+        }
+
+        void FillNodeAt(int index, int workerId)
+        {
+            var node = fillNodes[index];
+            var s = node.System;
+            var wf = workerFills[workerId];
+            var draws = nodeDraws[index];
+            draws.Clear();
             bool screenSpace = s.Definition.IsScreenSpaceEffect;
-            ef.Context.ScreenSpaceView = screenSpace ? screenView : (RenderView?)null;
+            wf.Context.Camera = currentView;
+            wf.Context.EffectAlpha = node.Alpha;
+            wf.Context.ScreenSpaceView = screenSpace ? currentScreenView : (RenderView?)null;
             var renderers = s.Definition.Renderers;
+            byte wByte = (byte)workerId;
             for (int i = 0; i < renderers.Count; i++)
             {
                 if (!(renderers[i] is SpriteCard card) || !card.Draws(s)) continue;
                 switch (card)
                 {
                     case RenderSprites sprites:
-                        sprites.Fill(s, ef.Context, ef.TempCards);
-                        if (ef.TempCards.Count > 0)
-                        {
-                            int count = ef.TempCards.Count;
-                            int start = ef.Cards.AppendFrom(ef.TempCards);
-                            ef.Draws.Add(new FilledDraw { System = s, Card = card, Variant = 1, LocalStart = start, LocalCount = count, VertexCount = count * 6, ScreenSpace = screenSpace });
-                        }
+                    {
+                        int start = wf.Cards.Count;
+                        sprites.FillAppend(s, wf.Context, wf.Cards);
+                        int count = wf.Cards.Count - start;
+                        if (count > 0)
+                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 1, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
                         break;
+                    }
                     case RenderTrails trails:
-                        trails.Fill(s, ef.Context, ef.TempTrails);
-                        if (ef.TempTrails.Count > 0)
-                        {
-                            int count = ef.TempTrails.Count;
-                            int start = ef.Trails.AppendFrom(ef.TempTrails);
-                            ef.Draws.Add(new FilledDraw { System = s, Card = card, Variant = 2, LocalStart = start, LocalCount = count, VertexCount = count * 6, ScreenSpace = screenSpace });
-                        }
+                    {
+                        int start = wf.Trails.Count;
+                        trails.FillAppend(s, wf.Context, wf.Trails);
+                        int count = wf.Trails.Count - start;
+                        if (count > 0)
+                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 2, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
                         break;
+                    }
                     case RenderRopes ropes:
-                        ropes.Fill(s, ef.Context, ef.TempRopes);
-                        if (ef.TempRopes.Count > 0)
+                    {
+                        bool shared = false;
+                        for (int d = 0; d < draws.Count; d++)
                         {
-                            int count = ef.TempRopes.Count;
-                            int start = ef.Ropes.AppendFrom(ef.TempRopes);
-                            ef.Draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = count, VertexCount = count / 4 * 6, ScreenSpace = screenSpace });
+                            var prev = draws[d];
+                            if (prev.Variant == 0 && prev.Card is RenderRopes prevRope && ropes.TryShareGeometry(prevRope, s, wf.Context))
+                            {
+                                draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = prev.LocalStart, LocalCount = prev.LocalCount, VertexCount = prev.VertexCount, Worker = wByte, ScreenSpace = screenSpace });
+                                shared = true;
+                                break;
+                            }
                         }
+                        if (shared) break;
+                        int start = wf.Ropes.Count;
+                        ropes.FillRaw(s, wf.Context, ref wf.Ropes.Items, ref wf.Ropes.Count);
+                        int count = wf.Ropes.Count - start;
+                        if (count > 0)
+                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = count, VertexCount = count / 4 * 6, Worker = wByte, ScreenSpace = screenSpace });
                         break;
+                    }
                 }
             }
-            var children = s.Children;
-            for (int i = 0; i < children.Count; i++) FillSystem(children[i], ef, screenView);
         }
 
         /// <summary>VRF ParticleSceneNode.IsWithinDrawDistance and GetDistanceFade, by the root's settings and bounds.</summary>
@@ -371,6 +441,96 @@ namespace Fbt.View
             ProjectionM22 = camera.projectionMatrix.m11,
             WindowSize = new Num.Vector2(camera.pixelWidth, camera.pixelHeight),
         };
+
+        StaticBatchEntry AcquireDynamicBlock(CameraBatch batch, SpriteCard card, ParticleSystem sampleSystem, int variant, float alpha)
+        {
+            if (!batch.DynamicBlocks.TryGetValue(card, out var pool) || pool.BaseTexture == null)
+            {
+                var baseTex = VfxLibrary.LayerTexture(card.Layers[0]);
+                if (baseTex == null) return null;
+                if (pool == null) batch.DynamicBlocks[card] = pool = new DynamicBlockPool();
+                pool.BaseTexture = baseTex;
+                pool.Entries.Clear();
+                pool.Used = 0;
+            }
+            context.EffectAlpha = alpha;
+            context.ScreenSpaceView = null;
+            var u = sharedUniforms;
+            StaticBatchEntry entry;
+            if (pool.Used < pool.Entries.Count)
+            {
+                entry = pool.Entries[pool.Used++];
+                card.UpdateDynamicUniforms(sampleSystem, context, u);
+                SetDynamicUniforms(entry.Block, u, card.DynamicUniforms);
+                return entry;
+            }
+            card.Uniforms(sampleSystem, context, u);
+            var p = new MaterialPropertyBlock();
+            if (!BindLayers(p, card)) return null;
+            SetUniforms(p, u);
+            entry = new StaticBatchEntry
+            {
+                Material = MaterialFor(u, variant),
+                Block = p,
+                BaseTexture = pool.BaseTexture,
+                Variant = (byte)variant,
+            };
+            var existingBuf = variant == 1 ? batch.CardBuffer : variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
+            if (existingBuf != null)
+            {
+                p.SetBuffer(IdRecords, existingBuf);
+                entry.BoundBuffer = existingBuf;
+            }
+            if (sheetTexture != null)
+            {
+                p.SetTexture(IdSheetCache, sheetTexture);
+                entry.BoundSheet = sheetTexture;
+            }
+            pool.Entries.Add(entry);
+            pool.Used++;
+            return entry;
+        }
+
+        void SetDynamicUniforms(MaterialPropertyBlock p, SpritecardUniforms u, DynamicUniformFlags flags)
+        {
+            static Vector4 V(Num.Vector2 v) => new Vector4(v.X, v.Y, 0f, 0f);
+            static Vector4 V3(Num.Vector3 v) => new Vector4(v.X, v.Y, v.Z, 0f);
+            static Vector4 V4(Num.Vector4 v) => new Vector4(v.X, v.Y, v.Z, v.W);
+            var v4 = scratchVec4;
+            if ((flags & DynamicUniformFlags.LayerUvScaleOffset) != 0)
+            {
+                for (int l = 0; l < v4.Length; l++) v4[l] = V4(u.uLayerUvScaleOffset[l]);
+                p.SetVectorArray(IdLayerUvScaleOffset, v4);
+            }
+            if ((flags & DynamicUniformFlags.LayerUvRotation) != 0) p.SetFloatArray(IdLayerUvRotation, u.uLayerUvRotation);
+            if ((flags & DynamicUniformFlags.LayerBlend) != 0) p.SetFloatArray(IdLayerBlend, u.uLayerBlend);
+            if ((flags & DynamicUniformFlags.LayerDistortion) != 0) p.SetFloatArray(IdLayerDistortion, u.uLayerDistortion);
+            if ((flags & DynamicUniformFlags.LayerZoom) != 0)
+            {
+                p.SetFloatArray(IdLayerZoomScale, u.uLayerZoomScale);
+                p.SetVector(IdFrameZoom, V(u.uFrameZoom));
+            }
+            if ((flags & DynamicUniformFlags.Overbright) != 0) p.SetFloat(IdOverbrightFactor, u.uOverbrightFactor);
+            if ((flags & DynamicUniformFlags.AddSelf) != 0) p.SetFloat(IdAddSelfAmount, u.uAddSelfAmount);
+            if ((flags & DynamicUniformFlags.Diffuse) != 0) p.SetFloat(IdDiffuseAmount, u.uDiffuseAmount);
+            if ((flags & DynamicUniformFlags.SelfIllum) != 0) p.SetFloat(IdSelfIllumAmount, u.uSelfIllumAmount);
+            if ((flags & DynamicUniformFlags.Desaturation) != 0) p.SetFloat(IdDesaturation, u.uDesaturation);
+            if ((flags & DynamicUniformFlags.HsvShift) != 0) p.SetVector(IdHsvShift, V3(u.uHsvShift));
+            if ((flags & DynamicUniformFlags.AlphaRemap) != 0) p.SetVector(IdAlphaRemap, V(u.uAlphaRemap));
+            if ((flags & DynamicUniformFlags.DepthBias) != 0) p.SetFloat(IdDepthBias, u.uDepthBias);
+            if ((flags & DynamicUniformFlags.FeatheringRange) != 0) p.SetVector(IdFeatheringRange, V(u.uFeatheringRange));
+            if ((flags & DynamicUniformFlags.FeatheringFilter) != 0) p.SetFloat(IdFeatheringFilter, u.uFeatheringFilter);
+            if ((flags & DynamicUniformFlags.AlphaRefSoftness) != 0) p.SetVector(IdAlphaReferenceSoftness, V(u.uAlphaReferenceSoftness));
+            if ((flags & DynamicUniformFlags.RefractAmount) != 0) p.SetFloat(IdRefractAmount, u.uRefractAmount);
+            if ((flags & DynamicUniformFlags.SizeBounds) != 0) p.SetVector(IdSizeBounds, V4(u.uSizeBounds));
+            if ((flags & DynamicUniformFlags.CenterOffset) != 0) p.SetVector(IdCenterOffset, V(u.uCenterOffset));
+            if ((flags & DynamicUniformFlags.TrailColors) != 0)
+            {
+                p.SetVector(IdTrailHeadColorScale, V3(u.uTrailHeadColorScale));
+                p.SetVector(IdTrailTailColorScale, V3(u.uTrailTailColorScale));
+            }
+            if ((flags & DynamicUniformFlags.RopeVMapping) != 0) p.SetVector(IdRopeVMapping, V(u.uRopeVMapping));
+        }
 
         StaticBatchEntry GetOrCreateStaticBlock(CameraBatch batch, SpriteCard card, ParticleSystem sampleSystem, int variant)
         {

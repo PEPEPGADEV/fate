@@ -185,20 +185,62 @@ namespace Fbt.Core.Tests
                 }
             }
 
-            // NPOT portrait must retain native 320x384 instead of squashing to 256x512.
+            // Ikki portrait comes from the Dota addon's portraits/htyh2222_portrait.png (256x256, no mipmaps).
             var ikkiPortrait = Resources.Load<Texture2D>("Hud/ikki_portrait");
             Assert.IsNotNull(ikkiPortrait);
-            Assert.AreEqual(320, ikkiPortrait.width);
-            Assert.AreEqual(384, ikkiPortrait.height);
+            Assert.AreEqual(256, ikkiPortrait.width);
+            Assert.AreEqual(256, ikkiPortrait.height);
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "GameHud.cs", "MatchMenu.cs", "UnitBars.cs", "DuelTopBar.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = File.ReadAllText(Path.Combine(viewDir, file));
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
                 Assert.IsFalse(code.Contains("Zenitsu"), $"{file} should not reference hero-specific Zenitsu identifiers.");
             }
+        }
+
+        [Test]
+        public void StandaloneHudLayoutAndMinimapMath_MatchContracts()
+        {
+            var minimapType = FindViewType("Fbt.View.HudMinimap");
+            Assert.IsNotNull(minimapType, "Missing Fbt.View.HudMinimap");
+            var computeRect = minimapType.GetMethod("ComputeZoneRect", BindingFlags.NonPublic | BindingFlags.Static);
+            var toView = minimapType.GetMethod("ToView", BindingFlags.NonPublic | BindingFlags.Static);
+            var toSource = minimapType.GetMethod("ToSource", BindingFlags.NonPublic | BindingFlags.Static);
+
+            var rawArena = new Rect(-8192f, -1600f, 16192f, 8832f);
+            var bounds = (Rect)computeRect.Invoke(null, new object[] { rawArena });
+            Assert.AreEqual(300f / 164f, bounds.width / bounds.height, 0.002f, "Minimap bounds must preserve 300:164 aspect ratio.");
+            Assert.LessOrEqual(bounds.xMin, rawArena.xMin - 149f);
+            Assert.GreaterOrEqual(bounds.xMax, rawArena.xMax + 149f);
+
+            var viewSize = new UnityEngine.Vector2(268f, 146f);
+            var simPt = new Vector2(1250f, 2400f);
+            var px = (UnityEngine.Vector2)toView.Invoke(null, new object[] { simPt, bounds, viewSize });
+            var roundTrip = (Vector2)toSource.Invoke(null, new object[] { px, bounds, viewSize });
+            Assert.AreEqual(simPt.X, roundTrip.X, 0.5f);
+            Assert.AreEqual(simPt.Y, roundTrip.Y, 0.5f);
+
+            // Baked Fuyuki zone minimaps load cleanly.
+            foreach (string z in new[] { "arena", "ubw", "aotk" })
+            {
+                var tex = Resources.Load<Texture2D>($"Hud/minimap_{z}");
+                Assert.IsNotNull(tex, $"Missing baked minimap texture Hud/minimap_{z}");
+            }
+
+            // Verify key fate-standalone HUD & start-screen layout elements exist in GameHud.uxml.
+            string uxml = File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View/Resources/Hud/GameHud.uxml")));
+            foreach (string id in new[]
+            {
+                "duel-frame", "alive-ally", "alive-enemy",
+                "minimap-panel", "minimap-zone-arena", "minimap-zone-ubw", "minimap-zone-aotk",
+                "bottom-dock", "master-seal-pips", "master-abilities-row", "item-drag-ghost",
+                "lobby-nav-play", "lobby-quit", "lobby-play-panel", "lobby-mode-host", "lobby-mode-join",
+                "lobby-heroes-grid", "lobby-masters-grid", "lobby-start",
+            })
+                Assert.IsTrue(uxml.Contains($"name=\"{id}\""), $"Missing element '{id}' in GameHud.uxml");
         }
 
         [Test]

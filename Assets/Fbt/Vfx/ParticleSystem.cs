@@ -209,49 +209,31 @@ namespace Fbt.Vfx
                     previousPoints[cs.ScaleControlPoint] = controlPoints[cs.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
         }
 
+        readonly List<object> dropKeys = new List<object>();
+        void ResetStates()
+        {
+            if (state.Count == 0) return;
+            dropKeys.Clear();
+            foreach (var kv in state) { if (kv.Value is IReusableState r) r.Reset(); else dropKeys.Add(kv.Key); }
+            for (int i = 0; i < dropKeys.Count; i++) state.Remove(dropKeys[i]);
+        }
+
         /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
         public void Reset(int seed)
         {
-            Random.Reset(seed);
-            Particles.Reset();
-            state.Clear();
-            killEvents.Clear();
-            indexById.Clear();
-            firstFramePending = true;
-            previousControlPointsValid = false;
-            particleIdCounter = 0;
-            preSimFrames = 0;
-            requestedAge = 0f;
-            frozen = false;
-            RestartGeneration = 0;
+            Random.Reset(seed); Particles.Reset(); ResetStates();
+            killEvents.Clear(); indexById.Clear();
+            firstFramePending = true; previousControlPointsValid = false;
+            particleIdCounter = preSimFrames = RestartGeneration = EmitterEventCount = 0;
+            requestedAge = OperatorTimeBase = FrameTime = 0f;
+            frozen = InEndCap = EmissionStopped = Disabled = stepping = false;
             Age = IsEndCapChild ? float.MinValue : -startDelay;
-            FrameTime = 0f;
-            PreviousStep = FirstFrameStep;
-            StepStartAge = 1e23f;
-            OperatorTimeBase = 0f;
-            InEndCap = false;
-            EndCapStart = float.MinValue;
-            EmissionStopped = false;
-            SimulationRate = 1f;
-            Disabled = false;
-            GroundHeight = null;
-            EmitterEventCount = 0;
-            InitializedFields = 0;
-            CallStamp = 0;
-            InitializingFirst = -1;
-            particleNumberBase = 0;
-            particlesCreated = 0;
-            particlesCreatedThisFrame = 0;
-            particlesCreatedThisStep = 0;
-            spawnIndexBase = 0;
-            HighestControlPoint = 0;
-            stepping = false;
+            PreviousStep = FirstFrameStep; StepStartAge = 1e23f; EndCapStart = float.MinValue;
+            SimulationRate = 1f; GroundHeight = null;
+            InitializedFields = 0; CallStamp = 0; InitializingFirst = -1;
+            particleNumberBase = particlesCreated = particlesCreatedThisFrame = particlesCreatedThisStep = spawnIndexBase = HighestControlPoint = 0;
             InitControlPoints();
-            for (int i = 0; i < Children.Count; i++)
-            {
-                var c = Children[i];
-                c.Reset(seed + 129 * (c.childSlot + 1));
-            }
+            for (int i = 0; i < Children.Count; i++) { var c = Children[i]; c.Reset(seed + 129 * (c.childSlot + 1)); }
         }
 
         /// <summary>Drops control point model/object references and per-instance function state so pooled systems never retain destroyed scene objects.</summary>
@@ -259,12 +241,10 @@ namespace Fbt.Vfx
         {
             for (int i = 0; i <= HighestControlPoint; i++)
             {
-                controlPoints[i].Model = null;
-                controlPoints[i].ModelObject = null;
-                previousPoints[i].Model = null;
-                previousPoints[i].ModelObject = null;
+                controlPoints[i].Model = previousPoints[i].Model = null;
+                controlPoints[i].ModelObject = previousPoints[i].ModelObject = null;
             }
-            state.Clear();
+            ResetStates();
             for (int i = 0; i < Children.Count; i++) Children[i].ClearControlPointModels();
         }
 
@@ -386,7 +366,11 @@ namespace Fbt.Vfx
         }
 
         // Created by ChatGPT/Codex: per-function state can reset without losing other functions' random draws.
-        internal void ResetState(object owner) => state.Remove(owner);
+        internal void ResetState(object owner)
+        {
+            if (state.TryGetValue(owner, out var v) && v is IReusableState r) r.Reset();
+            else state.Remove(owner);
+        }
 
         public void Restart()
         {

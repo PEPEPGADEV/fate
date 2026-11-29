@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using Fbt.Core;
-using Fbt.Net;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -22,6 +19,7 @@ namespace Fbt.View
         public void HideTooltip()
         {
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
@@ -44,10 +42,9 @@ namespace Fbt.View
             {
                 castToast.text = reason;
                 castToast.style.display = DisplayStyle.Flex;
-                toastUntil = now + 0.9f;
+                toastUntil = now + 1.4f;
             }
         }
-
 
         void UpdateMasterCard(Simulation world, Unit ownHero, Unit controlled)
         {
@@ -68,6 +65,9 @@ namespace Fbt.View
             masterCard.EnableInClassList("master-active", inMaster);
             bool downed = master.MasterState == MasterState.Downed || (inMaster && !ownHero.IsAlive);
             masterCard.EnableInClassList("downed", downed);
+            masterFrame?.SetColors(
+                inMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
+                inMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.55f) : Color.clear);
 
             var cardUnit = inMaster ? ownHero : master;
             var look = HeroVisual.For(cardUnit.Loadout);
@@ -80,35 +80,129 @@ namespace Fbt.View
                     : new StyleBackground(StyleKeyword.None);
             }
 
-            string name = look.ShortName ?? look.Name;
+            string name = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
             if (name != shownCardName && masterCardName != null)
                 masterCardName.text = shownCardName = name;
 
-            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
-            if (!cardUnit.IsAlive) hpFrac = 0f;
-            if (masterCardHp != null) masterCardHp.style.width = Length.Percent(hpFrac * 100f);
-
             string st = inMaster
                 ? (!ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
-                : (master.MasterState == MasterState.Downed ? "ПОВЕРЖЕН"
+                : (master.MasterState == MasterState.Downed ? "ПАЛ"
                     : master.MasterState == MasterState.LenLastStand ? "СОН"
                     : master.MasterState == MasterState.Active ? "В БОЮ" : "ЗАПАС");
             if (masterCardState != null)
             {
                 if (st != shownCardState) masterCardState.text = shownCardState = st;
-                masterCardState.EnableInClassList("danger", st == "ПОВЕРЖЕН" || st == "ПОГИБ" || st == "СТАН");
+                masterCardState.EnableInClassList("danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН");
                 masterCardState.EnableInClassList("live", st == "В БОЮ" || st == "СЛУГА");
             }
 
-            var restore = ManaRestoreAbility.Of(master);
-            int regenSec = restore != null && restore.CooldownRemaining > 0f ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
-            string seals = master.MasterMana < master.MasterMaxMana && regenSec > 0
-                ? $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana} · {regenSec}с"
-                : $"ПЕЧАТИ {master.MasterMana}/{master.MasterMaxMana}";
+            masterSealPips?.SetSeals(master.MasterMana, master.MasterMaxMana);
+
+            string seals = $"печати {master.MasterMana} / {master.MasterMaxMana}";
             if (seals != shownCardSeals && masterCardSeals != null)
                 masterCardSeals.text = shownCardSeals = seals;
+
+            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
+            if (!cardUnit.IsAlive) hpFrac = 0f;
+            masterHpBar?.SetColor(downed || hpFrac <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
+            masterHpBar?.SetFill(hpFrac);
+
+            var restore = ManaRestoreAbility.Of(master);
+            int regenSec = restore != null && restore.CooldownRemaining > 0f ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
+            string hpLbl = master.MasterMana < master.MasterMaxMana && regenSec > 0
+                ? $"+1 · {regenSec}с"
+                : $"{Mathf.CeilToInt(cardUnit.Health)} HP";
+            if (hpLbl != shownMasterHpLabel && masterHpLabel != null)
+                masterHpLabel.text = shownMasterHpLabel = hpLbl;
+
+            UpdateMasterQuickSlots(world, master);
         }
 
+        void UpdateMasterQuickSlots(Simulation world, Unit master)
+        {
+            if (masterAbilitiesRow == null || master == null) return;
+            if (master.Loadout != masterSlotsLoadout)
+            {
+                masterSlotsLoadout = master.Loadout;
+                masterAbilitiesRow.Clear();
+                masterSlots.Clear();
+                var idxs = Loadouts.Slots(master.Loadout);
+                for (int i = 0; i < idxs.Count && masterSlots.Count < 6; i++)
+                {
+                    int abIdx = idxs[i];
+                    if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
+                    var slotRoot = new VisualElement();
+                    slotRoot.AddToClassList("master-mini-slot");
+                    var progress = new AbilityProgress();
+                    var cd = new Label { pickingMode = PickingMode.Ignore };
+                    cd.AddToClassList("cooldown");
+                    var key = new Label(FormatSlotKey(i)) { pickingMode = PickingMode.Ignore };
+                    key.AddToClassList("keycap");
+                    slotRoot.Add(progress);
+                    slotRoot.Add(cd);
+                    slotRoot.Add(key);
+
+                    var ms = new MasterSlotView
+                    {
+                        Root = slotRoot,
+                        Progress = progress,
+                        Keycap = key,
+                        Cooldown = cd,
+                        SlotIndex = i,
+                        AbilityIndex = abIdx,
+                    };
+
+                    slotRoot.RegisterCallback<PointerDownEvent>(e =>
+                    {
+                        if (e.button != 0) return;
+                        e.StopPropagation();
+                        var curMaster = this.world != null && this.ownHero != null ? this.world.GetMaster(this.ownHero) : null;
+                        if (curMaster != null && ms.AbilityIndex < curMaster.Abilities.Count
+                            && curMaster.Abilities[ms.AbilityIndex] is MasterProvisionPassive prov
+                            && prov.MasterType == Loadouts.Kiritsugu && curMaster.MasterUpgraded)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            toggleBlackMarket?.Invoke();
+                            return;
+                        }
+                        if (playerInput != null && !playerInput.ControllingMaster)
+                            playerInput.SetControllingMaster(true);
+                        else
+                            playerInput?.ClickHudSlot(ms.SlotIndex);
+                    });
+                    slotRoot.RegisterCallback<PointerEnterEvent>(_ => OpenMasterSlotTooltip(ms));
+                    slotRoot.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredMasterSlot == ms) HideTooltip(); });
+
+                    masterAbilitiesRow.Add(slotRoot);
+                    masterSlots.Add(ms);
+                }
+            }
+
+            for (int i = 0; i < masterSlots.Count; i++)
+            {
+                var ms = masterSlots[i];
+                if (ms.AbilityIndex >= master.Abilities.Count) continue;
+                var look = AbilityVisual.ForSlot(world, master, ms.AbilityIndex, out var ab);
+                if (look?.IconTexture != ms.ShownIcon)
+                {
+                    ms.ShownIcon = look?.IconTexture;
+                    ms.Root.style.backgroundImage = ms.ShownIcon != null
+                        ? new StyleBackground(ms.ShownIcon)
+                        : new StyleBackground(StyleKeyword.None);
+                }
+                bool passive = ab.IsPassive;
+                ms.Root.EnableInClassList("passive", passive);
+                ms.Keycap.style.display = passive ? DisplayStyle.None : DisplayStyle.Flex;
+
+                float rem = ab.CooldownRemaining;
+                float cdTotal = ab is MasterAbilityBase mb ? mb.EffectiveCooldown(master) : ab.Cooldown;
+                float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
+                ms.Progress.SetProgress(cdFrac, -1f, -1f);
+                ms.Root.EnableInClassList("cooling", rem > 0f);
+                string txt = rem >= 1f ? Mathf.CeilToInt(rem).ToString() : rem > 0f ? FormatTenths(rem) : "";
+                if (txt != ms.ShownCooldown) ms.Cooldown.text = ms.ShownCooldown = txt;
+            }
+        }
 
         public void RefreshKeyLabels()
         {
@@ -117,6 +211,11 @@ namespace Fbt.View
                 var slot = slots[i];
                 var label = FormatSlotKey(slot.SlotIndex);
                 if (label != slot.Key) slot.Keycap.text = slot.Key = label;
+            }
+            for (int i = 0; i < masterSlots.Count; i++)
+            {
+                var ms = masterSlots[i];
+                ms.Keycap.text = FormatSlotKey(ms.SlotIndex);
             }
             if (comboSlot != null)
             {
@@ -155,11 +254,11 @@ namespace Fbt.View
             return string.IsNullOrEmpty(s) ? "—" : s;
         }
 
-
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
             hoveredSlot = slot;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
@@ -170,14 +269,41 @@ namespace Fbt.View
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
 
+        void OpenMasterSlotTooltip(MasterSlotView ms)
+        {
+            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
+            hoveredMasterSlot = ms;
+            hoveredSlot = null;
+            hoveredBuff = null;
+            hoveredItemSlot = -1;
+            hoveredGrailBoon = 0;
+            hoveredRelicOffer = false;
+            RefreshMasterSlotTooltipContent(ms);
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltipAbove(ms.Root);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshMasterSlotTooltipContent(MasterSlotView ms)
+        {
+            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
+            FillAbilityTooltip(master, ms.AbilityIndex, FormatSlotKey(ms.SlotIndex));
+        }
+
         void RefreshSlotTooltipContent(Slot slot)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
-            var look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out var ability);
+            FillAbilityTooltip(unit, slot.AbilityIndex, slot.Key);
+        }
 
+        void FillAbilityTooltip(Unit targetUnit, int abilityIndex, string keyText)
+        {
+            var look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out var ability);
             tooltipTitle.text = look?.Title ?? "Способность";
-            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : slot.Key;
-            ApplyLvlBadge(ability.EffectiveCombatLevel(unit));
+            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : keyText;
+            ApplyLvlBadge(ability.EffectiveCombatLevel(targetUnit));
 
             var dmg = ability.DamageKind;
             tooltipType.text = ability.IsPassive ? "Пассивная"
@@ -189,8 +315,8 @@ namespace Fbt.View
             tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
             tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
 
-            float castTime = ability.CastTimeFor(unit);
-            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(unit) : 0;
+            float castTime = ability.CastTimeFor(targetUnit);
+            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(targetUnit) : 0;
             string castMeta = manaCost > 0
                 ? (castTime > 0f ? $"Печати: {manaCost} · Каст: {castTime:0.##} с" : $"Печати: {manaCost}")
                 : castTime > 0f
@@ -199,9 +325,9 @@ namespace Fbt.View
             tooltipCast.text = castMeta;
             tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
 
-            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(unit) : ability.Cooldown;
-            bool lockedByRelic = ability.IsLocked(world, unit);
-            bool exhausted = !lockedByRelic && ability.IsExhausted(world, unit);
+            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(targetUnit) : ability.Cooldown;
+            bool lockedByRelic = ability.IsLocked(world, targetUnit);
+            bool exhausted = !lockedByRelic && ability.IsExhausted(world, targetUnit);
             string cdText = lockedByRelic ? "Нужна реликвия"
                 : exhausted ? "Раз за раунд (использовано)"
                 : cd > 0f ? (ability.CooldownRemaining > 0f
@@ -212,13 +338,14 @@ namespace Fbt.View
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
             tooltipMeta.style.display = DisplayStyle.Flex;
 
-            tooltipBody.text = look?.GetDescription(ability, unit) ?? "";
+            tooltipBody.text = look?.GetDescription(ability, targetUnit) ?? "";
         }
 
         void OpenBuffTooltip(BuffView view)
         {
             hoveredBuff = view;
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
             hoveredRelicOffer = false;
@@ -234,6 +361,7 @@ namespace Fbt.View
             if (ownHero.Inventory[slotIndex].IsEmpty) return;
             hoveredItemSlot = slotIndex;
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredGrailBoon = 0;
             hoveredRelicOffer = false;
@@ -278,6 +406,7 @@ namespace Fbt.View
             if (ownHero == null || world == null) return;
             hoveredGrailBoon = boon;
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredItemSlot = -1;
             hoveredRelicOffer = false;
@@ -302,6 +431,7 @@ namespace Fbt.View
             if (ownHero == null || world == null) return;
             hoveredRelicOffer = true;
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
@@ -317,6 +447,7 @@ namespace Fbt.View
             hoveredShopItem = itemId;
             hoveredShopAnchor = anchor;
             hoveredSlot = null;
+            hoveredMasterSlot = null;
             hoveredBuff = null;
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
@@ -407,13 +538,13 @@ namespace Fbt.View
             var anchorBounds = anchor.worldBound;
             if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
 
-            float tooltipWidth = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
+            float tooltipWidth = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 352f;
             float centerX = anchorBounds.center.x - rootBounds.xMin;
             float left = Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f));
-            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 10f;
+            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 8f;
 
             tooltip.style.left = left;
-            tooltip.style.bottom = Mathf.Max(136f, bottomFromRoot);
+            tooltip.style.bottom = Mathf.Max(140f, bottomFromRoot);
         }
 
         static string FormatTenths(float value)
@@ -421,6 +552,5 @@ namespace Fbt.View
             int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
             return $"{tenths / 10}.{tenths % 10}";
         }
-
     }
 }

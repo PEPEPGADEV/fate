@@ -541,6 +541,7 @@ static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGloba
 static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)
 static void Precache(IEnumerable<string> paths)
 static void Precache(string path)
+static void Precache(string path, int count)
 static void SetControlPointValue(VfxPlayer.Effect effect, int index, Vector3 sourceValue)
 static void StepFrame()
 static ControlPoint ToBoneAttachmentControlPoint(Vector3 position, Quaternion rotation)

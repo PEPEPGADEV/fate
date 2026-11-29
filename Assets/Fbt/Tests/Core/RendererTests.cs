@@ -223,5 +223,116 @@ namespace Fbt.Core.Tests
                 Assert.That(m[0].Time, Is.EqualTo(expected).Within(0.03f), looping ? "1.5 cycles loop to half" : "a held sequence stops at its end");
             }
         }
+
+        [Test]
+        public void RenderRopes_SkipsInvisibleAndZeroRadiusSegmentsPreservingArcV()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 4 } ]
+                m_Renderers = [ { _class = ""C_OP_RenderRopes"" m_nMinTesselation = 1 m_nMaxTesselation = 1 m_flTextureVWorldSize = 50
+                    m_vecTexturesInput = [ { m_hTexture = ""materials/t.vtex"" } ] } ]");
+            s.Step(1f / 60f);
+            var pos = s.Particles.Vectors(Field.Position);
+            var alpha = s.Particles.Floats(Field.Alpha);
+            for (int i = 0; i < 4; i++) pos[i] = new Vector3(i * 100f, 0f, 0f);
+            // Walk order is newest-first unless reversed? Default reverse=false walks 0 -> 1 -> 2 -> 3:
+            // segment 0..1 has alpha 0 on both ends (skipped, arc advances 100), segment 1..2 transitions 0->1 (kept), segment 2..3 is 1->1 (kept).
+            alpha[0] = 0f; alpha[1] = 0f; alpha[2] = 1f; alpha[3] = 1f;
+            var rope = (RenderRopes)s.Definition.Renderers[0];
+            var verts = new List<RopeVertex>();
+            rope.Fill(s, Context(new Vector3(150f, 0f, 1000f)), verts);
+            Assert.That(verts.Count, Is.EqualTo(8), "only the 2 visible segments emit quads");
+            Assert.That(verts[0].CornerV.Z, Is.EqualTo(100f).Within(0.01f), "first visible segment starts at arc=100");
+            Assert.That(verts[5].CornerV.Z, Is.EqualTo(300f).Within(0.01f), "last visible segment ends at arc=300");
+
+            var radii = s.Particles.Floats(Field.Radius);
+            for (int i = 0; i < 4; i++) radii[i] = 0f;
+            rope.Fill(s, Context(new Vector3(150f, 0f, 1000f)), verts);
+            Assert.That(verts.Count, Is.EqualTo(0), "zero-radius endcap segments emit nothing");
+        }
+
+        [Test]
+        public void UsesControlPointModel_ReflectsTreeFunctions()
+        {
+            var plain = Make(@"m_Renderers = [ { _class = ""C_OP_RenderRopes"" } ]");
+            Assert.That(plain.Definition.UsesControlPointModel, Is.False);
+            var onModel = Make(@"m_Initializers = [ { _class = ""C_INIT_CreateOnModel"" } ]");
+            Assert.That(onModel.Definition.UsesControlPointModel, Is.True);
+        }
+
+        [Test]
+        public void RenderRopes_TryShareGeometry_MatchesOnlyIdenticalVertexSettings()
+        {
+            var s = Make(@"m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 3 } ]
+                m_Renderers = [
+                    { _class = ""C_OP_RenderRopes"" m_flRadiusScale = 1.5 m_flTextureVWorldSize = 500 m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex"" } ] },
+                    { _class = ""C_OP_RenderRopes"" m_flRadiusScale = 1.5 m_flTextureVWorldSize = 500 m_vecTexturesInput = [ { m_hTexture = ""materials/b.vtex"" m_TextureControls = { m_flFinalTextureOffsetU = 0.5 } } ] },
+                    { _class = ""C_OP_RenderRopes"" m_flRadiusScale = 1.0 m_flTextureVWorldSize = 500 m_vecTexturesInput = [ { m_hTexture = ""materials/c.vtex"" } ] }
+                ]");
+            s.Step(1f / 60f);
+            var pos = s.Particles.Vectors(Field.Position);
+            for (int i = 0; i < 3; i++) pos[i] = new Vector3(i * 50f, 0f, 0f);
+            var ctx = Context(new Vector3(50f, 0f, 500f));
+            var r0 = (RenderRopes)s.Definition.Renderers[0];
+            var r1 = (RenderRopes)s.Definition.Renderers[1];
+            var r2 = (RenderRopes)s.Definition.Renderers[2];
+            var verts = new List<RopeVertex>();
+            r0.Fill(s, ctx, verts);
+            Assert.That(r1.TryShareGeometry(r0, s, ctx), Is.True, "same geometry with different shader texture/UV uniform shares slice");
+            Assert.That(r2.TryShareGeometry(r0, s, ctx), Is.False, "different radius scale must not share slice");
+        }
+
+        [Test]
+        public void UpdateDynamicUniforms_MatchesFullUniforms_AcrossDynamicRendererFlags()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 3 } ]
+                m_Renderers = [
+                    { _class = ""C_OP_RenderSprites""
+                        m_flOverbrightFactor = { m_nType = ""PF_TYPE_COLLECTION_AGE"" m_nMapType = ""PF_MAP_TYPE_MULT"" m_flMultFactor = 2.5 }
+                        m_flMaxSize = { m_nType = ""PF_TYPE_COLLECTION_AGE"" m_nMapType = ""PF_MAP_TYPE_MULT"" m_flMultFactor = 100.0 }
+                        m_flCenterXOffset = { m_nType = ""PF_TYPE_COLLECTION_AGE"" }
+                        m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex""
+                            m_TextureControls = {
+                                m_flFinalTextureOffsetU = { m_nType = ""PF_TYPE_COLLECTION_AGE"" m_nMapType = ""PF_MAP_TYPE_MULT"" m_flMultFactor = -0.75 }
+                                m_flFinalTextureUVRotation = { m_nType = ""PF_TYPE_COLLECTION_AGE"" m_nMapType = ""PF_MAP_TYPE_MULT"" m_flMultFactor = 30.0 }
+                            } } ] },
+                    { _class = ""C_OP_RenderRopes""
+                        m_flTextureVWorldSize = { m_nType = ""PF_TYPE_COLLECTION_AGE"" m_nMapType = ""PF_MAP_TYPE_MULT"" m_flMultFactor = 50.0 }
+                        m_vecTexturesInput = [ { m_hTexture = ""materials/b.vtex"" } ] }
+                ]");
+            s.Step(0.1f);
+            var pos = s.Particles.Vectors(Field.Position);
+            for (int i = 0; i < 3; i++) pos[i] = new Vector3(i * 40f, 0f, 0f);
+            var ctx = Context(new Vector3(40f, 0f, 400f));
+            var sprites = (RenderSprites)s.Definition.Renderers[0];
+            var ropes = (RenderRopes)s.Definition.Renderers[1];
+            Assert.That(sprites.HasStaticUniforms, Is.False);
+            Assert.That(ropes.HasStaticUniforms, Is.False);
+
+            var incS = new SpritecardUniforms();
+            var incR = new SpritecardUniforms();
+            var ropeVerts = new List<RopeVertex>();
+            ropes.Fill(s, ctx, ropeVerts);
+            sprites.Uniforms(s, ctx, incS);
+            ropes.Uniforms(s, ctx, incR);
+
+            s.Step(0.25f);
+            ropes.Fill(s, ctx, ropeVerts);
+            var fullS = new SpritecardUniforms();
+            var fullR = new SpritecardUniforms();
+            sprites.Uniforms(s, ctx, fullS);
+            ropes.Uniforms(s, ctx, fullR);
+            sprites.UpdateDynamicUniforms(s, ctx, incS);
+            ropes.UpdateDynamicUniforms(s, ctx, incR);
+
+            Assert.That(incS.uOverbrightFactor, Is.EqualTo(fullS.uOverbrightFactor));
+            Assert.That(incS.uSizeBounds, Is.EqualTo(fullS.uSizeBounds));
+            Assert.That(incS.uCenterOffset, Is.EqualTo(fullS.uCenterOffset));
+            Assert.That(incS.uLayerUvScaleOffset[0], Is.EqualTo(fullS.uLayerUvScaleOffset[0]));
+            Assert.That(incS.uLayerUvRotation[0], Is.EqualTo(fullS.uLayerUvRotation[0]));
+            Assert.That(incR.uRopeVMapping, Is.EqualTo(fullR.uRopeVMapping));
+            Assert.That(incR.uFrameZoom, Is.EqualTo(Vector2.One), "rope keeps uFrameZoom=1 even after partial update");
+        }
     }
 }

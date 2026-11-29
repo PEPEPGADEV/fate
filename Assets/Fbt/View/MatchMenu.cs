@@ -3,11 +3,15 @@ using System.Collections.Generic;
 using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 namespace Fbt.View
 {
-    /// <summary>The lobby (Host / Join) and the match menu with training controls and connection info.</summary>
+    /// <summary>
+    /// Start screen (fate-standalone MainMenu style: left navigation sidebar + right map/mode/Servant/Master
+    /// picker) and the in-match F10 drawer with training controls and connection info.
+    /// </summary>
     public sealed class MatchMenu
     {
         static readonly (string name, float speed)[] SpeedChoices =
@@ -20,16 +24,23 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly UnitViews views;
-        readonly VisualElement lobby, menu, hostOptions, previewOptions, tooltip;
+        readonly VisualElement lobby, lobbyPlayPanel, menu, hostOptions, previewOptions, tooltip;
         readonly VisualElement menuPanel, previewSpeed;
-        readonly Button menuButton;
+        readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
-        readonly Label diagnostics, speedLabel, drawerKey;
+        readonly Label diagnostics, speedLabel, drawerKey, lobbySummary, lobbyStatus;
         readonly Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
         readonly DropdownField testMaster;
         readonly TextField address;
         readonly VisualElement testHeroes, testHeroesSection;
         readonly List<Button> heroButtons = new List<Button>();
+        readonly List<(string Loadout, Button Card)> lobbyHeroCards = new List<(string, Button)>();
+        readonly List<(string Loadout, Button Card)> lobbyMasterCards = new List<(string, Button)>();
+
+        string selectedLobbyHero;
+        string selectedLobbyMaster;
+        string activeMapLabel = "Фуюки";
+        bool hostMode = true;
 
         public bool IsOpen { get; private set; }
         public bool LobbyShown { get; private set; } = true;
@@ -38,13 +49,16 @@ namespace Fbt.View
             IsOpen && menuPanel.panel?.focusController.focusedElement is VisualElement focused && menuPanel.Contains(focused)
                 ? focused : null;
 
-        internal bool EditingText => IsOpen && FocusedPanelElement is TextField;
+        internal bool EditingText =>
+            (IsOpen && FocusedPanelElement is TextField)
+            || (LobbyShown && address != null && address.panel?.focusController.focusedElement is VisualElement f && address.Contains(f));
 
         public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings)
         {
             this.net = net;
             this.views = views;
             lobby = root.Q("lobby");
+            lobbyPlayPanel = root.Q("lobby-play-panel");
             menu = root.Q("menu");
             menuPanel = root.Q("menu-panel");
             menuButton = root.Q<Button>("menu-button");
@@ -62,14 +76,22 @@ namespace Fbt.View
             speedLabel = root.Q<Label>("speed-label");
             wtf = root.Q<Toggle>("wtf");
             address = root.Q<TextField>("address");
+            lobbySummary = root.Q<Label>("lobby-summary");
+            lobbyStatus = root.Q<Label>("lobby-status");
+            lobbyModeHost = root.Q<Button>("lobby-mode-host");
+            lobbyModeJoin = root.Q<Button>("lobby-mode-join");
+            lobbyStart = root.Q<Button>("lobby-start");
             testHeroes = root.Q("test-heroes");
             testHeroesSection = root.Q("test-heroes-section");
             if (testHeroesSection != null) testHeroesSection.style.display = DisplayStyle.None;
 
             var playable = Loadouts.PlayableHeroes;
             var masters = Loadouts.PlayableMasters;
-            var lobbyHero = HeroPicker(root, "lobby-hero", playable);
-            var lobbyMaster = HeroPicker(root, "lobby-master", masters);
+            selectedLobbyHero = playable.Count > 0 ? playable[0] : "";
+            selectedLobbyMaster = masters.Count > 0 ? masters[0] : "";
+
+            InitStartScreen(root, playable, masters, openSettings);
+
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
             testMaster = HeroPicker(root, "test-master", masters);
             if (testMaster != null)
@@ -140,22 +162,6 @@ namespace Fbt.View
             var restore = root.Q<Button>("restore-heroes");
             if (restore != null) restore.clicked += () => { GameAudioManager.PlayUiClick(); net.RestoreTestHeroes(); };
 
-            root.Q<Button>("host").clicked += () =>
-            {
-                GameAudioManager.PlayUiClick();
-                net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
-                if (lobbyMaster != null) net.SelectedMaster = masters[Mathf.Clamp(lobbyMaster.index, 0, masters.Count - 1)];
-                if (net.Network.ServerManager.StartConnection()) net.Network.ClientManager.StartConnection();
-            };
-            root.Q<Button>("join").clicked += () =>
-            {
-                GameAudioManager.PlayUiClick();
-                net.SelectedHero = playable[Mathf.Clamp(lobbyHero.index, 0, playable.Count - 1)];
-                if (lobbyMaster != null) net.SelectedMaster = masters[Mathf.Clamp(lobbyMaster.index, 0, masters.Count - 1)];
-                net.Network.ClientManager.StartConnection(address.value.Trim());
-            };
-            var lobbySettings = root.Q<Button>("lobby-settings");
-            if (lobbySettings != null) lobbySettings.clicked += () => { GameAudioManager.PlayUiClick(); openSettings?.Invoke(); };
             var drawerSettings = root.Q<Button>("open-settings");
             if (drawerSettings != null) drawerSettings.clicked += () => { GameAudioManager.PlayUiClick(); Show(false); openSettings?.Invoke(); };
             root.Q<Button>("disconnect").clicked += () =>
@@ -176,6 +182,182 @@ namespace Fbt.View
             }
             RefreshKeyLabels();
             Show(false);
+            if (menu != null) menu.style.display = DisplayStyle.None;
+        }
+
+        void InitStartScreen(VisualElement root, IReadOnlyList<string> playable, IReadOnlyList<string> masters, Action openSettings)
+        {
+            var sceneName = SceneManager.GetActiveScene().name;
+            bool isFuyuki = string.Equals(sceneName, "Fuyuki", StringComparison.OrdinalIgnoreCase);
+            activeMapLabel = isFuyuki ? "Фуюки" : string.IsNullOrEmpty(sceneName) ? "Арена" : sceneName;
+
+            var mapTitle = root.Q<Label>("lobby-map-name");
+            var mapDesc = root.Q<Label>("lobby-map-desc");
+            var mapPreview = root.Q("lobby-map-preview");
+            if (mapTitle != null) mapTitle.text = activeMapLabel;
+            if (mapDesc != null)
+                mapDesc.text = isFuyuki ? "арена, Unlimited Blade Works, Army of the King" : "плоская тренировочная арена";
+            if (mapPreview != null)
+            {
+                var tex = Resources.Load<Texture2D>("Hud/minimap_arena");
+                if (tex != null) mapPreview.style.backgroundImage = new StyleBackground(tex);
+            }
+
+            var navPlay = root.Q<Button>("lobby-nav-play");
+            if (navPlay != null)
+            {
+                navPlay.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = DisplayStyle.Flex;
+                };
+            }
+
+            var lobbySettings = root.Q<Button>("lobby-settings");
+            if (lobbySettings != null)
+                lobbySettings.clicked += () => { GameAudioManager.PlayUiClick(); openSettings?.Invoke(); };
+
+            var lobbyQuit = root.Q<Button>("lobby-quit");
+            if (lobbyQuit != null)
+            {
+                lobbyQuit.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.isPlaying = false;
+#else
+                    Application.Quit();
+#endif
+                };
+            }
+
+            if (lobbyModeHost != null) lobbyModeHost.clicked += () => { GameAudioManager.PlayUiClick(); SetStartMode(true); };
+            if (lobbyModeJoin != null) lobbyModeJoin.clicked += () => { GameAudioManager.PlayUiClick(); SetStartMode(false); };
+            address?.RegisterValueChangedCallback(_ => RefreshLobbySummary());
+
+            var heroesGrid = root.Q("lobby-heroes-grid");
+            if (heroesGrid != null)
+            {
+                heroesGrid.Clear();
+                for (int i = 0; i < playable.Count; i++)
+                {
+                    string loadout = playable[i];
+                    var card = CreatePickCard(loadout, isMaster: false, () => ChooseLobbyHero(loadout));
+                    lobbyHeroCards.Add((loadout, card));
+                    heroesGrid.Add(card);
+                }
+            }
+
+            var mastersGrid = root.Q("lobby-masters-grid");
+            if (mastersGrid != null)
+            {
+                mastersGrid.Clear();
+                for (int i = 0; i < masters.Count; i++)
+                {
+                    string loadout = masters[i];
+                    var card = CreatePickCard(loadout, isMaster: true, () => ChooseLobbyMaster(loadout));
+                    lobbyMasterCards.Add((loadout, card));
+                    mastersGrid.Add(card);
+                }
+            }
+
+            if (lobbyStart != null)
+                lobbyStart.clicked += OnStartClicked;
+
+            SetStartMode(true);
+            ChooseLobbyHero(selectedLobbyHero);
+            ChooseLobbyMaster(selectedLobbyMaster);
+        }
+
+        static Button CreatePickCard(string loadout, bool isMaster, Action onPick)
+        {
+            var vis = HeroVisual.For(loadout);
+            var card = new Button
+            {
+                text = "",
+                focusable = true,
+            };
+            card.AddToClassList("lobby-pick-card");
+            if (isMaster) card.AddToClassList("master-pick");
+
+            var art = new VisualElement { pickingMode = PickingMode.Ignore };
+            art.AddToClassList("lobby-pick-art");
+            if (vis.PortraitTexture != null)
+                art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
+
+            var nameLbl = new Label(vis.Name) { pickingMode = PickingMode.Ignore };
+            nameLbl.AddToClassList("lobby-pick-name");
+
+            card.Add(art);
+            card.Add(nameLbl);
+            card.clicked += () =>
+            {
+                GameAudioManager.PlayUiClick();
+                onPick?.Invoke();
+            };
+            return card;
+        }
+
+        void SetStartMode(bool isHost)
+        {
+            hostMode = isHost;
+            lobbyModeHost?.EnableInClassList("active", isHost);
+            lobbyModeJoin?.EnableInClassList("active", !isHost);
+            address?.SetEnabled(!isHost);
+            if (lobbyStart != null) lobbyStart.text = isHost ? "Начать" : "Подключиться";
+            RefreshLobbySummary();
+        }
+
+        void ChooseLobbyHero(string loadout)
+        {
+            selectedLobbyHero = loadout;
+            for (int i = 0; i < lobbyHeroCards.Count; i++)
+                lobbyHeroCards[i].Card.EnableInClassList("active", lobbyHeroCards[i].Loadout == loadout);
+            RefreshLobbySummary();
+        }
+
+        void ChooseLobbyMaster(string loadout)
+        {
+            selectedLobbyMaster = loadout;
+            for (int i = 0; i < lobbyMasterCards.Count; i++)
+                lobbyMasterCards[i].Card.EnableInClassList("active", lobbyMasterCards[i].Loadout == loadout);
+            RefreshLobbySummary();
+        }
+
+        void RefreshLobbySummary()
+        {
+            if (lobbySummary == null) return;
+            string heroName = !string.IsNullOrEmpty(selectedLobbyHero) ? HeroVisual.For(selectedLobbyHero).Name : "—";
+            string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
+            string where = hostMode ? "хост на этом ПК" : (address != null ? address.value.Trim() : "localhost");
+            lobbySummary.text = $"{heroName}  ·  {masterName}  ·  {activeMapLabel}  ·  {where}";
+        }
+
+        void OnStartClicked()
+        {
+            GameAudioManager.PlayUiClick();
+            if (lobbyStatus != null) lobbyStatus.text = "";
+            if (net == null) return;
+            net.SelectedHero = selectedLobbyHero;
+            net.SelectedMaster = selectedLobbyMaster;
+
+            if (hostMode)
+            {
+                if (net.Network.ServerManager.StartConnection())
+                    net.Network.ClientManager.StartConnection();
+                else if (lobbyStatus != null)
+                    lobbyStatus.text = "Не удалось запустить локальный сервер.";
+            }
+            else
+            {
+                string target = address != null ? address.value.Trim() : "localhost";
+                if (string.IsNullOrEmpty(target))
+                {
+                    if (lobbyStatus != null) lobbyStatus.text = "Укажите адрес хоста.";
+                    return;
+                }
+                net.Network.ClientManager.StartConnection(target);
+            }
         }
 
         static DropdownField HeroPicker(VisualElement root, string name, IReadOnlyList<string> heroes)
@@ -212,7 +394,8 @@ namespace Fbt.View
             var nm = net.Network;
             LobbyShown = !(nm.ServerManager.Started || nm.ClientManager.Started);
             lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!IsOpen) return;
+            if (menu != null) menu.style.display = LobbyShown ? DisplayStyle.None : DisplayStyle.Flex;
+            if (LobbyShown || !IsOpen) return;
 
             hostOptions.style.display = nm.ServerManager.Started ? DisplayStyle.Flex : DisplayStyle.None;
             var previewDisplay = net.CanPreview ? DisplayStyle.Flex : DisplayStyle.None;

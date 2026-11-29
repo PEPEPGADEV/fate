@@ -1,0 +1,546 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using Fbt.Net;
+using UnityEngine;
+using UnityEngine.UIElements;
+using Num = System.Numerics;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Bottom-left framed minimap ported from fate-standalone HudMinimap:
+    /// Arena/UBW/AOTK zone buttons, baked Fuyuki top-down map with MapNavGrid procedural fallback,
+    /// fog-safe unit markers, capture zone &amp; secret shop icons, camera viewport box,
+    /// LMB press/drag camera pan, and RMB move order.
+    /// </summary>
+    internal sealed class HudMinimap
+    {
+        internal const float AspectRatio = 300f / 164f;
+        internal const float ZonePad = 150f;
+        const float FallbackArenaHalf = 3000f;
+
+        static readonly (string Id, string Label)[] ZoneDefs =
+        {
+            ("arena", "Арена"),
+            ("ubw", "UBW"),
+            ("aotk", "AOTK"),
+        };
+
+        static readonly Color GroundColor = HudTheme.Hex(0x3A4F4A);
+        static readonly Color BlockedColor = HudTheme.Hex(0x10161B);
+        static readonly Color TreeColor = HudTheme.Hex(0x1F4A2C);
+        static readonly Color SelfHalo = HudTheme.Hex(0xF4EFE3);
+        static readonly Color CamBoxColor = new Color(0.91f, 0.90f, 0.87f, 0.90f);
+
+        struct Marker
+        {
+            public Num.Vector2 SimPos;
+            public bool IsSelf;
+            public bool IsFriend;
+            public bool IsHero;
+            public bool IsMaster;
+        }
+
+        readonly GameNet net;
+        readonly PlayerInput playerInput;
+        readonly VisualElement container;
+        readonly VisualElement canvasHost;
+        readonly VisualElement mapImage;
+        readonly VisualElement overlay;
+        readonly Dictionary<string, Button> zoneButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
+        readonly Dictionary<string, Rect> zoneWalks = new Dictionary<string, Rect>(StringComparer.Ordinal);
+        readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+        readonly List<Texture2D> proceduralTextures = new List<Texture2D>();
+        readonly List<Marker> markers = new List<Marker>(16);
+
+        FollowCamera followCam;
+        MapWorld boundMap;
+        string activeZone = MapWorld.ArenaZone;
+        string styledZone = "";
+        string shownTexZone = "";
+        Rect bounds = new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f);
+        Num.Vector2 camSimPos;
+        Vector2 camHalfExtents = new Vector2(1500f, 900f);
+        bool hasCaptureZone;
+        Num.Vector2 captureZoneCenter;
+        float captureZoneRadius;
+        Color captureZoneColor;
+        bool hasSecretShop;
+        Num.Vector2 secretShopPos;
+        bool dragging;
+        float nextRefreshTime;
+
+        public VisualElement Root => container;
+
+        public HudMinimap(VisualElement root, GameNet net, PlayerInput playerInput)
+        {
+            this.net = net;
+            this.playerInput = playerInput;
+            container = root.Q("minimap-panel");
+            if (container == null) return;
+
+            ChamferFrame.Attach(container, cut: 9f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
+
+            var zoneRow = container.Q("minimap-zones");
+            if (zoneRow != null)
+            {
+                for (int i = 0; i < ZoneDefs.Length; i++)
+                {
+                    string id = ZoneDefs[i].Id;
+                    var btn = zoneRow.Q<Button>($"minimap-zone-{id}");
+                    if (btn == null) continue;
+                    string capturedId = id;
+                    btn.clicked += () => OnZoneClicked(capturedId);
+                    zoneButtons[capturedId] = btn;
+                }
+            }
+
+            canvasHost = container.Q("minimap-canvas");
+            mapImage = container.Q("minimap-image");
+            if (canvasHost != null)
+            {
+                overlay = new VisualElement { pickingMode = PickingMode.Ignore };
+                overlay.StretchToParentSize();
+                overlay.generateVisualContent += DrawOverlay;
+                canvasHost.Add(overlay);
+
+                canvasHost.RegisterCallback<PointerDownEvent>(OnPointerDown);
+                canvasHost.RegisterCallback<PointerMoveEvent>(OnPointerMove);
+                canvasHost.RegisterCallback<PointerUpEvent>(OnPointerUp);
+                canvasHost.RegisterCallback<PointerCaptureOutEvent>(_ => dragging = false);
+            }
+        }
+
+        public void Dispose()
+        {
+            for (int i = 0; i < proceduralTextures.Count; i++)
+            {
+                if (proceduralTextures[i] != null) UnityEngine.Object.Destroy(proceduralTextures[i]);
+            }
+            proceduralTextures.Clear();
+            textures.Clear();
+        }
+
+        internal static Rect ComputeZoneRect(Rect rawWalk)
+        {
+            if (rawWalk.width <= 0f || rawWalk.height <= 0f) return default;
+            var padded = new Rect(
+                rawWalk.xMin - ZonePad,
+                rawWalk.yMin - ZonePad,
+                rawWalk.width + ZonePad * 2f,
+                rawWalk.height + ZonePad * 2f);
+            float w = Mathf.Max(padded.width, padded.height * AspectRatio);
+            float h = w / AspectRatio;
+            var c = padded.center;
+            return new Rect(c.x - w * 0.5f, c.y - h * 0.5f, w, h);
+        }
+
+        internal static Vector2 ToView(Num.Vector2 simPos, Rect mapBounds, Vector2 viewSize)
+        {
+            if (mapBounds.width <= 0.001f || mapBounds.height <= 0.001f) return Vector2.zero;
+            float sx = (simPos.X - mapBounds.xMin) / mapBounds.width;
+            float sy = (simPos.Y - mapBounds.yMin) / mapBounds.height;
+            return new Vector2(sx * viewSize.x, (1f - sy) * viewSize.y);
+        }
+
+        internal static Num.Vector2 ToSource(Vector2 viewPoint, Rect mapBounds, Vector2 viewSize)
+        {
+            if (viewSize.x <= 0.001f || viewSize.y <= 0.001f) return default;
+            float sx = Mathf.Clamp01(viewPoint.x / viewSize.x);
+            float sy = Mathf.Clamp01(viewPoint.y / viewSize.y);
+            return new Num.Vector2(
+                mapBounds.xMin + sx * mapBounds.width,
+                mapBounds.yMin + (1f - sy) * mapBounds.height);
+        }
+
+        public void Update(Simulation world, Simulation remote, Unit own, bool visible)
+        {
+            if (container == null) return;
+            bool show = visible && world != null;
+            container.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show)
+            {
+                dragging = false;
+                return;
+            }
+
+            SyncMapMetadata();
+
+            float now = Time.unscaledTime;
+            if (now < nextRefreshTime) return;
+            nextRefreshTime = now + (1f / 30f);
+
+            UpdateCameraBox();
+            AutoSelectZoneFromCamera();
+            UpdateBoundsAndTexture();
+            UpdateZoneButtons();
+
+            markers.Clear();
+            int ownTeam = own?.Team ?? 0;
+            int ownId = own?.Id ?? -1;
+
+            for (int i = 0; i < world.Units.Count; i++)
+            {
+                var predicted = world.Units[i];
+                if (predicted == null || !predicted.IsAlive) continue;
+                bool isOwn = predicted.Id == ownId;
+                var u = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                if (u == null || !u.IsAlive) continue;
+                if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
+
+                bool isFriend = u.Team == ownTeam;
+                if (!isFriend && (u.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(u, ownTeam))))
+                    continue;
+
+                markers.Add(new Marker
+                {
+                    SimPos = u.Position,
+                    IsSelf = isOwn,
+                    IsFriend = isFriend,
+                    IsHero = u.Kind == UnitKind.Hero,
+                    IsMaster = u.Kind == UnitKind.Master,
+                });
+            }
+
+            hasCaptureZone = world.Rounds.Enabled && world.Rounds.HasCaptureZone;
+            if (hasCaptureZone)
+            {
+                captureZoneCenter = world.Rounds.ZoneCenter;
+                captureZoneRadius = world.Rounds.ZoneRadius;
+                float pAlly = world.Rounds.ZoneProgressOf(ownTeam);
+                float pEnemy = world.Rounds.ZoneProgressOf(1 - ownTeam);
+                captureZoneColor = world.Rounds.ZoneContested
+                    ? HudTheme.Gold
+                    : pAlly > pEnemy + 0.05f ? HudTheme.Mana
+                    : pEnemy > pAlly + 0.05f ? HudTheme.Enemy
+                    : new Color(0.88f, 0.80f, 0.56f, 0.85f);
+            }
+
+            hasSecretShop = world.Rounds.Enabled && world.Rounds.HasSecretShop;
+            if (hasSecretShop) secretShopPos = world.Rounds.SecretShopPosition;
+
+            overlay?.MarkDirtyRepaint();
+        }
+
+        void SyncMapMetadata()
+        {
+            var mw = MapWorld.Current != null ? MapWorld.Current : UnityEngine.Object.FindFirstObjectByType<MapWorld>();
+            if (mw == boundMap && zoneWalks.Count > 0) return;
+            boundMap = mw;
+            zoneWalks.Clear();
+            Dispose();
+            shownTexZone = "";
+
+            if (mw != null && mw.Metadata != null)
+            {
+                if (mw.Metadata.Zones != null)
+                {
+                    for (int i = 0; i < mw.Metadata.Zones.Length; i++)
+                    {
+                        var z = mw.Metadata.Zones[i];
+                        if (!string.IsNullOrEmpty(z.Name) && z.WalkBounds.width > 0f && z.WalkBounds.height > 0f)
+                            zoneWalks[z.Name] = z.WalkBounds;
+                    }
+                }
+                if (!zoneWalks.ContainsKey(MapWorld.ArenaZone) && mw.Metadata.WalkBounds.width > 0f)
+                    zoneWalks[MapWorld.ArenaZone] = mw.Metadata.WalkBounds;
+            }
+            else
+            {
+                zoneWalks[MapWorld.ArenaZone] = new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f);
+            }
+
+            foreach (var kv in zoneButtons)
+            {
+                bool present = zoneWalks.ContainsKey(kv.Key);
+                kv.Value.style.display = present ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
+        void UpdateCameraBox()
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            var centerRay = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            if (TryRayGround(centerRay, out var center))
+            {
+                camSimPos = center;
+                var blRay = cam.ViewportPointToRay(new Vector3(0f, 0f, 0f));
+                var trRay = cam.ViewportPointToRay(new Vector3(1f, 1f, 0f));
+                if (TryRayGround(blRay, out var bl) && TryRayGround(trRay, out var tr))
+                {
+                    float hw = Mathf.Clamp(Mathf.Abs(tr.X - bl.X) * 0.5f, 400f, 4500f);
+                    float hh = Mathf.Clamp(Mathf.Abs(tr.Y - bl.Y) * 0.5f, 250f, 3000f);
+                    camHalfExtents = new Vector2(hw, hh);
+                }
+            }
+        }
+
+        static bool TryRayGround(Ray ray, out Num.Vector2 simPos)
+        {
+            if (MapWorld.Current != null && MapWorld.Current.RayGround(ray, out simPos))
+                return true;
+            if (Mathf.Abs(ray.direction.y) < 0.0001f) { simPos = default; return false; }
+            float t = -ray.origin.y / ray.direction.y;
+            if (t <= 0f) { simPos = default; return false; }
+            simPos = WorldScale.ToSim(ray.origin + ray.direction * t);
+            return true;
+        }
+
+        void AutoSelectZoneFromCamera()
+        {
+            if (zoneWalks.Count <= 1)
+            {
+                activeZone = MapWorld.ArenaZone;
+                return;
+            }
+            var pt = new Vector2(camSimPos.X, camSimPos.Y);
+            for (int i = 0; i < ZoneDefs.Length; i++)
+            {
+                string id = ZoneDefs[i].Id;
+                if (!zoneWalks.TryGetValue(id, out var raw)) continue;
+                var zr = ComputeZoneRect(raw);
+                var expanded = new Rect(zr.xMin - 600f, zr.yMin - 600f, zr.width + 1200f, zr.height + 1200f);
+                if (expanded.Contains(pt))
+                {
+                    activeZone = id;
+                    return;
+                }
+            }
+        }
+
+        void UpdateBoundsAndTexture()
+        {
+            if (zoneWalks.TryGetValue(activeZone, out var raw))
+                bounds = ComputeZoneRect(raw);
+            else
+                bounds = ComputeZoneRect(new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f));
+
+            if (shownTexZone == activeZone || mapImage == null) return;
+            shownTexZone = activeZone;
+            var tex = ResolveZoneTexture(activeZone);
+            mapImage.style.backgroundImage = tex != null
+                ? new StyleBackground(tex)
+                : new StyleBackground(StyleKeyword.None);
+        }
+
+        Texture2D ResolveZoneTexture(string zoneName)
+        {
+            if (textures.TryGetValue(zoneName, out var cached)) return cached;
+
+            if (boundMap != null)
+            {
+                var baked = Resources.Load<Texture2D>($"Hud/minimap_{zoneName}");
+                if (baked != null)
+                {
+                    textures[zoneName] = baked;
+                    return baked;
+                }
+            }
+
+            var nav = boundMap != null ? boundMap.Nav : null;
+            if (nav != null && nav.IsLoaded && bounds.width > 0f)
+            {
+                int w = 256;
+                int h = Mathf.Max(32, Mathf.RoundToInt(w / AspectRatio));
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, mipChain: false)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                };
+                var pixels = new Color32[w * h];
+                var cGround = (Color32)GroundColor;
+                var cBlocked = (Color32)BlockedColor;
+                var cTree = (Color32)TreeColor;
+                for (int py = 0; py < h; py++)
+                {
+                    float simY = bounds.yMin + ((py + 0.5f) / h) * bounds.height;
+                    int rowOffset = py * w;
+                    for (int px = 0; px < w; px++)
+                    {
+                        float simX = bounds.xMin + ((px + 0.5f) / w) * bounds.width;
+                        pixels[rowOffset + px] = nav.HasTree(simX, simY) ? cTree
+                            : nav.IsWalkablePoint(simX, simY) ? cGround
+                            : cBlocked;
+                    }
+                }
+                tex.SetPixels32(pixels);
+                tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+                proceduralTextures.Add(tex);
+                textures[zoneName] = tex;
+                return tex;
+            }
+
+            textures[zoneName] = null;
+            return null;
+        }
+
+        void UpdateZoneButtons()
+        {
+            if (styledZone == activeZone) return;
+            styledZone = activeZone;
+            foreach (var kv in zoneButtons)
+                kv.Value.EnableInClassList("active", kv.Key == activeZone);
+        }
+
+        void OnZoneClicked(string zoneId)
+        {
+            GameAudioManager.PlayUiClick();
+            activeZone = zoneId;
+            if (boundMap != null) boundMap.ShowZone(zoneId);
+            UpdateBoundsAndTexture();
+            UpdateZoneButtons();
+            if (zoneWalks.TryGetValue(zoneId, out var raw))
+            {
+                var c = raw.center;
+                PanCameraTo(new Num.Vector2(c.x, c.y));
+            }
+        }
+
+        void OnPointerDown(PointerDownEvent e)
+        {
+            if (canvasHost == null) return;
+            var size = canvasHost.contentRect.size;
+            var simPos = ToSource(e.localPosition, bounds, size);
+
+            if (e.button == 0)
+            {
+                e.StopPropagation();
+                dragging = true;
+                canvasHost.CapturePointer(e.pointerId);
+                PanCameraTo(simPos);
+            }
+            else if (e.button == 1)
+            {
+                e.StopPropagation();
+                bool forMaster = playerInput != null && playerInput.ControllingMaster;
+                net?.QueueOrder(Order.Move(simPos).WithMaster(forMaster));
+            }
+        }
+
+        void OnPointerMove(PointerMoveEvent e)
+        {
+            if (!dragging || canvasHost == null) return;
+            if ((e.pressedButtons & 1) == 0)
+            {
+                dragging = false;
+                if (canvasHost.HasPointerCapture(e.pointerId))
+                    canvasHost.ReleasePointer(e.pointerId);
+                return;
+            }
+            e.StopPropagation();
+            var simPos = ToSource(e.localPosition, bounds, canvasHost.contentRect.size);
+            PanCameraTo(simPos);
+        }
+
+        void OnPointerUp(PointerUpEvent e)
+        {
+            if (e.button != 0 || !dragging) return;
+            dragging = false;
+            if (canvasHost != null && canvasHost.HasPointerCapture(e.pointerId))
+                canvasHost.ReleasePointer(e.pointerId);
+            e.StopPropagation();
+        }
+
+        void PanCameraTo(Num.Vector2 simPos)
+        {
+            if (followCam == null) followCam = UnityEngine.Object.FindFirstObjectByType<FollowCamera>();
+            if (followCam == null) return;
+            if (boundMap != null && boundMap.ShownZone != activeZone)
+                boundMap.ShowZone(activeZone);
+            followCam.CenterOn(WorldScale.ToWorld(simPos));
+        }
+
+        void DrawOverlay(MeshGenerationContext ctx)
+        {
+            var rect = overlay.contentRect;
+            if (rect.width <= 4f || rect.height <= 4f || bounds.width <= 0.001f) return;
+            var p = ctx.painter2D;
+
+            // 1. Capture zone ring & Secret shop diamond.
+            if (hasCaptureZone)
+            {
+                var c = ToView(captureZoneCenter, bounds, rect.size);
+                if (rect.Contains(c))
+                {
+                    float rx = Mathf.Max(4f, (captureZoneRadius / bounds.width) * rect.width);
+                    p.strokeColor = captureZoneColor;
+                    p.lineWidth = 1.5f;
+                    p.BeginPath();
+                    p.Arc(c, rx, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.ClosePath();
+                    p.Stroke();
+                }
+            }
+            if (hasSecretShop)
+            {
+                var s = ToView(secretShopPos, bounds, rect.size);
+                if (rect.Contains(s))
+                {
+                    const float d = 4.5f;
+                    p.fillColor = HudTheme.Gold;
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(s.x, s.y - d));
+                    p.LineTo(new Vector2(s.x + d, s.y));
+                    p.LineTo(new Vector2(s.x, s.y + d));
+                    p.LineTo(new Vector2(s.x - d, s.y));
+                    p.ClosePath();
+                    p.Fill();
+                }
+            }
+
+            // 2. Alive units.
+            for (int i = 0; i < markers.Count; i++)
+            {
+                var m = markers[i];
+                var pt = ToView(m.SimPos, bounds, rect.size);
+                if (!rect.Contains(pt)) continue;
+                Color dotColor = m.IsFriend ? HudTheme.Health : HudTheme.Enemy;
+                if (m.IsSelf)
+                {
+                    DrawDot(p, pt, 5.5f, SelfHalo);
+                    DrawDot(p, pt, 3.5f, dotColor);
+                }
+                else if (m.IsHero)
+                {
+                    DrawDot(p, pt, 4.8f, new Color(0f, 0f, 0f, 0.8f));
+                    DrawDot(p, pt, 3.8f, dotColor);
+                }
+                else if (m.IsMaster)
+                {
+                    DrawDot(p, pt, 3.8f, new Color(0f, 0f, 0f, 0.8f));
+                    DrawDot(p, pt, 2.8f, m.IsFriend ? HudTheme.Mana : HudTheme.CrimsonSoft);
+                }
+                else
+                {
+                    DrawDot(p, pt, 2.2f, dotColor);
+                }
+            }
+
+            // 3. Camera frustum rectangle.
+            var tl = ToView(new Num.Vector2(camSimPos.X - camHalfExtents.x, camSimPos.Y + camHalfExtents.y), bounds, rect.size);
+            var br = ToView(new Num.Vector2(camSimPos.X + camHalfExtents.x, camSimPos.Y - camHalfExtents.y), bounds, rect.size);
+            float bw = Mathf.Max(8f, br.x - tl.x);
+            float bh = Mathf.Max(6f, br.y - tl.y);
+            p.strokeColor = CamBoxColor;
+            p.lineWidth = 1.2f;
+            p.BeginPath();
+            p.MoveTo(tl);
+            p.LineTo(new Vector2(tl.x + bw, tl.y));
+            p.LineTo(new Vector2(tl.x + bw, tl.y + bh));
+            p.LineTo(new Vector2(tl.x, tl.y + bh));
+            p.ClosePath();
+            p.Stroke();
+        }
+
+        static void DrawDot(Painter2D p, Vector2 center, float radius, Color color)
+        {
+            p.fillColor = color;
+            p.BeginPath();
+            p.Arc(center, radius, Angle.Degrees(0f), Angle.Degrees(360f));
+            p.ClosePath();
+            p.Fill();
+        }
+    }
+}

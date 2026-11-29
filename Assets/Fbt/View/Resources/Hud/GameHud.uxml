@@ -4,187 +4,268 @@
         <ui:VisualElement name="unit-bars" picking-mode="Ignore" />
         <ui:VisualElement name="combat-text" picking-mode="Ignore" />
 
-        <ui:VisualElement class="top-row" picking-mode="Ignore">
-            <ui:VisualElement class="brand-compact panel" picking-mode="Ignore">
-                <ui:Label text="FBT" class="brand-title" picking-mode="Ignore" />
-                <ui:Label name="connection" text="НЕ В СЕТИ" class="eyebrow" picking-mode="Ignore" />
-            </ui:VisualElement>
+        <!-- Top-left FPS / Ping (fate-standalone style) -->
+        <ui:Label name="perf-stats" class="perf-stats" picking-mode="Ignore" />
 
-            <ui:VisualElement name="duel-header" class="duel-header" picking-mode="Ignore">
+        <!-- Top-center Duel Header (ChamferFrame + Alive / Portraits / Scores / Clock / Zone chip) -->
+        <ui:VisualElement name="duel-header" class="duel-header" picking-mode="Ignore">
+            <ui:VisualElement name="duel-frame" class="duel-frame chamfer-host" picking-mode="Ignore">
+                <ui:VisualElement name="team-info-ally" class="team-info" picking-mode="Ignore">
+                    <ui:VisualElement name="swatch-ally" class="team-swatch swatch-ally" picking-mode="Ignore" />
+                    <ui:Label text="В ЖИВЫХ" class="team-alive-caption" picking-mode="Ignore" />
+                    <ui:Label name="alive-ally" text="0" class="team-alive-count" picking-mode="Ignore" />
+                </ui:VisualElement>
+
                 <ui:VisualElement name="top-allies" class="top-team top-allies" picking-mode="Ignore" />
-                <ui:VisualElement class="duel-center" picking-mode="Ignore">
-                    <ui:VisualElement class="duel-hub panel" picking-mode="Ignore">
-                        <ui:Label name="score-ally" text="0" class="team-score ally-score" picking-mode="Ignore" />
-                        <ui:VisualElement class="clock-box" picking-mode="Ignore">
-                            <ui:Label name="round-label" text="ДУЭЛЬ" class="clock-eyebrow" picking-mode="Ignore" />
-                            <ui:Label name="clock" text="00:00" class="clock" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:Label name="score-enemy" text="0" class="team-score enemy-score" picking-mode="Ignore" />
-                    </ui:VisualElement>
-                    <ui:VisualElement name="round-zone-bar" class="round-zone-bar panel" picking-mode="Ignore">
-                        <ui:Label name="zone-ally" text="Синие: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
-                        <ui:Label name="zone-divider" text="|" class="zone-divider" picking-mode="Ignore" />
-                        <ui:Label name="zone-enemy" text="Красные: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
-                    </ui:VisualElement>
+
+                <ui:Label name="score-ally" text="0" class="team-score ally-score" picking-mode="Ignore" />
+
+                <ui:VisualElement class="clock-box" picking-mode="Ignore">
+                    <ui:Label name="round-label" text="МАТЧ" class="clock-eyebrow" picking-mode="Ignore" />
+                    <ui:Label name="clock" text="0:00" class="clock" picking-mode="Ignore" />
+                    <ui:Label name="phase-label" text="ДУЭЛЬ" class="clock-phase" picking-mode="Ignore" />
+                    <ui:Label name="goal-label" text="" class="clock-goal" picking-mode="Ignore" />
                 </ui:VisualElement>
+
+                <ui:Label name="score-enemy" text="0" class="team-score enemy-score" picking-mode="Ignore" />
+
                 <ui:VisualElement name="top-enemies" class="top-team top-enemies" picking-mode="Ignore" />
+
+                <ui:VisualElement name="team-info-enemy" class="team-info" picking-mode="Ignore">
+                    <ui:VisualElement name="swatch-enemy" class="team-swatch swatch-enemy" picking-mode="Ignore" />
+                    <ui:Label text="В ЖИВЫХ" class="team-alive-caption" picking-mode="Ignore" />
+                    <ui:Label name="alive-enemy" text="0" class="team-alive-count" picking-mode="Ignore" />
+                </ui:VisualElement>
             </ui:VisualElement>
 
-            <ui:VisualElement class="session">
-                <ui:VisualElement class="session-row">
-                    <ui:Button name="settings-button" text="НАСТРОЙКИ" class="settings-top-btn" tooltip="Настройки (Esc)" />
-                </ui:VisualElement>
-                <ui:Label name="perf-stats" class="perf-stats" picking-mode="Ignore" />
+            <ui:VisualElement name="round-zone-bar" class="round-zone-bar" picking-mode="Ignore">
+                <ui:Label name="zone-ally" text="Синие: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
+                <ui:Label name="zone-divider" text="|" class="zone-divider" picking-mode="Ignore" />
+                <ui:Label name="zone-enemy" text="Красные: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Top-right Session & Controls Hint -->
+        <ui:VisualElement class="session" picking-mode="Ignore">
+            <ui:VisualElement class="session-row">
+                <ui:Label name="connection" text="НЕ В СЕТИ" class="connection-chip" picking-mode="Ignore" />
+                <ui:Button name="settings-button" text="НАСТРОЙКИ" class="settings-top-btn" tooltip="Настройки (Esc)" />
+            </ui:VisualElement>
+            <ui:VisualElement name="controls-panel" class="controls-corner" picking-mode="Ignore">
+                <ui:Label text="ПКМ — Движение" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-abilities" text="Q W E R D F T G — Способности" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-attack" text="A + ЛКМ — Атака / Блинк" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-switch" text="TAB — Герой / Мастер" class="controls-line" picking-mode="Ignore" />
             </ui:VisualElement>
         </ui:VisualElement>
 
         <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
-        <ui:Label name="round-countdown" class="round-countdown panel" picking-mode="Ignore" />
+        <ui:Label name="round-countdown" class="round-countdown" picking-mode="Ignore" />
 
-        <ui:VisualElement name="controls-panel" class="controls-corner panel" picking-mode="Ignore">
-            <ui:Label text="ПКМ — Движение" class="controls-line" picking-mode="Ignore" />
-            <ui:Label name="controls-abilities" text="Q W E R D F T G — Способности" class="controls-line" picking-mode="Ignore" />
-            <ui:Label name="controls-attack" text="A + ЛКМ — Атака / Блинк" class="controls-line" picking-mode="Ignore" />
-            <ui:Label name="controls-switch" text="TAB — Герой / Мастер" class="controls-line" picking-mode="Ignore" />
+        <!-- Bottom-left Minimap (fate-standalone HudMinimap) -->
+        <ui:VisualElement name="minimap-panel" class="minimap-panel chamfer-host">
+            <ui:VisualElement name="minimap-zones" class="minimap-zones">
+                <ui:Button name="minimap-zone-arena" text="Арена" class="minimap-zone-btn active" />
+                <ui:Button name="minimap-zone-ubw" text="UBW" class="minimap-zone-btn" />
+                <ui:Button name="minimap-zone-aotk" text="AOTK" class="minimap-zone-btn" />
+            </ui:VisualElement>
+            <ui:VisualElement name="minimap-canvas" class="minimap-canvas">
+                <ui:VisualElement name="minimap-image" class="minimap-image" picking-mode="Ignore" />
+            </ui:VisualElement>
         </ui:VisualElement>
 
-        <ui:VisualElement class="bottom-anchor" picking-mode="Ignore">
-            <ui:VisualElement name="economy-popovers" class="economy-popovers" picking-mode="Ignore">
-                <ui:VisualElement name="holy-grail-board" class="popover-panel panel">
-                    <ui:VisualElement class="popover-header">
-                        <ui:Label text="СВЯТОЙ ГРААЛЬ" class="popover-title" />
-                        <ui:Label name="grail-shards-label" text="Осколки: 0" class="popover-badge" />
-                        <ui:Button name="grail-close-btn" text="✕" class="popover-close-btn" />
-                    </ui:VisualElement>
-                    <ui:VisualElement name="grail-boons-row" class="grail-boons-row">
-                        <ui:VisualElement name="grail-boon-1" class="grail-boon">
-                            <ui:VisualElement name="grail-boon-1-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                            <ui:Label text="АТРИБУТЫ" class="grail-boon-name" picking-mode="Ignore" />
-                            <ui:Label name="grail-boon-1-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:VisualElement name="grail-boon-2" class="grail-boon">
-                            <ui:VisualElement name="grail-boon-2-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                            <ui:Label text="АНТИСТАН" class="grail-boon-name" picking-mode="Ignore" />
-                            <ui:Label name="grail-boon-2-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:VisualElement name="grail-boon-3" class="grail-boon">
-                            <ui:VisualElement name="grail-boon-3-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                            <ui:Label text="ПЕЧАТИ" class="grail-boon-name" picking-mode="Ignore" />
-                            <ui:Label name="grail-boon-3-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:VisualElement name="grail-boon-4" class="grail-boon">
-                            <ui:VisualElement name="grail-boon-4-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                            <ui:Label text="МАСТЕР" class="grail-boon-name" picking-mode="Ignore" />
-                            <ui:Label name="grail-boon-4-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
-                </ui:VisualElement>
-
-                <ui:VisualElement name="relic-shop-panel" class="popover-panel panel">
-                    <ui:VisualElement class="popover-header">
-                        <ui:Label text="ЛАВКА" class="popover-title" />
-                        <ui:Button name="shop-close-btn" text="✕" class="popover-close-btn" />
-                    </ui:VisualElement>
-                    <ui:Label name="base-shop-header" text="ЛАВКА БАЗЫ" class="shop-section-title" />
-                    <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
-                    <ui:Label text="ПОТАЙНАЯ ЛАВКА" class="shop-section-title" />
-                    <ui:VisualElement name="relic-offer" class="relic-offer">
-                        <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
-                        <ui:VisualElement class="relic-offer-info" picking-mode="Ignore">
-                            <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
-                            <ui:Label name="relic-offer-cost" text="10 000 зол." class="relic-offer-cost" picking-mode="Ignore" />
-                            <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
-                    </ui:VisualElement>
-                </ui:VisualElement>
-            </ui:VisualElement>
-
-            <ui:Label name="cast-toast" class="cast-toast" picking-mode="Ignore" />
-            <ui:VisualElement name="buff-bar" class="buff-bar" picking-mode="Ignore" />
-
+        <!-- Bottom Dock: Left Master | Center Hero (+ Buffs / Error) | Right Grail & Items (+ Flyouts) -->
+        <ui:VisualElement name="bottom-dock" class="bottom-anchor" picking-mode="Ignore">
             <ui:VisualElement class="deck-row" picking-mode="Ignore">
-                <ui:VisualElement name="deck" class="deck panel">
-                    <ui:VisualElement class="hero-block">
-                        <ui:VisualElement name="portrait-frame" class="portrait">
-                            <ui:Label name="hero-state" text="ОЖИДАНИЕ" class="hero-state" picking-mode="Ignore" />
-                            <ui:VisualElement class="portrait-plate" picking-mode="Ignore">
-                                <ui:Label name="hero-name" text="ГЕРОЙ" class="hero-name" picking-mode="Ignore" />
+                <!-- Left: Master Panel (Seals, Quick Abilities, Paired Unit HP) -->
+                <ui:VisualElement name="master-card" class="master-card chamfer-host" tooltip="Переключить Герой / Мастер">
+                    <ui:VisualElement class="master-header" picking-mode="Ignore">
+                        <ui:VisualElement class="master-title-group" picking-mode="Ignore">
+                            <ui:Label name="master-card-name" text="МАСТЕР" class="master-card-name" picking-mode="Ignore" />
+                            <ui:Label name="master-card-state" text="ЗАПАС" class="master-card-state" picking-mode="Ignore" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="master-right-group" picking-mode="Ignore">
+                            <ui:Label name="master-card-seals" text="печати 0 / 14" class="master-card-seals" picking-mode="Ignore" />
+                            <ui:Label name="master-card-key" text="TAB" class="master-card-key" picking-mode="Ignore" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="master-seal-pips" class="master-seal-pips" picking-mode="Ignore" />
+                    <ui:VisualElement name="master-abilities-row" class="master-abilities-row" />
+                    <ui:VisualElement class="master-footer" picking-mode="Ignore">
+                        <ui:VisualElement name="master-card-art" class="master-mini-portrait" picking-mode="Ignore" />
+                        <ui:VisualElement name="master-hp-track" class="master-card-hp-track" picking-mode="Ignore">
+                            <ui:VisualElement name="master-card-hp" class="master-card-hp-fill" picking-mode="Ignore" />
+                        </ui:VisualElement>
+                        <ui:Label name="master-hp-label" text="—" class="master-hp-label" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <!-- Center: Error Toast + Buffs Row + Hero Panel -->
+                <ui:VisualElement class="bottom-center" picking-mode="Ignore">
+                    <ui:Label name="cast-toast" class="cast-toast" picking-mode="Ignore" />
+                    <ui:VisualElement name="buff-bar" class="buff-bar" picking-mode="Ignore" />
+
+                    <ui:VisualElement name="deck" class="deck chamfer-host">
+                        <!-- Portrait Column -->
+                        <ui:VisualElement class="portrait-col">
+                            <ui:VisualElement name="portrait-frame" class="portrait">
+                                <ui:Label name="hero-state" text="ОЖИДАНИЕ" class="hero-state" picking-mode="Ignore" />
+                                <ui:Label name="portrait-badge" text="★" class="portrait-badge" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                            <ui:Label name="hero-name" text="ГЕРОЙ" class="hero-name" picking-mode="Ignore" />
+                        </ui:VisualElement>
+
+                        <!-- Stats Column (STR / AGI / INT pills + 3 compact rows) -->
+                        <ui:VisualElement class="stats-col" picking-mode="Ignore">
+                            <ui:VisualElement class="attr-pills-row" picking-mode="Ignore">
+                                <ui:VisualElement class="attr-pill attr-str" picking-mode="Ignore">
+                                    <ui:Label name="stat-str" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="attr-pill attr-agi" picking-mode="Ignore">
+                                    <ui:Label name="stat-agi" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="attr-pill attr-int" picking-mode="Ignore">
+                                    <ui:Label name="stat-int" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="stat-rows" picking-mode="Ignore">
+                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                    <ui:Label text="Скорость" class="stat-key" picking-mode="Ignore" />
+                                    <ui:Label name="stat-spd" text="—" class="stat-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                    <ui:Label text="Маг. защита" class="stat-key" picking-mode="Ignore" />
+                                    <ui:Label name="stat-mr" text="—" class="stat-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                    <ui:Label text="Поворот" class="stat-key" picking-mode="Ignore" />
+                                    <ui:Label name="stat-turn" text="—" class="stat-val" picking-mode="Ignore" />
+                                </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>
-                        <ui:VisualElement class="stats-grid" picking-mode="Ignore">
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ЛОВ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-agi" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="СКОР" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-spd" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="СИЛ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-str" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="МАГ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-mr" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ИНТ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-int" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                            <ui:VisualElement class="stat-cell" picking-mode="Ignore"><ui:Label text="ПОВ" class="stat-key" picking-mode="Ignore" /><ui:Label name="stat-turn" text="—" class="stat-val" picking-mode="Ignore" /></ui:VisualElement>
-                        </ui:VisualElement>
-                    </ui:VisualElement>
 
-                    <ui:VisualElement class="center-column">
-                        <ui:VisualElement class="abilities" />
-                        <ui:VisualElement name="status-bar" class="status-bar" picking-mode="Ignore">
-                            <ui:VisualElement name="status-fill" class="status-fill" picking-mode="Ignore" />
-                            <ui:Label name="status-label" class="status-label" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="health-track" picking-mode="Ignore">
-                            <ui:VisualElement name="health-damage-fill" class="health-damage-fill" picking-mode="Ignore" />
-                            <ui:VisualElement name="health-fill" picking-mode="Ignore" />
-                            <ui:VisualElement name="health-ticks" class="bar-ticks" picking-mode="Ignore" />
-                            <ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                        <ui:VisualElement name="resource-bar" class="resource-track" picking-mode="Ignore">
-                            <ui:VisualElement name="resource-reserve-fill" class="resource-reserve-fill" picking-mode="Ignore" />
-                            <ui:VisualElement name="resource-fill" class="resource-fill" picking-mode="Ignore" />
-                            <ui:VisualElement name="resource-ticks" class="bar-ticks" picking-mode="Ignore" />
-                            <ui:Label name="resource-label" class="resource-label" picking-mode="Ignore" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
+                        <!-- Abilities + Circular Combo Medallion + Vitals -->
+                        <ui:VisualElement class="center-column">
+                            <ui:VisualElement class="abilities-row" picking-mode="Ignore">
+                                <ui:VisualElement class="abilities" />
+                                <ui:VisualElement name="combo-divider" class="abilities-divider" picking-mode="Ignore" />
+                                <ui:VisualElement name="combo-col" class="combo-col" picking-mode="Ignore">
+                                    <ui:VisualElement name="combo-banner" class="combo-banner">
+                                        <ui:VisualElement name="combo-art" class="combo-art" picking-mode="Ignore" />
+                                        <ui:VisualElement name="combo-curtain" class="combo-curtain" picking-mode="Ignore" />
+                                        <ui:Label name="combo-keycap" text="G" class="keycap combo-keycap" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:Label name="combo-title" text="КОМБО" class="combo-title" picking-mode="Ignore" />
+                                    <ui:Label name="combo-status" text="ГОТОВО" class="combo-status" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
 
-                    <ui:VisualElement name="combo-banner" class="combo-banner">
-                        <ui:VisualElement name="combo-art" class="combo-art" picking-mode="Ignore" />
-                        <ui:VisualElement name="combo-curtain" class="combo-curtain" picking-mode="Ignore" />
-                        <ui:Label name="combo-keycap" text="G" class="keycap combo-keycap" picking-mode="Ignore" />
-                        <ui:VisualElement class="combo-footer" picking-mode="Ignore">
-                            <ui:Label name="combo-title" text="КОМБО" class="combo-title" picking-mode="Ignore" />
-                            <ui:Label name="combo-status" text="ГОТОВО" class="combo-status" picking-mode="Ignore" />
+                            <ui:VisualElement name="status-bar" class="status-bar" picking-mode="Ignore">
+                                <ui:VisualElement name="status-fill" class="status-fill" picking-mode="Ignore" />
+                                <ui:Label name="status-label" class="status-label" picking-mode="Ignore" />
+                            </ui:VisualElement>
+
+                            <ui:VisualElement name="health-track" class="health-track" picking-mode="Ignore">
+                                <ui:VisualElement name="health-damage-fill" class="health-damage-fill" picking-mode="Ignore" />
+                                <ui:VisualElement name="health-fill" picking-mode="Ignore" />
+                                <ui:VisualElement name="health-ticks" class="bar-ticks" picking-mode="Ignore" />
+                                <ui:Label name="health" text="ОЖИДАНИЕ ГЕРОЯ" picking-mode="Ignore" />
+                            </ui:VisualElement>
+
+                            <ui:VisualElement name="resource-bar" class="resource-track" picking-mode="Ignore">
+                                <ui:VisualElement name="resource-reserve-fill" class="resource-reserve-fill" picking-mode="Ignore" />
+                                <ui:VisualElement name="resource-fill" class="resource-fill" picking-mode="Ignore" />
+                                <ui:VisualElement name="resource-ticks" class="bar-ticks" picking-mode="Ignore" />
+                                <ui:Label name="resource-label" class="resource-label" picking-mode="Ignore" />
+                            </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
 
-                <ui:VisualElement name="master-card" class="master-card panel" tooltip="Переключить Герой / Мастер">
-                    <ui:VisualElement name="master-card-art" class="master-card-art" picking-mode="Ignore">
-                        <ui:Label name="master-card-key" text="TAB" class="keycap master-card-key" picking-mode="Ignore" />
-                        <ui:Label name="master-card-state" text="МАСТЕР" class="master-card-state" picking-mode="Ignore" />
-                    </ui:VisualElement>
-                    <ui:Label name="master-card-name" text="МАСТЕР" class="master-card-name" picking-mode="Ignore" />
-                    <ui:VisualElement class="master-card-hp-track" picking-mode="Ignore">
-                        <ui:VisualElement name="master-card-hp" class="master-card-hp-fill" picking-mode="Ignore" />
-                    </ui:VisualElement>
-                    <ui:Label name="master-card-seals" text="ПЕЧАТИ" class="master-card-seals" picking-mode="Ignore" />
-                </ui:VisualElement>
+                <!-- Right: Popovers + Top Grail/Market Bar + Items Panel -->
+                <ui:VisualElement class="bottom-right" picking-mode="Ignore">
+                    <ui:VisualElement name="economy-popovers" class="economy-popovers" picking-mode="Ignore">
+                        <ui:VisualElement name="holy-grail-board" class="popover-panel chamfer-host">
+                            <ui:VisualElement class="popover-header">
+                                <ui:Label text="Святой Грааль" class="popover-title" />
+                                <ui:Label name="grail-shards-label" text="осколки: 0" class="popover-badge" />
+                                <ui:Button name="grail-close-btn" text="×" class="popover-close-btn" />
+                            </ui:VisualElement>
+                            <ui:VisualElement name="grail-boons-row" class="grail-boons-row">
+                                <ui:VisualElement name="grail-boon-1" class="grail-boon">
+                                    <ui:VisualElement name="grail-boon-1-icon" class="grail-boon-icon" picking-mode="Ignore" />
+                                    <ui:Label text="АТРИБУТЫ" class="grail-boon-name" picking-mode="Ignore" />
+                                    <ui:Label name="grail-boon-1-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement name="grail-boon-2" class="grail-boon">
+                                    <ui:VisualElement name="grail-boon-2-icon" class="grail-boon-icon" picking-mode="Ignore" />
+                                    <ui:Label text="АНТИСТАН" class="grail-boon-name" picking-mode="Ignore" />
+                                    <ui:Label name="grail-boon-2-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement name="grail-boon-3" class="grail-boon">
+                                    <ui:VisualElement name="grail-boon-3-icon" class="grail-boon-icon" picking-mode="Ignore" />
+                                    <ui:Label text="ПЕЧАТИ" class="grail-boon-name" picking-mode="Ignore" />
+                                    <ui:Label name="grail-boon-3-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:VisualElement name="grail-boon-4" class="grail-boon">
+                                    <ui:VisualElement name="grail-boon-4-icon" class="grail-boon-icon" picking-mode="Ignore" />
+                                    <ui:Label text="МАСТЕР" class="grail-boon-name" picking-mode="Ignore" />
+                                    <ui:Label name="grail-boon-4-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
 
-                <ui:VisualElement name="economy-card" class="economy-card panel">
-                    <ui:VisualElement class="economy-header" picking-mode="Ignore">
-                        <ui:Label name="gold-label" text="0" class="gold-label" picking-mode="Ignore" />
-                        <ui:Label name="shop-zone-label" text="" class="shop-zone-label" picking-mode="Ignore" />
+                        <ui:VisualElement name="relic-shop-panel" class="popover-panel chamfer-host">
+                            <ui:VisualElement class="popover-header">
+                                <ui:Label text="Лавка" class="popover-title" />
+                                <ui:Label name="base-shop-header" text="на базе — доступна" class="popover-status-chip" />
+                                <ui:Button name="shop-close-btn" text="×" class="popover-close-btn" />
+                            </ui:VisualElement>
+                            <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
+                            <ui:VisualElement class="popover-divider" picking-mode="Ignore" />
+                            <ui:Label text="ПОТАЙНАЯ ЛАВКА" class="shop-section-title" />
+                            <ui:VisualElement name="relic-offer" class="relic-offer">
+                                <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
+                                <ui:VisualElement class="relic-offer-info" picking-mode="Ignore">
+                                    <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
+                                    <ui:Label name="relic-offer-cost" text="10 000 зол." class="relic-offer-cost" picking-mode="Ignore" />
+                                    <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
                     </ui:VisualElement>
-                    <ui:VisualElement name="inventory-grid" class="inventory-grid" />
-                    <ui:VisualElement name="stash-panel" class="stash-panel">
-                        <ui:VisualElement name="stash-grid" class="stash-grid" />
-                        <ui:Button name="stash-transfer-btn" text="ЗАБРАТЬ" class="economy-mini-btn" tooltip="Перенести предметы из тайника (на базе)" />
+
+                    <ui:VisualElement class="right-top-actions">
+                        <ui:Button name="grail-toggle-btn" text="Святой Грааль" class="grail-top-btn" />
+                        <ui:Button name="black-market-btn" text="Рынок" class="market-top-btn" />
                     </ui:VisualElement>
-                    <ui:VisualElement class="economy-actions">
-                        <ui:Button name="shop-toggle-btn" text="ЛАВКА" class="economy-action-btn" />
-                        <ui:Button name="grail-toggle-btn" text="ГРААЛЬ" class="economy-action-btn" />
-                        <ui:Button name="black-market-btn" text="РЫНОК" class="economy-action-btn" />
+
+                    <ui:VisualElement name="economy-card" class="economy-card chamfer-host">
+                        <ui:VisualElement name="inventory-grid" class="inventory-grid" />
+                        <ui:Button name="shop-toggle-btn" text="" class="shop-bar-btn">
+                            <ui:VisualElement class="shop-bar-inner" picking-mode="Ignore">
+                                <ui:VisualElement class="shop-bar-left" picking-mode="Ignore">
+                                    <ui:Label text="Лавка" class="shop-bar-title" picking-mode="Ignore" />
+                                    <ui:Label name="shop-zone-label" text="" class="shop-zone-label" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                                <ui:Label name="gold-label" text="0" class="gold-label" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                        </ui:Button>
+                        <ui:VisualElement name="stash-panel" class="stash-panel">
+                            <ui:VisualElement class="stash-header">
+                                <ui:Label text="ТАЙНИК" class="stash-caption" picking-mode="Ignore" />
+                                <ui:Button name="stash-transfer-btn" text="Забрать" class="economy-mini-btn" tooltip="Перенести предметы из тайника (на базе)" />
+                            </ui:VisualElement>
+                            <ui:VisualElement name="stash-grid" class="stash-grid" />
+                        </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <ui:VisualElement name="ability-tooltip" class="ability-tooltip panel" picking-mode="Ignore">
+        <!-- Structured Anchored Tooltip -->
+        <ui:VisualElement name="ability-tooltip" class="ability-tooltip chamfer-host" picking-mode="Ignore">
             <ui:VisualElement class="tooltip-header" picking-mode="Ignore">
                 <ui:Label name="tooltip-title" class="tooltip-title" picking-mode="Ignore" />
                 <ui:VisualElement class="tooltip-badges" picking-mode="Ignore">
@@ -200,22 +281,72 @@
             <ui:Label name="tooltip-body" class="tooltip-body" picking-mode="Ignore" />
         </ui:VisualElement>
 
-        <ui:VisualElement name="lobby" class="overlay">
-            <ui:VisualElement class="lobby-card panel">
-                <ui:Label text="FATE / BALANCE TENDENCY" class="eyebrow" />
-                <ui:Label text="ВЫХОД НА АРЕНУ" class="lobby-title" />
-                <ui:Label text="Создайте дуэльное лобби&#10;или подключитесь к другу." class="lobby-copy" />
-                <ui:DropdownField name="lobby-hero" class="settings-dropdown lobby-dropdown" label="ГЕРОЙ" />
-                <ui:DropdownField name="lobby-master" class="settings-dropdown lobby-dropdown" label="МАСТЕР" />
-                <ui:Button name="host" text="СОЗДАТЬ МАТЧ" class="primary" />
-                <ui:Label text="АДРЕС ХОСТА" class="eyebrow address-label" />
-                <ui:TextField name="address" value="localhost" max-length="253" />
-                <ui:Button name="join" text="ПОДКЛЮЧИТЬСЯ" />
-                <ui:Button name="lobby-settings" text="НАСТРОЙКИ" class="lobby-settings-btn" />
-                <ui:Label text="Q W E R D F T G — способности   ·   TAB — мастер   ·   ПКМ — движение" class="lobby-hint" />
+        <!-- Drag Ghost Icon for Inventory Item Drag-and-Drop -->
+        <ui:VisualElement name="item-drag-ghost" class="item-drag-ghost" picking-mode="Ignore" />
+
+        <!-- Start Screen / Lobby Overlay (fate-standalone MainMenu style) -->
+        <ui:VisualElement name="lobby" class="lobby-screen">
+            <ui:VisualElement class="lobby-sidebar">
+                <ui:Label text="Fate / Balance" class="lobby-brand-title" />
+                <ui:Label text="TENDENCY" class="lobby-brand-sub" />
+                <ui:VisualElement class="lobby-nav">
+                    <ui:Button name="lobby-nav-play" text="Играть" class="lobby-nav-btn lobby-nav-primary" />
+                    <ui:Button name="lobby-settings" text="Настройки" class="lobby-nav-btn" />
+                    <ui:Button name="lobby-quit" text="Выход" class="lobby-nav-btn" />
+                </ui:VisualElement>
+                <ui:VisualElement class="lobby-sidebar-spacer" />
+                <ui:Label name="lobby-status" text="" class="lobby-status" />
+            </ui:VisualElement>
+
+            <ui:VisualElement class="lobby-main">
+                <ui:VisualElement name="lobby-play-panel" class="lobby-play-panel">
+                    <ui:Label text="Играть на карте" class="lobby-heading" />
+
+                    <ui:VisualElement class="lobby-top-row">
+                        <ui:VisualElement class="lobby-map-col">
+                            <ui:Label text="КАРТА" class="lobby-caption" />
+                            <ui:VisualElement name="lobby-map-card" class="lobby-map-card">
+                                <ui:VisualElement name="lobby-map-preview" class="lobby-map-preview" picking-mode="Ignore" />
+                                <ui:VisualElement class="lobby-map-scrim" picking-mode="Ignore" />
+                                <ui:VisualElement class="lobby-map-texts" picking-mode="Ignore">
+                                    <ui:Label name="lobby-map-name" text="Фуюки" class="lobby-map-title" picking-mode="Ignore" />
+                                    <ui:Label name="lobby-map-desc" text="арена, Unlimited Blade Works, Army of the King" class="lobby-map-desc" picking-mode="Ignore" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+
+                        <ui:VisualElement class="lobby-how-col">
+                            <ui:Label text="КАК ИГРАТЬ" class="lobby-caption" />
+                            <ui:Button name="lobby-mode-host" text="На этом ПК — клиент сам запускает сервер" class="lobby-mode-btn active" />
+                            <ui:Button name="lobby-mode-join" text="Подключиться к серверу по адресу" class="lobby-mode-btn" />
+                            <ui:VisualElement class="lobby-address-row">
+                                <ui:Label text="Адрес" class="lobby-field-label" />
+                                <ui:TextField name="address" value="localhost" max-length="253" class="lobby-address-input" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+
+                    <ui:VisualElement class="lobby-section-head">
+                        <ui:Label text="СЛУГА" class="lobby-caption" />
+                        <ui:Label text="выберите героя" class="lobby-section-hint" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="lobby-heroes-grid" class="lobby-cards-grid" />
+
+                    <ui:VisualElement class="lobby-section-head">
+                        <ui:Label text="МАСТЕР" class="lobby-caption" />
+                        <ui:Label text="командные печати и навык" class="lobby-section-hint" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="lobby-masters-grid" class="lobby-cards-grid" />
+
+                    <ui:VisualElement class="lobby-footer">
+                        <ui:Label name="lobby-summary" text="" class="lobby-summary" />
+                        <ui:Button name="lobby-start" text="Начать" class="lobby-start-btn" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <!-- Left F10 Match / Sandbox Drawer -->
         <ui:VisualElement name="menu" picking-mode="Ignore">
             <ui:ScrollView name="menu-panel" mode="Vertical" horizontal-scroller-visibility="Hidden">
                 <ui:VisualElement class="drawer-heading">
@@ -293,6 +424,7 @@
             <ui:Button name="menu-button" text="›" tooltip="Открыть меню (F10)" />
         </ui:VisualElement>
 
+        <!-- Match Victory Overlay -->
         <ui:VisualElement name="match-victory" class="overlay match-victory">
             <ui:VisualElement class="lobby-card panel victory-card">
                 <ui:Label text="МАТЧ ЗАВЕРШЁН" class="eyebrow" />
@@ -302,6 +434,7 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <!-- 8-Tab Settings Modal -->
         <ui:VisualElement name="settings-overlay" class="overlay settings-overlay">
             <ui:VisualElement class="settings-window panel">
                 <ui:VisualElement class="settings-sidebar">

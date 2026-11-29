@@ -52,7 +52,7 @@ namespace Fbt.View
 
         readonly Transform parent;
         readonly Shader shader;
-        readonly Dictionary<(ParticleSystem, RenderModels), Pool> pools = new Dictionary<(ParticleSystem, RenderModels), Pool>();
+        readonly Dictionary<RenderModels, Pool> pools = new Dictionary<RenderModels, Pool>();
         readonly Dictionary<string, OverrideMaterial> overrides = new Dictionary<string, OverrideMaterial>();
         readonly Dictionary<Material, Material> own = new Dictionary<Material, Material>();
         readonly List<ModelInstance> instances = new List<ModelInstance>();
@@ -79,28 +79,51 @@ namespace Fbt.View
                     string skinVmat = upm.MaterialForSkin(skin);
                     if (skinVmat != null) Override(skinVmat);
                 }
+                if (!pools.TryGetValue(renderer, out var pool)) pools[renderer] = pool = new Pool();
+                if (!pool.Copies.TryGetValue(upm, out var copies) || copies.Count == 0)
+                {
+                    if (copies == null) pool.Copies[upm] = copies = new List<Copy>();
+                    var c = Create(upm, renderer);
+                    c.Root.SetActive(false);
+                    copies.Add(c);
+                }
             }
         }
 
-        /// <summary>Places every model instance of <paramref name="s"/> and its children; hides what is left over.</summary>
-        // shortcut: GameObjects draw once for every camera, so the distance fade uses the main camera's view.
-        public void Draw(ParticleSystem s, RenderContext context, bool visible)
+        public void BeginFrame()
         {
-            foreach (var r in s.Definition.Renderers)
+            foreach (var pool in pools.Values) pool.Used.Clear();
+        }
+
+        public void EndFrame()
+        {
+            foreach (var pool in pools.Values)
             {
-                if (!(r is RenderModels renderer)) continue;
-                if (!pools.TryGetValue((s, renderer), out var pool)) pools[(s, renderer)] = pool = new Pool();
-                pool.Used.Clear();
-                if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances, materialVarValues);
-                else { instances.Clear(); materialVarValues.Clear(); }
-                foreach (var instance in instances) BindControlPoints(s, instance, Place(pool, renderer, s, instance));
                 foreach (var kv in pool.Copies)
                 {
                     pool.Used.TryGetValue(kv.Key, out int used);
-                    for (int i = used; i < kv.Value.Count; i++) kv.Value[i].Root.SetActive(false);
+                    var list = kv.Value;
+                    for (int i = used; i < list.Count; i++)
+                        if (list[i].Root != null && list[i].Root.activeSelf) list[i].Root.SetActive(false);
                 }
             }
-            foreach (var child in s.Children) Draw(child, context, visible);
+        }
+
+        /// <summary>Places every model instance of <paramref name="s"/> and its children; EndFrame hides leftovers.</summary>
+        // shortcut: GameObjects draw once for every camera, so the distance fade uses the main camera's view.
+        public void Draw(ParticleSystem s, RenderContext context, bool visible)
+        {
+            var renderers = s.Definition.Renderers;
+            for (int rIdx = 0; rIdx < renderers.Count; rIdx++)
+            {
+                if (!(renderers[rIdx] is RenderModels renderer)) continue;
+                if (!pools.TryGetValue(renderer, out var pool)) pools[renderer] = pool = new Pool();
+                if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances, materialVarValues);
+                else { instances.Clear(); materialVarValues.Clear(); }
+                for (int i = 0; i < instances.Count; i++) BindControlPoints(s, instances[i], Place(pool, renderer, s, instances[i]));
+            }
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++) Draw(children[i], context, visible);
         }
 
         /// <summary>
@@ -380,19 +403,6 @@ namespace Fbt.View
             m.renderQueue = queue;
         }
 
-        /// <summary>Destroys the copies of a finished system and its children.</summary>
-        public void Release(ParticleSystem s)
-        {
-            var dead = new List<(ParticleSystem, RenderModels)>();
-            foreach (var kv in pools)
-            {
-                if (kv.Key.Item1 != s) continue;
-                dead.Add(kv.Key);
-                foreach (var list in kv.Value.Copies.Values) foreach (var c in list) Object.Destroy(c.Root);
-            }
-            foreach (var key in dead) pools.Remove(key);
-            foreach (var child in s.Children) Release(child);
-        }
         /// <summary>Destroys all pooled model copies and dynamically created materials.</summary>
         public void Dispose()
         {

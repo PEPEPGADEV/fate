@@ -74,8 +74,11 @@ namespace Fbt.Vfx
             headColorScale = kv.VectorInput("m_vecHeadColorScale", Vector3.One);
             tailColorScale = kv.VectorInput("m_vecTailColorScale", Vector3.One);
             appliesVisibility = behaviorVersion >= 11;
-            HasStaticUniforms &= startFadeSize.IsLiteral && endFadeSize.IsLiteral
-                && headColorScale.IsLiteral && tailColorScale.IsLiteral;
+            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.SizeBounds;
+            if (!headColorScale.IsLiteral || !tailColorScale.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.TrailColors;
+            HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
 
         static float CropScale(ParticleSystem s, Field f, int i)
@@ -99,6 +102,11 @@ namespace Fbt.Vfx
         public void Fill(ParticleSystem s, RenderContext ctx, List<TrailInstance> into)
         {
             into.Clear();
+            FillAppend(s, ctx, into);
+        }
+
+        public void FillAppend(ParticleSystem s, RenderContext ctx, List<TrailInstance> into)
+        {
             var camera = ctx.Camera;
             var scales = EvaluateScales(s, ctx, appliesVisibility);
             if (scales.Radius == 0f) return;
@@ -106,7 +114,13 @@ namespace Fbt.Vfx
             float oneOverDt = ignoreDeltaTime || !usesVerletDelta || s.FrameTime == 0f ? 1f : 1f / s.FrameTime;
             var b = s.Particles;
             int count = b.Count;
-            if (into.Capacity < count) into.Capacity = count;
+            int needed = into.Count + count;
+            if (into.Capacity < needed)
+            {
+                int cap = Math.Max(into.Capacity, 64);
+                while (cap < needed) cap *= 2;
+                into.Capacity = cap;
+            }
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, camera.Location) : null;
             // Inputs evaluate for every particle before the loop, in VRF's order.
@@ -121,6 +135,8 @@ namespace Fbt.Vfx
             for (int i = 0; i < count; i++) scratch[oHeadAlpha + i] = headAlphaScale.Eval(s, i);
 
             var baseSheet = BaseSheet(ctx);
+            bool keepZeroAlpha = UsesOpaqueVertexAlpha;
+            const float minAlpha = 1f / 255f;
             var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
             var prev = b.TryVectors(prevPositionSource); var cPrev = b.ConstantVectors[(int)prevPositionSource];
             var normals = b.TryVectors(Field.Normal); var cNormal = b.ConstantVectors[(int)Field.Normal];
@@ -144,6 +160,13 @@ namespace Fbt.Vfx
                 length *= MathF.Min(1f, s.ParticleAge(i) / MathF.Max(lengthFadeInTime, 1e-9f));
                 length = MathF.Max(minLength, MathF.Min(maxLength, length));
                 float radius = MathF.Min((radii != null ? radii[i] : cRadius) * radiusScale, constrainRadiusToLengthRatio * length);
+                float headRadius = radius * scratch[oHeadTaper + i];
+                float tailRadius = radius * scratch[oTailTaper + i];
+                if (length <= 0f || (headRadius <= 0f && tailRadius <= 0f)) continue;
+                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, Alpha2(s, i), scales);
+                float tailAlpha = Math.Clamp(color.W * scratch[oTailAlpha + i], 0f, 1f);
+                float headAlpha = Math.Clamp(color.W * scratch[oHeadAlpha + i], 0f, 1f);
+                if (!keepZeroAlpha && tailAlpha < minAlpha && headAlpha < minAlpha) continue;
                 var normal = normals != null ? normals[i] : cNormal;
                 var planeNormal = orientation switch
                 {
@@ -160,21 +183,22 @@ namespace Fbt.Vfx
                     if ((yaws != null ? yaws[i] : cYaw) >= MathF.PI) uvScale.X = -uvScale.X;
                     if ((pitches != null ? pitches[i] : cPitch) >= MathF.PI) uvScale.Y = -uvScale.Y;
                 }
-                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, Alpha2(s, i), scales);
                 float sequence = SequenceLane(seq != null ? seq[i] : cSeq, false, baseSheet);
                 into.Add(new TrailInstance
                 {
-                    CenterTailAlpha = new Vector4(center, Math.Clamp(color.W * scratch[oTailAlpha + i], 0f, 1f)),
-                    ColorHead = new Vector4(color.X, color.Y, color.Z, Math.Clamp(color.W * scratch[oHeadAlpha + i], 0f, 1f)),
+                    CenterTailAlpha = new Vector4(center, tailAlpha),
+                    ColorHead = new Vector4(color.X, color.Y, color.Z, headAlpha),
                     UvCrop = uvScale,
-                    AxisU = new Vector4(widthAxis, radius * scratch[oHeadTaper + i]),
-                    AxisV = new Vector4(direction * (length * 0.5f), radius * scratch[oTailTaper + i]),
+                    AxisU = new Vector4(widthAxis, headRadius),
+                    AxisV = new Vector4(direction * (length * 0.5f), tailRadius),
                     SheetInputs = new Vector4(ParticleRandom(s, i), extra1 != null ? extra1[i] : cExtra1, SheetAge(s, i), extra2 != null ? extra2[i] : cExtra2),
                     Sequences = new Vector2(sequence, 0f),
                     FacingAxis = facing,
                 });
             }
         }
+
+        protected override bool OverridesFrameZoom => true;
 
         protected override void DrawUniforms(ParticleSystem s, RenderContext ctx, SpritecardUniforms u)
         {
@@ -184,6 +208,18 @@ namespace Fbt.Vfx
             u.uFrameZoom = Vector2.One;
             u.uTrailHeadColorScale = tst.HeadColor;
             u.uTrailTailColorScale = tst.TailColor;
+        }
+
+        protected override void DrawDynamicUniforms(ParticleSystem s, SpritecardUniforms u, DynamicUniformFlags flags)
+        {
+            if ((flags & DynamicUniformFlags.SizeBounds) != 0)
+                u.uSizeBounds = new Vector4(minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
+            if ((flags & DynamicUniformFlags.TrailColors) != 0)
+            {
+                var tst = s.State<TrailState>(this);
+                u.uTrailHeadColorScale = tst.HeadColor;
+                u.uTrailTailColorScale = tst.TailColor;
+            }
         }
     }
 
@@ -201,7 +237,7 @@ namespace Fbt.Vfx
         public readonly bool DrawAsOpaque;
         protected override bool IsOpaque => DrawAsOpaque;
 
-        sealed class State
+        sealed class State : IReusableState
         {
             public float VOffsetAccumulator, FirstSegmentLength;
             public int FirstParticleId = -1, SegmentOrderCount = -1;
@@ -209,6 +245,30 @@ namespace Fbt.Vfx
             public Node[] Nodes;
             public int[] SegmentOrder;
             public Dictionary<int, int> Repeats, Starts;
+            public void Reset()
+            {
+                VOffsetAccumulator = FirstSegmentLength = 0f;
+                FirstParticleId = SegmentOrderCount = -1;
+                VMapping = new Vector2(0f, 1f);
+                Repeats?.Clear();
+                Starts?.Clear();
+            }
+        }
+
+        static void GrowArray<T>(ref T[] arr, int needed)
+        {
+            if (arr != null && arr.Length >= needed) return;
+            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
+            while (cap < needed) cap *= 2;
+            arr = new T[cap];
+        }
+
+        static void GrowList<T>(List<T> list, int needed)
+        {
+            if (list.Capacity >= needed) return;
+            int cap = Math.Max(list.Capacity, 256);
+            while (cap < needed) cap *= 2;
+            list.Capacity = cap;
         }
 
         public RenderRopes(Kv kv, int behaviorVersion) : base(kv, "materials/particle/base_trail.vtex")
@@ -243,9 +303,11 @@ namespace Fbt.Vfx
             startFadeSize = kv.FloatInput("m_flStartFadeSize", 1000f);
             endFadeSize = kv.FloatInput("m_flEndFadeSize", 2000f);
             appliesVisibility = behaviorVersion >= 11;
-            HasStaticUniforms &= startFadeSize.IsLiteral && endFadeSize.IsLiteral
-                && textureVParamsCp < 0 && scaleVSizeByDist == 0f && scaleVOffsetByDist == 0f
-                && vWorldSize.IsLiteral && vOffset.IsLiteral;
+            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.SizeBounds;
+            if (textureVParamsCp >= 0 || scaleVSizeByDist != 0f || scaleVOffsetByDist != 0f || !vWorldSize.IsLiteral || !vOffset.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.RopeVMapping;
+            HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
 
         bool Splits => (int)splitField >= 0 && splitField != Field.NoneDisabled && Fields.IsScalar(splitField);
@@ -292,7 +354,7 @@ namespace Fbt.Vfx
                 if (data != null)
                     for (int i = 0; i < count; i++) data[i] = new Vector3(i, i * invLast, last);
                 if (!sortBySegmentId) return null;
-                if (st.SegmentOrder == null || st.SegmentOrder.Length < count) st.SegmentOrder = new int[count];
+                GrowArray(ref st.SegmentOrder, count);
                 var ord = st.SegmentOrder;
                 for (int i = 0; i < count; i++) ord[reverse ? last - i : i] = i;
                 st.SegmentOrderCount = count;
@@ -303,7 +365,7 @@ namespace Fbt.Vfx
             var starts = st.Starts ?? (st.Starts = new Dictionary<int, int>());
             repeats.Clear();
             starts.Clear();
-            if (st.SegmentOrder == null || st.SegmentOrder.Length < count) st.SegmentOrder = new int[count];
+            GrowArray(ref st.SegmentOrder, count);
             var order = st.SegmentOrder;
             for (int i = 0; i < count; i++)
             {
@@ -461,14 +523,44 @@ namespace Fbt.Vfx
             return count;
         }
 
+        [ThreadStatic] static RopeVertex[] ropeScratch;
+
+        public bool TryShareGeometry(RenderRopes source, ParticleSystem s, RenderContext ctx)
+        {
+            if (source == null || orientation != source.orientation || orientationField != source.orientationField
+                || minTessellation != source.minTessellation || maxTessellation != source.maxTessellation || tessScale != source.tessScale
+                || useScalar != source.useScalar || (useScalar && (scalarField != source.scalarField || scalarScale != source.scalarScale))
+                || reverse != source.reverse || closedLoop != source.closedLoop || splitField != source.splitField || sortBySegmentId != source.sortBySegmentId
+                || DrawAsOpaque != source.DrawAsOpaque || UsesOpaqueVertexAlpha != source.UsesOpaqueVertexAlpha
+                || ColorBlendType != source.ColorBlendType || Alpha2Field != source.Alpha2Field || appliesVisibility != source.appliesVisibility
+                || Layers[0].HasSheet(ctx) != source.Layers[0].HasSheet(ctx))
+                return false;
+            var aScale = EvaluateScales(s, ctx, appliesVisibility);
+            var bScale = source.EvaluateScales(s, ctx, source.appliesVisibility);
+            if (aScale.Radius != bScale.Radius || aScale.Alpha != bScale.Alpha || aScale.VisibleAlpha != bScale.VisibleAlpha || aScale.Color != bScale.Color)
+                return false;
+            if (TextureV(s) != source.TextureV(s)) return false;
+            s.State<State>(this).VMapping = s.State<State>(source).VMapping;
+            return true;
+        }
+
         /// <summary>VRF RenderRopes.UpdateVertices: four corners per quad.</summary>
         public void Fill(ParticleSystem s, RenderContext ctx, List<RopeVertex> into)
         {
             into.Clear();
+            int n = 0;
+            FillRaw(s, ctx, ref ropeScratch, ref n);
+            if (n == 0) return;
+            GrowList(into, n);
+            for (int i = 0; i < n; i++) into.Add(ropeScratch[i]);
+        }
+
+        public void FillRaw(ParticleSystem s, RenderContext ctx, ref RopeVertex[] items, ref int outCount)
+        {
             int count = s.Particles.Count;
             if (count < 2) return;
             var st = s.State<State>(this);
-            if (st.Nodes == null || st.Nodes.Length < count) st.Nodes = new Node[count];
+            GrowArray(ref st.Nodes, count);
             var nodes = st.Nodes;
             int nodeCount = CollectNodes(s, ctx, st, nodes);
             if (nodeCount < 2) return;
@@ -483,14 +575,14 @@ namespace Fbt.Vfx
             st.VMapping = new Vector2(vOff, invSize);
             bool lengthV = !Layers[0].HasSheet(ctx);
             int maxQuads = Math.Min(MaxQuads, segmentCount * subdivisions);
-            int neededVerts = maxQuads * 4;
-            if (into.Capacity < neededVerts) into.Capacity = neededVerts;
             int quads = 0;
             float arc = scrollRate * s.Age + st.VOffsetAccumulator;
             float stripX = 0f, stripY = 0f, stripZ = 0f;
             float camX = camera.Location.X, camY = camera.Location.Y, camZ = camera.Location.Z;
             bool normalAligned = orientation == ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL;
             bool worldZAligned = orientation == ParticleOrientation.PARTICLE_ORIENTATION_WORLD_Z_ALIGNED;
+            bool skipAlpha = !DrawAsOpaque && !UsesOpaqueVertexAlpha;
+            const float minAlpha = 1f / 255f;
             float invSub = 1f / subdivisions;
             float sysAge = s.Age;
 
@@ -507,12 +599,18 @@ namespace Fbt.Vfx
                 float vStart = arc, vEnd = endsAtFirst ? 0f : arc + segLength;
                 arc += segLength;
                 if (n1.SegmentBits != n2.SegmentBits || segLength == 0f) { stripX = stripY = stripZ = 0f; continue; }
+                if (skipAlpha && n1.Alpha < minAlpha && n2.Alpha < minAlpha) { stripX = stripY = stripZ = 0f; continue; }
                 ref readonly var before = ref nodes[ResolveIndex(seg - 1, nodeCount)];
                 ref readonly var after = ref nodes[ResolveIndex(seg + 2, nodeCount)];
                 ref readonly var n0 = ref (before.SegmentBits == n1.SegmentBits ? ref before : ref n1);
                 ref readonly var n3 = ref (after.SegmentBits == n2.SegmentBits ? ref after : ref n2);
+                float r0 = n0.Radius, r1 = n1.Radius, r2 = n2.Radius, r3 = n3.Radius;
+                if (r1 <= 0f && r2 <= 0f && r0 <= 0f && r3 <= 0f) { stripX = stripY = stripZ = 0f; continue; }
                 if (!lengthV) { vStart = 0f; vEnd = 0f; }
                 else if (useScalar) { vStart = n1.Scalar; vEnd = n2.ParticleIndex == 0 ? n1.Scalar : n2.Scalar; }
+
+                int segQuads = Math.Min(subdivisions, maxQuads - quads);
+                GrowArray(ref items, outCount + segQuads * 4);
 
                 // Scalar Catmull-Rom polynomial coefficients precomputed once per segment (avoids Mono Vector3 call overhead).
                 float p0x = n0.Position.X, p0y = n0.Position.Y, p0z = n0.Position.Z;
@@ -526,7 +624,6 @@ namespace Fbt.Vfx
                 float c3y = 3f * p1y - p0y - 3f * p2y + p3y;
                 float c3z = 3f * p1z - p0z - 3f * p2z + p3z;
 
-                float r0 = n0.Radius, r1 = n1.Radius, r2 = n2.Radius, r3 = n3.Radius;
                 float rc0 = 2f * r1, rc1 = r2 - r0, rc2 = 2f * r0 - 5f * r1 + 4f * r2 - r3, rc3 = 3f * r1 - r0 - 3f * r2 + r3;
 
                 float o1x = n1.Orientation.X, o1y = n1.Orientation.Y, o1z = n1.Orientation.Z;
@@ -578,30 +675,27 @@ namespace Fbt.Vfx
                     float pRx = prevWx * prevR, pRy = prevWy * prevR, pRz = prevWz * prevR;
                     float cRx = curWx * curR, cRy = curWy * curR, cRz = curWz * curR;
 
-                    into.Add(new RopeVertex
-                    {
-                        Position = new Vector3(prevPx - pRx, prevPy - pRy, prevPz - pRz),
-                        Color = prevColor, SheetInputs = sheetInputs, CornerV = new Vector3(-1f, startY, v0),
-                        RotationRadius = prevRotRad, WidthAxis = new Vector3(-prevWx, -prevWy, -prevWz), FacingAxis = prevFacing, SegmentAlphaRadius = segAlphaRadius,
-                    });
-                    into.Add(new RopeVertex
-                    {
-                        Position = new Vector3(curPx - cRx, curPy - cRy, curPz - cRz),
-                        Color = curColor, SheetInputs = sheetInputs, CornerV = new Vector3(-1f, endY, v1),
-                        RotationRadius = curRotRad, WidthAxis = new Vector3(-curWx, -curWy, -curWz), FacingAxis = curFacing, SegmentAlphaRadius = segAlphaRadius,
-                    });
-                    into.Add(new RopeVertex
-                    {
-                        Position = new Vector3(curPx + cRx, curPy + cRy, curPz + cRz),
-                        Color = curColor, SheetInputs = sheetInputs, CornerV = new Vector3(1f, endY, v1),
-                        RotationRadius = curRotRad, WidthAxis = new Vector3(curWx, curWy, curWz), FacingAxis = curFacing, SegmentAlphaRadius = segAlphaRadius,
-                    });
-                    into.Add(new RopeVertex
-                    {
-                        Position = new Vector3(prevPx + pRx, prevPy + pRy, prevPz + pRz),
-                        Color = prevColor, SheetInputs = sheetInputs, CornerV = new Vector3(1f, startY, v0),
-                        RotationRadius = prevRotRad, WidthAxis = new Vector3(prevWx, prevWy, prevWz), FacingAxis = prevFacing, SegmentAlphaRadius = segAlphaRadius,
-                    });
+                    int w = outCount;
+                    ref var rv0 = ref items[w];
+                    rv0.Position = new Vector3(prevPx - pRx, prevPy - pRy, prevPz - pRz);
+                    rv0.Color = prevColor; rv0.SheetInputs = sheetInputs; rv0.CornerV = new Vector3(-1f, startY, v0);
+                    rv0.RotationRadius = prevRotRad; rv0.WidthAxis = new Vector3(-prevWx, -prevWy, -prevWz); rv0.FacingAxis = prevFacing; rv0.SegmentAlphaRadius = segAlphaRadius;
+
+                    ref var rv1 = ref items[w + 1];
+                    rv1.Position = new Vector3(curPx - cRx, curPy - cRy, curPz - cRz);
+                    rv1.Color = curColor; rv1.SheetInputs = sheetInputs; rv1.CornerV = new Vector3(-1f, endY, v1);
+                    rv1.RotationRadius = curRotRad; rv1.WidthAxis = new Vector3(-curWx, -curWy, -curWz); rv1.FacingAxis = curFacing; rv1.SegmentAlphaRadius = segAlphaRadius;
+
+                    ref var rv2 = ref items[w + 2];
+                    rv2.Position = new Vector3(curPx + cRx, curPy + cRy, curPz + cRz);
+                    rv2.Color = curColor; rv2.SheetInputs = sheetInputs; rv2.CornerV = new Vector3(1f, endY, v1);
+                    rv2.RotationRadius = curRotRad; rv2.WidthAxis = new Vector3(curWx, curWy, curWz); rv2.FacingAxis = curFacing; rv2.SegmentAlphaRadius = segAlphaRadius;
+
+                    ref var rv3 = ref items[w + 3];
+                    rv3.Position = new Vector3(prevPx + pRx, prevPy + pRy, prevPz + pRz);
+                    rv3.Color = prevColor; rv3.SheetInputs = sheetInputs; rv3.CornerV = new Vector3(1f, startY, v0);
+                    rv3.RotationRadius = prevRotRad; rv3.WidthAxis = new Vector3(prevWx, prevWy, prevWz); rv3.FacingAxis = prevFacing; rv3.SegmentAlphaRadius = segAlphaRadius;
+                    outCount = w + 4;
 
                     quads++;
                     prevPx = curPx; prevPy = curPy; prevPz = curPz; prevR = curR;
@@ -656,6 +750,8 @@ namespace Fbt.Vfx
             stripX = wx; stripY = wy; stripZ = wz;
         }
 
+        protected override bool OverridesFrameZoom => true;
+
         protected override void DrawUniforms(ParticleSystem s, RenderContext ctx, SpritecardUniforms u)
         {
             SizeClampAndFade(u, enableFadingAndClamping, minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
@@ -666,19 +762,12 @@ namespace Fbt.Vfx
             u.Opaque = DrawAsOpaque;
         }
 
-        internal static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        protected override void DrawDynamicUniforms(ParticleSystem s, SpritecardUniforms u, DynamicUniformFlags flags)
         {
-            float t2 = t * t, t3 = t2 * t;
-            return 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
+            if ((flags & DynamicUniformFlags.SizeBounds) != 0)
+                u.uSizeBounds = new Vector4(minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
+            if ((flags & DynamicUniformFlags.RopeVMapping) != 0)
+                u.uRopeVMapping = s.State<State>(this).VMapping;
         }
-
-        static float CatmullRom(float p0, float p1, float p2, float p3, float t)
-        {
-            float t2 = t * t, t3 = t2 * t;
-            return 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
-        }
-
-        static Vector3 CatmullRomTangent(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t) =>
-            0.5f * ((p2 - p0) + 2f * (2f * p0 - 5f * p1 + 4f * p2 - p3) * t + 3f * (3f * p1 - p0 - 3f * p2 + p3) * t * t);
     }
 }

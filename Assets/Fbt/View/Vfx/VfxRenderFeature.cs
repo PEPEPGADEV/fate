@@ -32,7 +32,10 @@ namespace Fbt.View
                 data.Globals = globals;
                 builder.SetRenderAttachment(resources.activeColorTexture, 0);
                 builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
-                builder.UseAllGlobalTextures(true);
+                if (VfxPlayer.WantsSceneDepth && resources.cameraDepthTexture.IsValid())
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                if (VfxPlayer.WantsSceneColor && resources.cameraOpaqueTexture.IsValid())
+                    builder.UseTexture(resources.cameraOpaqueTexture, AccessFlags.Read);
                 builder.AllowGlobalStateModification(true);
                 builder.AllowPassCulling(false);
                 builder.SetRenderFunc((Data d, RasterGraphContext ctx) =>

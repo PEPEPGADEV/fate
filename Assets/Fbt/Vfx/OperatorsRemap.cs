@@ -484,6 +484,7 @@ namespace Fbt.Vfx
         // The renderer's pose needs no camera: Fill reads the view only for visibility scales.
         static readonly RenderContext NoView = new RenderContext();
         [ThreadStatic] static System.Collections.Generic.List<ModelInstance> instances;
+        public override bool UsesControlPointModel => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {

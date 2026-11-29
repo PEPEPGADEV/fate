@@ -71,7 +71,7 @@ namespace Fbt.Vfx
     }
 
     // Shared per control point: the first function at an age chooses the set, as HitBoxCache does in VRF.
-    sealed class ModelHitboxCache
+    sealed class ModelHitboxCache : IReusableState
     {
         static readonly object[] keys = Keys();
         static object[] Keys() { var k = new object[ParticleSystem.MaxControlPoints]; for (int i = 0; i < k.Length; i++) k[i] = new object(); return k; }
@@ -80,6 +80,7 @@ namespace Fbt.Vfx
         public float Time = -1f, PreviousTime = -1f, TotalVolume;
         Matrix4x4[] pose = Array.Empty<Matrix4x4>();
         public bool Stable => Count > 0 && Count == PreviousCount;
+        public void Reset() { Count = PreviousCount = RestartGeneration = 0; Time = PreviousTime = -1f; TotalVolume = 0f; }
 
         public static ModelHitboxCache Refresh(ParticleSystem s, int cp, string set, bool bones, bool volumes = false)
         {

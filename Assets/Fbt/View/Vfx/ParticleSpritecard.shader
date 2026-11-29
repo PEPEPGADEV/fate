@@ -747,7 +747,7 @@ Shader "Fbt/ParticleSpritecard"
                 float3 mod2xBias = (layer == 0 && I(uBlendMode) == BLEND_MODE_MOD2X) ? MOD2X_BASE_BIAS : 0.0;
                 float4 texel = SampleLayer(layer, uv);
                 texel.rgb -= mod2xBias;
-                if (uBlendFrames < 0.5 || layer >= 2) return texel;
+                if (uBlendFrames < 0.5 || layer >= 2 || frameBlend <= 0.0) return texel;
                 float4 nextFrame = SampleLayer(layer, uvNext);
                 nextFrame.rgb -= mod2xBias;
                 if (layer == 0 && uMaxLuminanceFrameBlend > 0.5)

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using Fbt.Vfx;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -107,6 +106,7 @@ namespace Fbt.View
             public int LocalStart;
             public int LocalCount;
             public int VertexCount;
+            public byte Worker;
             public bool ScreenSpace;
         }
 
@@ -136,6 +136,15 @@ namespace Fbt.View
                 return start;
             }
 
+            public int AppendSlice(List<T> src, int srcOffset, int n)
+            {
+                int start = Count;
+                EnsureCapacity(start + n);
+                src.CopyTo(srcOffset, Items, start, n);
+                Count = start + n;
+                return start;
+            }
+
             public int AppendSlice(FastList<T> src, int srcOffset, int n)
             {
                 int start = Count;
@@ -146,22 +155,34 @@ namespace Fbt.View
             }
         }
 
-        /// <summary>Per-effect reusable fill workspace so independent effects can fill in parallel without locking.</summary>
-        sealed class EffectFill
+        struct FillNode
+        {
+            public int EffectIndex;
+            public ParticleSystem System;
+            public float Alpha;
+            public bool Heavy;
+        }
+
+        /// <summary>Per-worker reusable fill workspace (at most MaxWorkerSlots instances instead of one per node).</summary>
+        sealed class WorkerFill
         {
             public readonly RenderContext Context = new RenderContext { SheetOf = VfxLibrary.SheetFunc };
-            public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
-            public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
+            public readonly List<CardInstance> Cards = new List<CardInstance>();
+            public readonly List<TrailInstance> Trails = new List<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
-            public readonly List<CardInstance> TempCards = new List<CardInstance>();
-            public readonly List<TrailInstance> TempTrails = new List<TrailInstance>();
-            public readonly List<RopeVertex> TempRopes = new List<RopeVertex>();
-            public readonly List<FilledDraw> Draws = new List<FilledDraw>();
+
+            public void Clear()
+            {
+                Cards.Clear();
+                Trails.Clear();
+                Ropes.Clear();
+            }
         }
 
         struct BatchSlice
         {
-            public EffectFill Fill;
+            public int NodeIndex;
+            public byte Worker;
             public int LocalStart;
             public int LocalCount;
         }
@@ -185,6 +206,13 @@ namespace Fbt.View
             public byte Variant;
         }
 
+        sealed class DynamicBlockPool
+        {
+            public Texture2D BaseTexture;
+            public int Used;
+            public readonly List<StaticBatchEntry> Entries = new List<StaticBatchEntry>();
+        }
+
         /// <summary>Per-camera shared streaming buffers (3 buffers total instead of one per renderer).</summary>
         sealed class CameraBatch
         {
@@ -193,16 +221,10 @@ namespace Fbt.View
             public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
-            public readonly List<MaterialPropertyBlock> WorldBlocks = new List<MaterialPropertyBlock>();
             public readonly List<MaterialPropertyBlock> ScreenBlocks = new List<MaterialPropertyBlock>();
             public readonly Dictionary<SpriteCard, StaticBatchEntry> StaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
+            public readonly Dictionary<SpriteCard, DynamicBlockPool> DynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
             public readonly List<DrawCall> Draws = new List<DrawCall>();
-
-            public MaterialPropertyBlock WorldBlock(int index)
-            {
-                while (WorldBlocks.Count <= index) WorldBlocks.Add(new MaterialPropertyBlock());
-                return WorldBlocks[index];
-            }
 
             public MaterialPropertyBlock ScreenBlock(int index)
             {
@@ -217,6 +239,7 @@ namespace Fbt.View
                 RopeBuffer?.Release(); RopeBuffer = null;
                 BoundSheet = null;
                 StaticBlocks.Clear();
+                DynamicBlocks.Clear();
             }
         }
 
@@ -319,12 +342,19 @@ namespace Fbt.View
         readonly Dictionary<(int, int, int, int, int, int), Material> materials = new Dictionary<(int, int, int, int, int, int), Material>();
         readonly List<(float distance, Effect effect)> order = new List<(float, Effect)>();
         readonly List<(Effect effect, float alpha)> visibleEffects = new List<(Effect, float)>();
-        readonly List<EffectFill> fillPool = new List<EffectFill>();
+        readonly List<FillNode> fillNodes = new List<FillNode>();
+        readonly List<WorkerFill> workerFills = new List<WorkerFill>();
+        readonly List<List<FilledDraw>> nodeDraws = new List<List<FilledDraw>>();
+        float currentStepDt;
+        RenderView currentView, currentScreenView;
+        MapWorld cachedGroundMap;
+        Func<float, float, float> cachedGroundHeight;
         const int MaxPooledPerDef = 48;
 
         readonly Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>> systemPool = new Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>>();
         readonly HashSet<ParticleSystemDefinition> precachedDefs = new HashSet<ParticleSystemDefinition>();
         readonly Dictionary<SpriteCard, BatchGroup> activeBatchMap = new Dictionary<SpriteCard, BatchGroup>();
+        readonly Dictionary<(int, int), int> sharedRopeStarts = new Dictionary<(int, int), int>();
         readonly List<BatchGroup> activeBatches = new List<BatchGroup>();
         readonly List<BatchGroup> batchGroupPool = new List<BatchGroup>();
         readonly List<(int effectIndex, FilledDraw draw)> unbatchedDraws = new List<(int, FilledDraw)>();
@@ -361,6 +391,7 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            DisposeWorkers();
             modelDrawer?.Dispose();
             foreach (var batch in batches.Values) batch.Release();
             batches.Clear();
@@ -371,15 +402,21 @@ namespace Fbt.View
             retiredSheets.Clear();
             systemPool.Clear();
             precachedDefs.Clear();
+            cachedGroundMap = null;
+            cachedGroundHeight = null;
             if (instance == this) instance = null;
         }
 
         /// <summary>Preloads an effect tree's definitions, textures, gradients, sprite sheets, materials and one pooled system.</summary>
-        public static void Precache(string path)
+        public static void Precache(string path) => Precache(path, 1);
+
+        /// <summary>Preloads an effect tree and prewarms up to <paramref name="count"/> pooled system instances.</summary>
+        public static void Precache(string path, int count)
         {
-            if (instance == null || string.IsNullOrEmpty(path)) return;
-            instance.PrecacheOne(path);
+            if (instance == null || string.IsNullOrEmpty(path) || count <= 0) return;
+            instance.PrecacheOne(path, count);
             instance.UploadSheetCache();
+            instance.PrewarmMainCameraBatch(count >= 16);
         }
 
         /// <summary>Preloads a batch of effects (e.g. a hero's loadout) and uploads the sheet cache once at the end.</summary>
@@ -390,19 +427,70 @@ namespace Fbt.View
             foreach (var path in paths)
             {
                 if (string.IsNullOrEmpty(path)) continue;
-                instance.PrecacheOne(path);
+                instance.PrecacheOne(path, 1);
                 any = true;
             }
-            if (any) instance.UploadSheetCache();
+            if (any)
+            {
+                instance.UploadSheetCache();
+                instance.PrewarmMainCameraBatch(false);
+            }
         }
 
-        void PrecacheOne(string path)
+        void PrewarmMainCameraBatch(bool heavyBurst)
+        {
+            EnsureWorkers();
+            while (workerFills.Count < MaxWorkerSlots) workerFills.Add(new WorkerFill());
+            int workerRopeCap = heavyBurst ? 32768 : 4096;
+            for (int w = 0; w < workerFills.Count; w++)
+            {
+                if (workerFills[w].Cards.Capacity < 512) workerFills[w].Cards.Capacity = 512;
+                if (workerFills[w].Trails.Capacity < 128) workerFills[w].Trails.Capacity = 128;
+                workerFills[w].Ropes.EnsureCapacity(workerRopeCap);
+            }
+            int targetNodes = heavyBurst ? 1024 : 128;
+            while (nodeDraws.Count < targetNodes) nodeDraws.Add(new List<FilledDraw>(4));
+
+            var cam = Camera.main;
+            if (cam == null) return;
+            if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
+            int cardCap = heavyBurst ? 16384 : 2048;
+            int ropeCap = heavyBurst ? 262144 : 16384;
+            batch.Cards.EnsureCapacity(cardCap);
+            batch.Trails.EnsureCapacity(1024);
+            batch.Ropes.EnsureCapacity(ropeCap);
+            if (batch.CardBuffer == null || batch.CardBuffer.count < cardCap)
+            {
+                batch.CardBuffer?.Release();
+                batch.CardBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cardCap, CardStride);
+            }
+            if (batch.TrailBuffer == null) batch.TrailBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1024, TrailStride);
+            if (batch.RopeBuffer == null || batch.RopeBuffer.count < ropeCap)
+            {
+                batch.RopeBuffer?.Release();
+                batch.RopeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, ropeCap, RopeStride);
+            }
+        }
+
+        void PrecacheOne(string path, int count)
         {
             var def = VfxLibrary.Definition(path);
-            if (def == null || !precachedDefs.Add(def)) return;
-            PrewarmDefinition(def);
+            if (def == null) return;
+            if (precachedDefs.Add(def)) PrewarmDefinition(def);
             if (!systemPool.TryGetValue(def, out var pool)) systemPool[def] = pool = new Stack<ParticleSystem>();
-            if (pool.Count == 0) pool.Push(new ParticleSystem(def, seed++));
+            int target = Mathf.Min(count, MaxPooledPerDef);
+            while (pool.Count < target)
+            {
+                var sys = new ParticleSystem(def, seed++);
+                if (!def.NeedsMainThreadStep)
+                {
+                    sys.Step(1f / 60f);
+                    if (target > 1) sys.Step(0.15f);
+                    sys.ClearControlPointModels();
+                    sys.Reset(seed++);
+                }
+                pool.Push(sys);
+            }
         }
 
         void PrewarmDefinition(ParticleSystemDefinition def)
@@ -460,8 +548,16 @@ namespace Fbt.View
                 sys = new ParticleSystem(def, nextSeed);
             }
             var effect = new Effect(sys);
-            if (MapWorld.Current != null)
-                sys.SetGroundHeight(MapWorld.Current.GroundHeightSim);
+            var map = MapWorld.Current;
+            if (map != null)
+            {
+                if (instance.cachedGroundMap != map)
+                {
+                    instance.cachedGroundMap = map;
+                    instance.cachedGroundHeight = map.GroundHeightSim;
+                }
+                sys.SetGroundHeight(instance.cachedGroundHeight);
+            }
             effect.System.SetControlPoint(0, boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation));
             instance.effects.Add(effect);
             return effect;
@@ -471,7 +567,6 @@ namespace Fbt.View
         {
             var sys = effect.System;
             sys.SetGroundHeight(null);
-            if (sys.Definition.NeedsMainThreadStep) modelDrawer.Release(sys);
             sys.ClearControlPointModels();
             if (!systemPool.TryGetValue(sys.Definition, out var pool))
                 systemPool[sys.Definition] = pool = new Stack<ParticleSystem>();
@@ -508,6 +603,13 @@ namespace Fbt.View
             var left = Direction(rotation * Vector3.up);
             var up = Direction(rotation * Vector3.forward);
             return new ControlPoint { Position = ToSource(position), Forward = forward, Left = left, Up = up };
+        }
+
+        void StepParallelAt(int index)
+        {
+            var ef = parallelStep[index];
+            ef.System.Step(currentStepDt * ef.TimeScale);
+            if (!ef.System.IsFinished) UpdateBounds(ef);
         }
 
         void LateUpdate()
@@ -549,10 +651,11 @@ namespace Fbt.View
                 }
                 if (dt > 0f)
                 {
-                    if (effect.System.Definition.NeedsMainThreadStep) mainThreadStep.Add(effect);
+                    var def = effect.System.Definition;
+                    if (def.NeedsMainThreadStep) mainThreadStep.Add(effect);
                     else
                     {
-                        SnapshotBoundModels(effect.System);
+                        if (def.UsesControlPointModel) SnapshotBoundModels(effect.System);
                         parallelStep.Add(effect);
                     }
                 }
@@ -560,36 +663,38 @@ namespace Fbt.View
 
             if (dt > 0f)
             {
-                if (parallelStep.Count >= 4)
-                    Parallel.For(0, parallelStep.Count, i => { var ef = parallelStep[i]; ef.System.Step(dt * ef.TimeScale); });
-                else
-                    for (int i = 0; i < parallelStep.Count; i++) { var ef = parallelStep[i]; ef.System.Step(dt * ef.TimeScale); }
+                currentStepDt = dt;
+                if (parallelStep.Count >= 4) RunParallel(ParallelJob.Step, parallelStep.Count, 1);
+                else for (int i = 0; i < parallelStep.Count; i++) StepParallelAt(i);
 
                 for (int i = 0; i < snapshottedModels.Count; i++) snapshottedModels[i].EndFrame();
-                for (int i = 0; i < mainThreadStep.Count; i++) { var ef = mainThreadStep[i]; ef.System.Step(dt * ef.TimeScale); }
+                for (int i = 0; i < mainThreadStep.Count; i++)
+                {
+                    var ef = mainThreadStep[i];
+                    ef.System.Step(dt * ef.TimeScale);
+                    if (!ef.System.IsFinished) UpdateBounds(ef);
+                }
             }
 
             bool depth = false, color = false;
             Camera mainCam = null;
             bool fetchedCam = false;
+            modelDrawer.BeginFrame();
             for (int e = effects.Count - 1; e >= 0; e--)
             {
                 var effect = effects[e];
                 if (dt > 0f && effect.System.IsFinished) effect.Destroyed = true;
-                if (effect.Destroyed)
-                {
-                    RecycleEffect(effect);
-                    effects.RemoveAt(e);
-                    continue;
-                }
-                UpdateBounds(effect);
-                Wants(effect.System, ref depth, ref color);
-                if (effect.System.Definition.NeedsMainThreadStep)
+                if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
+                if (dt == 0f) UpdateBounds(effect);
+                var def = effect.System.Definition;
+                if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
+                if (def.NeedsMainThreadStep)
                 {
                     if (!fetchedCam) { mainCam = Camera.main; fetchedCam = true; }
                     DrawModels(effect, mainCam);
                 }
             }
+            modelDrawer.EndFrame();
             WantsSceneDepth = depth;
             WantsSceneColor = color;
         }
@@ -626,9 +731,14 @@ namespace Fbt.View
 
         static void Wants(ParticleSystem s, ref bool depth, ref bool color)
         {
+            if (s.Disabled) return;
             var renderers = s.Definition.Renderers;
             for (int i = 0; i < renderers.Count; i++)
-                if (renderers[i] is SpriteCard card) { depth |= card.WantsSceneDepth; color |= card.WantsSceneColor; }
+                if (renderers[i] is SpriteCard card && (card.WantsSceneDepth || card.WantsSceneColor) && card.Draws(s))
+                {
+                    depth |= card.WantsSceneDepth;
+                    color |= card.WantsSceneColor;
+                }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++) Wants(children[i], ref depth, ref color);
         }

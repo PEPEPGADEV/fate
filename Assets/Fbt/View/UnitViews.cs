@@ -682,7 +682,11 @@ namespace Fbt.View
             }
             entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
             if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
-            if (precachedLoadouts.Add(loadout ?? "")) VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
+            if (precachedLoadouts.Add(loadout ?? ""))
+            {
+                VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
+                if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
+            }
             // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
             // Created by ChatGPT/Codex: keep the Dota 3D cue local to each hero without dash Doppler shifts.

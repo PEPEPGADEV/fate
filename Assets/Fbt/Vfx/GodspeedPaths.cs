@@ -199,10 +199,11 @@ namespace Fbt.Vfx
     {
         readonly ParticlePath path;
         readonly bool pairs, v2;
-        sealed class State
+        sealed class State : IReusableState
         {
             public readonly (Vector3 start, Vector3 mid, Vector3 end)?[] Previous = new (Vector3, Vector3, Vector3)?[ParticleSystem.MaxControlPoints];
             public readonly (Vector3 start, Vector3 mid, Vector3 end)?[] Current = new (Vector3, Vector3, Vector3)?[ParticleSystem.MaxControlPoints];
+            public void Reset() => Array.Clear(Previous, 0, Previous.Length);
         }
         public LockToSavedSequentialPath(Kv kv, bool version2) : base(kv)
         { path = new ParticlePath(kv); pairs = kv.Bool("m_bCPPairs"); v2 = version2; if (v2 && Math.Abs(path.End - path.Start) <= 1) pairs = false; }

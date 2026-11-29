@@ -83,10 +83,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   graphics with Play-exit restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts
   the 8-tab modal and `MusicPanelView`.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
-  `DuelTopBar`, `MatchMenu`, hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
-  HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), `BlackMarketPanel`, and `UnitBars`,
-  projects ground/overhead overlays in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
-  (0.1–1.0 slow motion). Details: docs/API_INDEX.md, docs/ABILITIES.md.
+  `DuelTopBar`, `HudMinimap` (bottom-left Fuyuki zone switcher, markers, LMB pan / RMB move),
+  `MatchMenu`, hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs, HeroPanel.Economy.cs,
+  HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`: `ChamferFrame`,
+  `GradientBar`, `SealPipsView`), `BlackMarketPanel`, and `UnitBars`, projects ground/overhead
+  overlays in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed` (0.1–1.0 slow motion).
+  Details: docs/API_INDEX.md, docs/ABILITIES.md.
 
 ## Models & Data (`Assets/Art`, `Assets/Data`, `Assets/Fbt/Tools/Editor`)
 

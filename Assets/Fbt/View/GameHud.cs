@@ -37,10 +37,11 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, controlsPanel, worldOverlay, roundZoneBar, matchVictory;
-        Label clock, roundLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
+        VisualElement root, controlsPanel, worldOverlay, roundZoneBar, matchVictory, bottomDock;
+        Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
+        HudMinimap minimap;
         MatchMenu menu;
         SettingsMenu settingsMenu;
         HeroPanel hero;
@@ -52,7 +53,7 @@ namespace Fbt.View
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
-        bool shownNoTimeLimit, shownZoneContested, victoryShown;
+        bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode;
         float fpsTimer;
         int fpsFrames;
 
@@ -118,6 +119,8 @@ namespace Fbt.View
 
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
+            phaseLabel = root.Q<Label>("phase-label");
+            goalLabel = root.Q<Label>("goal-label");
             roundZoneBar = root.Q("round-zone-bar");
             zoneAlly = root.Q<Label>("zone-ally");
             zoneEnemy = root.Q<Label>("zone-enemy");
@@ -132,6 +135,9 @@ namespace Fbt.View
             controlsAbilities = root.Q<Label>("controls-abilities");
             controlsAttack = root.Q<Label>("controls-attack");
             controlsSwitch = root.Q<Label>("controls-switch");
+            bottomDock = root.Q("bottom-dock");
+
+            ChamferFrame.Attach(root.Q("duel-frame"), cut: 12f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
 
             var settings = GameSettings.Current;
             settings.ApplyAudio(Application.isFocused);
@@ -139,6 +145,7 @@ namespace Fbt.View
 
             settingsMenu = new SettingsMenu(root, settings, Camera.main);
             topBar = new DuelTopBar(root, net);
+            minimap = new HudMinimap(root, net, playerInput);
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
@@ -194,6 +201,7 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            minimap?.Dispose();
             if (runtimePanelSettings != null)
                 Destroy(runtimePanelSettings);
         }
@@ -442,8 +450,33 @@ namespace Fbt.View
             var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
             UpdateRoundHud(world, own);
             topBar?.Update(world, remote, own);
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking);
             hero.Update(world, own, controlled, suppressTooltip: LobbyBlocking);
             blackMarket?.Update(world, own);
+            AdjustBottomDockLayout();
+        }
+
+        void AdjustBottomDockLayout()
+        {
+            if (bottomDock == null || root == null) return;
+            var hudRect = root.Q("hud-root")?.contentRect ?? root.contentRect;
+            float dockW = bottomDock.resolvedStyle.width;
+            if (hudRect.width <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
+
+            float centeredX = (hudRect.width - dockW) * 0.5f;
+            float minLeft = 16f;
+            var mapEl = minimap?.Root;
+            if (mapEl != null && mapEl.style.display != DisplayStyle.None)
+            {
+                float mapW = mapEl.resolvedStyle.width;
+                if (!float.IsNaN(mapW) && mapW > 0f)
+                    minLeft = Mathf.Max(minLeft, 16f + mapW + 12f);
+            }
+
+            float maxLeft = Mathf.Max(16f, hudRect.width - dockW - 16f);
+            float targetX = centeredX < minLeft ? Mathf.Min(minLeft, maxLeft) : centeredX;
+            bottomDock.style.left = Mathf.Round(targetX);
+            bottomDock.style.translate = new Translate(0f, 0f);
         }
 
         void UpdateRoundHud(Simulation world, Unit own)
@@ -451,13 +484,16 @@ namespace Fbt.View
             if (world == null || !world.Rounds.Enabled)
             {
                 long seconds = world != null ? (long)(world.Tick * (double)Simulation.TickDt) : 0;
-                if (seconds != shownSeconds || shownRoundNumber != 0 || shownNoTimeLimit)
+                if (seconds != shownSeconds || shownRoundNumber != 0 || shownNoTimeLimit || shownMatchMode)
                 {
                     shownSeconds = seconds;
                     shownRoundNumber = 0;
                     shownNoTimeLimit = false;
-                    clock.text = $"{seconds / 60:00}:{seconds % 60:00}";
-                    if (roundLabel != null) roundLabel.text = "ДУЭЛЬ";
+                    shownMatchMode = false;
+                    clock.text = $"{seconds / 60}:{seconds % 60:00}";
+                    if (roundLabel != null) roundLabel.text = "МАТЧ";
+                    if (phaseLabel != null) phaseLabel.text = "ДУЭЛЬ";
+                    if (goalLabel != null) goalLabel.style.display = DisplayStyle.None;
                 }
                 if (roundZoneBar != null) roundZoneBar.style.display = DisplayStyle.None;
                 if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
@@ -470,10 +506,17 @@ namespace Fbt.View
             var rounds = world.Rounds;
             int ownTeam = own?.Team ?? 0;
 
-            if (rounds.RoundNumber != shownRoundNumber)
+            if (rounds.RoundNumber != shownRoundNumber || !shownMatchMode)
             {
                 shownRoundNumber = rounds.RoundNumber;
+                shownMatchMode = true;
                 if (roundLabel != null) roundLabel.text = $"РАУНД {rounds.RoundNumber}";
+                if (phaseLabel != null) phaseLabel.text = rounds.MatchEnded ? "КОНЕЦ МАТЧА" : "БОЙ";
+                if (goalLabel != null)
+                {
+                    goalLabel.text = $"победа — {RoundState.RoundWinTarget} очков";
+                    goalLabel.style.display = DisplayStyle.Flex;
+                }
             }
 
             if (rounds.RoundNumber > 0 && rounds.RoundNumber != lastSkyRound)

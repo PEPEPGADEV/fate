@@ -325,7 +325,13 @@ namespace Fbt.Vfx
         readonly bool lockRotation;
         readonly VectorInput componentScale;
         readonly Field output, outputPrev;
-        sealed class State { public Vector3 PreviousPosition = new Vector3(float.MaxValue); public Matrix4x4 Previous = Matrix4x4.Identity; }
+        sealed class State : IReusableState
+        {
+            public Vector3 PreviousPosition = new Vector3(float.MaxValue);
+            public Matrix4x4 Previous = Matrix4x4.Identity;
+            public float[] Windows;
+            public void Reset() { PreviousPosition = new Vector3(float.MaxValue); Previous = Matrix4x4.Identity; }
+        }
 
         public PositionLock(Kv kv) : base(kv)
         {
@@ -348,7 +354,7 @@ namespace Fbt.Vfx
             outputPrev = kv.Field("m_nFieldOutputPrev", Field.PositionPrevious);
         }
 
-        public override void Restart(ParticleSystem s) => s.ResetState(this);
+        public override void Restart(ParticleSystem s) => s.State<State>(this).Reset();
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -380,7 +386,13 @@ namespace Fbt.Vfx
             if (!alwaysLocked)
             {
                 // VRF draws the window ends anew every frame (its thread generator), per particle.
-                windows = new float[b.Count];
+                if (st.Windows == null || st.Windows.Length < b.Count)
+                {
+                    int cap = st.Windows == null ? 64 : st.Windows.Length * 2;
+                    while (cap < b.Count) cap *= 2;
+                    st.Windows = new float[cap];
+                }
+                windows = st.Windows;
                 for (int i = 0; i < b.Count; i++)
                 {
                     float st0 = PMath.Lerp(startMin, startMax, MathF.Pow(s.Random.Next01(), startExp));

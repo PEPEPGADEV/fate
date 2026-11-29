@@ -290,12 +290,21 @@ entry. Read before re-opening a settled question.
   in per-field arrays; Burst for hot operators if profiling asks. Rendering is on the GPU
   as usual. (GPU simulation: wins only at 100k+ particles; parent/child spawning, ordered
   trails, bone-bound control points and per-effect operator stacks are hard there.)
-- 2026-11-27 — Keep our own C# particle runtime and optimize it in place (shared streaming
-  buffers, Parallel.For on `ParticleSystem.Step` and Fill, `ParticleSystem.Reset` pooling,
-  frustum culling, cached static property blocks with global per-draw record offsets, and
-  batching commutative `SpriteCard.CanBatch` (ADD/LIGHTEN) draws after non-commutative
-  ALPHA/MOD2X draws so interleaved multi-instance effects like Zenitsu G lightning merge) rather
-  than wrapping ValveResourceFormat's renderer DLL. VRF's renderer targets OpenGL/Silk.NET
+- 2026-11-29 — Keep our own C# particle runtime and optimize it in place (shared streaming
+  buffers, persistent zero-alloc worker pool in `VfxPlayer.Workers.cs` with per-worker fill
+  workspaces for `ParticleSystem.Step` and Fill, `ParticleSystem.Reset` pooling with
+  multi-instance `VfxPlayer.Precache` warmup for burst effects like Zenitsu G lightning,
+  invisible/zero-radius ribbon segment culling and sibling `RenderRopes.TryShareGeometry`
+  deduplication, frustum culling, cached static property blocks plus partial dynamic updates via
+  `SpriteCard.DynamicUniforms` / `SpriteCard.UpdateDynamicUniforms`, conditional RenderGraph
+  depth/opaque texture bindings in `VfxRenderFeature`, and batching commutative
+  `SpriteCard.CanBatch` (ADD/LIGHTEN) draws after non-commutative ALPHA/MOD2X draws so
+  interleaved multi-instance effects like Zenitsu G lightning merge) rather
+  than wrapping ValveResourceFormat's renderer DLL. (Rejected: .NET Parallel.For on Mono —
+  allocated Task state and suffered 1–2 ms ThreadPool wakeup stalls; per-node EffectFill
+  pool — ballooned across 745 shifting nodes during 35-strike Zenitsu G; cross-effect ALPHA
+  batching or baking overbright into vertex color — breaks `m_flDepthSortBias` / back-to-front
+  layering and gamma-2.2 shading.) VRF's renderer targets OpenGL/Silk.NET
   on its own scene graph and has the same single-threaded CPU simulation model, so bridging
   it into Unity URP would cost more and still need our parallel/pooling/batching work.
   Clamp sprite-sheet mip LOD to 2 in `Fbt/ParticleSpritecard` to match Source 2's 1–3 mip
@@ -749,3 +758,21 @@ entry. Read before re-opening a settled question.
   the 6 sunken riverside towers onto flat 2.56 m unified `FuyukiGroundBaker.StyleConcrete` promenades,
   depress the `Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab` southern land-bridge so the river flows unobstructed to the horizon, and
   mark the `Z = -16 m` Arena boundary with a floating maritime buoy boom line.
+- 2026-11-29 — Port `fate-standalone` HUD design and screen layout into UI Toolkit (`GameHud.uxml`,
+  `GameHud.uss`, `HudChrome.cs`, `HudMinimap.cs`, `GameHud.cs`, `DuelTopBar.cs`, `HeroPanel*.cs`):
+  100% procedural `ChamferFrame` octagonal navy-to-ink gradient frames with gold/crimson corner accents,
+  `GradientBar` glossy vitals/resource bars (retaining delayed damage trail and 250/1000-HP / threshold
+  ticks), `SealPipsView` crimson segmented seal pips, unified centered `DuelTopBar` with alive counts and
+  ally gold/combo pips, bottom-left `HudMinimap` with Arena/UBW/AOTK buttons + baked Fuyuki top-down maps
+  (procedural `MapNavGrid` fallback on other maps) + LMB pan / RMB move, 3-column bottom dock (left Master
+  panel with crimson active border + quick-ability strip, center Hero panel with STR/AGI/INT pills + circular
+  42×42 buff/debuff icons with radial sweeps kept from our prior HUD per user preference + circular Combo
+  medallion, right Grail/Market top bar + 3×2 drag-and-drop inventory + gold Shop bar + chamfered flyouts),
+  dynamic dock shift to avoid overlapping `HudMinimap`, borderless top-left FPS/ping, top-right
+  session/controls hint, and `fate-standalone` MainMenu-style start screen (`MatchMenu`: left navigation
+  sidebar, map preview card, Host/Join mode selector, dynamic Servant & Master portrait cards, summary
+  footer, crimson Start button). Kept all `fbt_unity` gameplay systems
+  (real Master unit switching, 6+6 inventory/stash, Holy Grail, Base/Secret shops, PvZ `BlackMarketPanel`,
+  F10 sandbox drawer, 8-tab `SettingsMenu`, LVL tooltips). `shortcut:` kept 2D `HeroVisual.PortraitTexture`
+  instead of a live 3D portrait camera/RenderTexture, and omitted chat/scoreboard/kill-feed overlays until
+  multiplayer chat/KDA exist in Core.

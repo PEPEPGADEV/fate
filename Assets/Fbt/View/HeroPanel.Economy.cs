@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using Fbt.Core;
-using Fbt.Net;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -12,6 +9,9 @@ namespace Fbt.View
         void InitEconomyAndPopovers(VisualElement root)
         {
             economyCard = root.Q("economy-card");
+            ChamferFrame.Attach(economyCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
+            itemDragGhost = root.Q("item-drag-ghost");
+
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
             stashPanel = root.Q("stash-panel");
@@ -71,6 +71,7 @@ namespace Fbt.View
             }
 
             holyGrailBoard = root.Q("holy-grail-board");
+            ChamferFrame.Attach(holyGrailBoard, cut: 10f, border: HudTheme.Gold, accent: Color.clear, shadow: 9f, sheen: 0.07f);
             grailShardsLabel = root.Q<Label>("grail-shards-label");
             var grailClose = root.Q<Button>("grail-close-btn");
             if (grailClose != null) grailClose.clicked += () => { GameAudioManager.PlayUiClick(); grailOpen = false; HideTooltip(); };
@@ -102,6 +103,7 @@ namespace Fbt.View
             }
 
             relicShopPanel = root.Q("relic-shop-panel");
+            ChamferFrame.Attach(relicShopPanel, cut: 10f, border: HudTheme.Gold, accent: Color.clear, shadow: 9f, sheen: 0.07f);
             baseShopHeader = root.Q<Label>("base-shop-header");
             baseShopGrid = root.Q("base-shop-grid");
             if (baseShopGrid != null)
@@ -127,7 +129,7 @@ namespace Fbt.View
                     card.Add(texts);
                     card.RegisterCallback<PointerDownEvent>(e =>
                     {
-                        if (e.button != 0) return;
+                        if (e.button != 0 && e.button != 1) return;
                         e.StopPropagation();
                         GameAudioManager.PlayUiClick();
                         this.net?.RequestBuyShopItem(itemId);
@@ -164,9 +166,9 @@ namespace Fbt.View
         ItemSlotView CreateItemSlotView(int slotIndex)
         {
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
-            var root = new VisualElement();
-            root.AddToClassList("item-slot");
-            if (isStash) root.AddToClassList("stash-slot");
+            var slotRoot = new VisualElement();
+            slotRoot.AddToClassList("item-slot");
+            if (isStash) slotRoot.AddToClassList("stash-slot");
 
             var progress = new AbilityProgress();
             var cd = new Label { pickingMode = PickingMode.Ignore };
@@ -181,14 +183,14 @@ namespace Fbt.View
                 keycap.AddToClassList("keycap");
             }
 
-            root.Add(progress);
-            root.Add(cd);
-            if (keycap != null) root.Add(keycap);
-            root.Add(charges);
+            slotRoot.Add(progress);
+            slotRoot.Add(cd);
+            if (keycap != null) slotRoot.Add(keycap);
+            slotRoot.Add(charges);
 
             var view = new ItemSlotView
             {
-                Root = root,
+                Root = slotRoot,
                 Progress = progress,
                 Keycap = keycap,
                 Cooldown = cd,
@@ -196,7 +198,7 @@ namespace Fbt.View
                 SlotIndex = slotIndex,
             };
 
-            root.RegisterCallback<PointerDownEvent>(e =>
+            slotRoot.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button == 0)
                 {
@@ -208,11 +210,23 @@ namespace Fbt.View
                         if (from != slotIndex) net?.RequestSwapItemSlots(from, slotIndex);
                         return;
                     }
-                    if (!isStash) playerInput?.ClickItemSlot(slotIndex);
+                    if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    {
+                        dragItemSlot = slotIndex;
+                        dropTargetSlot = -1;
+                        draggingItem = false;
+                        dragStartPanel = e.position;
+                        slotRoot.CapturePointer(e.pointerId);
+                    }
+                    else if (!isStash)
+                    {
+                        playerInput?.ClickItemSlot(slotIndex);
+                    }
                 }
                 else if (e.button == 1)
                 {
                     e.StopPropagation();
+                    CancelItemDrag(slotRoot, e.pointerId);
                     if (selectedSwapSlot < 0)
                     {
                         if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
@@ -226,12 +240,64 @@ namespace Fbt.View
                     }
                 }
             });
-            root.RegisterCallback<PointerEnterEvent>(_ =>
+
+            slotRoot.RegisterCallback<PointerMoveEvent>(e =>
             {
-                if (!isStash && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
-                OpenItemTooltip(slotIndex, root);
+                if (dragItemSlot != slotIndex) return;
+                if ((e.pressedButtons & 1) == 0)
+                {
+                    CancelItemDrag(slotRoot, e.pointerId);
+                    return;
+                }
+                Vector2 cur = e.position;
+                if (!draggingItem && (cur - dragStartPanel).sqrMagnitude >= 36f)
+                {
+                    draggingItem = true;
+                    HideTooltip();
+                    if (itemDragGhost != null && ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    {
+                        var tex = ItemVisual.IconOf(ownHero.Inventory[slotIndex].Id);
+                        itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+                        itemDragGhost.style.display = DisplayStyle.Flex;
+                    }
+                }
+                if (draggingItem)
+                {
+                    UpdateDragGhostAndDropTarget(cur);
+                    e.StopPropagation();
+                }
             });
-            root.RegisterCallback<PointerLeaveEvent>(_ =>
+
+            slotRoot.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (e.button != 0 || dragItemSlot != slotIndex) return;
+                e.StopPropagation();
+                bool wasDragging = draggingItem;
+                int target = wasDragging ? FindItemSlotAt(e.position) : -1;
+                CancelItemDrag(slotRoot, e.pointerId);
+                if (wasDragging)
+                {
+                    if (target >= 0 && target != slotIndex)
+                        net?.RequestSwapItemSlots(slotIndex, target);
+                }
+                else if (!isStash)
+                {
+                    playerInput?.ClickItemSlot(slotIndex);
+                }
+            });
+
+            slotRoot.RegisterCallback<PointerCaptureOutEvent>(_ =>
+            {
+                if (dragItemSlot == slotIndex) ClearItemDragVisuals();
+            });
+
+            slotRoot.RegisterCallback<PointerEnterEvent>(_ =>
+            {
+                if (draggingItem) return;
+                if (!isStash && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
+                OpenItemTooltip(slotIndex, slotRoot);
+            });
+            slotRoot.RegisterCallback<PointerLeaveEvent>(_ =>
             {
                 if (!isStash && playerInput != null && playerInput.HoveredItemSlot == slotIndex)
                     playerInput.HoveredItemSlot = -1;
@@ -240,32 +306,84 @@ namespace Fbt.View
             return view;
         }
 
+        void UpdateDragGhostAndDropTarget(Vector2 panelPos)
+        {
+            if (itemDragGhost != null && hudRoot != null)
+            {
+                var rb = hudRoot.worldBound;
+                itemDragGhost.style.left = panelPos.x - rb.xMin - 24f;
+                itemDragGhost.style.top = panelPos.y - rb.yMin - 17f;
+            }
+            int nextTarget = FindItemSlotAt(panelPos);
+            if (nextTarget == dragItemSlot) nextTarget = -1;
+            if (nextTarget != dropTargetSlot)
+            {
+                if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
+                    itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", false);
+                dropTargetSlot = nextTarget;
+                if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
+                    itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", true);
+            }
+        }
+
+        int FindItemSlotAt(Vector2 panelPos)
+        {
+            for (int i = 0; i < itemSlotViews.Length; i++)
+            {
+                var v = itemSlotViews[i];
+                if (v == null || v.Root.resolvedStyle.display == DisplayStyle.None) continue;
+                if (v.Root.worldBound.Contains(panelPos)) return i;
+            }
+            return -1;
+        }
+
+        void CancelItemDrag(VisualElement capturer, int pointerId)
+        {
+            if (capturer != null && capturer.HasPointerCapture(pointerId))
+                capturer.ReleasePointer(pointerId);
+            ClearItemDragVisuals();
+        }
+
+        void ClearItemDragVisuals()
+        {
+            dragItemSlot = -1;
+            draggingItem = false;
+            if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
+                itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", false);
+            dropTargetSlot = -1;
+            if (itemDragGhost != null) itemDragGhost.style.display = DisplayStyle.None;
+        }
+
         void UpdateEconomy(Simulation world, Unit hero)
         {
             if (economyCard == null) return;
             if (world == null || hero == null)
             {
                 economyCard.style.display = DisplayStyle.None;
+                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
+                if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
                 if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
                 shopOpen = false;
                 grailOpen = false;
                 selectedSwapSlot = -1;
+                ClearItemDragVisuals();
                 return;
             }
 
             economyCard.style.display = DisplayStyle.Flex;
+            if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
 
             if (hero.Gold != shownGold)
             {
                 shownGold = hero.Gold;
-                if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0} з.";
+                if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
             }
 
             bool inSecret = world.IsInSecretShop(hero);
             bool inBase = world.IsInBaseShop(hero);
-            string zoneTag = world.Rounds.UniversalShop ? "ВСЕ ЛАВКИ"
-                : inSecret ? "ПОТ. ЛАВКА"
+            string zoneTag = world.Rounds.UniversalShop ? "ВСЕ"
+                : inSecret ? "ПОТАЙНАЯ"
                 : inBase ? "БАЗА" : "";
             if (zoneTag != shownShopZone && shopZoneLabel != null)
             {
@@ -334,7 +452,7 @@ namespace Fbt.View
                     {
                         shownBmSec = bmSec;
                         shownBmOpen = bm.Open;
-                        blackMarketBtn.text = bm.Open ? $"РЫНОК {bmSec}с" : "РЫНОК";
+                        blackMarketBtn.text = bm.Open ? $"Рынок {bmSec}с" : "Рынок";
                     }
                     blackMarketBtn.EnableInClassList("highlight", bm.Open);
                 }
@@ -356,9 +474,9 @@ namespace Fbt.View
             {
                 shownGrailShards = hero.GrailShards;
                 if (grailToggleBtn != null)
-                    grailToggleBtn.text = hero.GrailShards > 0 ? $"ГРААЛЬ ({hero.GrailShards})" : "ГРААЛЬ";
+                    grailToggleBtn.text = hero.GrailShards > 0 ? $"Святой Грааль · {hero.GrailShards}" : "Святой Грааль";
                 if (grailShardsLabel != null)
-                    grailShardsLabel.text = $"Осколки: {hero.GrailShards}";
+                    grailShardsLabel.text = $"осколки: {hero.GrailShards}";
             }
             if (grailToggleBtn != null)
             {
@@ -393,7 +511,10 @@ namespace Fbt.View
                 if (shopOpen)
                 {
                     if (baseShopHeader != null)
-                        baseShopHeader.text = inBase ? "ЛАВКА БАЗЫ (ДОСТУПНА)" : "ЛАВКА БАЗЫ (ПОДОЙДИТЕ К БАЗЕ)";
+                    {
+                        baseShopHeader.text = inBase ? "на базе — доступна" : "подойдите к базе";
+                        baseShopHeader.EnableInClassList("in-base", inBase);
+                    }
                     bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
                     for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                     {
@@ -435,6 +556,5 @@ namespace Fbt.View
                 }
             }
         }
-
     }
 }

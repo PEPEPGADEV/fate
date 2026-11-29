@@ -244,16 +244,20 @@ namespace Fbt.Vfx
         {
             if (kills.Count == 0) return;
             kills.Sort();
-            int write = 0, k = 0;
-            for (int read = 0; read < Count; read++)
+            int write = 0, read = 0, k = 0;
+            while (read < Count)
             {
                 if (k < kills.Count && kills[k] == read)
                 {
                     while (k < kills.Count && kills[k] == read) k++;
+                    read++;
                     continue;
                 }
-                if (write != read) Move(read, write);
-                write++;
+                int runEnd = k < kills.Count && kills[k] < Count ? kills[k] : Count;
+                int len = runEnd - read;
+                if (write != read) MoveRange(read, write, len);
+                write += len;
+                read = runEnd;
             }
             Count = write;
             kills.Clear();
@@ -271,6 +275,26 @@ namespace Fbt.Vfx
             kills.Clear();
             columns.Clear();
             Count = 0;
+        }
+
+        void MoveRange(int from, int to, int len)
+        {
+            if (len == 1) { Move(from, to); return; }
+            if (boneIndices != null) Array.Copy(boneIndices, from, boneIndices, to, len);
+            if (initialBoneIndices != null) Array.Copy(initialBoneIndices, from, initialBoneIndices, to, len);
+            for (int a = 0; a < activeFloatCount; a++)
+            {
+                int f = activeFloats[a];
+                Array.Copy(floats[f], from, floats[f], to, len);
+                Array.Copy(initialFloats[f], from, initialFloats[f], to, len);
+            }
+            for (int a = 0; a < activeVectorCount; a++)
+            {
+                int f = activeVectors[a];
+                Array.Copy(vectors[f], from, vectors[f], to, len);
+                Array.Copy(initialVectors[f], from, initialVectors[f], to, len);
+            }
+            for (int c = 0; c < columns.Count; c++) Array.Copy(columns[c].values, from, columns[c].values, to, len);
         }
 
         void Move(int from, int to)

@@ -194,7 +194,15 @@ namespace Fbt.Vfx
         readonly Field attribute;
         readonly float[] lods;
         readonly AttributeMapping mapping = AttributeMapping.Identity;
-        sealed class Seed { public bool Drawn; public int Value, RestartGeneration = -1; public long CallStamp = -1; public int Block = int.MinValue; public float Varying; }
+        sealed class Seed : IReusableState
+        {
+            public bool Drawn;
+            public int Value, RestartGeneration = -1;
+            public long CallStamp = -1;
+            public int Block = int.MinValue;
+            public float Varying;
+            public void Reset() { Drawn = false; Value = 0; RestartGeneration = -1; CallStamp = -1; Block = int.MinValue; Varying = 0f; }
+        }
 
         /// <summary>The m_nType this input reads, for the unsupported-feature report.</summary>
         public readonly string Type;
@@ -460,7 +468,13 @@ namespace Fbt.Vfx
         readonly float interpIn0, interpIn1 = 1f;
         readonly bool clamped, degenerate;
         readonly (float position, Vector3 color)[] gradient;
-        sealed class RandomState { public long CallStamp = -1; public int Block = int.MinValue; public readonly float[] Draws = new float[12]; }
+        sealed class RandomState : IReusableState
+        {
+            public long CallStamp = -1;
+            public int Block = int.MinValue;
+            public readonly float[] Draws = new float[12];
+            public void Reset() { CallStamp = -1; Block = int.MinValue; Array.Clear(Draws, 0, Draws.Length); }
+        }
         readonly TransformInput cpTransform;
         public static readonly HashSet<string> Unsupported = new HashSet<string>();
 

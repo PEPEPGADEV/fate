@@ -27,13 +27,14 @@ namespace Fbt.Vfx
         readonly VectorInput scale, bias;
         readonly float velocity, maxVelocity;
         readonly string set;
-        sealed class State
+        sealed class State : IReusableState
         {
             public int RandomCounter;
             public float PoseTime = float.NaN;
             public IParticleModelObject Object;
             public IParticleModel Model;
             public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
+            public void Reset() { RandomCounter = 0; PoseTime = float.NaN; Object = null; Model = null; }
         }
 
         public CreateOnModel(Kv kv) : base(kv)
@@ -47,6 +48,7 @@ namespace Fbt.Vfx
             set = kv.Str("m_HitboxSetName", "default"); local = kv.Bool("m_bLocalCoords"); bones = kv.Bool("m_bUseBones");
             shell = kv.FloatInput("m_flShellSize", 1f); mesh = kv.Bool("m_bUseMesh");
         }
+        public override bool UsesControlPointModel => true;
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious) | Mask(Field.CreationTime)
             | Mask(Field.HitboxIndex) | Mask(Field.HitboxOffsetPosition)
             | (mesh ? Mask(Field.Normal) | Mask(Field.BoneIndices) | Mask(Field.BoneWeights) : 0UL);
@@ -187,6 +189,8 @@ namespace Fbt.Vfx
             rotationType = kv.Str("m_nRotationSetType", "PARTICLE_ROTATION_LOCK_NONE"); rigidRotation = kv.Bool("m_bRigidRotationLock");
             rotation = kv.VectorInput("m_vecRotation", Vector3.Zero); rotationLerp = kv.FloatInput("m_flRotLerp", 1f);
         }
+
+        public override bool UsesControlPointModel => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {

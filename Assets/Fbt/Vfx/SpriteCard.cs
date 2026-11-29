@@ -195,6 +195,18 @@ namespace Fbt.Vfx
             && OffsetU.IsLiteral && OffsetV.IsLiteral && Distortion.IsLiteral && ZoomScale.IsLiteral && Rotation.IsLiteral;
     }
 
+    /// <summary>Bitmask of shader uniforms on a <see cref="SpriteCard"/> that evaluate non-literal inputs per frame.</summary>
+    [Flags]
+    public enum DynamicUniformFlags
+    {
+        None = 0,
+        LayerUvScaleOffset = 1 << 0, LayerUvRotation = 1 << 1, LayerBlend = 1 << 2, LayerDistortion = 1 << 3, LayerZoom = 1 << 4,
+        Overbright = 1 << 5, AddSelf = 1 << 6, Diffuse = 1 << 7, SelfIllum = 1 << 8, Desaturation = 1 << 9,
+        HsvShift = 1 << 10, AlphaRemap = 1 << 11, DepthBias = 1 << 12, FeatheringRange = 1 << 13, FeatheringFilter = 1 << 14,
+        AlphaRefSoftness = 1 << 15, RefractAmount = 1 << 16, SizeBounds = 1 << 17, CenterOffset = 1 << 18,
+        TrailColors = 1 << 19, RopeVMapping = 1 << 20,
+    }
+
     /// <summary>The spritecard shader's uniforms for one draw, named as in VRF particle_spritecard.*.slang.</summary>
     public sealed class SpritecardUniforms
     {
@@ -339,7 +351,7 @@ namespace Fbt.Vfx
             return ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alphaPrescale * alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
         }
 
-        protected bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
+        protected virtual bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
 
         [ThreadStatic] static ulong[] sortKeys;
         [ThreadStatic] static int[] sortOrder;
@@ -418,9 +430,12 @@ namespace Fbt.Vfx
         readonly float startFadeDot, endFadeDot;
         readonly ParticleSequenceCropOverride cropOverride;
         public readonly TextureLayer[] Layers;
+        /// <summary>Bitmask of uniforms that require per-draw evaluation when <see cref="HasStaticUniforms"/> is false.</summary>
+        public DynamicUniformFlags DynamicUniforms { get; protected set; }
         /// <summary>True when Uniforms() produces identical values for every instance of this renderer.</summary>
         public bool HasStaticUniforms { get; protected set; }
         protected virtual bool IsOpaque => false;
+        protected virtual bool OverridesFrameZoom => false;
         /// <summary>True when multiple instances of this renderer can merge into one draw call (commutative blend, static uniforms).</summary>
         public bool CanBatch => HasStaticUniforms && !Refract && !IsOpaque
             && (BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD
@@ -482,16 +497,30 @@ namespace Fbt.Vfx
             bool rawMod2xBase = BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X;
             Layers = TextureLayer.Build(kv, defaultTexture, texturesAreColor, texturesAreColor && !rawMod2xBase);
             cropOverride = kv.Enum("m_nCropTextureOverride", ParticleSequenceCropOverride.PARTICLE_SEQUENCE_CROP_OVERRIDE_DEFAULT);
-            bool staticUniforms = HsvShiftControlPoint < 0
-                && overbright.IsLiteral && addSelfAmount.IsLiteral && diffuseAmount.IsLiteral
-                && selfIllumAmount.IsLiteral && desaturation.IsLiteral && alphaMapToZero.IsLiteral
-                && alphaMapToOne.IsLiteral && depthBias.IsLiteral
-                && (!WantsSceneDepth || (featheringMinDist.IsLiteral && featheringMaxDist.IsLiteral))
-                && featheringFilter.IsLiteral
-                && (!Refract || refractAmount.IsLiteral)
-                && (perParticleAlphaReference == SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE || alphaReferenceSoftness.IsLiteral);
-            for (int l = 0; l < Layers.Length && staticUniforms; l++) staticUniforms &= Layers[l].HasStaticUniforms;
-            HasStaticUniforms = staticUniforms;
+            var dyn = DynamicUniformFlags.None;
+            if (HsvShiftControlPoint >= 0) dyn |= DynamicUniformFlags.HsvShift;
+            if (!overbright.IsLiteral) dyn |= DynamicUniformFlags.Overbright;
+            if (!addSelfAmount.IsLiteral) dyn |= DynamicUniformFlags.AddSelf;
+            if (!diffuseAmount.IsLiteral) dyn |= DynamicUniformFlags.Diffuse;
+            if (!selfIllumAmount.IsLiteral) dyn |= DynamicUniformFlags.SelfIllum;
+            if (!desaturation.IsLiteral) dyn |= DynamicUniformFlags.Desaturation;
+            if (!alphaMapToZero.IsLiteral || !alphaMapToOne.IsLiteral) dyn |= DynamicUniformFlags.AlphaRemap;
+            if (!depthBias.IsLiteral) dyn |= DynamicUniformFlags.DepthBias;
+            if (WantsSceneDepth && (!featheringMinDist.IsLiteral || !featheringMaxDist.IsLiteral)) dyn |= DynamicUniformFlags.FeatheringRange;
+            if (!featheringFilter.IsLiteral) dyn |= DynamicUniformFlags.FeatheringFilter;
+            if (Refract && !refractAmount.IsLiteral) dyn |= DynamicUniformFlags.RefractAmount;
+            if (perParticleAlphaReference != SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE && !alphaReferenceSoftness.IsLiteral) dyn |= DynamicUniformFlags.AlphaRefSoftness;
+            for (int l = 0; l < Layers.Length; l++)
+            {
+                var layer = Layers[l];
+                if (!layer.ScaleU.IsLiteral || !layer.ScaleV.IsLiteral || !layer.OffsetU.IsLiteral || !layer.OffsetV.IsLiteral) dyn |= DynamicUniformFlags.LayerUvScaleOffset;
+                if (!layer.Rotation.IsLiteral) dyn |= DynamicUniformFlags.LayerUvRotation;
+                if (!layer.Blend.IsLiteral) dyn |= DynamicUniformFlags.LayerBlend;
+                if (!layer.Distortion.IsLiteral) dyn |= DynamicUniformFlags.LayerDistortion;
+                if (!layer.ZoomScale.IsLiteral) dyn |= DynamicUniformFlags.LayerZoom;
+            }
+            DynamicUniforms = dyn;
+            HasStaticUniforms = dyn == DynamicUniformFlags.None;
         }
 
         /// <summary>m_nOutputBlendMode, or the older m_bAdditive / m_bMod2X flags it replaced.</summary>
@@ -505,6 +534,10 @@ namespace Fbt.Vfx
 
         protected FloatInput CenterXOffset => centerXOffset;
         protected FloatInput CenterYOffset => centerYOffset;
+        protected bool UsesOpaqueVertexAlpha => perParticleAlphaReference != SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE
+            && alphaReferenceType is ParticleAlphaReferenceType.PARTICLE_ALPHA_REFERENCE_ALPHA_OPAQUE or ParticleAlphaReferenceType.PARTICLE_ALPHA_REFERENCE_OPAQUE_OPAQUE;
+        protected override bool SortsByDistance => base.SortsByDistance && (IsOpaque || Refract
+            || (BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD && BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN));
 
         public bool WantsSceneDepth => featheringMode != ParticleDepthFeatheringMode.PARTICLE_DEPTH_FEATHERING_OFF;
         public bool WantsSceneColor => Refract;
@@ -612,6 +645,63 @@ namespace Fbt.Vfx
 
         /// <summary>VRF SetDrawUniforms: what only this renderer sets.</summary>
         protected abstract void DrawUniforms(ParticleSystem s, RenderContext ctx, SpritecardUniforms u);
+        protected virtual void DrawDynamicUniforms(ParticleSystem s, SpritecardUniforms u, DynamicUniformFlags flags) { }
+
+        /// <summary>Evaluates only the non-literal uniforms flagged in <see cref="DynamicUniforms"/> into <paramref name="u"/>.</summary>
+        public void UpdateDynamicUniforms(ParticleSystem s, RenderContext ctx, SpritecardUniforms u)
+        {
+            var flags = DynamicUniforms;
+            if (flags == DynamicUniformFlags.None) return;
+            const DynamicUniformFlags layerMask = DynamicUniformFlags.LayerUvScaleOffset | DynamicUniformFlags.LayerUvRotation
+                | DynamicUniformFlags.LayerBlend | DynamicUniformFlags.LayerDistortion | DynamicUniformFlags.LayerZoom;
+            if ((flags & layerMask) != 0)
+            {
+                var frameZoom = Vector2.One;
+                for (int l = 0; l < TextureLayer.MaxLayers; l++)
+                {
+                    if (l >= Layers.Length)
+                    {
+                        u.uLayerUvScaleOffset[l] = new Vector4(1f, 1f, 0f, 0f);
+                        u.uLayerUvRotation[l] = u.uLayerBlend[l] = u.uLayerDistortion[l] = u.uLayerZoomScale[l] = 0f;
+                        continue;
+                    }
+                    var layer = Layers[l];
+                    if ((flags & DynamicUniformFlags.LayerUvScaleOffset) != 0) u.uLayerUvScaleOffset[l] = new Vector4(layer.ScaleU.Eval(s), layer.ScaleV.Eval(s), layer.OffsetU.Eval(s), layer.OffsetV.Eval(s));
+                    if ((flags & DynamicUniformFlags.LayerUvRotation) != 0) { float r = layer.Rotation.Eval(s); u.uLayerUvRotation[l] = layer.HasSheet(ctx) ? r : r * MathF.PI / 180f; }
+                    if ((flags & DynamicUniformFlags.LayerBlend) != 0) u.uLayerBlend[l] = layer.Blend.Eval(s);
+                    if ((flags & DynamicUniformFlags.LayerDistortion) != 0) u.uLayerDistortion[l] = layer.Distortion.Eval(s);
+                    if ((flags & DynamicUniformFlags.LayerZoom) != 0)
+                    {
+                        float zoom = layer.ZoomScale.Eval(s);
+                        u.uLayerZoomScale[l] = zoom - 10f * MathF.Floor(zoom / 10f);
+                        if (l == 0) frameZoom.X = Saturate(1f / zoom); else if (l == 1) frameZoom.Y = Saturate(1f / zoom);
+                    }
+                }
+                if ((flags & DynamicUniformFlags.LayerZoom) != 0) u.uFrameZoom = OverridesFrameZoom ? Vector2.One : frameZoom;
+            }
+            if ((flags & DynamicUniformFlags.Overbright) != 0) u.uOverbrightFactor = overbright.Eval(s);
+            if ((flags & DynamicUniformFlags.AddSelf) != 0) u.uAddSelfAmount = 1f + addSelfAmount.Eval(s);
+            if ((flags & DynamicUniformFlags.Diffuse) != 0) u.uDiffuseAmount = diffuseAmount.Eval(s);
+            if ((flags & DynamicUniformFlags.SelfIllum) != 0) u.uSelfIllumAmount = selfIllumAmount.Eval(s);
+            if ((flags & DynamicUniformFlags.Desaturation) != 0) u.uDesaturation = Saturate(desaturation.Eval(s));
+            if ((flags & DynamicUniformFlags.HsvShift) != 0) u.uHsvShift = s.ControlPoint(HsvShiftControlPoint).Position + new Vector3(0f, 1f, 1f);
+            if ((flags & DynamicUniformFlags.AlphaRemap) != 0)
+            {
+                float z = alphaMapToZero.Eval(s), o = alphaMapToOne.Eval(s);
+                u.uAlphaRemap = new Vector2(1f / (o - z), -z);
+            }
+            if ((flags & DynamicUniformFlags.DepthBias) != 0) u.uDepthBias = -depthBias.Eval(s);
+            if ((flags & DynamicUniformFlags.FeatheringRange) != 0) u.uFeatheringRange = new Vector2(featheringMinDist.Eval(s), featheringMaxDist.Eval(s));
+            if ((flags & DynamicUniformFlags.FeatheringFilter) != 0) u.uFeatheringFilter = featheringFilter.Eval(s);
+            if ((flags & DynamicUniformFlags.AlphaRefSoftness) != 0)
+            {
+                float sf = alphaReferenceSoftness.Eval(s);
+                u.uAlphaReferenceSoftness = perParticleAlphaRefWindow != SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE
+                    ? new Vector2(sf * 0.5f) : new Vector2(0f, sf);
+            }
+            if ((flags & DynamicUniformFlags.RefractAmount) != 0) u.uRefractAmount = refractAmount.Eval(s);
+            DrawDynamicUniforms(s, u, flags);
+        }
 
         void BindLayers(ParticleSystem s, RenderContext ctx, SpritecardUniforms u)
         {

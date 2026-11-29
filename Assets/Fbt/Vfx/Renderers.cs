@@ -296,8 +296,11 @@ namespace Fbt.Vfx
                 foreach (var k in new[] { "m_OutlineColor", "m_nOutlineAlpha", "m_flOutlineStart0", "m_flOutlineEnd0", "m_flOutlineStart1", "m_flOutlineEnd1" })
                     kv.Ignore(k, "read only with m_bOutline");
             }
-            HasStaticUniforms &= minSize.IsLiteral && maxSize.IsLiteral && startFadeSize.IsLiteral && endFadeSize.IsLiteral
-                && CenterXOffset.IsLiteral && CenterYOffset.IsLiteral;
+            if (!minSize.IsLiteral || !maxSize.IsLiteral || !startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.SizeBounds;
+            if (!CenterXOffset.IsLiteral || !CenterYOffset.IsLiteral)
+                DynamicUniforms |= DynamicUniformFlags.CenterOffset;
+            HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
 
         static float SrgbToLinear(float c) => c > 0.04045f ? MathF.Pow((c + 0.055f) / 1.055f, 2.4f) : c / 12.92f;
@@ -353,6 +356,11 @@ namespace Fbt.Vfx
         public void Fill(ParticleSystem s, RenderContext ctx, List<CardInstance> into)
         {
             into.Clear();
+            FillAppend(s, ctx, into);
+        }
+
+        public void FillAppend(ParticleSystem s, RenderContext ctx, List<CardInstance> into)
+        {
             var view = ctx.ViewCamera;
             bool screenSpace = ctx.ScreenSpaceView.HasValue;
             var scales = EvaluateScales(s, ctx, true);
@@ -364,7 +372,13 @@ namespace Fbt.Vfx
                 ? RenderView.ScreenAlignedExtentScale(view.WindowSize) : Vector2.One;
             var b = s.Particles;
             int count = b.Count;
-            if (into.Capacity < count) into.Capacity = count;
+            int needed = into.Count + count;
+            if (into.Capacity < needed)
+            {
+                int cap = Math.Max(into.Capacity, 64);
+                while (cap < needed) cap *= 2;
+                into.Capacity = cap;
+            }
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, ctx.Camera.Location) : null;
             var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
@@ -474,6 +488,14 @@ namespace Fbt.Vfx
             u.uOutlineColor = outlineColor;
             u.uOutlineRanges = outlineRanges;
             u.uEdgeSoftness = distanceAlpha && softEdges ? new Vector2(edgeSoftnessEnd, edgeSoftnessStart) : new Vector2(1000f, -1000f);
+        }
+
+        protected override void DrawDynamicUniforms(ParticleSystem s, SpritecardUniforms u, DynamicUniformFlags flags)
+        {
+            if ((flags & DynamicUniformFlags.SizeBounds) != 0)
+                u.uSizeBounds = new Vector4(minSize.Eval(s), startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize.Eval(s));
+            if ((flags & DynamicUniformFlags.CenterOffset) != 0)
+                u.uCenterOffset = new Vector2(CenterXOffset.Eval(s), CenterYOffset.Eval(s));
         }
     }
 }

@@ -5,10 +5,16 @@ using Fbt.Core;
 
 namespace Fbt.Vfx
 {
+    internal interface IReusableState
+    {
+        void Reset();
+    }
+
     /// <summary>Base of every .vpcf function (VRF ParticleFunction): end-cap phase, strength and its fade window.</summary>
     public abstract class Function
     {
         public readonly string ClassName;
+        public virtual bool UsesControlPointModel => false;
         readonly string endCapState;
         protected readonly float FadeInStart, FadeInEnd, FadeOutStart, FadeOutEnd, FadeOscillatePeriod;
         readonly FloatInput opStrength;
@@ -269,10 +275,18 @@ namespace Fbt.Vfx
                 Children.Add(child);
             }
             NeedsMainThreadStep = ComputeNeedsMainThreadStep();
+            UsesControlPointModel = ComputeUsesControlPointModel();
+            ComputeSceneInputs(out TreeWantsSceneDepth, out TreeWantsSceneColor);
         }
 
         /// <summary>True when stepping this tree may call Unity-bound model attachment/renderer hooks.</summary>
         public readonly bool NeedsMainThreadStep;
+        /// <summary>True when any function in this tree reads a control point's bound model or live model object.</summary>
+        public readonly bool UsesControlPointModel;
+        /// <summary>True when any spritecard renderer in this tree uses scene depth feathering.</summary>
+        public readonly bool TreeWantsSceneDepth;
+        /// <summary>True when any spritecard renderer in this tree refracts the scene opaque texture.</summary>
+        public readonly bool TreeWantsSceneColor;
 
         bool ComputeNeedsMainThreadStep()
         {
@@ -280,6 +294,31 @@ namespace Fbt.Vfx
             foreach (var r in Renderers) if (r is RenderModels) return true;
             foreach (var c in Children) if (!c.Disabled && c.Definition != null && c.Definition.NeedsMainThreadStep) return true;
             return false;
+        }
+
+        bool ComputeUsesControlPointModel()
+        {
+            static bool Any<T>(List<T> list) where T : Function { for (int i = 0; i < list.Count; i++) if (list[i].UsesControlPointModel) return true; return false; }
+            if (Any(PreEmissionOperators) || Any(Emitters) || Any(Initializers) || Any(Operators) || Any(ForceGenerators) || Any(Constraints) || Any(Renderers))
+                return true;
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                if (!c.Disabled && c.Definition != null && c.Definition.UsesControlPointModel) return true;
+            }
+            return false;
+        }
+
+        void ComputeSceneInputs(out bool depth, out bool color)
+        {
+            depth = color = false;
+            for (int i = 0; i < Renderers.Count; i++)
+                if (Renderers[i] is SpriteCard sc) { depth |= sc.WantsSceneDepth; color |= sc.WantsSceneColor; }
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                if (!c.Disabled && c.Definition != null) { depth |= c.Definition.TreeWantsSceneDepth; color |= c.Definition.TreeWantsSceneColor; }
+            }
         }
 
         /// <summary>Pre-resolves sprite sheets on every renderer layer in this tree so parallel fills never load assets.</summary>

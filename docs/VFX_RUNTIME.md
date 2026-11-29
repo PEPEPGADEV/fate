@@ -94,19 +94,24 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 
 ## View (`Assets/Fbt/View/Vfx`)
 
-- **`VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`)**: scene singleton pooling
+- **`VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`, `VfxPlayer.Workers.cs`)**: scene singleton pooling
   `ParticleSystem` instances (`ParticleSystem.Reset`, `ParticleBuffer.Reset`), precaching each
-  spawned hero's `HeroVisual.Effects` once via `VfxPlayer.Precache`, stepping independent trees
-  and filling renderers in parallel (main thread only when
-  `ParticleSystemDefinition.NeedsMainThreadStep`), computing tree bounds for frustum culling,
+  spawned hero's `HeroVisual.Effects` once via `VfxPlayer.Precache` (with multi-instance prewarm for
+  burst effects), stepping independent trees and filling renderers on a zero-allocation persistent
+  worker pool with per-worker buffers (main thread only when
+  `ParticleSystemDefinition.NeedsMainThreadStep`), sharing identical sibling `RenderRopes` vertex
+  slices (`RenderRopes.TryShareGeometry`), computing tree bounds for frustum culling,
   and packing per-camera records into shared streaming buffers (`VfxPlayer.Collect`).
 - **Sorting & URP Pass**: non-commutative draws keep far-to-near sort distance +
   `m_flDepthSortBias` (parents before children); contiguous commutative `SpriteCard.CanBatch`
   (ADD / LIGHTEN) renderers batch without crossing alpha or MOD2X; screen-space effects
-  draw last. Renderers with `SpriteCard.HasStaticUniforms` share cached `MaterialPropertyBlock`s;
+  draw last. Renderers with `SpriteCard.HasStaticUniforms` share cached `MaterialPropertyBlock`s,
+  while dynamic world-space renderers (`SpriteCard.DynamicUniforms`, `SpriteCard.UpdateDynamicUniforms`)
+  cache static uniforms/textures per renderer and update only non-literal fields;
   per-draw offsets travel in `VfxPlayer.DrawCall`. `VfxRenderFeature` runs a RenderGraph pass
   binding per-camera globals once (`VfxPlayer.BindGlobals`) and per-draw offsets after
-  transparents, requesting depth/opaque textures when feathering or refraction is active.
+  transparents, requesting depth/opaque textures via conditional RenderGraph texture dependencies
+  only when `VfxPlayer.WantsSceneDepth` or `VfxPlayer.WantsSceneColor` is active.
   Shader `Fbt/ParticleSpritecard` ports `particle_spritecard` using 16× anisotropic samplers with
   mip LOD clamped to 2.
 - **Control Points & Timing**: Unity `(x, y, z)` = Source `(x, z, y) × 0.01`. `VfxPlayer.Play`

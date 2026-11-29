@@ -68,6 +68,7 @@ namespace Fbt.Vfx
 
         public override void Restart(ParticleSystem s) => s.ResetState(this);
 
+        public override bool UsesControlPointModel => true;
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious)
             | (setNormal ? Mask(Field.Normal) : 0UL);
 
@@ -346,6 +347,8 @@ namespace Fbt.Vfx
             lerpType = kv.Str("m_nLerpType", "HITBOX_LERP_LIFETIME");
             interpolation = kv.FloatInput("m_flInterpolation", 1f);
         }
+
+        public override bool UsesControlPointModel => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {

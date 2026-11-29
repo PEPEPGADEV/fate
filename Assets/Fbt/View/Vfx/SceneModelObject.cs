@@ -12,6 +12,7 @@ namespace Fbt.View
         readonly UnityParticleModel model;
         readonly Transform instance;
         readonly Animation animation;
+        readonly AnimationState[] states;
         // Created by ChatGPT/Codex: bind the live skeleton once; read its evaluated transforms on each particle step.
         readonly Transform[] bones;
         // Per-frame snapshot captured on the main thread so parallel particle stepping reads pure C# data.
@@ -44,6 +45,12 @@ namespace Fbt.View
             this.model = model;
             this.instance = instance.transform;
             animation = instance.GetComponent<Animation>();
+            var names = model.Sequences;
+            if (animation != null && names.Count > 0)
+            {
+                states = new AnimationState[names.Count];
+                for (int i = 0; i < names.Count; i++) states[i] = animation[names[i]];
+            }
             bones = model.FindBones(this.instance);
         }
 
@@ -66,9 +73,9 @@ namespace Fbt.View
             }
             cachedTransform = UnityParticleModel.SourceTransform(instance);
             cachedScale = ReadScale();
-            if (Active(out var state))
+            if (Active(out var state, out int seqIdx))
             {
-                cachedSequenceIndex = IndexOf(state.clip);
+                cachedSequenceIndex = seqIdx;
                 cachedSequenceRate = animation.enabled ? state.speed : 0f;
             }
             else
@@ -94,25 +101,26 @@ namespace Fbt.View
             return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefab > 0f ? prefab : 1f);
         }
 
-        public int SequenceIndex => useSnapshot ? cachedSequenceIndex : (Active(out var state) ? IndexOf(state.clip) : -1);
+        public int SequenceIndex => useSnapshot ? cachedSequenceIndex : (Active(out _, out int seqIdx) ? seqIdx : -1);
 
-        public float SequenceRate => useSnapshot ? cachedSequenceRate : (!Active(out var state) ? 1f : animation.enabled ? state.speed : 0f);
+        public float SequenceRate => useSnapshot ? cachedSequenceRate : (!Active(out var state, out _) ? 1f : animation.enabled ? state.speed : 0f);
 
         // The playing state with the most weight, as VRF reads the controller's active animation.
-        bool Active(out AnimationState active)
+        bool Active(out AnimationState active, out int sequenceIndex)
         {
             active = null;
-            if (animation == null) return false;
-            foreach (AnimationState state in animation)
-                if (animation.IsPlaying(state.name) && (active == null || state.weight > active.weight)) active = state;
+            sequenceIndex = -1;
+            if (animation == null || states == null) return false;
+            for (int i = 0; i < states.Length; i++)
+            {
+                var state = states[i];
+                if (state != null && state.enabled && state.weight > 0f && (active == null || state.weight > active.weight))
+                {
+                    active = state;
+                    sequenceIndex = i;
+                }
+            }
             return active != null;
-        }
-
-        int IndexOf(AnimationClip clip)
-        {
-            var names = model.Sequences;
-            for (int i = 0; i < names.Count; i++) if (names[i] == clip.name) return i;
-            return -1;
         }
     }
 }
