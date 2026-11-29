@@ -24,11 +24,14 @@ namespace Fbt.Core
 
         public IReadOnlyList<SimEvent> Events => events;
         public MapNavGrid Nav { get; set; }
+        public bool Paused { get; set; }
+        public sbyte PauseTeam { get; set; } = -1;
+        public TrainingDummyState Dummy { get; } = new TrainingDummyState();
 
-        void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default)
+        void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default, int secondaryId = -1)
         {
             if (events.Count >= MaxEvents) events.RemoveAt(0);
-            events.Add(new SimEvent(nextEventId++, Tick, unitId, kind, abilityIndex, dashEnd, position));
+            events.Add(new SimEvent(nextEventId++, Tick, unitId, kind, abilityIndex, dashEnd, position, secondaryId));
         }
 
         internal void RecordCastStart(Unit unit, int abilityIndex)
@@ -155,6 +158,7 @@ namespace Fbt.Core
 
         public void Step()
         {
+            if (Paused) return;
             Tick++;
             SyncTimeScales();
             BeginDashTick();
@@ -195,6 +199,7 @@ namespace Fbt.Core
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
             StepRound();
+            if (IsAuthority && Dummy.Enabled) Dummy.Step(this);
             RecordHistory();
         }
 
@@ -534,6 +539,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority) return;
             projectiles.Clear();
+            Dummy.ResetCombo();
             foreach (var u in units)
             {
                 if (u.Loadout == null) continue;
@@ -544,6 +550,7 @@ namespace Fbt.Core
                 u.Knockback = null;
                 u.LockRemaining = 0f;
                 u.BaseTimeScale = 1f;
+                u.LastDamagedTick = -1;
                 if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward)
                 {
                     u.Health = 0f;
@@ -626,6 +633,18 @@ namespace Fbt.Core
             unit.Knockback = null;
             unit.LockRemaining = 0f;
             SyncTimeScales();
+            if (IsRoundHero(unit))
+            {
+                unit.Deaths = (ushort)Math.Min(ushort.MaxValue, unit.Deaths + 1);
+                var rawKiller = GetUnit(unit.LastDamageSourceHeroId);
+                var killer = rawKiller != null && IsRoundHero(rawKiller) && rawKiller.Team != unit.Team ? rawKiller : null;
+                if (killer != null)
+                    killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
+                EmitEvent(unit.Id, SimEventKind.HeroKilled, killer != null ? unit.LastDamageAbilityCode : -1,
+                    secondaryId: killer != null ? killer.Id : -1);
+                unit.LastDamageSourceHeroId = -1;
+                unit.LastDamageAbilityCode = -1;
+            }
             NotifyRoundHeroKilled(unit);
         }
 

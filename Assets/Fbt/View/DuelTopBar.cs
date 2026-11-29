@@ -24,6 +24,7 @@ namespace Fbt.View
             public int ShownGold = -1;
             public bool InAllies;
             public int UltState = -1;
+            public bool ShownDisconnected;
             public string ShownOverlay;
         }
 
@@ -89,17 +90,32 @@ namespace Fbt.View
                     (isAllySide ? alliesContainer : enemiesContainer).Add(card.Root);
                 }
 
-                if (card.ShownLoadout != unit.Loadout)
+                bool dead = !unit.IsAlive;
+                bool disconnected = !dead && net != null && net.IsUnitDisconnected(unit.Id);
+                bool fogged = !isAllySide && !dead && (unit.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(unit, own.Team)));
+
+                if (card.ShownLoadout != unit.Loadout || card.ShownDisconnected != disconnected)
                 {
-                    card.ShownLoadout = unit.Loadout;
                     var vis = HeroVisual.For(unit.Loadout);
-                    var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
-                    card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
-                    card.Root.tooltip = vis.Name;
+                    if (card.ShownLoadout != unit.Loadout)
+                    {
+                        card.ShownLoadout = unit.Loadout;
+                        var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
+                        card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
+                    }
+                    card.Root.tooltip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
                 }
 
-                bool dead = !unit.IsAlive;
-                bool fogged = !isAllySide && !dead && (unit.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(unit, own.Team)));
+                if (card.ShownDisconnected != disconnected)
+                {
+                    card.ShownDisconnected = disconnected;
+                    card.Overlay.style.fontSize = disconnected ? 11f : StyleKeyword.Null;
+                    card.Overlay.style.color = disconnected ? new StyleColor(HudTheme.GoldBright) : StyleKeyword.Null;
+                    card.Overlay.style.backgroundColor = disconnected
+                        ? new StyleColor(new Color(0.08f, 0.06f, 0.03f, 0.74f))
+                        : StyleKeyword.Null;
+                }
+
                 card.Root.EnableInClassList("own-card", isOwn);
                 card.Root.EnableInClassList("ally-card", isAllySide && !isOwn);
                 card.Root.EnableInClassList("enemy-card", !isAllySide);
@@ -136,7 +152,7 @@ namespace Fbt.View
                     }
                 }
 
-                string overlay = dead ? "✕" : fogged ? "?" : "";
+                string overlay = dead ? "✕" : disconnected ? "DC" : fogged ? "?" : "";
                 if (card.ShownOverlay != overlay)
                 {
                     card.ShownOverlay = overlay;

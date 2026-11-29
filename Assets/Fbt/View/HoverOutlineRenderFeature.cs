@@ -9,21 +9,34 @@ namespace Fbt.View
 {
     /// <summary>
     /// Renders a MOBA-style screen-space silhouette outline and subtle inner rim around the currently
-    /// hovered unit (red for enemies, green for allies). Skips both RenderGraph passes with zero cost
-    /// when no unit is hovered, and scissors the composite blit tightly to the unit's screen bounds.
+    /// hovered unit (red for enemies, green for allies), plus surface status FX overlays (hit-flash,
+    /// invulnerability, stun/silence, stealth). Skips RenderGraph passes with zero cost when idle.
     /// </summary>
     public sealed class HoverOutlineRenderFeature : ScriptableRendererFeature
     {
+        internal struct StatusDrawEntry
+        {
+            public Renderer[] Renderers;
+            public Renderer Skip;
+            public Color Fill;
+            public Color Rim;
+            public float RimPower;
+        }
+
         static readonly int IdHoverColor = Shader.PropertyToID("_HoverColor");
         static readonly int IdHoverTexelSize = Shader.PropertyToID("_HoverTexelSize");
         static readonly int IdHoverOutlineWidth = Shader.PropertyToID("_HoverOutlineWidth");
         static readonly int IdHoverUseDepth = Shader.PropertyToID("_HoverUseDepth");
+        static readonly int IdStatusFillColor = Shader.PropertyToID("_StatusFillColor");
+        static readonly int IdStatusRimColor = Shader.PropertyToID("_StatusRimColor");
+        static readonly int IdStatusRimPower = Shader.PropertyToID("_StatusRimPower");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
         static Renderer skipRenderer;
         static Color targetColor;
         static bool hasTarget;
+        static readonly List<StatusDrawEntry> statusEntries = new List<StatusDrawEntry>(8);
 
         [SerializeField] Shader outlineShader;
         [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
@@ -51,12 +64,31 @@ namespace Fbt.View
             skipRenderer = null;
         }
 
+        internal static void SetStatusEntries(List<StatusDrawEntry> entries)
+        {
+            statusEntries.Clear();
+            if (entries != null && entries.Count > 0)
+                statusEntries.AddRange(entries);
+        }
+
+        internal static void ClearStatusEntries() => statusEntries.Clear();
+
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
+        internal static bool HasStatusEntries => statusEntries.Count > 0;
 
         sealed class Pass : ScriptableRenderPass
         {
             readonly List<Renderer> drawList = new List<Renderer>(8);
             readonly List<Material> matScratch = new List<Material>(8);
+            readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
+
+            sealed class StatusData
+            {
+                public List<StatusDrawEntry> Entries;
+                public List<Material> MatScratch;
+                public Material Material;
+                public bool UseDepth;
+            }
 
             sealed class MaskData
             {
@@ -129,8 +161,76 @@ namespace Fbt.View
 
             public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
             {
-                if (!hasTarget || targetRenderers == null || Material == null) return;
+                if (Material == null) return;
+                var resources = frameData.Get<UniversalResourceData>();
+                if (!resources.activeColorTexture.IsValid()) return;
 
+                if (statusEntries.Count > 0)
+                    RecordStatusPass(renderGraph, resources);
+
+                if (hasTarget && targetRenderers != null)
+                    RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
+            }
+
+            void RecordStatusPass(RenderGraph renderGraph, UniversalResourceData resources)
+            {
+                statusScratch.Clear();
+                for (int i = 0; i < statusEntries.Count; i++)
+                {
+                    var entry = statusEntries[i];
+                    if (entry.Renderers == null) continue;
+                    bool anyVisible = false;
+                    for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
+                    {
+                        var r = entry.Renderers[rIdx];
+                        if (r != null && r != entry.Skip && r.enabled && r.gameObject.activeInHierarchy)
+                        {
+                            anyVisible = true;
+                            break;
+                        }
+                    }
+                    if (anyVisible) statusScratch.Add(entry);
+                }
+                if (statusScratch.Count == 0) return;
+
+                bool useDepth = resources.cameraDepthTexture.IsValid();
+                using (var builder = renderGraph.AddRasterRenderPass<StatusData>("Fbt Unit Status FX", out var data))
+                {
+                    data.Entries = statusScratch;
+                    data.MatScratch = matScratch;
+                    data.Material = Material;
+                    data.UseDepth = useDepth;
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    if (useDepth)
+                        builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((StatusData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.SetGlobalFloat(IdHoverUseDepth, d.UseDepth ? 1f : 0f);
+                        for (int i = 0; i < d.Entries.Count; i++)
+                        {
+                            var entry = d.Entries[i];
+                            if (entry.Renderers == null) continue;
+                            ctx.cmd.SetGlobalColor(IdStatusFillColor, entry.Fill);
+                            ctx.cmd.SetGlobalColor(IdStatusRimColor, entry.Rim);
+                            ctx.cmd.SetGlobalFloat(IdStatusRimPower, entry.RimPower);
+                            for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
+                            {
+                                var r = entry.Renderers[rIdx];
+                                if (r == null || r == entry.Skip || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                                r.GetSharedMaterials(d.MatScratch);
+                                int subCount = Mathf.Max(1, d.MatScratch.Count);
+                                for (int s = 0; s < subCount; s++)
+                                    ctx.cmd.DrawRenderer(r, d.Material, s, 2);
+                            }
+                        }
+                    });
+                }
+            }
+
+            void RecordHoverPasses(RenderGraph renderGraph, UniversalCameraData cameraData, UniversalResourceData resources)
+            {
                 drawList.Clear();
                 for (int i = 0; i < targetRenderers.Length; i++)
                 {
@@ -140,7 +240,6 @@ namespace Fbt.View
                 }
                 if (drawList.Count == 0) return;
 
-                var cameraData = frameData.Get<UniversalCameraData>();
                 int rtW = Mathf.Max(1, cameraData.cameraTargetDescriptor.width);
                 int rtH = Mathf.Max(1, cameraData.cameraTargetDescriptor.height);
                 float scaledWidth = OutlineWidth * Mathf.Clamp(rtH / 1080f, 0.75f, 1.75f);
@@ -152,7 +251,6 @@ namespace Fbt.View
                 if (hasScissor && (scissorRect.width <= 0f || scissorRect.height <= 0f))
                     return;
 
-                var resources = frameData.Get<UniversalResourceData>();
                 var desc = cameraData.cameraTargetDescriptor;
                 desc.depthBufferBits = 0;
                 desc.msaaSamples = 1;
@@ -235,7 +333,7 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (!HasActiveTarget) return;
+            if (!HasActiveTarget && !HasStatusEntries) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (material == null)

@@ -6,6 +6,8 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
+        internal int activeDamageAbilityCode = int.MinValue;
+
         public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
         {
             if (!IsAuthority || target == null || !target.IsAlive) return;
@@ -262,11 +264,29 @@ namespace Fbt.Core
             {
                 float before = target.Health;
                 target.Health = Math.Max(1f, target.Health - amount);
+                if (target.Health < before) target.LastDamagedTick = Tick;
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
                 return Math.Min(amount, before);
             }
             float dealt = Math.Min(amount, target.Health);
             target.Health -= dealt;
+            if (dealt > 0f)
+            {
+                target.LastDamagedTick = Tick;
+                var attackerHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+                if (target.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != target.Team)
+                {
+                    attackerHero.RoundDamageDealt += dealt;
+                    attackerHero.TotalDamageDealt += dealt;
+                    target.LastDamageSourceHeroId = attackerHero.Id;
+                    target.LastDamageAbilityCode = activeDamageAbilityCode != int.MinValue
+                        ? activeDamageAbilityCode
+                        : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex
+                        : source == attackerHero && source.LastExecuteTick == Tick ? source.LastExecuteAbility
+                        : -1;
+                }
+                if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
+            }
             if (!target.IsAlive) Kill(target);
             else if (dealt > 0f) OnReactionCharmDamage(source, target, charmAmount);
             return dealt;

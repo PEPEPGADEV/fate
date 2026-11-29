@@ -15,6 +15,7 @@ namespace Fbt.Core
         ItemUse,
         RelicAcquired,
         ItemEffect,
+        HeroKilled,
     }
 
     /// <summary>
@@ -30,8 +31,9 @@ namespace Fbt.Core
         public readonly int AbilityIndex;
         public readonly DashEnd DashEnd;
         public readonly Vector2 Position;
+        public readonly int SecondaryId;
 
-        internal SimEvent(uint id, long tick, int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default)
+        internal SimEvent(uint id, long tick, int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default, int secondaryId = -1)
         {
             Id = id;
             Tick = tick;
@@ -40,6 +42,7 @@ namespace Fbt.Core
             AbilityIndex = abilityIndex;
             DashEnd = dashEnd;
             Position = position;
+            SecondaryId = secondaryId;
         }
     }
 }

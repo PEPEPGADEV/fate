@@ -295,6 +295,35 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void MovementPlaceOnGround_UsesGroundHeight_AndSlopeNormal()
+        {
+            // Real Ikki passive ring on elevated Fuyuki road / bridge heightfield.
+            var ring = Ring("ikki_ring_always");
+            ring.SetGroundHeight((x, _) => x < 200f ? 256f : 384f);
+            ring.SetControlPoint(0, ControlPoint.At(new Vector3(100f, 0f, 256f)));
+            ring.SetControlPoint(1, ControlPoint.At(new Vector3(750f, 0f, 0f)));
+            ring.Step(Simulation.TickDt);
+            Assert.That(ring.Particles.Vectors(Field.Position)[0].Z, Is.EqualTo(272f).Within(0.05f));
+
+            ring.SetControlPoint(0, ControlPoint.At(new Vector3(300f, 0f, 384f)));
+            ring.Step(Simulation.TickDt);
+            Assert.That(ring.Particles.Vectors(Field.Position)[0].Z, Is.EqualTo(400f).Within(0.05f));
+
+            // Slope normal when m_bSetNormal is enabled.
+            var slope = new Fbt.Vfx.ParticleSystem(new ParticleSystemDefinition("slope", @"{
+                m_flConstantLifespan = 5
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]
+                m_Operators = [ { _class = ""C_OP_MovementPlaceOnGround"" m_bSetNormal = true } ] }", null), 1);
+            slope.SetGroundHeight((x, _) => 128f + 0.5f * x);
+            slope.SetControlPoint(0, ControlPoint.At(new Vector3(0f, 0f, 148f)));
+            slope.Step(Simulation.TickDt);
+            Assert.That(slope.Particles.Vectors(Field.Position)[0].Z, Is.EqualTo(128f).Within(0.05f));
+            var expectedNormal = Vector3.Normalize(new Vector3(-0.5f, 0f, 1f));
+            Assert.That(Vector3.Distance(slope.Particles.Vectors(Field.Normal)[0], expectedNormal), Is.LessThan(0.002f));
+        }
+
+        [Test]
         public void ProcRingExpandsAndFades_WithAllTexturesPresent()
         {
             var ring = Ring("ikki_ring");

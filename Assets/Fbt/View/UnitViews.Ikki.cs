@@ -112,8 +112,11 @@ namespace Fbt.View
             }
         }
 
+        struct PendingIkkiFFHit { public int VictimId, CasterId; public float Remaining; }
+        readonly List<PendingIkkiFFHit> pendingFFHits = new List<PendingIkkiFFHit>(4);
+
         // Created by ChatGPT/Codex: one uninterrupted spell_channel_two, with a separate clock per dash stage.
-        void ShowBoostDash(Entry e, Unit unit, bool hidden)
+        void ShowBoostDash(Entry e, Unit unit, bool hidden, bool own)
         {
             var ff = IkkiFF.Of(unit);
             if (ff == null) return;
@@ -165,17 +168,36 @@ namespace Fbt.View
             if (ff.StrikeEvent > e.SeenFFStrike)
             {
                 e.SeenFFStrike = ff.StrikeEvent;
+                if (own)
+                    // WC3 Trig_YH_F2 (95507): CinematicFilterGenericBJ(1.00, BLEND, White_mask, 100/100/100 @ 5% trans -> 0/0/0 @ 100% trans).
+                    GameHud.TriggerScreenFlash(new Color(1f, 1f, 1f, 0.95f), new Color(0f, 0f, 0f, 0f), 1.0f);
                 if (!hidden)
                 {
                     // Created by ChatGPT/Codex: the attack phase shares the forward book dash cue.
                     PlaySound(e, "YH-R-Q");
-                    var from = WorldScale.ToWorld(ff.StrikeOrigin) + Vector3.up * (128f * WorldScale.MetersPerUnit);
-                    var forward = new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
+                    var from = WorldScale.ToWorld(ff.StrikeOrigin);
+                    var to = WorldScale.ToWorld(ff.StrikeOrigin + ff.Direction * ff.Distance);
+                    var mid = (from + to) * 0.5f;
+                    mid.y = Mathf.Max(mid.y, WorldScale.GroundY(mid.x, mid.z));
+                    var span = to - from;
+                    var forward = span.sqrMagnitude > 1e-6f ? span : new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
                     var rotation = Quaternion.LookRotation(forward);
-                    var rope = SpawnTimed(AbilityVisual.IkkiFFRopeEffect, unit, -1, null, 1f, from, rotation);
-                    if (rope != null)
+                    float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+                    // WC3 Trig_YH_F2_Duang: zhanji-blue-shu (scale 0.75, z 155, 0.33s flash) + zhanji-blueX-shu (scale 3.25, z 125, 0.93s core).
+                    var flash = SpawnTimed(AbilityVisual.IkkiFFBeamFlashEffect, unit, -1, null, 1f,
+                        mid + Vector3.up * (155f * wc3Meters), rotation);
+                    if (flash != null)
                     {
-                        rope.SetControlPoint(3, from + forward * (ff.Distance * WorldScale.MetersPerUnit), rotation);
+                        flash.Scale = 0.75f;
+                        flash.SetSequence(0);
+                        timedEffects[timedEffects.Count - 1].BoostDash = ff;
+                    }
+                    var core = SpawnTimed(AbilityVisual.IkkiFFBeamCoreEffect, unit, -1, null, 1f,
+                        mid + Vector3.up * (125f * wc3Meters), rotation);
+                    if (core != null)
+                    {
+                        core.Scale = 3.25f;
+                        core.SetSequence(0);
                         timedEffects[timedEffects.Count - 1].BoostDash = ff;
                     }
                 }
@@ -183,71 +205,195 @@ namespace Fbt.View
             // Created by ChatGPT/Codex: new victims can arrive even after the dash has ended.
             if (ff.SequenceId == e.SeenFFSequence)
                 foreach (int id in ff.HitTargetIds)
-                    if (e.HeardFFVictims.Add(id)) PlayImpact(id);
+                    if (e.HeardFFVictims.Add(id))
+                    {
+                        PlayImpact(id);
+                        SpawnIkkiFFHit(unit, id, ff.Direction);
+                    }
             e.FFStage = stage;
         }
 
-        // Created by ChatGPT/Codex: T replaces clips on stage changes, never at the strike itself.
-        void ShowHeavySlash(Entry e, Unit unit, bool hidden)
+        // WC3 Trig_YH_F2_Duang2 (95755-95788): QQQQQ on chest + bloodex2 (scale 2, z 150) on hit, kuriyamaq on chest after 0.24 s.
+        void SpawnIkkiFFHit(Unit caster, int victimId, System.Numerics.Vector2 dashDir)
+        {
+            if ((uint)victimId >= (uint)entries.Count) return;
+            var victim = entries[victimId];
+            if (victim.Hidden || !victim.Transform.gameObject.activeSelf) return;
+            SpawnWc3ChestEffect(AbilityVisual.IkkiFFHitSlashEffect, caster, victimId, victim, 1.2f);
+
+            float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+            var dir = new Vector3(dashDir.X, 0f, dashDir.Y);
+            var hitRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : victim.Transform.rotation;
+            var ground = new Vector3(victim.Transform.position.x,
+                WorldScale.GroundY(victim.Transform.position.x, victim.Transform.position.z),
+                victim.Transform.position.z);
+            var blood = SpawnTimed(AbilityVisual.IkkiFFHitBloodEffect, caster, -1, null, 4.0f,
+                ground + Vector3.up * (150f * wc3Meters), hitRot);
+            if (blood != null) { blood.Scale = 2f; blood.SetSequence(0); }
+
+            pendingFFHits.Add(new PendingIkkiFFHit { VictimId = victimId, CasterId = caster.Id, Remaining = 0.24f });
+        }
+
+        void StepPendingIkkiFFHits()
+        {
+            for (int i = pendingFFHits.Count - 1; i >= 0; i--)
+            {
+                var h = pendingFFHits[i];
+                if ((uint)h.VictimId >= (uint)entries.Count) { pendingFFHits.RemoveAt(i); continue; }
+                h.Remaining -= Time.deltaTime * ResolveUnitClock(h.VictimId);
+                if (h.Remaining > 0f) { pendingFFHits[i] = h; continue; }
+                pendingFFHits.RemoveAt(i);
+                var victim = entries[h.VictimId];
+                if (victim.HiddenByInvisibility || !victim.Transform.gameObject.activeSelf) continue;
+                var owner = ResolveDrawnUnit(h.CasterId) ?? ResolveDrawnUnit(h.VictimId);
+                SpawnWc3ChestEffect(AbilityVisual.IkkiFFHitBurstEffect, owner, h.VictimId, victim, 2.0f);
+            }
+        }
+
+        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration)
+        {
+            bool isBone = victim.HitLocation != null;
+            var chestPos = isBone ? victim.HitLocation.position : victim.Transform.position + Vector3.up * 0.9f;
+            var fx = SpawnTimed(effectPath, caster, victimId, victim.HitLocation, duration,
+                chestPos, victim.Transform.rotation, boneAttachment: isBone);
+            if (fx != null) { fx.SetSequence(0); fx.Stop(); }
+        }
+
+        // WC3 Trig_YH_T / Trig_YH_T2 (94465-94852): cast ring + vortex + 5 white ghosts, strike burst + orange slash + chest hits + flash/shake.
+        void ShowHeavySlash(Entry e, int entryIndex, Unit unit, bool hidden, bool own)
         {
             var t = IkkiT.Of(unit);
             if (t == null) return;
             var stage = t.Stage;
             if (stage == HeavySlashStage.Tail && (unit.MoveTarget != null || unit.Dash != null || (unit.Casting != null && unit.Casting != t)))
                 stage = HeavySlashStage.None;
-            string clip = stage == HeavySlashStage.Windup ? "new_3"
+            string clip = stage == HeavySlashStage.Preparing ? "spell_channel_one"
+                : stage == HeavySlashStage.Windup ? "new_3"
                 : stage >= HeavySlashStage.Swing ? "spell_channel_three" : null;
             if (clip != null)
             {
-                if (e.Clip != clip) PlayFromStart(e, clip, 1.5f * unit.TimeScale, unit.TimeScale);
-                if (e.Animation != null && e.Animation[clip] != null) e.Animation[clip].speed = 1.5f * unit.TimeScale;
+                float rate = (stage == HeavySlashStage.Preparing ? 0.75f : 1.5f) * unit.TimeScale;
+                if (e.Clip != clip) PlayFromStart(e, clip, rate, unit.TimeScale);
+                if (e.Animation != null && e.Animation[clip] != null) e.Animation[clip].speed = rate;
                 e.ActionRemaining = float.PositiveInfinity;
             }
-            else if (e.TStage >= HeavySlashStage.Windup && (e.Clip == "new_3" || e.Clip == "spell_channel_three"))
+            else if (e.TStage != HeavySlashStage.None
+                && (e.Clip == "spell_channel_one" || e.Clip == "new_3" || e.Clip == "spell_channel_three"))
                 e.ActionRemaining = 0f;
             e.TStage = stage;
-            if (t.SwingEvent < e.SeenTSwing) e.SeenTSwing = t.SwingEvent;
+
+            if (t.CastId < e.SeenTCastId) { e.SeenTCastId = t.CastId; e.SeenTStrikeCastId = 0; e.TGhostRemaining = 0; }
             if (t.StrikeEvent < e.SeenTStrike) e.SeenTStrike = t.StrikeEvent;
             if (t.SecondHitEvent < e.SeenTSecond) e.SeenTSecond = t.SecondHitEvent;
-            if (t.SwingEvent > e.SeenTSwing)
+
+            float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+            if (t.CastId > e.SeenTCastId)
             {
-                e.SeenTSwing = t.SwingEvent;
-                if (!hidden) SpawnTimed(AbilityVisual.IkkiTSwordEffect, unit, unit.Id, e.Sword, 2f, e.Transform.position, e.Transform.rotation, boneAttachment: e.Sword != null);
+                e.SeenTCastId = t.CastId;
+                if (!hidden && unit.IsAlive)
+                {
+                    var pos = e.Transform.position;
+                    var rot = e.Transform.rotation;
+                    var ring = SpawnTimed(AbilityVisual.IkkiTCastRingEffect, unit, -1, null, 0.50f,
+                        pos + Vector3.up * (10f * wc3Meters), rot);
+                    if (ring != null) ring.Scale = 2.50f;
+                    var vortex = SpawnTimed(AbilityVisual.IkkiTCastVortexEffect, unit, -1, null, 2.00f, pos, rot);
+                    if (vortex != null) vortex.Scale = 1.45f;
+                    e.TCastVortex = vortex;
+                    e.TCastVortexCastId = t.CastId;
+                    // WC3 Ghost_Pak (94832-94850): 5 white spell_channel_one ghosts every 0.16 s, rate 0.75 + 1.5/s, hold 0.60 s, fade 0.34 s.
+                    e.TGhostRemaining = 5;
+                    e.TGhostTimer = 0.16f;
+                    e.TGhostRate = 0.75f;
+                }
             }
+
             if (t.StrikeEvent > e.SeenTStrike)
             {
                 e.SeenTStrike = t.StrikeEvent;
+                e.SeenTStrikeCastId = t.CastId;
+                if (own)
+                {
+                    // WC3 Trig_YH_T (94626-94634): 0.10 s white flash + 0.50 s EQ camera shake (20).
+                    GameHud.TriggerScreenFlash(new Color(1f, 1f, 1f, 0.95f), new Color(0f, 0f, 0f, 0f), 0.10f);
+                    FollowCamera.Shake(20f, 0.50f);
+                }
                 if (!hidden)
                 {
-                    // Created by ChatGPT/Codex: first strike plays the T cue, the delayed strike has its own cue.
                     PlaySound(e, "ikki_T");
-                    var slash = SpawnTimed(AbilityVisual.IkkiTSlashEffect, unit, -1, null, 1f, e.Transform.position, e.Transform.rotation);
-                    if (slash != null) AbilityVisual.For(t).SetControlPoints?.Invoke(slash, unit);
-                    ShowHeavySlashHits(unit, t.FirstHitIds);
+                    var pos = e.Transform.position;
+                    var rot = e.Transform.rotation;
+                    var burst = SpawnTimed(AbilityVisual.IkkiTStrikeBurstEffect, unit, -1, null, 1.1f, pos, rot);
+                    if (burst != null) burst.Scale = 1.45f;
+
+                    var fwd = e.Transform.forward;
+                    fwd.y = 0f;
+                    fwd = fwd.sqrMagnitude > 1e-6f ? fwd.normalized : Vector3.forward;
+                    var slashPos = pos + fwd * (95f * wc3Meters);
+                    slashPos.y = WorldScale.GroundY(slashPos.x, slashPos.z) + 140f * wc3Meters;
+                    var slash = SpawnTimed(AbilityVisual.IkkiTStrikeSlashEffect, unit, -1, null, 1.0f,
+                        slashPos, rot * Quaternion.Euler(-5f, 0f, 0f));
+                    if (slash != null) { slash.Scale = 8.50f; slash.SetSequence(0); }
+
+                    ShowHeavySlashHits(unit, t.FirstHitIds, firstHit: true);
                 }
             }
+
             if (t.SecondHitEvent > e.SeenTSecond)
             {
                 e.SeenTSecond = t.SecondHitEvent;
                 if (!hidden)
                 {
-                    // Created by ChatGPT/Codex: the second strike cue also plays if its targets died in the meantime.
                     PlaySound(e, "YY-R2TR");
                     foreach (int id in t.SecondHitIds) PlayImpact(id);
-                    ShowHeavySlashHits(unit, t.SecondHitIds);
+                    ShowHeavySlashHits(unit, t.SecondHitIds, firstHit: false);
+                }
+            }
+
+            if (e.TCastVortex != null)
+            {
+                if (!e.TCastVortex.IsAlive) e.TCastVortex = null;
+                else if (hidden || !unit.IsAlive) { e.TCastVortex.Destroy(); e.TCastVortex = null; }
+                else if (stage == HeavySlashStage.None && e.SeenTStrikeCastId != e.TCastVortexCastId)
+                {
+                    e.TCastVortex.Stop();
+                    e.TCastVortex = null;
+                }
+            }
+
+            if (e.TGhostRemaining > 0)
+            {
+                if (hidden || !unit.IsAlive || unit.IsStunned || stage != HeavySlashStage.Preparing)
+                    e.TGhostRemaining = 0;
+                else
+                {
+                    float dt = Time.deltaTime * unit.TimeScale;
+                    e.TGhostTimer -= dt;
+                    e.TGhostRate += 1.5f * dt;
+                    while (e.TGhostTimer <= 0f && e.TGhostRemaining > 0)
+                    {
+                        e.TGhostTimer += 0.16f;
+                        e.TGhostRemaining--;
+                        SpawnIkkiAfterimage(e.ModelPrefab != null ? e.ModelPrefab : unitModel,
+                            e.Transform.position, e.Transform.rotation, "spell_channel_one", 0f, entryIndex, unit.TimeScale,
+                            animRate: e.TGhostRate, freezeDuration: float.PositiveInfinity,
+                            startAlpha: 0.55f, fadeDelay: 0.60f, fadeDuration: 0.34f);
+                    }
                 }
             }
         }
 
-        // Created by ChatGPT/Codex: Dota attaches red impact particles to each actual victim's hit location.
-        void ShowHeavySlashHits(Unit caster, IReadOnlyList<int> ids)
+        // WC3 Trig_YH_T (94590-94591) & Trig_YH_T2 (94465-94480): StampedeMissileDeath + QQQQQ on 1st hit, kuriyamaq + QQQQQ on 2nd hit.
+        void ShowHeavySlashHits(Unit caster, IReadOnlyList<int> ids, bool firstHit)
         {
             foreach (int id in ids)
             {
-                if (id < 0 || id >= entries.Count) continue;
-                var e = entries[id];
-                if (e.Hidden) continue;
-                SpawnTimed(AbilityVisual.IkkiTHitEffect, caster, id, e.HitLocation, 1f, e.Transform.position, e.Transform.rotation, boneAttachment: e.HitLocation != null);
+                if ((uint)id >= (uint)entries.Count) continue;
+                var victim = entries[id];
+                if (victim.Hidden || !victim.Transform.gameObject.activeSelf) continue;
+                SpawnWc3ChestEffect(firstHit ? AbilityVisual.IkkiTFirstHitBloodEffect : AbilityVisual.IkkiFFHitBurstEffect,
+                    caster, id, victim, firstHit ? 4.5f : 2.0f);
+                SpawnWc3ChestEffect(AbilityVisual.IkkiFFHitSlashEffect, caster, id, victim, 1.2f);
             }
         }
 
@@ -300,30 +446,6 @@ namespace Fbt.View
             e.PassiveRing?.Destroy(); e.PassiveRing = null;
             e.PassiveProc?.Destroy(); e.PassiveProc = null;
         }
-
-        sealed class IkkiAfterimageClone
-        {
-            public GameObject Prefab;
-            public GameObject Root;
-            public Animation Animation;
-            public Bodygroups Bodygroups;
-            public Renderer[] Renderers;
-            public string Clip;
-            public float AnimTime;
-            public float AnimRate;
-            public float FreezeRemaining;
-            public float Alpha;
-            public float TimeScale = 1f;
-            public int OwnerEntryIndex = -1;
-            public bool Active;
-        }
-
-        static readonly int AfterimageTintId = Shader.PropertyToID("_Tint");
-        static readonly int AfterimageAlphaId = Shader.PropertyToID("_Alpha");
-        readonly List<IkkiAfterimageClone> ikkiAfterimagePool = new List<IkkiAfterimageClone>();
-        readonly Dictionary<Material, Material> ikkiAfterimageMaterials = new Dictionary<Material, Material>();
-        Shader ikkiAfterimageShader;
-        int lastAfterimageStepFrame = -1;
 
         void ShowIkkiFCastStart(Entry e, Unit unit)
         {
@@ -436,166 +558,6 @@ namespace Fbt.View
             {
                 e.IkkiAfterimageLastPos = e.Transform.position;
             }
-        }
-
-        internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime, int ownerEntryIndex = -1, float timeScale = 1f)
-        {
-            if (prefab == null) return;
-            if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
-            if (ikkiAfterimageShader == null) return;
-
-            IkkiAfterimageClone clone = null;
-            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-            {
-                var c = ikkiAfterimagePool[i];
-                if (!c.Active && c.Prefab == prefab && c.Root != null) { clone = c; break; }
-            }
-            if (clone == null)
-            {
-                var root = Instantiate(prefab, transform);
-                root.name = "Ikki Afterimage";
-                var anim = root.GetComponent<Animation>();
-                if (anim != null) { anim.playAutomatically = false; anim.Stop(); anim.cullingType = AnimationCullingType.AlwaysAnimate; }
-                var bg = root.GetComponent<Bodygroups>() ?? root.AddComponent<Bodygroups>();
-                var renderers = root.GetComponentsInChildren<Renderer>(true);
-                bg.Init(renderers);
-                for (int r = 0; r < renderers.Length; r++)
-                {
-                    var mats = renderers[r].sharedMaterials;
-                    for (int m = 0; m < mats.Length; m++) mats[m] = GetOrCreateAfterimageMaterial(mats[m]);
-                    renderers[r].sharedMaterials = mats;
-                    renderers[r].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                }
-                clone = new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers };
-                ikkiAfterimagePool.Add(clone);
-            }
-
-            clone.Active = true;
-            clone.OwnerEntryIndex = ownerEntryIndex;
-            clone.Clip = clipName ?? "walk";
-            clone.AnimTime = clipTime;
-            clone.AnimRate = Random.Range(1.1f, 2.0f);
-            clone.FreezeRemaining = 0.10f;
-            clone.Alpha = 0.72f; // Perceptual Linear-space match for WC3 sRGB alpha 130/255.
-            clone.TimeScale = timeScale;
-            clone.Root.transform.SetPositionAndRotation(position, rotation);
-            clone.Root.SetActive(true);
-            SampleAfterimagePose(clone);
-            ApplyAfterimageAlpha(clone);
-        }
-
-        void StepIkkiAfterimages()
-        {
-            if (lastAfterimageStepFrame == Time.frameCount) return;
-            lastAfterimageStepFrame = Time.frameCount;
-            const float fadePerSec = 0.72f / 0.95f; // ~0.95 s smooth fade matching WC3's 13 steps x 0.08 s.
-            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-            {
-                var c = ikkiAfterimagePool[i];
-                if (!c.Active || c.Root == null) continue;
-
-                if ((uint)c.OwnerEntryIndex < (uint)entries.Count)
-                {
-                    var ownerEntry = entries[c.OwnerEntryIndex];
-                    if (!ownerEntry.Transform.gameObject.activeSelf)
-                    {
-                        c.Active = false;
-                        c.Root.SetActive(false);
-                        continue;
-                    }
-                }
-
-                float scale = c.OwnerEntryIndex >= 0 ? ResolveUnitClock(c.OwnerEntryIndex) : c.TimeScale * ViewClock.GlobalTimeScale;
-                float dt = Time.deltaTime * scale;
-                if (c.FreezeRemaining > 0f)
-                {
-                    float animStep = Mathf.Min(dt, c.FreezeRemaining);
-                    c.AnimTime += animStep * c.AnimRate;
-                    c.FreezeRemaining -= dt;
-                    SampleAfterimagePose(c);
-                }
-                c.Alpha -= fadePerSec * dt;
-                if (c.Alpha <= 0.005f)
-                {
-                    c.Active = false;
-                    c.Root.SetActive(false);
-                    continue;
-                }
-                ApplyAfterimageAlpha(c);
-            }
-        }
-
-        static void SampleAfterimagePose(IkkiAfterimageClone c)
-        {
-            if (c.Animation == null || string.IsNullOrEmpty(c.Clip)) return;
-            var state = c.Animation[c.Clip] ?? c.Animation["walk"];
-            if (state == null) return;
-            float sampleTime = state.length > 0f ? Mathf.Repeat(c.AnimTime, state.length) : c.AnimTime;
-            c.Bodygroups?.ApplyAt(state.clip, sampleTime);
-            state.enabled = true;
-            state.weight = 1f;
-            state.time = sampleTime;
-            c.Animation.Sample();
-            state.enabled = false;
-        }
-
-        void ApplyAfterimageAlpha(IkkiAfterimageClone c)
-        {
-            if (block == null) block = new MaterialPropertyBlock();
-            block.Clear();
-            block.SetColor(AfterimageTintId, new Color(1.15f, 1.18f, 1.25f, 1f));
-            block.SetFloat(AfterimageAlphaId, c.Alpha);
-            for (int r = 0; r < c.Renderers.Length; r++)
-                if (c.Renderers[r] != null) c.Renderers[r].SetPropertyBlock(block);
-        }
-
-        Material GetOrCreateAfterimageMaterial(Material source)
-        {
-            if (source == null) return null;
-            if (ikkiAfterimageMaterials.TryGetValue(source, out var hit) && hit != null) return hit;
-            var m = new Material(ikkiAfterimageShader) { name = "Ikki afterimage " + source.name };
-            m.EnableKeyword("_MODE_TEXTURED");
-            if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
-            if (source.HasProperty("_BaseColor")) m.SetColor("_ColorTint", source.GetColor("_BaseColor"));
-            m.SetFloat("_TexAlpha", 0f);
-            m.SetShaderPassEnabled("SRPDefaultUnlit", true);
-            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
-            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            m.SetFloat("_ZWrite", 0f);
-            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            return ikkiAfterimageMaterials[source] = m;
-        }
-
-        void HideIkkiAfterimagesFor(int entryIndex)
-        {
-            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-            {
-                var c = ikkiAfterimagePool[i];
-                if (c.Active && c.OwnerEntryIndex == entryIndex && c.Root != null)
-                {
-                    c.Active = false;
-                    c.Root.SetActive(false);
-                }
-            }
-        }
-
-        void HideAllIkkiAfterimages()
-        {
-            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-            {
-                var c = ikkiAfterimagePool[i];
-                c.Active = false;
-                if (c.Root != null && c.Root.activeSelf) c.Root.SetActive(false);
-            }
-        }
-
-        void DisposeIkkiAfterimages()
-        {
-            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-                if (ikkiAfterimagePool[i].Root != null) Destroy(ikkiAfterimagePool[i].Root);
-            ikkiAfterimagePool.Clear();
-            foreach (var m in ikkiAfterimageMaterials.Values) if (m != null) Destroy(m);
-            ikkiAfterimageMaterials.Clear();
         }
 
         static void EnsureIkkiHandEffect(ref VfxPlayer.Effect fx, Transform handBone, Transform fallback, int unitId, float dashScale)

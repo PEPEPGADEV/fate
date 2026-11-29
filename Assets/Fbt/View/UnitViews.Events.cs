@@ -72,7 +72,7 @@ namespace Fbt.View
             pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
         }
 
-        static void MarkSeen(Entry e, Simulation drawnWorld, Unit unit)
+        static void MarkSeen(Entry e, Simulation drawnWorld, Unit unit, bool resetActive = true)
         {
             uint maxEventId = 0;
             var events = drawnWorld.Events;
@@ -98,20 +98,25 @@ namespace Fbt.View
             e.SeenPassiveProc = IkkiD.Of(unit)?.LastProcTick ?? -1;
             // Created by ChatGPT/Codex: joining or changing controlled heroes does not replay old T impacts.
             var t = IkkiT.Of(unit);
-            e.SeenTSwing = t?.SwingEvent ?? 0;
+            e.SeenTCastId = t?.CastId ?? 0;
             e.SeenTStrike = t?.StrikeEvent ?? 0;
             e.SeenTSecond = t?.SecondHitEvent ?? 0;
-            e.TStage = HeavySlashStage.None;
+            if (resetActive)
+            {
+                e.SeenTStrikeCastId = 0;
+                e.TGhostRemaining = 0;
+                e.TStage = HeavySlashStage.None;
+            }
             // Created by ChatGPT/Codex: don't replay old F-F bursts when joining or switching test heroes.
             var ff = IkkiFF.Of(unit);
             e.SeenFFSequence = ff?.SequenceId ?? 0; e.SeenFFStrike = ff?.StrikeEvent ?? 0;
-            e.FFStage = BoostDashStage.None;
+            if (resetActive) e.FFStage = BoostDashStage.None;
             var ikkiG = IkkiCombo.Of(unit);
             e.SeenIkkiComboCast = ikkiG?.CastEvent ?? 0;
             e.SeenIkkiComboActivate = ikkiG?.ActivateEvent ?? 0;
-            e.IkkiComboCasting = false;
+            if (resetActive) e.IkkiComboCasting = false;
             // Created by ChatGPT/Codex: historical contacts are silent on join and when switching test heroes.
-            e.HeardFFVictims.Clear();
+            if (resetActive) e.HeardFFVictims.Clear();
             if (ff != null) e.HeardFFVictims.UnionWith(ff.HitTargetIds);
             // Created by ChatGPT/Codex: binding to a unit is silent for already-observed finishers.
             var d = ZenitsuD.Of(unit);
@@ -143,7 +148,7 @@ namespace Fbt.View
             var godspeed = ZenitsuF.Of(unit);
             e.SeenFRelease = godspeed?.LastReleaseTick ?? -1;
             e.SeenFStrike = godspeed?.LastStrikeTick ?? -1;
-            e.HeardGodspeedVictims.Clear();
+            if (resetActive) e.HeardGodspeedVictims.Clear();
             if (godspeed != null) e.HeardGodspeedVictims.UnionWith(godspeed.HitTargets);
 
             e.SeenSealQPreview = SealDelayedTeleport.Of(unit)?.PreviewEvent ?? 0;
@@ -156,14 +161,14 @@ namespace Fbt.View
             e.SeenKiritsuguDash = ks?.DashEvent ?? 0;
             e.SeenKiritsuguShot = ks?.ShotEvent ?? 0;
             e.SeenKiritsuguHit = ks?.HitEvent ?? 0;
-            e.KiritsuguHideRemaining = 0f;
+            if (resetActive) e.KiritsuguHideRemaining = 0f;
 
             var rb = RinBarrage.Of(unit);
             e.SeenRinStart = rb?.CastStartEvent ?? 0;
             e.SeenRinShot = rb?.ShotEvent ?? 0;
             e.SeenRinStones = rb?.StonesReleaseEvent ?? 0;
             e.SeenRinHit = rb?.HitEvent ?? 0;
-            e.SeenRinAnimCycle = -1;
+            if (resetActive) e.SeenRinAnimCycle = -1;
 
             var ib = IlyasvielBlessing.Of(unit);
             e.SeenIlyaStart = ib?.CastStartEvent ?? 0;
@@ -476,6 +481,46 @@ namespace Fbt.View
         readonly Dictionary<int, ProjectileView> ownProjectiles = new Dictionary<int, ProjectileView>();
         readonly Dictionary<int, ProjectileView> remoteProjectiles = new Dictionary<int, ProjectileView>();
 
+        // Local training hero switch stays in the same world: keep active clips/VFX and only move timeline ownership.
+        void SwitchControlledHero(ClientPrediction client)
+        {
+            boundUnitId = client.OwnUnitId;
+            ReassignProjectiles(client.World, boundUnitId);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                e.WasPairedWithOwn = false;
+                e.PredictedUntilTick = -1;
+                if (e.RouteEffects.Count > 0)
+                {
+                    foreach (var beam in e.RouteEffects) beam.Destroy();
+                    e.RouteEffects.Clear();
+                    e.ShownRouteCount = 0;
+                }
+            }
+        }
+
+        void ReassignProjectiles(Simulation world, int ownUnitId)
+        {
+            if (ownProjectiles.Count == 0 && remoteProjectiles.Count == 0) return;
+            var all = new List<(int id, ProjectileView view)>(ownProjectiles.Count + remoteProjectiles.Count);
+            foreach (var kv in ownProjectiles) all.Add((kv.Key, kv.Value));
+            foreach (var kv in remoteProjectiles) all.Add((kv.Key, kv.Value));
+            ownProjectiles.Clear();
+            remoteProjectiles.Clear();
+            for (int i = 0; i < all.Count; i++)
+            {
+                var (id, view) = all[i];
+                Projectile p = null;
+                for (int j = 0; j < world.Projectiles.Count; j++)
+                    if (world.Projectiles[j].Id == id) { p = world.Projectiles[j]; break; }
+                var target = p != null && IsLocalOwned(world, world.GetUnit(p.SourceId), ownUnitId)
+                    ? ownProjectiles : remoteProjectiles;
+                if (target.TryGetValue(id, out var existing)) existing.Effect?.Destroy();
+                target[id] = view;
+            }
+        }
+
         static float Median5(float a, float b, float c, float d, float e)
         {
             static void Order(ref float x, ref float y) { if (x > y) (x, y) = (y, x); }
@@ -626,7 +671,7 @@ namespace Fbt.View
             state.speed = speed;
             state.time = 0f;
             e.Bodygroups?.ApplyAt(state.clip, 0f);
-            e.Animation.CrossFade(clip, ViewClock.ScaledCrossFade(Fade(e), speed, unitTimeScale));
+            e.Animation.CrossFade(clip, ViewClock.ScaledCrossFade(Fade(e), unitTimeScale));
             e.Clip = clip;
             return true;
         }
@@ -689,7 +734,7 @@ namespace Fbt.View
             }
             if (e.Clip != clip)
             {
-                float fade = ViewClock.ScaledCrossFade(Fade(e), speed, unitTimeScale);
+                float fade = ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);
                 e.Clip = clip;
                 e.Bodygroups?.ApplyAt(e.Animation[clip].clip, 0f);
                 e.Animation.CrossFade(clip, fade);

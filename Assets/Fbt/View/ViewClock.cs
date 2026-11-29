@@ -14,6 +14,7 @@ namespace Fbt.View
         static float mapShaderTime;
 
         public static float GlobalTimeScale { get; set; } = 1f;
+        public static float OwnTimeScale { get; set; } = 1f;
 
         public static float EffectiveAudioPitch(float unitTimeScale)
         {
@@ -48,11 +49,10 @@ namespace Fbt.View
             }
         }
 
-        public static float ScaledCrossFade(float baseFade, float clipSpeed, float unitTimeScale)
+        public static float ScaledCrossFade(float baseFade, float unitTimeScale)
         {
             if (baseFade <= 0f) return 0f;
-            float rate = clipSpeed > 0.001f ? clipSpeed : Mathf.Max(0.05f, unitTimeScale);
-            return Mathf.Clamp(baseFade / Mathf.Max(0.05f, rate), 0f, 1.5f);
+            return Mathf.Clamp(baseFade / Mathf.Max(0.05f, unitTimeScale), 0f, 1.5f);
         }
 
         public static void StepMapShaderClock(float deltaTime, float globalTimeScale, bool paused)

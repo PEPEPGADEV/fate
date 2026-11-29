@@ -161,9 +161,18 @@ namespace Fbt.Tools
             BridgeSingleCellTrenches(hgrid, hw, hh);
 
             var addedStairCorridor = BuildAddedStairCorridorMask(ox, oy, navW, navH, cell, nativeRiverStairs);
+            var sightBlockedArena = new byte[ncells];
             foreach (var e in arenaBlockMeshes)
-                RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena,
-                    e.OnlySurface == -2 ? addedStairCorridor : null);
+            {
+                if (e.OnlySurface != -2)
+                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, sightBlockedArena);
+            }
+            Buffer.BlockCopy(sightBlockedArena, 0, blockedArena, 0, ncells);
+            foreach (var e in arenaBlockMeshes)
+            {
+                if (e.OnlySurface == -2)
+                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena, addedStairCorridor);
+            }
             foreach (var e in aotkBlock)
                 RasterizeObstacles(e.Filter, -1, 0f, ObstacleLow, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedAotk);
             foreach (var e in ubwBlock)
@@ -188,12 +197,18 @@ namespace Fbt.Tools
 
             var treeMask = BuildTreeMask(map.Trees, ox, oy, navW, navH, cell);
 
-            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0;
+            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0, sightBlockedCells = 0;
             for (int idx = 0; idx < ncells; idx++)
             {
                 if (arenaIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneArena; flags[idx] = MapNavGrid.NavWalkable; arenaCells++; }
                 else if (aotkIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneAotk; flags[idx] = MapNavGrid.NavWalkable; aotkCells++; }
                 else if (ubwIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneUbw; flags[idx] = MapNavGrid.NavWalkable; ubwCells++; }
+                if ((flags[idx] & MapNavGrid.NavWalkable) == 0
+                    && (sightBlockedArena[idx] == 1 || blockedAotk[idx] == 1 || blockedUbw[idx] == 1))
+                {
+                    flags[idx] |= MapNavGrid.NavSightBlocked;
+                    sightBlockedCells++;
+                }
                 if (treeMask[idx] == 1)
                 {
                     flags[idx] |= MapNavGrid.NavTree;
@@ -212,7 +227,7 @@ namespace Fbt.Tools
             map.ReloadNav();
             EditorUtility.SetDirty(map);
 
-            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}), aotk={aotkCells}, ubw={ubwCells}");
+            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, sightBlocked={sightBlockedCells}), aotk={aotkCells}, ubw={ubwCells}");
             return true;
         }
 

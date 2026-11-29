@@ -32,6 +32,8 @@ namespace Fbt.View
         SwitchControl,
         SelectHero,
         SelectMaster,
+        Scoreboard,
+        PauseMatch,
     }
 
     /// <summary>

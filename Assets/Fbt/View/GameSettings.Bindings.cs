@@ -40,6 +40,8 @@ namespace Fbt.View
             ActionBinding.SwitchControl => switchControlBind,
             ActionBinding.SelectHero => selectHeroBind,
             ActionBinding.SelectMaster => selectMasterBind,
+            ActionBinding.Scoreboard => scoreboardBind,
+            ActionBinding.PauseMatch => pauseMatchBind,
             _ => InputBind.Empty,
         };
 
@@ -126,6 +128,8 @@ namespace Fbt.View
             ActionBinding.SwitchControl => "Переключение Герой / Мастер",
             ActionBinding.SelectHero => "Выбрать героя",
             ActionBinding.SelectMaster => "Выбрать мастера",
+            ActionBinding.Scoreboard => "Таблица счёта",
+            ActionBinding.PauseMatch => "Пауза матча",
             _ => action.ToString(),
         };
 
@@ -243,6 +247,14 @@ namespace Fbt.View
                 case ActionBinding.SelectMaster:
                     selectMasterBind = bind;
                     setString(KeySelectMasterStr, bind.ToString());
+                    break;
+                case ActionBinding.Scoreboard:
+                    scoreboardBind = bind;
+                    setString(KeyScoreboardStr, bind.ToString());
+                    break;
+                case ActionBinding.PauseMatch:
+                    pauseMatchBind = bind;
+                    setString(KeyPauseMatchStr, bind.ToString());
                     break;
             }
         }

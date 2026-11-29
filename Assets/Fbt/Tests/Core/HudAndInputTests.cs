@@ -193,7 +193,7 @@ namespace Fbt.Core.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Lobby.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = File.ReadAllText(Path.Combine(viewDir, file));
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
@@ -338,8 +338,11 @@ namespace Fbt.Core.Tests
                 }
             }
 
-            // Hover silhouette outline shader & URP renderer registrations exist on both PC and Mobile renderers.
-            Assert.IsNotNull(Shader.Find("Fbt/HoverOutline"), "Missing Fbt/HoverOutline shader.");
+            // Hover silhouette outline + status overlay shader & URP renderer registrations exist on both PC and Mobile renderers.
+            var hoverShader = Shader.Find("Fbt/HoverOutline");
+            Assert.IsNotNull(hoverShader, "Missing Fbt/HoverOutline shader.");
+            Assert.IsTrue(hoverShader.isSupported, "Fbt/HoverOutline shader failed to compile.");
+            Assert.AreEqual(3, hoverShader.passCount, "Fbt/HoverOutline must expose 3 passes (HoverMask, OutlineComposite, UnitStatusOverlay).");
             foreach (string rendererPath in new[] { "Assets/Settings/PC_Renderer.asset", "Assets/Settings/Mobile_Renderer.asset" })
             {
                 string yaml = File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", rendererPath)));
@@ -410,6 +413,166 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(Intersect(rayThroughBoth, frontBot, frontTop, r, out float dFront));
             Assert.IsTrue(Intersect(rayThroughBoth, bot, top, r, out float dBack));
             Assert.Less(dFront, dBack);
+        }
+
+        [Test]
+        public void UnitBars_PositionsViaLeftTopPreservingTranslateAndFormatsHeroMasterWardPlates()
+        {
+            MasterSealsTests.LoadAllMasterAndHeroData();
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/wards.kv.txt"));
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/holy_grail_anti_stun.kv.txt"));
+
+            var barsType = FindViewType("Fbt.View.UnitBars");
+            Assert.IsNotNull(barsType, "Missing Fbt.View.UnitBars");
+            var syncMethod = barsType.GetMethod("SyncUnitBar", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(syncMethod, "Missing UnitBars.SyncUnitBar");
+
+            var container = new UnityEngine.UIElements.VisualElement();
+            var combatContainer = new UnityEngine.UIElements.VisualElement();
+            var bars = Activator.CreateInstance(barsType, container, combatContainer);
+
+            var sim = new Simulation();
+            var ownHero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var ownMaster = sim.SpawnMaster(ownHero, Loadouts.Kiritsugu);
+            var enemyHero = sim.Spawn(1, new Vector2(400f, 0f), 2200f, 300f, Loadouts.Zenitsu);
+            sim.ApplyDamage(ownHero, enemyHero, 625f);
+            Assert.IsTrue(sim.Apply(ownHero, Order.Cast(4, enemyHero.Position).WithMaster()));
+            Assert.AreEqual(MasterState.Active, ownMaster.MasterState);
+
+            Assert.IsTrue(sim.TryAddItem(ownHero, ItemId.WardObserver));
+            Assert.IsTrue(sim.UseItem(ownHero, 0, new Vector2(200f, 0f)));
+            var ward = sim.Units.First(u => u.Kind == UnitKind.Ward);
+
+            void Sync(int idx, Unit predicted, Unit controlled, UnityEngine.Vector2 pos, bool showNums = true) =>
+                syncMethod.Invoke(bars, new object[] { idx, sim, sim, ownHero, controlled, predicted, pos, true, showNums, 0.016f });
+
+            Sync(0, ownHero, ownHero, new UnityEngine.Vector2(420f, 260f));
+            var bar0 = container[0];
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, bar0.style.display.value);
+            Assert.AreEqual(420f, bar0.style.left.value.value, 0.01f);
+            Assert.AreEqual(260f, bar0.style.top.value.value, 0.01f);
+            // Inline translate must stay unset so USS `translate: -50% -100%` centers the bar above headWorld.
+            Assert.AreEqual(UnityEngine.UIElements.StyleKeyword.Null, bar0.style.translate.keyword);
+            Assert.IsTrue(bar0.ClassListContains("own"));
+            Assert.IsTrue(bar0.ClassListContains("kind-hero"));
+            Assert.AreEqual("ИККИ", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar0, className: "unit-bar-name").text);
+            Assert.AreEqual("2000", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar0, className: "unit-bar-hp").text);
+
+            // Enemy hero: crimson enemy style, stun bar, parry pill, and anti-stun pill.
+            sim.ApplyModifier<StunModifier>(enemyHero, ownHero, 1.2f);
+            sim.ApplyDefense(enemyHero, enemyHero, level: 3, duration: 1.0f, angle: 180f, parry: ParryKind.Deflect);
+            Sync(1, enemyHero, ownHero, new UnityEngine.Vector2(640f, 240f));
+            var bar1 = container[1];
+            Assert.IsTrue(bar1.ClassListContains("enemy"));
+            Assert.IsTrue(bar1.ClassListContains("kind-hero"));
+            Assert.AreEqual("ЗЕНИЦУ", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar1, className: "unit-bar-name").text);
+            Assert.AreEqual("1575", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar1, className: "unit-bar-hp").text);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, UnityEngine.UIElements.UQueryExtensions.Q(bar1, className: "world-stun-track").style.display.value);
+            Assert.AreEqual("ПАРИР LVL 3", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar1, className: "world-status").text);
+
+            // Own Master switches between ally (blue) when controlling Hero and own (green) when controlling Master.
+            Sync(2, ownMaster, ownHero, new UnityEngine.Vector2(380f, 280f));
+            var bar2 = container[2];
+            Assert.IsTrue(bar2.ClassListContains("ally"));
+            Assert.IsTrue(bar2.ClassListContains("kind-master"));
+            Assert.AreEqual("КИРИЦУГУ", UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(bar2, className: "unit-bar-name").text);
+            Sync(2, ownMaster, ownMaster, new UnityEngine.Vector2(380f, 280f));
+            Assert.IsTrue(bar2.ClassListContains("own"));
+
+            // Ward uses compact kind-ward without a header row.
+            Sync(3, ward, ownHero, new UnityEngine.Vector2(500f, 300f));
+            var bar3 = container[3];
+            Assert.IsTrue(bar3.ClassListContains("kind-ward"));
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, UnityEngine.UIElements.UQueryExtensions.Q(bar3, className: "world-bar-header").style.display.value);
+
+            // Seal D ProtectionModifier hides the overhead health bar, matching Dota's no-health-bar invulnerability.
+            sim.ApplyModifier<ProtectionModifier>(ownHero, ownMaster, 1.5f);
+            Sync(0, ownHero, ownHero, new UnityEngine.Vector2(420f, 260f));
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, bar0.style.display.value);
+        }
+
+        [Test]
+        public void ScoreboardKillFeedPauseAndBakedFuyukiNav_MatchContracts()
+        {
+            MasterSealsTests.LoadAllMasterAndHeroData();
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/guard_charm.kv.txt"));
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/items/pig_brick.kv.txt"));
+
+            // 1. Baked fuyuki.nav.bytes carries NavSightBlocked on buildings while keeping open river water clear.
+            var navBytes = File.ReadAllBytes("Assets/Data/Resources/Maps/fuyuki.nav.bytes");
+            var fuyukiNav = new MapNavGrid();
+            Assert.IsTrue(fuyukiNav.TryLoadBytes(navBytes, out string navErr), navErr);
+            int sightBlockedCount = 0, treeCount = 0;
+            var flags = fuyukiNav.Flags;
+            for (int i = 0; i < flags.Length; i++)
+            {
+                if ((flags[i] & MapNavGrid.NavSightBlocked) != 0) sightBlockedCount++;
+                if ((flags[i] & MapNavGrid.NavTree) != 0) treeCount++;
+            }
+            Assert.Greater(sightBlockedCount, 4000, "Baked fuyuki.nav.bytes must stamp NavSightBlocked on Fuyuki buildings/walls.");
+            Assert.Greater(treeCount, 1000, "Baked fuyuki.nav.bytes must preserve NavTree cells.");
+
+            // 2. ScoreboardPanel: buy-time banner, fight transition, pause overlay, dummy card, kill feed, and fog-safe items.
+            var sbType = FindViewType("Fbt.View.ScoreboardPanel");
+            Assert.IsNotNull(sbType, "Missing Fbt.View.ScoreboardPanel");
+            var updateMethod = sbType.GetMethod("Update", BindingFlags.Public | BindingFlags.Instance);
+            var pinnedField = sbType.GetField("pinnedOpen", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(updateMethod);
+            Assert.IsNotNull(pinnedField);
+
+            var root = new UnityEngine.UIElements.VisualElement { name = "hud-root" };
+            var panel = Activator.CreateInstance(sbType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { root, null }, null);
+
+            var wallGrid = new byte[60 * 6];
+            var wallZones = new byte[60 * 6];
+            var wallHeights = new float[120 * 12];
+            for (int i = 0; i < wallGrid.Length; i++) { wallGrid[i] = MapNavGrid.NavWalkable; wallZones[i] = MapNavGrid.ZoneArena; }
+            for (int r = 0; r < 6; r++) { wallGrid[r * 60 + 30] = MapNavGrid.NavSightBlocked; wallZones[r * 60 + 30] = MapNavGrid.ZoneOutside; }
+            var nav = MapNavGrid.Create(60, 6, 64f, 0f, 0f, 120, 12, 32f, wallGrid, wallZones, wallHeights);
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var s0 = nav.CellCenter(2, 3);
+            var s1 = nav.CellCenter(55, 3);
+            var ownHero = sim.Spawn(0, s0, 2000f, 300f, Loadouts.Ikki);
+            sim.SpawnMaster(ownHero, Loadouts.Kiritsugu);
+            var enemyHero = sim.Spawn(1, s1, 500f, 300f, Loadouts.Zenitsu);
+            sim.SpawnMaster(enemyHero, Loadouts.Rin);
+            sim.StartMatch(s0, s1, new Vector2(-5000f, -5000f), buyTime: RoundState.DefaultBuyTime);
+
+            // Enemy buys GuardCharm while hidden behind the wall in Fog of War.
+            Assert.IsFalse(sim.IsVisibleToTeam(enemyHero, 0));
+            Assert.IsTrue(sim.TryAddItem(enemyHero, ItemId.GuardCharm));
+
+            pinnedField.SetValue(panel, true);
+            void TickHud()
+            {
+                var args = new object[] { sim, sim, ownHero, null, null, false, false };
+                updateMethod.Invoke(panel, args);
+            }
+
+            TickHud();
+            var banners = UnityEngine.UIElements.UQueryExtensions.Q(root, "match-banners");
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, banners.style.display.value, "Buy-time banner should be visible.");
+
+            // Pause overlay & Dummy DPS card respond to Simulation state.
+            sim.Paused = true;
+            sim.PauseTeam = 0;
+            sim.Dummy.Enabled = true;
+            TickHud();
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, UnityEngine.UIElements.UQueryExtensions.Q(root, "pause-overlay").style.display.value);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, UnityEngine.UIElements.UQueryExtensions.Q(root, "dummy-dps-card").style.display.value);
+            sim.Paused = false;
+            sim.Dummy.Enabled = false;
+
+            // Advance past Buy-Time -> Fight banner triggers; kill enemy -> Kill Feed populates without leaking fogged items before sight.
+            Run(sim, 5.2);
+            TickHud();
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, banners.style.display.value, "Fight banner should appear right after buy phase.");
+
+            sim.ApplyDamage(ownHero, enemyHero, 600f);
+            TickHud();
+            var killFeed = UnityEngine.UIElements.UQueryExtensions.Q(root, "kill-feed");
+            Assert.AreEqual(1, killFeed.childCount, "HeroKilled event must add one deduplicated row to #kill-feed.");
         }
     }
 }

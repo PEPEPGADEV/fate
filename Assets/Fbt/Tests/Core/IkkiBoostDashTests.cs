@@ -254,5 +254,50 @@ namespace Fbt.Core.Tests
             }
             finally { KvAudit.Enabled = false; }
         }
+
+        [Test]
+        public void Wc3BeamAndHitAssetsParseAndAnimateCleanly()
+        {
+            const string root = "Assets/Art/VfxWc3/Resources/wc3/";
+            Assert.IsTrue(File.Exists(root + "zhanji-blue.png"));
+            var cam = Wc3MdxTests.DefaultCam;
+            Wc3Vertex[] verts = null;
+            var draws = new List<Wc3DrawCommand>();
+            foreach (var (path, scale) in new[] { ("war3mapimported/zhanji-blue-shu.mdx", 0.75f), ("war3mapimported/zhanji-bluex-shu.mdx", 3.25f) })
+            {
+                string bytesPath = root + MdxPath.StripExtension(path) + ".mdx.bytes";
+                Assert.IsTrue(File.Exists(bytesPath), bytesPath);
+                var def = MdxDefinition.Parse(path, File.ReadAllBytes(bytesPath));
+                Assert.IsEmpty(def.UnsupportedChunks, path);
+                var inst = new MdxInstance(def, 1) { Scale = scale * 0.65f };
+                inst.Step(0.2f);
+                int vCount = 0; draws.Clear();
+                inst.Fill(in cam, 1f, ref verts, ref vCount, draws);
+                Assert.Greater(vCount, 0, path);
+                Assert.AreEqual(MdxFilterMode.Additive, draws[0].FilterMode, path);
+                Assert.Greater(inst.BoundsMax.X - inst.BoundsMin.X, 1500f, path);
+                for (int i = 0; i < 60 && !inst.IsFinished; i++) inst.Step(Simulation.TickDt);
+                Assert.IsTrue(inst.IsFinished, path);
+            }
+            foreach (var (path, scale) in new[]
+            {
+                ("war3mapimported/qqqqq.mdx", 1f),
+                ("war3mapimported/bloodex2.mdx", 2f),
+                ("war3mapimported/kuriyamaq.mdx", 1f),
+            })
+            {
+                string bytesPath = root + MdxPath.StripExtension(path) + ".mdx.bytes";
+                Assert.IsTrue(File.Exists(bytesPath), bytesPath);
+                var def = MdxDefinition.Parse(path, File.ReadAllBytes(bytesPath));
+                Assert.IsEmpty(def.UnsupportedChunks, path);
+                var inst = new MdxInstance(def, 1) { Scale = scale * 0.65f };
+                for (int i = 0; i < 10; i++) inst.Step(Simulation.TickDt);
+                int vCount = 0; draws.Clear();
+                inst.Fill(in cam, 1f, ref verts, ref vCount, draws);
+                Assert.Greater(vCount, 0, path);
+                for (int d = 0; d < draws.Count; d++)
+                    Assert.IsTrue(File.Exists(root + draws[d].TexturePath + ".png"), path + ": " + draws[d].TexturePath);
+            }
+        }
     }
 }

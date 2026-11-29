@@ -133,5 +133,78 @@ Shader "Fbt/HoverOutline"
             }
             ENDHLSL
         }
+
+        // Pass 2: Unit status overlay (hit-flash, invulnerability/anti-stun, stun/silence, stealth rim).
+        Pass
+        {
+            Name "UnitStatusOverlay"
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            ZTest Always
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertStatus
+            #pragma fragment FragStatus
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            float _HoverUseDepth;
+            half4 _StatusFillColor;
+            half4 _StatusRimColor;
+            float _StatusRimPower;
+
+            struct AttributesStatus
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsStatus
+            {
+                float4 positionCS : SV_POSITION;
+                float3 normalWS : TEXCOORD0;
+                float3 viewDirWS : TEXCOORD1;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsStatus VertStatus(AttributesStatus input)
+            {
+                VaryingsStatus output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                float3 posWS = TransformObjectToWorld(input.positionOS.xyz);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                output.viewDirWS = GetWorldSpaceNormalizeViewDir(posWS);
+                return output;
+            }
+
+            half4 FragStatus(VaryingsStatus input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                if (_HoverUseDepth > 0.5)
+                {
+                    float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
+                    float sceneDepth = SampleSceneDepth(uv);
+                    #if UNITY_REVERSED_Z
+                        if (input.positionCS.z < sceneDepth - 0.0008) discard;
+                    #else
+                        if (input.positionCS.z > sceneDepth + 0.0008) discard;
+                    #endif
+                }
+
+                float3 n = SafeNormalize(input.normalWS);
+                float3 v = SafeNormalize(input.viewDirWS);
+                half rim = pow(1.0 - saturate(dot(n, v)), max(0.1, _StatusRimPower));
+                half rimFactor = saturate(rim * _StatusRimColor.a);
+                half3 rgb = lerp(_StatusFillColor.rgb, _StatusRimColor.rgb, rimFactor);
+                half alpha = saturate(_StatusFillColor.a + rim * _StatusRimColor.a);
+                return half4(rgb, alpha);
+            }
+            ENDHLSL
+        }
     }
 }

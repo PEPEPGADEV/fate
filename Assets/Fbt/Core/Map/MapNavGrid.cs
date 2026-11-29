@@ -15,6 +15,7 @@ namespace Fbt.Core
         public const int HeaderSize = 40;
         public const byte NavWalkable = 1;
         public const byte NavTree = 2;
+        public const byte NavSightBlocked = 4;
         public const byte ZoneOutside = 0;
         public const byte ZoneArena = 1;
         public const byte ZoneAotk = 2;
@@ -605,6 +606,80 @@ namespace Fbt.Core
             if (!IsLoaded) return false;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & NavTree) != 0;
+        }
+
+        public bool HasSightBlocker(float x, float y) =>
+            IsLoaded && CellIndex(x, y) is int idx && idx >= 0 && (flags[idx] & (NavTree | NavSightBlocked)) != 0;
+
+        public bool HasLineOfSight(Vector2 from, Vector2 to)
+        {
+            if (!IsLoaded) return true;
+            if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) return false;
+
+            CellOf(from.X, from.Y, out int col, out int row);
+            CellOf(to.X, to.Y, out int endCol, out int endRow);
+            if (col < 0 || row < 0 || col >= Width || row >= Height
+                || endCol < 0 || endRow < 0 || endCol >= Width || endRow >= Height)
+                return false;
+
+            float viewerH = GroundHeight(from.X, from.Y);
+            float targetH = GroundHeight(to.X, to.Y);
+            int targetIdx = endRow * Width + endCol;
+            if ((flags[targetIdx] & NavSightBlocked) != 0) return false;
+
+            bool closeMelee = Vector2.DistanceSquared(from, to) <= 150f * 150f
+                && MathF.Abs(targetH - viewerH) <= MaxStepHeight;
+            if (!closeMelee && targetH > viewerH + MaxStepHeight) return false;
+            if (col == endCol && row == endRow) return true;
+
+            float dx = to.X - from.X;
+            float dy = to.Y - from.Y;
+            int stepX = endCol > col ? 1 : (endCol < col ? -1 : 0);
+            int stepY = endRow > row ? 1 : (endRow < row ? -1 : 0);
+
+            float tMaxX = stepX > 0 ? MathF.Max(0f, (OriginX + (col + 1) * Cell - from.X) / dx)
+                : (stepX < 0 ? MathF.Max(0f, (OriginX + col * Cell - from.X) / dx) : float.PositiveInfinity);
+            float tDeltaX = stepX != 0 ? MathF.Abs(Cell / dx) : float.PositiveInfinity;
+
+            float tMaxY = stepY > 0 ? MathF.Max(0f, (OriginY + (row + 1) * Cell - from.Y) / dy)
+                : (stepY < 0 ? MathF.Max(0f, (OriginY + row * Cell - from.Y) / dy) : float.PositiveInfinity);
+            float tDeltaY = stepY != 0 ? MathF.Abs(Cell / dy) : float.PositiveInfinity;
+
+            while (col != endCol || row != endRow)
+            {
+                if (col != endCol && row != endRow && MathF.Abs(tMaxX - tMaxY) <= 1e-5f)
+                {
+                    if (BlocksRayCell(col + stepX, row) && BlocksRayCell(col, row + stepY))
+                        return false;
+                    col += stepX;
+                    row += stepY;
+                    tMaxX += tDeltaX;
+                    tMaxY += tDeltaY;
+                }
+                else if (col != endCol && (row == endRow || tMaxX <= tMaxY))
+                {
+                    col += stepX;
+                    tMaxX += tDeltaX;
+                }
+                else
+                {
+                    row += stepY;
+                    tMaxY += tDeltaY;
+                }
+
+                if (BlocksRayCell(col, row)) return false;
+            }
+            return true;
+
+            bool BlocksRayCell(int c, int r)
+            {
+                if (c < 0 || r < 0 || c >= Width || r >= Height) return true;
+                int idx = r * Width + c;
+                if ((flags[idx] & NavSightBlocked) != 0) return true;
+                if (closeMelee) return false;
+                if ((flags[idx] & NavTree) != 0) return true;
+                return CellCenterHeight(c, r) > viewerH + MaxStepHeight;
+            }
         }
 
         public byte ZoneId(float x, float y)

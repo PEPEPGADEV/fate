@@ -48,6 +48,8 @@ namespace Fbt.View
             switchControlBind = LoadActionBind(KeySwitchControlStr, KeySwitchControl, Key.Tab, DefaultSwitchControlBind);
             selectHeroBind = LoadActionBind(KeySelectHeroStr, null, Key.None, DefaultSelectHeroBind);
             selectMasterBind = LoadActionBind(KeySelectMasterStr, null, Key.None, DefaultSelectMasterBind);
+            scoreboardBind = LoadActionBind(KeyScoreboardStr, null, Key.None, DefaultScoreboardBind);
+            pauseMatchBind = LoadActionBind(KeyPauseMatchStr, null, Key.None, DefaultPauseMatchBind);
             SyncLegacyKeyFields();
 
             defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
@@ -176,6 +178,8 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.SwitchControl, DefaultSwitchControlBind);
                     WriteActionBind(ActionBinding.SelectHero, DefaultSelectHeroBind);
                     WriteActionBind(ActionBinding.SelectMaster, DefaultSelectMasterBind);
+                    WriteActionBind(ActionBinding.Scoreboard, DefaultScoreboardBind);
+                    WriteActionBind(ActionBinding.PauseMatch, DefaultPauseMatchBind);
                     SyncLegacyKeyFields();
                     break;
                 case "camera":

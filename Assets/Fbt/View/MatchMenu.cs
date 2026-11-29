@@ -10,9 +10,9 @@ namespace Fbt.View
 {
     /// <summary>
     /// Start screen (fate-standalone MainMenu style: left navigation sidebar + right map/mode/Servant/Master
-    /// picker) and the in-match F10 drawer with training controls and connection info.
+    /// picker, pre-match lobby &amp; draft room) and the in-match F10 drawer with training controls and connection info.
     /// </summary>
-    public sealed class MatchMenu
+    public sealed partial class MatchMenu
     {
         static readonly (string name, float speed)[] SpeedChoices =
         {
@@ -21,6 +21,12 @@ namespace Fbt.View
             ("speed-50", 0.5f),
             ("speed-100", 1f),
         };
+        static readonly List<string> DummyDefenseChoices = new List<string> { "Защита: Нет", "Защита: Блок", "Защита: Парирование" };
+        static readonly List<string> DummyLevelChoices = new List<string>
+        {
+            "Уровень защиты: LVL 1", "Уровень защиты: LVL 2", "Уровень защиты: LVL 3", "Уровень защиты: LVL 4", "Уровень защиты: LVL 5",
+        };
+        static readonly List<string> DummySectorChoices = new List<string> { "Сектор: 180°", "Сектор: 360°" };
 
         readonly GameNet net;
         readonly UnitViews views;
@@ -37,6 +43,11 @@ namespace Fbt.View
         readonly List<(string Loadout, Button Card)> lobbyHeroCards = new List<(string, Button)>();
         readonly List<(string Loadout, Button Card)> lobbyMasterCards = new List<(string, Button)>();
 
+        Toggle dummyEnabledToggle, dummyAutoFaceToggle, dummyAutoHealToggle, showHitboxesToggle;
+        DropdownField dummyDefenseDropdown, dummyLevelDropdown, dummySectorDropdown;
+        VisualElement dummyTelemetryRow;
+        Label dummyStatsLabel;
+
         string selectedLobbyHero;
         string selectedLobbyMaster;
         string activeMapLabel = "Фуюки";
@@ -51,7 +62,7 @@ namespace Fbt.View
 
         internal bool EditingText =>
             (IsOpen && FocusedPanelElement is TextField)
-            || (LobbyShown && address != null && address.panel?.focusController.focusedElement is VisualElement f && address.Contains(f));
+            || (LobbyShown && IsLobbyTextFieldFocused());
 
         public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings)
         {
@@ -89,50 +100,40 @@ namespace Fbt.View
             var masters = Loadouts.PlayableMasters;
             selectedLobbyHero = playable.Count > 0 ? playable[0] : "";
             selectedLobbyMaster = masters.Count > 0 ? masters[0] : "";
+            selectedDraftHero = selectedLobbyHero;
+            selectedDraftMaster = selectedLobbyMaster;
 
             InitStartScreen(root, playable, masters, openSettings);
+            InitLobbyAndDraftUi(playable, masters);
+            InitDummyDrawerSection();
 
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
             testMaster = HeroPicker(root, "test-master", masters);
-            if (testMaster != null)
+            testMaster?.RegisterValueChangedCallback(_ =>
             {
-                testMaster.RegisterValueChangedCallback(_ =>
+                if (testMaster.index >= 0 && testMaster.index < masters.Count)
                 {
-                    if (testMaster.index >= 0 && testMaster.index < masters.Count)
-                    {
-                        GameAudioManager.PlayUiClick();
-                        net.SetTestMaster(masters[testMaster.index]);
-                    }
-                });
-            }
+                    GameAudioManager.PlayUiClick();
+                    net.SetTestMaster(masters[testMaster.index]);
+                }
+            });
             masterUpgraded = root.Q<Toggle>("master-upgraded");
-            if (masterUpgraded != null)
-                masterUpgraded.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestMasterUpgraded(e.newValue); });
+            masterUpgraded?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestMasterUpgraded(e.newValue); });
             sealsEmpowered = root.Q<Toggle>("seals-empowered");
-            if (sealsEmpowered != null)
-                sealsEmpowered.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestSealsEmpowered(e.newValue); });
+            sealsEmpowered?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestSealsEmpowered(e.newValue); });
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
-            if (noTimeLimit != null)
-                noTimeLimit.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
-            var roundEndBtn = root.Q<Button>("round-end-btn");
-            if (roundEndBtn != null) roundEndBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestEndRound(); };
-            var roundRestartBtn = root.Q<Button>("round-restart-btn");
-            if (roundRestartBtn != null) roundRestartBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestRestartRound(); };
-            var winBlueBtn = root.Q<Button>("win-blue-btn");
-            if (winBlueBtn != null) winBlueBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestAddRoundWin(0); };
-            var winRedBtn = root.Q<Button>("win-red-btn");
-            if (winRedBtn != null) winRedBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestAddRoundWin(1); };
-            var giveGoldBtn = root.Q<Button>("give-gold-btn");
-            if (giveGoldBtn != null) giveGoldBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveGold(10000); };
-            var giveShardBtn = root.Q<Button>("give-shard-btn");
-            if (giveShardBtn != null) giveShardBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveGrailShard(); };
-            var giveRelicBtn = root.Q<Button>("give-relic-btn");
-            if (giveRelicBtn != null) giveRelicBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestGiveRelic(); };
-            var bmResolveBtn = root.Q<Button>("bm-resolve-btn");
-            if (bmResolveBtn != null) bmResolveBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestResolveBlackMarket(); };
-            var bmRestartBtn = root.Q<Button>("bm-restart-btn");
-            if (bmRestartBtn != null) bmRestartBtn.clicked += () => { GameAudioManager.PlayUiClick(); net.TestRestartBlackMarket(); };
+            noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
+            BindClick(root, "round-end-btn", () => net.TestEndRound());
+            BindClick(root, "round-restart-btn", () => net.TestRestartRound());
+            BindClick(root, "win-blue-btn", () => net.TestAddRoundWin(0));
+            BindClick(root, "win-red-btn", () => net.TestAddRoundWin(1));
+            BindClick(root, "give-gold-btn", () => net.TestGiveGold(10000));
+            BindClick(root, "give-shard-btn", () => net.TestGiveGrailShard());
+            BindClick(root, "give-relic-btn", () => net.TestGiveRelic());
+            BindClick(root, "bm-resolve-btn", () => net.TestResolveBlackMarket());
+            BindClick(root, "bm-restart-btn", () => net.TestRestartBlackMarket());
+
             var bmLotPicker = root.Q<DropdownField>("bm-lot-picker");
             if (bmLotPicker != null)
             {
@@ -142,36 +143,16 @@ namespace Fbt.View
                 bmLotPicker.choices = lotChoices;
                 bmLotPicker.index = 0;
             }
-            var bmGiveLotBtn = root.Q<Button>("bm-give-lot-btn");
-            if (bmGiveLotBtn != null)
+            BindClick(root, "bm-give-lot-btn", () =>
             {
-                bmGiveLotBtn.clicked += () =>
-                {
-                    GameAudioManager.PlayUiClick();
-                    int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
-                    net.TestGiveBlackMarketLot(ItemCatalog.BlackMarketExclusives[idx]);
-                };
-            }
+                int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
+                net.TestGiveBlackMarketLot(ItemCatalog.BlackMarketExclusives[idx]);
+            });
+            BindClick(root, "spawn-test-enemy", () => net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
+            BindClick(root, "restore-heroes", () => net.RestoreTestHeroes());
+            BindClick(root, "open-settings", () => { Show(false); openSettings?.Invoke(); });
+            BindClick(root, "disconnect", () => { net.Disconnect(); Show(false); });
 
-            root.Q<Button>("spawn-test-enemy").clicked += () =>
-            {
-                GameAudioManager.PlayUiClick();
-                net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]);
-            };
-
-            var restore = root.Q<Button>("restore-heroes");
-            if (restore != null) restore.clicked += () => { GameAudioManager.PlayUiClick(); net.RestoreTestHeroes(); };
-
-            var drawerSettings = root.Q<Button>("open-settings");
-            if (drawerSettings != null) drawerSettings.clicked += () => { GameAudioManager.PlayUiClick(); Show(false); openSettings?.Invoke(); };
-            root.Q<Button>("disconnect").clicked += () =>
-            {
-                GameAudioManager.PlayUiClick();
-                net.Network.ClientManager.StopConnection();
-                if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
-                net.PreviewSpeed = 1f;
-                Show(false);
-            };
             wtf.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.Wtf = e.newValue; });
             for (int i = 0; i < SpeedChoices.Length; i++)
             {
@@ -185,6 +166,12 @@ namespace Fbt.View
             if (menu != null) menu.style.display = DisplayStyle.None;
         }
 
+        static void BindClick(VisualElement root, string name, Action action)
+        {
+            var btn = root.Q<Button>(name);
+            if (btn != null) btn.clicked += () => { GameAudioManager.PlayUiClick(); action(); };
+        }
+
         void InitStartScreen(VisualElement root, IReadOnlyList<string> playable, IReadOnlyList<string> masters, Action openSettings)
         {
             var sceneName = SceneManager.GetActiveScene().name;
@@ -195,41 +182,20 @@ namespace Fbt.View
             var mapDesc = root.Q<Label>("lobby-map-desc");
             var mapPreview = root.Q("lobby-map-preview");
             if (mapTitle != null) mapTitle.text = activeMapLabel;
-            if (mapDesc != null)
-                mapDesc.text = isFuyuki ? "арена, Unlimited Blade Works, Army of the King" : "плоская тренировочная арена";
-            if (mapPreview != null)
-            {
-                var tex = Resources.Load<Texture2D>("Hud/minimap_arena");
-                if (tex != null) mapPreview.style.backgroundImage = new StyleBackground(tex);
-            }
+            if (mapDesc != null) mapDesc.text = isFuyuki ? "арена, Unlimited Blade Works, Army of the King" : "плоская тренировочная арена";
+            if (mapPreview != null && Resources.Load<Texture2D>("Hud/minimap_arena") is Texture2D tex)
+                mapPreview.style.backgroundImage = new StyleBackground(tex);
 
-            var navPlay = root.Q<Button>("lobby-nav-play");
-            if (navPlay != null)
+            BindClick(root, "lobby-nav-play", () => { });
+            BindClick(root, "lobby-settings", () => openSettings?.Invoke());
+            BindClick(root, "lobby-quit", () =>
             {
-                navPlay.clicked += () =>
-                {
-                    GameAudioManager.PlayUiClick();
-                    if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = DisplayStyle.Flex;
-                };
-            }
-
-            var lobbySettings = root.Q<Button>("lobby-settings");
-            if (lobbySettings != null)
-                lobbySettings.clicked += () => { GameAudioManager.PlayUiClick(); openSettings?.Invoke(); };
-
-            var lobbyQuit = root.Q<Button>("lobby-quit");
-            if (lobbyQuit != null)
-            {
-                lobbyQuit.clicked += () =>
-                {
-                    GameAudioManager.PlayUiClick();
 #if UNITY_EDITOR
-                    UnityEditor.EditorApplication.isPlaying = false;
+                UnityEditor.EditorApplication.isPlaying = false;
 #else
-                    Application.Quit();
+                Application.Quit();
 #endif
-                };
-            }
+            });
 
             if (lobbyModeHost != null) lobbyModeHost.clicked += () => { GameAudioManager.PlayUiClick(); SetStartMode(true); };
             if (lobbyModeJoin != null) lobbyModeJoin.clicked += () => { GameAudioManager.PlayUiClick(); SetStartMode(false); };
@@ -261,9 +227,7 @@ namespace Fbt.View
                 }
             }
 
-            if (lobbyStart != null)
-                lobbyStart.clicked += OnStartClicked;
-
+            if (lobbyStart != null) lobbyStart.clicked += OnStartClicked;
             SetStartMode(true);
             ChooseLobbyHero(selectedLobbyHero);
             ChooseLobbyMaster(selectedLobbyMaster);
@@ -272,29 +236,20 @@ namespace Fbt.View
         static Button CreatePickCard(string loadout, bool isMaster, Action onPick)
         {
             var vis = HeroVisual.For(loadout);
-            var card = new Button
-            {
-                text = "",
-                focusable = true,
-            };
+            var card = new Button { text = "", focusable = true };
             card.AddToClassList("lobby-pick-card");
             if (isMaster) card.AddToClassList("master-pick");
 
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.AddToClassList("lobby-pick-art");
-            if (vis.PortraitTexture != null)
-                art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
+            if (vis.PortraitTexture != null) art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
 
             var nameLbl = new Label(vis.Name) { pickingMode = PickingMode.Ignore };
             nameLbl.AddToClassList("lobby-pick-name");
 
             card.Add(art);
             card.Add(nameLbl);
-            card.clicked += () =>
-            {
-                GameAudioManager.PlayUiClick();
-                onPick?.Invoke();
-            };
+            card.clicked += () => { GameAudioManager.PlayUiClick(); onPick?.Invoke(); };
             return card;
         }
 
@@ -304,7 +259,8 @@ namespace Fbt.View
             lobbyModeHost?.EnableInClassList("active", isHost);
             lobbyModeJoin?.EnableInClassList("active", !isHost);
             address?.SetEnabled(!isHost);
-            if (lobbyStart != null) lobbyStart.text = isHost ? "Начать" : "Подключиться";
+            if (lobbyCreateRoomBtn != null) lobbyCreateRoomBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+            if (lobbyStart != null) lobbyStart.text = isHost ? "Быстрый бой" : "Подключиться";
             RefreshLobbySummary();
         }
 
@@ -338,14 +294,13 @@ namespace Fbt.View
             GameAudioManager.PlayUiClick();
             if (lobbyStatus != null) lobbyStatus.text = "";
             if (net == null) return;
+            SyncPlayerNameToNet();
             net.SelectedHero = selectedLobbyHero;
             net.SelectedMaster = selectedLobbyMaster;
 
             if (hostMode)
             {
-                if (net.Network.ServerManager.StartConnection())
-                    net.Network.ClientManager.StartConnection();
-                else if (lobbyStatus != null)
+                if (!net.StartQuickPlay() && lobbyStatus != null)
                     lobbyStatus.text = "Не удалось запустить локальный сервер.";
             }
             else
@@ -356,7 +311,8 @@ namespace Fbt.View
                     if (lobbyStatus != null) lobbyStatus.text = "Укажите адрес хоста.";
                     return;
                 }
-                net.Network.ClientManager.StartConnection(target);
+                if (!net.Join(target) && lobbyStatus != null)
+                    lobbyStatus.text = "Не удалось начать подключение.";
             }
         }
 
@@ -392,10 +348,17 @@ namespace Fbt.View
         public void Update()
         {
             var nm = net.Network;
-            LobbyShown = !(nm.ServerManager.Started || nm.ClientManager.Started);
+            bool connectedOrStarting = nm.ServerManager.Started || nm.ClientManager.Started;
+            LobbyShown = !connectedOrStarting || net.CurrentLobbyPhase != LobbyPhase.InMatch;
             lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
             if (menu != null) menu.style.display = LobbyShown ? DisplayStyle.None : DisplayStyle.Flex;
-            if (LobbyShown || !IsOpen) return;
+            if (LobbyShown)
+            {
+                if (IsOpen) Show(false);
+                UpdateLobbyOverlay(connectedOrStarting);
+                return;
+            }
+            if (!IsOpen) return;
 
             hostOptions.style.display = nm.ServerManager.Started ? DisplayStyle.Flex : DisplayStyle.None;
             var previewDisplay = net.CanPreview ? DisplayStyle.Flex : DisplayStyle.None;
@@ -406,11 +369,13 @@ namespace Fbt.View
             noTimeLimit?.SetValueWithoutNotify(net.TestNoTimeLimit);
             speedLabel.text = $"Время · {net.PreviewSpeed:0.##}x";
             for (int i = 0; i < SpeedChoices.Length; i++)
+                speedButtons[i]?.EnableInClassList("drawer-accent", Mathf.Approximately(net.PreviewSpeed, SpeedChoices[i].speed));
+
+            if (net.CanPreview)
             {
-                if (speedButtons[i] != null)
-                    speedButtons[i].EnableInClassList("drawer-accent", Mathf.Approximately(net.PreviewSpeed, SpeedChoices[i].speed));
+                UpdateTestHeroes();
+                UpdateDummyDrawerSection();
             }
-            if (net.CanPreview) UpdateTestHeroes();
             diagnostics.text = net.Client == null ? "Соединение не установлено" :
                 $"Очередь: {net.Client.PendingCount}  ·  Ресимуляция: {net.Client.LastResimMs:0.00} мс\n" +
                 $"Задержка отображения: {(views != null ? views.RemoteDelayMs : 0):0} мс";
@@ -457,6 +422,93 @@ namespace Fbt.View
             }
             if (testHeroesSection != null)
                 testHeroesSection.style.display = visibleHeroes > 1 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void InitDummyDrawerSection()
+        {
+            if (previewOptions == null) return;
+            var section = new VisualElement { name = "dummy-hitboxes-section" };
+            section.AddToClassList("drawer-section");
+            var title = new Label("МАНЕКЕН И ХИТБОКСЫ");
+            title.AddToClassList("drawer-title");
+            section.Add(title);
+
+            dummyEnabledToggle = CreateDrawerToggle("Включить умный манекен", false, v => net.SetTestDummyEnabled(v));
+            dummyDefenseDropdown = CreateDrawerDropdown(DummyDefenseChoices, 0, ApplyDummyConfigFromUi);
+            dummyLevelDropdown = CreateDrawerDropdown(DummyLevelChoices, 1, ApplyDummyConfigFromUi);
+            dummySectorDropdown = CreateDrawerDropdown(DummySectorChoices, 0, ApplyDummyConfigFromUi);
+            dummyAutoFaceToggle = CreateDrawerToggle("Поворот к игроку", true, _ => ApplyDummyConfigFromUi());
+            dummyAutoHealToggle = CreateDrawerToggle("Авто-отхил (2 с)", true, _ => ApplyDummyConfigFromUi());
+
+            dummyTelemetryRow = new VisualElement { style = { marginTop = 4, marginBottom = 4 } };
+            dummyStatsLabel = new Label("Комбо: 0 уд. · 0 ур. · DPS: 0") { style = { marginBottom = 4 } };
+            dummyStatsLabel.AddToClassList("drawer-hint");
+            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.ResetTestDummyCombo(); }) { text = "СБРОСИТЬ КОМБО" };
+            dummyTelemetryRow.Add(dummyStatsLabel);
+            dummyTelemetryRow.Add(resetBtn);
+
+            showHitboxesToggle = CreateDrawerToggle("Показать боевые хитбоксы", false, v => net.ShowHitboxes = v);
+
+            section.Add(dummyEnabledToggle);
+            section.Add(dummyDefenseDropdown);
+            section.Add(dummyLevelDropdown);
+            section.Add(dummySectorDropdown);
+            section.Add(dummyAutoFaceToggle);
+            section.Add(dummyAutoHealToggle);
+            section.Add(dummyTelemetryRow);
+            section.Add(showHitboxesToggle);
+            previewOptions.Add(section);
+        }
+
+        void ApplyDummyConfigFromUi()
+        {
+            var mode = dummyDefenseDropdown.index switch { 1 => DummyDefenseMode.Block, 2 => DummyDefenseMode.Parry, _ => DummyDefenseMode.None };
+            net.ConfigureTestDummy(mode, Mathf.Clamp(dummyLevelDropdown.index + 1, 1, 5),
+                dummySectorDropdown.index == 1 ? 360f : 180f, dummyAutoFaceToggle.value, dummyAutoHealToggle.value);
+        }
+
+        void UpdateDummyDrawerSection()
+        {
+            showHitboxesToggle?.SetValueWithoutNotify(net.ShowHitboxes);
+            var dummy = net.TestDummy;
+            if (dummy == null) return;
+            dummyEnabledToggle?.SetValueWithoutNotify(dummy.Enabled);
+            int modeIdx = dummy.DefenseMode switch { DummyDefenseMode.Block => 1, DummyDefenseMode.Parry => 2, _ => 0 };
+            if (dummyDefenseDropdown != null && modeIdx < dummyDefenseDropdown.choices.Count)
+                dummyDefenseDropdown.SetValueWithoutNotify(dummyDefenseDropdown.choices[modeIdx]);
+            int lvlIdx = Mathf.Clamp(dummy.DefenseLevel - 1, 0, DummyLevelChoices.Count - 1);
+            if (dummyLevelDropdown != null && lvlIdx < dummyLevelDropdown.choices.Count)
+                dummyLevelDropdown.SetValueWithoutNotify(dummyLevelDropdown.choices[lvlIdx]);
+            int secIdx = dummy.DefenseAngle >= 300f ? 1 : 0;
+            if (dummySectorDropdown != null && secIdx < dummySectorDropdown.choices.Count)
+                dummySectorDropdown.SetValueWithoutNotify(dummySectorDropdown.choices[secIdx]);
+            dummyAutoFaceToggle?.SetValueWithoutNotify(dummy.AutoFace);
+            dummyAutoHealToggle?.SetValueWithoutNotify(dummy.AutoHeal);
+            if (dummyTelemetryRow != null) dummyTelemetryRow.style.display = dummy.Enabled ? DisplayStyle.Flex : DisplayStyle.None;
+            if (dummyStatsLabel != null && dummy.Enabled)
+                dummyStatsLabel.text = $"Комбо: {dummy.ComboHits} уд. · {dummy.ComboDamage:0} ур. · DPS: {dummy.ComboDps:0}";
+        }
+
+        static Toggle CreateDrawerToggle(string label, bool initial, Action<bool> onChanged)
+        {
+            var t = new Toggle { label = label, value = initial };
+            t.AddToClassList("settings-toggle");
+            t.AddToClassList("drawer-toggle");
+            t.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); onChanged?.Invoke(e.newValue); });
+            return t;
+        }
+
+        static DropdownField CreateDrawerDropdown(List<string> choices, int initialIdx, Action onChanged)
+        {
+            var dd = new DropdownField(choices, Mathf.Clamp(initialIdx, 0, choices.Count - 1));
+            dd.AddToClassList("settings-dropdown");
+            dd.style.width = Length.Percent(100);
+            dd.style.minHeight = 28;
+            dd.style.marginBottom = 4;
+            var inp = dd.Q(className: "unity-base-popup-field__input");
+            if (inp != null) inp.style.height = 28;
+            dd.RegisterValueChangedCallback(_ => { GameAudioManager.PlayUiClick(); onChanged?.Invoke(); });
+            return dd;
         }
     }
 }

@@ -8,6 +8,37 @@ namespace Fbt.Core
     {
         public const float WardAttackRange = 200f;
         public const float WardAttackInterval = 0.6f;
+        public const float HeroVisionRange = 1800f;
+        public const float MasterVisionRange = 1200f;
+        public const float ObserverWardVisionRange = 1600f;
+
+        public bool HasTeamSight(Vector2 point, int viewerTeam)
+        {
+            if (Nav == null || !Nav.IsLoaded) return true;
+            if (Rounds.Enabled && Rounds.HasCaptureZone
+                && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
+                return true;
+            if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)
+                && Vector2.DistanceSquared(point, Rounds.SpawnOf(viewerTeam)) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius)
+                return true;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
+                float radius = u.Kind switch
+                {
+                    UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
+                    UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => MasterVisionRange,
+                    UnitKind.Summon => MasterVisionRange,
+                    UnitKind.Ward when u.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
+                    _ => 0f,
+                };
+                if (radius > 0f && Vector2.DistanceSquared(u.Position, point) <= radius * radius
+                    && Nav.HasLineOfSight(u.Position, point))
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>True if any living allied Sentry ward reveals <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
         public bool HasTrueSight(Unit target, int viewerTeam)
@@ -29,6 +60,7 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
             if (target.Team == viewerTeam) return true;
+            if (!HasTeamSight(target.Position, viewerTeam)) return false;
             return !target.IsInvisible || HasTrueSight(target, viewerTeam);
         }
 
@@ -79,6 +111,7 @@ namespace Fbt.Core
 
         public bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
         {
+            if (Paused || Rounds.InBuyPhase) return false;
             if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned
                 || unit.IsSilenced || unit.IsComboProtected
                 || VanishStepModifier.Of(unit) != null)
@@ -244,7 +277,9 @@ namespace Fbt.Core
         {
             if (p.SourceItem != ItemId.PigBrick && p.SourceItem != ItemId.PigBrickPoint) return;
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
-            ApplyMagicalDamage(source, target, ItemCatalog.PigBrickDamage);
+            activeDamageAbilityCode = -(int)p.SourceItem - 2;
+            try { ApplyMagicalDamage(source, target, ItemCatalog.PigBrickDamage); }
+            finally { activeDamageAbilityCode = int.MinValue; }
             if (!target.IsAlive || !target.IsTargetable) return;
             ApplyModifier<StunModifier>(target, source, ItemCatalog.PigBrickStunDuration);
             ApplyKnockback(target, source, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration);
@@ -265,18 +300,26 @@ namespace Fbt.Core
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
             float r2 = radius * radius;
-            for (int i = 0; i < units.Count; i++)
+            activeDamageAbilityCode = -(int)ItemId.FatePig - 2;
+            try
             {
-                var u = units[i];
-                if (!u.IsTargetable || u.IsComboProtected) continue;
-                float d2 = Vector2.DistanceSquared(u.Position, p.Position);
-                if (d2 > r2) continue;
-                float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
-                if (falloff <= 0f) continue;
-                ApplyMagicalDamage(source, u, maxDmg * falloff);
-                float stun = maxStun * falloff;
-                if (stun > 0f && u.IsAlive && u.IsTargetable)
-                    ApplyModifier<StunModifier>(u, source, stun);
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsTargetable || u.IsComboProtected) continue;
+                    float d2 = Vector2.DistanceSquared(u.Position, p.Position);
+                    if (d2 > r2) continue;
+                    float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
+                    if (falloff <= 0f) continue;
+                    ApplyMagicalDamage(source, u, maxDmg * falloff);
+                    float stun = maxStun * falloff;
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                        ApplyModifier<StunModifier>(u, source, stun);
+                }
+            }
+            finally
+            {
+                activeDamageAbilityCode = int.MinValue;
             }
         }
 
@@ -406,7 +449,7 @@ namespace Fbt.Core
                 case ItemId.Bat:
                 {
                     var attacker = charm.AttackerId >= 0 ? GetUnit(charm.AttackerId) : null;
-                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team) return;
+                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || !IsVisibleToTeam(attacker, parent.Team)) return;
                     var behind = attacker.Position - MasterCore.SafeForward(attacker) * ItemCatalog.BatBehindDistance;
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
                     Face(parent, attacker.Position - parent.Position, instant: true);
@@ -547,6 +590,9 @@ namespace Fbt.Core
 
         bool IssueAttackWard(Unit hero, Unit ward)
         {
+            if (Paused || Rounds.InBuyPhase) return false;
+            if (ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive || ward.Team == hero.Team || !IsVisibleToTeam(ward, hero.Team))
+                return false;
             CancelBookW(hero);
             if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
                 CancelCast(hero, startCooldown: false);
@@ -573,7 +619,7 @@ namespace Fbt.Core
         bool StepWardAttack(Unit hero, float dt)
         {
             var ward = GetUnit(hero.AttackWardId);
-            if (ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive || ward.Team == hero.Team)
+            if (ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive || ward.Team == hero.Team || !IsVisibleToTeam(ward, hero.Team))
             {
                 hero.AttackWardId = -1;
                 return false;

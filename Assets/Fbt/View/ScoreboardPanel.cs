@@ -1,0 +1,693 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using Fbt.Net;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Match feedback HUD: buy-phase &amp; round banners, deduplicated kill feed, match pause overlay,
+    /// Tab scoreboard modal (fog-safe enemy items/boons), training dummy DPS card, and host rematch actions.
+    /// </summary>
+    internal sealed class ScoreboardPanel
+    {
+        const int MaxKillRows = 5;
+        const float KillRowDuration = 6.0f, FightBannerDuration = 1.8f, RoundEndBannerDuration = 2.6f, TapThresholdSeconds = 0.22f;
+        const int EventHistoryLimit = 256;
+
+        sealed class SeenEventBuffer
+        {
+            readonly HashSet<uint> set = new HashSet<uint>();
+            readonly Queue<uint> order = new Queue<uint>(EventHistoryLimit + 1);
+            public bool TryAdd(uint id)
+            {
+                if (!set.Add(id)) return false;
+                order.Enqueue(id);
+                while (order.Count > EventHistoryLimit) set.Remove(order.Dequeue());
+                return true;
+            }
+            public void Clear() { set.Clear(); order.Clear(); }
+        }
+
+        sealed class KillFeedRow { public VisualElement Root; public int VictimId; public long SimTick; public float Remaining; }
+
+        sealed class FogSnapshot
+        {
+            public readonly ItemId[] Items = new ItemId[ItemCatalog.MainSlotCount];
+            public readonly byte[] Charges = new byte[ItemCatalog.MainSlotCount];
+            public bool HasRelic;
+            public byte GrailMask;
+        }
+
+        sealed class ScoreRowView
+        {
+            public VisualElement Root, HeroPortrait, MasterPortrait;
+            public Label DcTag, HeroName, MasterName, Kda, DmgRound, DmgTotal, Gold, RelicBadge;
+            public readonly VisualElement[] ItemIcons = new VisualElement[ItemCatalog.MainSlotCount];
+            public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
+            public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
+            public string ShownHeroLoadout, ShownMasterLoadout;
+        }
+
+        readonly GameNet net;
+        readonly VisualElement bannerStack, buyCard, roundEndCard, fightCard;
+        readonly ChamferFrame roundEndFrame;
+        readonly Label buyTitle, roundEndTitle, fightTitle;
+        readonly VisualElement killFeedRoot, pauseBackdrop, dummyCard;
+        readonly Label pauseSubtitle, pauseHint, dummyHits, dummyDamage, dummyLast, dummyDps;
+        readonly VisualElement scoreboardBackdrop, team0RowsHost, team1RowsHost;
+        readonly Label scoreboardTitle, team0ScoreLabel, team1ScoreLabel;
+        VisualElement victoryHostActions;
+
+        readonly SeenEventBuffer seenWorldEvents = new SeenEventBuffer();
+        readonly SeenEventBuffer seenRemoteEvents = new SeenEventBuffer();
+        readonly List<KillFeedRow> killRows = new List<KillFeedRow>(MaxKillRows);
+        readonly Dictionary<int, FogSnapshot> fogCache = new Dictionary<int, FogSnapshot>();
+        readonly List<ScoreRowView> team0Rows = new List<ScoreRowView>(4);
+        readonly List<ScoreRowView> team1Rows = new List<ScoreRowView>(4);
+
+        bool pinnedOpen, holdOpen;
+        float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
+        int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
+        bool trackedBuyPhase, trackedMatchEnded;
+        long lastEventWorldTick = -1, lastFogWorldTick = -1;
+        string shownPauseKey;
+        int shownDummyHits = -1, shownDummyDmg = -1, shownDummyLast = -1, shownDummyDps = -1;
+
+        public bool IsOpen => pinnedOpen || holdOpen;
+
+        public ScoreboardPanel(VisualElement root, GameNet net)
+        {
+            this.net = net;
+            var host = root?.Q("hud-root") ?? root;
+            var lobbyEl = host?.Q("lobby");
+            void AttachLayer(VisualElement el)
+            {
+                if (host == null) return;
+                int idx = lobbyEl != null ? host.IndexOf(lobbyEl) : -1;
+                if (idx >= 0) host.Insert(idx, el); else host.Add(el);
+            }
+
+            bannerStack = new VisualElement { name = "match-banners", pickingMode = PickingMode.Ignore };
+            bannerStack.style.position = Position.Absolute;
+            bannerStack.style.top = 108f; bannerStack.style.left = 0f; bannerStack.style.right = 0f;
+            bannerStack.style.alignItems = Align.Center; bannerStack.style.display = DisplayStyle.None;
+            roundEndCard = CreateBannerCard(out roundEndFrame, HudTheme.Gold, HudTheme.GoldBright, 8f, 22f, 5f);
+            roundEndTitle = AddLabel(roundEndCard, "", 15f, HudTheme.Text, bold: true, center: true, spacing: 1.2f);
+            buyCard = CreateBannerCard(out _, HudTheme.Gold, HudTheme.GoldBright, 7f, 20f, 5f);
+            buyTitle = AddLabel(buyCard, "", 14f, HudTheme.GoldBright, bold: true, center: true, spacing: 1.1f);
+            AddLabel(buyCard, "Лавка, тайник и Святой Грааль открыты", 11f, HudTheme.Muted, center: true).style.marginTop = 2f;
+            fightCard = CreateBannerCard(out _, HudTheme.Crimson, HudTheme.GoldBright, 8f, 24f, 0f);
+            fightTitle = AddLabel(fightCard, "", 17f, HudTheme.GoldBright, bold: true, center: true, spacing: 1.6f);
+            bannerStack.Add(roundEndCard); bannerStack.Add(buyCard); bannerStack.Add(fightCard);
+            AttachLayer(bannerStack);
+
+            killFeedRoot = new VisualElement { name = "kill-feed", pickingMode = PickingMode.Ignore };
+            killFeedRoot.style.position = Position.Absolute;
+            killFeedRoot.style.right = 16f; killFeedRoot.style.top = 132f; killFeedRoot.style.alignItems = Align.FlexEnd;
+            AttachLayer(killFeedRoot);
+
+            dummyCard = new VisualElement { name = "dummy-dps-card", pickingMode = PickingMode.Ignore };
+            dummyCard.style.position = Position.Absolute;
+            dummyCard.style.left = 16f; dummyCard.style.top = 44f; dummyCard.style.width = 162f;
+            Pad(dummyCard, 8f, 11f); dummyCard.style.display = DisplayStyle.None;
+            ChamferFrame.Attach(dummyCard, cut: 8f, border: HudTheme.GoldLine, accent: HudTheme.Gold, shadow: 4f, sheen: 0.06f);
+            AddLabel(dummyCard, "МАНЕКЕН", 10f, HudTheme.Gold, bold: true, spacing: 1.2f).style.marginBottom = 4f;
+            dummyHits = AddLabel(dummyCard, "Серия: 0 уд.", 11f, HudTheme.Text, bold: true);
+            dummyDamage = AddLabel(dummyCard, "Урон: 0", 11f, HudTheme.Text);
+            dummyLast = AddLabel(dummyCard, "Посл.: 0", 11f, HudTheme.Muted);
+            dummyDps = AddLabel(dummyCard, "DPS: 0", 12f, HudTheme.GoldBright, bold: true);
+            dummyDps.style.marginTop = 2f;
+            AttachLayer(dummyCard);
+
+            pauseBackdrop = FullScreenBackdrop("pause-overlay", new Color(0.03f, 0.04f, 0.07f, 0.38f));
+            var pauseCard = new VisualElement { pickingMode = PickingMode.Position };
+            pauseCard.style.minWidth = 340f; pauseCard.style.alignItems = Align.Center; Pad(pauseCard, 18f, 26f);
+            ChamferFrame.Attach(pauseCard, cut: 11f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 8f, sheen: 0.08f);
+            AddLabel(pauseCard, "ПАУЗА МАТЧА", 20f, HudTheme.GoldBright, bold: true, center: true, spacing: 1.8f);
+            pauseSubtitle = AddLabel(pauseCard, "Игра приостановлена", 13f, HudTheme.Text, center: true);
+            pauseSubtitle.style.marginTop = 4f;
+            pauseHint = AddLabel(pauseCard, "", 11f, HudTheme.Muted, center: true);
+            pauseHint.style.marginTop = 2f; pauseHint.style.marginBottom = 12f;
+            var resumeBtn = ActionBtn("ПРОДОЛЖИТЬ", true, () => this.net?.RequestTogglePause());
+            resumeBtn.style.minWidth = 168f; resumeBtn.style.height = 36f;
+            pauseCard.Add(resumeBtn); pauseBackdrop.Add(pauseCard);
+            AttachLayer(pauseBackdrop);
+
+            scoreboardBackdrop = FullScreenBackdrop("scoreboard-overlay", new Color(0.03f, 0.04f, 0.07f, 0.52f));
+            var window = new VisualElement { pickingMode = PickingMode.Ignore };
+            window.style.width = 820f; Pad(window, 15f, 18f);
+            ChamferFrame.Attach(window, cut: 12f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.07f);
+            var headerRow = Row();
+            headerRow.style.justifyContent = Justify.SpaceBetween; headerRow.style.marginBottom = 10f;
+            scoreboardTitle = AddLabel(headerRow, "ТАБЛИЦА СЧЁТА · РАУНД 1 · 0 : 0", 15f, HudTheme.GoldBright, bold: true, spacing: 1.2f);
+            var closeBtn = ActionBtn("✕", false, () => Close());
+            closeBtn.style.width = 26f; closeBtn.style.height = 24f; closeBtn.style.paddingLeft = closeBtn.style.paddingRight = 0f;
+            headerRow.Add(closeBtn); window.Add(headerRow);
+            window.Add(BuildTeamSection("КОМАНДА СИНИХ", HudTheme.Mana, out team0ScoreLabel, out team0RowsHost));
+            var spacer = new VisualElement { pickingMode = PickingMode.Ignore }; spacer.style.height = 10f; window.Add(spacer);
+            window.Add(BuildTeamSection("КОМАНДА КРАСНЫХ", HudTheme.Crimson, out team1ScoreLabel, out team1RowsHost));
+            scoreboardBackdrop.Add(window);
+            AttachLayer(scoreboardBackdrop);
+            AttachVictoryActions(root);
+        }
+
+        public bool Close()
+        {
+            if (!IsOpen) return false;
+            pinnedOpen = holdOpen = false; holdStartUnscaled = -1f;
+            scoreboardBackdrop.style.display = DisplayStyle.None;
+            return true;
+        }
+
+        public bool CloseScoreboard() => Close();
+
+        public void AttachVictoryActions(VisualElement root)
+        {
+            var victoryCard = root?.Q("match-victory")?.Q(className: "victory-card");
+            if (victoryCard == null) return;
+            var existing = victoryCard.Q("victory-host-actions");
+            if (existing != null) { victoryHostActions = existing; return; }
+            var row = new VisualElement { name = "victory-host-actions" };
+            row.style.flexDirection = FlexDirection.Row; row.style.justifyContent = Justify.Center;
+            row.style.width = Length.Percent(100f); row.style.marginBottom = 8f;
+            var rematchBtn = ActionBtn("РЕВАНШ", true, () => net?.RequestRematch());
+            rematchBtn.style.flexGrow = 1f; rematchBtn.style.marginRight = 8f;
+            var draftBtn = ActionBtn("НОВЫЙ ДРАФТ", false, () => net?.RequestReturnToDraft());
+            draftBtn.style.flexGrow = 1f; draftBtn.style.height = 42f;
+            row.Add(rematchBtn); row.Add(draftBtn);
+            var lobbyBtn = victoryCard.Q<Button>("victory-lobby");
+            victoryCard.Insert(lobbyBtn != null ? victoryCard.IndexOf(lobbyBtn) : victoryCard.childCount, row);
+            victoryHostActions = row;
+        }
+
+        public void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
+        {
+            consumedWheel = false;
+            float dt = Time.unscaledDeltaTime;
+
+            if (victoryHostActions != null)
+            {
+                bool hosting = net?.Network != null && (net.Network.IsHostStarted || net.Network.ServerManager.Started);
+                victoryHostActions.style.display = hosting ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+
+            if (world == null)
+            {
+                ResetTracking();
+                Close();
+                bannerStack.style.display = pauseBackdrop.style.display = dummyCard.style.display = DisplayStyle.None;
+                return;
+            }
+
+            if (!lobbyBlocking)
+            {
+                var settings = GameSettings.Current;
+                var pauseBind = settings.GetActionBind(ActionBinding.PauseMatch);
+                if (pauseBind.WasPressedThisFrame(kb, mouse))
+                {
+                    if (pauseBind.UsesWheel) consumedWheel = true;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestTogglePause();
+                }
+
+                var scoreBind = settings.GetActionBind(ActionBinding.Scoreboard);
+                if (scoreBind.WasPressedThisFrame(kb, mouse))
+                {
+                    if (scoreBind.UsesWheel) { consumedWheel = true; pinnedOpen = !pinnedOpen; holdOpen = false; }
+                    else if (pinnedOpen) { pinnedOpen = holdOpen = false; holdStartUnscaled = -1f; }
+                    else { holdOpen = true; holdStartUnscaled = Time.unscaledTime; }
+                }
+                else if (holdOpen && (scoreBind.BaseWasReleasedThisFrame(kb, mouse) || !scoreBind.IsHeld(kb, mouse)))
+                {
+                    bool quickTap = holdStartUnscaled >= 0f && Time.unscaledTime - holdStartUnscaled < TapThresholdSeconds;
+                    holdOpen = false;
+                    holdStartUnscaled = -1f;
+                    if (quickTap) pinnedOpen = true;
+                }
+            }
+            else if (IsOpen) Close();
+
+            UpdateBanners(world, dt, lobbyBlocking);
+            UpdateKillFeed(world, remote, dt, lobbyBlocking);
+            UpdatePauseOverlay(world, lobbyBlocking);
+            UpdateDummyCard(world, lobbyBlocking);
+            UpdateFogCacheAndScoreboard(world, remote, own);
+        }
+
+        void ResetTracking()
+        {
+            trackedRound = -1;
+            trackedBuyPhase = trackedMatchEnded = false;
+            roundEndTimer = fightTimer = 0f;
+            lastEventWorldTick = lastFogWorldTick = -1;
+            seenWorldEvents.Clear(); seenRemoteEvents.Clear();
+            fogCache.Clear(); killFeedRoot.Clear(); killRows.Clear();
+        }
+
+        void UpdateBanners(Simulation world, float dt, bool lobbyBlocking)
+        {
+            if (roundEndTimer > 0f) roundEndTimer = Mathf.Max(0f, roundEndTimer - dt);
+            if (fightTimer > 0f) fightTimer = Mathf.Max(0f, fightTimer - dt);
+
+            var rounds = world.Rounds;
+            if (!rounds.Enabled)
+            {
+                trackedRound = -1; trackedBuyPhase = trackedMatchEnded = false;
+                roundEndTimer = fightTimer = 0f;
+                bannerStack.style.display = DisplayStyle.None;
+                return;
+            }
+
+            bool first = trackedRound < 0;
+            if (!first && (rounds.RoundNumber > trackedRound || (!trackedMatchEnded && rounds.MatchEnded))
+                && rounds.LastEndReason != RoundEndReason.None && rounds.LastEndReason != RoundEndReason.Forced)
+            {
+                string msg = FormatRoundEndBanner(rounds.LastRoundWinner, rounds.LastEndReason);
+                if (!string.IsNullOrEmpty(msg))
+                {
+                    roundEndTitle.text = msg;
+                    Color accent = rounds.LastRoundWinner == 0 ? HudTheme.Mana : rounds.LastRoundWinner == 1 ? HudTheme.Crimson : HudTheme.Gold;
+                    roundEndFrame?.SetColors(accent, HudTheme.Lighten(accent, 0.35f));
+                    roundEndTimer = RoundEndBannerDuration;
+                }
+            }
+
+            bool buyEnded = !first && trackedBuyPhase && !rounds.InBuyPhase && rounds.Active && !rounds.MatchEnded;
+            bool enteredFight = rounds.Active && !rounds.InBuyPhase && !rounds.MatchEnded
+                && ((first && world.Tick <= 180 && rounds.RoundNumber >= 1) || (!first && rounds.RoundNumber > trackedRound));
+            if (buyEnded || enteredFight)
+            {
+                fightTitle.text = $"РАУНД {Mathf.Max(1, rounds.RoundNumber)} — БОЙ!";
+                fightTimer = FightBannerDuration;
+                GameAudioManager.PlayUiClick();
+            }
+
+            trackedRound = rounds.RoundNumber;
+            trackedBuyPhase = rounds.InBuyPhase;
+            trackedMatchEnded = rounds.MatchEnded;
+
+            bool showBuy = !lobbyBlocking && rounds.InBuyPhase && !rounds.MatchEnded;
+            if (showBuy)
+            {
+                int sec = Mathf.Max(1, Mathf.CeilToInt(rounds.BuyTimeRemaining));
+                if (rounds.RoundNumber != shownBuyRound || sec != shownBuySec)
+                {
+                    shownBuyRound = rounds.RoundNumber; shownBuySec = sec;
+                    buyTitle.text = $"ФАЗА ЗАКУПКИ · РАУНД {rounds.RoundNumber} · {sec} с";
+                }
+            }
+
+            bool showEnd = !lobbyBlocking && roundEndTimer > 0f;
+            bool showFight = !lobbyBlocking && fightTimer > 0f && !showBuy;
+            roundEndCard.style.display = showEnd ? DisplayStyle.Flex : DisplayStyle.None;
+            buyCard.style.display = showBuy ? DisplayStyle.Flex : DisplayStyle.None;
+            fightCard.style.display = showFight ? DisplayStyle.Flex : DisplayStyle.None;
+            bannerStack.style.display = (showEnd || showBuy || showFight) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        static string FormatRoundEndBanner(sbyte winner, RoundEndReason reason)
+        {
+            string team = winner == 0 ? "РАУНД ЗА СИНИМИ" : winner == 1 ? "РАУНД ЗА КРАСНЫМИ" : "РАУНД ЗАВЕРШЁН";
+            return reason switch
+            {
+                RoundEndReason.Elimination => $"{team} · УБИЙСТВО",
+                RoundEndReason.ZoneCapture => $"{team} · ЗАХВАТ ЗОНЫ",
+                RoundEndReason.TimeoutDraw => "НИЧЬЯ · ВРЕМЯ РАУНДА ИСТЕКЛО",
+                RoundEndReason.MutualWipeDraw => "НИЧЬЯ · ОБОЮДНОЕ ПОРАЖЕНИЕ",
+                _ => null,
+            };
+        }
+
+        void UpdateKillFeed(Simulation world, Simulation remote, float dt, bool lobbyBlocking)
+        {
+            if (lastEventWorldTick >= 0 && world.Tick < lastEventWorldTick - 30)
+            {
+                seenWorldEvents.Clear(); seenRemoteEvents.Clear();
+                killFeedRoot.Clear(); killRows.Clear();
+            }
+            lastEventWorldTick = world.Tick;
+
+            ConsumeKillEvents(world, seenWorldEvents);
+            if (remote != null && remote != world) ConsumeKillEvents(remote, seenRemoteEvents);
+
+            for (int i = killRows.Count - 1; i >= 0; i--)
+            {
+                var row = killRows[i];
+                row.Remaining -= dt;
+                if (row.Remaining <= 0f) { killFeedRoot.Remove(row.Root); killRows.RemoveAt(i); continue; }
+                row.Root.style.opacity = Mathf.Clamp01(row.Remaining / 1.4f);
+            }
+            killFeedRoot.style.display = (!lobbyBlocking && killRows.Count > 0) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void ConsumeKillEvents(Simulation sim, SeenEventBuffer seen)
+        {
+            var events = sim.Events;
+            for (int i = 0; i < events.Count; i++)
+            {
+                var ev = events[i];
+                if (!seen.TryAdd(ev.Id) || ev.Kind != SimEventKind.HeroKilled || sim.Tick - ev.Tick > 120) continue;
+
+                bool duplicate = false;
+                for (int r = 0; r < killRows.Count; r++)
+                    if (killRows[r].VictimId == ev.UnitId && Mathf.Abs((float)(ev.Tick - killRows[r].SimTick)) <= 45f) { duplicate = true; break; }
+                if (duplicate) continue;
+
+                var victim = sim.GetUnit(ev.UnitId);
+                if (victim == null) continue;
+                var victimHero = sim.GetHero(victim) ?? victim;
+                var killerRaw = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
+                var killerHero = killerRaw != null ? (sim.GetHero(killerRaw) ?? killerRaw) : null;
+                AddKillFeedRow(killerHero, victimHero, ResolveKillCauseIcon(sim, killerRaw, killerHero, ev.AbilityIndex), ev.UnitId, ev.Tick);
+            }
+        }
+
+        static Texture2D ResolveKillCauseIcon(Simulation sim, Unit killerRaw, Unit killerHero, int abilityIndex)
+        {
+            if (abilityIndex <= -2) return ItemVisual.IconOf((ItemId)(-abilityIndex - 2));
+            if (abilityIndex < 0) return null;
+            if (killerRaw != null && abilityIndex < killerRaw.Abilities.Count)
+                return AbilityVisual.For(killerRaw.Abilities[abilityIndex])?.IconTexture;
+            if (killerHero != null && abilityIndex < killerHero.Abilities.Count)
+                return AbilityVisual.For(killerHero.Abilities[abilityIndex])?.IconTexture;
+            var master = sim.GetMaster(killerHero);
+            return master != null && abilityIndex < master.Abilities.Count
+                ? AbilityVisual.For(master.Abilities[abilityIndex])?.IconTexture : null;
+        }
+
+        void AddKillFeedRow(Unit killer, Unit victim, Texture2D causeIcon, int victimId, long tick)
+        {
+            while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
+            var row = Row();
+            Pad(row, 4f, 8f);
+            row.style.marginBottom = 4f;
+            row.style.backgroundColor = new Color(0.06f, 0.08f, 0.12f, 0.90f);
+            Border(row, 1f, HudTheme.LineStrong, 4f);
+            row.style.borderRightWidth = 3f;
+            row.style.borderRightColor = killer != null ? (killer.Team == 0 ? HudTheme.Mana : HudTheme.Crimson) : HudTheme.GoldLine;
+
+            if (killer != null)
+            {
+                var kv = HeroVisual.For(killer.Loadout);
+                row.Add(MiniPortrait(kv.PortraitTexture, 20f));
+                var kLbl = AddLabel(row, kv.ShortName, 11f, TeamTextColor(killer.Team), bold: true);
+                kLbl.style.marginLeft = 5f; kLbl.style.marginRight = 6f;
+            }
+            if (causeIcon != null)
+            {
+                var icon = MiniPortrait(causeIcon, 18f);
+                icon.style.marginRight = 5f; Border(icon, 1f, HudTheme.GoldLine, 3f);
+                row.Add(icon);
+            }
+            AddLabel(row, "▸", 12f, HudTheme.Gold, bold: true).style.marginRight = 6f;
+            var vv = HeroVisual.For(victim.Loadout);
+            row.Add(MiniPortrait(vv.PortraitTexture, 20f));
+            AddLabel(row, vv.ShortName, 11f, TeamTextColor(victim.Team), bold: true).style.marginLeft = 5f;
+            killFeedRoot.Add(row);
+            killRows.Add(new KillFeedRow { Root = row, VictimId = victimId, SimTick = tick, Remaining = KillRowDuration });
+        }
+
+        void UpdatePauseOverlay(Simulation world, bool lobbyBlocking)
+        {
+            bool show = world.Paused && !lobbyBlocking;
+            pauseBackdrop.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show) return;
+            if (world.PauseTeam != shownPauseTeam)
+            {
+                shownPauseTeam = world.PauseTeam;
+                pauseSubtitle.text = world.PauseTeam == 0 ? "Пауза команды Синих"
+                    : world.PauseTeam == 1 ? "Пауза команды Красных" : "Игра приостановлена";
+            }
+            string keyStr = GameSettings.Current.GetActionBind(ActionBinding.PauseMatch).FormatDisplay();
+            if (keyStr != shownPauseKey) { shownPauseKey = keyStr; pauseHint.text = $"Клавиша паузы: {keyStr}"; }
+        }
+
+        void UpdateDummyCard(Simulation world, bool lobbyBlocking)
+        {
+            var d = world.Dummy;
+            bool show = d.Enabled && !lobbyBlocking;
+            dummyCard.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show) return;
+            int dmg = Mathf.RoundToInt(d.ComboDamage), last = Mathf.RoundToInt(d.LastHitDamage), dps = Mathf.RoundToInt(d.ComboDps);
+            if (d.ComboHits != shownDummyHits) { shownDummyHits = d.ComboHits; dummyHits.text = $"Серия: {d.ComboHits} уд."; }
+            if (dmg != shownDummyDmg) { shownDummyDmg = dmg; dummyDamage.text = $"Урон: {dmg:N0}"; }
+            if (last != shownDummyLast) { shownDummyLast = last; dummyLast.text = $"Посл.: {last:N0}"; }
+            if (dps != shownDummyDps) { shownDummyDps = dps; dummyDps.text = $"DPS: {dps:N0}"; }
+        }
+
+        void UpdateFogCacheAndScoreboard(Simulation world, Simulation remote, Unit own)
+        {
+            if (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30) fogCache.Clear();
+            lastFogWorldTick = world.Tick;
+            scoreboardBackdrop.style.display = IsOpen ? DisplayStyle.Flex : DisplayStyle.None;
+            if (IsOpen)
+            {
+                var rounds = world.Rounds;
+                scoreboardTitle.text = $"ТАБЛИЦА СЧЁТА · РАУНД {Mathf.Max(1, rounds.RoundNumber)} · {rounds.Team0Score} : {rounds.Team1Score}";
+                team0ScoreLabel.text = rounds.Team0Score.ToString();
+                team1ScoreLabel.text = rounds.Team1Score.ToString();
+            }
+
+            int ownTeam = own?.Team ?? 0, idx0 = 0, idx1 = 0;
+            for (int i = 0; i < world.Units.Count; i++)
+            {
+                var u = world.Units[i];
+                if (u == null || u.Kind != UnitKind.Hero || string.IsNullOrEmpty(u.Loadout)) continue;
+                bool isOwn = own != null && u.Id == own.Id;
+                var drawnSim = isOwn ? world : (remote ?? world);
+                var unit = isOwn ? u : (remote?.GetUnit(u.Id) ?? u);
+                if (unit == null) continue;
+
+                if (!fogCache.TryGetValue(unit.Id, out var snap)) fogCache[unit.Id] = snap = new FogSnapshot();
+                if (unit.Team == ownTeam || (!unit.IsHiddenByItem && drawnSim.IsVisibleToTeam(unit, ownTeam)))
+                {
+                    for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
+                    var relicId = ItemCatalog.RelicForHero(unit.Loadout);
+                    snap.HasRelic = relicId != ItemId.None && unit.HasItem(relicId);
+                    snap.GrailMask = unit.GrailBoonsMask;
+                }
+                if (!IsOpen) continue;
+                var rows = unit.Team == 0 ? team0Rows : team1Rows;
+                var host = unit.Team == 0 ? team0RowsHost : team1RowsHost;
+                int rowIdx = unit.Team == 0 ? idx0++ : idx1++;
+                while (rows.Count <= rowIdx) { var c = CreateScoreRow(); rows.Add(c); host.Add(c.Root); }
+                BindScoreRow(rows[rowIdx], drawnSim, unit, snap, own, ownTeam);
+            }
+            if (!IsOpen) return;
+            for (int i = idx0; i < team0Rows.Count; i++) team0Rows[i].Root.style.display = DisplayStyle.None;
+            for (int i = idx1; i < team1Rows.Count; i++) team1Rows[i].Root.style.display = DisplayStyle.None;
+        }
+
+        void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam)
+        {
+            row.Root.style.display = DisplayStyle.Flex;
+            bool isOwn = own != null && unit.Id == own.Id, isAlly = unit.Team == ownTeam, dead = !unit.IsAlive;
+            bool dc = net != null && net.IsUnitDisconnected(unit.Id);
+            row.Root.style.backgroundColor = isOwn ? new Color(0.16f, 0.14f, 0.08f, 0.85f) : new Color(0.08f, 0.10f, 0.14f, 0.78f);
+
+            if (row.ShownHeroLoadout != unit.Loadout)
+            {
+                row.ShownHeroLoadout = unit.Loadout;
+                var hv = HeroVisual.For(unit.Loadout);
+                row.HeroPortrait.style.backgroundImage = hv.PortraitTexture != null ? new StyleBackground(hv.PortraitTexture) : StyleKeyword.None;
+                row.HeroName.text = hv.ShortName;
+            }
+            row.HeroPortrait.style.opacity = dead ? 0.4f : 1f;
+            row.HeroName.style.color = isOwn ? HudTheme.GoldBright : (dead ? HudTheme.Muted : HudTheme.Text);
+            row.DcTag.style.display = (dc || dead) ? DisplayStyle.Flex : DisplayStyle.None;
+            row.DcTag.text = dc ? "DC" : "✕";
+            row.DcTag.style.color = dc ? HudTheme.GoldBright : HudTheme.CrimsonSoft;
+
+            string mLoadout = sim.GetMaster(unit)?.Loadout ?? "";
+            if (row.ShownMasterLoadout != mLoadout)
+            {
+                row.ShownMasterLoadout = mLoadout;
+                if (!string.IsNullOrEmpty(mLoadout))
+                {
+                    var mv = HeroVisual.For(mLoadout);
+                    row.MasterPortrait.style.display = DisplayStyle.Flex;
+                    row.MasterPortrait.style.backgroundImage = mv.PortraitTexture != null ? new StyleBackground(mv.PortraitTexture) : StyleKeyword.None;
+                    row.MasterName.text = mv.ShortName;
+                }
+                else { row.MasterPortrait.style.display = DisplayStyle.None; row.MasterName.text = "—"; }
+            }
+
+            row.Kda.text = $"{unit.Kills} / {unit.Deaths}";
+            row.DmgRound.text = $"{Mathf.RoundToInt(unit.RoundDamageDealt):N0}";
+            row.DmgTotal.text = $"{Mathf.RoundToInt(unit.TotalDamageDealt):N0}";
+            row.Gold.text = isAlly ? $"{unit.Gold:N0}" : "—";
+            row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
+
+            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+            {
+                var id = snap.Items[s];
+                byte charges = snap.Charges[s];
+                var tex = ItemVisual.IconOf(id);
+                var slotEl = row.ItemIcons[s];
+                slotEl.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
+                BorderColor(slotEl, id != ItemId.None ? HudTheme.GoldLine : HudTheme.Line);
+                var chLbl = row.ItemCharges[s];
+                chLbl.style.display = charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                if (charges > 0) chLbl.text = charges.ToString();
+            }
+            row.RelicBadge.style.color = snap.HasRelic ? HudTheme.GoldBright : HudTheme.LineStrong;
+            BorderColor(row.RelicBadge, snap.HasRelic ? HudTheme.Gold : HudTheme.Line);
+            for (int b = 0; b < RoundState.GrailBoonCount; b++)
+            {
+                bool lit = (snap.GrailMask & (1 << b)) != 0;
+                row.BoonPips[b].style.backgroundColor = lit ? HudTheme.Gold : HudTheme.SlotEmpty;
+                BorderColor(row.BoonPips[b], lit ? HudTheme.GoldBright : HudTheme.LineStrong);
+            }
+        }
+
+        static VisualElement BuildTeamSection(string title, Color teamAccent, out Label scoreLabel, out VisualElement rowsHost)
+        {
+            var section = new VisualElement { pickingMode = PickingMode.Ignore };
+            var titleBar = Row();
+            titleBar.style.marginBottom = 2f;
+            AddLabel(titleBar, title, 12f, HudTheme.Lighten(teamAccent, 0.35f), bold: true).style.marginRight = 8f;
+            scoreLabel = AddLabel(titleBar, "0", 13f, HudTheme.GoldBright, bold: true);
+            section.Add(titleBar);
+
+            var head = Row();
+            Pad(head, 0f, 6f);
+            head.style.paddingBottom = 4f; head.style.marginBottom = 4f;
+            head.style.borderBottomWidth = 1f; head.style.borderBottomColor = teamAccent;
+            AddColHeader(head, "Герой / Мастер", 214f, false);
+            AddColHeader(head, "У / С", 68f, true);
+            AddColHeader(head, "Урон (раунд)", 96f, true);
+            AddColHeader(head, "Урон (всего)", 96f, true);
+            AddColHeader(head, "Золото", 82f, true);
+            AddColHeader(head, "Предметы и Грааль", 216f, false);
+            section.Add(head);
+            rowsHost = new VisualElement { pickingMode = PickingMode.Ignore };
+            section.Add(rowsHost);
+            return section;
+        }
+
+        static ScoreRowView CreateScoreRow()
+        {
+            var v = new ScoreRowView();
+            var r = Row();
+            r.style.height = 40f; Pad(r, 0f, 6f); r.style.marginBottom = 3f; Radius(r, 4f);
+            v.Root = r;
+
+            var identity = Row();
+            identity.style.width = 214f;
+            v.HeroPortrait = MiniPortrait(null, 30f);
+            v.DcTag = AddLabel(v.HeroPortrait, "", 9f, HudTheme.GoldBright, bold: true, center: true);
+            v.DcTag.style.position = Position.Absolute; v.DcTag.StretchToParentSize();
+            v.DcTag.style.backgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.72f); v.DcTag.style.display = DisplayStyle.None;
+            v.MasterPortrait = MiniPortrait(null, 20f); v.MasterPortrait.style.marginLeft = 4f;
+            var names = new VisualElement { pickingMode = PickingMode.Ignore }; names.style.marginLeft = 7f;
+            v.HeroName = AddLabel(names, "", 12f, HudTheme.Text, bold: true);
+            v.MasterName = AddLabel(names, "", 10f, HudTheme.Muted);
+            identity.Add(v.HeroPortrait); identity.Add(v.MasterPortrait); identity.Add(names);
+            r.Add(identity);
+
+            v.Kda = AddCellLabel(r, 68f, HudTheme.Text, true);
+            v.DmgRound = AddCellLabel(r, 96f, HudTheme.Steel, false);
+            v.DmgTotal = AddCellLabel(r, 96f, HudTheme.Text, true);
+            v.Gold = AddCellLabel(r, 82f, HudTheme.Gold, true);
+
+            var itemsGroup = Row(); itemsGroup.style.flexGrow = 1f;
+            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+            {
+                var slot = new VisualElement { pickingMode = PickingMode.Ignore };
+                slot.style.width = 28f; slot.style.height = 20f; slot.style.marginRight = 3f;
+                slot.style.backgroundColor = HudTheme.SlotEmpty; Border(slot, 1f, HudTheme.Line);
+                slot.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
+                var ch = AddLabel(slot, "", 8f, HudTheme.Text, bold: true, center: true);
+                ch.style.position = Position.Absolute; ch.style.right = 1f; ch.style.bottom = 0f;
+                ch.style.backgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.88f);
+                ch.style.paddingLeft = ch.style.paddingRight = 2f; ch.style.display = DisplayStyle.None;
+                v.ItemIcons[s] = slot; v.ItemCharges[s] = ch;
+                itemsGroup.Add(slot);
+            }
+            v.RelicBadge = AddLabel(itemsGroup, "★", 11f, HudTheme.LineStrong, bold: true, center: true);
+            v.RelicBadge.style.width = 18f; v.RelicBadge.style.height = 18f;
+            v.RelicBadge.style.marginLeft = 3f; v.RelicBadge.style.marginRight = 4f;
+            v.RelicBadge.style.backgroundColor = HudTheme.Ink; Border(v.RelicBadge, 1f, HudTheme.Line, 9f);
+
+            var pipGrid = Row(); pipGrid.style.width = 16f; pipGrid.style.flexWrap = Wrap.Wrap;
+            for (int b = 0; b < RoundState.GrailBoonCount; b++)
+            {
+                var pip = new VisualElement { pickingMode = PickingMode.Ignore };
+                pip.style.width = 6f; pip.style.height = 6f; pip.style.marginRight = 2f; pip.style.marginBottom = 2f;
+                Border(pip, 1f, HudTheme.LineStrong);
+                v.BoonPips[b] = pip; pipGrid.Add(pip);
+            }
+            itemsGroup.Add(pipGrid); r.Add(itemsGroup);
+            return v;
+        }
+
+        static Button ActionBtn(string text, bool primary, Action onClick)
+        {
+            var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { text = text };
+            if (primary) btn.AddToClassList("primary");
+            return btn;
+        }
+
+        static VisualElement FullScreenBackdrop(string name, Color bg)
+        {
+            var el = new VisualElement { name = name, pickingMode = PickingMode.Ignore };
+            el.StretchToParentSize();
+            el.style.alignItems = Align.Center; el.style.justifyContent = Justify.Center;
+            el.style.backgroundColor = bg; el.style.display = DisplayStyle.None;
+            return el;
+        }
+
+        static VisualElement CreateBannerCard(out ChamferFrame frame, Color border, Color accent, float padY, float padX, float marginB)
+        {
+            var card = new VisualElement { pickingMode = PickingMode.Ignore };
+            card.style.minWidth = 320f; card.style.marginBottom = marginB;
+            card.style.alignItems = Align.Center; card.style.display = DisplayStyle.None;
+            Pad(card, padY, padX);
+            frame = ChamferFrame.Attach(card, cut: 9f, border: border, accent: accent, shadow: 6f, sheen: 0.08f);
+            return card;
+        }
+
+        static VisualElement Row()
+        {
+            var el = new VisualElement { pickingMode = PickingMode.Ignore };
+            el.style.flexDirection = FlexDirection.Row; el.style.alignItems = Align.Center;
+            return el;
+        }
+
+        static VisualElement MiniPortrait(Texture2D tex, float size)
+        {
+            var el = new VisualElement { pickingMode = PickingMode.Ignore };
+            el.style.width = size; el.style.height = size; el.style.backgroundColor = HudTheme.Slot;
+            Border(el, 1f, HudTheme.LineStrong, 3f);
+            el.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
+            if (tex != null) el.style.backgroundImage = new StyleBackground(tex);
+            return el;
+        }
+
+        static void Pad(VisualElement el, float v, float h) { el.style.paddingTop = el.style.paddingBottom = v; el.style.paddingLeft = el.style.paddingRight = h; }
+        static void Border(VisualElement el, float w, Color c, float r = 0f) { el.style.borderTopWidth = el.style.borderBottomWidth = el.style.borderLeftWidth = el.style.borderRightWidth = w; BorderColor(el, c); if (r > 0f) Radius(el, r); }
+        static void BorderColor(VisualElement el, Color c) => el.style.borderTopColor = el.style.borderBottomColor = el.style.borderLeftColor = el.style.borderRightColor = c;
+        static void Radius(VisualElement el, float r) => el.style.borderTopLeftRadius = el.style.borderBottomLeftRadius = el.style.borderTopRightRadius = el.style.borderBottomRightRadius = r;
+        static void AddColHeader(VisualElement p, string t, float w, bool c) => AddLabel(p, t, 10f, HudTheme.Muted, bold: true, center: c).style.width = w;
+        static Label AddCellLabel(VisualElement p, float w, Color col, bool b) { var l = AddLabel(p, "", 12f, col, bold: b, center: true); l.style.width = w; return l; }
+
+        static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
+        {
+            var lbl = new Label(text) { pickingMode = PickingMode.Ignore };
+            lbl.style.fontSize = size; lbl.style.color = color;
+            lbl.style.marginLeft = lbl.style.marginRight = lbl.style.marginTop = lbl.style.marginBottom = 0f;
+            lbl.style.paddingLeft = lbl.style.paddingRight = lbl.style.paddingTop = lbl.style.paddingBottom = 0f;
+            if (bold) lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (center) lbl.style.unityTextAlign = TextAnchor.MiddleCenter;
+            if (spacing > 0f) lbl.style.letterSpacing = spacing;
+            parent.Add(lbl);
+            return lbl;
+        }
+
+        static Color TeamTextColor(int team) => team == 0 ? HudTheme.ManaSoft : HudTheme.CrimsonSoft;
+    }
+}

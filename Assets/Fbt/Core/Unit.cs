@@ -49,6 +49,13 @@ namespace Fbt.Core
         public int Gold { get; set; }
         public int GrailShards { get; set; }
         public byte GrailBoonsMask { get; internal set; }
+        public ushort Kills { get; internal set; }
+        public ushort Deaths { get; internal set; }
+        public float RoundDamageDealt { get; internal set; }
+        public float TotalDamageDealt { get; internal set; }
+        public long LastDamagedTick { get; internal set; } = -1;
+        internal int LastDamageSourceHeroId = -1;
+        internal int LastDamageAbilityCode = -1;
         public bool RoundRevivePending { get; set; }
         public int AttackWardId { get; internal set; } = -1;
         public float WardAttackCooldown { get; internal set; }

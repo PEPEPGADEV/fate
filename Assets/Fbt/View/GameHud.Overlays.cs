@@ -9,6 +9,47 @@ namespace Fbt.View
 {
     public sealed partial class GameHud
     {
+        static GameHud activeHud;
+        Color flashStart, flashEnd;
+        float flashElapsed, flashDuration;
+
+        internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration)
+        {
+            if (activeHud == null || duration <= 0f) return;
+            activeHud.flashStart = startColor;
+            activeHud.flashEnd = endColor;
+            activeHud.flashElapsed = 0f;
+            activeHud.flashDuration = duration;
+        }
+
+        internal static void ClearScreenFlash()
+        {
+            if (activeHud == null) return;
+            activeHud.flashDuration = 0f;
+            if (activeHud.screenFlash != null) activeHud.screenFlash.style.display = DisplayStyle.None;
+        }
+
+        void UpdateScreenFlash()
+        {
+            if (screenFlash == null) return;
+            if (flashDuration <= 0f)
+            {
+                if (screenFlash.style.display != DisplayStyle.None)
+                    screenFlash.style.display = DisplayStyle.None;
+                return;
+            }
+            if (!VfxPlayer.Paused) flashElapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(flashElapsed / flashDuration);
+            if (t >= 1f)
+            {
+                flashDuration = 0f;
+                screenFlash.style.display = DisplayStyle.None;
+                return;
+            }
+            screenFlash.style.display = DisplayStyle.Flex;
+            screenFlash.style.backgroundColor = Color.Lerp(flashStart, flashEnd, t);
+        }
+
         bool TryProjectPoint(Camera cam, Vector3 worldPos, out Vector2 localPoint)
         {
             var screen = cam.WorldToScreenPoint(worldPos);
@@ -91,6 +132,9 @@ namespace Fbt.View
                 if (world != null && views != null)
                     ProjectUnitGroundCues(cam, world, remote, own);
 
+                if (net != null && net.ShowHitboxes && world != null)
+                    ProjectCombatHitboxes(cam, world, remote, own);
+
                 if (dashRouteSimPoints.Count >= 2)
                 {
                     for (int i = 0; i < dashRouteSimPoints.Count; i++)
@@ -160,6 +204,92 @@ namespace Fbt.View
                 projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
         }
 
+        void ProjectClippedSegment(Camera cam, System.Numerics.Vector2 from, System.Numerics.Vector2 to, int steps, Color color, float width)
+        {
+            steps = Mathf.Max(2, steps);
+            int arcStart = -1;
+            int arcCount = 0;
+            for (int i = 0; i <= steps; i++)
+            {
+                var simPt = System.Numerics.Vector2.Lerp(from, to, i / (float)steps);
+                if (TryProjectPoint(cam, WorldScale.ToWorld(simPt) + Vector3.up * 0.03f, out var pt))
+                {
+                    if (arcStart < 0) arcStart = projectedZonePoints.Count;
+                    projectedZonePoints.Add(pt);
+                    arcCount++;
+                }
+                else
+                {
+                    if (arcCount >= 2)
+                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                    arcStart = -1;
+                    arcCount = 0;
+                }
+            }
+            if (arcCount >= 2)
+                projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+        }
+
+        void ProjectCombatHitboxes(Camera cam, Simulation world, Simulation remote, Unit own)
+        {
+            static bool IsOwnSource(Simulation sim, int sourceId, Unit ownUnit)
+            {
+                if (ownUnit == null) return true;
+                var src = sim.GetUnit(sourceId);
+                return src != null && (src.Id == ownUnit.Id || sim.GetHero(src)?.Id == ownUnit.Id);
+            }
+
+            var allyHullColor = new Color(0.20f, 0.94f, 1.00f, 0.90f);
+            var enemyHullColor = new Color(1.00f, 0.22f, 0.52f, 0.90f);
+            var dashRingColor = new Color(1.00f, 0.72f, 0.16f, 0.94f);
+            var dashLineColor = new Color(1.00f, 0.80f, 0.24f, 0.86f);
+            var projRingColor = new Color(1.00f, 0.34f, 0.88f, 0.94f);
+            var projVelColor = new Color(1.00f, 0.90f, 0.28f, 0.94f);
+
+            int ownTeam = own?.Team ?? 0;
+            for (int i = 0; i < world.Units.Count; i++)
+            {
+                var predicted = world.Units[i];
+                if (predicted == null) continue;
+                bool isOwn = own != null && (predicted.Id == own.Id || world.GetHero(predicted)?.Id == own.Id);
+                var drawnSim = isOwn ? world : (remote ?? world);
+                var unit = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                if (unit == null || !unit.IsAlive) continue;
+
+                bool sameTeam = unit.Team == ownTeam;
+                if (!net.CanPreview && !sameTeam && own != null && !drawnSim.IsVisibleToTeam(unit, ownTeam))
+                    continue;
+
+                if (unit.IsTargetable || unit.Kind == UnitKind.Ward)
+                    ProjectClippedCircle(cam, unit.Position, 24f, 24, sameTeam ? allyHullColor : enemyHullColor, 2.0f);
+
+                if (unit.Dash is DashState dash)
+                {
+                    ProjectClippedCircle(cam, unit.Position, Mathf.Max(24f, dash.Params.HitRadius), 32, dashRingColor, 2.2f);
+                    ProjectClippedSegment(cam, unit.Position, dash.Destination, 8, dashLineColor, 2.0f);
+                }
+            }
+
+            bool splitProjectiles = remote != null && remote != world && own != null;
+            for (int i = 0; i < world.Projectiles.Count; i++)
+            {
+                var p = world.Projectiles[i];
+                if (splitProjectiles && !IsOwnSource(world, p.SourceId, own)) continue;
+                ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
+                ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
+            }
+            if (splitProjectiles)
+            {
+                for (int i = 0; i < remote.Projectiles.Count; i++)
+                {
+                    var p = remote.Projectiles[i];
+                    if (IsOwnSource(remote, p.SourceId, own)) continue;
+                    ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
+                    ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
+                }
+            }
+        }
+
         void ProjectCircle(Camera cam, System.Numerics.Vector2 origin, float radius, List<Vector2> dest)
         {
             float step = Mathf.PI * 2f / RangeCircleSegments;
@@ -191,11 +321,11 @@ namespace Fbt.View
                 if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
                 else forward.Normalize();
                 var right = new Vector3(forward.z, 0f, -forward.x);
-                var basePos = groundPos + Vector3.up * 0.02f;
+                static Vector3 GroundAt(Vector3 p) => new Vector3(p.x, WorldScale.GroundY(p.x, p.z) + 0.02f, p.z);
 
-                if (TryProjectPoint(cam, basePos + forward * 0.78f, out var tip)
-                    && TryProjectPoint(cam, basePos + forward * 0.56f - right * 0.22f, out var wingL)
-                    && TryProjectPoint(cam, basePos + forward * 0.56f + right * 0.22f, out var wingR))
+                if (TryProjectPoint(cam, GroundAt(groundPos + forward * 0.78f), out var tip)
+                    && TryProjectPoint(cam, GroundAt(groundPos + forward * 0.56f - right * 0.22f), out var wingL)
+                    && TryProjectPoint(cam, GroundAt(groundPos + forward * 0.56f + right * 0.22f), out var wingR))
                 {
                     bool sameTeam = own != null && unit.Team == own.Team;
                     projectedChevrons.Add(new ProjectedChevron
@@ -223,7 +353,7 @@ namespace Fbt.View
                     for (int s = 0; s <= segs; s++)
                     {
                         float a = startRad + s * stepRad;
-                        var ptWorld = basePos + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.94f;
+                        var ptWorld = GroundAt(groundPos + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.94f);
                         if (!TryProjectPoint(cam, ptWorld, out var ptLocal))
                         {
                             valid = false;

@@ -4,29 +4,43 @@ Snapshot of the project; history is in git. Last update: 2026-11-29.
 
 ## Where we are
 
-Step 6 & Step 7 (done 2026-11-29): Ikki and Zenitsu full kits, batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
-`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`), all 4 Masters & Seals (`Loadouts`), Rounds & Economy
-(`RoundState`, Grail, Relics), 9 Base Shop items, Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`),
-`fate-standalone` MOBA HUD (`HeroPanel`, `DuelTopBar`, `MatchMenu`, `HudMinimap`), hardware cursors & hover outline,
-both Source 2 `.vpcf` and Warcraft 3 classic SD `.mdx` VFX runtimes (`VfxPlayer`, `MdxInstance`, `Wc3RibbonTrail`,
-`Wc3MdxImporter`), and unified presentation time scaling (`ViewClock`, `Effect.BindClock`) work across Core, Net,
-VFX, and View (`640/640` EditMode tests; user checked time-slow audio feel and is checking remaining Ikki WC3 `.mdx` visuals).
+Step 6 & Step 7 + MOBA-fighting match systems (done 2026-11-29): Ikki and Zenitsu full kits,
+batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`,
+`MapNavGrid`), all 4 Masters & Seals (`Loadouts`), Rounds & Economy (`RoundState`, 5 s
+`RoundState.InBuyPhase`, Grail, Relics, `Simulation.Rematch`), 9 Base Shop items, Kiritsugu's Black
+Market (`BlackMarketState`, `BlackMarketPanel`), connected pre-match lobby & two-stage Servant/Master
+draft + pause/reconnect (`GameNet`, `LobbyPhase`, `MatchMenu`), fog of war & line of sight
+(`MapNavGrid.HasLineOfSight`, `Simulation.IsVisibleToTeam`), `fate-standalone` MOBA HUD (`HeroPanel`,
+`DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`), model hit-flash/status shader pass &
+hardware cursors (`HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`, `GameCursor`),
+F10 smart training dummy & hitbox viewer (`TrainingDummyState`, `GameNet.ShowHitboxes`), Source 2
+`.vpcf` and WC3 `.mdx` VFX runtimes (`VfxPlayer`, `MdxInstance`, `Wc3RibbonTrail`, `Wc3MdxImporter`),
+and unified presentation time scaling (`ViewClock`, `Effect.BindClock`) work across Core, Net, VFX,
+and View.
 
 ## Last session (2026-11-29)
 
-- Built and audited native WC3 classic SD `.mdx` VFX runtime, blade ribbon trail, and importer (`MdxDefinition`,
-  `MdxParser`, `MdxInstance`, `Wc3RibbonTrail`, `Wc3MdxImporter`, `Wc3CascReader`, `Wc3BlpDecoder`,
-  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `VfxPlayer`, `Wc3MdxTests`, `Wc3MdxSpecTests`) across `1,963/1,963` map `.mdx`
-  files; wired Ikki's `htyh2222.mdx` RibbonBlur1 sword trail (`VfxPlayer.CreateBladeRibbon`, `IkkiEE`
-  `Unit.LastTeleportTick`) and Ikki F `.mdx` cast/stance/blink effects + pooled 0.20 s walk afterimages.
-- Unified presentation time scaling (`ViewClock`, `Effect.BindClock`, `VfxPlayer.UnitClockResolver`,
-  `SceneModelObject.UnitTimeScale`): bound all `.vpcf` and `.mdx` one-shots, loops, and `Effect.Stop` / Death endcaps
-  to unit/global/dash/projectile clocks; replaced wall-clock `Time.time` deadlines with remaining unit-clock timers
-  (`Entry.ActionRemaining`, `Entry.KiritsuguHideRemaining`), live clip speeds, scaled crossfades, unit-clock walk
-  thresholds, 60 Hz `FollowCamera.Shake`, `_FbtMapTime` map foliage/water shaders, and bullet-time 3D audio
-  (`ViewClock.ApplyBulletTimeAudio`: `[0.82..1.0]` pitch + logarithmic `AudioLowPassFilter`).
-- Rejected: Dota's `ikki_shura_afterimage.vpcf` (36 frozen clones/s smear), cutting `ldqs_tx.mdx` early on WC3
-  TimedLife, and raw `AudioSource.pitch = scale` (2+ octave demonic growl at `0.20x`).
+- Fixed overhead hero/master/ward HP bars (`UnitBars`, `Assets/Fbt/View/HudChrome.cs`, `GameHud`,
+  `Assets/Fbt/View/Resources/Hud/GameHud.uss`: `left`/`top` positioning preserving USS centering,
+  header row, `GradientBar`) and implemented the MOBA-fighting systems suite:
+  - Connected pre-match room (Blue/Red/Spectator + Ready), 30 s Servant / 45 s Master draft, 1-click
+    `GameNet.StartQuickPlay`, F9 `Simulation.Paused` with disconnect auto-pause &
+    `ClientHelloBroadcast.ClientToken` reconnect, and host `Simulation.Rematch` /
+    `GameNet.RequestReturnToDraft` (`Assets/Fbt/Net/GameNet.Lobby.cs`,
+    `Assets/Fbt/View/MatchMenu.Lobby.cs`).
+  - 5 s inter-round `RoundState.InBuyPhase`, `RoundEndReason` banners, deduplicated kill feed
+    (`SimEventKind.HeroKilled`), and fog-safe `ScoreboardPanel` (`ActionBinding.Scoreboard`).
+  - Elevation/tree/building fog of war (`MapNavGrid.NavSightBlocked` baked into
+    `Assets/Data/Resources/Maps/fuyuki.nav.bytes`, `MapNavGrid.HasLineOfSight`,
+    `Simulation.HasTeamSight`, `Simulation.IsVisibleToTeam`) and URP status overlay shader pass
+    (hit-flash, invulnerable/anti-stun, stun/silence, stealth in `Assets/Fbt/View/UnitViews.StatusFx.cs`).
+  - Smart training dummy (`TrainingDummyState`, `Simulation.Dummy`: auto-face, LVL 1–5 block/parry,
+    auto-heal, combo DPS card) and live combat hitbox overlay (`GameNet.ShowHitboxes`,
+    `Assets/Fbt/View/GameHud.Overlays.cs`).
+- Configured Windows x64 IL2CPP standalone build (Release, OptimizeSpeed, incremental build)
+  in `ProjectSettings/ProjectSettings.asset`, set `Assets/Scenes/Fuyuki.unity` as scene `0` in
+  `ProjectSettings/EditorBuildSettings.asset`, bound `Assets/Fbt/View/Vfx/Wc3Mdx.shader` on
+  `VfxPlayer`, and added `Assets/link.xml` preserving `ScriptableRenderer.rendererFeatures`.
 
 ## Not committed
 
@@ -34,4 +48,5 @@ Nothing.
 
 ## Open threads, in order
 
-1. Port third hero (Nanaya) or remaining Ikki book particles; tune `MapMetadata.SecretShop` and 1280×720 HUD spacing if needed.
+1. Play Mode visual/feel check of Lobby/Draft, Buy-Time & `ScoreboardPanel`, Fog of War & model status FX, and F10 Smart Dummy + Hitboxes.
+2. Port third hero (Nanaya) or remaining Ikki book particles when requested; tune `MapMetadata.SecretShop` and 1280×720 HUD spacing if needed.

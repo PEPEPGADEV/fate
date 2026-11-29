@@ -26,7 +26,7 @@ namespace Fbt.Vfx
         }
     }
 
-    // shortcut: traces use the arena's z=0 ground plane; add scene geometry when the arena needs it.
+    /// <summary>VRF MovementPlaceOnGround, tracing against <see cref="ParticleSystem.GroundHeight"/> (z = 0 fallback).</summary>
     sealed class MovementPlaceOnGround : Operator
     {
         readonly FloatInput offset;
@@ -102,6 +102,7 @@ namespace Fbt.Vfx
             var initialPrevious = b.InitialVectors(Field.PositionPrevious);
             var initialOffsets = b.InitialVectors(Field.HitboxOffsetPosition);
             var initialPositions = b.InitialVectors(Field.Position);
+            var lookup = s.GroundHeight;
             float preservedHeight = preserveCp >= 0 ? s.ControlPoint(preserveCp).Position.Z : 0f;
             for (int i = 0; i < b.Count; i++)
             {
@@ -122,9 +123,11 @@ namespace Fbt.Vfx
                 if (traceThis)
                 {
                     var start = position - dir * traceOffset; var end = start + dir * length;
-                    bool hit = start.Z > 0f && end.Z <= 0f;
-                    var hitPosition = hit ? Vector3.Lerp(start, end, start.Z / (start.Z - end.Z)) : end;
-                    var normal = hit ? Vector3.UnitZ : Vector3.Zero;
+                    bool hit = PositionPlaceOnGround.TraceGround(lookup, start, end, out float fraction);
+                    var hitPosition = hit ? start + (end - start) * fraction : end;
+                    var normal = hit
+                        ? (setNormal && lookup != null ? PositionPlaceOnGround.GroundNormal(lookup, hitPosition.X, hitPosition.Y) : Vector3.UnitZ)
+                        : Vector3.Zero;
                     if (!hit && missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_NONE") continue;
                     if (!hit && missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_KILL") life[i] = -1f;
                     else

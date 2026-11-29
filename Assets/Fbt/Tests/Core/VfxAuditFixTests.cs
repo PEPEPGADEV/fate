@@ -354,6 +354,24 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void WorldTraceConstraint_UsesGroundHeightNormal_OnSlope()
+        {
+            var s = Make(@"m_nBehaviorVersion = 12 m_nInitialParticles = 1 m_flConstantLifespan = 5 m_flConstantRadius = 0
+                m_Initializers = [ { _class = ""C_INIT_CreateWithinSphereTransform"" } ]
+                m_Operators = [ { _class = ""C_OP_BasicMovement"" m_Gravity = [ 0, 0, -2000 ] } ]
+                m_Constraints = [ { _class = ""C_OP_WorldTraceConstraint"" m_flBounceAmount = 1 m_bSetNormal = true } ]");
+            s.SetGroundHeight((x, _) => 128f + 0.5f * x);
+            s.SetControlPointPosition(0, new Vector3(0f, 0f, 130f));
+            for (int i = 0; i < 6; i++) s.Step(Dt);
+
+            // Falling straight down onto z = 128 + 0.5*x reflects downhill (-X), not straight back up.
+            var expectedNormal = Vector3.Normalize(new Vector3(-0.5f, 0f, 1f));
+            Assert.That(Vector3.Distance(s.Particles.Vectors(Field.Normal)[0], expectedNormal), Is.LessThan(0.002f));
+            var velocity = s.Particles.Vectors(Field.Position)[0] - s.Particles.Vectors(Field.PositionPrevious)[0];
+            Assert.That(velocity.X, Is.LessThan(-0.05f));
+        }
+
+        [Test]
         public void DistanceBetweenCPsToCP_LosTrace_UsesGroundHeight()
         {
             var s = Make(@"m_nBehaviorVersion = 12 m_nMaxParticles = 1 m_flConstantLifespan = 5

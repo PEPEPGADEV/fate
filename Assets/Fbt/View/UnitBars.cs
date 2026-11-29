@@ -6,9 +6,9 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// World-space MOBA overhead bars (segmented HP + delayed damage trail, decreasing stun bar,
-    /// cast/resource micro-bar, defense/invulnerability/mark pills) and pooled floating combat text
-    /// (damage numbers and block/parry/pierce/clash callouts), projected in <see cref="GameHud.LateUpdate"/>.
+    /// World-space MOBA overhead bars (glossy <see cref="GradientBar"/> HP + delayed damage trail + 250/1000-HP or
+    /// ward-pip notches, hero/master nameplate + HP readout, decreasing stun bar, cast/resource micro-bar,
+    /// defense/invulnerability/anti-stun/silence/mark pills) and pooled floating combat text, projected in <see cref="GameHud.LateUpdate"/>.
     /// </summary>
     public sealed class UnitBars
     {
@@ -21,20 +21,24 @@ namespace Fbt.View
             public VisualElement Root;
             public VisualElement BadgesRow;
             public Label MarkPill, StatusPill;
+            public VisualElement HeaderRow;
+            public Label NameLabel, HpText;
             public VisualElement StunTrack, StunFill;
-            public VisualElement HpTrack, DamageFill, Fill;
-            public WorldBarTicks Ticks;
-            public Label HpText;
+            public VisualElement HpTrack;
+            public GradientBar HealthBar;
             public VisualElement SubTrack, SubFill;
 
             public float ShownFraction = -1f;
             public int ShownHp = -1;
+            public float ShownMaxHp = -1f;
             public float DamageTrail = 1f;
             public float PeakStun;
             public float ShownSubFraction = -1f;
             public float LastHp;
             public bool HasLastHp;
-            public string ShownMark, ShownStatus;
+            public string ShownName, ShownMark, ShownStatus;
+            public int TeamStyle = -1;
+            public int KindStyle = -1;
             public int StatusStyle;
             public int SubStyle;
         }
@@ -48,45 +52,6 @@ namespace Fbt.View
             public Vector3 WorldOrigin;
             public float Elapsed;
             public float DriftX;
-        }
-
-        sealed class WorldBarTicks : VisualElement
-        {
-            float maxHp;
-
-            public WorldBarTicks()
-            {
-                AddToClassList("bar-ticks");
-                pickingMode = PickingMode.Ignore;
-                generateVisualContent += Draw;
-            }
-
-            public void SetMaxHealth(float value)
-            {
-                if (Mathf.Approximately(maxHp, value)) return;
-                maxHp = value;
-                MarkDirtyRepaint();
-            }
-
-            void Draw(MeshGenerationContext context)
-            {
-                var rect = contentRect;
-                if (rect.width <= 4f || rect.height <= 2f || maxHp <= 0f) return;
-                int count = Mathf.FloorToInt((maxHp - 1f) / 250f);
-                if (count <= 0 || count > 40) return;
-                var p = context.painter2D;
-                for (int i = 1; i <= count; i++)
-                {
-                    float x = (i * 250f / maxHp) * rect.width;
-                    bool major = i % 4 == 0;
-                    p.strokeColor = major ? new Color(0f, 0f, 0f, 0.72f) : new Color(0f, 0f, 0f, 0.42f);
-                    p.lineWidth = major ? 1.4f : 1f;
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(x, 0f));
-                    p.LineTo(new Vector2(x, major ? rect.height : rect.height * 0.55f));
-                    p.Stroke();
-                }
-            }
         }
 
         readonly VisualElement container;
@@ -115,12 +80,15 @@ namespace Fbt.View
             }
         }
 
-        public void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views)
+        public void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views) =>
+            Update(panel, world, remote, own, views, controlled: own, lobbyHidden: false);
+
+        internal void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views, Unit controlled, bool lobbyHidden)
         {
             var settings = GameSettings.Current;
-            bool showBars = settings.ShowHealthBars;
+            bool showBars = settings.ShowHealthBars && !lobbyHidden;
             bool showNumbers = settings.ShowBarNumbers;
-            bool showPopups = settings.ShowCombatText && combatTextContainer != null;
+            bool showPopups = settings.ShowCombatText && !lobbyHidden && combatTextContainer != null;
             if (container != null)
                 container.style.display = showBars ? DisplayStyle.Flex : DisplayStyle.None;
             if (combatTextContainer != null)
@@ -138,43 +106,28 @@ namespace Fbt.View
                 }
             }
 
-            int count = world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
-            while (bars.Count < count) bars.Add(CreateBar());
+            int count = !lobbyHidden && world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
+            EnsureBarCount(count);
 
             for (int i = 0; i < bars.Count; i++)
             {
                 var bar = bars[i];
                 var predicted = i < count ? world.Units[i] : null;
-                bool isOwn = own != null && predicted != null && predicted.Id == own.Id;
-                var drawnSim = isOwn ? world : (remote ?? world);
-                var unit = predicted == null ? null
-                    : isOwn ? predicted
-                    : remote?.GetUnit(predicted.Id) ?? predicted;
-
-                if (unit == null || !unit.IsAlive || (!unit.IsTargetable && unit.Kind != UnitKind.Ward) || unit.IsProtected)
+                var unit = ResolveDrawnUnit(world, remote, own, predicted, out _);
+                if (!ShouldShowUnit(unit))
                 {
-                    bar.HasLastHp = false;
-                    bar.PeakStun = 0f;
-                    bar.Root.style.display = DisplayStyle.None;
+                    HideBar(bar);
                     continue;
                 }
 
                 bool anchored = views.TryGetHudAnchor(unit.Id, out _, out var headWorld);
-                if (anchored)
+                if (anchored && bar.HasLastHp && showPopups && unit.Health < bar.LastHp - 0.5f)
                 {
-                    if (bar.HasLastHp && showPopups && unit.Health < bar.LastHp - 0.5f)
-                    {
-                        int dmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
-                        if (dmg > 0) SpawnDamagePopup(headWorld, dmg);
-                    }
-                    bar.LastHp = unit.Health;
-                    bar.HasLastHp = true;
+                    int dmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
+                    if (dmg > 0) SpawnDamagePopup(headWorld, dmg);
                 }
-                else
-                {
-                    bar.LastHp = unit.Health;
-                    bar.HasLastHp = true;
-                }
+                bar.LastHp = unit.Health;
+                bar.HasLastHp = true;
 
                 if (!showBars || !anchored)
                 {
@@ -189,25 +142,89 @@ namespace Fbt.View
                     continue;
                 }
 
-                bar.Root.style.display = DisplayStyle.Flex;
-                var point = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
-                bar.Root.style.translate = new Translate(point.x, point.y);
-
-                bool isEnemy = own != null && unit.Team != own.Team;
-                bar.Root.EnableInClassList("own", isOwn);
-                bar.Root.EnableInClassList("ally", !isOwn && !isEnemy);
-                bar.Root.EnableInClassList("enemy", isEnemy);
-
-                UpdateBadges(bar, world, remote, own, unit);
-                UpdateStunBar(bar, unit);
-                UpdateHealthFill(bar, unit, dt, showNumbers);
-                UpdateSubBar(bar, drawnSim, unit, isOwn);
+                var panelPt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
+                var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
+                SyncUnitBar(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt);
             }
 
             if (showPopups && cam != null && panel != null)
                 UpdatePopups(panel, cam, dt);
             else if (!showPopups)
                 ClearActivePopups();
+        }
+
+        internal void EnsureBarCount(int count)
+        {
+            while (bars.Count < count) bars.Add(CreateBar());
+        }
+
+        internal static bool ShouldShowUnit(Unit unit) =>
+            unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected;
+
+        static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
+        {
+            if (predicted == null)
+            {
+                drawnSim = world;
+                return null;
+            }
+            bool localOwned = own != null && world != null
+                && (predicted.Id == own.Id || world.GetHero(predicted)?.Id == own.Id);
+            drawnSim = localOwned ? world : (remote ?? world);
+            return localOwned ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+        }
+
+        static void HideBar(Bar bar)
+        {
+            bar.HasLastHp = false;
+            bar.PeakStun = 0f;
+            bar.Root.style.display = DisplayStyle.None;
+        }
+
+        internal void SyncUnitBar(int index, Simulation world, Simulation remote, Unit own, Unit controlled,
+            Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt)
+        {
+            EnsureBarCount(index + 1);
+            var bar = bars[index];
+            var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
+            if (!showBars || !ShouldShowUnit(unit))
+            {
+                HideBar(bar);
+                return;
+            }
+
+            bar.Root.style.display = DisplayStyle.Flex;
+            // Position via left/top so USS `translate: -50% -100%` centers horizontally and anchors bottom at headWorld.
+            bar.Root.style.left = localPosition.x;
+            bar.Root.style.top = localPosition.y;
+
+            bool localOwned = own != null && world != null
+                && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id);
+            bool isOwnBar = own != null && (unit.Id == own.Id || (controlled != null && unit.Id == controlled.Id));
+            bool isEnemy = own != null && unit.Team != own.Team;
+            int teamStyle = isOwnBar ? 0 : !isEnemy ? 1 : 2;
+            if (bar.TeamStyle != teamStyle)
+            {
+                bar.TeamStyle = teamStyle;
+                bar.Root.EnableInClassList("own", teamStyle == 0);
+                bar.Root.EnableInClassList("ally", teamStyle == 1);
+                bar.Root.EnableInClassList("enemy", teamStyle == 2);
+                bar.HealthBar.SetColor(teamStyle == 0 ? HudTheme.HealthFill : teamStyle == 1 ? HudTheme.ManaFill : HudTheme.Enemy);
+            }
+
+            int kindStyle = unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
+            if (bar.KindStyle != kindStyle)
+            {
+                bar.KindStyle = kindStyle;
+                bar.Root.EnableInClassList("kind-hero", kindStyle == 0);
+                bar.Root.EnableInClassList("kind-master", kindStyle == 1);
+                bar.Root.EnableInClassList("kind-ward", kindStyle == 2);
+            }
+
+            UpdateBadges(bar, world, remote, own, unit);
+            UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers);
+            UpdateStunBar(bar, unit);
+            UpdateSubBar(bar, drawnSim, unit, localOwned);
         }
 
         static void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
@@ -229,7 +246,7 @@ namespace Fbt.View
             }
 
             string statusText = null;
-            int statusStyle = 0; // 1 = gold, 2 = cyan
+            int statusStyle = 0; // 1 = gold, 2 = cyan, 3 = crimson
             if (unit.IsComboProtected)
             {
                 statusText = "НЕУЯЗВИМ";
@@ -251,10 +268,20 @@ namespace Fbt.View
                         : (parry ? "ПАРИР" : "ЩИТ");
                     statusStyle = parry ? 1 : 2;
                 }
+                else if (unit.IsAntiStunned)
+                {
+                    statusText = "АНТИСТАН";
+                    statusStyle = 1;
+                }
                 else if (unit.IsDirectOnly)
                 {
                     statusText = "УКЛОН";
                     statusStyle = 2;
+                }
+                else if (unit.IsSilenced)
+                {
+                    statusText = "НЕМОТА";
+                    statusStyle = 3;
                 }
             }
 
@@ -270,6 +297,7 @@ namespace Fbt.View
                     bar.StatusStyle = statusStyle;
                     bar.StatusPill.EnableInClassList("status-gold", statusStyle == 1);
                     bar.StatusPill.EnableInClassList("status-cyan", statusStyle == 2);
+                    bar.StatusPill.EnableInClassList("status-crimson", statusStyle == 3);
                 }
                 bar.StatusPill.style.display = DisplayStyle.Flex;
             }
@@ -308,6 +336,66 @@ namespace Fbt.View
             return found;
         }
 
+        static string ResolveDisplayName(Simulation sim, Unit unit)
+        {
+            if (unit == null || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Summon)
+                return "";
+            string loadout = unit.Loadout == Loadouts.HeroDecoy
+                ? sim?.GetHero(unit)?.Loadout ?? unit.Loadout
+                : unit.Loadout;
+            if (string.IsNullOrEmpty(loadout))
+                return "";
+            var vis = HeroVisual.For(loadout);
+            return vis.ShortName ?? vis.Name ?? "";
+        }
+
+        static void UpdateHeaderAndHealth(Bar bar, Simulation sim, Unit unit, float dt, bool showNumbers)
+        {
+            string displayName = ResolveDisplayName(sim, unit);
+            bool hasName = !string.IsNullOrEmpty(displayName);
+            if (hasName)
+            {
+                if (bar.ShownName != displayName)
+                {
+                    bar.ShownName = displayName;
+                    bar.NameLabel.text = displayName;
+                }
+                bar.NameLabel.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                bar.NameLabel.style.display = DisplayStyle.None;
+            }
+
+            bool showHpLabel = showNumbers && unit.Kind != UnitKind.Ward;
+            bar.HpText.style.display = showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            if (showHpLabel)
+            {
+                int hp = Mathf.CeilToInt(unit.Health);
+                if (hp != bar.ShownHp)
+                {
+                    bar.ShownHp = hp;
+                    bar.HpText.text = hp.ToString();
+                }
+            }
+            bar.HeaderRow.style.display = hasName || showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (!Mathf.Approximately(bar.ShownMaxHp, unit.MaxHealth))
+            {
+                bar.ShownMaxHp = unit.MaxHealth;
+                bar.HealthBar.SetHealthTicks(unit.MaxHealth);
+            }
+
+            float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
+            if (bar.ShownFraction < 0f || fraction >= bar.DamageTrail)
+                bar.DamageTrail = fraction;
+            else
+                bar.DamageTrail = Mathf.MoveTowards(bar.DamageTrail, fraction, DamageTrailDecay * dt);
+
+            bar.ShownFraction = fraction;
+            bar.HealthBar.SetFill(fraction, bar.DamageTrail);
+        }
+
         static void UpdateStunBar(Bar bar, Unit unit)
         {
             if (!unit.IsStunned)
@@ -324,35 +412,7 @@ namespace Fbt.View
             bar.StunFill.style.scale = new Scale(new Vector2(frac, 1f));
         }
 
-        static void UpdateHealthFill(Bar bar, Unit unit, float dt, bool showNumbers)
-        {
-            bar.Ticks.SetMaxHealth(unit.MaxHealth);
-            bar.HpText.style.display = showNumbers ? DisplayStyle.Flex : DisplayStyle.None;
-            if (showNumbers)
-            {
-                int hp = Mathf.CeilToInt(unit.Health);
-                if (hp != bar.ShownHp)
-                {
-                    bar.ShownHp = hp;
-                    bar.HpText.text = hp.ToString();
-                }
-            }
-
-            float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
-            if (bar.ShownFraction < 0f || fraction > bar.DamageTrail)
-                bar.DamageTrail = fraction;
-            else if (bar.DamageTrail > fraction)
-                bar.DamageTrail = Mathf.MoveTowards(bar.DamageTrail, fraction, DamageTrailDecay * dt);
-
-            if (Mathf.Abs(fraction - bar.ShownFraction) > 0.0005f)
-            {
-                bar.ShownFraction = fraction;
-                bar.Fill.style.scale = new Scale(new Vector2(fraction, 1f));
-            }
-            bar.DamageFill.style.scale = new Scale(new Vector2(bar.DamageTrail, 1f));
-        }
-
-        static void UpdateSubBar(Bar bar, Simulation sim, Unit unit, bool isOwn)
+        static void UpdateSubBar(Bar bar, Simulation sim, Unit unit, bool localOwned)
         {
             float subFrac = -1f;
             int subStyle = 0; // 1 = cast, 2 = charge, 3 = overcharge/combo
@@ -362,7 +422,7 @@ namespace Fbt.View
                 subFrac = unit.Casting.CastFraction(unit);
                 subStyle = 1;
             }
-            else if (isOwn && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
+            else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
             {
                 subFrac = Mathf.Clamp01(res.Value / res.Max);
                 subStyle = res.Style == ResourceBarStyle.Charge ? 2 : 3;
@@ -512,7 +572,9 @@ namespace Fbt.View
                 float u = Mathf.Clamp01(pop.Elapsed / PopupDuration);
                 float lift = 1f - (1f - u) * (1f - u);
                 var pt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
-                pop.Label.style.translate = new Translate(pt.x + pop.DriftX * lift, pt.y - 40f * lift);
+                var localPt = combatTextContainer != null ? combatTextContainer.WorldToLocal(pt) : pt;
+                pop.Label.style.left = localPt.x + pop.DriftX * lift;
+                pop.Label.style.top = localPt.y - 40f * lift;
                 pop.Label.style.opacity = u < 0.62f ? 1f : Mathf.Clamp01((1f - u) / 0.38f);
             }
         }
@@ -546,6 +608,16 @@ namespace Fbt.View
             badges.Add(status);
             badges.style.display = DisplayStyle.None;
 
+            var header = new VisualElement { pickingMode = PickingMode.Ignore };
+            header.AddToClassList("world-bar-header");
+            var nameLbl = new Label { pickingMode = PickingMode.Ignore };
+            nameLbl.AddToClassList("unit-bar-name");
+            var hpText = new Label { pickingMode = PickingMode.Ignore };
+            hpText.AddToClassList("unit-bar-hp");
+            header.Add(nameLbl);
+            header.Add(hpText);
+            header.style.display = DisplayStyle.None;
+
             var stunTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             stunTrack.AddToClassList("world-stun-track");
             stunTrack.style.display = DisplayStyle.None;
@@ -553,21 +625,10 @@ namespace Fbt.View
             stunFill.AddToClassList("world-stun-fill");
             stunTrack.Add(stunFill);
 
-            var hpText = new Label { pickingMode = PickingMode.Ignore };
-            hpText.AddToClassList("unit-bar-hp");
-            hpText.style.display = DisplayStyle.None;
-
             var hpTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             hpTrack.AddToClassList("world-hp-track");
-            var damageFill = new VisualElement { pickingMode = PickingMode.Ignore };
-            damageFill.AddToClassList("world-damage-fill");
-            var fill = new VisualElement { pickingMode = PickingMode.Ignore };
-            fill.AddToClassList("unit-bar-fill");
-            var ticks = new WorldBarTicks();
-            hpTrack.Add(damageFill);
-            hpTrack.Add(fill);
-            hpTrack.Add(ticks);
-            hpTrack.Add(hpText);
+            var healthBar = new GradientBar();
+            hpTrack.Add(healthBar);
 
             var subTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             subTrack.AddToClassList("world-sub-track");
@@ -577,6 +638,7 @@ namespace Fbt.View
             subTrack.Add(subFill);
 
             root.Add(badges);
+            root.Add(header);
             root.Add(stunTrack);
             root.Add(hpTrack);
             root.Add(subTrack);
@@ -588,13 +650,13 @@ namespace Fbt.View
                 BadgesRow = badges,
                 MarkPill = mark,
                 StatusPill = status,
+                HeaderRow = header,
+                NameLabel = nameLbl,
+                HpText = hpText,
                 StunTrack = stunTrack,
                 StunFill = stunFill,
                 HpTrack = hpTrack,
-                DamageFill = damageFill,
-                Fill = fill,
-                Ticks = ticks,
-                HpText = hpText,
+                HealthBar = healthBar,
                 SubTrack = subTrack,
                 SubFill = subFill,
             };

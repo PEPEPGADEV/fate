@@ -12,11 +12,12 @@ namespace Fbt.Core
             u != null && u.Kind == UnitKind.Hero && !string.IsNullOrEmpty(u.Loadout) && (u.Team == 0 || u.Team == 1);
 
         /// <summary>Starts the round system with team spawns, midpoint capture zone, and optional Secret Shop.</summary>
-        public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true)
+        public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true, float buyTime = 0f)
         {
             if (!IsAuthority) return;
             Rounds.Reset();
             Rounds.Enabled = true;
+            Rounds.BuyTimeDuration = float.IsFinite(buyTime) ? Math.Clamp(buyTime, 0f, 60f) : 0f;
             Rounds.Team0Spawn = team0Spawn;
             Rounds.Team1Spawn = team1Spawn;
 
@@ -71,6 +72,7 @@ namespace Fbt.Core
             Rounds.RoundNumber++;
             Rounds.Active = true;
             Rounds.Remaining = RoundState.RoundDuration;
+            Rounds.BuyTimeRemaining = Rounds.BuyTimeDuration;
             Rounds.Team0HadDeath = false;
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
@@ -107,34 +109,52 @@ namespace Fbt.Core
             Rounds.BlackMarket.Reset();
             foreach (var u in units)
             {
-                if (u.Kind == UnitKind.Ward)
-                {
-                    u.Health = 0f;
-                    u.modifiers.Clear();
-                    continue;
-                }
-                if (!IsRoundHero(u)) continue;
-                ForceEndHeroCombos(u);
-                u.Gold = 0;
-                u.GrailShards = 0;
-                u.GrailBoonsMask = 0;
-                u.RoundRevivePending = false;
-                u.AttackWardId = -1;
-                u.WardAttackCooldown = 0f;
-                u.Health = u.MaxHealth;
-                u.modifiers.Clear();
-                u.Casting = null;
-                u.Dash = null;
-                u.Knockback = null;
-                u.MoveTarget = null;
-                u.LockRemaining = 0f;
-                foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
-                for (int s = 0; s < u.inventory.Length; s++)
-                    if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
-                SnapHeroToTeamSpawn(u);
+                if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); continue; }
+                if (IsRoundHero(u)) ResetHeroForFreshMatch(u, clearInventory: false);
             }
             Rounds.RoundNumber = 0;
             StartRound();
+        }
+
+        void ResetHeroForFreshMatch(Unit u, bool clearInventory)
+        {
+            ForceEndHeroCombos(u);
+            u.Gold = 0;
+            u.GrailShards = 0;
+            u.GrailBoonsMask = 0;
+            u.Kills = 0;
+            u.Deaths = 0;
+            u.RoundDamageDealt = 0f;
+            u.TotalDamageDealt = 0f;
+            u.LastDamagedTick = -1;
+            u.LastDamageSourceHeroId = -1;
+            u.LastDamageAbilityCode = -1;
+            u.RoundRevivePending = false;
+            u.AttackWardId = -1;
+            u.WardAttackCooldown = 0f;
+            for (int s = 0; s < u.inventory.Length; s++)
+            {
+                if (clearInventory) u.inventory[s].Clear();
+                else if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
+            }
+            if (clearInventory && Loadouts.HeroKey(u.Loadout) is string heroKey && HeroData.HasHero(heroKey))
+            {
+                var kv = HeroData.Hero(heroKey);
+                u.BaseStrength = Kv1.Float(kv, "AttributeBaseStrength", 0f);
+                u.BaseAgility = Kv1.Float(kv, "AttributeBaseAgility", 0f);
+                u.BaseIntelligence = Kv1.Float(kv, "AttributeBaseIntelligence", 0f);
+            }
+            u.Health = u.MaxHealth;
+            u.modifiers.Clear();
+            u.Casting = null;
+            u.Dash = null;
+            u.Knockback = null;
+            u.MoveTarget = null;
+            u.LockRemaining = 0f;
+            u.BaseTimeScale = 1f;
+            foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
+            ResetOncePerRound(u);
+            SnapHeroToTeamSpawn(u);
         }
 
         public bool AddRoundWin(int team)
@@ -151,10 +171,13 @@ namespace Fbt.Core
             return true;
         }
 
-        public void EndRound(int winner)
+        public void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
             Rounds.Active = false;
+            Rounds.BuyTimeRemaining = 0f;
+            Rounds.LastEndReason = reason;
+            Rounds.LastRoundWinner = (winner == 0 || winner == 1) ? (sbyte)winner : (sbyte)-1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
             Rounds.ZoneContested = false;
@@ -172,6 +195,75 @@ namespace Fbt.Core
                 Rounds.PendingNextRound = true;
         }
 
+        public void Rematch()
+        {
+            if (!IsAuthority || !Rounds.Enabled) return;
+            projectiles.Clear();
+            Rounds.Active = false;
+            Rounds.PendingNextRound = false;
+            Rounds.Team0Score = 0;
+            Rounds.Team1Score = 0;
+            Rounds.MatchWinner = -1;
+            Rounds.LastEndReason = RoundEndReason.None;
+            Rounds.LastRoundWinner = -1;
+            Rounds.RoundNumber = 0;
+            Rounds.BuyTimeRemaining = 0f;
+            Rounds.Team0HadDeath = false;
+            Rounds.Team1HadDeath = false;
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.ZoneProgress0 = 0f;
+            Rounds.ZoneProgress1 = 0f;
+            Rounds.ZoneContested = false;
+            Rounds.BlackMarket.Reset();
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                {
+                    u.Dash = null;
+                    u.MoveTarget = null;
+                    u.Knockback = null;
+                    u.Casting = null;
+                    u.LockRemaining = 0f;
+                    u.Health = 0f;
+                    u.modifiers.Clear();
+                    foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
+                    continue;
+                }
+                if (u.Kind == UnitKind.Master)
+                {
+                    if (u.Casting != null) CancelCast(u, startCooldown: false);
+                    MasterCore.StopMasterActions(this, u);
+                    u.modifiers.Clear();
+                    u.MasterUpgraded = false;
+                    u.MasterEmpowered = false;
+                    u.MasterState = MasterState.Parked;
+                    u.MasterIsLenCat = false;
+                    u.MasterCastFacingLocked = false;
+                    u.MasterMana = u.MasterMaxMana;
+                    u.Health = u.MaxHealth;
+                    u.BaseTimeScale = 1f;
+                    u.LastDamagedTick = -1;
+                    foreach (var a in u.abilities)
+                    {
+                        a.CooldownRemaining = a is ManaRestoreAbility ? a.Cooldown : 0f;
+                        a.ResetSnapshotState();
+                    }
+                    continue;
+                }
+                if (IsRoundHero(u)) ResetHeroForFreshMatch(u, clearInventory: true);
+            }
+
+            UpdateMasterHoldingOrigins();
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Master)
+                    SyncZelretchSword(units[i]);
+            SyncTimeScales();
+            StartRound();
+        }
+
         void PrepareRoundHeroes()
         {
             for (int i = 0; i < units.Count; i++)
@@ -179,6 +271,9 @@ namespace Fbt.Core
                 var hero = units[i];
                 if (!IsRoundHero(hero)) continue;
                 hero.Gold += RoundState.RoundGold;
+                hero.RoundDamageDealt = 0f;
+                hero.LastDamageSourceHeroId = -1;
+                hero.LastDamageAbilityCode = -1;
                 ResetOncePerRound(hero);
                 hero.modifiers.RemoveAll(m => m is DanteClockModifier);
                 hero.RoundRevivePending = false;
@@ -287,6 +382,13 @@ namespace Fbt.Core
             if (!Rounds.Active) return;
 
             float globalDt = TickDt * GlobalTimeScale;
+            if (Rounds.BuyTimeRemaining > 0f)
+            {
+                Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - globalDt <= Epsilon
+                    ? 0f
+                    : Rounds.BuyTimeRemaining - globalDt;
+                return;
+            }
 
             StepBlackMarket(globalDt);
 
@@ -315,7 +417,7 @@ namespace Fbt.Core
                     Rounds.ZoneProgress0 = Math.Min(RoundState.ZoneCaptureTime, Rounds.ZoneProgress0 + globalDt);
                     if (Rounds.ZoneProgress0 >= RoundState.ZoneCaptureTime - Epsilon)
                     {
-                        EndRound(0);
+                        EndRound(0, RoundEndReason.ZoneCapture);
                         return;
                     }
                 }
@@ -324,7 +426,7 @@ namespace Fbt.Core
                     Rounds.ZoneProgress1 = Math.Min(RoundState.ZoneCaptureTime, Rounds.ZoneProgress1 + globalDt);
                     if (Rounds.ZoneProgress1 >= RoundState.ZoneCaptureTime - Epsilon)
                     {
-                        EndRound(1);
+                        EndRound(1, RoundEndReason.ZoneCapture);
                         return;
                     }
                 }
@@ -334,7 +436,7 @@ namespace Fbt.Core
             {
                 Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
                 if (Rounds.Remaining <= Epsilon)
-                    EndRound(-1);
+                    EndRound(-1, RoundEndReason.TimeoutDraw);
             }
         }
 
@@ -356,9 +458,9 @@ namespace Fbt.Core
             int other = team == 0 ? 1 : 0;
             bool otherHadDeath = other == 0 ? Rounds.Team0HadDeath : Rounds.Team1HadDeath;
             if (otherHadDeath && IsTeamDefeated(other))
-                EndRound(-1);
+                EndRound(-1, RoundEndReason.MutualWipeDraw);
             else
-                EndRound(other);
+                EndRound(other, RoundEndReason.Elimination);
             return true;
         }
 

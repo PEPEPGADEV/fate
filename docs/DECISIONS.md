@@ -902,3 +902,45 @@ entry. Read before re-opening a settled question.
   while scaling 60 Hz camera shake, `MapSky` transitions, and monotonic `_FbtMapTime` map foliage/water shaders
   by `ViewClock.GlobalTimeScale`. (Rejected: raw `AudioSource.pitch = scale` — drops voices/slashes by 2+
   octaves into a demonic growl at `0.20x`.)
+- 2026-11-29 — Overhead health bars & MOBA-fighting match systems:
+  - **Overhead HP bars (`UnitBars`, `Assets/Fbt/View/Resources/Hud/GameHud.uss`)**: position bars via
+    `left`/`top` instead of inline `translate` so USS `translate: -50% -100%` centers each plate above
+    head height without colliding with stun/status badges; render hero/master/ward tiers on `GradientBar`.
+  - **Lobby, Draft, Pause & Reconnect (`GameNet`, `Assets/Fbt/Net/GameNet.Lobby.cs`, `MatchMenu`,
+    `Assets/Fbt/View/MatchMenu.Lobby.cs`)**: keep 1-click solo `GameNet.StartQuickPlay` alongside a
+    connected pre-match room (`LobbyPhase.PreMatch`: Blue/Red/Spectator slots + Ready) and two-stage
+    draft (`LobbyPhase.DraftHero` 30 s with unique Servant rule from `hero_pick.lua`, then
+    `LobbyPhase.DraftMaster` 45 s allowing duplicate Masters, masking unconfirmed enemy picks on the
+    wire). A session-persistent `ClientHelloBroadcast.ClientToken` (`Guid`) rebinds a dropped player
+    to their surviving Hero/Master on reconnect; disconnects during an active match auto-set
+    server-authoritative `Simulation.Paused` (`ActionBinding.PauseMatch`, default F9), while
+    `Simulation.Rematch` and `GameNet.RequestReturnToDraft` advance `SnapshotBroadcast.MatchEpoch` so
+    clients reset prediction cleanly without reconnecting.
+  - **Buy-Time, Scoreboard & Kill Feed (`RoundState.InBuyPhase`, `RoundEndReason`,
+    `SimEventKind.HeroKilled`, `ScoreboardPanel`)**: 5 s `RoundState.DefaultBuyTime` opens economy
+    (Base Shop, Stash, Holy Grail, Black Market) and clamps base movement inside
+    `RoundState.BaseShopRadius` while blocking casts, active items, Combat Boost blinks, and ward
+    attacks until combat begins (default `buyTime = 0` in `Simulation.StartMatch` preserves existing
+    unit tests). `ActionBinding.Scoreboard` defaults to backquote (`Key.Backquote`, since Tab cycles
+    Hero/Master) with tap-to-toggle / hold-to-peek and caches enemy inventories only while
+    `Simulation.IsVisibleToTeam` is true so fogged purchases never leak.
+  - **Map Line of Sight & Model Status FX (`MapNavGrid.NavSightBlocked`, `MapNavGrid.HasLineOfSight`,
+    `Simulation.HasTeamSight`, `HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`,
+    `Assets/Fbt/View/UnitViews.StatusFx.cs`)**: `FuyukiNavBaker` stamps `MapNavGrid.NavSightBlocked`
+    on non-river buildings/walls while keeping open Mion River water clear; Amanatides-Woo DDA enforces
+    high-ground cliffs (`> 48` u), trees (`MapNavGrid.NavTree`), buildings, `ItemId.WardObserver` (`1600`
+    sight), `ItemId.WardSentry` (`0` sight + `1050` true sight requiring team vision), and unobstructed
+    `RoundState.ZoneCenter` (`1200`) vision. Because imported hero `Universal Render Pipeline/Lit`
+    materials are opaque with `_EMISSION` disabled, Hit-Flash (`0.12` s white on `Unit.LastDamagedTick`),
+    Invulnerable/Anti-Stun gold aura, Stun/Silence rim, and Stealth rim render via Pass 2
+    ("UnitStatusOverlay" with MSAA-safe depth test) in `Assets/Fbt/View/HoverOutline.shader`.
+  - **Smart Training Dummy & Hitboxes (`TrainingDummyState`, `Simulation.Dummy`, `GameNet.ShowHitboxes`,
+    `Assets/Fbt/View/GameHud.Overlays.cs`)**: F10 training tools configure auto-facing, persistent
+    `DummyDefenseMode` (`DummyDefenseMode.Block`/`DummyDefenseMode.Parry`, LVL 1–5, 180°/360°), 2.0 s
+    unstunned auto-heal, combo/DPS telemetry, and live world projection of unit hurtboxes, dash sweeps,
+    projectiles, and cast sectors/AoEs.
+  - **Windows x64 IL2CPP build (`ProjectSettings/EditorBuildSettings.asset`,
+    `ProjectSettings/ProjectSettings.asset`, `Assets/link.xml`)**: ship `Assets/Scenes/Fuyuki.unity`
+    as scene `0` on IL2CPP (Release, OptimizeSpeed) for native C++ vectorization of `Fbt.Core`
+    and `Fbt.Vfx` worker loops; `Assets/link.xml` preserves `ScriptableRenderer.rendererFeatures` so
+    UnityLinker does not strip runtime SSAO toggling in `GameSettings`.

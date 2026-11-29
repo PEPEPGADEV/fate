@@ -62,7 +62,7 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, controlsPanel, worldOverlay, roundZoneBar, matchVictory, bottomDock;
+        VisualElement root, hudRootEl, controlsPanel, worldOverlay, screenFlash, roundZoneBar, matchVictory, bottomDock;
         Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
@@ -71,12 +71,13 @@ namespace Fbt.View
         SettingsMenu settingsMenu;
         HeroPanel hero;
         BlackMarketPanel blackMarket;
+        ScoreboardPanel scoreboard;
         UnitBars bars;
         MapSky mapSky;
 
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
-        int lastSkyRound, shownRoundNumber = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
+        int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
         bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode;
         float shownDockLeft = float.NaN;
@@ -142,11 +143,18 @@ namespace Fbt.View
             root = document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
 
+            var hudRoot = root.Q("hud-root");
             worldOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
             worldOverlay.StretchToParentSize();
             worldOverlay.style.overflow = Overflow.Hidden;
             worldOverlay.generateVisualContent += DrawWorldOverlay;
-            root.Q("hud-root").Insert(0, worldOverlay);
+            hudRoot.Insert(0, worldOverlay);
+
+            screenFlash = new VisualElement { pickingMode = PickingMode.Ignore };
+            screenFlash.StretchToParentSize();
+            screenFlash.style.display = DisplayStyle.None;
+            hudRoot.Insert(1, screenFlash);
+            activeHud = this;
 
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
@@ -184,6 +192,7 @@ namespace Fbt.View
             });
             blackMarket = new BlackMarketPanel(root, net, gameObject);
             hero = new HeroPanel(root, playerInput, net, () => blackMarket?.Toggle());
+            scoreboard = new ScoreboardPanel(root, net);
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
 
             var victoryLobby = root.Q<Button>("victory-lobby");
@@ -220,6 +229,8 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            if (activeHud == this) activeHud = null;
+            flashDuration = 0f;
             GameSettings.Current.Changed -= OnSettingsChanged;
             if (root != null)
             {
@@ -411,7 +422,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || victoryShown) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -434,6 +445,9 @@ namespace Fbt.View
                 if (blackMarket?.IsOpen == true)
                 {
                     blackMarket.Close();
+                }
+                else if (scoreboard?.Close() == true)
+                {
                 }
                 else if (!settingsMenu.HandleEscape()
                     && !(hero?.ClosePopovers() == true)
@@ -500,6 +514,11 @@ namespace Fbt.View
             minimap?.Update(world, remote, own, visible: !LobbyBlocking);
             hero.Update(world, own, controlled, suppressTooltip: LobbyBlocking);
             blackMarket?.Update(world, own);
+            if (scoreboard != null)
+            {
+                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true, out bool sbWheel);
+                if (sbWheel) ConsumedWheelThisFrame = true;
+            }
             AdjustBottomDockLayout();
         }
 
@@ -562,12 +581,20 @@ namespace Fbt.View
             var rounds = world.Rounds;
             int ownTeam = own?.Team ?? 0;
 
-            if (rounds.RoundNumber != shownRoundNumber || !shownMatchMode)
+            int phaseKind = world.Paused ? 3 : rounds.MatchEnded ? 2 : rounds.InBuyPhase ? 1 : 0;
+            if (rounds.RoundNumber != shownRoundNumber || phaseKind != shownPhaseKind || !shownMatchMode)
             {
                 shownRoundNumber = rounds.RoundNumber;
+                shownPhaseKind = phaseKind;
                 shownMatchMode = true;
                 if (roundLabel != null) roundLabel.text = $"РАУНД {rounds.RoundNumber}";
-                if (phaseLabel != null) phaseLabel.text = rounds.MatchEnded ? "КОНЕЦ МАТЧА" : "БОЙ";
+                if (phaseLabel != null)
+                {
+                    phaseLabel.text = phaseKind == 3 ? "ПАУЗА"
+                        : phaseKind == 2 ? "КОНЕЦ МАТЧА"
+                        : phaseKind == 1 ? "ЗАКУПКА"
+                        : "БОЙ";
+                }
                 if (goalLabel != null)
                 {
                     goalLabel.text = $"победа — {RoundState.RoundWinTarget} очков";
@@ -582,12 +609,14 @@ namespace Fbt.View
                 mapSky?.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
             }
 
-            long remSec = rounds.NoTimeLimit ? -2 : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
+            long remSec = rounds.InBuyPhase
+                ? Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))
+                : rounds.NoTimeLimit ? -2 : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
             if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit)
             {
                 shownSeconds = remSec;
                 shownNoTimeLimit = rounds.NoTimeLimit;
-                clock.text = rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
+                clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
             }
 
             if (roundZoneBar != null)
@@ -654,8 +683,10 @@ namespace Fbt.View
             var world = net.Client?.World;
             var remote = net.Client?.Remote.World;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-            bars.Update(root.panel, world, remote, own, views);
+            var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
+            bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true);
             ProjectWorldOverlays(world, remote, own);
+            UpdateScreenFlash();
         }
     }
 }

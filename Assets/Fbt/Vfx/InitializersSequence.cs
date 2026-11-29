@@ -37,7 +37,7 @@ namespace Fbt.Vfx
             | (attribute == Field.Position ? Mask(Field.PositionPrevious) : 0) | (setNormal ? Mask(normalAttribute) : 0);
 
         /// <summary>A ray against the ground heightfield (z = 0 fallback); lifts slightly-submerged slope points onto GroundHeight.</summary>
-        static bool TraceGround(Func<float, float, float> lookup, Vector3 start, Vector3 end, out float fraction)
+        internal static bool TraceGround(Func<float, float, float> lookup, Vector3 start, Vector3 end, out float fraction)
         {
             fraction = 1f;
             float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
@@ -56,7 +56,7 @@ namespace Fbt.Vfx
             return true;
         }
 
-        static Vector3 GroundNormal(Func<float, float, float> lookup, float x, float y)
+        internal static Vector3 GroundNormal(Func<float, float, float> lookup, float x, float y)
         {
             const float eps = 8f;
             float hx = lookup(x + eps, y) - lookup(x - eps, y);

@@ -287,5 +287,49 @@ namespace Fbt.Core.Tests
             }
             finally { KvAudit.Enabled = false; }
         }
+
+        [Test]
+        public void Wc3HeavySlashAssetsParseAndAnimateCleanly()
+        {
+            const string root = "Assets/Art/VfxWc3/Resources/wc3/";
+            var cam = Wc3MdxTests.DefaultCam;
+            Wc3Vertex[] verts = null;
+            var draws = new System.Collections.Generic.List<Wc3DrawCommand>();
+            var specs = new[]
+            {
+                ("war3mapimported/sprint_cast_base.mdx", 2.50f, true),
+                ("war3mapimported/az_airfloww12.mdx", 1.45f, true),
+                ("war3mapimported/tx_white1.mdx", 1.45f, false),
+                ("war3mapimported/rb7 orange.mdx", 8.50f, false),
+                ("abilities/spells/other/stampede/stampedemissiledeath.mdx", 1.00f, false),
+            };
+            foreach (var (path, scale, loopsUntilStop) in specs)
+            {
+                string bytesPath = root + MdxPath.StripExtension(path) + ".mdx.bytes";
+                Assert.IsTrue(File.Exists(bytesPath), bytesPath);
+                var def = MdxDefinition.Parse(path, File.ReadAllBytes(bytesPath));
+                Assert.IsEmpty(def.UnsupportedChunks, path);
+                var inst = new MdxInstance(def, 1) { Scale = scale * 0.65f };
+                for (int i = 0; i < 15; i++) inst.Step(Simulation.TickDt);
+                int vCount = 0; draws.Clear();
+                inst.Fill(in cam, 1f, ref verts, ref vCount, draws);
+                Assert.Greater(vCount, 0, path);
+                for (int d = 0; d < draws.Count; d++)
+                    Assert.IsTrue(File.Exists(root + draws[d].TexturePath + ".png"), path + ": " + draws[d].TexturePath);
+                if (loopsUntilStop)
+                {
+                    Assert.IsFalse(inst.IsFinished, path);
+                    inst.EndCap();
+                    Assert.AreEqual("Death", inst.ActiveSequenceName, path);
+                }
+                else if (path.EndsWith("tx_white1.mdx"))
+                {
+                    inst.EndCap();
+                    Assert.AreEqual("birth - 1", inst.ActiveSequenceName, "XXdeath must not trigger as Death sequence");
+                }
+                for (int i = 0; i < 360 && !inst.IsFinished; i++) inst.Step(Simulation.TickDt);
+                Assert.IsTrue(inst.IsFinished, path);
+            }
+        }
     }
 }

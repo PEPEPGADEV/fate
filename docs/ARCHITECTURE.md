@@ -22,21 +22,29 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **Core files**: `Simulation` (`Simulation.cs`, SimulationOrders.cs, SimulationCombat.cs,
   SimulationMasters.cs, SimulationDash.cs, SimulationProjectile.cs, SimulationRewind.cs,
-  SimulationState.cs, SimulationItems.cs), `Unit`, `Ability`, `Modifier`, `Loadouts`, `HeroData`.
-- **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`). Every timer
+  SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs), `Unit`, `Ability`, `Modifier`,
+  `Loadouts`, `HeroData`, `TrainingDummyState`.
+- **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
+  server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
   `Simulation.GlobalTimeScale`, clamped `>= 0.0001`). Dashes and projectiles step on independent
   `AttackClock` timelines (global creation ids, slow expiry on caster clock).
-- **Orders & Combat**: `Order` enters through `Simulation.Apply` (validating NaN/∞, indexes, and
-  routing `Order.ForMaster` bits); `Ability.ActiveForm` resolves swapped Q/W/E/F forms. Casts
-  precede completion hooks (`Ability.OnCastStart` → cooldown → `Ability.Execute`); dashes (`DashState`)
-  and projectiles (`Projectile`) sweep terrain (`MapNavGrid.TraceSegment`), clash by LVL, and
-  resolve `DefenseModifier` (`Simulation.ResolveDefense` block/parry/pierce) and `Modifier`
-  effects (`Simulation.ApplyDamage`, `Simulation.Dispel`, `Simulation.Heal`).
+- **Orders, Sight & Combat**: `Order` enters through `Simulation.Apply` (validating NaN/∞, indexes,
+  `RoundState.InBuyPhase`, fog-of-war unit targeting via `Simulation.IsVisibleToTeam` /
+  `Simulation.HasTeamSight`, and routing `Order.ForMaster` bits); `Ability.ActiveForm` resolves
+  swapped Q/W/E/F forms. Casts precede completion hooks (`Ability.OnCastStart` → cooldown →
+  `Ability.Execute`); dashes (`DashState`) and projectiles (`Projectile`) sweep terrain
+  (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
+  (`Simulation.ResolveDefense` block/parry/pierce), `Modifier` effects (`Simulation.ApplyDamage`,
+  `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry (`SimEventKind.HeroKilled`,
+  `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`, `Unit.TotalDamageDealt`, `Unit.LastDamagedTick`),
+  and `Simulation.Dummy` (`TrainingDummyState`: auto-face, configurable `DummyDefenseMode` block/parry,
+  2.0 s unstunned auto-heal, and combo DPS tracking).
 - **Masters & Match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each hero pairs with
   a `UnitKind.Master` (`MasterCore`, `MasterState.Parked`, `MasterState.Active`, `MasterState.Downed`, `MasterState.LenLastStand`)
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
-  `12` wins, center capture zone, base/secret shops, Grail shards, relic locks via
+  `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
+  `RoundEndReason`, `Simulation.Rematch`, center capture zone, base/secret shops, Grail shards, relic locks via
   `Ability.IsLocked`), `ItemCatalog` / `Unit.Inventory` handle 6+6 item slots and
   `OrderKind.UseItem`, and `BlackMarketState` runs Kiritsugu's auction and exclusives.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
@@ -58,40 +66,55 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## Network (`Assets/Fbt/Net`)
 
-- **`GameNet`**: FishNet `NetworkBehaviour` driving server tick, `HeroData` loading, authenticated
-  hero spawning, and local training (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`,
-  `GameNet.RestoreTestHeroes`). `ClientOrderQueue` buffers discrete clicks/casts alongside continuous
-  RMB movement.
-- **Broadcasts**: `HeroSelectionBroadcast` (reliable once), `MatchActionBroadcast` (reliable shop/Grail),
+- **`GameNet`** (`GameNet.cs`, `GameNet.Lobby.cs`): FishNet `NetworkBehaviour` driving server tick,
+  `HeroData` loading, connected pre-match lobby & two-stage `LobbyPhase` draft (`LobbySlotInfo`:
+  Blue/Red/Spectator teams, unique Servant lock, Master pick), `GameNet.StartQuickPlay` 1-click
+  sandbox, session-persistent `ClientHelloBroadcast.ClientToken` reconnect into dropped Hero/Master
+  slots with auto-pause on disconnect, `GameNet.RequestTogglePause`, `GameNet.RequestRematch` /
+  `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), and local training
+  (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`, `GameNet.RestoreTestHeroes`,
+  `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`). `ClientOrderQueue` buffers discrete clicks/casts
+  alongside continuous RMB movement.
+- **Broadcasts**: `ClientHelloBroadcast`, `LobbyCommandBroadcast`, and `LobbyStateBroadcast` (reliable
+  room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
+  `HeroSelectionBroadcast` (reliable once), `MatchActionBroadcast` (reliable shop/Grail),
   `InputBroadcast` (unreliable `InputPacket` resend window), and `SnapshotBroadcast` (unreliable
   30 Hz `SnapshotChunks` reassembled by `SnapshotAssembler`). Snapshot writer omits rewind history
   and skips idle slot/event fields. Details: docs/API_INDEX.md.
 
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
-- **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.Ikki.cs,
-  UnitViews.Zenitsu.cs, UnitViews.Masters.cs, UnitViews.Items.cs) and `ViewClock`
-  (`Assets/Fbt/View/ViewClock.cs`) manage model instances, ground rings, WC3-staged legacy
-  animation fades, unit-clock action timers, `Bodygroups`, projectiles, time-scaled 3D audio pitch,
-  and monotonic `_FbtMapTime` shader time for `UnitViews.Own` (smoothed mirror) and remote units
-  (`RemoteInterpolation.World`). `WorldScale` converts between simulation and Unity coordinates.
-  `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and 60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles
-  `CastMode` casting, hover target picking, hardware MOBA cursors (`GameCursor`), MOBA silhouette
-  hover outlines (`HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`), range/AoE
-  reticles, and Hero/Master switching.
+- **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.StatusFx.cs,
+  UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, UnitViews.Masters.cs,
+  UnitViews.Items.cs) and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances,
+  fog-of-war visibility (`Simulation.IsVisibleToTeam`), ground rings, WC3-staged legacy animation
+  fades, unit-clock action timers, `Bodygroups`, projectiles, time-scaled 3D audio pitch, and
+  monotonic `_FbtMapTime` shader time for `UnitViews.Own` (smoothed mirror) and remote units
+  (`RemoteInterpolation.World`). `HoverOutlineRenderFeature` (`Assets/Fbt/View/HoverOutline.shader`)
+  renders both silhouette hover outlines and Pass 2 ("UnitStatusOverlay") model feedback (white hit-flash,
+  golden invulnerable/anti-stun aura, stun/silence rim, stealth rim). `WorldScale` converts between
+  simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
+  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles `CastMode`
+  casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
+  Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
   `HeroVisual`, `ItemVisual`, and `HudModifiers` store view/HUD descriptors outside Core.
   `GameSettings` (InputBind.cs, GameSettings.cs, GameSettings.Storage.cs, GameSettings.Bindings.cs,
-  GameSettings.Runtime.cs) persists `InputBind` hotkeys, camera, audio, UI scale, and URP runtime
-  graphics with Play-exit restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts
-  the 8-tab modal and `MusicPanelView`.
+  GameSettings.Runtime.cs) persists `InputBind` hotkeys (including `ActionBinding.Scoreboard` and
+  `ActionBinding.PauseMatch`), camera, audio, UI scale, and URP runtime graphics with Play-exit
+  restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts the 8-tab modal and
+  `MusicPanelView`.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
-  `DuelTopBar`, `HudMinimap` (bottom-left Fuyuki zone switcher, markers, LMB pan / RMB move),
-  `MatchMenu`, hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs, HeroPanel.Economy.cs,
-  HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`: `ChamferFrame`,
-  `GradientBar`, `SealPipsView`), `BlackMarketPanel`, and `UnitBars`, projects ground/overhead
-  overlays and animated ground move/attack-move click indicators (`GameHud.ShowGroundClick`) in
-  `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed` (0.1–1.0 slow motion).
+  `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
+  fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
+  pre-match room, draft, F10 smart dummy & hitbox toggles), `ScoreboardPanel` (buy/fight/round-end
+  banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal, dummy DPS card, and
+  victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
+  HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:
+  `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, and `UnitBars`, projects
+  ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
+  indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
+  (0.1–1.0 slow motion).
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
 
 ## Models & Data (`Assets/Art`, `Assets/Data`, `Assets/Fbt/Tools/Editor`)
@@ -125,7 +148,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Serialization.cs) loads
   FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) exposing `MapNavGrid.GroundHeight` (32u),
-  walkability/trees (64u), zone ids (`arena`, `aotk`, `ubw`), exterior resolution
+  walkability/trees/`MapNavGrid.NavSightBlocked` (64u), `MapNavGrid.HasLineOfSight`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution
   (`MapNavGrid.ResolveMoveGoal`), `MapNavGrid.TraceSegment`, and `NavPathfinder` smoothed A*.
 - **World & Lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground queries, zone
   switching, and camera occluder fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`

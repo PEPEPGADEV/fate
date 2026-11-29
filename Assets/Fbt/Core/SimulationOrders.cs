@@ -27,7 +27,7 @@ namespace Fbt.Core
 
         public bool Apply(Unit unit, Order order)
         {
-            if (unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             if (order.Kind == OrderKind.UseItem)
                 return UseItem(unit.Kind == UnitKind.Hero ? unit : GetHero(unit), order.AbilityIndex, order.Point, order.TargetUnitId);
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
@@ -58,6 +58,7 @@ namespace Fbt.Core
                         return IssueAttackWard(unit, targetWard);
                     return TryBufferOrder(unit, order) || IssueAttackMove(unit, order.Point);
                 case OrderKind.Cast:
+                    if (Rounds.InBuyPhase) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     // Created by ChatGPT/Codex: resolve and validate a unit target on the authoritative world.
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
@@ -132,6 +133,7 @@ namespace Fbt.Core
 
         public bool IssueMove(Unit unit, Vector2 point)
         {
+            if (Paused) return false;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked))
                 return false;
             unit.AttackWardId = -1;
@@ -144,6 +146,17 @@ namespace Fbt.Core
             CancelBookW(unit);
             // shortcut: orders during a cast or dash are dropped; add the source's two-slot order buffer when a hero needs it.
             if (!CanAct(unit)) return false;
+            if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
+            {
+                var spawn = Rounds.SpawnOf(unit.Team);
+                float maxRadius = RoundState.BaseShopRadius - 40f;
+                var offset = point - spawn;
+                float len = offset.Length();
+                if (len > maxRadius && len > 1e-4f)
+                    point = spawn + offset / len * maxRadius;
+                if (Nav != null && Nav.IsLoaded)
+                    point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
+            }
             if (Nav != null && Nav.IsLoaded)
             {
                 if (unit.MoveTarget is Vector2 curTarget)
@@ -204,11 +217,13 @@ namespace Fbt.Core
 
         public bool IssueCast(Unit unit, Ability ability, CastTarget target)
         {
+            if (Paused || Rounds.InBuyPhase) return false;
             if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
             // Created by ChatGPT/Codex: combo Q runs outside an ordinary cast without releasing the flight lock.
             if (ability is ZenitsuComboDash comboDash) return comboDash.Owner.TryDash(this, unit, target);
             if (ZenitsuCombo.Of(unit)?.Active == true
-                || (target.Unit != null && target.Unit.Team != unit.Team && (target.Unit.IsComboProtected || target.Unit.IsProtected)))
+                || (target.Unit != null && target.Unit.Team != unit.Team
+                    && (target.Unit.IsComboProtected || target.Unit.IsProtected || !IsVisibleToTeam(target.Unit, unit.Team))))
                 return false;
             // Created by ChatGPT/Codex: route actions execute without replacing F's ongoing cast.
             if (ability is ZenitsuRouteOrder route) return route.Owner.RouteOrder(this, unit, route.IsRelease, target.Point);
@@ -290,11 +305,12 @@ namespace Fbt.Core
         // shortcut: no auto-attacks: attack-move is a plain move unless something consumes it.
         public bool IssueAttackMove(Unit unit, Vector2 point)
         {
+            if (Paused) return false;
             // Created by ChatGPT/Codex: cancellation happens before Combat Boost can consume the order.
             CancelBookW(unit);
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
-            if (CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
+            if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
             return IssueMove(unit, point);
         }
 

@@ -114,9 +114,12 @@ namespace Fbt.Core.Tests
             var getActionBind = t.GetMethod("GetActionBind");
             Assert.AreEqual("F1", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectHero") }).ToString());
             Assert.AreEqual("F2", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectMaster") }).ToString());
+            Assert.AreEqual("Backquote", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "Scoreboard") }).ToString());
+            Assert.AreEqual("F9", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "PauseMatch") }).ToString());
 
             var bindType = FindViewType("Fbt.View.InputBind");
             var formatDisplay = bindType.GetMethod("FormatDisplay");
+            Assert.AreEqual("`", formatDisplay.Invoke(getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "Scoreboard") }), null));
             Assert.AreEqual(6, (int)t.GetField("ItemSlotCount").GetValue(null));
             var getItemBind = t.GetMethod("GetItemBind");
             var getRawItemMode = t.GetMethod("GetRawItemCastMode");
@@ -265,6 +268,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual("Digit1", getItemBind.Invoke(s, new object[] { 0 }).ToString());
             Assert.AreEqual("F1", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectHero") }).ToString());
             Assert.AreEqual("F2", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "SelectMaster") }).ToString());
+            Assert.AreEqual("Backquote", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "Scoreboard") }).ToString());
+            Assert.AreEqual("F9", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "PauseMatch") }).ToString());
             Assert.AreEqual("Space", getActionBind.Invoke(s, new[] { Enum.Parse(actionType, "CameraCenter") }).ToString());
             Assert.AreEqual(normal, t.GetProperty("AttackMoveCastMode").GetValue(s));
             Assert.AreEqual(35, t.GetProperty("MasterVolumePercent").GetValue(s));

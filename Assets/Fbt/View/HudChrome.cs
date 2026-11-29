@@ -411,21 +411,38 @@ namespace Fbt.View
 
             if (maxValue <= 0f) return;
             var p = ctx.painter2D;
-            if (healthTicks)
+            if ( healthTicks )
             {
-                int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
-                if (count > 0 && count < 60)
+                if (maxValue > 1.5f && maxValue <= 10f)
                 {
-                    for (int i = 1; i <= count; i++)
+                    int pips = Mathf.RoundToInt(maxValue);
+                    p.strokeColor = new Color(0f, 0f, 0f, 0.72f);
+                    p.lineWidth = 1.2f;
+                    for (int i = 1; i < pips; i++)
                     {
-                        float x = inner.xMin + (i * 250f / maxValue) * inner.width;
-                        bool major = i % 4 == 0;
-                        p.strokeColor = major ? new Color(0f, 0f, 0f, 0.70f) : new Color(0f, 0f, 0f, 0.50f);
-                        p.lineWidth = major ? 1.5f : 1f;
+                        float x = inner.xMin + (i / (float)pips) * inner.width;
                         p.BeginPath();
                         p.MoveTo(new Vector2(x, inner.yMin));
-                        p.LineTo(new Vector2(x, inner.yMin + (major ? inner.height : inner.height * 0.5f)));
+                        p.LineTo(new Vector2(x, inner.yMax));
                         p.Stroke();
+                    }
+                }
+                else
+                {
+                    int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
+                    if (count > 0 && count < 60)
+                    {
+                        for (int i = 1; i <= count; i++)
+                        {
+                            float x = inner.xMin + (i * 250f / maxValue) * inner.width;
+                            bool major = i % 4 == 0;
+                            p.strokeColor = major ? new Color(0f, 0f, 0f, 0.70f) : new Color(0f, 0f, 0f, 0.50f);
+                            p.lineWidth = major ? 1.5f : 1f;
+                            p.BeginPath();
+                            p.MoveTo(new Vector2(x, inner.yMin));
+                            p.LineTo(new Vector2(x, inner.yMin + (major ? inner.height : inner.height * 0.5f)));
+                            p.Stroke();
+                        }
                     }
                 }
             }

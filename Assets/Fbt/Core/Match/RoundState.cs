@@ -5,6 +5,16 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum RoundEndReason : byte
+    {
+        None = 0,
+        Elimination = 1,
+        ZoneCapture = 2,
+        TimeoutDraw = 3,
+        MutualWipeDraw = 4,
+        Forced = 5,
+    }
+
     /// <summary>
     /// Authoritative match round, capture zone, team score, and shop zone state (round_system.lua &amp; holy_grail.lua).
     /// Serialized behind a single bool when disabled so bare sandbox simulations pay 1 byte.
@@ -12,6 +22,7 @@ namespace Fbt.Core
     public sealed class RoundState
     {
         public const float RoundDuration = 120f;
+        public const float DefaultBuyTime = 5f;
         public const int RoundGold = 2500;
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;
@@ -36,6 +47,11 @@ namespace Fbt.Core
 
         public int RoundNumber { get; internal set; }
         public float Remaining { get; internal set; }
+        public float BuyTimeDuration { get; set; }
+        public float BuyTimeRemaining { get; internal set; }
+        public bool InBuyPhase => Enabled && Active && BuyTimeRemaining > 0f;
+        public RoundEndReason LastEndReason { get; internal set; }
+        public sbyte LastRoundWinner { get; internal set; } = -1;
         public int Team0Score { get; internal set; }
         public int Team1Score { get; internal set; }
         public int MatchWinner { get; internal set; } = -1;
@@ -97,6 +113,10 @@ namespace Fbt.Core
             UniversalShop = false;
             RoundNumber = 0;
             Remaining = 0f;
+            BuyTimeDuration = 0f;
+            BuyTimeRemaining = 0f;
+            LastEndReason = RoundEndReason.None;
+            LastRoundWinner = -1;
             Team0Score = 0;
             Team1Score = 0;
             MatchWinner = -1;
@@ -155,6 +175,10 @@ namespace Fbt.Core
             if (DefeatRemaining0 >= 0f) w.Write(DefeatRemaining0);
             if (DefeatRemaining1 >= 0f) w.Write(DefeatRemaining1);
             BlackMarket.Write(w);
+            w.Write(BuyTimeDuration);
+            w.Write(BuyTimeRemaining);
+            w.Write((byte)LastEndReason);
+            w.Write(LastRoundWinner);
         }
 
         internal void Read(BinaryReader r)
@@ -220,13 +244,23 @@ namespace Fbt.Core
             DefeatRemaining0 = hasDefeat0 ? r.ReadSingle() : -1f;
             DefeatRemaining1 = hasDefeat1 ? r.ReadSingle() : -1f;
             BlackMarket.Read(r);
+            BuyTimeDuration = r.ReadSingle();
+            BuyTimeRemaining = r.ReadSingle();
+            byte endReasonByte = r.ReadByte();
+            sbyte lastWinner = r.ReadSByte();
 
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
+                || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
+                || !(BuyTimeRemaining >= 0f && BuyTimeRemaining <= 60f) || float.IsNaN(BuyTimeRemaining)
+                || endReasonByte > (byte)RoundEndReason.Forced
+                || lastWinner < -1 || lastWinner > 1
                 || MatchWinner < -1 || MatchWinner > 1
                 || !Simulation.IsFinite(Team0Spawn) || !Simulation.IsFinite(Team1Spawn)
                 || (hasDefeat0 && !(DefeatRemaining0 >= 0f && DefeatRemaining0 <= DefeatConfirmDuration + 0.1f))
                 || (hasDefeat1 && !(DefeatRemaining1 >= 0f && DefeatRemaining1 <= DefeatConfirmDuration + 0.1f)))
                 throw new InvalidDataException("Bad round state.");
+            LastEndReason = (RoundEndReason)endReasonByte;
+            LastRoundWinner = lastWinner;
         }
     }
 }

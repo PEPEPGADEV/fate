@@ -59,6 +59,8 @@ namespace Fbt.View
             ActionBinding.CameraCenter,
             ActionBinding.CameraToggle,
             ActionBinding.MatchMenu,
+            ActionBinding.Scoreboard,
+            ActionBinding.PauseMatch,
         };
 
         readonly GameSettings settings;

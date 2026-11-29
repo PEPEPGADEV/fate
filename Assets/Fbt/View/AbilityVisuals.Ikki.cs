@@ -150,7 +150,13 @@ namespace Fbt.View
             : null;
 
         public const string IkkiFFSwordEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_pin_rays.vpcf";
-        public const string IkkiFFRopeEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_rope.vpcf";
+        // WC3 Trig_YH_F2_Duang: midpoint flash (zhanji-blue-shu, scale 0.75, z 155) + lingering core (zhanji-blueX-shu, scale 3.25, z 125).
+        public const string IkkiFFBeamFlashEffect = "war3mapimported/zhanji-blue-shu.mdx";
+        public const string IkkiFFBeamCoreEffect = "war3mapimported/zhanji-bluex-shu.mdx";
+        // WC3 Trig_YH_F2_Duang2: QQQQQ on chest + bloodex2 (scale 2, z 150) on hit, then kuriyamaq on chest after 0.24 s.
+        public const string IkkiFFHitSlashEffect = "war3mapimported/qqqqq.mdx";
+        public const string IkkiFFHitBloodEffect = "war3mapimported/bloodex2.mdx";
+        public const string IkkiFFHitBurstEffect = "war3mapimported/kuriyamaq.mdx";
         public const string IkkiComboRingsEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_rings2.vpcf";
         public const string IkkiComboRedOverlayEffect = "particles/main/heroes/ikki/ikki_g/ikki_g_red_overlay.vpcf";
 
@@ -175,7 +181,6 @@ namespace Fbt.View
             Title = "Тяжёлый удар",
             Clip = "spell_channel_one",
             Rate = 0.75f,
-            SetControlPoints = SlashPoints(0f),
             Describe = a => DescribeIkkiT(a, null),
             DescribeWithUnit = DescribeIkkiT,
         };
@@ -186,9 +191,12 @@ namespace Fbt.View
               $"Вражеский каст в радиусе {t.ReactionRadius:0} мгновенно вызывает удар."
             : null;
 
-        public const string IkkiTSwordEffect = "particles/main/heroes/ikki/ikki_t/ikki_t_slash.vpcf";
-        public const string IkkiTSlashEffect = "particles/main/heroes/ikki/ikki_t/blade_slash.vpcf";
-        public const string IkkiTHitEffect = "particles/main/vfx/vfx_hit_red.vpcf";
+        // WC3 Trig_YH_T / Trig_YH_T2: cast ring + vortex, strike flash + orange slash, chest impacts (plus shared QQQQQ & kuriyamaq).
+        public const string IkkiTCastRingEffect = "war3mapimported/sprint_cast_base.mdx";
+        public const string IkkiTCastVortexEffect = "war3mapimported/az_airfloww12.mdx";
+        public const string IkkiTStrikeBurstEffect = "war3mapimported/tx_white1.mdx";
+        public const string IkkiTStrikeSlashEffect = "war3mapimported/rb7 orange.mdx";
+        public const string IkkiTFirstHitBloodEffect = "abilities/spells/other/stampede/stampedemissiledeath.mdx";
 
         // Created by ChatGPT/Codex: D uses the imported Dota rings.
         static readonly AbilityVisual IkkiD = new AbilityVisual

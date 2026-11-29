@@ -201,5 +201,101 @@ namespace Fbt.Core.Tests
             foreach (string sfx in requiredAudio)
                 Assert.IsNotNull(Resources.Load<AudioClip>(sfx), "Missing Master audio clip: " + sfx);
         }
+
+        [Test]
+        public void SwitchingControlledHero_PreservesIkkiTPreparingAnimationAndGhosts()
+        {
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki.kv.txt"));
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu.kv.txt"));
+            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu_abilities.kv.txt"));
+
+            var server = new Simulation();
+            var ikki = server.Spawn(0, System.Numerics.Vector2.Zero, 10000f, 300f, Loadouts.Ikki);
+            var zenitsu = server.Spawn(1, new System.Numerics.Vector2(400f, 0f), 10000f, 300f, Loadouts.Zenitsu);
+            server.Apply(ikki, Order.Cast(10, System.Numerics.Vector2.Zero));
+            server.Step();
+
+            byte[] Snapshot(Simulation s)
+            {
+                using var ms = new MemoryStream();
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) s.WriteState(w);
+                return ms.ToArray();
+            }
+
+            var client = new ClientPrediction();
+            client.ResetControl(Snapshot(server), ikki.Id, 0.0);
+
+            var uvType = ViewType("UnitViews");
+            var entryType = uvType.GetNestedType("Entry", BindingFlags.NonPublic);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+            var bind = uvType.GetMethod("Bind", flags);
+            var markSeen = uvType.GetMethod("MarkSeen", flags);
+            var showHeavySlash = uvType.GetMethod("ShowHeavySlash", flags);
+            var entriesField = uvType.GetField("entries", flags);
+            var boundUnitField = uvType.GetField("boundUnitId", flags);
+
+            var hostGo = new GameObject("UnitViewsTestHost") { hideFlags = HideFlags.HideAndDontSave };
+            hostGo.SetActive(false);
+            var ikkiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/Ikki/htyh2222.fbx");
+            var modelGo = UnityEngine.Object.Instantiate(ikkiPrefab);
+            modelGo.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                var uv = hostGo.AddComponent(uvType);
+                bind.Invoke(uv, new object[] { client });
+
+                var entry = Activator.CreateInstance(entryType);
+                entryType.GetField("Transform").SetValue(entry, modelGo.transform);
+                entryType.GetField("Animation").SetValue(entry, modelGo.GetComponent<Animation>());
+                entryType.GetField("ActionRemaining").SetValue(entry, 0.8f);
+                entryType.GetField("TGhostRemaining").SetValue(entry, 4);
+                entryType.GetField("TStage").SetValue(entry, HeavySlashStage.Preparing);
+                entryType.GetField("SeenTCastId").SetValue(entry, IkkiT.Of(client.World.GetUnit(ikki.Id)).CastId);
+                entryType.GetField("Clip").SetValue(entry, "spell_channel_one");
+                entryType.GetField("Resync").SetValue(entry, false);
+                entryType.GetField("WasUsingPredicted").SetValue(entry, true);
+                ((System.Collections.IList)entriesField.GetValue(uv)).Add(entry);
+
+                client.ResetControl(Snapshot(server), zenitsu.Id, 0.05);
+                bind.Invoke(uv, new object[] { client });
+
+                Assert.AreEqual(zenitsu.Id, (int)boundUnitField.GetValue(uv));
+                Assert.IsFalse((bool)entryType.GetField("Resync").GetValue(entry), "control switch must not trigger full resync");
+                Assert.Greater((float)entryType.GetField("ActionRemaining").GetValue(entry), 0f, "control switch must not clear active cast timer");
+                Assert.AreEqual(4, (int)entryType.GetField("TGhostRemaining").GetValue(entry), "control switch must not cancel remaining T ghosts");
+
+                var drawnIkki = client.Remote.World.GetUnit(ikki.Id);
+                markSeen.Invoke(uv, new object[] { entry, client.Remote.World, drawnIkki, false });
+                Assert.AreEqual(4, (int)entryType.GetField("TGhostRemaining").GetValue(entry));
+                Assert.AreEqual(HeavySlashStage.Preparing, (HeavySlashStage)entryType.GetField("TStage").GetValue(entry));
+
+                // ShowHeavySlash keeps spell_channel_one during Preparing even if Clip was cleared.
+                entryType.GetField("Clip").SetValue(entry, null);
+                showHeavySlash.Invoke(uv, new object[] { entry, 0, drawnIkki, true, false });
+                Assert.AreEqual("spell_channel_one", (string)entryType.GetField("Clip").GetValue(entry));
+                Assert.AreEqual(float.PositiveInfinity, (float)entryType.GetField("ActionRemaining").GetValue(entry));
+
+                // Canceling Preparing drops ActionRemaining immediately.
+                server.ApplyModifier<StunModifier>(ikki, zenitsu, 1f);
+                server.Step();
+                Assert.AreEqual(HeavySlashStage.None, IkkiT.Of(ikki).Stage);
+                showHeavySlash.Invoke(uv, new object[] { entry, 0, ikki, true, false });
+                Assert.AreEqual(0f, (float)entryType.GetField("ActionRemaining").GetValue(entry));
+
+                // Rebinding to a brand-new ClientPrediction still performs a full reset.
+                entryType.GetField("ActionRemaining").SetValue(entry, 0.5f);
+                entryType.GetField("TGhostRemaining").SetValue(entry, 3);
+                bind.Invoke(uv, new object[] { new ClientPrediction() });
+                Assert.IsTrue((bool)entryType.GetField("Resync").GetValue(entry));
+                Assert.AreEqual(0f, (float)entryType.GetField("ActionRemaining").GetValue(entry));
+                Assert.AreEqual(0, (int)entryType.GetField("TGhostRemaining").GetValue(entry));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modelGo);
+                UnityEngine.Object.DestroyImmediate(hostGo);
+            }
+        }
     }
 }

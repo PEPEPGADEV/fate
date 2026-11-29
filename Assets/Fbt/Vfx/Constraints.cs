@@ -7,8 +7,8 @@ namespace Fbt.Vfx
     // MIT). C_OP_BasicMovement runs them after integrating.
 
     /// <summary>
-    /// VRF WorldTraceConstraint against the arena ground z = 0, the only geometry here. Every
-    /// collision mode reduces to tracing the ground: the plane sets VRF builds would hold just it.
+    /// VRF WorldTraceConstraint against <see cref="ParticleSystem.GroundHeight"/> (z = 0 fallback),
+    /// the only geometry here. Every collision mode reduces to tracing the ground heightfield.
     /// </summary>
     sealed class WorldTraceConstraint : Constraint
     {
@@ -83,7 +83,7 @@ namespace Fbt.Vfx
             var life = b.Floats(Field.LifeDuration);
             var normals = b.Vectors(Field.Normal);
             var stick = stickField != Field.NoneDisabled && Fields.IsVector(stickField) ? b.Vectors(stickField) : null;
-            var normal = Vector3.UnitZ;
+            var lookup = s.GroundHeight;
             float dt = s.FrameTime;
             bool hitAny = false, blockBounces = false, blockScatters = false, scatterDrawn = false;
             var scatterPoints = new Vector3[BlockSize];
@@ -119,6 +119,9 @@ namespace Fbt.Vfx
                 }
                 bool tooSlow = minimumSpeed >= 0f && stepLength < minimumSpeed * dt;
                 var contact = previous + step * fraction;
+                var normal = lookup != null && (blockBounces || setNormal)
+                    ? PositionPlaceOnGround.GroundNormal(lookup, contact.X, contact.Y)
+                    : Vector3.UnitZ;
                 if (killOnContact)
                 {
                     if (minimumSpeed < 0f || tooSlow) life[i] = 0f;

@@ -60,6 +60,9 @@ namespace Fbt.View
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
             public AudioSource StrashilkaWaitAudio;
             public float VanishFadeAlpha = 1f;
+            public bool StealthDimmed;
+            public long SeenDamagedTick = -1;
+            public float HitFlashRemaining;
             // Created by ChatGPT/Codex: a full Q hides the mesh without hiding the unit's ground ring.
             public string Loadout, ZenitsuEffectPath;
             public VfxPlayer.Effect ZenitsuEffect;
@@ -109,7 +112,9 @@ namespace Fbt.View
             public float PassiveProcRemaining;
             public long SeenPassiveProc = -1;
             // Created by ChatGPT/Codex: T's stage and impact events are independent of ordinary cast completions.
-            public int SeenTSwing, SeenTStrike, SeenTSecond;
+            public int SeenTCastId, SeenTStrikeCastId, SeenTStrike, SeenTSecond, TCastVortexCastId, TGhostRemaining;
+            public float TGhostTimer, TGhostRate;
+            public VfxPlayer.Effect TCastVortex;
             public HeavySlashStage TStage;
             public Transform Sword, SwordTip, HitLocation, LeftHand, RightHand;
             // Created by ChatGPT/Codex: F-F keeps one pose and its sword effect across both moving stages.
@@ -319,9 +324,11 @@ namespace Fbt.View
             net.ClientTicked -= OnClientTicked;
             net.SnapshotApplied -= OnSnapshotApplied;
             ClearHoveredUnit();
+            HoverOutlineRenderFeature.ClearStatusEntries();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
             ViewClock.GlobalTimeScale = 1f;
+            ViewClock.OwnTimeScale = 1f;
             ViewClock.ResetMapShaderClock();
         }
 
@@ -357,10 +364,11 @@ namespace Fbt.View
             RouteCamera = null;
             // Created by ChatGPT/Codex.
             OwnCombo = null;
+            BeginStatusFxFrame();
             if (client == null)
             {
-                GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); Bind(null);
-                ViewClock.GlobalTimeScale = 1f; ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
+                GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); HoverOutlineRenderFeature.ClearStatusEntries(); Bind(null);
+                ViewClock.GlobalTimeScale = 1f; ViewClock.OwnTimeScale = 1f; ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
                 return;
             }
             Bind(client);
@@ -375,6 +383,7 @@ namespace Fbt.View
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(Time.deltaTime, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
+            ViewClock.OwnTimeScale = ownUnit?.TimeScale ?? world.GlobalTimeScale;
             var ownMaster = world.GetMaster(ownUnit);
             var ownHeracles = HeraclesCharge.Of(ownMaster);
             var ownE = ZenitsuE.Of(ownUnit);
@@ -416,7 +425,13 @@ namespace Fbt.View
                     CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant);
                     Destroy(prev.Transform.gameObject);
                     var next = Create(i, loadout, desiredPrefab);
-                    if (sameLoadoutVariant) { CopyMasterCounters(prev, next); next.WasUsingPredicted = prev.WasUsingPredicted; }
+                    if (sameLoadoutVariant)
+                    {
+                        CopyMasterCounters(prev, next);
+                        next.WasUsingPredicted = prev.WasUsingPredicted;
+                        next.SeenDamagedTick = prev.SeenDamagedTick;
+                        next.HitFlashRemaining = prev.HitFlashRemaining;
+                    }
                     entries[i] = next;
                 }
                 var e = entries[i];
@@ -466,27 +481,28 @@ namespace Fbt.View
                         || (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
                         || ZenitsuR.Of(unit)?.Sequencing == true || ZenitsuT.Of(unit)?.Sequencing == true;
                     e.Transform.rotation = snapTurn ? rotation
-                        : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime);
+                        : Quaternion.RotateTowards(e.Transform.rotation, rotation, TurnDegreesPerSecond * Time.deltaTime * unit.TimeScale);
                 }
 
                 if (e.Resync || e.WasUsingPredicted != usePredicted)
                 {
-                    MarkSeen(e, drawnWorld, unit);
+                    MarkSeen(e, drawnWorld, unit, resetActive: e.Resync);
+                    SyncStatusSeen(e, unit, resetActive: e.Resync);
                     e.Resync = false;
                     e.WasUsingPredicted = usePredicted;
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
                 bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem
-                    || (unit.IsInvisible && ownUnit != null && !drawnWorld.IsVisibleToTeam(unit, ownUnit.Team));
+                    || (ownUnit != null && !drawnWorld.IsVisibleToTeam(unit, ownUnit.Team));
 
                 ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
                 ShowItemVisuals(e, drawnWorld, unit, hidden);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
                 // Created by ChatGPT/Codex: windup, swing and recovery do not masquerade as new casts.
-                ShowHeavySlash(e, unit, hidden);
+                ShowHeavySlash(e, i, unit, hidden, ownHeroUnit);
                 // Created by ChatGPT/Codex: a miss preserves the frozen pose during the first part of its stun.
-                ShowBoostDash(e, unit, hidden);
+                ShowBoostDash(e, unit, hidden, ownHeroUnit);
                 ShowIkkiCombo(e, unit, hidden, ownHeroUnit);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
@@ -570,9 +586,12 @@ namespace Fbt.View
                 ShowPassive(e, unit, hidden);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
                 ShowIkkiSwordRibbon(e, unit, hidden);
+                CollectUnitStatusFx(e, unit, hidden, downedMaster);
             }
             StepIkkiAfterimages();
+            StepPendingIkkiFFHits();
             SyncHoverOutline();
+            CommitStatusFxFrame();
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
@@ -613,174 +632,6 @@ namespace Fbt.View
                 effect.ClockMultiplier = ResolveDrawnUnit(ownerId)?.Dash?.Clock.Scale ?? 1f;
                 effect.SetControlPoint(0, at.position, at.rotation);
             }
-        }
-
-        void CleanupEntry(Entry e, int id, bool dropTimed)
-        {
-            e.CurrentUnit = null;
-            if (e.Audio != null) e.Audio.Stop();
-            ClearPassive(e);
-            ClearIkkiCombatBoost(e);
-            e.IkkiSwordRibbon?.Destroy(); e.IkkiSwordRibbon = null;
-            ClearZenitsuEffect(e);
-            e.BoostDashSword?.Destroy(); e.BoostDashSword = null;
-            e.BoostFx?.Destroy(); e.BoostFx = null;
-            e.IkkiComboRings?.Destroy(); e.IkkiComboRings = null;
-            e.IkkiComboOverlay?.Destroy(); e.IkkiComboOverlay = null;
-            e.SealQPreview?.Destroy(); e.SealQPreview = null;
-            e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
-            e.IlyaCastFx?.Destroy(); e.IlyaCastFx = null;
-            e.HeraclesAppearFx?.Destroy(); e.HeraclesAppearFx = null;
-            e.HeraclesRoarFx?.Destroy(); e.HeraclesRoarFx = null;
-            e.HeraclesChargeFx?.Destroy(); e.HeraclesChargeFx = null;
-            e.GuardCharmFx?.Destroy(); e.GuardCharmFx = null;
-            e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
-            e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
-            if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
-            e.DanteClockActive = false;
-            e.DanteTickCount = 0;
-            e.VanishFadeAlpha = 1f;
-            e.KiritsuguHideRemaining = 0f;
-            e.SeenRinAnimCycle = -1;
-            e.IkkiComboCasting = false;
-            if (e.IkkiComboMusicStarted)
-            {
-                if (e.ComboMusic != null) e.ComboMusic.Stop();
-                e.IkkiComboMusicStarted = false;
-            }
-            e.ActionRemaining = 0f;
-            e.ActionBaseRate = 1f;
-            e.PlayOutRate = -1f;
-            e.PlayingOut = false;
-            if (dropTimed)
-            {
-                HideIkkiAfterimagesFor(id);
-                for (int i = follows.Count - 1; i >= 0; i--)
-                    if (follows[i].at == e.Transform) { follows[i].effect?.Destroy(); follows.RemoveAt(i); }
-                for (int i = timedEffects.Count - 1; i >= 0; i--)
-                    if (timedEffects[i].TargetId == id || (timedEffects[i].Attachment != null && timedEffects[i].Attachment.IsChildOf(e.Transform)))
-                    {
-                        timedEffects[i].Effect.Destroy();
-                        timedEffects.RemoveAt(i);
-                    }
-            }
-        }
-
-        // A new connection starts a new world: drop state from the old one.
-        void Bind(ClientPrediction client)
-        {
-            if (client == boundClient && (client?.OwnUnitId ?? -1) == boundUnitId) return;
-            boundClient = client;
-            boundUnitId = client?.OwnUnitId ?? -1;
-            VfxPlayer.ClearBoundEffects();
-            smoothing.Clear();
-            FollowCamera.ClearShake();
-            foreach (var source in lightningPool) if (source != null) source.Stop();
-            foreach (var v in ownProjectiles.Values) v.Effect?.Destroy();
-            foreach (var v in remoteProjectiles.Values) v.Effect?.Destroy();
-            ownProjectiles.Clear();
-            remoteProjectiles.Clear();
-            foreach (var f in follows) f.effect?.Destroy();
-            follows.Clear();
-            // Created by ChatGPT/Codex: one-shots and effects cannot survive a disconnected or rebound world.
-            for (int i = 0; i < entries.Count; i++)
-            {
-                var e = entries[i];
-                e.Resync = true;
-                e.WasUsingPredicted = false;
-                e.WasPairedWithOwn = false;
-                e.PredictedUntilTick = -1;
-                CleanupEntry(e, i, dropTimed: false);
-            }
-            foreach (var fx in timedEffects) fx.Effect.Destroy();
-            timedEffects.Clear();
-            HideAllIkkiAfterimages();
-        }
-
-        // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
-        Entry Create(int id, string loadout, GameObject modelPrefab)
-        {
-            var prefab = modelPrefab != null ? modelPrefab : unitModel;
-            var go = Instantiate(prefab, transform);
-            go.name = $"Unit {id}";
-            var bg = go.AddComponent<Bodygroups>();
-            var anim = go.GetComponent<Animation>();
-            var renderers = go.GetComponentsInChildren<Renderer>(true);
-            bg.Init(renderers);
-            if (anim?.clip != null) bg.ApplyAt(anim.clip, 0f);
-
-            // Ground ring: team and state at a glance (own, enemy, stunned, dead).
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "Ring";
-            Destroy(ring.GetComponent<Collider>());
-            ring.transform.SetParent(go.transform, false);
-            ring.transform.localPosition = new Vector3(0f, 0.01f, 0f);
-            ring.transform.localScale = new Vector3(RingDiameter, 0.005f, RingDiameter);
-            var ringRenderer = ring.GetComponent<Renderer>();
-            ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-            // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
-            var entry = new Entry { Loadout = loadout, ModelPrefab = prefab,
-                Transform = go.transform, Animation = anim, Bodygroups = bg, Fades = go.GetComponent<ClipFades>(), Ring = ringRenderer, Renderers = renderers, Resync = true };
-            float baseY = go.transform.position.y;
-            float maxTop = baseY + 1.65f;
-            for (int r = 0; r < renderers.Length; r++)
-            {
-                if (renderers[r] == null || renderers[r] == ringRenderer || !renderers[r].enabled) continue;
-                var b = renderers[r].bounds;
-                // Ignore Blender 100x-scaled rootBone SMR world bounds (e.g. rin2.fbx, iliya.fbx) and fall back to skeleton height.
-                if (b.size.sqrMagnitude > 0.001f && b.size.y <= 5f)
-                    maxTop = Mathf.Max(maxTop, b.max.y);
-            }
-            if (maxTop <= baseY + 1.66f)
-            {
-                foreach (var bt in go.GetComponentsInChildren<Transform>(true))
-                {
-                    float by = bt.position.y;
-                    if (by > baseY && by - baseY <= 4f) maxTop = Mathf.Max(maxTop, by + 0.15f);
-                }
-            }
-            entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
-            if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
-            if (precachedLoadouts.Add(loadout ?? ""))
-            {
-                VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                if (loadout == Loadouts.Ikki) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
-                if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
-            }
-            // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
-            if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
-            // Created by ChatGPT/Codex: keep 3D cues + bullet-time low-pass isolated from 2D combo music on the root.
-            var audioGo = new GameObject("Audio");
-            audioGo.transform.SetParent(go.transform, false);
-            var audio = audioGo.AddComponent<AudioSource>();
-            audio.playOnAwake = false;
-            audio.spatialBlend = 1f;
-            audio.dopplerLevel = 0f;
-            audio.rolloffMode = AudioRolloffMode.Linear;
-            audio.minDistance = 12f;
-            audio.maxDistance = 95f;
-            var lowPass = audioGo.AddComponent<AudioLowPassFilter>();
-            lowPass.cutoffFrequency = 22000f;
-            lowPass.lowpassResonanceQ = 1.15f;
-            lowPass.enabled = false;
-            entry.Audio = audio;
-            entry.AudioLowPass = lowPass;
-            // Created by ChatGPT/Codex: these named attachments are imported from the hero's vmdl.
-            foreach (var at in go.GetComponentsInChildren<Transform>(true))
-            {
-                if (at.name == "attach_sword") entry.Sword = at;
-                // Created by ChatGPT/Codex: F-F attaches to the sword tip; T uses attach_sword.
-                if (at.name == "attach_sword1") entry.SwordTip = at;
-                if (at.name == "attach_hitloc") entry.HitLocation = at;
-                // Created by ChatGPT/Codex.
-                if (at.name == "attach_breath") entry.Breath = at;
-                if (at.name == "attach_gun") entry.Gun = at;
-                if (at.name == "attach_hand_hit") entry.HandHit = at;
-                if (at.name == "bone_016" || (at.name == "bone_010" && entry.RightHand == null)) entry.RightHand = at;
-                if (at.name == "bone_025" || (at.name == "bone_020" && entry.LeftHand == null)) entry.LeftHand = at;
-            }
-            return entry;
         }
     }
 }

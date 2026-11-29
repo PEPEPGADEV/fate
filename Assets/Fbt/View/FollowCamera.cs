@@ -269,7 +269,7 @@ namespace Fbt.View
             // Created by ChatGPT/Codex: every route endpoint recentres immediately, as Dota's camera anchor does.
             if (snapInitial || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag) { basePosition = renderFocus + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
             else basePosition = Vector3.SmoothDamp(basePosition, renderFocus + offset * (DistancePercent / 100f), ref velocity, smooth, Mathf.Infinity, camDt);
-            float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale;
+            float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
             if (shakeRemaining > 0f && shakeDt > 0f)
             {
                 shakeRemaining = Mathf.Max(0f, shakeRemaining - shakeDt);

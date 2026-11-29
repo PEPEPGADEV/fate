@@ -65,19 +65,22 @@ namespace Fbt.View
                 e.DanteClockFx = null;
             }
 
-            // Vanish Step fade-out scale hint during hide_delay (matches alpha 255 -> 0 without replacing opaque URP Lit shader).
+            // Vanish Step fade-out + ally/own stealth dimming on opaque URP Lit renderers.
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float targetAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
-            if (!Mathf.Approximately(targetAlpha, e.VanishFadeAlpha))
+            bool stealthDim = !hidden && unit.IsAlive && unit.IsInvisible;
+            if (unit.Kind != UnitKind.Ward && (!Mathf.Approximately(targetAlpha, e.VanishFadeAlpha) || stealthDim != e.StealthDimmed))
             {
                 e.VanishFadeAlpha = targetAlpha;
+                e.StealthDimmed = stealthDim;
                 if (e.Renderers != null)
                 {
-                    var tint = Color.Lerp(new Color(0.15f, 0.2f, 0.28f, 1f), Color.white, targetAlpha);
+                    var fullTint = stealthDim ? new Color(0.48f, 0.62f, 0.78f, 1f) : Color.white;
+                    var tint = Color.Lerp(new Color(0.15f, 0.2f, 0.28f, 1f), fullTint, targetAlpha);
                     for (int i = 0; i < e.Renderers.Length; i++)
                     {
                         var r = e.Renderers[i];
-                        if (r == null) continue;
+                        if (r == null || r == e.Ring) continue;
                         r.GetPropertyBlock(block);
                         block.SetColor("_BaseColor", tint);
                         r.SetPropertyBlock(block);
