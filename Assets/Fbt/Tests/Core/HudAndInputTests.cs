@@ -281,5 +281,135 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(copy.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefenseParried));
             Assert.IsTrue(copy.Events.Any(e => e.UnitId == defender.Id && e.Kind == SimEventKind.DefensePierced));
         }
+
+        [Test]
+        public void MobaCursorAndHoverOutline_MatchStateAndAssetContracts()
+        {
+            var cursorType = FindViewType("Fbt.View.GameCursor");
+            var stateType = FindViewType("Fbt.View.CursorState");
+            Assert.IsNotNull(cursorType, "Missing Fbt.View.GameCursor");
+            Assert.IsNotNull(stateType, "Missing Fbt.View.CursorState");
+
+            var resolve = cursorType.GetMethod("ResolveState", BindingFlags.NonPublic | BindingFlags.Static);
+            var getTex = cursorType.GetMethod("GetTexture", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(resolve);
+            Assert.IsNotNull(getTex);
+
+            object State(string name) => Enum.Parse(stateType, name);
+
+            Assert.AreEqual(State("Default"), resolve.Invoke(null, new object[] { false, false, true, true, true, true }));
+            Assert.AreEqual(State("Default"), resolve.Invoke(null, new object[] { true, true, true, true, true, true }));
+            Assert.AreEqual(State("AttackMove"), resolve.Invoke(null, new object[] { true, false, true, true, true, true }));
+            Assert.AreEqual(State("CastTargetEnemy"), resolve.Invoke(null, new object[] { true, false, false, true, true, true }));
+            Assert.AreEqual(State("CastTarget"), resolve.Invoke(null, new object[] { true, false, false, true, true, false }));
+            Assert.AreEqual(State("CastTarget"), resolve.Invoke(null, new object[] { true, false, false, true, false, false }));
+            Assert.AreEqual(State("HoverEnemy"), resolve.Invoke(null, new object[] { true, false, false, false, true, true }));
+            Assert.AreEqual(State("HoverAlly"), resolve.Invoke(null, new object[] { true, false, false, false, true, false }));
+            Assert.AreEqual(State("Default"), resolve.Invoke(null, new object[] { true, false, false, false, false, false }));
+
+            // Every cursor state generates a 32x32 readable mip-less RGBA32 texture with opaque hotspot pixels.
+            foreach (object val in Enum.GetValues(stateType))
+            {
+                var tex = (Texture2D)getTex.Invoke(null, new[] { val });
+                Assert.IsNotNull(tex, $"Null texture for cursor state {val}");
+                Assert.AreEqual(32, tex.width);
+                Assert.AreEqual(32, tex.height);
+                Assert.AreEqual(1, tex.mipmapCount);
+                Assert.IsTrue(tex.isReadable, $"Cursor texture for {val} must be readable for Cursor.SetCursor");
+
+                int idx = Convert.ToInt32(val);
+                if (idx < Convert.ToInt32(State("AttackMove")))
+                {
+                    // Pointer tip at top-left (2, 2) -> Texture2D bottom-left row (32 - 1 - 2 = 29).
+                    var tip = tex.GetPixel(2, 29);
+                    Assert.Greater(tip.a, 0.5f, $"Pointer tip (2,2) must be opaque for {val}");
+
+                    // Silhouette must be strictly symmetric across the 45-degree axis (x <-> y).
+                    for (int y = 0; y < 32; y++)
+                        for (int x = y + 1; x < 32; x++)
+                            Assert.AreEqual(tex.GetPixel(x, 31 - y).a, tex.GetPixel(y, 31 - x).a, 0.02f,
+                                $"Pointer silhouette must be symmetric at ({x},{y}) for {val}");
+                }
+                else
+                {
+                    // Reticle center at (16, 16) -> Texture2D bottom-left row (15).
+                    var center = tex.GetPixel(16, 15);
+                    Assert.Greater(center.a, 0.5f, $"Reticle center (16,16) must be opaque for {val}");
+                }
+            }
+
+            // Hover silhouette outline shader & URP renderer registrations exist on both PC and Mobile renderers.
+            Assert.IsNotNull(Shader.Find("Fbt/HoverOutline"), "Missing Fbt/HoverOutline shader.");
+            foreach (string rendererPath in new[] { "Assets/Settings/PC_Renderer.asset", "Assets/Settings/Mobile_Renderer.asset" })
+            {
+                string yaml = File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", rendererPath)));
+                Assert.IsTrue(yaml.Contains("HoverOutlineRenderFeature"),
+                    $"{rendererPath} must include HoverOutlineRenderFeature.");
+            }
+        }
+
+        [Test]
+        public void RayIntersectsVerticalCapsule_MatchesTight3DUnitPicking()
+        {
+            var inputType = FindViewType("Fbt.View.PlayerInput");
+            Assert.IsNotNull(inputType);
+            var hitMethod = inputType.GetMethod("RayIntersectsVerticalCapsule", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(hitMethod);
+
+            bool Intersect(Ray ray, Vector3 bottom, Vector3 top, float radius, out float dist)
+            {
+                var args = new object[] { ray, bottom, top, radius, 0f };
+                bool hit = (bool)hitMethod.Invoke(null, args);
+                dist = (float)args[4];
+                return hit;
+            }
+
+            // Typical hero capsule: feet at y=0, head at y=2.10, radius=0.58 -> bottom=0.58, top=1.52.
+            var bot = new Vector3(0f, 0.58f, 0f);
+            var top = new Vector3(0f, 1.52f, 0f);
+            float r = 0.58f;
+
+            // Direct hit on torso from camera at (0, 10, -10).
+            var camPos = new Vector3(0f, 10f, -10f);
+            var rayCenter = new Ray(camPos, (new Vector3(0f, 1.0f, 0f) - camPos).normalized);
+            Assert.IsTrue(Intersect(rayCenter, bot, top, r, out float dCenter));
+            Assert.Greater(dCenter, 10f);
+
+            // Hit on head hemisphere (top cap) and feet hemisphere (bottom cap).
+            var rayHead = new Ray(camPos, (new Vector3(0f, 2.02f, 0f) - camPos).normalized);
+            Assert.IsTrue(Intersect(rayHead, bot, top, r, out _));
+            var rayFeet = new Ray(camPos, (new Vector3(0f, 0.08f, 0f) - camPos).normalized);
+            Assert.IsTrue(Intersect(rayFeet, bot, top, r, out _));
+
+            // Miss just outside the radius (no giant screen-space bubble).
+            var rayNearMiss = new Ray(camPos, (new Vector3(r + 0.08f, 1.0f, 0f) - camPos).normalized);
+            Assert.IsFalse(Intersect(rayNearMiss, bot, top, r, out _));
+            var rayFarMiss = new Ray(camPos, (new Vector3(2.0f, 0f, 0f) - camPos).normalized);
+            Assert.IsFalse(Intersect(rayFarMiss, bot, top, r, out _));
+
+            // Degenerate top-down vertical ray hits cleanly through top cap.
+            var rayDown = new Ray(new Vector3(0.2f, 15f, 0.1f), Vector3.down);
+            Assert.IsTrue(Intersect(rayDown, bot, top, r, out float dDown));
+            Assert.Less(dDown, 15f);
+
+            // Short unit (ward / cat) where bottom == top reduces to a sphere cleanly.
+            var sphereCenter = new Vector3(0f, 0.45f, 0f);
+            var raySphere = new Ray(camPos, (sphereCenter - camPos).normalized);
+            Assert.IsTrue(Intersect(raySphere, sphereCenter, sphereCenter, 0.45f, out _));
+            var raySphereMiss = new Ray(camPos, (new Vector3(0.6f, 0.45f, 0f) - camPos).normalized);
+            Assert.IsFalse(Intersect(raySphereMiss, sphereCenter, sphereCenter, 0.45f, out _));
+
+            // Ray pointing away from the unit does not hit.
+            var rayAway = new Ray(camPos, -rayCenter.direction);
+            Assert.IsFalse(Intersect(rayAway, bot, top, r, out _));
+
+            // Closer unit along the same ray reports smaller hit distance.
+            var frontBot = new Vector3(0f, 0.58f, -3f);
+            var frontTop = new Vector3(0f, 1.52f, -3f);
+            var rayThroughBoth = new Ray(new Vector3(0f, 1.0f, -10f), Vector3.forward);
+            Assert.IsTrue(Intersect(rayThroughBoth, frontBot, frontTop, r, out float dFront));
+            Assert.IsTrue(Intersect(rayThroughBoth, bot, top, r, out float dBack));
+            Assert.Less(dFront, dBack);
+        }
     }
 }

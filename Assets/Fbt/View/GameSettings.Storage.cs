@@ -75,7 +75,6 @@ namespace Fbt.View
             rangeOnAim = getInt(KeyRangeOnAim, 1) != 0;
             aoeOnAim = getInt(KeyAoeOnAim, 1) != 0;
             selectionRings = getInt(KeySelectionRings, 1) != 0;
-            pickRadius = SnapStep(Mathf.Clamp(getInt(KeyPickRadius, 60), MinPickRadius, MaxPickRadius), 5);
             showBarNumbers = getInt(KeyBarNumbers, 1) != 0;
 
             showHealthBars = getInt(KeyHealthBars, 1) != 0;
@@ -195,7 +194,6 @@ namespace Fbt.View
                     rangeOnAim = true; setInt(KeyRangeOnAim, 1);
                     aoeOnAim = true; setInt(KeyAoeOnAim, 1);
                     selectionRings = true; setInt(KeySelectionRings, 1);
-                    pickRadius = 60; setInt(KeyPickRadius, 60);
                     showHealthBars = true; setInt(KeyHealthBars, 1);
                     showBarNumbers = true; setInt(KeyBarNumbers, 1);
                     showCombatText = true; setInt(KeyCombatText, 1);

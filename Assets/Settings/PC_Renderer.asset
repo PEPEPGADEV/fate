@@ -27,7 +27,8 @@ MonoBehaviour:
   m_RendererFeatures:
   - {fileID: 7833122117494664109}
   - {fileID: 7798281141343943100}
-  m_RendererFeatureMap: ad6b866f10d7b46cbcf96e88610f396c
+  - {fileID: 1018824312535123678}
+  m_RendererFeatureMap: ad6b866f10d7b46cbcf96e88610f396cde0630755097230e
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -56,6 +57,21 @@ MonoBehaviour:
   m_DepthTextureFormat: 0
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
+--- !u!114 &1018824312535123678
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 283ac320c4f79dc4e8907790dd1c6e1a, type: 3}
+  m_Name: HoverOutlineRenderFeature
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.HoverOutlineRenderFeature
+  m_Active: 1
+  outlineShader: {fileID: 4800000, guid: 3a1fa5c954a801f4d858d5294373c024, type: 3}
+  outlineWidth: 3
 --- !u!114 &7798281141343943100
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -84,14 +100,14 @@ MonoBehaviour:
   m_Active: 1
   m_Settings:
     AOMethod: 0
-    Downsample: 0
-    AfterOpaque: 0
-    Source: 1
+    Downsample: 1
+    AfterOpaque: 1
+    Source: 0
     NormalSamples: 1
     Intensity: 0.4
     DirectLightingStrength: 0.25
     Radius: 0.3
     Samples: 1
-    BlurQuality: 0
+    BlurQuality: 1
     Falloff: 100
     SampleCount: -1

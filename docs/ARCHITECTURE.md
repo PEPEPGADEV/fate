@@ -75,7 +75,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.Own` (smoothed mirror) and remote units (`RemoteInterpolation.World`). `WorldScale`
   converts between simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock,
   wheel zoom, and WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles
-  `CastMode` casting, hover target picking, range/AoE reticles, and Hero/Master switching.
+  `CastMode` casting, hover target picking, hardware MOBA cursors (`GameCursor`), MOBA silhouette
+  hover outlines (`HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`), range/AoE
+  reticles, and Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
   `HeroVisual`, `ItemVisual`, and `HudModifiers` store view/HUD descriptors outside Core.
   `GameSettings` (InputBind.cs, GameSettings.cs, GameSettings.Storage.cs, GameSettings.Bindings.cs,
@@ -87,7 +89,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `MatchMenu`, hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs, HeroPanel.Economy.cs,
   HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`: `ChamferFrame`,
   `GradientBar`, `SealPipsView`), `BlackMarketPanel`, and `UnitBars`, projects ground/overhead
-  overlays in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed` (0.1–1.0 slow motion).
+  overlays and animated ground move/attack-move click indicators (`GameHud.ShowGroundClick`) in
+  `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed` (0.1–1.0 slow motion).
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
 
 ## Models & Data (`Assets/Art`, `Assets/Data`, `Assets/Fbt/Tools/Editor`)
@@ -126,4 +129,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   (`FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiChurchRedesignBuilder`, `FuyukiSWParkBuilder`,
   `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`) rebuild stairs, retaining walls, canals,
   overlooks, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
-  scene geometry/trees back into `fuyuki.nav.bytes`. Editing workflow & contracts: `.agents/rules/map.md`.
+  scene geometry/trees back into `fuyuki.nav.bytes`; `FuyukiMapOptimizer` (FuyukiMapOptimizer.cs,
+  FuyukiMapOptimizer.Meshes.cs) deterministically merges untextured building submeshes into
+  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes.
+  Editing workflow & contracts: `.agents/rules/map.md`.

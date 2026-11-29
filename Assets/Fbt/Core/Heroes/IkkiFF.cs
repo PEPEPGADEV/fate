@@ -49,7 +49,13 @@ namespace Fbt.Core
 
         public static IkkiFF Of(Unit unit)
         {
-            if (unit != null) foreach (var a in unit.Abilities) if (a is IkkiFF dash) return dash;
+            if (unit == null) return null;
+            var list = unit.Abilities;
+            if (unit.Loadout == Loadouts.Ikki)
+                return list.Count > 11 ? list[11] as IkkiFF : null;
+            if (unit.Loadout != null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is IkkiFF dash) return dash;
             return null;
         }
         protected internal override bool CanCast(Simulation sim, Unit caster) =>

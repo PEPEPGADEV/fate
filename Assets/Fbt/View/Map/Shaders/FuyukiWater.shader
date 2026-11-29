@@ -67,7 +67,7 @@ Shader "Fbt/Map/FuyukiWater"
                     half3 albedo = lerp(half3(0.7h, 0.88h, 0.92h), half3(1.0h, 1.0h, 1.0h), (half)bright);
                     half alpha = (half)(0.38 + 0.5 * bright);
                     half3 emission = half3(0.45h, 0.75h, 0.85h) * (half)(_Glow * (0.5 + bright));
-                    return FbtLitPBR(i.positionWS, float3(0, 1, 0), albedo, 0.0h, 0.85h, emission, alpha, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, float3(0, 1, 0), albedo, 0.0h, 0.85h, emission, alpha, i.fogFactor);
                 }
                 else
                 {
@@ -81,7 +81,7 @@ Shader "Fbt/Map/FuyukiWater"
                     float sparkle = smoothstep(0.82, 1.0, h * 0.4 + 0.5);
                     half3 albedo = lerp(_Deep.rgb, _Shallow.rgb, (half)(0.35 + 0.25 * h)) + half3(sparkle * 0.25, sparkle * 0.25, sparkle * 0.25);
                     half3 emission = _Shallow.rgb * (half)(_Glow * 0.7);
-                    return FbtLitPBR(i.positionWS, nWS, albedo, 0.0h, 0.94h, emission, (half)_Opacity, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, 0.0h, 0.94h, emission, (half)_Opacity, i.fogFactor);
                 }
             }
             ENDHLSL

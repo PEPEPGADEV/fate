@@ -22,16 +22,19 @@ namespace Fbt.View
             public float NightGlow;
         }
 
+        public const float ArenaLightMarginUnits = 650f;
         public static readonly string[] RoundOrder = { "sunset", "night", "dawn", "day" };
 
         static readonly int GlowId = Shader.PropertyToID("_Glow");
         static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        static readonly int MapNightShareId = Shader.PropertyToID("_MapNightShare");
 
         [SerializeField] Light sun;
         [SerializeField] MapSkyPreset[] presets = Array.Empty<MapSkyPreset>();
         [SerializeField] string initialPreset = "day";
         [SerializeField] GlowEntry[] glowEntries = Array.Empty<GlowEntry>();
 
+        readonly List<MapNightLight> allNightLights = new List<MapNightLight>();
         readonly List<MapNightLight> nightLights = new List<MapNightLight>();
 
         MapSkyPreset currentPreset;
@@ -109,8 +112,47 @@ namespace Fbt.View
                     if (l.type == LightType.Directional) { sun = l; break; }
                 }
             }
+
+            allNightLights.Clear();
             nightLights.Clear();
-            GetComponentsInChildren(true, nightLights);
+            GetComponentsInChildren(true, allNightLights);
+
+            var mw = GetComponent<MapWorld>();
+            if (mw == null) mw = MapWorld.Current;
+            if (mw != null && !mw.Nav.IsLoaded && mw.NavAsset != null)
+                mw.ReloadNav();
+
+            bool hasArenaNav = mw != null && mw.Nav.IsLoaded;
+            Rect walk = mw != null && mw.Metadata != null ? mw.Metadata.WalkBounds : default;
+            bool filterBounds = walk.width > 0f && walk.height > 0f;
+            Rect allowed = filterBounds
+                ? new Rect(walk.xMin - ArenaLightMarginUnits, walk.yMin - ArenaLightMarginUnits,
+                    walk.width + ArenaLightMarginUnits * 2f, walk.height + ArenaLightMarginUnits * 2f)
+                : default;
+
+            for (int i = 0; i < allNightLights.Count; i++)
+            {
+                var nl = allNightLights[i];
+                if (nl == null) continue;
+                var sim = WorldScale.ToSim(nl.transform.position);
+                if (hasArenaNav)
+                {
+                    var lightComp = nl.GetComponent<Light>();
+                    float reachUnits = ((lightComp != null ? lightComp.range : 6f) + 3.5f) / WorldScale.MetersPerUnit;
+                    var nearest = mw.Nav.NearestFree(sim, Fbt.Core.MapNavGrid.ZoneArena);
+                    if (System.Numerics.Vector2.DistanceSquared(sim, nearest) > reachUnits * reachUnits)
+                    {
+                        nl.ApplyNightShare(0f);
+                        continue;
+                    }
+                }
+                else if (filterBounds && !allowed.Contains(new Vector2(sim.X, sim.Y)))
+                {
+                    nl.ApplyNightShare(0f);
+                    continue;
+                }
+                nightLights.Add(nl);
+            }
         }
 
         public void Apply(string presetName, float seconds = 2f)
@@ -176,6 +218,8 @@ namespace Fbt.View
 
         void PushValues()
         {
+            Shader.SetGlobalFloat(MapNightShareId, currentNightShare);
+
             if (sun != null)
             {
                 sun.transform.rotation = Quaternion.Euler(curAngles.x, curAngles.y, 0f);

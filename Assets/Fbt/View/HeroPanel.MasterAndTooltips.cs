@@ -80,9 +80,11 @@ namespace Fbt.View
                     : new StyleBackground(StyleKeyword.None);
             }
 
-            string name = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
-            if (name != shownCardName && masterCardName != null)
-                masterCardName.text = shownCardName = name;
+            if (cardUnit.Loadout != shownCardLoadout && masterCardName != null)
+            {
+                shownCardLoadout = cardUnit.Loadout;
+                masterCardName.text = shownCardName = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
+            }
 
             string st = inMaster
                 ? (!ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
@@ -98,9 +100,12 @@ namespace Fbt.View
 
             masterSealPips?.SetSeals(master.MasterMana, master.MasterMaxMana);
 
-            string seals = $"печати {master.MasterMana} / {master.MasterMaxMana}";
-            if (seals != shownCardSeals && masterCardSeals != null)
-                masterCardSeals.text = shownCardSeals = seals;
+            if ((master.MasterMana != shownSealsCur || master.MasterMaxMana != shownSealsMax) && masterCardSeals != null)
+            {
+                shownSealsCur = master.MasterMana;
+                shownSealsMax = master.MasterMaxMana;
+                masterCardSeals.text = shownCardSeals = $"печати {shownSealsCur} / {shownSealsMax}";
+            }
 
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
             if (!cardUnit.IsAlive) hpFrac = 0f;
@@ -108,12 +113,17 @@ namespace Fbt.View
             masterHpBar?.SetFill(hpFrac);
 
             var restore = ManaRestoreAbility.Of(master);
-            int regenSec = restore != null && restore.CooldownRemaining > 0f ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
-            string hpLbl = master.MasterMana < master.MasterMaxMana && regenSec > 0
-                ? $"+1 · {regenSec}с"
-                : $"{Mathf.CeilToInt(cardUnit.Health)} HP";
-            if (hpLbl != shownMasterHpLabel && masterHpLabel != null)
-                masterHpLabel.text = shownMasterHpLabel = hpLbl;
+            int regenSec = (master.MasterMana < master.MasterMaxMana && restore != null && restore.CooldownRemaining > 0f)
+                ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
+            int cardHpInt = regenSec > 0 ? -1 : Mathf.CeilToInt(cardUnit.Health);
+            if ((regenSec != shownMasterRegenVal || cardHpInt != shownMasterHpVal) && masterHpLabel != null)
+            {
+                shownMasterRegenVal = regenSec;
+                shownMasterHpVal = cardHpInt;
+                masterHpLabel.text = shownMasterHpLabel = regenSec > 0
+                    ? $"+1 · {regenSec}с"
+                    : $"{cardHpInt} HP";
+            }
 
             UpdateMasterQuickSlots(world, master);
         }
@@ -547,10 +557,30 @@ namespace Fbt.View
             tooltip.style.bottom = Mathf.Max(140f, bottomFromRoot);
         }
 
+        static readonly string[] CachedTenths = BuildCachedTenths();
+        static readonly string[] CachedWholeInts = BuildCachedWholeInts();
+
+        static string[] BuildCachedTenths()
+        {
+            var arr = new string[1000];
+            for (int i = 0; i < arr.Length; i++) arr[i] = $"{i / 10}.{i % 10}";
+            return arr;
+        }
+
+        static string[] BuildCachedWholeInts()
+        {
+            var arr = new string[256];
+            for (int i = 0; i < arr.Length; i++) arr[i] = i.ToString();
+            return arr;
+        }
+
         static string FormatTenths(float value)
         {
             int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
-            return $"{tenths / 10}.{tenths % 10}";
+            return (uint)tenths < (uint)CachedTenths.Length ? CachedTenths[tenths] : $"{tenths / 10}.{tenths % 10}";
         }
+
+        static string FormatWholeInt(int value) =>
+            (uint)value < (uint)CachedWholeInts.Length ? CachedWholeInts[value] : value.ToString();
     }
 }

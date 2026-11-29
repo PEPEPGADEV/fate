@@ -18,11 +18,36 @@ namespace Fbt.View
     {
         const int RangeCircleSegments = 48;
         const int DefenseArcMaxSegments = 24;
+        const int GroundClickRingSegments = 24;
+        const int MaxGroundClicks = 8;
+
+        internal enum GroundClickKind : byte
+        {
+            Move,
+            AttackMove,
+        }
+
+        struct GroundClickPulse
+        {
+            public System.Numerics.Vector2 SimPos;
+            public float Age;
+            public float Duration;
+            public float Scale;
+            public GroundClickKind Kind;
+        }
+
+        struct ProjectedClickDot
+        {
+            public Vector2 Center;
+            public float Radius;
+            public Color Color;
+        }
 
         struct ProjectedChevron
         {
             public Vector2 Left, Tip, Right;
             public Color Color;
+            public float Width;
         }
 
         struct ProjectedArc
@@ -37,7 +62,7 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, controlsPanel, worldOverlay, roundZoneBar, matchVictory, bottomDock;
+        VisualElement root, hudRootEl, controlsPanel, worldOverlay, roundZoneBar, matchVictory, bottomDock;
         Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
@@ -54,6 +79,7 @@ namespace Fbt.View
         int lastSkyRound, shownRoundNumber = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
         bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode;
+        float shownDockLeft = float.NaN;
         float fpsTimer;
         int fpsFrames;
 
@@ -67,6 +93,11 @@ namespace Fbt.View
         readonly List<Vector2> projectedArcPoints = new List<Vector2>(128);
         readonly List<ProjectedArc> projectedZoneArcs = new List<ProjectedArc>(8);
         readonly List<Vector2> projectedZonePoints = new List<Vector2>(160);
+        readonly List<GroundClickPulse> groundClicks = new List<GroundClickPulse>(MaxGroundClicks);
+        readonly List<ProjectedArc> projectedClickRings = new List<ProjectedArc>(MaxGroundClicks * 2);
+        readonly List<Vector2> projectedClickRingPoints = new List<Vector2>(MaxGroundClicks * (GroundClickRingSegments + 1));
+        readonly List<ProjectedChevron> projectedClickArrows = new List<ProjectedChevron>(MaxGroundClicks * 8);
+        readonly List<ProjectedClickDot> projectedClickDots = new List<ProjectedClickDot>(MaxGroundClicks);
         bool hasRangeCircle;
         System.Numerics.Vector2 rangeCircleOrigin;
         float rangeCircleRadius;
@@ -145,7 +176,7 @@ namespace Fbt.View
 
             settingsMenu = new SettingsMenu(root, settings, Camera.main);
             topBar = new DuelTopBar(root, net);
-            minimap = new HudMinimap(root, net, playerInput);
+            minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
@@ -271,6 +302,22 @@ namespace Fbt.View
         }
 
         internal void ClearAimReticle() => hasAimReticle = false;
+
+        internal void ShowGroundClick(System.Numerics.Vector2 simPos, GroundClickKind kind, float scale = 1f)
+        {
+            if (groundClicks.Count >= MaxGroundClicks)
+                groundClicks.RemoveAt(0);
+            groundClicks.Add(new GroundClickPulse
+            {
+                SimPos = simPos,
+                Age = 0f,
+                Duration = kind == GroundClickKind.AttackMove ? 0.48f : 0.42f,
+                Scale = Mathf.Clamp(scale, 0.5f, 1.5f),
+                Kind = kind,
+            });
+        }
+
+        internal void ClearGroundClicks() => groundClicks.Clear();
 
 
         void OnApplicationFocus(bool hasFocus)
@@ -459,7 +506,13 @@ namespace Fbt.View
         void AdjustBottomDockLayout()
         {
             if (bottomDock == null || root == null) return;
-            var hudRect = root.Q("hud-root")?.contentRect ?? root.contentRect;
+            if (hudRootEl == null || hudRootEl.panel == null)
+            {
+                hudRootEl = root.Q("hud-root") ?? root;
+                bottomDock.style.translate = new Translate(0f, 0f);
+                shownDockLeft = float.NaN;
+            }
+            var hudRect = hudRootEl.contentRect;
             float dockW = bottomDock.resolvedStyle.width;
             if (hudRect.width <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
 
@@ -474,9 +527,12 @@ namespace Fbt.View
             }
 
             float maxLeft = Mathf.Max(16f, hudRect.width - dockW - 16f);
-            float targetX = centeredX < minLeft ? Mathf.Min(minLeft, maxLeft) : centeredX;
-            bottomDock.style.left = Mathf.Round(targetX);
-            bottomDock.style.translate = new Translate(0f, 0f);
+            float targetX = Mathf.Round(centeredX < minLeft ? Mathf.Min(minLeft, maxLeft) : centeredX);
+            if (targetX != shownDockLeft)
+            {
+                shownDockLeft = targetX;
+                bottomDock.style.left = targetX;
+            }
         }
 
         void UpdateRoundHud(Simulation world, Unit own)

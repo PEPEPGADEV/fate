@@ -6,6 +6,7 @@
 
 // Convert Unity world meters (1 unit = 0.01 m, +Z North) to Godot Fuyuki meters (1 unit = 0.0254 m, -Z North).
 static const float UNITY_TO_FUYUKI = 2.54;
+float _MapNightShare;
 
 float2 UnityPosToFuyukiXZ(float3 posWS)
 {
@@ -17,7 +18,23 @@ float UnityPosToFuyukiY(float3 posWS)
     return posWS.y * UNITY_TO_FUYUKI;
 }
 
+void FbtDitherFadeClip(float2 positionCS, float fadeAlpha)
+{
+    if (fadeAlpha >= 0.999) return;
+    uint2 px = uint2(positionCS.xy) & 3u;
+    uint idx = px.y * 4u + px.x;
+    static const float bayer[16] =
+    {
+         0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
+        12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
+         3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
+        15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
+    };
+    clip(fadeAlpha - (bayer[idx] + 0.03125));
+}
+
 half4 FbtLitPBR(
+    float4 positionCS,
     float3 positionWS,
     float3 normalWS,
     half3 albedo,
@@ -41,15 +58,14 @@ half4 FbtLitPBR(
     inputData.positionWS = positionWS;
     inputData.normalWS = NormalizeNormalPerPixel(normalWS);
     inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(positionWS);
+    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN) && !defined(_SURFACE_TYPE_TRANSPARENT)
-    float4 clipPos = TransformWorldToHClip(positionWS);
-    inputData.shadowCoord = ComputeScreenPos(clipPos);
+    inputData.shadowCoord = float4(inputData.normalizedScreenSpaceUV, positionCS.z, 1.0);
 #else
     inputData.shadowCoord = TransformWorldToShadowCoord(positionWS);
 #endif
     inputData.fogCoord = InitializeInputDataFog(float4(positionWS, 1.0), fogFactor);
     inputData.bakedGI = SampleSH(inputData.normalWS);
-    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(TransformWorldToHClip(positionWS));
     inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
 
     half4 col = UniversalFragmentPBR(inputData, surfaceData);

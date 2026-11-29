@@ -18,6 +18,7 @@ Shader "Fbt/Map/FuyukiBark"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local _ _BAKED_CHUNK
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -38,6 +39,9 @@ Shader "Fbt/Map/FuyukiBark"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                #if defined(_BAKED_CHUNK)
+                float4 treeOrigin : TEXCOORD3;
+                #endif
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -50,24 +54,31 @@ Shader "Fbt/Map/FuyukiBark"
                 float fogFactor : TEXCOORD3;
             };
 
-            float3 ApplyBarkSway(float3 localOS, float3 originWS)
-            {
-                float2 originXZ = UnityPosToFuyukiXZ(originWS);
-                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
-                float lift = max(localOS.y * UNITY_TO_FUYUKI, 0.0);
-                float3 p = localOS;
-                p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
-                p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
-                return p;
-            }
-
             Varyings Vert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                #if defined(_BAKED_CHUNK)
+                float3 originWS = TransformObjectToWorld(v.treeOrigin.xyz);
+                float treeScale = max(v.treeOrigin.w, 0.001);
+                float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / treeScale;
+                float2 originXZ = UnityPosToFuyukiXZ(originWS);
+                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float lift = max(relOS.y * UNITY_TO_FUYUKI, 0.0);
+                float3 swayedOS = v.positionOS.xyz;
+                swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI * treeScale;
+                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI * treeScale;
+                o.localFuyuki = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
+                #else
                 float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
-                float3 swayedOS = ApplyBarkSway(v.positionOS.xyz, originWS);
+                float2 originXZ = UnityPosToFuyukiXZ(originWS);
+                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float lift = max(v.positionOS.y * UNITY_TO_FUYUKI, 0.0);
+                float3 swayedOS = v.positionOS.xyz;
+                swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
+                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
                 o.localFuyuki = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                #endif
                 o.positionWS = TransformObjectToWorld(swayedOS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
@@ -79,7 +90,7 @@ Shader "Fbt/Map/FuyukiBark"
             {
                 float streak = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, float2(atan2(i.localFuyuki.z, i.localFuyuki.x) * 0.9 + i.localFuyuki.x, i.localFuyuki.y * 0.12)).r;
                 half3 albedo = _Tint.rgb * (half)lerp(0.7, 1.25, smoothstep(0.3, 0.7, streak));
-                return FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL
         }
@@ -95,6 +106,7 @@ Shader "Fbt/Map/FuyukiBark"
             HLSLPROGRAM
             #pragma vertex ShadowVert
             #pragma fragment ShadowFrag
+            #pragma multi_compile_local _ _BAKED_CHUNK
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
@@ -105,12 +117,31 @@ Shader "Fbt/Map/FuyukiBark"
             CBUFFER_END
             float3 _LightDirection;
             float3 _LightPosition;
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                #if defined(_BAKED_CHUNK)
+                float4 treeOrigin : TEXCOORD3;
+                #endif
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
             struct Varyings { float4 positionCS : SV_POSITION; };
             Varyings ShadowVert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                #if defined(_BAKED_CHUNK)
+                float3 originWS = TransformObjectToWorld(v.treeOrigin.xyz);
+                float treeScale = max(v.treeOrigin.w, 0.001);
+                float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / treeScale;
+                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
+                float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float lift = max(relOS.y * UNITY_TO_FUYUKI, 0.0);
+                float3 p = v.positionOS.xyz;
+                p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI * treeScale;
+                p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI * treeScale;
+                #else
                 float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
                 float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
                 float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
@@ -118,6 +149,7 @@ Shader "Fbt/Map/FuyukiBark"
                 float3 p = v.positionOS.xyz;
                 p.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
                 p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
+                #endif
                 float3 posWS = TransformObjectToWorld(p);
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW

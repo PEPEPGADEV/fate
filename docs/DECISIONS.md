@@ -776,3 +776,57 @@ entry. Read before re-opening a settled question.
   F10 sandbox drawer, 8-tab `SettingsMenu`, LVL tooltips). `shortcut:` kept 2D `HeroVisual.PortraitTexture`
   instead of a live 3D portrait camera/RenderTexture, and omitted chat/scoreboard/kill-feed overlays until
   multiplayer chat/KDA exist in Core.
+- 2026-11-29 — MOBA cursor, hover unit silhouette highlight, and ground click indicators (`GameCursor`,
+  `HoverOutlineRenderFeature`, `Assets/Fbt/View/HoverOutline.shader`, `GameHud.ShowGroundClick`,
+  `PlayerInput`, `UnitViews`):
+  - **Cursor**: 4×-supersampled procedural 32×32 RGBA32 hardware OS cursors (`CursorMode.Auto`) with
+    6 context states (Fate ivory-gold default pointer, crimson enemy hover, emerald ally hover,
+    crimson attack-move crosshair, cyan-gold cast reticle, crimson locked-on cast reticle) and zero
+    frame lag; replaces the laggy UI Toolkit `aimReticle` circle. (Rejected: software UI cursor —
+    adds 1–2 frames of pointer lag in a reaction dueler.)
+  - **Hover highlight**: depth-tested screen-space R8 silhouette mask + dilation outline + subtle inner
+    rim in `HoverOutlineRenderFeature` (registered on `Assets/Settings/PC_Renderer.asset` and
+    `Assets/Settings/Mobile_Renderer.asset`, skipped with zero GPU cost when nothing is hovered),
+    paired with a smoothed ground hover ring and unified 3D ray-vs-vertical-capsule unit picking
+    (`UnitViews.TryGetPickCapsule` + `PlayerInput.RayIntersectsVerticalCapsule`, hero radius 0.58 m
+    matching the ground ring, enemy priority over allies, closest camera hit first, covering wards
+    and airborne units). Removed the old 60 px screen-space PickRadius setting, which highlighted
+    units ~2 m away in empty space and does not belong in a MOBA.
+    Uses HLSL SampleSceneDepth in the mask shader rather than attaching `activeDepthTexture`, so MSAA
+    (2×/4×/8×) and `GameSettings.RenderScale` work without attachment mismatches. (Rejected: inverted-hull normal
+    extrusion — splits on Source/WC3 hard edges and 100× Blender bone scales; `_BaseColor` tinting —
+    conflicts with Vanish Step fade and ward tints.)
+  - **Ground click indicators**: pooled 3D-projected converging inward arrows + terrain-hugging expanding
+    ripple ring + center impact flash in `GameHud.Overlays.cs` (green for move / minimap RMB, red for
+    attack-move / enemy ward attack, 0.18 s pulse throttle while holding auto-repeat RMB). Terrain height
+    is sampled per ring vertex via `WorldScale.ToWorld` so clicks never clip into Fuyuki stairs or slopes.
+- 2026-11-29 — Fuyuki map, URP, and Core/View performance overhaul (`FuyukiMapOptimizer`,
+  `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`, `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader`,
+  `MapWorld`, `MapSky`, `Assets/Settings/PC_RPAsset.asset`, `Assets/Settings/PC_Renderer.asset`,
+  `HoverOutlineRenderFeature`, `Simulation.IssueMove`, `MapNavGrid.TraceSegment`):
+  - **URP & Shaders**: fixed HLSL FbtLitPBR passing unprojected clip coords instead of SV_POSITION into
+    GetNormalizedScreenSpaceUV (which broke Forward+ cluster tile indexing and SSAO sampling across all
+    custom map shaders); unified UnityPerMaterial CBUFFERs across all 12 map shaders for 100% SRP
+    Batcher compatibility + `#pragma shader_feature_local` alpha-clipping in `Assets/Fbt/View/Map/Shaders/Tinted.shader`
+    for GPU Early-Z; switched `Assets/Settings/PC_Renderer.asset` SSAO to half-res AfterOpaque `Depth`
+    (eliminating the full-scene DrawDepthNormalPrepass), disabled unconditional `m_RequireOpaqueTexture`
+    copy, and cut main directional shadows from 4 cascades (50 m) to 2 cascades (42 m, 1 on Low in
+    `GameSettings`).
+  - **Map Geometry & Occluders**: `FuyukiMapOptimizer` losslessly merges ~28 untextured solid-color /
+    night-window `URP/Lit` submeshes per building into 1 float32 vertex-palette submesh driven by global
+    `_MapNightShare`, spatially chunks & welds map-wide mega-meshes (`poles_and_wires`, `m_road_*`,
+    `jp_river_*`), and bakes 4,200+ MultiMesh tree/port instances into spatial chunks (`4,757 -> 732`
+    active `MeshRenderer`s, `11,383 -> 1,869` submesh slots, `3,687 -> 0` `MaterialPropertyBlock`s,
+    default camera `3,612 -> 1,338` draw calls, `-1.04M` vertices/frame). Replaced `MapWorld`'s C#
+    per-triangle raycaster + shared-material alpha fade + shadow-twin clone with zero-alloc local OBB ray tests
+    and 4×4 Bayer screen-space dither fade via per-renderer `MaterialPropertyBlock`; filtered `MapSky`
+    night `Point Light`s to lamps whose radius reaches walkable `MapNavGrid.ZoneArena` (`4.39 -> 1.38` ms
+    CPU render at CityEast).
+  - **Core, Net, View & VFX**: O(1) slot lookups in `IkkiD.Of`, `IkkiT.Of`, `IkkiFF.Of`, `IkkiR.Of`, and
+    `AbilityVisual.BoostOf`; fixed `Simulation.IssueMove` 1-segment waypoint fast-path + held-RMB move
+    throttling + `MapNavGrid.TraceSegment` open-cell fast-path; scissored `HoverOutlineRenderFeature`
+    composite blit to hovered unit screen bounds; cached static timer strings in `HeroPanel`, enum array
+    in `FollowCamera`, particle-count threshold (`>= 96`) before waking `VfxPlayer` worker threads, and
+    pooled `ParticleBuffer` custom columns. (Rejected: `isReadable = false` on source `.asset` map meshes —
+    breaks Editor `FuyukiNavBaker`, `FuyukiStairsBuilder`, and `FuyukiGroundBaker`; R8 format on
+    `tex_066.png` — swizzles `.g = 0` in `Assets/Fbt/View/Map/Shaders/FuyukiGround.shader`.)

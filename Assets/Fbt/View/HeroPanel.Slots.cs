@@ -49,13 +49,13 @@ namespace Fbt.View
             string text = lockedByRelic ? "РЕЛ."
                 : spent ? "ИСП."
                 : casting ? FormatTenths(ability.CastDisplayValue(unit))
-                : remaining >= 1f ? Mathf.CeilToInt(remaining).ToString()
+                : remaining >= 1f ? FormatWholeInt(Mathf.CeilToInt(remaining))
                 : remaining > 0f ? FormatTenths(remaining) : "";
             if (text != slot.ShownCooldown) slot.Cooldown.text = slot.ShownCooldown = text;
 
             var (curCount, maxCount) = ability.SlotCounter(unit);
             int sealCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(unit) : 0;
-            string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? sealCost.ToString() : "";
+            string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
             if (counterText != slot.ShownCounter)
             {
                 slot.ShownCounter = counterText;
@@ -129,13 +129,15 @@ namespace Fbt.View
             comboCol?.EnableInClassList("cooling", cooling);
             comboCol?.EnableInClassList("active", active || casting);
 
-            comboStatus.text = lockedByRelic ? "нужна рел."
+            string cText = lockedByRelic ? "нужна рел."
                 : active ? (activeRem > 0f ? FormatTenths(activeRem) + " с" : "активно")
                 : casting ? FormatTenths(ability.CastDisplayValue(unit)) + " с"
-                : rem >= 1f ? Mathf.CeilToInt(rem) + " с"
+                : rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem)) + " с"
                 : rem > 0f ? FormatTenths(rem) + " с"
                 : canCastNow ? "комбо"
                 : "нужна F";
+            if (cText != shownComboStatus)
+                comboStatus.text = shownComboStatus = cText;
         }
 
         /// <summary>Radial cooldown mask, cast/charge reveal, and golden active-window perimeter sweep.</summary>

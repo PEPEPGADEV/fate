@@ -309,12 +309,6 @@ namespace Fbt.View
                 settings.SelectionRings,
                 v => settings.SelectionRings = v);
 
-            AddSliderRow("Радиус захвата цели курсором, пикс.", null,
-                GameSettings.MinPickRadius, GameSettings.MaxPickRadius, 5,
-                settings.PickRadius,
-                v => $"{v}",
-                v => settings.PickRadius = v);
-
             AddToggleRow("Полоски здоровья над героями", null,
                 settings.ShowHealthBars,
                 v => settings.ShowHealthBars = v);

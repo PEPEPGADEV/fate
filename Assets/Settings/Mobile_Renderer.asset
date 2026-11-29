@@ -26,7 +26,8 @@ MonoBehaviour:
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
   - {fileID: 5595409201033296608}
-  m_RendererFeatureMap: e0ba8ac805e3a64d
+  - {fileID: 7753583595037104103}
+  m_RendererFeatureMap: e0ba8ac805e3a64de7977b0e33439a6b
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -68,3 +69,18 @@ MonoBehaviour:
   m_Name: VfxRenderFeature
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxRenderFeature
   m_Active: 1
+--- !u!114 &7753583595037104103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 283ac320c4f79dc4e8907790dd1c6e1a, type: 3}
+  m_Name: HoverOutlineRenderFeature
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.HoverOutlineRenderFeature
+  m_Active: 1
+  outlineShader: {fileID: 4800000, guid: 3a1fa5c954a801f4d858d5294373c024, type: 3}
+  outlineWidth: 3

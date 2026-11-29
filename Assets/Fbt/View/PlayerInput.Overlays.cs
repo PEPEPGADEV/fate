@@ -7,37 +7,67 @@ namespace Fbt.View
 {
     public sealed partial class PlayerInput
     {
+        static readonly Color EnemyHoverOutline = new Color(1.00f, 0.24f, 0.20f, 0.96f);
+        static readonly Color AllyHoverOutline = new Color(0.28f, 0.94f, 0.48f, 0.94f);
+        static readonly Color EnemyHoverRing = new Color(0.98f, 0.30f, 0.26f, 0.90f);
+        static readonly Color AllyHoverRing = new Color(0.34f, 0.92f, 0.48f, 0.88f);
+
         void UpdateOverlays(Simulation world, Unit own, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
             GameSettings settings, Vector2 mousePos, bool overWorld, bool worldInput, System.Numerics.Vector2 point)
         {
-            if (hud == null) return;
+            if (hud == null)
+            {
+                views?.ClearHoveredUnit();
+                GameCursor.Apply(CursorState.Default);
+                return;
+            }
             if (world == null || own == null || caster == null || !own.IsAlive || hud.LobbyBlocking)
             {
                 hud.ClearRangeCircle();
                 hud.ClearCursorRing();
                 hud.ClearAimReticle();
                 hud.ClearHoverRing();
+                views?.ClearHoveredUnit();
+                GameCursor.Apply(CursorState.Default);
                 return;
             }
 
-            // Hover unit highlight ring
-            if (overWorld && settings.HoverHighlight)
-            {
-                int hoveredId = TargetUnderCursor(mousePos, -1);
-                if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
-                {
-                    var remoteUnit = net.Client?.Remote.World.GetUnit(hoveredId);
-                    var shownUnit = hoveredUnit.Id == own.Id ? hoveredUnit : (remoteUnit ?? hoveredUnit);
-                    bool enemy = shownUnit.Team != own.Team;
-                    hud.ShowHoverRing(shownUnit.Position, 70f,
-                        enemy ? new Color(0.9f, 0.35f, 0.3f, 0.9f) : new Color(0.4f, 0.85f, 0.45f, 0.9f));
-                }
-                else hud.ClearHoverRing();
-            }
-            else hud.ClearHoverRing();
-
             int aimSlot = armedSlot >= 0 ? armedSlot : releaseAimSlot;
             int aimItemSlot = armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
+
+            // Hover unit picking (drives both hardware cursor state and MOBA silhouette/ring highlight).
+            int hoveredId = overWorld ? HoverUnitUnderCursor(world, own, mousePos) : -1;
+            Unit hoveredShown = null;
+            bool hoveredEnemy = false;
+            if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
+            {
+                var remoteUnit = net.Client?.Remote.World.GetUnit(hoveredId);
+                hoveredShown = hoveredUnit.Id == own.Id ? hoveredUnit : (remoteUnit ?? hoveredUnit);
+                hoveredEnemy = hoveredShown.Team != own.Team;
+            }
+
+            GameCursor.Apply(GameCursor.ResolveState(
+                overWorld: overWorld,
+                lobbyBlocking: hud.LobbyBlocking,
+                attackArmed: IsAttackArmed,
+                abilityOrItemArmed: aimSlot >= 0 || aimItemSlot >= 0,
+                hasHoveredUnit: hoveredShown != null,
+                hoveredIsEnemy: hoveredEnemy));
+
+            if (hoveredShown != null && settings.HoverHighlight)
+            {
+                views?.SetHoveredUnit(hoveredId, hoveredEnemy ? EnemyHoverOutline : AllyHoverOutline);
+                var ringSimPos = views != null && views.TryGetHudAnchor(hoveredId, out var groundPos, out _)
+                    ? WorldScale.ToSim(groundPos)
+                    : hoveredShown.Position;
+                float ringRadius = hoveredShown.Kind == UnitKind.Ward ? 48f : 72f;
+                hud.ShowHoverRing(ringSimPos, ringRadius, hoveredEnemy ? EnemyHoverRing : AllyHoverRing);
+            }
+            else
+            {
+                views?.ClearHoveredUnit();
+                hud.ClearHoverRing();
+            }
 
             // Range circle
             bool showedRange = false;
@@ -107,11 +137,6 @@ namespace Fbt.View
                     hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
                     hud.ClearAimReticle();
                 }
-                else if (overWorld)
-                {
-                    hud.ClearCursorRing();
-                    hud.ShowAimReticle(mousePos);
-                }
                 else
                 {
                     hud.ClearCursorRing();
@@ -131,11 +156,6 @@ namespace Fbt.View
                 {
                     hud.ShowCursorRing(point, area, new Color(0.95f, 0.45f, 0.4f, 0.9f));
                     hud.ClearAimReticle();
-                }
-                else if (overWorld)
-                {
-                    hud.ClearCursorRing();
-                    hud.ShowAimReticle(mousePos);
                 }
                 else
                 {
@@ -172,61 +192,123 @@ namespace Fbt.View
         /// <summary>Keys of the ability slots, in <see cref="Loadouts.Slots"/> order.</summary>
         public static Key[] SlotKeys => GameSettings.Current.SlotKeys;
 
-        int EnemyWardUnderCursor(Simulation world, Unit own, Vector2 cursor)
-        {
-            if (world == null || own == null || views == null || cam == null) return -1;
-            int best = -1;
-            float maxDist = Mathf.Max(28f, GameSettings.Current.PickRadius);
-            float nearest = maxDist * maxDist;
-            var remote = net.Client?.Remote.World;
-            foreach (var predicted in world.Units)
-            {
-                if (predicted.Kind != UnitKind.Ward || !predicted.IsAlive || predicted.Team == own.Team) continue;
-                var unit = remote?.GetUnit(predicted.Id) ?? predicted;
-                if (!unit.IsAlive) continue;
-                var drawn = views.Drawn(unit.Id, out bool hidden);
-                if (drawn == null || hidden) continue;
-                var foot = cam.WorldToScreenPoint(drawn.position + Vector3.up * 0.2f);
-                var head = cam.WorldToScreenPoint(drawn.position + Vector3.up * 1.2f);
-                if (foot.z <= 0f || head.z <= 0f) continue;
-                float d = DistanceToSegmentSqr(cursor, foot, head);
-                if (d < nearest) { nearest = d; best = unit.Id; }
-            }
-            return best;
-        }
+        int EnemyWardUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
+            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: false, includeEnemyWardsOnly: true, includeAllWards: false);
+
+        int HoverUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
+            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true);
 
         // Created by ChatGPT/Codex: use the drawn world, including remote interpolation and invisibility.
-        int TargetUnderCursor(Vector2 cursor, int ownId)
+        int TargetUnderCursor(Vector2 cursor, int ownId) =>
+            PickUnitByRay(net.Client?.World, net.Client?.OwnUnit, cursor, excludeUnitId: ownId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
+
+        int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
+            bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards)
         {
-            int target = -1;
-            float maxDist = Mathf.Max(20f, GameSettings.Current.PickRadius);
-            float nearest = maxDist * maxDist;
-            if (views == null || net.Client == null) return target;
+            if (world == null || views == null || cam == null || net.Client == null) return -1;
+            var ray = cam.ScreenPointToRay(cursor);
             var remote = net.Client.Remote.World;
-            foreach (var predicted in net.Client.World.Units)
+            int ownTeam = own?.Team ?? -1;
+
+            int bestEnemy = -1;
+            int bestAlly = -1;
+            float bestEnemyDist = float.MaxValue;
+            float bestAllyDist = float.MaxValue;
+
+            foreach (var predicted in world.Units)
             {
-                if (predicted.Id == ownId) continue;
+                if (predicted.Id == excludeUnitId) continue;
                 var unit = predicted.Id == net.Client.OwnUnitId ? predicted : (remote.GetUnit(predicted.Id) ?? predicted);
-                if (!unit.IsTargetable || unit.IsProtected) continue;
-                var drawn = views.Drawn(unit.Id, out bool hidden);
-                if (drawn == null || hidden) continue;
-                var foot = cam.WorldToScreenPoint(drawn.position + Vector3.up * 0.4f);
-                var head = cam.WorldToScreenPoint(drawn.position + Vector3.up * 1.8f);
-                if (foot.z <= 0f || head.z <= 0f) continue;
-                float distance = DistanceToSegmentSqr(cursor, foot, head);
-                if (distance >= nearest) continue;
-                nearest = distance;
-                target = unit.Id;
+                bool matches = (includeTargetable && unit.IsTargetable && !unit.IsProtected)
+                    || (includeAllWards && unit.Kind == UnitKind.Ward && unit.IsAlive)
+                    || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && unit.Team != own.Team);
+                if (!matches) continue;
+
+                if (!views.TryGetPickCapsule(unit.Id, unit, out var bottom, out var top, out float radius))
+                    continue;
+                if (!RayIntersectsVerticalCapsule(ray, bottom, top, radius, out float hitDist))
+                    continue;
+
+                bool enemy = ownTeam >= 0 && unit.Team != ownTeam;
+                if (enemy)
+                {
+                    if (hitDist < bestEnemyDist) { bestEnemyDist = hitDist; bestEnemy = unit.Id; }
+                }
+                else
+                {
+                    if (hitDist < bestAllyDist) { bestAllyDist = hitDist; bestAlly = unit.Id; }
+                }
             }
-            return target;
+            return bestEnemy >= 0 ? bestEnemy : bestAlly;
         }
 
-        static float DistanceToSegmentSqr(Vector2 p, Vector2 a, Vector2 b)
+        internal static bool RayIntersectsVerticalCapsule(Ray ray, Vector3 bottom, Vector3 top, float radius, out float hitDistance)
         {
-            var ab = b - a;
-            float lenSqr = ab.sqrMagnitude;
-            float t = lenSqr > 1e-4f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSqr) : 0f;
-            return (p - (a + ab * t)).sqrMagnitude;
+            hitDistance = float.MaxValue;
+            if (radius <= 0f) return false;
+            var o = ray.origin;
+            var d = ray.direction;
+            float dLenSq = d.sqrMagnitude;
+            if (dLenSq < 1e-8f) return false;
+            if (Mathf.Abs(dLenSq - 1f) > 1e-4f) d /= Mathf.Sqrt(dLenSq);
+
+            float r2 = radius * radius;
+            float best = float.MaxValue;
+            float yMin = Mathf.Min(bottom.y, top.y);
+            float yMax = Mathf.Max(bottom.y, top.y);
+
+            if (yMax > yMin + 1e-4f)
+            {
+                float ox = o.x - bottom.x;
+                float oz = o.z - bottom.z;
+                float a = d.x * d.x + d.z * d.z;
+                if (a > 1e-8f)
+                {
+                    float b = ox * d.x + oz * d.z;
+                    float c = ox * ox + oz * oz - r2;
+                    float disc = b * b - a * c;
+                    if (disc >= 0f)
+                    {
+                        float sqrtD = Mathf.Sqrt(disc);
+                        float t0 = (-b - sqrtD) / a;
+                        float t1 = (-b + sqrtD) / a;
+                        if (t1 >= 0f)
+                        {
+                            float tEnter = t0 >= 0f ? t0 : 0f;
+                            float yEnter = o.y + d.y * tEnter;
+                            if (yEnter >= yMin && yEnter <= yMax && tEnter < best)
+                                best = tEnter;
+                        }
+                    }
+                }
+            }
+
+            if (RayIntersectsSphere(o, d, new Vector3(bottom.x, yMin, bottom.z), r2, out float tBot) && tBot < best)
+                best = tBot;
+            if (yMax > yMin + 1e-4f && RayIntersectsSphere(o, d, new Vector3(bottom.x, yMax, bottom.z), r2, out float tTop) && tTop < best)
+                best = tTop;
+
+            if (best < float.MaxValue)
+            {
+                hitDistance = best;
+                return true;
+            }
+            return false;
+        }
+
+        static bool RayIntersectsSphere(Vector3 o, Vector3 d, Vector3 center, float r2, out float hitDistance)
+        {
+            var oc = o - center;
+            float b = Vector3.Dot(oc, d);
+            float c = Vector3.Dot(oc, oc) - r2;
+            float disc = b * b - c;
+            if (disc < 0f) { hitDistance = float.MaxValue; return false; }
+            float sqrtD = Mathf.Sqrt(disc);
+            float t1 = -b + sqrtD;
+            if (t1 < 0f) { hitDistance = float.MaxValue; return false; }
+            float t0 = -b - sqrtD;
+            hitDistance = t0 >= 0f ? t0 : 0f;
+            return true;
         }
 
         // Created by ChatGPT/Codex: first W chooses the cursor on key-up; a second press releases the charge.

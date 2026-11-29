@@ -285,14 +285,16 @@ namespace Fbt.View
             return pan;
         }
 
+        static readonly ActionBinding[] AllActionBindings = (ActionBinding[])System.Enum.GetValues(typeof(ActionBinding));
+
         static bool IsMiddleMouseBound(GameSettings settings)
         {
             for (int i = 0; i < GameSettings.SlotCount; i++)
                 if (settings.GetSlotBind(i).Mouse == BindMouseButton.Middle) return true;
             for (int i = 0; i < GameSettings.ItemSlotCount; i++)
                 if (settings.GetItemBind(i).Mouse == BindMouseButton.Middle) return true;
-            foreach (ActionBinding a in System.Enum.GetValues(typeof(ActionBinding)))
-                if (settings.GetActionBind(a).Mouse == BindMouseButton.Middle) return true;
+            for (int i = 0; i < AllActionBindings.Length; i++)
+                if (settings.GetActionBind(AllActionBindings[i]).Mouse == BindMouseButton.Middle) return true;
             return false;
         }
     }

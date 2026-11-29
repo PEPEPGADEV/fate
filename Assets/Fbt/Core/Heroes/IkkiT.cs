@@ -59,7 +59,13 @@ namespace Fbt.Core
 
         public static IkkiT Of(Unit unit)
         {
-            if (unit != null) foreach (var a in unit.Abilities) if (a is IkkiT t) return t;
+            if (unit == null) return null;
+            var list = unit.Abilities;
+            if (unit.Loadout == Loadouts.Ikki)
+                return list.Count > 10 ? list[10] as IkkiT : null;
+            if (unit.Loadout != null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is IkkiT t) return t;
             return null;
         }
 

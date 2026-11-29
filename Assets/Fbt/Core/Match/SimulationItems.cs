@@ -587,8 +587,10 @@ namespace Fbt.Core
             }
             if (!hero.MoveTarget.HasValue)
             {
-                if (IssueMove(hero, ward.Position))
+                if (IssueMove(hero, ward.Position) && hero.MoveTarget.HasValue)
                     hero.AttackWardId = ward.Id;
+                else
+                    hero.AttackWardId = -1;
             }
             return false;
         }

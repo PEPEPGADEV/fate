@@ -140,6 +140,15 @@ namespace Fbt.Core
             long tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
             int index = chunk[8], count = chunk[9];
             if (count == 0 || index >= count || tick <= completed) return null;
+            if (count == 1)
+            {
+                completed = tick;
+                while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
+                int singleLen = chunk.Length - SnapshotChunks.HeaderBytes;
+                var singleState = new byte[singleLen];
+                Buffer.BlockCopy(chunk, SnapshotChunks.HeaderBytes, singleState, 0, singleLen);
+                return singleState;
+            }
             if (!partials.TryGetValue(tick, out var partial))
             {
                 partials.Add(tick, partial = new Partial { Parts = new byte[count][] });

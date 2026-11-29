@@ -199,6 +199,8 @@ namespace Fbt.View
         ClientPrediction boundClient;
         // Created by ChatGPT/Codex: a local training selection changes the prediction timeline per hero.
         int boundUnitId = -1;
+        int hoveredUnitId = -1;
+        Color hoveredOutlineColor;
         MaterialPropertyBlock block;
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
@@ -207,6 +209,36 @@ namespace Fbt.View
         public Vector3? RouteCamera { get; private set; }
         // Created by ChatGPT/Codex: the camera reads the own predicted combo, never a remote player's flight.
         public ZenitsuCombo OwnCombo { get; private set; }
+
+        internal void SetHoveredUnit(int unitId, Color outlineColor)
+        {
+            hoveredUnitId = unitId;
+            hoveredOutlineColor = outlineColor;
+            SyncHoverOutline();
+        }
+
+        internal void ClearHoveredUnit()
+        {
+            if (hoveredUnitId < 0) return;
+            hoveredUnitId = -1;
+            HoverOutlineRenderFeature.Clear();
+        }
+
+        void SyncHoverOutline()
+        {
+            if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count)
+            {
+                HoverOutlineRenderFeature.Clear();
+                return;
+            }
+            var e = entries[hoveredUnitId];
+            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.Hidden || e.MeshHidden)
+            {
+                HoverOutlineRenderFeature.Clear();
+                return;
+            }
+            HoverOutlineRenderFeature.SetTarget(e.Renderers, e.Ring, hoveredOutlineColor);
+        }
 
         /// <summary>Drawn transform of a unit by id, null if none; hidden is true for an invisible enemy.</summary>
         public Transform Drawn(int unitId, out bool hidden)
@@ -226,6 +258,49 @@ namespace Fbt.View
             }
             groundPosition = e.Ring != null ? e.Ring.transform.position : e.Transform.position;
             headPosition = e.Transform.position + Vector3.up * e.HeadHeight;
+            return true;
+        }
+
+        internal bool TryGetPickCapsule(int unitId, Unit unit, out Vector3 bottom, out Vector3 top, out float radius)
+        {
+            var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
+            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.Hidden)
+            {
+                bottom = top = default;
+                radius = 0f;
+                return false;
+            }
+
+            float bodyHeight;
+            if (unit != null && unit.Kind == UnitKind.Ward)
+            {
+                bodyHeight = 1.15f;
+                radius = 0.42f;
+            }
+            else if (unit != null && unit.Loadout == Loadouts.StrashilkaMine)
+            {
+                bodyHeight = 0.85f;
+                radius = 0.45f;
+            }
+            else if (unit != null && unit.Kind == UnitKind.Master && unit.MasterIsLenCat)
+            {
+                bodyHeight = 0.90f;
+                radius = 0.45f;
+            }
+            else if (unit != null && unit.Kind == UnitKind.Master)
+            {
+                bodyHeight = Mathf.Clamp(e.HeadHeight - 0.35f, 1.50f, 2.30f);
+                radius = 0.50f;
+            }
+            else
+            {
+                bodyHeight = Mathf.Clamp(e.HeadHeight - 0.35f, 1.65f, 2.50f);
+                radius = 0.58f;
+            }
+
+            var basePos = e.Transform.position;
+            bottom = basePos + Vector3.up * radius;
+            top = basePos + Vector3.up * Mathf.Max(radius, bodyHeight - radius);
             return true;
         }
 
@@ -299,6 +374,7 @@ namespace Fbt.View
         {
             net.ClientTicked -= OnClientTicked;
             net.SnapshotApplied -= OnSnapshotApplied;
+            ClearHoveredUnit();
             Bind(null);
         }
 
@@ -320,14 +396,18 @@ namespace Fbt.View
             // Created by ChatGPT/Codex.
             thunderclapMarks.Clear();
             // Created by ChatGPT/Codex: a restarted local session can contain fewer test heroes.
-            for (int i = 0; i < entries.Count; i++)
-                entries[i].Transform.gameObject.SetActive(client != null && i < client.World.Units.Count);
+            int activeCount = client != null ? client.World.Units.Count : 0;
+            for (int i = activeCount; i < entries.Count; i++)
+            {
+                if (entries[i].Transform.gameObject.activeSelf)
+                    entries[i].Transform.gameObject.SetActive(false);
+            }
             Own = null;
             // Created by ChatGPT/Codex.
             RouteCamera = null;
             // Created by ChatGPT/Codex.
             OwnCombo = null;
-            if (client == null) { GameAudioManager.SuppressMatchMusic = false; Bind(null); return; }
+            if (client == null) { GameAudioManager.SuppressMatchMusic = false; ClearHoveredUnit(); Bind(null); return; }
             Bind(client);
 
             bool ownComboMusicPlaying = false;
@@ -388,10 +468,13 @@ namespace Fbt.View
                 {
                     // Created by ChatGPT/Codex: no passive effect for a hero missing from this timeline.
                     CleanupEntry(e, i, dropTimed: false);
-                    e.Transform.gameObject.SetActive(false);
+                    if (e.Transform.gameObject.activeSelf)
+                        e.Transform.gameObject.SetActive(false);
                     e.Resync = true;
                     continue;
                 }
+                if (!e.Transform.gameObject.activeSelf)
+                    e.Transform.gameObject.SetActive(true);
                 bool drawn = usePredicted
                     ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
@@ -520,6 +603,7 @@ namespace Fbt.View
                 // Created by ChatGPT/Codex: passive visuals use the same drawn world as their hero.
                 ShowPassive(e, unit, hidden);
             }
+            SyncHoverOutline();
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);

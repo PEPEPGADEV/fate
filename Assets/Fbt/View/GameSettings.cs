@@ -26,8 +26,6 @@ namespace Fbt.View
         public const int DefaultEdgePanWidth = 20;
         public const int MinFreeCameraSpeed = 1000;
         public const int MaxFreeCameraSpeed = 6000;
-        public const int MinPickRadius = 20;
-        public const int MaxPickRadius = 120;
         public const int MinRenderScale = 50;
         public const int MaxRenderScale = 100;
         public const int MinUiScale = 70;
@@ -110,7 +108,6 @@ namespace Fbt.View
         const string KeyRangeOnAim = "Fbt.Sel.RangeOnAim";
         const string KeyAoeOnAim = "Fbt.Sel.AoeOnAim";
         const string KeySelectionRings = "Fbt.Sel.Rings";
-        const string KeyPickRadius = "Fbt.Sel.PickRadius";
         const string KeyBarNumbers = "Fbt.Sel.BarNumbers";
 
         const string KeyHealthBars = "Fbt.Hud.HealthBars";
@@ -289,13 +286,6 @@ namespace Fbt.View
         {
             get => selectionRings;
             set => SetBool(ref selectionRings, value, KeySelectionRings);
-        }
-
-        int pickRadius;
-        public int PickRadius
-        {
-            get => pickRadius;
-            set => SetInt(ref pickRadius, SnapStep(Mathf.Clamp(value, MinPickRadius, MaxPickRadius), 5), KeyPickRadius);
         }
 
         bool showBarNumbers;
@@ -530,6 +520,7 @@ namespace Fbt.View
         static float origRenderScale = 1f;
         static int origMsaaSampleCount = 1;
         static float origShadowDistance = 50f;
+        static int origShadowCascadeCount = 2;
         static int origMainLightShadowRes = 2048;
         static int origTextureMipmapLimit;
         static ScriptableRendererFeature ssaoFeature;

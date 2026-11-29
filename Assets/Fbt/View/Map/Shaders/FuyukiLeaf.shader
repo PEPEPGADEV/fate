@@ -19,6 +19,7 @@ Shader "Fbt/Map/FuyukiLeaf"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local _ _BAKED_CHUNK
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -33,11 +34,8 @@ Shader "Fbt/Map/FuyukiLeaf"
             CBUFFER_START(UnityPerMaterial)
                 float _Sway;
                 float _Cutoff;
+                half4 _InstanceColor;
             CBUFFER_END
-
-            UNITY_INSTANCING_BUFFER_START(Props)
-                UNITY_DEFINE_INSTANCED_PROP(half4, _InstanceColor)
-            UNITY_INSTANCING_BUFFER_END(Props)
 
             struct Attributes
             {
@@ -46,6 +44,10 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float2 uv0 : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
                 float4 custom0 : TEXCOORD2;
+                #if defined(_BAKED_CHUNK)
+                float4 treeOrigin : TEXCOORD3;
+                float4 color : COLOR;
+                #endif
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -75,16 +77,22 @@ Shader "Fbt/Map/FuyukiLeaf"
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                half4 instCol = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceColor);
-
                 float4 card = v.custom0;
-                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float t = _Time.y;
+                float3 posWS;
+                float scale;
+                float2 corner;
+                half4 instCol;
+
+                #if defined(_BAKED_CHUNK)
+                instCol = (half4)v.color;
+                float3 originWS = TransformObjectToWorld(v.treeOrigin.xyz);
+                scale = max(v.treeOrigin.w, 0.001);
                 float2 originXZ = UnityPosToFuyukiXZ(originWS);
                 float seed = frac(originXZ.x * 0.137 + originXZ.y * 0.291);
-
-                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
-                float2 corner = v.uv1 * UNITY_TO_FUYUKI;
-                float t = _Time.y;
+                float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / scale;
+                float3 p = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
+                corner = v.uv1 * UNITY_TO_FUYUKI;
 
                 if (card.w > 0.5)
                 {
@@ -108,12 +116,44 @@ Shader "Fbt/Map/FuyukiLeaf"
                     p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * 0.035;
                     corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * 0.06);
                 }
+                float3 posLocalChunk = v.treeOrigin.xyz + float3(p.x, p.y, -p.z) * (scale / UNITY_TO_FUYUKI);
+                posWS = TransformObjectToWorld(posLocalChunk);
+                #else
+                instCol = _InstanceColor;
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float2 originXZ = UnityPosToFuyukiXZ(originWS);
+                float seed = frac(originXZ.x * 0.137 + originXZ.y * 0.291);
+                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                corner = v.uv1 * UNITY_TO_FUYUKI;
 
+                if (card.w > 0.5)
+                {
+                    float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float swing = card.y * 60.0 + seed * 20.0;
+                    float drop = p.y;
+                    p.y = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
+                    p.x += fall * drop * 0.32 + sin(fall * 13.0 + swing) * 0.45;
+                    p.z += fall * drop * 0.1 + cos(fall * 10.0 + swing * 1.7) * 0.4;
+                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) + swing;
+                    corner = Turned(corner, spin * 0.6);
+                    corner.x *= 0.25 + 0.75 * abs(sin(spin));
+                    corner *= smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                }
+                else
+                {
+                    float phase = t * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float lift = max(p.y, 0.0);
+                    p.x += sin(phase) * _Sway * lift;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
+                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * 0.035;
+                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * 0.06);
+                }
                 float3 posLocalUnity = float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI;
-                float3 posWS = TransformObjectToWorld(posLocalUnity);
-                float scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
-                float2 cornerUnity = corner / UNITY_TO_FUYUKI;
+                posWS = TransformObjectToWorld(posLocalUnity);
+                scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                #endif
 
+                float2 cornerUnity = corner / UNITY_TO_FUYUKI;
                 float3 camRight = UNITY_MATRIX_V[0].xyz;
                 float3 camUp = UNITY_MATRIX_V[1].xyz;
                 posWS += (camRight * cornerUnity.x + camUp * cornerUnity.y) * scale;
@@ -213,6 +253,7 @@ Shader "Fbt/Map/FuyukiLeaf"
             HLSLPROGRAM
             #pragma vertex ShadowVert
             #pragma fragment ShadowFrag
+            #pragma multi_compile_local _ _BAKED_CHUNK
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
@@ -221,10 +262,8 @@ Shader "Fbt/Map/FuyukiLeaf"
             CBUFFER_START(UnityPerMaterial)
                 float _Sway;
                 float _Cutoff;
+                half4 _InstanceColor;
             CBUFFER_END
-            UNITY_INSTANCING_BUFFER_START(Props)
-                UNITY_DEFINE_INSTANCED_PROP(half4, _InstanceColor)
-            UNITY_INSTANCING_BUFFER_END(Props)
             float3 _LightDirection;
             float3 _LightPosition;
 
@@ -235,6 +274,9 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float2 uv0 : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
                 float4 custom0 : TEXCOORD2;
+                #if defined(_BAKED_CHUNK)
+                float4 treeOrigin : TEXCOORD3;
+                #endif
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv0 : TEXCOORD0; float isPetal : TEXCOORD1; };
@@ -243,10 +285,15 @@ Shader "Fbt/Map/FuyukiLeaf"
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
-                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
-                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                float3 posWS;
+                float scale;
                 float2 corner = v.uv1 * UNITY_TO_FUYUKI;
+                #if defined(_BAKED_CHUNK)
+                float3 originWS = TransformObjectToWorld(v.treeOrigin.xyz);
+                scale = max(v.treeOrigin.w, 0.001);
+                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
+                float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / scale;
+                float3 p = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
                 if (v.custom0.w <= 0.5)
                 {
                     float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
@@ -258,8 +305,25 @@ Shader "Fbt/Map/FuyukiLeaf"
                 {
                     corner = 0.0;
                 }
-                float3 posWS = TransformObjectToWorld(float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI);
-                float scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                posWS = TransformObjectToWorld(v.treeOrigin.xyz + float3(p.x, p.y, -p.z) * (scale / UNITY_TO_FUYUKI));
+                #else
+                float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
+                float2 originXZ = float2(originWS.x, -originWS.z) * UNITY_TO_FUYUKI;
+                float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
+                if (v.custom0.w <= 0.5)
+                {
+                    float phase = _Time.y * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                    float lift = max(p.y, 0.0);
+                    p.x += sin(phase) * _Sway * lift;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
+                }
+                else
+                {
+                    corner = 0.0;
+                }
+                posWS = TransformObjectToWorld(float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI);
+                scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                #endif
                 float2 cornerUnity = corner / UNITY_TO_FUYUKI;
                 posWS += (UNITY_MATRIX_V[0].xyz * cornerUnity.x + UNITY_MATRIX_V[1].xyz * cornerUnity.y) * scale;
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);

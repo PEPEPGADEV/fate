@@ -72,6 +72,7 @@ namespace Fbt.View
                 _ => 1,
             };
             urp.shadowDistance = shadowQuality == 1 ? origShadowDistance * 0.7f : origShadowDistance;
+            urp.shadowCascadeCount = shadowQuality == 1 ? 1 : origShadowCascadeCount;
             urp.mainLightShadowmapResolution = shadowQuality == 1
                 ? Mathf.Clamp(origMainLightShadowRes / 2, 512, 1024)
                 : origMainLightShadowRes;
@@ -96,6 +97,7 @@ namespace Fbt.View
             origRenderScale = urp.renderScale;
             origMsaaSampleCount = urp.msaaSampleCount;
             origShadowDistance = urp.shadowDistance;
+            origShadowCascadeCount = urp.shadowCascadeCount;
             origMainLightShadowRes = urp.mainLightShadowmapResolution;
             origTextureMipmapLimit = QualitySettings.globalTextureMipmapLimit;
 
@@ -157,6 +159,7 @@ namespace Fbt.View
                 snapshottedUrpAsset.renderScale = origRenderScale;
                 snapshottedUrpAsset.msaaSampleCount = origMsaaSampleCount;
                 snapshottedUrpAsset.shadowDistance = origShadowDistance;
+                snapshottedUrpAsset.shadowCascadeCount = origShadowCascadeCount;
                 snapshottedUrpAsset.mainLightShadowmapResolution = origMainLightShadowRes;
             }
             QualitySettings.globalTextureMipmapLimit = origTextureMipmapLimit;

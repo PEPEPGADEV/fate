@@ -113,6 +113,9 @@ namespace Fbt.View
         Vector2 dragStartPanel;
         bool shopOpen, grailOpen;
         int shownGold = -1, shownGrailShards = -1, shownBmSec = -1;
+        int shownStatusKind = -1, shownStatusTenths = -1;
+        string shownCardLoadout, shownComboStatus;
+        int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
         bool shownBmOpen;
         string shownShopZone, shownRelicLoadout, masterSlotsLoadout;
 
@@ -401,7 +404,13 @@ namespace Fbt.View
                 statusBar.style.display = DisplayStyle.Flex;
                 statusBar.EnableInClassList("lock-kind", false);
                 statusFill.style.width = Length.Percent(Mathf.Clamp01(stunRem / peakLockDuration) * 100f);
-                statusLabel.text = $"ОГЛУШЕНИЕ  {FormatTenths(stunRem)} с";
+                int t10 = Mathf.Max(0, Mathf.CeilToInt(stunRem * 10f));
+                if (shownStatusKind != 1 || shownStatusTenths != t10)
+                {
+                    shownStatusKind = 1;
+                    shownStatusTenths = t10;
+                    statusLabel.text = $"ОГЛУШЕНИЕ  {FormatTenths(stunRem)} с";
+                }
             }
             else if (lockRem > 0.16f)
             {
@@ -409,11 +418,19 @@ namespace Fbt.View
                 statusBar.style.display = DisplayStyle.Flex;
                 statusBar.EnableInClassList("lock-kind", true);
                 statusFill.style.width = Length.Percent(Mathf.Clamp01(lockRem / peakLockDuration) * 100f);
-                statusLabel.text = $"ВОССТАНОВЛЕНИЕ  {FormatTenths(lockRem)} с";
+                int t10 = Mathf.Max(0, Mathf.CeilToInt(lockRem * 10f));
+                if (shownStatusKind != 2 || shownStatusTenths != t10)
+                {
+                    shownStatusKind = 2;
+                    shownStatusTenths = t10;
+                    statusLabel.text = $"ВОССТАНОВЛЕНИЕ  {FormatTenths(lockRem)} с";
+                }
             }
             else
             {
                 peakLockDuration = 0f;
+                shownStatusKind = 0;
+                shownStatusTenths = -1;
                 statusBar.style.display = DisplayStyle.None;
             }
 
@@ -605,7 +622,7 @@ namespace Fbt.View
                         : new StyleBackground(StyleKeyword.None);
                 }
 
-                string timer = info.Remaining >= 10f ? Mathf.CeilToInt(info.Remaining).ToString()
+                string timer = info.Remaining >= 10f ? FormatWholeInt(Mathf.CeilToInt(info.Remaining))
                     : info.Remaining > 0.05f ? FormatTenths(info.Remaining) : "";
                 if (view.ShownTimer != timer)
                 {

@@ -1,0 +1,223 @@
+Shader "Fbt/Map/FuyukiBuilding"
+{
+    Properties
+    {
+        _BaseMap ("Base Map", 2D) = "white" {}
+        _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        _Smoothness ("Smoothness", Range(0, 1)) = 0.0
+        _Metallic ("Metallic", Range(0, 1)) = 0.0
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
+        [HDR] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
+        _EmissionMap ("Emission Map", 2D) = "white" {}
+        _BumpMap ("Normal Map", 2D) = "bump" {}
+        _BumpScale ("Normal Scale", Float) = 1.0
+        _FadeAlpha ("Fade Alpha", Range(0, 1)) = 1.0
+        [HideInInspector] _Cull ("Cull", Float) = 2
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            ZWrite On
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma shader_feature_local _ _VERTEX_PALETTE
+            #pragma shader_feature_local _ _ALPHATEST_ON
+            #pragma shader_feature_local _ _EMISSION
+            #pragma shader_feature_local _ _NORMALMAP
+            #pragma multi_compile_local _ _FBT_DITHER_FADE
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fog
+            #include "FbtMapCommon.hlsl"
+
+            TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
+            TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                half4 _EmissionColor;
+                float _Smoothness;
+                float _Metallic;
+                float _Cutoff;
+                float _BumpScale;
+                float _FadeAlpha;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float4 tangentOS : TANGENT;
+                float2 uv0 : TEXCOORD0;
+                #if defined(_VERTEX_PALETTE)
+                float4 palAlbedoSmooth : TEXCOORD1;
+                float4 palNightEm : TEXCOORD2;
+                #endif
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float2 uv0 : TEXCOORD2;
+                float fogFactor : TEXCOORD3;
+                #if defined(_NORMALMAP)
+                float4 tangentWS : TEXCOORD4;
+                #endif
+                #if defined(_VERTEX_PALETTE)
+                half4 vAlbedoSmooth : TEXCOORD5;
+                half4 vNightEm : TEXCOORD6;
+                #endif
+            };
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+                o.uv0 = TRANSFORM_TEX(v.uv0, _BaseMap);
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                #if defined(_NORMALMAP)
+                real sign = v.tangentOS.w * GetOddNegativeScale();
+                o.tangentWS = float4(TransformObjectToWorldDir(v.tangentOS.xyz), sign);
+                #endif
+                #if defined(_VERTEX_PALETTE)
+                o.vAlbedoSmooth = (half4)v.palAlbedoSmooth;
+                o.vNightEm = (half4)v.palNightEm;
+                #endif
+                return o;
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                #if defined(_FBT_DITHER_FADE)
+                FbtDitherFadeClip(i.positionCS.xy, _FadeAlpha);
+                #endif
+
+                half3 albedo;
+                half smoothness;
+                half metallic;
+                half3 emission = half3(0.0h, 0.0h, 0.0h);
+
+                #if defined(_VERTEX_PALETTE)
+                albedo = i.vAlbedoSmooth.rgb;
+                smoothness = i.vAlbedoSmooth.a;
+                metallic = (half)_Metallic;
+                half3 dayEm = i.vNightEm.rgb * i.vNightEm.a;
+                emission = lerp(dayEm, i.vNightEm.rgb, (half)_MapNightShare);
+                #else
+                half4 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv0) * _BaseColor;
+                #if defined(_ALPHATEST_ON)
+                clip(texCol.a - (half)_Cutoff);
+                #endif
+                albedo = texCol.rgb;
+                smoothness = (half)_Smoothness;
+                metallic = (half)_Metallic;
+                #if defined(_EMISSION)
+                emission = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv0).rgb * _EmissionColor.rgb;
+                #endif
+                #endif
+
+                float3 nWS = i.normalWS;
+                #if defined(_NORMALMAP)
+                half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv0), _BumpScale);
+                float3 bitangent = i.tangentWS.w * cross(i.normalWS.xyz, i.tangentWS.xyz);
+                nWS = TransformTangentToWorld(nTS, half3x3(i.tangentWS.xyz, bitangent, i.normalWS.xyz));
+                #endif
+
+                return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, metallic, smoothness, emission, 1.0h, i.fogFactor);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #pragma shader_feature_local _ _ALPHATEST_ON
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                half4 _EmissionColor;
+                float _Smoothness;
+                float _Metallic;
+                float _Cutoff;
+                float _BumpScale;
+                float _FadeAlpha;
+            CBUFFER_END
+
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                #if defined(_ALPHATEST_ON)
+                float2 uv0 : TEXCOORD0;
+                #endif
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                #if defined(_ALPHATEST_ON)
+                float2 uv0 : TEXCOORD0;
+                #endif
+            };
+
+            Varyings ShadowVert(Attributes v)
+            {
+                Varyings o;
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                float3 dir = normalize(_LightPosition - posWS);
+                #else
+                float3 dir = _LightDirection;
+                #endif
+                o.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, dir));
+                #if defined(_ALPHATEST_ON)
+                o.uv0 = TRANSFORM_TEX(v.uv0, _BaseMap);
+                #endif
+                return o;
+            }
+
+            half4 ShadowFrag(Varyings i) : SV_Target
+            {
+                #if defined(_ALPHATEST_ON)
+                clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv0).a * _BaseColor.a - (half)_Cutoff);
+                #endif
+                return 0;
+            }
+            ENDHLSL
+        }
+    }
+}

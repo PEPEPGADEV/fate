@@ -71,6 +71,7 @@ namespace Fbt.Net
 
         readonly List<Player> players = new List<Player>();
         readonly MemoryStream stateBuffer = new MemoryStream();
+        BinaryWriter stateWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         // FishNet's packet and broadcast headers plus the broadcast's own length, ack and unit fields, with room to spare.
         const int BroadcastOverhead = 64;
@@ -561,10 +562,14 @@ namespace Fbt.Net
 
         void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
         {
-            var player = players.Find(p => p.Connection == conn);
+            Player player = null;
+            for (int i = 0; i < players.Count; i++)
+            {
+                if (players[i].Connection == conn) { player = players[i]; break; }
+            }
             // Frames already queued are skipped by seq; order kind, numbers and the view tick are validated by Simulation.Apply.
             if (player == null || !InputPacket.TryRead(msg.Frames, receivedFrames)) return;
-            foreach (var frame in receivedFrames) player.Inputs.Enqueue(frame);
+            for (int i = 0; i < receivedFrames.Count; i++) player.Inputs.Enqueue(receivedFrames[i]);
         }
 
         void OnSnapshot(SnapshotBroadcast msg, Channel channel)
@@ -591,22 +596,24 @@ namespace Fbt.Net
 
         void ServerTick()
         {
-            foreach (var p in players) p.Inputs.ApplyTick(server, p.Unit);
+            for (int i = 0; i < players.Count; i++) players[i].Inputs.ApplyTick(server, players[i].Unit);
             server.Step();
             if (server.Tick % SnapshotChunks.TicksPerSnapshot != 0) return;
 
             stateBuffer.SetLength(0);
-            using (var writer = new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true))
-                server.WriteState(writer, includeHistory: false);
+            stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
+            server.WriteState(stateWriter, includeHistory: false);
+            stateWriter.Flush();
             // Each chunk must fit one unreliable packet: FishNet sends a larger message split on the reliable channel.
             var chunks = SnapshotChunks.Split(stateBuffer.ToArray(), network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
 
-            foreach (var p in players)
+            for (int i = 0; i < players.Count; i++)
             {
+                var p = players[i];
                 // FishNet authenticates a connection a moment after it starts; until then it cannot receive.
                 if (!p.Connection.IsAuthenticated) continue;
-                foreach (var chunk in chunks)
-                    network.ServerManager.Broadcast(p.Connection, new SnapshotBroadcast { Chunk = chunk, Ack = p.Inputs.LastApplied, OwnUnit = p.Unit.Id },
+                for (int c = 0; c < chunks.Count; c++)
+                    network.ServerManager.Broadcast(p.Connection, new SnapshotBroadcast { Chunk = chunks[c], Ack = p.Inputs.LastApplied, OwnUnit = p.Unit.Id },
                         channel: Channel.Unreliable);
             }
         }

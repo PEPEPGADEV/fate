@@ -25,6 +25,7 @@ Shader "Fbt/Map/FuyukiShopfront"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local _ _FBT_DITHER_FADE
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -107,6 +108,9 @@ Shader "Fbt/Map/FuyukiShopfront"
 
             half4 Frag(Varyings i) : SV_Target
             {
+                #if defined(_FBT_DITHER_FADE)
+                FbtDitherFadeClip(i.positionCS.xy, _FadeAlpha);
+                #endif
                 float gx = i.uv.x * 8.0;
                 float gy = -i.uv.y * GLASS_H;
                 float3 view = normalize(i.positionWS - _WorldSpaceCameraPos);
@@ -135,7 +139,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                     {
                         c = _FrameColor.rgb * 0.7h;
                     }
-                    return FbtLitPBR(i.positionWS, n, c, 0.5h, 0.6h, half3(0.0h, 0.0h, 0.0h), (half)_FadeAlpha, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, n, c, 0.5h, 0.6h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
                 }
                 else
                 {
@@ -251,7 +255,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                     float refl = clamp(fres + 0.3 * streak, 0.0, 0.9);
                     half3 albedo = _ReflectTint.rgb * (half)refl;
                     half3 emission = (half3)(col * (1.0 - refl) * _Glow);
-                    return FbtLitPBR(i.positionWS, n, albedo, 0.0h, 0.7h, emission, (half)_FadeAlpha, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, n, albedo, 0.0h, 0.7h, emission, 1.0h, i.fogFactor);
                 }
             }
             ENDHLSL

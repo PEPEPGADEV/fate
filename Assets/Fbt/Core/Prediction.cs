@@ -108,8 +108,10 @@ namespace Fbt.Core
             // World holds exactly the server's state at its tick until the replay below.
             Remote.Record(World, ownUnitId, now, state);
             World.SyncHistoryFrom(Remote, ownUnitId);
-            pending.RemoveAll(f => f.Seq <= ackSeq);
-            foreach (var frame in pending) Advance(frame);
+            int drop = 0;
+            while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
+            if (drop > 0) pending.RemoveRange(0, drop);
+            for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
             return true;
         }

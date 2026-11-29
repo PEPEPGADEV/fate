@@ -529,7 +529,7 @@ namespace Fbt.Core
                 return false;
             }
 
-            float stepSize = Cell * 0.125f;
+            float stepSize = Cell * 0.25f;
             int steps = Math.Max(1, (int)MathF.Ceiling(dist / stepSize));
             for (int i = 1; i <= steps; i++)
             {
@@ -563,6 +563,9 @@ namespace Fbt.Core
             CellOf(p.X, p.Y, out curCol, out curRow);
             if (Math.Abs(curCol - prevCol) > 1 || Math.Abs(curRow - prevRow) > 1) return false;
             if ((curCol != prevCol || curRow != prevRow) && !CanStepCells(prevCol, prevRow, curCol, curRow)) return false;
+            // Interior cell with all 8 neighbors open has zero wall or corner margins anywhere inside it.
+            if ((uint)curCol < (uint)Width && (uint)curRow < (uint)Height && stepMask[curRow * Width + curCol] == 0xFF)
+                return true;
             return IsWalkablePoint(p.X, p.Y);
         }
 

@@ -23,7 +23,13 @@ namespace Fbt.Core
 
         public static IkkiD Of(Unit unit)
         {
-            if (unit != null) foreach (var a in unit.Abilities) if (a is IkkiD d) return d;
+            if (unit == null) return null;
+            var list = unit.Abilities;
+            if (unit.Loadout == Loadouts.Ikki)
+                return list.Count > 9 ? list[9] as IkkiD : null;
+            if (unit.Loadout != null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is IkkiD d) return d;
             return null;
         }
 

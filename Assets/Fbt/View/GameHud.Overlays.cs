@@ -35,6 +35,21 @@ namespace Fbt.View
             projectedArcPoints.Clear();
             projectedZoneArcs.Clear();
             projectedZonePoints.Clear();
+            projectedClickRings.Clear();
+            projectedClickRingPoints.Clear();
+            projectedClickArrows.Clear();
+            projectedClickDots.Clear();
+
+            float dt = Time.unscaledDeltaTime;
+            for (int i = groundClicks.Count - 1; i >= 0; i--)
+            {
+                var pulse = groundClicks[i];
+                pulse.Age += dt;
+                if (pulse.Age >= pulse.Duration)
+                    groundClicks.RemoveAt(i);
+                else
+                    groundClicks[i] = pulse;
+            }
 
             if (cam != null && !LobbyBlocking)
             {
@@ -95,11 +110,16 @@ namespace Fbt.View
                     ProjectCircle(cam, cursorRingOrigin, cursorRingRadius, projectedCursorPoints);
                 if (hasHoverRing && hoverRingRadius > 0f)
                     ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);
+                if (groundClicks.Count > 0)
+                    ProjectGroundClicks(cam);
             }
 
             bool hasOverlay = projectedChevrons.Count > 0
                 || projectedArcs.Count > 0
                 || projectedZoneArcs.Count > 0
+                || projectedClickRings.Count > 0
+                || projectedClickArrows.Count > 0
+                || projectedClickDots.Count > 0
                 || projectedRoutePoints.Count >= 2
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
@@ -274,10 +294,45 @@ namespace Fbt.View
                 painter.Stroke();
             }
 
-            DrawPolyline(painter, projectedHoverPoints, hoverRingColor, 2.0f);
+            DrawPolyline(painter, projectedHoverPoints, hoverRingColor, 2.2f);
             DrawPolyline(painter, projectedCirclePoints, rangeCircleColor, 1.8f);
             DrawPolyline(painter, projectedCursorPoints, cursorRingColor, 2.0f);
             DrawPolyline(painter, projectedRoutePoints, new Color(1f, 0.82f, 0.28f, 0.88f), 2.6f);
+
+            for (int i = 0; i < projectedClickRings.Count; i++)
+            {
+                var arc = projectedClickRings[i];
+                if (arc.PointCount < 2) continue;
+                painter.lineWidth = arc.Width;
+                painter.strokeColor = arc.Color;
+                painter.BeginPath();
+                painter.MoveTo(projectedClickRingPoints[arc.StartIndex]);
+                for (int p = 1; p < arc.PointCount; p++)
+                    painter.LineTo(projectedClickRingPoints[arc.StartIndex + p]);
+                painter.Stroke();
+            }
+
+            for (int i = 0; i < projectedClickArrows.Count; i++)
+            {
+                var c = projectedClickArrows[i];
+                painter.lineWidth = c.Width > 0f ? c.Width : 2.2f;
+                painter.strokeColor = c.Color;
+                painter.BeginPath();
+                painter.MoveTo(c.Left);
+                painter.LineTo(c.Tip);
+                painter.LineTo(c.Right);
+                painter.Stroke();
+            }
+
+            for (int i = 0; i < projectedClickDots.Count; i++)
+            {
+                var d = projectedClickDots[i];
+                painter.fillColor = d.Color;
+                painter.BeginPath();
+                painter.Arc(d.Center, d.Radius, 0f, 360f);
+                painter.ClosePath();
+                painter.Fill();
+            }
 
             if (hasAimReticle && worldOverlay?.panel != null && !LobbyBlocking)
             {
@@ -302,6 +357,123 @@ namespace Fbt.View
             for (int i = 1; i < pts.Count; i++)
                 painter.LineTo(pts[i]);
             painter.Stroke();
+        }
+
+        void ProjectGroundClicks(Camera cam)
+        {
+            const float Diag = 0.70710678f;
+            for (int i = 0; i < groundClicks.Count; i++)
+            {
+                var pulse = groundClicks[i];
+                float p = Mathf.Clamp01(pulse.Age / Mathf.Max(0.01f, pulse.Duration));
+                float easeOut = 1f - (1f - p) * (1f - p);
+                float s = pulse.Scale;
+
+                bool attack = pulse.Kind == GroundClickKind.AttackMove;
+                var mainRgb = attack ? new Color(1.00f, 0.24f, 0.20f) : new Color(0.26f, 0.96f, 0.44f);
+                var coreRgb = attack ? new Color(1.00f, 0.84f, 0.80f) : new Color(0.80f, 1.00f, 0.85f);
+
+                // 1. Expanding terrain-hugging ripple ring.
+                float ringRadius = Mathf.Lerp(10f, 54f, easeOut) * s;
+                float ringAlpha = (1f - p) * (1f - p * 0.3f);
+                int startIdx = projectedClickRingPoints.Count;
+                float step = Mathf.PI * 2f / GroundClickRingSegments;
+                bool validRing = true;
+                for (int k = 0; k <= GroundClickRingSegments; k++)
+                {
+                    float a = k * step;
+                    var simPt = pulse.SimPos + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * ringRadius;
+                    if (!TryProjectPoint(cam, WorldScale.ToWorld(simPt) + Vector3.up * 0.03f, out var local))
+                    {
+                        validRing = false;
+                        break;
+                    }
+                    projectedClickRingPoints.Add(local);
+                }
+                if (validRing)
+                {
+                    int count = GroundClickRingSegments + 1;
+                    projectedClickRings.Add(new ProjectedArc
+                    {
+                        StartIndex = startIdx,
+                        PointCount = count,
+                        Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, ringAlpha * 0.36f),
+                        Width = 4.6f,
+                    });
+                    projectedClickRings.Add(new ProjectedArc
+                    {
+                        StartIndex = startIdx,
+                        PointCount = count,
+                        Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, ringAlpha * 0.92f),
+                        Width = 1.9f,
+                    });
+                }
+                else
+                {
+                    projectedClickRingPoints.RemoveRange(startIdx, projectedClickRingPoints.Count - startIdx);
+                }
+
+                // 2. Four 3D inward-and-downward converging MOBA click arrows.
+                var groundCenter = WorldScale.ToWorld(pulse.SimPos) + Vector3.up * 0.03f;
+                float arrowIn = Mathf.Clamp01(p / 0.12f);
+                float arrowOut = 1f - Mathf.SmoothStep(0.55f, 1f, p);
+                float arrowAlpha = arrowIn * arrowOut;
+                if (arrowAlpha > 0.01f)
+                {
+                    float rTip = Mathf.Lerp(0.54f, 0.06f, easeOut) * s;
+                    float hTip = Mathf.Lerp(0.30f, 0.03f, easeOut) * s;
+                    float wingRadial = rTip + 0.18f * s;
+                    float wingHeight = hTip + 0.14f * s;
+                    float wingSide = 0.12f * s;
+
+                    for (int dir = 0; dir < 4; dir++)
+                    {
+                        float dx = (dir == 0 || dir == 3) ? Diag : -Diag;
+                        float dz = (dir == 0 || dir == 1) ? Diag : -Diag;
+                        var radial = new Vector3(dx, 0f, dz);
+                        var tangent = new Vector3(-dz, 0f, dx);
+
+                        var tipW = groundCenter + radial * rTip + Vector3.up * hTip;
+                        var wingBase = groundCenter + radial * wingRadial + Vector3.up * wingHeight;
+                        var leftW = wingBase - tangent * wingSide;
+                        var rightW = wingBase + tangent * wingSide;
+
+                        if (TryProjectPoint(cam, tipW, out var tip)
+                            && TryProjectPoint(cam, leftW, out var left)
+                            && TryProjectPoint(cam, rightW, out var right))
+                        {
+                            projectedClickArrows.Add(new ProjectedChevron
+                            {
+                                Left = left,
+                                Tip = tip,
+                                Right = right,
+                                Color = new Color(0.02f, 0.04f, 0.03f, arrowAlpha * 0.65f),
+                                Width = 4.4f,
+                            });
+                            projectedClickArrows.Add(new ProjectedChevron
+                            {
+                                Left = left,
+                                Tip = tip,
+                                Right = right,
+                                Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, arrowAlpha * 0.96f),
+                                Width = 2.2f,
+                            });
+                        }
+                    }
+                }
+
+                // 3. Brief center impact dot flash.
+                if (p < 0.45f && TryProjectPoint(cam, groundCenter, out var centerLocal))
+                {
+                    float dotT = 1f - p / 0.45f;
+                    projectedClickDots.Add(new ProjectedClickDot
+                    {
+                        Center = centerLocal,
+                        Radius = Mathf.Lerp(1.6f, 4.4f, dotT) * s,
+                        Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, dotT * 0.95f),
+                    });
+                }
+            }
         }
 
     }

@@ -3,8 +3,8 @@ using UnityEngine;
 namespace Fbt.View
 {
     /// <summary>
-    /// Editable per-tree tint applied via MaterialPropertyBlock so all arena trees share one GPU-instanced material.
-    /// Alpha = 0 marks sakura blossoms in FuyukiLeaf.shader.
+    /// Editable per-tree tint applied via MaterialPropertyBlock when rendered standalone; skipped with zero cost
+    /// when pre-baked into spatial foliage chunks (renderer disabled). Alpha = 0 marks sakura blossoms.
     /// </summary>
     [ExecuteAlways]
     public sealed class FuyukiTreeInstance : MonoBehaviour
@@ -40,18 +40,25 @@ namespace Fbt.View
         {
             if (foliageRenderer == null)
             {
-                var renderers = GetComponentsInChildren<Renderer>(true);
-                foreach (var r in renderers)
+#if UNITY_EDITOR
+                if (!Application.isPlaying)
                 {
-                    var mat = r.sharedMaterial;
-                    if (mat != null && mat.shader != null && mat.shader.name == "Fbt/Map/FuyukiLeaf")
+                    var renderers = GetComponentsInChildren<Renderer>(true);
+                    foreach (var r in renderers)
                     {
-                        foliageRenderer = r;
-                        break;
+                        var mat = r.sharedMaterial;
+                        if (mat != null && mat.shader != null && mat.shader.name == "Fbt/Map/FuyukiLeaf")
+                        {
+                            foliageRenderer = r;
+                            break;
+                        }
                     }
                 }
+#endif
+                if (foliageRenderer == null) return;
             }
-            if (foliageRenderer == null) return;
+            if (!foliageRenderer.enabled) return;
+
             block ??= new MaterialPropertyBlock();
             foliageRenderer.GetPropertyBlock(block);
             block.SetColor(InstanceColorId, tint);

@@ -1,0 +1,259 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Renders a MOBA-style screen-space silhouette outline and subtle inner rim around the currently
+    /// hovered unit (red for enemies, green for allies). Skips both RenderGraph passes with zero cost
+    /// when no unit is hovered, and scissors the composite blit tightly to the unit's screen bounds.
+    /// </summary>
+    public sealed class HoverOutlineRenderFeature : ScriptableRendererFeature
+    {
+        static readonly int IdHoverColor = Shader.PropertyToID("_HoverColor");
+        static readonly int IdHoverTexelSize = Shader.PropertyToID("_HoverTexelSize");
+        static readonly int IdHoverOutlineWidth = Shader.PropertyToID("_HoverOutlineWidth");
+        static readonly int IdHoverUseDepth = Shader.PropertyToID("_HoverUseDepth");
+        static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
+
+        static Renderer[] targetRenderers;
+        static Renderer skipRenderer;
+        static Color targetColor;
+        static bool hasTarget;
+
+        [SerializeField] Shader outlineShader;
+        [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
+
+        Material material;
+        Pass pass;
+
+        internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
+        {
+            if (renderers == null || renderers.Length == 0)
+            {
+                Clear();
+                return;
+            }
+            targetRenderers = renderers;
+            skipRenderer = skip;
+            targetColor = color;
+            hasTarget = true;
+        }
+
+        internal static void Clear()
+        {
+            hasTarget = false;
+            targetRenderers = null;
+            skipRenderer = null;
+        }
+
+        internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
+
+        sealed class Pass : ScriptableRenderPass
+        {
+            readonly List<Renderer> drawList = new List<Renderer>(8);
+            readonly List<Material> matScratch = new List<Material>(8);
+
+            sealed class MaskData
+            {
+                public List<Renderer> Renderers;
+                public List<Material> MatScratch;
+                public Material Material;
+                public bool UseDepth;
+            }
+
+            sealed class CompositeData
+            {
+                public TextureHandle Mask;
+                public Material Material;
+                public Color Color;
+                public Vector4 TexelSize;
+                public float OutlineWidth;
+                public bool UseScissor;
+                public Rect ScissorRect;
+            }
+
+            public Material Material;
+            public float OutlineWidth = 3.0f;
+
+            static bool TryComputeScissorRect(Camera cam, List<Renderer> renderers, int width, int height, int padPx, out Rect scissor)
+            {
+                Bounds wb = renderers[0].bounds;
+                for (int i = 1; i < renderers.Count; i++)
+                    wb.Encapsulate(renderers[i].bounds);
+
+                Vector3 c = wb.center;
+                Vector3 e = wb.extents;
+                float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+                float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+                bool anyInFront = false;
+
+                for (int mask = 0; mask < 8; mask++)
+                {
+                    Vector3 corner = new Vector3(
+                        c.x + ((mask & 1) != 0 ? e.x : -e.x),
+                        c.y + ((mask & 2) != 0 ? e.y : -e.y),
+                        c.z + ((mask & 4) != 0 ? e.z : -e.z));
+                    Vector3 sp = cam.WorldToViewportPoint(corner);
+                    if (sp.z <= 0f)
+                    {
+                        scissor = default;
+                        return false;
+                    }
+                    anyInFront = true;
+                    float px = sp.x * width;
+                    float py = sp.y * height;
+                    if (px < minX) minX = px;
+                    if (px > maxX) maxX = px;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
+                }
+
+                if (!anyInFront)
+                {
+                    scissor = default;
+                    return false;
+                }
+
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(minX) - padPx, 0, width);
+                int y0 = Mathf.Clamp(Mathf.FloorToInt(minY) - padPx, 0, height);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt(maxX) + padPx, 0, width);
+                int y1 = Mathf.Clamp(Mathf.CeilToInt(maxY) + padPx, 0, height);
+                scissor = new Rect(x0, y0, Mathf.Max(0, x1 - x0), Mathf.Max(0, y1 - y0));
+                return true;
+            }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                if (!hasTarget || targetRenderers == null || Material == null) return;
+
+                drawList.Clear();
+                for (int i = 0; i < targetRenderers.Length; i++)
+                {
+                    var r = targetRenderers[i];
+                    if (r != null && r != skipRenderer && r.enabled && r.gameObject.activeInHierarchy)
+                        drawList.Add(r);
+                }
+                if (drawList.Count == 0) return;
+
+                var cameraData = frameData.Get<UniversalCameraData>();
+                int rtW = Mathf.Max(1, cameraData.cameraTargetDescriptor.width);
+                int rtH = Mathf.Max(1, cameraData.cameraTargetDescriptor.height);
+                float scaledWidth = OutlineWidth * Mathf.Clamp(rtH / 1080f, 0.75f, 1.75f);
+                int padPx = Mathf.CeilToInt(scaledWidth) + 6;
+
+                Rect scissorRect = default;
+                bool hasScissor = cameraData.camera != null
+                    && TryComputeScissorRect(cameraData.camera, drawList, rtW, rtH, padPx, out scissorRect);
+                if (hasScissor && (scissorRect.width <= 0f || scissorRect.height <= 0f))
+                    return;
+
+                var resources = frameData.Get<UniversalResourceData>();
+                var desc = cameraData.cameraTargetDescriptor;
+                desc.depthBufferBits = 0;
+                desc.msaaSamples = 1;
+                desc.bindMS = false;
+                desc.graphicsFormat = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UNorm, GraphicsFormatUsage.Render)
+                    ? GraphicsFormat.R8_UNorm
+                    : GraphicsFormat.R8G8B8A8_UNorm;
+
+                var maskTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtHoverMask", true, FilterMode.Bilinear);
+                bool useDepth = resources.cameraDepthTexture.IsValid();
+
+                using (var builder = renderGraph.AddRasterRenderPass<MaskData>("Fbt Hover Mask", out var data))
+                {
+                    data.Renderers = drawList;
+                    data.MatScratch = matScratch;
+                    data.Material = Material;
+                    data.UseDepth = useDepth;
+                    builder.SetRenderAttachment(maskTex, 0, AccessFlags.Write);
+                    if (useDepth)
+                        builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((MaskData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.ClearRenderTarget(false, true, Color.clear);
+                        ctx.cmd.SetGlobalFloat(IdHoverUseDepth, d.UseDepth ? 1f : 0f);
+                        for (int i = 0; i < d.Renderers.Count; i++)
+                        {
+                            var r = d.Renderers[i];
+                            if (r == null) continue;
+                            r.GetSharedMaterials(d.MatScratch);
+                            int subCount = Mathf.Max(1, d.MatScratch.Count);
+                            for (int s = 0; s < subCount; s++)
+                                ctx.cmd.DrawRenderer(r, d.Material, s, 0);
+                        }
+                    });
+                }
+
+                float w = rtW;
+                float h = rtH;
+
+                using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt Hover Outline", out var data))
+                {
+                    data.Mask = maskTex;
+                    data.Material = Material;
+                    data.Color = targetColor;
+                    data.TexelSize = new Vector4(1f / w, 1f / h, w, h);
+                    data.OutlineWidth = scaledWidth;
+                    data.UseScissor = hasScissor;
+                    data.ScissorRect = scissorRect;
+                    builder.UseTexture(maskTex, AccessFlags.Read);
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.SetGlobalColor(IdHoverColor, d.Color);
+                        ctx.cmd.SetGlobalVector(IdHoverTexelSize, d.TexelSize);
+                        ctx.cmd.SetGlobalFloat(IdHoverOutlineWidth, d.OutlineWidth);
+                        if (d.UseScissor) ctx.cmd.EnableScissorRect(d.ScissorRect);
+                        Blitter.BlitTexture(ctx.cmd, d.Mask, FullBlitScaleBias, d.Material, 1);
+                        if (d.UseScissor) ctx.cmd.DisableScissorRect();
+                    });
+                }
+            }
+        }
+
+        public override void Create()
+        {
+            if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
+            if (outlineShader != null && material == null)
+                material = CoreUtils.CreateEngineMaterial(outlineShader);
+            pass = new Pass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingOpaques,
+                Material = material,
+                OutlineWidth = outlineWidth,
+            };
+        }
+
+        public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
+        {
+            if (!HasActiveTarget) return;
+            if (renderingData.cameraData.cameraType != CameraType.Game) return;
+            if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
+            if (material == null)
+            {
+                if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
+                if (outlineShader == null) return;
+                material = CoreUtils.CreateEngineMaterial(outlineShader);
+            }
+            pass.Material = material;
+            pass.OutlineWidth = outlineWidth;
+            pass.ConfigureInput(ScriptableRenderPassInput.Depth);
+            renderer.EnqueuePass(pass);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            CoreUtils.Destroy(material);
+            material = null;
+        }
+    }
+}

@@ -66,7 +66,7 @@ Shader "Fbt/Map/WaterSimple"
                 float glance = pow(1.0 - saturate(dot(nWS, viewDir)), 3.0);
                 half3 albedo = lerp(_Deep.rgb, _Shallow.rgb, (half)(0.55 + 0.45 * first.y));
                 half alpha = lerp((half)_Opacity, 0.95h, (half)glance);
-                return FbtLitPBR(i.positionWS, nWS, albedo, 0.0h, 0.92h, half3(0.0h, 0.0h, 0.0h), alpha, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, 0.0h, 0.92h, half3(0.0h, 0.0h, 0.0h), alpha, i.fogFactor);
             }
             ENDHLSL
         }

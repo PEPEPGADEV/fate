@@ -247,6 +247,8 @@ namespace Fbt.View
             }
         }
 
+        static readonly ActionBinding[] AllActionBindings = (ActionBinding[])Enum.GetValues(typeof(ActionBinding));
+
         string ClearConflicts(InputBind incoming, int excludeSlot = -1, ActionBinding? excludeAction = null, int excludeItemSlot = -1)
         {
             for (int i = 0; i < SlotCount; i++)
@@ -263,8 +265,9 @@ namespace Fbt.View
                 setString(KeyItemBindStrPrefix + i, "");
                 return GetItemSlotLabel(i);
             }
-            foreach (ActionBinding a in Enum.GetValues(typeof(ActionBinding)))
+            for (int i = 0; i < AllActionBindings.Length; i++)
             {
+                var a = AllActionBindings[i];
                 if (excludeAction == a || GetActionBind(a) != incoming) continue;
                 WriteActionBind(a, InputBind.Empty);
                 return GetActionLabel(a);
@@ -288,8 +291,9 @@ namespace Fbt.View
                 setString(KeyItemBindStrPrefix + i, displaced.ToString());
                 return;
             }
-            foreach (ActionBinding a in Enum.GetValues(typeof(ActionBinding)))
+            for (int i = 0; i < AllActionBindings.Length; i++)
             {
+                var a = AllActionBindings[i];
                 if (excludeAction == a || GetActionBind(a) != incoming) continue;
                 WriteActionBind(a, displaced);
                 return;

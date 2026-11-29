@@ -636,12 +636,7 @@ namespace Fbt.View
             for (int e = effects.Count - 1; e >= 0; e--)
             {
                 var effect = effects[e];
-                if (effect.Destroyed)
-                {
-                    RecycleEffect(effect);
-                    effects.RemoveAt(e);
-                    continue;
-                }
+                if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
                 // Created by ChatGPT/Codex: CP0 follows the current sword/hit-location pose before particles step.
                 if (effect.Attachment != null)
                 {
@@ -653,18 +648,21 @@ namespace Fbt.View
                 {
                     var def = effect.System.Definition;
                     if (def.NeedsMainThreadStep) mainThreadStep.Add(effect);
-                    else
-                    {
-                        if (def.UsesControlPointModel) SnapshotBoundModels(effect.System);
-                        parallelStep.Add(effect);
-                    }
+                    else { if (def.UsesControlPointModel) SnapshotBoundModels(effect.System); parallelStep.Add(effect); }
                 }
             }
 
             if (dt > 0f)
             {
                 currentStepDt = dt;
-                if (parallelStep.Count >= 4) RunParallel(ParallelJob.Step, parallelStep.Count, 1);
+                int parallelParticles = 0;
+                for (int i = 0; i < parallelStep.Count && parallelParticles < 96; i++)
+                {
+                    var sys = parallelStep[i].System;
+                    parallelParticles += sys.Particles.Count;
+                    for (int c = 0; c < sys.Children.Count; c++) parallelParticles += sys.Children[c].Particles.Count;
+                }
+                if (parallelStep.Count >= 4 && parallelParticles >= 96) RunParallel(ParallelJob.Step, parallelStep.Count, 1);
                 else for (int i = 0; i < parallelStep.Count; i++) StepParallelAt(i);
 
                 for (int i = 0; i < snapshottedModels.Count; i++) snapshottedModels[i].EndFrame();

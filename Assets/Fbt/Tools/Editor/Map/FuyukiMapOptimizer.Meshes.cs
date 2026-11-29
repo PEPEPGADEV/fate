@@ -1,0 +1,753 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Fbt.View;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Fbt.Tools
+{
+    public static partial class FuyukiMapOptimizer
+    {
+        struct QuantKey : IEquatable<QuantKey>
+        {
+            public readonly int Px, Py, Pz, Nx, Ny, Nz, U0x, U0y, U1x, U1y, U2x, U2y;
+            public QuantKey(Vector3 p, Vector3 n, Vector2 uv0, Vector4 p1, Vector4 p2)
+            {
+                Px = Mathf.RoundToInt(p.x * 2000f);
+                Py = Mathf.RoundToInt(p.y * 2000f);
+                Pz = Mathf.RoundToInt(p.z * 2000f);
+                Nx = Mathf.RoundToInt(n.x * 256f);
+                Ny = Mathf.RoundToInt(n.y * 256f);
+                Nz = Mathf.RoundToInt(n.z * 256f);
+                U0x = Mathf.RoundToInt(uv0.x * 2048f);
+                U0y = Mathf.RoundToInt(uv0.y * 2048f);
+                U1x = Mathf.RoundToInt((p1.x * 3f + p1.y * 5f + p1.z * 7f + p1.w * 11f) * 512f);
+                U1y = Mathf.RoundToInt(p1.w * 512f);
+                U2x = Mathf.RoundToInt((p2.x * 3f + p2.y * 5f + p2.z * 7f) * 256f);
+                U2y = Mathf.RoundToInt(p2.w * 512f);
+            }
+
+            public bool Equals(QuantKey o) =>
+                Px == o.Px && Py == o.Py && Pz == o.Pz
+                && Nx == o.Nx && Ny == o.Ny && Nz == o.Nz
+                && U0x == o.U0x && U0y == o.U0y
+                && U1x == o.U1x && U1y == o.U1y
+                && U2x == o.U2x && U2y == o.U2y;
+
+            public override bool Equals(object obj) => obj is QuantKey o && Equals(o);
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = Px * 73856093 ^ Py * 19349663 ^ Pz * 83492791;
+                    h = (h * 397) ^ (Nx * 31 + Ny * 17 + Nz);
+                    h = (h * 397) ^ (U0x * 31 + U0y);
+                    h = (h * 397) ^ (U1x * 31 + U2x);
+                    return h;
+                }
+            }
+        }
+
+        sealed class SubmeshAccum
+        {
+            public Material Material;
+            public bool IsPalette;
+            public readonly List<Vector3> Pos = new List<Vector3>();
+            public readonly List<Vector3> Nrm = new List<Vector3>();
+            public readonly List<Vector4> Tan = new List<Vector4>();
+            public readonly List<Vector2> Uv0 = new List<Vector2>();
+            public readonly List<Vector4> Pal1 = new List<Vector4>();
+            public readonly List<Vector4> Pal2 = new List<Vector4>();
+            public readonly List<int> Tris = new List<int>();
+            public readonly Dictionary<QuantKey, int> WeldMap = new Dictionary<QuantKey, int>();
+
+            public int AddWelded(Vector3 p, Vector3 n, Vector4 t, Vector2 uv0, Vector4 pal1, Vector4 pal2)
+            {
+                var key = new QuantKey(p, n, uv0, pal1, pal2);
+                if (WeldMap.TryGetValue(key, out int idx)) return idx;
+                idx = Pos.Count;
+                Pos.Add(p);
+                Nrm.Add(n);
+                Tan.Add(t);
+                Uv0.Add(uv0);
+                if (IsPalette) { Pal1.Add(pal1); Pal2.Add(pal2); }
+                WeldMap[key] = idx;
+                return idx;
+            }
+        }
+
+        sealed class TreeSubAccum
+        {
+            public Material Material;
+            public bool IsLeaf;
+            public readonly List<Vector3> Pos = new List<Vector3>();
+            public readonly List<Vector3> Nrm = new List<Vector3>();
+            public readonly List<Vector2> Uv0 = new List<Vector2>();
+            public readonly List<Vector2> Uv1 = new List<Vector2>();
+            public readonly List<Vector4> Uv2 = new List<Vector4>();
+            public readonly List<Vector4> Uv3 = new List<Vector4>();
+            public readonly List<Color> Col = new List<Color>();
+            public readonly List<int> Tris = new List<int>();
+        }
+
+        static void OptimizeLayerBuildingsAndMegaMeshes(
+            string prefabPath,
+            FuyukiOrigBindings bindings,
+            Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
+            Material paletteMat,
+            Action<Mesh> registerMesh,
+            ref int mergedBuildings,
+            ref int savedSubmeshes,
+            ref int megaChunks)
+        {
+            if (!File.Exists(prefabPath)) return;
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                var chunkRoot = new GameObject($"{root.name}{OptChunkContainerSuffix}");
+                chunkRoot.transform.SetParent(root.transform, false);
+
+                var meshCache = new Dictionary<string, (Mesh mesh, Material[] mats)>(StringComparer.Ordinal);
+                var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+
+                foreach (var mr in renderers)
+                {
+                    if (mr == null || mr.transform.IsChildOf(chunkRoot.transform)) continue;
+                    var mf = mr.GetComponent<MeshFilter>();
+                    if (mf == null || mf.sharedMesh == null) continue;
+
+                    string nm = mr.gameObject.name;
+                    if (ChunkedMegaMeshNames.Contains(nm))
+                    {
+                        if (!mr.gameObject.activeInHierarchy) continue;
+                        ShadowCastingMode shMode = nm == "poles_and_wires" ? ShadowCastingMode.Off : mr.shadowCastingMode;
+                        megaChunks += BuildSpatialChunksForMegaMesh(
+                            mr, mf.sharedMesh, chunkRoot.transform, 24f, shMode, glowMap, paletteMat, registerMesh);
+                        mr.enabled = false;
+                        continue;
+                    }
+
+                    var mats = mr.sharedMaterials;
+                    if (mats.Length <= 1) continue;
+
+                    int mergeableCount = 0;
+                    for (int i = 0; i < mats.Length; i++)
+                        if (IsMergeablePaletteMaterial(mats[i])) mergeableCount++;
+
+                    var uniqMats = new HashSet<Material>(mats);
+                    if (mergeableCount < 2 && uniqMats.Count == mats.Length) continue;
+
+                    bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                    {
+                        PrefabPath = prefabPath,
+                        TransformPath = GetRelativePath(root.transform, mr.transform),
+                        OrigMesh = mf.sharedMesh,
+                        OrigMaterials = mats,
+                        OrigShadow = mr.shadowCastingMode,
+                    });
+
+                    var sigSb = new System.Text.StringBuilder(mf.sharedMesh.name);
+                    for (int i = 0; i < mats.Length; i++)
+                        sigSb.Append('|').Append(mats[i] != null ? mats[i].GetInstanceID() : 0);
+                    string cacheKey = sigSb.ToString();
+
+                    if (!meshCache.TryGetValue(cacheKey, out var built))
+                    {
+                        built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, $"{mf.sharedMesh.name}__opt");
+                        registerMesh(built.mesh);
+                        meshCache[cacheKey] = built;
+                    }
+
+                    savedSubmeshes += mats.Length - built.mats.Length;
+                    mergedBuildings++;
+                    mf.sharedMesh = built.mesh;
+                    mr.sharedMaterials = built.mats;
+                }
+
+                if (chunkRoot.transform.childCount == 0)
+                    UnityEngine.Object.DestroyImmediate(chunkRoot);
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        static (Mesh mesh, Material[] mats) MergeMeshSubmeshes(
+            Mesh src,
+            Material[] srcMats,
+            Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
+            Material paletteMat,
+            string outName)
+        {
+            var srcPos = src.vertices;
+            var srcNrm = src.normals;
+            var srcTan = src.tangents;
+            var srcUv0 = src.uv;
+            bool hasNrm = srcNrm != null && srcNrm.Length == srcPos.Length;
+            bool hasTan = srcTan != null && srcTan.Length == srcPos.Length;
+            bool hasUv0 = srcUv0 != null && srcUv0.Length == srcPos.Length;
+
+            var accums = new List<SubmeshAccum>();
+            SubmeshAccum palAccum = null;
+            var matToAccum = new Dictionary<Material, SubmeshAccum>();
+
+            int subCount = Mathf.Min(src.subMeshCount, srcMats.Length);
+            for (int s = 0; s < subCount; s++)
+            {
+                var m = srcMats[s];
+                if (m == null) continue;
+                bool isPal = IsMergeablePaletteMaterial(m);
+                SubmeshAccum acc;
+                Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
+                if (isPal)
+                {
+                    GetPaletteVectors(m, glowMap, out pal1, out pal2);
+                    if (palAccum == null)
+                    {
+                        palAccum = new SubmeshAccum { Material = paletteMat, IsPalette = true };
+                        accums.Add(palAccum);
+                    }
+                    acc = palAccum;
+                }
+                else if (!matToAccum.TryGetValue(m, out acc))
+                {
+                    acc = new SubmeshAccum { Material = m, IsPalette = false };
+                    matToAccum[m] = acc;
+                    accums.Add(acc);
+                }
+
+                var tris = src.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int vi = tris[t + k];
+                        Vector3 p = srcPos[vi];
+                        Vector3 n = hasNrm ? srcNrm[vi] : Vector3.up;
+                        Vector4 tg = hasTan ? srcTan[vi] : new Vector4(1f, 0f, 0f, 1f);
+                        Vector2 u0 = hasUv0 ? srcUv0[vi] : Vector2.zero;
+                        acc.Tris.Add(acc.AddWelded(p, n, tg, u0, pal1, pal2));
+                    }
+                }
+            }
+
+            return PackAccumsToMesh(accums, outName, hasTan);
+        }
+
+        static int BuildSpatialChunksForMegaMesh(
+            MeshRenderer srcMr,
+            Mesh src,
+            Transform chunkRoot,
+            float cellMeters,
+            ShadowCastingMode shadowMode,
+            Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
+            Material paletteMat,
+            Action<Mesh> registerMesh)
+        {
+            var xf = srcMr.transform.localToWorldMatrix;
+            var srcPos = src.vertices;
+            var srcNrm = src.normals;
+            var srcTan = src.tangents;
+            var srcUv0 = src.uv;
+            var srcUv1 = src.uv2;
+            var srcCol = src.colors;
+
+            bool hasNrm = srcNrm != null && srcNrm.Length == srcPos.Length;
+            bool hasTan = srcTan != null && srcTan.Length == srcPos.Length;
+            bool hasUv0 = srcUv0 != null && srcUv0.Length == srcPos.Length;
+            bool hasExtra = (srcUv1 != null && srcUv1.Length == srcPos.Length) || (srcCol != null && srcCol.Length == srcPos.Length);
+
+            var mats = srcMr.sharedMaterials;
+            int subCount = Mathf.Min(src.subMeshCount, mats.Length);
+            var cellAccums = new Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)>();
+
+            for (int s = 0; s < subCount; s++)
+            {
+                var m = mats[s];
+                if (m == null) continue;
+                bool isPal = !hasExtra && IsMergeablePaletteMaterial(m);
+                Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
+                if (isPal) GetPaletteVectors(m, glowMap, out pal1, out pal2);
+
+                var tris = src.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    Vector3 w0 = xf.MultiplyPoint3x4(srcPos[i0]);
+                    Vector3 w1 = xf.MultiplyPoint3x4(srcPos[i1]);
+                    Vector3 w2 = xf.MultiplyPoint3x4(srcPos[i2]);
+                    Vector3 center = (w0 + w1 + w2) * (1f / 3f);
+                    var cellKey = (Mathf.FloorToInt(center.x / cellMeters), Mathf.FloorToInt(center.z / cellMeters));
+
+                    if (!cellAccums.TryGetValue(cellKey, out var bucket))
+                        bucket = (new List<SubmeshAccum>(), null, new Dictionary<Material, SubmeshAccum>());
+
+                    SubmeshAccum acc;
+                    if (isPal)
+                    {
+                        if (bucket.pal == null)
+                        {
+                            bucket.pal = new SubmeshAccum { Material = paletteMat, IsPalette = true };
+                            bucket.list.Add(bucket.pal);
+                        }
+                        acc = bucket.pal;
+                    }
+                    else if (!bucket.byMat.TryGetValue(m, out acc))
+                    {
+                        acc = new SubmeshAccum { Material = m, IsPalette = false };
+                        bucket.byMat[m] = acc;
+                        bucket.list.Add(acc);
+                    }
+                    cellAccums[cellKey] = bucket;
+
+                    int[] idx3 = { i0, i1, i2 };
+                    Vector3[] w3 = { w0, w1, w2 };
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int vi = idx3[k];
+                        Vector3 wn = hasNrm ? xf.MultiplyVector(srcNrm[vi]).normalized : Vector3.up;
+                        Vector4 wtg = hasTan
+                            ? new Vector4(xf.MultiplyVector(srcTan[vi]).normalized.x, xf.MultiplyVector(srcTan[vi]).normalized.y, xf.MultiplyVector(srcTan[vi]).normalized.z, srcTan[vi].w)
+                            : new Vector4(1f, 0f, 0f, 1f);
+                        Vector2 u0 = hasUv0 ? srcUv0[vi] : Vector2.zero;
+                        acc.Tris.Add(acc.AddWelded(w3[k], wn, wtg, u0, pal1, pal2));
+                    }
+                }
+            }
+
+            int created = 0;
+            foreach (var kv in cellAccums)
+            {
+                string mName = $"{srcMr.gameObject.name}_c{kv.Key.cx}_{kv.Key.cz}__opt";
+                var (mesh, outMats) = PackAccumsToMesh(kv.Value.list, mName, hasTan);
+                registerMesh(mesh);
+
+                var go = new GameObject(mName);
+                go.transform.SetParent(chunkRoot, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = outMats;
+                mr.shadowCastingMode = shadowMode;
+                mr.receiveShadows = srcMr.receiveShadows;
+                var role = go.AddComponent<MapSurfaceRole>();
+                role.Role = MapSurfaceKind.Ignored;
+                role.IsOccluder = false;
+                created++;
+            }
+            return created;
+        }
+
+        static (Mesh mesh, Material[] mats) PackAccumsToMesh(List<SubmeshAccum> accums, string name, bool includeTangents)
+        {
+            int totalVerts = 0;
+            bool anyPal = false;
+            foreach (var a in accums)
+            {
+                totalVerts += a.Pos.Count;
+                if (a.IsPalette) anyPal = true;
+            }
+
+            var pos = new List<Vector3>(totalVerts);
+            var nrm = new List<Vector3>(totalVerts);
+            var tan = includeTangents ? new List<Vector4>(totalVerts) : null;
+            var uv0 = new List<Vector2>(totalVerts);
+            var pal1 = anyPal ? new List<Vector4>(totalVerts) : null;
+            var pal2 = anyPal ? new List<Vector4>(totalVerts) : null;
+            var outMats = new Material[accums.Count];
+
+            var mesh = new Mesh { name = name };
+            if (totalVerts > 65535) mesh.indexFormat = IndexFormat.UInt32;
+
+            var subTris = new int[accums.Count][];
+            int vBase = 0;
+            for (int s = 0; s < accums.Count; s++)
+            {
+                var a = accums[s];
+                outMats[s] = a.Material;
+                int vc = a.Pos.Count;
+                pos.AddRange(a.Pos);
+                nrm.AddRange(a.Nrm);
+                if (includeTangents) tan.AddRange(a.Tan);
+                uv0.AddRange(a.Uv0);
+                if (anyPal)
+                {
+                    if (a.IsPalette) { pal1.AddRange(a.Pal1); pal2.AddRange(a.Pal2); }
+                    else for (int i = 0; i < vc; i++) { pal1.Add(Vector4.one); pal2.Add(Vector4.zero); }
+                }
+
+                var tArr = new int[a.Tris.Count];
+                for (int i = 0; i < tArr.Length; i++) tArr[i] = a.Tris[i] + vBase;
+                subTris[s] = tArr;
+                vBase += vc;
+            }
+
+            mesh.SetVertices(pos);
+            mesh.SetNormals(nrm);
+            if (includeTangents) mesh.SetTangents(tan);
+            mesh.SetUVs(0, uv0);
+            if (anyPal) { mesh.SetUVs(1, pal1); mesh.SetUVs(2, pal2); }
+            mesh.subMeshCount = accums.Count;
+            for (int s = 0; s < accums.Count; s++)
+                mesh.SetTriangles(subTris[s], s, calculateBounds: false);
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(false);
+            return (mesh, outMats);
+        }
+
+        static int OptimizeArenaTreesPrefab(
+            string prefabPath,
+            Material barkChunkMat,
+            Dictionary<Material, Material> leafChunkMats,
+            Action<Mesh> registerMesh)
+        {
+            if (!File.Exists(prefabPath)) return 0;
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                var trees = new List<(MeshRenderer mr, Mesh mesh, Color tint)>();
+                foreach (var tr in root.GetComponentsInChildren<FuyukiTreeInstance>(true))
+                {
+                    if (!tr.gameObject.activeInHierarchy) continue;
+                    var mr = tr.GetComponent<MeshRenderer>();
+                    var mf = tr.GetComponent<MeshFilter>();
+                    if (mr == null || mf == null || mf.sharedMesh == null) continue;
+                    mr.enabled = true;
+                    trees.Add((mr, mf.sharedMesh, tr.Tint));
+                }
+
+                var chunkRoot = new GameObject($"Trees{OptChunkContainerSuffix}");
+                chunkRoot.transform.SetParent(root.transform, false);
+                int created = BakeTreeInstancesIntoChunks(
+                    trees, chunkRoot.transform, 24f, ShadowCastingMode.On, "ArenaTrees", barkChunkMat, leafChunkMats, registerMesh);
+
+                foreach (var (mr, _, _) in trees)
+                {
+                    mr.SetPropertyBlock(null);
+                    mr.enabled = false;
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                return created;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        static int OptimizeOutskirtsPortPrefab(
+            string prefabPath,
+            FuyukiOrigBindings bindings,
+            Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
+            Material paletteMat,
+            Material barkChunkMat,
+            Dictionary<Material, Material> leafChunkMats,
+            Action<Mesh> registerMesh,
+            ref int mergedBuildings,
+            ref int savedSubmeshes)
+        {
+            if (!File.Exists(prefabPath)) return 0;
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                var chunkRoot = new GameObject($"OutskirtsPort{OptChunkContainerSuffix}");
+                chunkRoot.transform.SetParent(root.transform, false);
+                int created = 0;
+
+                var outTrees = new List<(MeshRenderer mr, Mesh mesh, Color tint)>();
+                var disableContainers = new HashSet<GameObject>();
+                foreach (var tr in root.GetComponentsInChildren<FuyukiTreeInstance>(true))
+                {
+                    if (!tr.gameObject.activeInHierarchy) continue;
+                    var mr = tr.GetComponent<MeshRenderer>();
+                    var mf = tr.GetComponent<MeshFilter>();
+                    if (mr == null || mf == null || mf.sharedMesh == null) continue;
+
+                    bool hasLeaf = false;
+                    foreach (var m in mr.sharedMaterials)
+                        if (m != null && m.shader != null && m.shader.name == "Fbt/Map/FuyukiLeaf") { hasLeaf = true; break; }
+
+                    if (hasLeaf)
+                    {
+                        outTrees.Add((mr, mf.sharedMesh, tr.Tint));
+                        if (tr.transform.parent != null && tr.transform.parent.name.StartsWith("outskirts_trees_", StringComparison.Ordinal))
+                            disableContainers.Add(tr.transform.parent.gameObject);
+                    }
+                }
+                created += BakeTreeInstancesIntoChunks(
+                    outTrees, chunkRoot.transform, 40f, ShadowCastingMode.Off, "OutskirtsTrees", barkChunkMat, leafChunkMats, registerMesh);
+                foreach (var go in disableContainers) go.SetActive(false);
+
+                var portGroups = new[] { "Tetrapods", "Containers" };
+                var portCellAccums = new Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)>();
+                foreach (Transform ch in root.GetComponentsInChildren<Transform>(true))
+                {
+                    if (Array.IndexOf(portGroups, ch.name) < 0) continue;
+                    foreach (var mr in ch.GetComponentsInChildren<MeshRenderer>(false))
+                    {
+                        var mf = mr.GetComponent<MeshFilter>();
+                        if (mf == null || mf.sharedMesh == null) continue;
+                        AccumRendererIntoCells(mr, mf.sharedMesh, 32f, glowMap, paletteMat, portCellAccums);
+                    }
+                    ch.gameObject.SetActive(false);
+                }
+                foreach (var kv in portCellAccums)
+                {
+                    string mName = $"PortInst_c{kv.Key.cx}_{kv.Key.cz}__opt";
+                    var (mesh, outMats) = PackAccumsToMesh(kv.Value.list, mName, includeTangents: false);
+                    registerMesh(mesh);
+                    var go = new GameObject(mName);
+                    go.transform.SetParent(chunkRoot.transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterials = outMats;
+                    mr.shadowCastingMode = ShadowCastingMode.On;
+                    var role = go.AddComponent<MapSurfaceRole>();
+                    role.Role = MapSurfaceKind.Ignored;
+                    role.IsOccluder = false;
+                    created++;
+                }
+
+                foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(false))
+                {
+                    if (mr.transform.IsChildOf(chunkRoot.transform)) continue;
+                    var mf = mr.GetComponent<MeshFilter>();
+                    if (mf == null || mf.sharedMesh == null || mr.sharedMaterials.Length <= 1) continue;
+                    var mats = mr.sharedMaterials;
+                    bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                    {
+                        PrefabPath = prefabPath,
+                        TransformPath = GetRelativePath(root.transform, mr.transform),
+                        OrigMesh = mf.sharedMesh,
+                        OrigMaterials = mats,
+                        OrigShadow = mr.shadowCastingMode,
+                    });
+                    var built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, $"{mf.sharedMesh.name}__opt");
+                    registerMesh(built.mesh);
+                    savedSubmeshes += mats.Length - built.mats.Length;
+                    mergedBuildings++;
+                    mf.sharedMesh = built.mesh;
+                    mr.sharedMaterials = built.mats;
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                return created;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        static void AccumRendererIntoCells(
+            MeshRenderer mr,
+            Mesh src,
+            float cellMeters,
+            Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
+            Material paletteMat,
+            Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)> cellAccums)
+        {
+            var xf = mr.transform.localToWorldMatrix;
+            Vector3 wp = mr.bounds.center;
+            var cellKey = (Mathf.FloorToInt(wp.x / cellMeters), Mathf.FloorToInt(wp.z / cellMeters));
+            if (!cellAccums.TryGetValue(cellKey, out var bucket))
+                bucket = (new List<SubmeshAccum>(), null, new Dictionary<Material, SubmeshAccum>());
+
+            var srcPos = src.vertices;
+            var srcNrm = src.normals;
+            var srcUv0 = src.uv;
+            bool hasNrm = srcNrm != null && srcNrm.Length == srcPos.Length;
+            bool hasUv0 = srcUv0 != null && srcUv0.Length == srcPos.Length;
+            var mats = mr.sharedMaterials;
+            int subCount = Mathf.Min(src.subMeshCount, mats.Length);
+
+            for (int s = 0; s < subCount; s++)
+            {
+                var m = mats[s];
+                if (m == null) continue;
+                bool isPal = IsMergeablePaletteMaterial(m);
+                Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
+                SubmeshAccum acc;
+                if (isPal)
+                {
+                    GetPaletteVectors(m, glowMap, out pal1, out pal2);
+                    if (bucket.pal == null)
+                    {
+                        bucket.pal = new SubmeshAccum { Material = paletteMat, IsPalette = true };
+                        bucket.list.Add(bucket.pal);
+                    }
+                    acc = bucket.pal;
+                }
+                else if (!bucket.byMat.TryGetValue(m, out acc))
+                {
+                    acc = new SubmeshAccum { Material = m, IsPalette = false };
+                    bucket.byMat[m] = acc;
+                    bucket.list.Add(acc);
+                }
+
+                var tris = src.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int vi = tris[t + k];
+                        Vector3 w = xf.MultiplyPoint3x4(srcPos[vi]);
+                        Vector3 wn = hasNrm ? xf.MultiplyVector(srcNrm[vi]).normalized : Vector3.up;
+                        Vector2 u0 = hasUv0 ? srcUv0[vi] : Vector2.zero;
+                        acc.Tris.Add(acc.AddWelded(w, wn, new Vector4(1f, 0f, 0f, 1f), u0, pal1, pal2));
+                    }
+                }
+            }
+            cellAccums[cellKey] = bucket;
+        }
+
+        static int BakeTreeInstancesIntoChunks(
+            List<(MeshRenderer mr, Mesh mesh, Color tint)> instances,
+            Transform chunkRoot,
+            float cellMeters,
+            ShadowCastingMode shadowMode,
+            string prefix,
+            Material barkChunkMat,
+            Dictionary<Material, Material> leafChunkMats,
+            Action<Mesh> registerMesh)
+        {
+            var chunks = new Dictionary<(int cx, int cz), Dictionary<Material, TreeSubAccum>>();
+
+            foreach (var (mr, mesh, tint) in instances)
+            {
+                var xf = mr.transform.localToWorldMatrix;
+                Vector3 originWS = mr.transform.position;
+                float absScale = Mathf.Max(Mathf.Abs(mr.transform.lossyScale.x), 0.001f);
+                Vector4 treeOriginAttr = new Vector4(originWS.x, originWS.y, originWS.z, absScale);
+
+                var cell = (Mathf.FloorToInt(originWS.x / cellMeters), Mathf.FloorToInt(originWS.z / cellMeters));
+                if (!chunks.TryGetValue(cell, out var subDict))
+                    chunks[cell] = subDict = new Dictionary<Material, TreeSubAccum>();
+
+                var sPos = mesh.vertices;
+                var sNrm = mesh.normals;
+                var sUv0 = mesh.uv;
+                var sUv1 = mesh.uv2;
+                var sUv2 = new List<Vector4>();
+                mesh.GetUVs(2, sUv2);
+                bool hasNrm = sNrm != null && sNrm.Length == sPos.Length;
+                bool hasUv0 = sUv0 != null && sUv0.Length == sPos.Length;
+                bool hasUv1 = sUv1 != null && sUv1.Length == sPos.Length;
+                bool hasUv2 = sUv2.Count == sPos.Length;
+
+                var mats = mr.sharedMaterials;
+                int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+                for (int s = 0; s < subCount; s++)
+                {
+                    var m = mats[s];
+                    if (m == null || m.shader == null) continue;
+                    bool isLeaf = m.shader.name == "Fbt/Map/FuyukiLeaf";
+                    Material targetMat = isLeaf ? GetOrCreateLeafChunkMaterial(m, leafChunkMats) : barkChunkMat;
+
+                    if (!subDict.TryGetValue(targetMat, out var acc))
+                        subDict[targetMat] = acc = new TreeSubAccum { Material = targetMat, IsLeaf = isLeaf };
+
+                    int vBase = acc.Pos.Count;
+                    var tris = mesh.GetTriangles(s);
+                    int minV = int.MaxValue, maxV = -1;
+                    for (int i = 0; i < tris.Length; i++)
+                    {
+                        if (tris[i] < minV) minV = tris[i];
+                        if (tris[i] > maxV) maxV = tris[i];
+                    }
+                    if (maxV < minV) continue;
+
+                    for (int vi = minV; vi <= maxV; vi++)
+                    {
+                        acc.Pos.Add(xf.MultiplyPoint3x4(sPos[vi]));
+                        acc.Nrm.Add(hasNrm ? xf.MultiplyVector(sNrm[vi]).normalized : Vector3.up);
+                        acc.Uv0.Add(hasUv0 ? sUv0[vi] : Vector2.zero);
+                        acc.Uv1.Add(hasUv1 ? sUv1[vi] : Vector2.zero);
+                        acc.Uv2.Add(hasUv2 ? sUv2[vi] : Vector4.zero);
+                        acc.Uv3.Add(treeOriginAttr);
+                        acc.Col.Add(tint);
+                    }
+                    for (int i = 0; i < tris.Length; i++)
+                        acc.Tris.Add((tris[i] - minV) + vBase);
+                }
+            }
+
+            int created = 0;
+            foreach (var kv in chunks)
+            {
+                var list = new List<TreeSubAccum>(kv.Value.Values);
+                list.Sort((a, b) => a.IsLeaf.CompareTo(b.IsLeaf));
+
+                int totalV = 0;
+                foreach (var a in list) totalV += a.Pos.Count;
+                if (totalV == 0) continue;
+
+                string mName = $"{prefix}_c{kv.Key.cx}_{kv.Key.cz}__opt";
+                var outMesh = new Mesh { name = mName };
+                if (totalV > 65535) outMesh.indexFormat = IndexFormat.UInt32;
+
+                var pos = new List<Vector3>(totalV);
+                var nrm = new List<Vector3>(totalV);
+                var uv0 = new List<Vector2>(totalV);
+                var uv1 = new List<Vector2>(totalV);
+                var uv2 = new List<Vector4>(totalV);
+                var uv3 = new List<Vector4>(totalV);
+                var col = new List<Color>(totalV);
+                var outMats = new Material[list.Count];
+                var subTris = new int[list.Count][];
+
+                int vOff = 0;
+                for (int s = 0; s < list.Count; s++)
+                {
+                    var a = list[s];
+                    outMats[s] = a.Material;
+                    pos.AddRange(a.Pos);
+                    nrm.AddRange(a.Nrm);
+                    uv0.AddRange(a.Uv0);
+                    uv1.AddRange(a.Uv1);
+                    uv2.AddRange(a.Uv2);
+                    uv3.AddRange(a.Uv3);
+                    col.AddRange(a.Col);
+                    var tArr = new int[a.Tris.Count];
+                    for (int i = 0; i < tArr.Length; i++) tArr[i] = a.Tris[i] + vOff;
+                    subTris[s] = tArr;
+                    vOff += a.Pos.Count;
+                }
+
+                outMesh.SetVertices(pos);
+                outMesh.SetNormals(nrm);
+                outMesh.SetUVs(0, uv0);
+                outMesh.SetUVs(1, uv1);
+                outMesh.SetUVs(2, uv2);
+                outMesh.SetUVs(3, uv3);
+                outMesh.SetColors(col);
+                outMesh.subMeshCount = list.Count;
+                for (int s = 0; s < list.Count; s++)
+                    outMesh.SetTriangles(subTris[s], s, calculateBounds: false);
+                outMesh.RecalculateBounds();
+                var b = outMesh.bounds;
+                b.Expand(1.6f);
+                outMesh.bounds = b;
+                outMesh.UploadMeshData(false);
+                registerMesh(outMesh);
+
+                var go = new GameObject(mName);
+                go.transform.SetParent(chunkRoot, false);
+                go.AddComponent<MeshFilter>().sharedMesh = outMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = outMats;
+                mr.shadowCastingMode = shadowMode;
+                var role = go.AddComponent<MapSurfaceRole>();
+                role.Role = MapSurfaceKind.Ignored;
+                role.IsOccluder = false;
+                created++;
+            }
+            return created;
+        }
+    }
+}

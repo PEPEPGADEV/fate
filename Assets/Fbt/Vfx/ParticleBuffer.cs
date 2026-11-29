@@ -128,6 +128,7 @@ namespace Fbt.Vfx
         }
 
         readonly List<(float[] values, float initial)> columns = new List<(float[], float)>();
+        readonly List<float[]> columnPool = new List<float[]>();
 
         /// <summary>
         /// A per-particle column owned by a function (VRF ParticleCollection.Handles): moved with its
@@ -136,8 +137,20 @@ namespace Fbt.Vfx
         public int AddColumn(float initial)
         {
             EnsureAllocated();
-            var values = new float[allocated];
-            if (initial != 0f) Array.Fill(values, initial);
+            float[] values;
+            int poolLast = columnPool.Count - 1;
+            if (poolLast >= 0)
+            {
+                values = columnPool[poolLast];
+                columnPool.RemoveAt(poolLast);
+                if (values.Length != allocated) Array.Resize(ref values, allocated);
+                Array.Fill(values, initial);
+            }
+            else
+            {
+                values = new float[allocated];
+                if (initial != 0f) Array.Fill(values, initial);
+            }
             columns.Add((values, initial));
             return columns.Count - 1;
         }
@@ -273,6 +286,8 @@ namespace Fbt.Vfx
         public void Reset()
         {
             kills.Clear();
+            for (int i = 0; i < columns.Count; i++)
+                columnPool.Add(columns[i].values);
             columns.Clear();
             Count = 0;
         }

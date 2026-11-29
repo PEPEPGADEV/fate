@@ -85,6 +85,8 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
+                if (owner.Loadout != null && owner.Loadout != Loadouts.Zenitsu && owner.Loadout != Loadouts.Rin)
+                    continue;
                 for (int j = 0; j < owner.abilities.Count; j++)
                 {
                     float candidate = owner.abilities[j].UnitHeight(this, owner, unit);
@@ -144,7 +146,7 @@ namespace Fbt.Core
             if (!CanAct(unit)) return false;
             if (Nav != null && Nav.IsLoaded)
             {
-                if (unit.MoveTarget is Vector2 curTarget && unit.moveWaypoints.Count > 0)
+                if (unit.MoveTarget is Vector2 curTarget)
                 {
                     byte zone = Nav.ZoneId(unit.Position.X, unit.Position.Y);
                     if (zone == MapNavGrid.ZoneOutside)
@@ -155,16 +157,30 @@ namespace Fbt.Core
                     var clampedStart = Nav.NearestFree(unit.Position, zone);
                     ushort startComp = Nav.ComponentId(clampedStart.X, clampedStart.Y);
                     var clampedGoal = Nav.ResolveMoveGoal(clampedStart, point, startComp, zone, out _);
-                    var currentFinalGoal = unit.moveWaypoints[unit.moveWaypoints.Count - 1];
+                    var currentFinalGoal = unit.moveWaypoints.Count > 0
+                        ? unit.moveWaypoints[unit.moveWaypoints.Count - 1]
+                        : curTarget;
                     if (Vector2.DistanceSquared(currentFinalGoal, clampedGoal) <= 16f * 16f
                         && Nav.LineFree(unit.Position, curTarget))
                     {
-                        var prev = unit.moveWaypoints.Count >= 2 ? unit.moveWaypoints[unit.moveWaypoints.Count - 2] : curTarget;
-                        if (Nav.LineFree(prev, clampedGoal))
+                        if (unit.moveWaypoints.Count == 0)
                         {
-                            unit.moveWaypoints[unit.moveWaypoints.Count - 1] = clampedGoal;
-                            Face(unit, curTarget - unit.Position, instant: false);
-                            return true;
+                            if (Nav.LineFree(unit.Position, clampedGoal))
+                            {
+                                unit.MoveTarget = clampedGoal;
+                                Face(unit, clampedGoal - unit.Position, instant: false);
+                                return true;
+                            }
+                        }
+                        else
+                        {
+                            var prev = unit.moveWaypoints.Count >= 2 ? unit.moveWaypoints[unit.moveWaypoints.Count - 2] : curTarget;
+                            if (Nav.LineFree(prev, clampedGoal))
+                            {
+                                unit.moveWaypoints[unit.moveWaypoints.Count - 1] = clampedGoal;
+                                Face(unit, curTarget - unit.Position, instant: false);
+                                return true;
+                            }
                         }
                     }
                 }

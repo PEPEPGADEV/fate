@@ -12,7 +12,6 @@ Shader "Fbt/Map/FuyukiGround"
         [Toggle] _UseMap ("Use Ground Map", Float) = 0
         _GroundMap ("Ground Map (Bilinear)", 2D) = "black" {}
         _GroundStyle ("Ground Style (Point)", 2D) = "black" {}
-        _GroundStyleTexelSize ("Ground Style Size", Vector) = (1024, 1024, 0, 0)
         _MapOrigin ("Map Origin", Vector) = (0, 0, 0, 0)
         _MapExtent ("Map Extent", Vector) = (1, 1, 0, 0)
         _SdfRange ("SDF Range", Float) = 96.0
@@ -244,13 +243,16 @@ Shader "Fbt/Map/FuyukiGround"
                 float2 tc = uv * texSize - 0.5;
                 float2 f = frac(tc);
                 float2 baseUv = (floor(tc) + 0.5) / texSize;
-                float2 stepUv = 1.0 / texSize;
                 int s00 = DecodeStyle(baseUv);
-                int s10 = DecodeStyle(baseUv + float2(stepUv.x, 0.0));
-                int s01 = DecodeStyle(baseUv + float2(0.0, stepUv.y));
-                int s11 = DecodeStyle(baseUv + stepUv);
-                int k00 = StyleToKind(s00);
-                float3 c00 = GroundLayer(k00, p).rgb;
+                float3 c00 = GroundLayer(StyleToKind(s00), p).rgb;
+                if (f.x <= 0.15 && f.y <= 0.15)
+                {
+                    return c00;
+                }
+                float2 stepUv = 1.0 / texSize;
+                int s10 = f.x > 0.15 ? DecodeStyle(baseUv + float2(stepUv.x, 0.0)) : s00;
+                int s01 = f.y > 0.15 ? DecodeStyle(baseUv + float2(0.0, stepUv.y)) : s00;
+                int s11 = (f.x > 0.15 && f.y > 0.15) ? DecodeStyle(baseUv + stepUv) : (f.x > 0.15 ? s10 : s01);
                 if (s10 == s00 && s01 == s00 && s11 == s00)
                 {
                     return c00;
@@ -353,7 +355,7 @@ Shader "Fbt/Map/FuyukiGround"
                     albedo = SrgbToLin(blended) * i.painted;
                 }
 
-                return FbtLitPBR(i.positionWS, i.normalWS, (half3)albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, (half3)albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL
         }
@@ -371,6 +373,18 @@ Shader "Fbt/Map/FuyukiGround"
             #pragma fragment ShadowFrag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float4 _Kinds;
+                float4 _Rotations;
+                float _PaintedShare;
+                float _SoftCap;
+                float _UseMap;
+                float4 _GroundStyle_TexelSize;
+                float2 _MapOrigin;
+                float2 _MapExtent;
+                float _SdfRange;
+                float _StyleStep;
+            CBUFFER_END
             float3 _LightDirection;
             float3 _LightPosition;
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
@@ -402,6 +416,18 @@ Shader "Fbt/Map/FuyukiGround"
             #pragma vertex DepthNormVert
             #pragma fragment DepthNormFrag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float4 _Kinds;
+                float4 _Rotations;
+                float _PaintedShare;
+                float _SoftCap;
+                float _UseMap;
+                float4 _GroundStyle_TexelSize;
+                float2 _MapOrigin;
+                float2 _MapExtent;
+                float _SdfRange;
+                float _StyleStep;
+            CBUFFER_END
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
             Varyings DepthNormVert(Attributes v)

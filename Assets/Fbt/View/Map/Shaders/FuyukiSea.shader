@@ -64,7 +64,7 @@ Shader "Fbt/Map/FuyukiSea"
                 float3 nWS = normalize(float3(nTS.x * 0.7, 1.0, -nTS.y * 0.7));
                 float depthT = clamp((_ShoreZ - p.y) / max(_DeepAfter, 0.001), 0.0, 1.0);
                 half3 albedo = lerp(_Shallow.rgb, _Deep.rgb, (half)depthT);
-                return FbtLitPBR(i.positionWS, nWS, albedo, 0.0h, 0.9h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, 0.0h, 0.9h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL
         }

@@ -13,7 +13,13 @@ namespace Fbt.Core
 
         public static IkkiR Of(Unit caster)
         {
-            foreach (var a in caster.Abilities) if (a is IkkiR book) return book;
+            if (caster == null) return null;
+            var list = caster.Abilities;
+            if (caster.Loadout == Loadouts.Ikki)
+                return list.Count > 5 ? list[5] as IkkiR : null;
+            if (caster.Loadout != null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is IkkiR book) return book;
             return null;
         }
 

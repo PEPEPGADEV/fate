@@ -98,7 +98,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(true, t.GetProperty("RangeOnAim").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("AoeOnAim").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("SelectionRings").GetValue(s));
-            Assert.AreEqual(60, t.GetProperty("PickRadius").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowHealthBars").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowBarNumbers").GetValue(s));
             Assert.AreEqual(true, t.GetProperty("ShowCombatText").GetValue(s));

@@ -44,6 +44,7 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly PlayerInput playerInput;
+        readonly Action<Num.Vector2> onMoveOrder;
         readonly VisualElement container;
         readonly VisualElement canvasHost;
         readonly VisualElement mapImage;
@@ -56,6 +57,10 @@ namespace Fbt.View
 
         FollowCamera followCam;
         MapWorld boundMap;
+        bool initializedMetadata;
+        Vector3 lastCamPos = new Vector3(float.NaN, 0f, 0f);
+        Quaternion lastCamRot;
+        float lastCamFov;
         string activeZone = MapWorld.ArenaZone;
         string styledZone = "";
         string shownTexZone = "";
@@ -73,10 +78,11 @@ namespace Fbt.View
 
         public VisualElement Root => container;
 
-        public HudMinimap(VisualElement root, GameNet net, PlayerInput playerInput)
+        public HudMinimap(VisualElement root, GameNet net, PlayerInput playerInput, Action<Num.Vector2> onMoveOrder = null)
         {
             this.net = net;
             this.playerInput = playerInput;
+            this.onMoveOrder = onMoveOrder;
             container = root.Q("minimap-panel");
             if (container == null) return;
 
@@ -225,9 +231,11 @@ namespace Fbt.View
 
         void SyncMapMetadata()
         {
-            var mw = MapWorld.Current != null ? MapWorld.Current : UnityEngine.Object.FindFirstObjectByType<MapWorld>();
-            if (mw == boundMap && zoneWalks.Count > 0) return;
+            var mw = MapWorld.Current;
+            if (mw == boundMap && initializedMetadata) return;
             boundMap = mw;
+            initializedMetadata = true;
+            lastCamPos = new Vector3(float.NaN, 0f, 0f);
             zoneWalks.Clear();
             Dispose();
             shownTexZone = "";
@@ -262,6 +270,20 @@ namespace Fbt.View
         {
             var cam = Camera.main;
             if (cam == null) return;
+            var pos = cam.transform.position;
+            var rot = cam.transform.rotation;
+            float fov = cam.fieldOfView;
+            if (!float.IsNaN(lastCamPos.x)
+                && (pos - lastCamPos).sqrMagnitude < 0.0004f
+                && Quaternion.Angle(rot, lastCamRot) < 0.05f
+                && Mathf.Abs(fov - lastCamFov) < 0.01f)
+            {
+                return;
+            }
+            lastCamPos = pos;
+            lastCamRot = rot;
+            lastCamFov = fov;
+
             var centerRay = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             if (TryRayGround(centerRay, out var center))
             {
@@ -416,6 +438,7 @@ namespace Fbt.View
                 e.StopPropagation();
                 bool forMaster = playerInput != null && playerInput.ControllingMaster;
                 net?.QueueOrder(Order.Move(simPos).WithMaster(forMaster));
+                onMoveOrder?.Invoke(simPos);
             }
         }
 

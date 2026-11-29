@@ -151,7 +151,7 @@ Shader "Fbt/Map/TerrainBlend"
                 }
 
                 half3 albedo = blended * (half3)i.painted;
-                return FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL
         }
@@ -166,6 +166,13 @@ Shader "Fbt/Map/TerrainBlend"
             #pragma vertex DepthNormVert
             #pragma fragment DepthNormFrag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float _UseTintMasks;
+                float4 _Scales;
+                float4 _Rotations;
+                half4 _Tint0, _Tint1, _Tint2, _Tint3;
+                half4 _TintB0, _TintB1, _TintB2, _TintB3;
+            CBUFFER_END
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
             Varyings DepthNormVert(Attributes v) { Varyings o; o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.normalWS = TransformObjectToWorldNormal(v.normalOS); return o; }

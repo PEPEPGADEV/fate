@@ -421,6 +421,7 @@ namespace Fbt.Tools
                     mat.SetFloat("_Cull", Bool(md, "cull_disabled") ? (float)CullMode.Off : (float)CullMode.Back);
                     if (alphaCut > 0f)
                     {
+                        mat.EnableKeyword("_ALPHATEST_ON");
                         mat.renderQueue = (int)RenderQueue.AlphaTest;
                         mat.SetOverrideTag("RenderType", "TransparentCutout");
                     }

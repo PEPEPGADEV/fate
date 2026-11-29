@@ -209,7 +209,13 @@ namespace Fbt.View
         /// <summary>The Combat Boost look of a unit (its F's visual), or null.</summary>
         public static AbilityVisual BoostOf(Unit unit)
         {
-            foreach (var a in unit.Abilities) if (a is Core.IkkiF) return IkkiF;
+            if (unit == null) return null;
+            var list = unit.Abilities;
+            if (unit.Loadout == Core.Loadouts.Ikki)
+                return list.Count > 4 && list[4] is Core.IkkiF ? IkkiF : null;
+            if (unit.Loadout != null) return null;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is Core.IkkiF) return IkkiF;
             return null;
         }
     }

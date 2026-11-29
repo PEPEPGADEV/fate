@@ -96,7 +96,7 @@ Shader "Fbt/Map/FuyukiStone"
                 block = lerp(block, _MossColor.rgb, (half)(damp * 0.45));
                 float up = smoothstep(0.55, 0.8, n.y);
                 half3 albedo = lerp(block, tread, (half)up);
-                return FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL
         }
@@ -111,6 +111,10 @@ Shader "Fbt/Map/FuyukiStone"
             #pragma vertex DepthNormVert
             #pragma fragment DepthNormFrag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                half4 _TreadColor, _BlockColor, _JointColor, _MossColor;
+                float _Course, _BlockLength;
+            CBUFFER_END
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
             Varyings DepthNormVert(Attributes v) { Varyings o; o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.normalWS = TransformObjectToWorldNormal(v.normalOS); return o; }

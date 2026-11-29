@@ -413,7 +413,6 @@ bool MusicRepeat { get; set; }
 bool MusicShuffle { get; set; }
 float MusicVolume { get; }
 int MusicVolumePercent { get; set; }
-int PickRadius { get; set; }
 bool PostProcessing { get; set; }
 bool RangeOnAim { get; set; }
 bool RangeOnHover { get; set; }

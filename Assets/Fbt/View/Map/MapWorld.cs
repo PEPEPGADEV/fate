@@ -23,8 +23,10 @@ namespace Fbt.View
         public const float FadeHoldSeconds = 0.12f;
         public const float OccluderCheckInterval = 1f / 30f;
         public const float OccluderPadMeters = 0.12f;
+        public const float MinOccluderHeightMeters = 2.2f;
         public const float RayStepUnits = 24f;
         public const float RayMaxUnits = 12000f;
+        public const float RaySkySkipCeilingUnits = 950f;
         public const float CityOccluderMarginUnits = 500f;
 
         // Arena camera view insets (Source units) so the hero doesn't slide under HUD edges.
@@ -33,19 +35,27 @@ namespace Fbt.View
         public const float ViewInsetTop = 300f;
         public const float ViewSoft = 320f;
 
+        // Torso probe first so occluded buildings early-out on the very first OBB ray test.
         static readonly Num.Vector3[] HeroProbesUnits =
         {
-            new Num.Vector3(0f, 0f, 20f),
             new Num.Vector3(0f, 0f, 90f),
             new Num.Vector3(0f, 0f, 170f),
+            new Num.Vector3(0f, 0f, 20f),
             new Num.Vector3(-55f, 0f, 90f),
             new Num.Vector3(55f, 0f, 90f),
         };
 
         static readonly int FadeAlphaId = Shader.PropertyToID("_FadeAlpha");
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        static readonly int SurfaceId = Shader.PropertyToID("_Surface");
-        static readonly int BlendId = Shader.PropertyToID("_Blend");
+        static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
+        static readonly int MetallicId = Shader.PropertyToID("_Metallic");
+        static readonly int CutoffId = Shader.PropertyToID("_Cutoff");
+        static readonly int CullId = Shader.PropertyToID("_Cull");
+        static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
+        static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
+        static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
         static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
         static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
         static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
@@ -53,19 +63,15 @@ namespace Fbt.View
         sealed class OccluderEntry
         {
             public MeshRenderer Renderer;
-            public Mesh Mesh;
             public string Zone;
             public Bounds WorldBounds;
+            public Bounds LocalBounds;
             public float Alpha = 1f;
             public bool Faded;
             public bool Blocking;
             public float Hold;
-            public ShadowCastingMode OrigShadow;
             public Material[] OrigMaterials;
             public Material[] FadeMaterials;
-            public GameObject ShadowTwin;
-            public Vector3[] CachedVerts;
-            public int[] CachedTris;
         }
 
         public static MapWorld Current { get; private set; }
@@ -87,8 +93,9 @@ namespace Fbt.View
         readonly Dictionary<string, Transform> extraZones = new Dictionary<string, Transform>(StringComparer.Ordinal);
         readonly List<OccluderEntry> occluders = new List<OccluderEntry>();
         readonly Dictionary<Material, Material> fadedCopies = new Dictionary<Material, Material>();
-        readonly Dictionary<Mesh, (Vector3[] verts, int[] tris)> meshGeomCache = new Dictionary<Mesh, (Vector3[], int[])>();
         readonly Vector3[] probePointsWorld = new Vector3[HeroProbesUnits.Length];
+        MaterialPropertyBlock fadeBlock;
+        Shader ditherBuildingShader;
 
         float occluderTimer;
         string shownZone = "";
@@ -198,8 +205,12 @@ namespace Fbt.View
                 return true;
             }
 
+            // Skip empty sky above max Fuyuki elevation (~9.5m) before stepping at 24u.
             float travelled = 0f;
-            float previous = 0f;
+            if (start.Z > RaySkySkipCeilingUnits && along.Z < -0.001f)
+                travelled = MathF.Max(0f, (RaySkySkipCeilingUnits - start.Z) / along.Z);
+
+            float previous = travelled;
             bool hit = false;
             while (travelled < RayMaxUnits)
             {
@@ -470,6 +481,12 @@ namespace Fbt.View
             }
         }
 
+        static bool IsExcludedOccluderName(string nm) =>
+            nm.StartsWith("o_light_pole", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_fountain", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_arch_bridge", StringComparison.Ordinal)
+            || nm.StartsWith("jp_", StringComparison.Ordinal);
+
         void CollectOccludersUnder(Transform root, string zoneName, bool filterToArenaWalk)
         {
             Rect walk = metadata != null ? metadata.WalkBounds : default;
@@ -482,15 +499,17 @@ namespace Fbt.View
             var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
             foreach (var mr in renderers)
             {
-                if (mr == null || !mr.gameObject.activeSelf) continue;
-                var mf = mr.GetComponent<MeshFilter>();
-                if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
-
+                if (mr == null || !mr.enabled || !mr.gameObject.activeSelf) continue;
+                string nm = mr.gameObject.name;
                 var role = mr.GetComponent<MapSurfaceRole>();
-                bool isOcc = role != null ? role.IsOccluder : mr.gameObject.name.StartsWith("o_", StringComparison.Ordinal);
+                bool isOcc = role != null ? role.IsOccluder : (nm.StartsWith("o_", StringComparison.Ordinal) && !IsExcludedOccluderName(nm));
                 if (!isOcc) continue;
 
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+
                 var wb = mr.bounds;
+                if (wb.size.y < MinOccluderHeightMeters) continue;
                 if (checkWalk)
                 {
                     var simCenter = WorldScale.ToSim(wb.center);
@@ -498,17 +517,25 @@ namespace Fbt.View
                 }
 
                 wb.Expand(OccluderPadMeters * 2f);
+                var lb = mf.sharedMesh.bounds;
+                // Slight inset on X/Z so grazing roof-eave rays don't prematurely fade adjacent houses.
+                Vector3 shrink = new Vector3(
+                    Mathf.Min(lb.size.x * 0.12f, 0.25f),
+                    0f,
+                    Mathf.Min(lb.size.z * 0.12f, 0.25f));
+                lb.size = Vector3.Max(lb.size - shrink, new Vector3(0.1f, 0.1f, 0.1f));
+
                 occluders.Add(new OccluderEntry
                 {
                     Renderer = mr,
-                    Mesh = mf.sharedMesh,
                     Zone = zoneName,
                     WorldBounds = wb,
+                    LocalBounds = lb,
                 });
             }
         }
 
-        bool BlocksCamera(OccluderEntry entry, Vector3 camPos, Vector3[] probes)
+        static bool BlocksCamera(OccluderEntry entry, Vector3 camPos, Vector3[] probes)
         {
             var wb = entry.WorldBounds;
             bool invReady = false;
@@ -531,46 +558,12 @@ namespace Fbt.View
                     invReady = true;
                 }
 
-                if (entry.CachedVerts == null)
-                {
-                    if (!meshGeomCache.TryGetValue(entry.Mesh, out var geom))
-                    {
-                        geom = (entry.Mesh.vertices, entry.Mesh.triangles);
-                        meshGeomCache[entry.Mesh] = geom;
-                    }
-                    entry.CachedVerts = geom.verts;
-                    entry.CachedTris = geom.tris;
-                }
-
-                Vector3 localProbe = worldToLocal.MultiplyPoint3x4(probe);
-                if (SegmentHitsTriangles(localCam, localProbe, entry.CachedVerts, entry.CachedTris))
+                Vector3 localDelta = worldToLocal.MultiplyPoint3x4(probe) - localCam;
+                float localLen = localDelta.magnitude;
+                if (localLen < 1e-4f) continue;
+                var localRay = new Ray(localCam, localDelta / localLen);
+                if (entry.LocalBounds.IntersectRay(localRay, out float localDist) && localDist <= localLen)
                     return true;
-            }
-            return false;
-        }
-
-        static bool SegmentHitsTriangles(Vector3 a, Vector3 b, Vector3[] verts, int[] tris)
-        {
-            Vector3 ab = b - a;
-            for (int t = 0; t < tris.Length; t += 3)
-            {
-                Vector3 v0 = verts[tris[t]];
-                Vector3 v1 = verts[tris[t + 1]];
-                Vector3 v2 = verts[tris[t + 2]];
-                Vector3 e1 = v1 - v0;
-                Vector3 e2 = v2 - v0;
-                Vector3 pvec = Vector3.Cross(ab, e2);
-                float det = Vector3.Dot(e1, pvec);
-                if (Mathf.Abs(det) < 1e-6f) continue;
-                float invDet = 1f / det;
-                Vector3 tvec = a - v0;
-                float u = Vector3.Dot(tvec, pvec) * invDet;
-                if (u < 0f || u > 1f) continue;
-                Vector3 qvec = Vector3.Cross(tvec, e1);
-                float v = Vector3.Dot(ab, qvec) * invDet;
-                if (v < 0f || u + v > 1f) continue;
-                float hitT = Vector3.Dot(e2, qvec) * invDet;
-                if (hitT >= 0f && hitT <= 1f) return true;
             }
             return false;
         }
@@ -584,7 +577,6 @@ namespace Fbt.View
                 entry.Faded = fading;
                 if (entry.OrigMaterials == null)
                 {
-                    entry.OrigShadow = r.shadowCastingMode;
                     entry.OrigMaterials = r.sharedMaterials;
                     entry.FadeMaterials = new Material[entry.OrigMaterials.Length];
                     for (int s = 0; s < entry.OrigMaterials.Length; s++)
@@ -592,39 +584,16 @@ namespace Fbt.View
                 }
 
                 r.sharedMaterials = fading ? entry.FadeMaterials : entry.OrigMaterials;
-                r.shadowCastingMode = fading ? ShadowCastingMode.Off : entry.OrigShadow;
-
-                bool wantShadow = fading && entry.OrigShadow != ShadowCastingMode.Off;
-                if (wantShadow && entry.ShadowTwin == null)
-                {
-                    var twin = new GameObject("ShadowTwin");
-                    twin.transform.SetParent(r.transform, false);
-                    var mf = twin.AddComponent<MeshFilter>();
-                    mf.sharedMesh = entry.Mesh;
-                    var mr = twin.AddComponent<MeshRenderer>();
-                    mr.sharedMaterials = entry.OrigMaterials;
-                    mr.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-                    entry.ShadowTwin = twin;
-                }
-                if (entry.ShadowTwin != null) entry.ShadowTwin.SetActive(wantShadow);
+                if (!fading)
+                    r.SetPropertyBlock(null);
             }
 
-            if (fading && entry.FadeMaterials != null)
+            if (fading)
             {
-                for (int s = 0; s < entry.FadeMaterials.Length; s++)
-                {
-                    var mat = entry.FadeMaterials[s];
-                    if (mat == null) continue;
-                    if (mat.HasProperty(FadeAlphaId))
-                        mat.SetFloat(FadeAlphaId, alpha);
-                    else if (mat.HasProperty(BaseColorId))
-                    {
-                        var orig = entry.OrigMaterials[s];
-                        Color c = orig != null && orig.HasProperty(BaseColorId) ? orig.GetColor(BaseColorId) : Color.white;
-                        c.a *= alpha;
-                        mat.SetColor(BaseColorId, c);
-                    }
-                }
+                fadeBlock ??= new MaterialPropertyBlock();
+                fadeBlock.Clear();
+                fadeBlock.SetFloat(FadeAlphaId, alpha);
+                r.SetPropertyBlock(fadeBlock);
             }
         }
 
@@ -633,24 +602,64 @@ namespace Fbt.View
             if (orig == null) return null;
             if (fadedCopies.TryGetValue(orig, out var cached)) return cached;
 
-            var copy = new Material(orig) { name = orig.name + " (Faded)" };
-            if (copy.HasProperty(FadeAlphaId))
+            Material copy;
+            if (orig.shader != null && orig.shader.name.Contains("Universal Render Pipeline/Lit", StringComparison.Ordinal))
             {
-                copy.SetFloat(SrcBlendId, (float)BlendMode.SrcAlpha);
-                copy.SetFloat(DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
-                copy.SetFloat(ZWriteId, 1f);
-                copy.renderQueue = (int)RenderQueue.Transparent;
+                if (ditherBuildingShader == null)
+                    ditherBuildingShader = Shader.Find("Fbt/Map/FuyukiBuilding");
+                copy = ditherBuildingShader != null
+                    ? new Material(ditherBuildingShader) { name = orig.name + " (DitherFade)" }
+                    : new Material(orig) { name = orig.name + " (DitherFade)" };
+
+                if (orig.HasProperty(BaseMapId))
+                {
+                    var tex = orig.GetTexture(BaseMapId);
+                    if (tex != null) copy.SetTexture(BaseMapId, tex);
+                    copy.SetTextureScale(BaseMapId, orig.GetTextureScale(BaseMapId));
+                    copy.SetTextureOffset(BaseMapId, orig.GetTextureOffset(BaseMapId));
+                }
+                if (orig.HasProperty(BaseColorId)) copy.SetColor(BaseColorId, orig.GetColor(BaseColorId));
+                if (orig.HasProperty(SmoothnessId)) copy.SetFloat(SmoothnessId, orig.GetFloat(SmoothnessId));
+                if (orig.HasProperty(MetallicId)) copy.SetFloat(MetallicId, orig.GetFloat(MetallicId));
+                if (orig.HasProperty(CullId)) copy.SetFloat(CullId, orig.GetFloat(CullId));
+                if (orig.IsKeywordEnabled("_ALPHATEST_ON"))
+                {
+                    copy.EnableKeyword("_ALPHATEST_ON");
+                    if (orig.HasProperty(CutoffId)) copy.SetFloat(CutoffId, orig.GetFloat(CutoffId));
+                }
+                if (orig.IsKeywordEnabled("_NORMALMAP") && orig.HasProperty(BumpMapId))
+                {
+                    var bump = orig.GetTexture(BumpMapId);
+                    if (bump != null)
+                    {
+                        copy.SetTexture(BumpMapId, bump);
+                        if (orig.HasProperty(BumpScaleId)) copy.SetFloat(BumpScaleId, orig.GetFloat(BumpScaleId));
+                        copy.EnableKeyword("_NORMALMAP");
+                    }
+                }
+                if (orig.IsKeywordEnabled("_EMISSION") && orig.HasProperty(EmissionColorId))
+                {
+                    copy.SetColor(EmissionColorId, orig.GetColor(EmissionColorId));
+                    if (orig.HasProperty(EmissionMapId))
+                    {
+                        var emTex = orig.GetTexture(EmissionMapId);
+                        if (emTex != null) copy.SetTexture(EmissionMapId, emTex);
+                    }
+                    copy.EnableKeyword("_EMISSION");
+                }
+                copy.EnableKeyword("_FBT_DITHER_FADE");
+                copy.renderQueue = (int)RenderQueue.AlphaTest;
             }
-            else if (copy.shader != null && copy.shader.name.Contains("Universal Render Pipeline/Lit"))
+            else
             {
-                copy.SetFloat(SurfaceId, 1f); // Transparent
-                copy.SetFloat(BlendId, 0f);   // Alpha
-                copy.SetFloat(SrcBlendId, (float)BlendMode.SrcAlpha);
-                copy.SetFloat(DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
-                copy.SetFloat(ZWriteId, 1f);
-                copy.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                copy.renderQueue = (int)RenderQueue.Transparent;
+                copy = new Material(orig) { name = orig.name + " (DitherFade)" };
+                if (copy.HasProperty(SrcBlendId)) copy.SetFloat(SrcBlendId, (float)BlendMode.One);
+                if (copy.HasProperty(DstBlendId)) copy.SetFloat(DstBlendId, (float)BlendMode.Zero);
+                if (copy.HasProperty(ZWriteId)) copy.SetFloat(ZWriteId, 1f);
+                copy.EnableKeyword("_FBT_DITHER_FADE");
+                copy.renderQueue = (int)RenderQueue.AlphaTest;
             }
+
             fadedCopies[orig] = copy;
             return copy;
         }

@@ -28,6 +28,11 @@ namespace Fbt.View
         bool attackReleaseArmed;
         bool suppressRmbMoveUntilRelease;
         bool controllingMaster;
+        float nextHeldMovePulseTime;
+        float nextHeldMoveSendTime;
+        System.Numerics.Vector2 lastHeldMovePoint;
+
+        const float HeldMovePulseInterval = 0.18f;
 
         static readonly Plane Ground = new Plane(Vector3.up, Vector3.zero);
 
@@ -383,8 +388,32 @@ namespace Fbt.View
                     if ((!hadAim || !settings.RightClickCancelsAim) && !suppressRmbMoveUntilRelease)
                     {
                         int wardId = rmbDown && !forMaster ? EnemyWardUnderCursor(world, own, mousePos) : -1;
-                        if (wardId >= 0) net.QueueOrder(Order.AttackUnit(wardId, point));
-                        else net.QueueOrder(Order.Move(point).WithMaster(forMaster), continuous: !rmbDown);
+                        if (wardId >= 0)
+                        {
+                            net.QueueOrder(Order.AttackUnit(wardId, point));
+                            hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 0.9f);
+                        }
+                        else
+                        {
+                            if (rmbDown
+                                || (point - lastHeldMovePoint).LengthSquared() >= 16f
+                                || Time.unscaledTime >= nextHeldMoveSendTime)
+                            {
+                                lastHeldMovePoint = point;
+                                nextHeldMoveSendTime = Time.unscaledTime + 0.05f;
+                                net.QueueOrder(Order.Move(point).WithMaster(forMaster), continuous: !rmbDown);
+                            }
+                            if (rmbDown)
+                            {
+                                hud?.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
+                                nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
+                            }
+                            else if (Time.unscaledTime >= nextHeldMovePulseTime)
+                            {
+                                hud?.ShowGroundClick(point, GameHud.GroundClickKind.Move, 0.72f);
+                                nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
+                            }
+                        }
                     }
                 }
             }
@@ -395,6 +424,7 @@ namespace Fbt.View
             int wardId = !forMaster ? EnemyWardUnderCursor(world, own, mousePos) : -1;
             if (wardId >= 0) net.QueueOrder(Order.AttackUnit(wardId, point));
             else net.QueueOrder(Order.AttackMove(point).WithMaster(forMaster));
+            hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
         }
 
         internal void ClickItemSlot(int slot) =>
@@ -648,6 +678,9 @@ namespace Fbt.View
             hud?.ClearCursorRing();
             hud?.ClearAimReticle();
             hud?.ClearHoverRing();
+            hud?.ClearGroundClicks();
+            views?.ClearHoveredUnit();
+            GameCursor.Reset();
         }
 
         bool CursorOnGround(Mouse mouse, out System.Numerics.Vector2 point)

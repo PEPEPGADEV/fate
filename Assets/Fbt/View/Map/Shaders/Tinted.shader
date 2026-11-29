@@ -27,6 +27,8 @@ Shader "Fbt/Map/Tinted"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma shader_feature_local _ _ALPHATEST_ON
+            #pragma multi_compile_local _ _FBT_DITHER_FADE
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -68,13 +70,16 @@ Shader "Fbt/Map/Tinted"
 
             half4 Frag(Varyings i) : SV_Target
             {
+                #if defined(_FBT_DITHER_FADE)
+                FbtDitherFadeClip(i.positionCS.xy, _FadeAlpha);
+                #endif
                 half4 color = SAMPLE_TEXTURE2D(_AlbedoTex, sampler_AlbedoTex, i.uv);
-                if (_AlphaCutoff > 0.0)
-                    clip(color.a - (half)_AlphaCutoff);
+                #if defined(_ALPHATEST_ON)
+                clip(color.a - (half)_AlphaCutoff);
+                #endif
                 half strength = SAMPLE_TEXTURE2D(_TintMask, sampler_TintMask, i.uv).g;
                 half3 albedo = color.rgb * lerp(half3(1.0h, 1.0h, 1.0h), _ObjectTint.rgb, strength) * _ConstantTint.rgb;
-                half4 lit = FbtLitPBR(i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), (half)_FadeAlpha, i.fogFactor);
-                lit.a = (half)_FadeAlpha;
+                half4 lit = FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, albedo, 0.0h, 0.0h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
                 return lit;
             }
             ENDHLSL
@@ -91,10 +96,16 @@ Shader "Fbt/Map/Tinted"
             HLSLPROGRAM
             #pragma vertex ShadowVert
             #pragma fragment ShadowFrag
+            #pragma shader_feature_local _ _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             TEXTURE2D(_AlbedoTex); SAMPLER(sampler_AlbedoTex);
-            float _AlphaCutoff;
+            CBUFFER_START(UnityPerMaterial)
+                half4 _ObjectTint;
+                half4 _ConstantTint;
+                float _AlphaCutoff;
+                float _FadeAlpha;
+            CBUFFER_END
             float3 _LightDirection;
             float3 _LightPosition;
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
@@ -115,8 +126,9 @@ Shader "Fbt/Map/Tinted"
             }
             half4 ShadowFrag(Varyings i) : SV_Target
             {
-                if (_AlphaCutoff > 0.0)
-                    clip(SAMPLE_TEXTURE2D(_AlbedoTex, sampler_AlbedoTex, i.uv).a - (half)_AlphaCutoff);
+                #if defined(_ALPHATEST_ON)
+                clip(SAMPLE_TEXTURE2D(_AlbedoTex, sampler_AlbedoTex, i.uv).a - (half)_AlphaCutoff);
+                #endif
                 return 0;
             }
             ENDHLSL

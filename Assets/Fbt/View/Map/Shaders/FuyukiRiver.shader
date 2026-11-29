@@ -115,7 +115,7 @@ Shader "Fbt/Map/FuyukiRiver"
                 float3 waveWS = normalize(float3((cos(a) * 0.045 + (fine - 0.5) * 0.08) * calm, 1.0, -cos(b) * 0.045 * calm));
                 half smoothness = (half)(1.0 - lerp(0.16, 0.6, foam));
 
-                return FbtLitPBR(i.positionWS, waveWS, color, 0.0h, smoothness, half3(0.0h, 0.0h, 0.0h), alpha, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, waveWS, color, 0.0h, smoothness, half3(0.0h, 0.0h, 0.0h), alpha, i.fogFactor);
             }
             ENDHLSL
         }
