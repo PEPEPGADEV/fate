@@ -401,6 +401,11 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
                     node.Tags.Add(new CodexTag("Тремор → стан при Tremor Burst", CodexTagKind.Synergy));
                     break;
+                case VespaF vf:
+                    node.Tags.Add(new CodexTag($"Скорость {vf.FixedMoveSpeed:0} (иммунитет к замедлению)", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"От {vf.MinTriggerStacks} стаков: серия рывков LVL {vf.CombatLevel}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"За {vf.MaxStacks} ударов: доп. урон + Tremor Burst", CodexTagKind.Combo));
+                    break;
                 case VespaT vt:
                     node.Tags.Add(new CodexTag("Tremor Burst", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));

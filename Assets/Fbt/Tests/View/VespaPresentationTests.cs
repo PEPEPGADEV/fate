@@ -140,6 +140,7 @@ namespace Fbt.View.Tests
         }
 
         [TestCase("lancer2_idle")]
+        [TestCase("lancer2_idle_true")]
         [TestCase("lancer2_walk")]
         [TestCase("lancer2_walk1")]
         [TestCase("lancer2_death")]
@@ -232,6 +233,11 @@ namespace Fbt.View.Tests
             Assert.AreEqual(256, wTex.height);
             Assert.IsNotNull(AbilityVisual.VespaTremorIcon, "Missing Hud/vespa_tremor icon");
             Assert.IsNotNull(AbilityVisual.VespaYellowHarpoonIcon, "Missing Hud/vespa_yellow_harpoon icon");
+            Assert.IsNotNull(AbilityVisual.VespaLightningFastIcon, "Missing Hud/vespa_lightning_fast icon");
+            var fTex = Resources.Load<Texture2D>("Hud/vespa_f");
+            Assert.IsNotNull(fTex, "Missing Hud/vespa_f icon");
+            Assert.AreEqual(256, fTex.width);
+            Assert.AreEqual(256, fTex.height);
         }
 
         static Unit SpawnTestVespa(Simulation sim, int team, float x, float y)
@@ -390,6 +396,39 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void VespaIdle_SwitchesBetweenNotInFightAndInFightForFourSeconds()
+        {
+            Assert.IsNotNull(vespaAnim);
+            Assert.IsNotNull(vespaAnim["lancer2_idle"]);
+            Assert.IsNotNull(vespaAnim["lancer2_idle_true"]);
+            Assert.AreEqual(WrapMode.Loop, vespaAnim["lancer2_idle"].clip.wrapMode);
+            Assert.AreEqual(WrapMode.Loop, vespaAnim["lancer2_idle_true"].clip.wrapMode);
+
+            var sim = new Simulation();
+            var vespa = SpawnTestVespa(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new System.Numerics.Vector2(200f, 0f), 2000f, 300f);
+
+            // Out of combat on spawn -> not_in_fight (lancer2_idle_true).
+            Assert.AreEqual("lancer2_idle_true", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+
+            // Taking damage switches to in_fight (lancer2_idle) for 4s, then decays back to not_in_fight.
+            sim.ApplyDamage(enemy, vespa, 50f);
+            Assert.AreEqual("lancer2_idle", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+            for (int i = 0; i < 235; i++) sim.Step(); // ~3.92s
+            Assert.AreEqual("lancer2_idle", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+            for (int i = 0; i < 10; i++) sim.Step(); // > 4.0s
+            Assert.AreEqual("lancer2_idle_true", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+
+            // Casting an ability (E) enters in_fight for 4s, then returns to not_in_fight.
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(3, enemy.Position)));
+            Assert.AreEqual("lancer2_idle", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+            for (int i = 0; i < 12; i++) sim.Step();
+            Assert.AreEqual("lancer2_idle", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+            for (int i = 0; i < 245; i++) sim.Step();
+            Assert.AreEqual("lancer2_idle_true", UnitViews.ResolveIdleClip(sim, vespa, vespaAnim));
+        }
+
+        [Test]
         public void VespaAbilityVisuals_MatchUpdatedClipsAndTiming()
         {
             var sim = new Simulation();
@@ -431,6 +470,12 @@ namespace Fbt.View.Tests
             var t2Vis = AbilityVisual.For(vespa.Abilities[7]);
             Assert.IsNotNull(t2Vis);
             Assert.Greater(t2Vis.Shake, 0f);
+
+            var fVis = AbilityVisual.For(vespa.Abilities[8]);
+            Assert.IsNotNull(fVis);
+            Assert.AreEqual("lancer_combo_pose", fVis.Clip);
+            Assert.AreEqual(0f, fVis.Rate, 1e-4f);
+            Assert.IsNotNull(vespaAnim["lancer_combo_pose"]);
 
             var catchState = vespaAnim["lancer2_jump_end1"];
             Assert.IsNotNull(catchState);

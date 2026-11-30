@@ -179,4 +179,34 @@
 			"custom_cooldown"		"0.0"
 		}
 	}
+	"vespa_f"
+	{
+		"BaseClass"					"ability_lua"
+		"CombatLevel"				"3"
+		"MaxLevel"					"1"
+		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
+		"AbilityCastPoint"			"0.0"
+		"AbilityCooldown"			"0.0"
+		"AbilityManaCost"			"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"1.0"
+			"custom_cooldown"		"20.0"
+			"buff_duration"			"3.0"
+			"fixed_move_speed"		"1000"
+			"distance_per_stack"	"400"
+			"max_stacks"			"5"
+			"min_trigger_stacks"	"3"
+			"trigger_radius"		"100"
+			"stand_reset_time"		"0.5"
+			"dash_distance"			"700"
+			"dash_speed"			"4800"
+			"hit_radius"			"115"
+			"collision_radius"		"95"
+			"damage_multiplier"		"1.5"
+			"finisher_damage_multiplier" "2.5"
+			"tremor_stacks"			"1"
+		}
+	}
 }

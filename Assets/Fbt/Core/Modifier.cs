@@ -628,6 +628,48 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Vespa F (Lightning Fast) self-buff: locks move speed to 1000 (slow-immune, non-dispellable) and tracks distance stacks.</summary>
+    public sealed class LightningFastModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public int MaxStacks { get; internal set; } = 5;
+        public int MinTriggerStacks { get; internal set; } = 3;
+        public float FixedMoveSpeed { get; internal set; } = 1000f;
+        public float TotalDuration { get; internal set; } = 3f;
+
+        public override float MoveSpeedAbsolute => FixedMoveSpeed;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static LightningFastModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is LightningFastModifier lf) return lf;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(MaxStacks);
+            w.Write(MinTriggerStacks);
+            w.Write(FixedMoveSpeed);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            MaxStacks = r.ReadInt32();
+            MinTriggerStacks = r.ReadInt32();
+            FixedMoveSpeed = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 20 || MaxStacks <= 0 || MaxStacks > 20
+                || MinTriggerStacks < 0 || MinTriggerStacks > MaxStacks
+                || !(FixedMoveSpeed >= 0f && FixedMoveSpeed <= 10000f)
+                || !(TotalDuration > 0f && TotalDuration <= 60f))
+                throw new InvalidDataException("Bad lightning fast modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -658,6 +700,7 @@ namespace Fbt.Core
             Register<WardModifier>();
             Register<TremorModifier>();
             Register<YellowHarpoonModifier>();
+            Register<LightningFastModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

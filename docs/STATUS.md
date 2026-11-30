@@ -19,13 +19,17 @@ suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 ## Last session (2026-12-01)
 
 - Implemented third hero **Vespa Crabro** (`Loadouts.Vespa`, `VespaQ`, `VespaQRecast`, `VespaW`,
-  `VespaE`, `VespaEStinger`, `VespaD`, `VespaT`, `VespaTReturn`, `TremorModifier`,
-  `YellowHarpoonModifier`) with full KV data (`vespa.kv.txt`, `vespa_abilities.kv.txt`), imported
-  `vespa.fbx` / `vespa_harpoon.fbx`, portraits (`vespa_portrait.png`, `vespa_top.png`) & skill/status
-  icons, audio under `Assets/Art/Audio/Resources/Audio/Vespa`, Source 2 `.vpcf` + recolored WC3 `.mdx`
-  VFX (`UnitViews.Vespa.cs`, `UnitViews.VespaHarpoon.cs`, `AbilityVisuals.Vespa.cs`), screen shakes on
-  E2/T1/T2, `0.05` s E cast-freeze, aligned flying/impaled 3D harpoon, and `VespaTests` /
+  `VespaE`, `VespaEStinger`, `VespaD`, `VespaF`, `VespaT`, `VespaTReturn`, `TremorModifier`,
+  `YellowHarpoonModifier`, `LightningFastModifier`) with full KV data (`vespa.kv.txt`,
+  `vespa_abilities.kv.txt`), imported `vespa.fbx` / `vespa_harpoon.fbx`, portraits
+  (`vespa_portrait.png`, `vespa_top.png`) & skill/status icons (`vespa_f.png`,
+  `vespa_lightning_fast.png`), dual combat/calm idle (`lancer2_idle` / `lancer2_idle_true`), audio
+  under `Assets/Art/Audio/Resources/Audio/Vespa`, Source 2 `.vpcf` + recolored WC3 `.mdx` VFX
+  (`UnitViews.Vespa.cs`, `UnitViews.VespaHarpoon.cs`, `AbilityVisuals.Vespa.cs`), screen shakes on
+  E2/F/T1/T2, `0.05` s E cast-freeze, aligned flying/impaled 3D harpoon, and `VespaTests` /
   `VespaPresentationTests`.
+- Fixed Windows music folder opening in `NativeFilePicker.OpenFolder` (path normalization +
+  native ShellExecuteW).
 - Added in-game Codex & Kit Inspector (`CodexCatalog`, `CodexPanel`, `KitInspectorView`), split
   deployable item logic (`SimulationItems.Deployables.cs`), refined nav/fog/Black Market/lobby polish,
   and updated `docs/ABILITIES.md`, `docs/API_INDEX.md`, `docs/ARCHITECTURE.md`, and `docs/DECISIONS.md`.
@@ -36,5 +40,6 @@ Nothing.
 
 ## Open threads, in order
 
-1. Play Mode visual/feel check of Vespa Crabro kit, Lobby/Draft, Codex, Buy-Time & `ScoreboardPanel`, Fog of War & status FX, and F10 Smart Dummy + Hitboxes.
-2. Port next hero (Nanaya) or remaining Ikki book particles when requested; tune 1280×720 HUD spacing if needed.
+1. Replace/rework **Vespa F** (`VespaF` — Lightning Fast) VFX visuals (placeholder recolored WC3 effects need visual overhaul).
+2. Play Mode visual/feel check of Vespa Crabro kit, Lobby/Draft, Codex, Buy-Time & `ScoreboardPanel`, Fog of War & status FX, and F10 Smart Dummy + Hitboxes.
+3. Port next hero (Nanaya) or remaining Ikki book particles when requested; tune 1280×720 HUD spacing if needed.

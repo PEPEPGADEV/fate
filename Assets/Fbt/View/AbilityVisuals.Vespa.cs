@@ -23,6 +23,11 @@ namespace Fbt.View
         internal const string VespaWhiteDashSlashMdx = "war3mapimported/vespa_white_dash_slash.mdx";
         internal const string VespaTremorBurstMdx = "war3mapimported/vespa_tremor_burst_yellow.mdx";
         internal const string VespaWDashMdx = "war3mapimported/vespa_w_dash.mdx";
+        internal const string VespaFStartDashMdx = "war3mapimported/vespa_f_start_dash_yellow.mdx";
+        internal const string VespaFAuraMdx = "war3mapimported/vespa_f_aura_yellow.mdx";
+        internal const string VespaFTrailMdx = "war3mapimported/vespa_f_trail_yellow.mdx";
+        internal const string VespaFSlashMdx = "war3mapimported/vespa_f_slash_yellow.mdx";
+        internal const string VespaFStrikeMdx = "war3mapimported/vespa_f_strike_yellow.mdx";
 
         static readonly AbilityVisual VespaQ = new AbilityVisual
         {
@@ -150,6 +155,31 @@ namespace Fbt.View
               $"Tremor Burst поглощает стаки и оглушает цель на {d.StunPerStack:0.##} с за каждый стак."
             : null;
 
+        static readonly AbilityVisual VespaF = new AbilityVisual
+        {
+            Icon = "Hud/vespa_f",
+            Title = "Lightning Fast",
+            Clip = "lancer_combo_pose",
+            Rate = 0f,
+            DashClip = "lancer2_attack_thrash",
+            DashRate = 4.2f,
+            DashMinStartTime = 0.08f,
+            RecoveryLock = 0.08f,
+            RecoveryRate = 4.0f,
+            PlayOutRate = 3.5f,
+            CastSound = "Vespa/vespa_gae_bolg_voice_1",
+            ExecuteSound = "Vespa/vespa_dash_2_1",
+            Describe = a => DescribeVespaF(a, null),
+            DescribeWithUnit = DescribeVespaF,
+        };
+        static string DescribeVespaF(Ability a, Unit u) => a is Core.VespaF f
+            ? $"Зарядка {f.CastTime:0.#} с, затем на {f.BuffDuration:0.#} с фиксирует скорость бега на {f.FixedMoveSpeed:0} (не снижается ничем, не диспелится). " +
+              $"За каждые {f.DistancePerStack:0} пройденной дистанции даёт +1 стак Lightning Fast (до {f.MaxStacks}). " +
+              $"При сближении с врагом в радиусе {f.TriggerRadius:0} с {f.MinTriggerStacks}+ стаками тратит все стаки и совершает по одному сквозному проходу (LVL {f.EffectiveCombatLevel(u)}) за каждый стак: " +
+              $"{f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)} и +{f.TremorStacks} Тремора всем на узкой линии. " +
+              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst."
+            : null;
+
         static readonly AbilityVisual VespaT = new AbilityVisual
         {
             Icon = "Hud/vespa_t",
@@ -214,6 +244,21 @@ namespace Fbt.View
                     vespaYellowHarpoonIcon = Resources.Load<Texture2D>("Hud/vespa_yellow_harpoon");
                 }
                 return vespaYellowHarpoonIcon;
+            }
+        }
+
+        static Texture2D vespaLightningFastIcon;
+        static bool vespaLightningFastLoaded;
+        internal static Texture2D VespaLightningFastIcon
+        {
+            get
+            {
+                if (!vespaLightningFastLoaded)
+                {
+                    vespaLightningFastLoaded = true;
+                    vespaLightningFastIcon = Resources.Load<Texture2D>("Hud/vespa_lightning_fast");
+                }
+                return vespaLightningFastIcon;
             }
         }
     }

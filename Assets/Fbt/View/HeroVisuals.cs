@@ -234,6 +234,11 @@ namespace Fbt.View
                 AbilityVisual.VespaWhiteDashSlashMdx,
                 AbilityVisual.VespaTremorBurstMdx,
                 AbilityVisual.VespaWDashMdx,
+                AbilityVisual.VespaFStartDashMdx,
+                AbilityVisual.VespaFAuraMdx,
+                AbilityVisual.VespaFTrailMdx,
+                AbilityVisual.VespaFSlashMdx,
+                AbilityVisual.VespaFStrikeMdx,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };

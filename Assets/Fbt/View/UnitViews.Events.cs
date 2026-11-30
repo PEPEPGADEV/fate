@@ -729,7 +729,7 @@ namespace Fbt.View
             if (anim[clip] != null) return clip;
             string mapped = clip switch
             {
-                "stand" => "lancer2_idle",
+                "stand" => anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle",
                 "walk" => "lancer2_walk",
                 "death" => "lancer2_death",
                 "attack_1" => "lancer2_attack_poke",

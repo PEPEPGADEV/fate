@@ -621,7 +621,7 @@ namespace Fbt.View
                 if (!worldPaused)
                 {
                     if (vanishFading)
-                        Play(e, "stand", unit.TimeScale, unit.TimeScale);
+                        Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation), unit.TimeScale, unit.TimeScale);
                     else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
                     {
                         float idleRate = !unit.IsAlive || downedMaster ? drawnWorld.GlobalTimeScale : unit.TimeScale;
@@ -629,7 +629,7 @@ namespace Fbt.View
                         string clip = (!unit.IsAlive || downedMaster) ? "death"
                             : unit.Dash != null ? "spell_one"
                             : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(unit, e.Animation, out walkMult)
-                            : "stand";
+                            : ResolveIdleClip(drawnWorld, unit, e.Animation);
                         Play(e, clip, idleRate * walkMult, idleRate);
                     }
                     else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)

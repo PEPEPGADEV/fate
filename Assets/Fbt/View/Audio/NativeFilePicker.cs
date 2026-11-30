@@ -25,20 +25,25 @@ namespace Fbt.View
             if (string.IsNullOrWhiteSpace(path)) return;
             try
             {
-                Directory.CreateDirectory(path);
+                // Unity's persistentDataPath uses forward slashes on Windows, which explorer.exe rejects.
+                string fullPath = Path.GetFullPath(path);
+                Directory.CreateDirectory(fullPath);
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+                IntPtr res = ShellExecuteW(IntPtr.Zero, "open", fullPath, null, null, SwShowNormal);
+                if (res.ToInt64() <= 32)
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{fullPath}\"") { UseShellExecute = false });
 #else
-                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
 #endif
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore shell launch errors.
+                UnityEngine.Debug.LogWarning($"OpenFolder failed for '{path}': {ex.Message}");
             }
         }
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        const int SwShowNormal = 1;
         const int MaxFileChars = 32768;
         const int OfnAllowMultiSelect = 0x00000200;
         const int OfnExplorer = 0x00080000;
@@ -76,6 +81,9 @@ namespace Fbt.View
 
         [DllImport("comdlg32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern bool GetOpenFileNameW(ref OPENFILENAME ofn);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr ShellExecuteW(IntPtr hwnd, string lpOperation, string lpFile, string lpParameters, string lpDirectory, int nShowCmd);
 
         [DllImport("user32.dll")]
         static extern IntPtr GetActiveWindow();

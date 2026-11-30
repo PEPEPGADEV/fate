@@ -72,7 +72,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f, v.MagicResistance, 1e-4f);
 
             var slots = Loadouts.Slots(Loadouts.Vespa);
-            CollectionAssert.AreEqual(new[] { 0, 2, 3, -1, 5, -1, 6, -1 }, slots.ToArray());
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, -1, 5, 8, 6, -1 }, slots.ToArray());
             Assert.IsInstanceOf<VespaQ>(v.Abilities[0]);
             Assert.IsInstanceOf<VespaQRecast>(v.Abilities[1]);
             Assert.IsInstanceOf<VespaW>(v.Abilities[2]);
@@ -81,6 +81,7 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<VespaD>(v.Abilities[5]);
             Assert.IsInstanceOf<VespaT>(v.Abilities[6]);
             Assert.IsInstanceOf<VespaTReturn>(v.Abilities[7]);
+            Assert.IsInstanceOf<VespaF>(v.Abilities[8]);
         }
 
         [Test]
@@ -531,6 +532,126 @@ namespace Fbt.Core.Tests
             Restore(mirror, bytesRet);
             CollectionAssert.AreEqual(bytesRet, Snapshot(mirror));
             Assert.AreEqual(VespaHarpoonState.ReturningWithDamage, VespaT.Of(mirror.GetUnit(0)).State);
+        }
+
+        [Test]
+        public void F_LightningFast_FixesSpeed_BuildsStacks_ReTriggersMoveBurst_AndExecutesLvl3Flurry()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var f = VespaF.Of(v);
+            Assert.IsNotNull(f);
+
+            // 1.0s castpoint, 20s cooldown.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            Assert.AreSame(f, v.Casting);
+            Run(0.5);
+            Assert.IsFalse(f.BuffActive, "buff starts only after 1.0s castpoint");
+            RunCeil(0.52);
+
+            Assert.IsTrue(f.BuffActive);
+            Assert.AreEqual(20f, f.CooldownRemaining, 0.1f);
+            Assert.AreEqual(1000f, v.CurrentMoveSpeed, 1e-3f);
+
+            // Non-dispellable and immune to slows.
+            sim.ApplyModifier<HeavySlashSlowModifier>(v, v, 2f);
+            Assert.AreEqual(1000f, v.CurrentMoveSpeed, 1e-3f, "Lightning Fast move speed must not be reduced by slows");
+            sim.Dispel(v, strong: true, buffs: true, debuffs: false);
+            Assert.IsNotNull(LightningFastModifier.Of(v), "Lightning Fast must not be dispelled");
+
+            // First movement triggers movement burst.
+            Assert.AreEqual(-1, f.LastMoveBurstTick);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(600f, 0f))));
+            Run(0.15);
+            long firstBurst = f.LastMoveBurstTick;
+            Assert.Greater(firstBurst, 0);
+
+            // Finish moving to x=600 (1 stack = 400u), stand still >= 0.5s, then move again -> burst re-triggers.
+            Run(0.55);
+            Assert.AreEqual(1, f.Stacks);
+            Run(0.55); // standing still >= 0.5s
+            Assert.AreEqual(firstBurst, f.LastMoveBurstTick);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(1800f, 0f))));
+            Run(0.15);
+            Assert.Greater(f.LastMoveBurstTick, firstBurst, "moving after standing >= 0.5s must re-trigger start-dash burst");
+
+            // Keep running to reach 3 stacks (total >= 1200u traveled).
+            Run(0.95);
+            Assert.GreaterOrEqual(f.Stacks, 3);
+            int expectedPasses = f.Stacks;
+
+            // Spawn enemy within 100u with a LVL 2 shield (LVL 3 flurry must pierce it) + second enemy behind them on the line.
+            var target = Dummy(1, v.Position.X + 70f, 0f);
+            var lineAlly = Dummy(1, v.Position.X + 200f, 0f);
+            sim.ApplyDefense(target, target, 2, 5f, 360f, ParryKind.None);
+
+            // Next tick triggers flurry: consumes all stacks, ends speed buff, launches LVL 3 dash passes.
+            sim.Step();
+            Assert.IsFalse(f.BuffActive, "triggering flurry ends the speed buff");
+            Assert.IsNull(LightningFastModifier.Of(v));
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual(3, v.Dash.Params.Level);
+
+            // Let all passes complete (3-4 stacks must NOT trigger the 5-hit finisher).
+            Run(1.2);
+            Assert.IsNull(v.Dash);
+            Assert.IsFalse(f.FlurryActive);
+            Assert.Less(expectedPasses, 5);
+            Assert.AreEqual(-1, f.LastFinisherTick, "finisher requires all 5 passes");
+            float expectedTotalDmg = expectedPasses * 70f * f.DamageMultiplier;
+            Assert.AreEqual(2000f - expectedTotalDmg, target.Health, 1e-2f, $"target should take {expectedPasses} passes of damage");
+            Assert.AreEqual(expectedPasses, TremorModifier.Of(target)?.Stacks);
+            Assert.Less(lineAlly.Health, 2000f, "other enemies on the narrow line must also be hit");
+        }
+
+        [Test]
+        public void F_LightningFast_FiveStacks_CarvesOrbitalPasses_AndTriggersFinisherWithTremorBurst()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var f = VespaF.Of(v);
+            Assert.IsNotNull(f);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.02);
+            Assert.IsTrue(f.BuffActive);
+
+            // Run 2100u at 1000 speed (~2.1s < 3.0s buff) to cap at 5 stacks.
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(2200f, 0f))));
+            Run(2.15);
+            Assert.IsTrue(f.BuffActive);
+            Assert.AreEqual(5, f.Stacks);
+
+            var target = Dummy(1, v.Position.X + 70f, 0f);
+            var passDirs = new System.Collections.Generic.List<Vector2>();
+            long seenPass = -1;
+            for (int tick = 0; tick < 90; tick++)
+            {
+                sim.Step();
+                if (f.LastPassTick != seenPass && f.LastPassTick >= 0)
+                {
+                    seenPass = f.LastPassTick;
+                    passDirs.Add(f.LastPassDir);
+                }
+                if (f.LastFinisherTick >= 0) break;
+            }
+
+            Assert.IsNull(v.Dash);
+            Assert.IsFalse(f.FlurryActive);
+            Assert.AreEqual(5, passDirs.Count, "must execute all 5 passes");
+
+            // Orbital progression: later passes rotate noticeably away from the initial pass axis.
+            float minAbsDot = 1f;
+            for (int i = 1; i < passDirs.Count; i++)
+                minAbsDot = Math.Min(minAbsDot, Math.Abs(Vector2.Dot(passDirs[0], passDirs[i])));
+            Assert.Less(minAbsDot, 0.70f, "orbital passes should sweep wide angles around the target");
+
+            // 5 passes (5 * 1.5 * 70 = 525) + 5-hit finisher (2.5 * 70 = 175) = 700 total damage + Tremor Burst (5 stacks -> 1.0s stun).
+            float expectedDmg = 5 * 70f * f.DamageMultiplier + 70f * f.FinisherDamageMultiplier;
+            Assert.AreEqual(2000f - expectedDmg, target.Health, 1e-2f);
+            Assert.Greater(f.LastFinisherTick, 0);
+            Assert.AreEqual(target.Id, f.LastFinisherTargetId);
+            Assert.IsNull(TremorModifier.Of(target), "Tremor Burst must consume all Tremor stacks");
+            Assert.IsTrue(target.IsStunned, "5-hit finisher Tremor Burst must stun the target");
+            Assert.AreEqual(1.0f, target.MaxStunRemaining, 0.05f);
         }
     }
 }

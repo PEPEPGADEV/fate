@@ -117,6 +117,22 @@ namespace Fbt.View
                 ? StackRatioBadges[cur, max]
                 : $"{cur}/{max}";
 
+        static HudBuffInfo MakeLightningFastBuff(int stacks, int maxStacks, int minTrigger, float remaining, float totalDuration, bool includeTooltipText) => new HudBuffInfo
+        {
+            Key = "vespa-lightning-fast",
+            Kind = stacks >= minTrigger ? HudBuffKind.Ready : HudBuffKind.Buff,
+            Icon = AbilityVisual.VespaLightningFastIcon,
+            Glyph = AbilityVisual.VespaLightningFastIcon == null ? "МОЛН" : null,
+            Badge = FormatStackRatio(stacks, maxStacks),
+            Remaining = remaining,
+            Fraction = totalDuration > 0f ? Mathf.Clamp01(remaining / totalDuration) : -1f,
+            Title = "Lightning Fast",
+            Description = !includeTooltipText ? null
+                : stacks >= minTrigger
+                    ? $"Стаки: {stacks}/{maxStacks}. Подойди к врагу (≤ 100), чтобы выполнить серию из {stacks} сквозных проходов LVL 3."
+                    : $"Скорость бега 1000 (не снижается). Стаки: {stacks}/{maxStacks} (+1 за каждые 400 дистанции; при {minTrigger}+ активируется серия проходов).",
+        };
+
         static HudBuffInfo MakeYellowHarpoonBuff(int stacks, int maxStacks, float remaining, float totalDuration, bool includeTooltipText) => new HudBuffInfo
         {
             Key = "vespa-yellow-harpoon",
@@ -194,6 +210,7 @@ namespace Fbt.View
             }
 
             bool addedYellowHarpoon = false;
+            bool addedLightningFast = false;
             for (int i = 0; i < unit.Modifiers.Count; i++)
             {
                 var mod = unit.Modifiers[i];
@@ -519,6 +536,12 @@ namespace Fbt.View
                         results.Add(MakeYellowHarpoonBuff(harpoon.Stacks, harpoon.MaxStacks, harpoon.Remaining, harpoon.TotalDuration, includeTooltipText));
                         break;
                     }
+                    case LightningFastModifier lf:
+                    {
+                        addedLightningFast = true;
+                        results.Add(MakeLightningFastBuff(lf.Stacks, lf.MaxStacks, lf.MinTriggerStacks, lf.Remaining, lf.TotalDuration, includeTooltipText));
+                        break;
+                    }
                 }
             }
 
@@ -526,6 +549,11 @@ namespace Fbt.View
             {
                 results.Add(MakeYellowHarpoonBuff(vespaE.HarpoonStacks, vespaE.HarpoonMaxStacks,
                     vespaE.HarpoonStacksRemaining, vespaE.HarpoonStackDuration, includeTooltipText));
+            }
+            if (!addedLightningFast && VespaF.Of(unit) is VespaF vespaF && vespaF.BuffActive)
+            {
+                results.Add(MakeLightningFastBuff(vespaF.Stacks, vespaF.MaxStacks, vespaF.MinTriggerStacks,
+                    vespaF.BuffRemaining, vespaF.BuffDuration, includeTooltipText));
             }
 
             if (unit.Kind == UnitKind.Master)

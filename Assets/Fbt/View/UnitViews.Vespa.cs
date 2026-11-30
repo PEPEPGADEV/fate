@@ -11,6 +11,9 @@ namespace Fbt.View
             public long SeenPokeStartTick = -1;
             public long SeenPokeHitTick = -1;
             public long SeenBurstTick = -1;
+            public long SeenFMoveBurstTick = -1;
+            public long SeenFPassTick = -1;
+            public long SeenFFinisherTick = -1;
             public int SeenExecuteSeq;
             public VespaHarpoonState SeenHarpoonState = VespaHarpoonState.InHand;
             public Renderer HarpoonRenderer;
@@ -22,6 +25,12 @@ namespace Fbt.View
             public VfxPlayer.Effect DashTrailFx;
             public VfxPlayer.Effect HarpoonOutlineFx;
             public VfxPlayer.Effect HarpoonTrailFx;
+            public VfxPlayer.Effect FAuraFx;
+            public VfxPlayer.Effect FTrailFx;
+            public TrailRenderer FSpeedLine;
+            public Material FSpeedLineMaterial;
+            public Vector3 LastSpeedLinePos;
+            public bool HasLastSpeedLinePos;
             public Vector3 HarpoonTrailOrigin;
             public Vector3 LastImpaledPos;
             public Vector3 LastImpaledGroundPos;
@@ -35,9 +44,14 @@ namespace Fbt.View
                 SeenPokeStartTick = w?.LastPokeStartTick ?? -1;
                 SeenPokeHitTick = w?.LastPokeHitTick ?? -1;
                 SeenBurstTick = VespaD.Of(unit)?.LastBurstTick ?? -1;
+                var f = VespaF.Of(unit);
+                SeenFMoveBurstTick = f?.LastMoveBurstTick ?? -1;
+                SeenFPassTick = f?.LastPassTick ?? -1;
+                SeenFFinisherTick = f?.LastFinisherTick ?? -1;
                 SeenExecuteSeq = unit.ExecuteSeq;
                 SeenHarpoonState = VespaT.Of(unit)?.State ?? VespaHarpoonState.InHand;
                 HasLastImpaledPos = false;
+                HasLastSpeedLinePos = false;
                 SeenE2HitIds.Clear();
                 E2DashStartTick = -1;
                 if (resetActive) StopActiveFx(destroy: true);
@@ -50,6 +64,13 @@ namespace Fbt.View
                 ReleaseFx(ref DashTrailFx, destroy);
                 ReleaseFx(ref HarpoonOutlineFx, destroy);
                 ReleaseFx(ref HarpoonTrailFx, destroy);
+                ReleaseFx(ref FAuraFx, destroy);
+                ReleaseFx(ref FTrailFx, destroy);
+                if (FSpeedLine != null)
+                {
+                    FSpeedLine.emitting = false;
+                    if (destroy) FSpeedLine.Clear();
+                }
             }
 
             static void ReleaseFx(ref VfxPlayer.Effect fx, bool destroy)
@@ -63,6 +84,17 @@ namespace Fbt.View
             public void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed)
             {
                 StopActiveFx(destroy: true);
+                if (FSpeedLine != null)
+                {
+                    Destroy(FSpeedLine.gameObject);
+                    FSpeedLine = null;
+                }
+                if (FSpeedLineMaterial != null)
+                {
+                    Destroy(FSpeedLineMaterial);
+                    FSpeedLineMaterial = null;
+                }
+                HasLastSpeedLinePos = false;
                 if (HarpoonWorldInstance != null)
                 {
                     Destroy(HarpoonWorldInstance);
@@ -94,6 +126,49 @@ namespace Fbt.View
             bool shifted = usePredicted && seen >= 0 && tick - seen < shiftWindowTicks;
             seen = tick;
             return !shifted;
+        }
+
+        internal const float VespaCombatIdleDuration = 4f;
+
+        /// <summary>
+        /// Mirrors fate addon <c>modifier_cu_idle_animation</c>: switches Vespa's idle activity modifier between
+        /// <c>not_in_fight</c> (<c>lancer2_idle_true</c>) and <c>in_fight</c> (<c>lancer2_idle</c>) for 4 seconds
+        /// after taking damage, attacking, casting/dashing, parrying, or while the harpoon is thrown/impaled.
+        /// </summary>
+        internal static bool IsVespaInCombat(Simulation world, Unit unit)
+        {
+            if (world == null || unit == null) return false;
+            if (unit.Casting != null || unit.Dash != null) return true;
+            var t = VespaT.Of(unit);
+            if (t != null && t.State != VespaHarpoonState.InHand) return true;
+            var f = VespaF.Of(unit);
+            if (f != null && (f.BuffActive || f.FlurryActive)) return true;
+
+            long lastCombatTick = System.Math.Max(
+                System.Math.Max(unit.LastDamagedTick, unit.LastAttackTick),
+                System.Math.Max(
+                    System.Math.Max(unit.LastCastTick, unit.LastExecuteTick),
+                    System.Math.Max(unit.LastDashEndTick, unit.LastParriedTick)));
+            var w = VespaW.Of(unit);
+            if (w != null && w.LastPokeHitTick > lastCombatTick) lastCombatTick = w.LastPokeHitTick;
+            var d = VespaD.Of(unit);
+            if (d != null && d.LastBurstTick > lastCombatTick) lastCombatTick = d.LastBurstTick;
+
+            if (lastCombatTick < 0) return false;
+            long windowTicks = Mathf.RoundToInt(VespaCombatIdleDuration / Simulation.TickDt);
+            long elapsed = world.Tick - lastCombatTick;
+            return elapsed >= 0 && elapsed < windowTicks;
+        }
+
+        internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
+        {
+            if (unit != null && (unit.Loadout == Loadouts.Vespa
+                || (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)))
+            {
+                string desired = IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
+                if (anim == null || anim[desired] != null) return desired;
+            }
+            return "stand";
         }
 
         internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult)
@@ -145,7 +220,7 @@ namespace Fbt.View
 
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger)
+                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaF)
             || unit.Casting is VespaE or VespaEStinger or VespaT
             || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
             || ZenitsuR.Of(unit)?.Sequencing == true
@@ -508,8 +583,144 @@ namespace Fbt.View
                 }
             }
 
-            // 4. T / T2 Harpoon model + throw / impale / return VFX.
+            // 4. F Lightning Fast aura, boosted yellow lightning trail + speed ribbon, movement-start burst,
+            //    LVL 3 orbital slash flurry passes, and 5-hit golden lightning strike finisher.
+            if (VespaF.Of(unit) is VespaF f)
+            {
+                bool fBuffVis = casterVisible && (f.BuffActive || LightningFastModifier.Of(unit) != null);
+                bool fFlurryVis = casterVisible && (f.FlurryActive
+                    || (unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count
+                        && unit.Abilities[unit.Dash.AbilityIndex] is VespaF));
+                SyncLoopEffect(ref vv.FAuraFx, fBuffVis, AbilityVisual.VespaFAuraMdx, unit.Id,
+                    HitPos(e, 0.95f), casterRot, destroyOnEnd: true, fx => fx.Scale = 2.65f);
+                SyncLoopEffect(ref vv.FTrailFx, fBuffVis, AbilityVisual.VespaFTrailMdx, unit.Id,
+                    casterGround, casterRot, destroyOnEnd: false, fx => fx.Scale = 1.75f);
+                SyncVespaSpeedLine(vv, e, fBuffVis || fFlurryVis, HitPos(e, 0.85f));
+
+                if (NewVespaEvent(f.LastMoveBurstTick, usePredicted, ref vv.SeenFMoveBurstTick) && casterVisible)
+                {
+                    var burstDir = new Vector3(f.MoveBurstDir.X, 0f, f.MoveBurstDir.Y);
+                    var burstRot = burstDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(burstDir.normalized, Vector3.up) : casterRot;
+                    SpawnVespaMdx(unit, AbilityVisual.VespaFStartDashMdx, casterGround, burstRot, 0.95f, 1.0f, 0.72f);
+                    PlaySound(e, "Vespa/vespa_dash_1_1");
+                }
+
+                if (NewVespaEvent(f.LastPassTick, usePredicted, ref vv.SeenFPassTick))
+                {
+                    if (unit.Dash != null && AbilityVisual.For(f) is AbilityVisual fVis && fVis.DashClip != null)
+                        StartDashClip(e, unit, fVis);
+                    if (casterVisible)
+                    {
+                        var passDir = new Vector3(f.LastPassDir.X, 0f, f.LastPassDir.Y);
+                        if (passDir.sqrMagnitude > 1e-6f) passDir.Normalize();
+                        else passDir = casterRot * Vector3.forward;
+                        var passRot = Quaternion.LookRotation(passDir, Vector3.up);
+                        e.Transform.rotation = passRot;
+
+                        var passStartGround = WorldScale.ToWorld(f.LastPassStart);
+                        ResolveVespaDashLine(drawnWorld, unit, passStartGround, passDir,
+                            f.DashDistance * WorldScale.MetersPerUnit, 0.35f,
+                            out var startPos, out var endPos, out var slopeRot, out float dashLen);
+                        var midPos = (startPos + endPos) * 0.5f;
+                        float slashScale = Mathf.Clamp(dashLen / 2.60f, 0.65f, 3.10f);
+                        SpawnVespaMdx(unit, AbilityVisual.VespaFSlashMdx, midPos, slopeRot, slashScale, 1.35f, 1.05f);
+                        SpawnVespaLinearSlash(unit, midPos + Vector3.up * 0.55f, slopeRot,
+                            (f.PassIndex % 2 == 1) ? 10 : 14, 1.55f);
+                        PlaySound(e, "Vespa/vespa_flurry_hit");
+                    }
+                    if (ownShake) FollowCamera.Shake(5.0f, 0.16f);
+                }
+
+                if (NewVespaEvent(f.LastFinisherTick, usePredicted, ref vv.SeenFFinisherTick))
+                {
+                    Vector3 strikeGround = WorldScale.ToWorld(f.LastFinisherPos);
+                    bool strikeVis = casterVisible;
+                    Entry victimEntry = null;
+                    if (f.LastFinisherTargetId >= 0 && f.LastFinisherTargetId < entries.Count)
+                    {
+                        var cand = entries[f.LastFinisherTargetId];
+                        if (!cand.HiddenByFog && cand.Transform != null && cand.Transform.gameObject.activeSelf)
+                        {
+                            victimEntry = cand;
+                            strikeGround = cand.Transform.position;
+                            strikeVis = true;
+                        }
+                    }
+                    if (strikeVis)
+                    {
+                        SpawnVespaMdx(unit, AbilityVisual.VespaFStrikeMdx, strikeGround, Quaternion.identity, 0.60f, 1.0f, 1.15f);
+                        PlaySound(victimEntry ?? e, "Vespa/vespa_pierce_2");
+                        PlaySound(victimEntry ?? e, "Vespa/vespa_jump_crash");
+                    }
+                    if (ownShake) FollowCamera.Shake(9.0f, 0.30f);
+                }
+            }
+
+            // 5. T / T2 Harpoon model + throw / impale / return VFX.
             ShowVespaHarpoon(e, vv, drawnWorld, unit, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
+        }
+
+        static void SyncVespaSpeedLine(VespaLoadoutView vv, Entry e, bool active, Vector3 worldPos)
+        {
+            if (vv.FSpeedLine == null)
+            {
+                if (!active || e.Transform == null) return;
+                var go = new GameObject("VespaFSpeedLine");
+                go.transform.SetParent(e.Transform, worldPositionStays: false);
+                go.transform.position = worldPos;
+                var tr = go.AddComponent<TrailRenderer>();
+                tr.time = 0.55f;
+                tr.minVertexDistance = 0.08f;
+                tr.numCapVertices = 2;
+                tr.numCornerVertices = 2;
+                tr.alignment = LineAlignment.View;
+                tr.textureMode = LineTextureMode.Stretch;
+                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+                tr.widthCurve = new AnimationCurve(
+                    new Keyframe(0f, 0.44f),
+                    new Keyframe(0.35f, 0.24f),
+                    new Keyframe(1f, 0.03f));
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(1.00f, 0.98f, 0.72f), 0f),
+                        new GradientColorKey(new Color(1.00f, 0.82f, 0.10f), 0.35f),
+                        new GradientColorKey(new Color(0.95f, 0.58f, 0.02f), 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0.95f, 0f),
+                        new GradientAlphaKey(0.75f, 0.45f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
+                tr.colorGradient = grad;
+                var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+                if (shader != null)
+                {
+                    var mat = new Material(shader);
+                    mat.SetFloat("_Surface", 1f);
+                    mat.SetFloat("_Blend", 2f);
+                    mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                    mat.SetFloat("_ZWrite", 0f);
+                    mat.SetFloat("_Cull", 0f);
+                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    mat.EnableKeyword("_BLENDMODE_ADD");
+                    mat.renderQueue = 3000;
+                    tr.sharedMaterial = mat;
+                    vv.FSpeedLineMaterial = mat;
+                }
+                vv.FSpeedLine = tr;
+            }
+
+            vv.FSpeedLine.transform.position = worldPos;
+            if (vv.HasLastSpeedLinePos && (worldPos - vv.LastSpeedLinePos).sqrMagnitude > 36f)
+                vv.FSpeedLine.Clear();
+            vv.LastSpeedLinePos = worldPos;
+            vv.HasLastSpeedLinePos = true;
+            vv.FSpeedLine.emitting = active;
         }
     }
 }

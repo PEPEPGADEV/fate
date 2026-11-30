@@ -55,8 +55,8 @@ namespace Fbt.Core
         static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
         // New skills are appended to preserve existing input indexes.
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
-        // Q(0), W(2), E(3), R(-1), D(5), F(-1), T(6), G(-1); hidden recasts at 1, 4, 7.
-        static readonly int[] VespaSlots = { 0, 2, 3, -1, 5, -1, 6, -1 };
+        // Q(0), W(2), E(3), R(-1), D(5), F(8), T(6), G(-1); hidden recasts at 1, 4, 7.
+        static readonly int[] VespaSlots = { 0, 2, 3, -1, 5, 8, 6, -1 };
         // Q W E [skip R] D F + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
@@ -146,6 +146,7 @@ namespace Fbt.Core
                     vt.ReturnAbility = unit.AddAbility(VespaTReturn.FromData());
                     vt.ReturnAbility.Primary = vt;
                     vt.ReturnAbility.CastFrom = vt;
+                    unit.AddAbility(VespaF.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

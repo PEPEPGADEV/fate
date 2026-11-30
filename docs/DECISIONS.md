@@ -786,3 +786,13 @@ entry. Read before re-opening a settled question.
     populate `VmdlModel.HiddenNodes` and strip Mesh_harpoon; import only models/clips/audio
     without `.vpcf` files (user authors VFX in Unity) and leave all HUD/UI files untouched for
     parallel UI work.
+- 2026-12-01 — `VespaF` (**Lightning Fast**, `VespaF.cs`, `LightningFastModifier`):
+  - `1.0` s unprotected castpoint holding static `lancer_combo_pose`, `20` s cooldown, `3` s
+    non-dispellable `LightningFastModifier` overriding `MoveSpeedAbsolute = 1000` (immune to
+    slows), `+1` stack per `400` traveled (max `5`), and proximity trigger (`≤ 100` with `≥ 3`
+    stacks) consuming all stacks and ending the speed buff to chain 3–5 LVL 3 piercing dashes
+    (`700` at `4800`, `1.5 × AGI` + `+1` Tremor each, consistent clockwise orbital offset sweeping
+    in a star/circle around the target without missing). Completing all 5 passes uninterrupted
+    triggers a `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` and golden lightning
+    strike VFX. Free to cast other skills during the `3` s sprint; flurry passes are full LVL 3
+    dashes (interruptible by stun or LVL 3+ clash).

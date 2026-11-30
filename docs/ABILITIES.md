@@ -563,6 +563,15 @@ their original playback rate.
   within `2000` rips the harpoon out (dealing `3.5 × AGI`, `+1` Tremor, and `VespaD.TriggerTremorBurst` on
   the impaled victim) and homes back to Vespa damaging all enemies along the return line
   (`3.5 × AGI` + `1` Tremor). Expiring after `5` s returns harmlessly with no damage or burst.
+- **F — Lightning Fast** (`VespaF`, `LightningFastModifier`): `1.0` s castpoint (static
+  `lancer_combo_pose` pose), `20` s cooldown. Grants a `3` s non-dispellable speed surge locked at
+  `1000` move speed (`Modifier.MoveSpeedAbsolute`, slow-immune), emitting a yellow start-dash burst
+  on initial movement and again after standing still `≥ 0.5` s. Every `400` units traveled grants
+  `+1` stack (max `5`). Coming within `100` of an enemy with `≥ 3` stacks consumes all stacks, ends
+  the speed buff, and performs one ultra-fast LVL 3 piercing slash dash (`700` at `4800`, `115`
+  hit radius, consistent clockwise orbital offset sweeping around the target) per stack (`1.5 × AGI`
+  + `1` Tremor to all enemies on line). Completing all `5` passes uninterrupted deals an extra
+  `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` with a golden lightning strike.
 
 ## Masters and Command Seals
 
