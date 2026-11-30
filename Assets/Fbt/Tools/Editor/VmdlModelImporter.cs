@@ -50,7 +50,7 @@ namespace Fbt.Tools
         static System.Collections.Generic.IEnumerable<VmdlModel.Clip> ClipsFrom(VmdlModel model, string fbxPath) =>
             model.Clips.Where(c => string.Equals(c.Source, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
 
-        // Created by ChatGPT/Codex: HUD icons/portraits import crisp without mipmaps or NPOT rescaling.
+        // HUD icons/portraits import crisp without mipmaps or NPOT rescaling.
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/Fbt/View/Resources/Hud/", System.StringComparison.OrdinalIgnoreCase)) return;
@@ -71,13 +71,13 @@ namespace Fbt.Tools
             importer.importLights = false;
             importer.useFileScale = false;
             importer.globalScale = MetersPerGameUnit * model.Scale;
-            // Created by ChatGPT/Codex: model-surface particle placement reads the original mesh/skin data in builds.
+            // Model-surface particle placement reads the original mesh/skin data in builds.
             importer.isReadable = true;
             importer.animationType = ModelImporterAnimationType.Legacy;
             importer.importAnimation = true;
         }
 
-        // Created by ChatGPT/Codex: take metadata is available after the model has been preprocessed.
+        // Take metadata is available after the model has been preprocessed.
         void OnPreprocessAnimation()
         {
             var model = Load(assetPath, context);
@@ -114,7 +114,7 @@ namespace Fbt.Tools
             foreach (var binding in AnimationUtility.GetCurveBindings(clip))
                 if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
                     AnimationUtility.SetEditorCurve(clip, binding, null);
-            // Created by ChatGPT/Codex: 60 fps FBX takes authored with vmdl framerate = 30 stretch to ModelDoc's timing.
+            // 60 fps FBX takes authored with vmdl framerate = 30 stretch to ModelDoc's timing.
             if (c.Framerate > 0f && Mathf.Abs(clip.frameRate - c.Framerate) > 0.01f)
             {
                 float timeScale = clip.frameRate / c.Framerate;
@@ -245,7 +245,7 @@ namespace Fbt.Tools
             if (primary)
             {
                 AddAttachments(root, model, ((ModelImporter)assetImporter).globalScale);
-                // Created by ChatGPT/Codex: keep ModelDoc's original boxes, rather than substituting bone bounds.
+                // Keep ModelDoc's original boxes, rather than substituting bone bounds.
                 var hitboxes = root.AddComponent<Fbt.View.ParticleModelHitboxes>();
                 hitboxes.BoneUnitScale = ((ModelImporter)assetImporter).globalScale;
                 hitboxes.Boxes = model.Hitboxes.Select(b => new Fbt.View.ParticleModelHitboxes.Box { Set = b.Set, Bone = b.Bone,
@@ -285,7 +285,7 @@ namespace Fbt.Tools
             foreach (var a in model.Attachments)
             {
                 var bone = bones.FirstOrDefault(t => t.name == a.ParentBone);
-                // Created by ChatGPT/Codex: Source 2 sanitizes FBX bone-name spaces/punctuation as underscores.
+                // Source 2 sanitizes FBX bone-name spaces/punctuation as underscores.
                 if (bone == null && !string.IsNullOrEmpty(a.ParentBone))
                     bone = bones.FirstOrDefault(t => SanitizeBoneName(t.name) == a.ParentBone);
                 if (bone == null || string.IsNullOrEmpty(a.Name)) continue;

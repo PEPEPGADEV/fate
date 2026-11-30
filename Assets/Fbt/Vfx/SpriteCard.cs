@@ -328,7 +328,7 @@ namespace Fbt.Vfx
         protected float CameraBias => visibility.CameraBias;
 
         protected Vector3 BiasTowardCamera(Vector3 position, Vector3 camera) =>
-            CameraBias == 0f ? position : position + SafeNormalize(camera - position) * CameraBias;
+            CameraBias == 0f ? position : position + PMath.SafeNormalize(camera - position, Vector3.Zero, 0f) * CameraBias;
 
         protected float Alpha2(ParticleSystem s, int i)
         {
@@ -390,18 +390,6 @@ namespace Fbt.Vfx
             Array.Sort(keys, 0, count);
             for (int i = 0; i < count; i++) order[i] = (int)(uint)keys[i];
             return order;
-        }
-
-        public static Vector3 SafeNormalize(Vector3 v)
-        {
-            float l = v.LengthSquared();
-            return l == 0f ? Vector3.Zero : v / MathF.Sqrt(l);
-        }
-
-        public static Vector3 SafeNormalize(Vector3 v, Vector3 fallback, float minLengthSquared = 0f)
-        {
-            float l = v.LengthSquared();
-            return l > minLengthSquared ? v / MathF.Sqrt(l) : fallback;
         }
     }
 
@@ -617,7 +605,7 @@ namespace Fbt.Vfx
             var w = Vector3.Cross(direction, planeNormal);
             if (w.LengthSquared() > 1e-12f) return Vector3.Normalize(w);
             var reference = MathF.Abs(direction.Z) < 0.999f ? Vector3.UnitZ : Vector3.UnitX;
-            return SafeNormalize(Vector3.Cross(direction, reference), Vector3.UnitX);
+            return PMath.SafeNormalize(Vector3.Cross(direction, reference), Vector3.UnitX, 0f);
         }
 
         static float Saturate(float x) => Math.Clamp(x, 0f, 1f);

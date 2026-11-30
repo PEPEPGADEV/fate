@@ -299,7 +299,7 @@ namespace Fbt.Core.Tests
         public void InputPacket_RoundTripsNewestFrames_RejectsMalformed()
         {
             var frames = new List<InputFrame>();
-            // Created by ChatGPT/Codex: resend packets preserve the selected unit as well as the point.
+            // Resend packets preserve the selected unit as well as the point.
             for (uint s = 1; s <= 20; s++) frames.Add(new InputFrame(s, Order.CastOn(1, (int)s, new Vector2(s, -s)), s + 0.25));
             var bytes = InputPacket.Write(frames);
             var read = new List<InputFrame>();
@@ -372,7 +372,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(u.Position, client.OwnUnit.Position);
         }
 
-        // Created by ChatGPT/Codex: switching a local test hero must not transfer queued movement or casts.
+        // Switching a local test hero must not transfer queued movement or casts.
         [Test]
         public void LocalTraining_SwitchesHero_DiscardsOldOrders_AndKeepsInputSequence()
         {
@@ -411,7 +411,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(client.OnSnapshot(Snapshot(server), 0, home.Id, Simulation.TickDt), "a delayed snapshot cannot revert control");
         }
 
-        // Created by ChatGPT/Codex: an enemy spawned between network ticks is visible immediately after reset.
+        // An enemy spawned between network ticks is visible immediately after reset.
         [Test]
         public void LocalTraining_SpawnsBetweenSnapshots_AndCanSwitchBackDuringAnEnemyCast()
         {
@@ -642,6 +642,152 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(castStarts.Count, 2, "Both adjacent casts must arrive in Remote.World.Events despite 30 Hz snapshots and dropped packets");
             Assert.AreNotEqual(castStarts[0].AbilityIndex, castStarts[1].AbilityIndex);
             Assert.Greater(castStarts[1].Id, castStarts[0].Id);
+        }
+
+        [Test]
+        public void PauseAndUnpause_PreservesPendingClientInputs_AndKeepsJitterDelaySmooth()
+        {
+            var server = new Simulation();
+            var home = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var remote = server.Spawn(1, new Vector2(0f, 400f), 1000f, 300f, Loadouts.Proto);
+            server.IssueMove(remote, new Vector2(2000f, 400f));
+
+            var queue = new ServerInputQueue();
+            var client = new ClientPrediction();
+            double now = 0.0;
+            client.OnSnapshot(Snapshot(server), 0, home.Id, now);
+
+            for (int t = 1; t <= 10; t++)
+            {
+                now = t * (double)Simulation.TickDt;
+                var f = client.Tick(Order.None);
+                queue.Enqueue(f);
+                queue.ApplyTick(server, home);
+                server.Step();
+                if (t % SnapshotChunks.TicksPerSnapshot == 0)
+                    client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now);
+                client.Remote.Advance(now);
+            }
+
+            // Client sends two unacked inputs (Move + Cast) right before server pauses at tick 10.
+            var fMove = client.Tick(Order.Move(new Vector2(600f, 0f)));
+            var fCast = client.Tick(Order.Cast(0, new Vector2(900f, 0f)));
+            queue.Enqueue(fMove);
+            queue.Enqueue(fCast);
+            Assert.AreEqual(2, client.PendingCount);
+
+            server.Paused = true;
+            client.SetPaused(true);
+            Assert.AreEqual(2, client.PendingCount, "Same-tick pause must NOT wipe unacked client inputs.");
+
+            // Hold pause for 0.35s (< 0.5s window!), then unpause and step server + client forward.
+            now += 0.35;
+            server.Paused = false;
+            client.SetPaused(false);
+
+            float maxSnapshotCorrection = 0f;
+            for (int step = 0; step < 6; step++)
+            {
+                now += Simulation.TickDt;
+                var f = client.Tick(Order.None);
+                queue.Enqueue(f);
+                queue.ApplyTick(server, home);
+                server.Step();
+                if (server.Tick % SnapshotChunks.TicksPerSnapshot == 0)
+                {
+                    var before = client.OwnUnit.Position;
+                    Assert.IsTrue(client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now));
+                    maxSnapshotCorrection = System.Math.Max(maxSnapshotCorrection, Vector2.Distance(before, client.OwnUnit.Position));
+                }
+                client.Remote.Advance(now);
+            }
+
+            // Drain remaining 2 queued client ticks on server and apply final snapshot.
+            while (client.PendingCount > 0)
+            {
+                queue.ApplyTick(server, home);
+                server.Step();
+                now += Simulation.TickDt;
+                var before = client.OwnUnit.Position;
+                client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now);
+                maxSnapshotCorrection = System.Math.Max(maxSnapshotCorrection, Vector2.Distance(before, client.OwnUnit.Position));
+            }
+
+            Assert.Less(client.Remote.DelayTicks, RemoteInterpolation.MinDelayTicks + 2.5,
+                "Short match pause must not spike RemoteInterpolation.DelayTicks to MaxDelayTicks.");
+            Assert.Less(maxSnapshotCorrection, 0.01f,
+                "Zero reconciliation jump across pause/unpause with pending unacked inputs.");
+            Assert.Less(Vector2.Distance(home.Position, client.OwnUnit.Position), 0.01f,
+                "Pending unacked client inputs survived pause and matched server position on unpause.");
+            Assert.IsNotNull(home.Dash, "Queued dash cast executed on server after unpause.");
+        }
+
+        [Test]
+        public void PauseUnpauseAndControlSwitch_NeverRewindRemoteRenderTickOrPoisonViewLag()
+        {
+            var server = new Simulation();
+            var home = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var remote = server.Spawn(1, new Vector2(0f, 400f), 1000f, 300f, Loadouts.Proto);
+            server.IssueMove(remote, new Vector2(5000f, 400f));
+            var queue = new ServerInputQueue();
+            var client = new ClientPrediction();
+            double now = 0.0;
+            client.OnSnapshot(Snapshot(server), 0, home.Id, now);
+            for (int t = 1; t <= 20; t++)
+            {
+                now = t * (double)Simulation.TickDt;
+                queue.Enqueue(client.Tick(Order.None));
+                queue.ApplyTick(server, home);
+                server.Step();
+                if (t % SnapshotChunks.TicksPerSnapshot == 0)
+                    client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now);
+                client.Remote.Advance(now);
+            }
+
+            // Pause on even tick 20, hold 8s, unpause via SetPaused before tick 22 arrives: RenderTick & X never snap back.
+            server.Paused = true; server.PauseTeam = 1;
+            client.SetPaused(true, 1);
+            Assert.AreEqual((sbyte)1, client.World.PauseTeam);
+            Assert.AreEqual((sbyte)1, client.Remote.World.PauseTeam);
+            double prePauseRenderTick = client.Remote.RenderTick;
+            Assert.IsTrue(client.Remote.TryGetPosition(remote.Id, out var lastDrawn));
+
+            now += 8.0;
+            server.Paused = false; server.PauseTeam = -1;
+            client.SetPaused(false);
+            for (int frame = 0; frame < 12; frame++)
+            {
+                now += Simulation.TickDt;
+                if (frame >= 2)
+                {
+                    queue.Enqueue(client.Tick(Order.None));
+                    queue.ApplyTick(server, home);
+                    server.Step();
+                    if (server.Tick % SnapshotChunks.TicksPerSnapshot == 0)
+                        client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now);
+                }
+                double prevTick = client.Remote.RenderTick;
+                client.Remote.Advance(now);
+                Assert.GreaterOrEqual(client.Remote.RenderTick, prevTick - 1e-9);
+                Assert.LessOrEqual(client.Remote.RenderTick, server.Tick + 1e-9);
+                Assert.IsTrue(client.Remote.TryGetPosition(remote.Id, out var curDrawn));
+                Assert.GreaterOrEqual(curDrawn.X, lastDrawn.X - 0.01f);
+                lastDrawn = curDrawn;
+            }
+            Assert.Greater(client.Remote.RenderTick, prePauseRenderTick);
+            Assert.Less(client.Remote.DelayTicks, RemoteInterpolation.MinDelayTicks + 2.5);
+
+            client.ResetControl(Snapshot(server), remote.Id, now);
+            Assert.AreEqual(server.Tick - client.Remote.DelayTicks, client.Remote.RenderTick, 0.05);
+            Assert.AreEqual(2, client.Remote.World.Units.Count);
+
+            uint spoofSeq = queue.LastApplied + 1;
+            queue.Enqueue(new InputFrame(spoofSeq, Order.None, server.Tick + 600));
+            queue.ApplyTick(server, home);
+            server.Step();
+            queue.Enqueue(new InputFrame(spoofSeq + 1, Order.None, server.Tick - 4.0));
+            queue.ApplyTick(server, home);
+            Assert.Greater(home.ViewLag, 3.5f);
         }
     }
 }

@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -26,7 +25,6 @@ namespace Fbt.Core
     public static class MasterCore
     {
         public const string UnitKey = "master_unit";
-        public const string SummonUnitKey = "invulnerable_unit";
         public const string ManaRestoreKey = "player_support_mana_restore";
         public const float LenLastStandDuration = 1.5f;
         public const float LenLastStandRate = 0.6f;
@@ -46,14 +44,11 @@ namespace Fbt.Core
         public static Vector2 HoldingOrigin(int slot, int team) =>
             new Vector2(-2400f + (slot % 5) * 64f, (team == 0 ? -2400f : 2400f) + (slot / 5) * 64f);
 
-        public static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback)
-        {
-            if (Simulation.TryDirection(from, to, out var dir, out _)) return dir;
-            return fallback.LengthSquared() > 1e-6f ? Vector2.Normalize(fallback) : Vector2.UnitX;
-        }
+        public static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback) =>
+            Simulation.SafeDirection(from, to, fallback, out _);
 
         public static Vector2 SafeForward(Unit unit) =>
-            unit != null && unit.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX;
+            Simulation.SafeForward(unit);
 
         public static Vector2 ClampTeleportLocation(Unit hero, Vector2 target, float maxDistance)
         {
@@ -112,13 +107,6 @@ namespace Fbt.Core
             if (core != null && core.HasReturnTimer)
                 core.ExtendReturnTimer(duration);
             return true;
-        }
-
-        public static void DelayReturn(Unit master, float extraDuration)
-        {
-            var core = MasterCoreAbility.Of(master);
-            if (master == null || master.MasterState != MasterState.Active || core == null || !core.HasReturnTimer) return;
-            core.AddReturnDelay(extraDuration);
         }
 
         public static void ReturnWhenFree(Unit master)
@@ -220,6 +208,13 @@ namespace Fbt.Core
         internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f) =>
             CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, EffectiveCooldown(master) - elapsed);
 
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) { }
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (startCooldown) StartMasterCooldown(sim, caster);
+        }
+
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (caster == null || caster.Kind != UnitKind.Master) return false;
@@ -249,6 +244,12 @@ namespace Fbt.Core
     {
         protected internal override void OnCastStart(Simulation sim, Unit caster) =>
             StartMasterCooldown(sim, caster);
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (!startCooldown) CooldownRemaining = 0f;
+            else if (beforeCastStart) StartMasterCooldown(sim, caster);
+        }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
             MasterCore.ReturnWhenFree(caster);
@@ -283,6 +284,7 @@ namespace Fbt.Core
     public sealed class ManaRestoreAbility : Ability
     {
         public override bool IsPassive => true;
+        internal override bool TicksOrdinaryCooldown => false;
 
         public static ManaRestoreAbility FromData(string masterLoadout)
         {
@@ -300,7 +302,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (Cooldown <= 0f) return;
             if (CooldownRemaining <= 0f) CooldownRemaining = Cooldown;
@@ -344,9 +346,6 @@ namespace Fbt.Core
         internal void ExtendReturnTimer(float duration) =>
             ReturnRemaining = Math.Max(ReturnRemaining, duration);
 
-        internal void AddReturnDelay(float extra) =>
-            ReturnRemaining = Math.Max(0f, ReturnRemaining + extra);
-
         internal void ExpireReturnNow() => ReturnRemaining = 0f;
 
         internal void BeginLastStand(float duration, bool keepsHealth, long tick)
@@ -384,7 +383,7 @@ namespace Fbt.Core
             }
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (master.MasterState == MasterState.LenLastStand)
             {
@@ -401,6 +400,8 @@ namespace Fbt.Core
                     MasterCore.ReturnToHolding(sim, master);
             }
         }
+
+        internal override void OnRoundReset(Simulation sim, Unit master) => OnRoundStart(sim, master);
 
         internal void OnRoundStart(Simulation sim, Unit master)
         {

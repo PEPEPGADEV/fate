@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -59,21 +58,33 @@ namespace Fbt.View.Tests
         {
             var prefab = LoadPrefab(fbxPath);
             Assert.IsNotNull(prefab, "Missing prefab: " + fbxPath);
-            var anim = prefab.GetComponent<Animation>();
-            Assert.IsNotNull(anim, "Missing Animation on " + fbxPath);
+            Assert.IsNotNull(prefab.GetComponent<Animation>(), "Missing Animation on " + fbxPath);
 
             var allTransforms = prefab.GetComponentsInChildren<Transform>(true).Select(t => t.name).ToHashSet();
             foreach (string att in requiredAttachments)
                 Assert.IsTrue(allTransforms.Contains(att), $"{fbxPath} missing attachment {att}");
 
-            foreach (string clipName in requiredClips)
+            // Read AnimationStates from a temporary inactive instance rather than the persistent FBX asset:
+            // indexing Animation[clip] on a persistent asset allocates native AnimationState GCHandles that
+            // survive in AssetDatabase and assert inside Animation::RebuildOnDomainReload.
+            var holder = new GameObject("PrefabClipAuditHolder") { hideFlags = HideFlags.HideAndDontSave };
+            holder.SetActive(false);
+            try
             {
-                var state = anim[clipName];
-                Assert.IsNotNull(state, $"{fbxPath} missing clip '{clipName}'");
-                var bindings = AnimationUtility.GetCurveBindings(state.clip);
-                Assert.IsNotEmpty(bindings, $"{fbxPath}:{clipName} has no curves");
-                Assert.IsFalse(bindings.Any(b => typeof(Renderer).IsAssignableFrom(b.type) && b.propertyName == "m_Enabled"),
-                    $"{fbxPath}:{clipName} still carries FBX Renderer.m_Enabled curves");
+                var anim = UnityEngine.Object.Instantiate(prefab, holder.transform).GetComponent<Animation>();
+                foreach (string clipName in requiredClips)
+                {
+                    var state = anim[clipName];
+                    Assert.IsNotNull(state, $"{fbxPath} missing clip '{clipName}'");
+                    var bindings = AnimationUtility.GetCurveBindings(state.clip);
+                    Assert.IsNotEmpty(bindings, $"{fbxPath}:{clipName} has no curves");
+                    Assert.IsFalse(bindings.Any(b => typeof(Renderer).IsAssignableFrom(b.type) && b.propertyName == "m_Enabled"),
+                        $"{fbxPath}:{clipName} still carries FBX Renderer.m_Enabled curves");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(holder);
             }
         }
 

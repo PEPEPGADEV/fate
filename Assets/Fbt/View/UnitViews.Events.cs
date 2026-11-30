@@ -15,10 +15,69 @@ namespace Fbt.View
         Unit ResolveDrawnUnit(int unitId) =>
             (uint)unitId < (uint)entries.Count ? entries[unitId].CurrentUnit : null;
 
+        static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
+            e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
+
+        static void SyncLoopEffect(
+            ref VfxPlayer.Effect fx, bool active, string path, int clockUnitId,
+            Vector3 pos, Quaternion rot, bool destroyOnEnd = false,
+            System.Action<VfxPlayer.Effect> onSpawn = null)
+        {
+            if (active)
+            {
+                if (fx == null || !fx.IsAlive)
+                {
+                    fx = VfxPlayer.Play(path, pos, rot);
+                    if (fx != null)
+                    {
+                        fx.BindClock(clockUnitId);
+                        onSpawn?.Invoke(fx);
+                    }
+                }
+                fx?.SetControlPoint(0, pos, rot);
+            }
+            else if (fx != null)
+            {
+                if (destroyOnEnd) fx.Destroy();
+                else if (fx.IsAlive) fx.Stop();
+                fx = null;
+            }
+        }
+
+        static AudioClip LoadClip(string name, bool defaultIkkiFolder = false)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (!soundClips.TryGetValue(name, out var clip))
+            {
+                string path = defaultIkkiFolder && !name.Contains("/") ? "Audio/Ikki/" + name : "Audio/" + name;
+                clip = Resources.Load<AudioClip>(path);
+                soundClips[name] = clip;
+                if (clip == null && defaultIkkiFolder) Debug.LogWarning($"Missing ability audio: {name}");
+            }
+            return clip;
+        }
+
+        static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
+        {
+            source.playOnAwake = false;
+            source.spatialBlend = spatial ? 1f : 0f;
+            source.dopplerLevel = 0f;
+            if (spatial)
+            {
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = minDist;
+                source.maxDistance = maxDist;
+            }
+            return source;
+        }
+
+        static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
+            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
+
         internal bool TryGetPickCapsule(int unitId, Unit unit, out Vector3 bottom, out Vector3 top, out float radius)
         {
             var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
-            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.Hidden)
+            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud)
             {
                 bottom = top = default;
                 radius = 0f;
@@ -72,6 +131,14 @@ namespace Fbt.View
             pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
         }
 
+        static void EnsureLoadoutViewForUnit(Entry e, Unit unit)
+        {
+            if (unit == null || e.LoadoutView != null) return;
+            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) e.LoadoutView = new IkkiLoadoutView();
+            else if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) e.LoadoutView = new ZenitsuLoadoutView();
+            else if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) e.LoadoutView = new MasterLoadoutView();
+        }
+
         static void MarkSeen(Entry e, Simulation drawnWorld, Unit unit, bool resetActive = true)
         {
             uint maxEventId = 0;
@@ -79,12 +146,9 @@ namespace Fbt.View
             for (int i = 0; i < events.Count; i++)
                 if (events[i].UnitId == unit.Id && events[i].Id > maxEventId) maxEventId = events[i].Id;
             e.SeenEventId = maxEventId;
-            e.SeenCast = unit.LastCastTick;
-            e.SeenExecute = unit.LastExecuteTick;
-            e.SeenCastAbility = unit.LastCastAbility;
-            e.SeenExecuteAbility = unit.LastExecuteAbility;
-            e.SeenDashEnd = unit.LastDashEndTick;
-            e.SeenDashAbility = unit.LastDashAbility;
+            e.SeenCastSeq = unit.CastSeq;
+            e.SeenExecuteSeq = unit.ExecuteSeq;
+            e.SeenDashEndSeq = unit.DashEndSeq;
             e.SeenParry = unit.LastParriedTick;
             e.SeenBlink = unit.LastBlinkTick;
             e.SeenTeleportTick = unit.LastTeleportTick;
@@ -95,107 +159,14 @@ namespace Fbt.View
             e.SeenRelicTick = drawnWorld.Tick;
             e.SeenItemEffectTick = drawnWorld.Tick;
             e.SeenItemEffectId = -1;
-            // Created by ChatGPT/Codex.
-            e.SeenPassiveProc = IkkiD.Of(unit)?.LastProcTick ?? -1;
-            // Created by ChatGPT/Codex: joining or changing controlled heroes does not replay old T impacts.
-            var t = IkkiT.Of(unit);
-            e.SeenTCastId = t?.CastId ?? 0;
-            e.SeenTStrike = t?.StrikeEvent ?? 0;
-            e.SeenTSecond = t?.SecondHitEvent ?? 0;
-            if (resetActive)
-            {
-                e.SeenTStrikeCastId = 0;
-                e.TGhostRemaining = 0;
-                e.TStage = HeavySlashStage.None;
-            }
-            // Created by ChatGPT/Codex: don't replay old F-F bursts when joining or switching test heroes.
-            var ff = IkkiFF.Of(unit);
-            e.SeenFFSequence = ff?.SequenceId ?? 0; e.SeenFFStrike = ff?.StrikeEvent ?? 0;
-            if (resetActive) e.FFStage = BoostDashStage.None;
-            var ikkiG = IkkiCombo.Of(unit);
-            e.SeenIkkiComboCast = ikkiG?.CastEvent ?? 0;
-            e.SeenIkkiComboActivate = ikkiG?.ActivateEvent ?? 0;
-            if (resetActive) e.IkkiComboCasting = false;
-            // Created by ChatGPT/Codex: historical contacts are silent on join and when switching test heroes.
-            if (resetActive) e.HeardFFVictims.Clear();
-            if (ff != null) e.HeardFFVictims.UnionWith(ff.HitTargetIds);
-            // Created by ChatGPT/Codex: binding to a unit is silent for already-observed finishers.
-            var d = ZenitsuD.Of(unit);
-            e.SeenZenitsuFinisher = d?.LastFinisherTick ?? -1;
-            e.SeenZenitsuBurst = d?.LastBurstTick ?? -1;
-            // Created by ChatGPT/Codex.
-            var air = ZenitsuE.Of(unit);
-            e.SeenEHit = air?.LastHitTick ?? -1;
-            e.SeenEAir = air?.LastAirTick ?? -1;
-            e.SeenEDrop = air?.Falling == true ? air.LastAirTick : -1;
-            e.SeenELand = air?.LastLandTick ?? -1;
-            // Created by ChatGPT/Codex: joining does not replay R's old impacts.
-            var launch = ZenitsuR.Of(unit);
-            e.SeenRAir = launch?.LastAirTick ?? -1;
-            e.SeenRRelease = unit.LastExecuteTick;
-            e.RHitCount = launch?.HitTargets.Count ?? 0;
-            // Created by ChatGPT/Codex: historical T events stay silent when joining.
-            var dance = ZenitsuT.Of(unit);
-            e.SeenDanceRelease = dance?.LastReleaseTick ?? -1;
-            e.SeenDanceOpening = dance?.LastOpeningTick ?? -1;
-            e.DanceHitCount = dance?.HitTargets.Count ?? 0;
-            // Created by ChatGPT/Codex: joining or switching heroes does not replay combo explosions.
-            var combo = ZenitsuCombo.Of(unit);
-            e.SeenComboBlink = combo?.BlinkEvent ?? 0;
-            e.SeenComboBlast = combo?.LastBlastTick ?? -1;
-            e.SeenComboLightning = combo?.LastLightningTick ?? -1;
-            e.SeenComboCast = unit.LastCastTick;
-            // Created by ChatGPT/Codex: old release/strike sounds stay silent on join and control transfer.
-            var godspeed = ZenitsuF.Of(unit);
-            e.SeenFRelease = godspeed?.LastReleaseTick ?? -1;
-            e.SeenFStrike = godspeed?.LastStrikeTick ?? -1;
-            if (resetActive) e.HeardGodspeedVictims.Clear();
-            if (godspeed != null) e.HeardGodspeedVictims.UnionWith(godspeed.HitTargets);
 
-            e.SeenSealQPreview = SealDelayedTeleport.Of(unit)?.PreviewEvent ?? 0;
-            e.SeenSealQArrival = SealDelayedTeleport.Of(unit)?.ArrivalEvent ?? 0;
-            e.SeenSealW = SealShortTeleport.Of(unit)?.TeleportEvent ?? 0;
-            e.SeenSealE = SealRecoveryBurst.Of(unit)?.BurstEvent ?? 0;
-            e.SeenSealD = SealProtection.Of(unit)?.ProtectEvent ?? 0;
-
-            var ks = KiritsuguShot.Of(unit);
-            e.SeenKiritsuguDash = ks?.DashEvent ?? 0;
-            e.SeenKiritsuguShot = ks?.ShotEvent ?? 0;
-            e.SeenKiritsuguHit = ks?.HitEvent ?? 0;
-            if (resetActive) e.KiritsuguHideRemaining = 0f;
-
-            var rb = RinBarrage.Of(unit);
-            e.SeenRinStart = rb?.CastStartEvent ?? 0;
-            e.SeenRinShot = rb?.ShotEvent ?? 0;
-            e.SeenRinStones = rb?.StonesReleaseEvent ?? 0;
-            e.SeenRinHit = rb?.HitEvent ?? 0;
-            if (resetActive) e.SeenRinAnimCycle = -1;
-
-            var ib = IlyasvielBlessing.Of(unit);
-            e.SeenIlyaStart = ib?.CastStartEvent ?? 0;
-            e.SeenIlyaComplete = ib?.CompleteEvent ?? 0;
-
-            var hc = HeraclesCharge.Of(unit);
-            e.SeenHeraclesSummon = hc?.SummonEvent ?? 0;
-            e.SeenHeraclesRoar = hc?.RoarEvent ?? 0;
-            e.SeenHeraclesSlam = hc?.SlamEvent ?? 0;
-            e.SeenHeraclesStage = hc?.Stage ?? HeraclesStage.None;
-
-            var ld = LenDream.Of(unit);
-            var lcd = LenCatDash.Of(unit);
-            var ls = LenSwap.Of(unit);
-            e.SeenLenSummon = ld?.SummonEvent ?? 0;
-            e.SeenLenCatDash = lcd?.CatDashEvent ?? 0;
-            e.SeenLenCatHit = lcd?.CatHitEvent ?? 0;
-            e.SeenLenPause = lcd?.PauseEvent ?? 0;
-            e.SeenLenCarry = lcd?.CarryDashEvent ?? 0;
-            e.SeenLenTrapHit = lcd?.TrapHitEvent ?? 0;
-            e.SeenLenSwap = ls?.SwapEvent ?? 0;
+            EnsureLoadoutViewForUnit(e, unit);
+            e.LoadoutView?.MarkSeen(drawnWorld, unit, e, resetActive);
         }
 
         /// <summary>
         /// A new cast start plays the ability's clip from its first frame; a new completion spawns its
-        /// effect at the drawn unit. Re-simulated predictions repeat the same ticks, so each shows once.
+        /// effect at the drawn unit. Re-simulated predictions repeat the same sequence numbers, so each shows once.
         /// </summary>
         // shortcut: a cast the server later rejects (mispredicted) still shows its clip and effect.
         void ShowCastEvents(Entry e, Simulation drawnWorld, Unit unit, bool usePredicted, bool ownShake, bool hidden)
@@ -204,8 +175,6 @@ namespace Fbt.View
             var boostLook = AbilityVisual.BoostOf(unit);
             if (!usePredicted)
             {
-                // Remote units run on a monotonic interpolated timeline: SimEvent.Id delivers every rapid cue in order,
-                // even across 30 Hz snapshot gaps, skipped frames or packet loss bursts.
                 for (int i = 0; i < events.Count; i++)
                 {
                     var ev = events[i];
@@ -216,8 +185,9 @@ namespace Fbt.View
             }
             else
             {
-                // Predicted units run on a mirror whose timeline can shift by a few ticks on reconciliation:
-                // consume events in order with per-kind shift guards so adjacent instant casts fire without double-playing.
+                if (unit.CastSeq < e.SeenCastSeq) e.SeenCastSeq = unit.CastSeq;
+                if (unit.ExecuteSeq < e.SeenExecuteSeq) e.SeenExecuteSeq = unit.ExecuteSeq;
+                if (unit.DashEndSeq < e.SeenDashEndSeq) e.SeenDashEndSeq = unit.DashEndSeq;
                 for (int i = 0; i < events.Count; i++)
                 {
                     var ev = events[i];
@@ -225,18 +195,25 @@ namespace Fbt.View
                     switch (ev.Kind)
                     {
                         case SimEventKind.CastStart:
-                            if (IsNew(unit, ev.AbilityIndex, ev.Tick, ref e.SeenCastAbility, ref e.SeenCast))
+                            if (TryConsumePredictedCastStart(events, i, unit.Id, ref e.SeenCastSeq))
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
                             break;
                         case SimEventKind.CastExecute:
-                            if (IsNew(unit, ev.AbilityIndex, ev.Tick, ref e.SeenExecuteAbility, ref e.SeenExecute))
+                            if (ev.SecondaryId > e.SeenExecuteSeq)
+                            {
+                                e.SeenExecuteSeq = ev.SecondaryId;
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                            }
                             break;
                         case SimEventKind.DashEnd:
-                            if (IsNew(unit, ev.AbilityIndex, ev.Tick, ref e.SeenDashAbility, ref e.SeenDashEnd))
+                            if (ev.SecondaryId > e.SeenDashEndSeq)
+                            {
+                                e.SeenDashEndSeq = ev.SecondaryId;
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                            }
                             break;
                         case SimEventKind.Parry:
+                            if (ev.Tick < e.SeenParry) e.SeenParry = ev.Tick;
                             if (ev.Tick > e.SeenParry)
                             {
                                 bool shifted = e.SeenParry >= 0 && ev.Tick - e.SeenParry < ParryRepeatSeconds / Simulation.TickDt;
@@ -245,6 +222,7 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.Blink:
+                            if (ev.Tick < e.SeenBlink) e.SeenBlink = ev.Tick;
                             if (ev.Tick > e.SeenBlink)
                             {
                                 bool shifted = e.SeenBlink >= 0 && ev.Tick - e.SeenBlink < 6;
@@ -255,6 +233,7 @@ namespace Fbt.View
                         case SimEventKind.DefenseBlocked:
                         case SimEventKind.DefenseParried:
                         case SimEventKind.DefensePierced:
+                            if (ev.Tick < e.SeenDefenseTick) e.SeenDefenseTick = ev.Tick;
                             if (ev.Tick > e.SeenDefenseTick || ev.Kind != e.SeenDefenseKind)
                             {
                                 bool shifted = ev.Kind == e.SeenDefenseKind && e.SeenDefenseTick >= 0 && ev.Tick - e.SeenDefenseTick < 6;
@@ -264,6 +243,7 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.ItemUse:
+                            if (ev.Tick < e.SeenItemUseTick) { e.SeenItemUseTick = ev.Tick; e.SeenItemUseId = -1; }
                             if (ev.Tick > e.SeenItemUseTick || ev.AbilityIndex != e.SeenItemUseId)
                             {
                                 bool shifted = ev.AbilityIndex == e.SeenItemUseId && e.SeenItemUseTick >= 0 && ev.Tick - e.SeenItemUseTick < 6;
@@ -273,6 +253,7 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.RelicAcquired:
+                            if (ev.Tick < e.SeenRelicTick) e.SeenRelicTick = ev.Tick;
                             if (ev.Tick > e.SeenRelicTick)
                             {
                                 e.SeenRelicTick = ev.Tick;
@@ -280,6 +261,7 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.ItemEffect:
+                            if (ev.Tick < e.SeenItemEffectTick) { e.SeenItemEffectTick = ev.Tick; e.SeenItemEffectId = -1; }
                             if (ev.Tick > e.SeenItemEffectTick || ev.AbilityIndex != e.SeenItemEffectId)
                             {
                                 bool shifted = ev.AbilityIndex == e.SeenItemEffectId && e.SeenItemEffectTick >= 0 && ev.Tick - e.SeenItemEffectTick < 6;
@@ -319,7 +301,10 @@ namespace Fbt.View
                     var visual = Visual(unit, ev.AbilityIndex);
                     if (!hidden) PlaySound(e, visual?.CastSound);
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is ZenitsuD)
-                        SpawnTimed(ZenitsuBreath, unit, unit.Id, e.Breath, 1.6f, e.Transform.position, e.Transform.rotation, boneAttachment: e.Breath != null);
+                    {
+                        var breath = e.LoadoutView is ZenitsuLoadoutView zk ? zk.Breath : null;
+                        SpawnTimed(ZenitsuBreath, unit, unit.Id, breath, 1.6f, e.Transform.position, e.Transform.rotation, boneAttachment: breath != null);
+                    }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
                     if (visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
@@ -373,11 +358,14 @@ namespace Fbt.View
                     break;
                 }
                 case SimEventKind.Parry:
-                    if (!hidden)
+                    if (ev.Position != default)
                     {
-                        if (ev.Position != default)
+                        if (IsPointVisible(ev.Position))
                             VfxPlayer.Play(AbilityVisual.ParryEffect, WorldScale.ToWorld(ev.Position), Quaternion.identity)?.BindClock(unit.Id);
-                        else Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
+                    }
+                    else if (!hidden)
+                    {
+                        Spawn(e, unit, AbilityVisual.ParryEffect, false, null);
                     }
                     break;
                 case SimEventKind.DefenseBlocked:
@@ -394,9 +382,13 @@ namespace Fbt.View
                     if (!hidden) AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Pierce);
                     break;
                 case SimEventKind.Blink:
-                    if (!hidden)
+                {
+                    ResetIkkiBlinkTrailState(e);
+                    bool fromVisible = IsPointVisible(ev.Position);
+                    if (!hidden) PlaySound(e, boostLook?.BlinkSound);
+                    else if (fromVisible) PlayPositionalSound(boostLook?.BlinkSound, WorldScale.ToWorld(ev.Position), unit.TimeScale, unit.Id);
+                    if (fromVisible)
                     {
-                        PlaySound(e, boostLook?.BlinkSound);
                         if (boostLook?.BlinkEffect != null)
                         {
                             var from = WorldScale.ToWorld(ev.Position);
@@ -407,6 +399,7 @@ namespace Fbt.View
                             ShowIkkiBlink(e, unit, ev.Position);
                     }
                     break;
+                }
                 case SimEventKind.ItemUse:
                     if (!hidden)
                     {
@@ -414,7 +407,7 @@ namespace Fbt.View
                         if (itemId == ItemId.ZelretchSword)
                         {
                             var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
-                            var at = e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up;
+                            var at = HitPos(e, 1f);
                             SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 3f, at, e.Transform.rotation, positionOnly: true);
                             PlaySound(e, "Items/refresher");
                         }
@@ -435,31 +428,37 @@ namespace Fbt.View
                 case SimEventKind.ItemEffect:
                 {
                     var itemId = (ItemId)ev.AbilityIndex;
-                    var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                    bool hasWorldPos = ev.Position != default;
+                    var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                    bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
                     switch (itemId)
                     {
                         case ItemId.PigBrick:
                             if (!hidden) PlaySound(e, "Items/pig_hit");
                             break;
                         case ItemId.FatePig:
-                        {
-                            var fx = SpawnTimed("particles/valve/techies/techies_land_mine_explode.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
-                            fx?.SetControlPoint(0, worldPos, Quaternion.identity);
-                            fx?.SetControlPoint(1, worldPos, Quaternion.identity);
-                            PlaySound(e, "Items/fate_pig_explosion");
+                            if (posVisible)
+                            {
+                                var fx = SpawnTimed("particles/valve/techies/techies_land_mine_explode.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
+                                fx?.SetControlPoint(0, worldPos, Quaternion.identity);
+                                fx?.SetControlPoint(1, worldPos, Quaternion.identity);
+                                PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
+                            }
                             break;
-                        }
                         case ItemId.TohsakaTokiomi:
-                            if (!hidden)
+                            if (posVisible)
                                 SpawnTimed("particles/main/items/tohsaka_tokiomi/tohsaka_tokiomi.vpcf", unit, -1, null, 3f, worldPos, e.Transform.rotation);
                             break;
                         case ItemId.Bat:
-                            if (!hidden)
+                            if (posVisible)
                                 SpawnTimed("particles/main/items/bat/phantom_assassin_phantom_strike_end.vpcf", unit, -1, null, 2f, worldPos, e.Transform.rotation);
                             break;
                         case ItemId.Kawarimi:
-                            SpawnTimed("particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
-                            PlaySound(e, "Items/kawarimi");
+                            if (posVisible)
+                            {
+                                SpawnTimed("particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
+                                PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
+                            }
                             break;
                         case ItemId.DanteClock:
                             if (!hidden) PlaySound(e, "Items/dante_finish");
@@ -478,11 +477,9 @@ namespace Fbt.View
             public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsRinShot;
         }
 
-        // Separate maps: ids are the same counter in both worlds, a round trip apart, so they can collide.
         readonly Dictionary<int, ProjectileView> ownProjectiles = new Dictionary<int, ProjectileView>();
         readonly Dictionary<int, ProjectileView> remoteProjectiles = new Dictionary<int, ProjectileView>();
 
-        // Local training hero switch stays in the same world: keep active clips/VFX and only move timeline ownership.
         void SwitchControlledHero(ClientPrediction client)
         {
             boundUnitId = client.OwnUnitId;
@@ -492,11 +489,11 @@ namespace Fbt.View
                 var e = entries[i];
                 e.WasPairedWithOwn = false;
                 e.PredictedUntilTick = -1;
-                if (e.RouteEffects.Count > 0)
+                if (e.LoadoutView is ZenitsuLoadoutView zk && zk.RouteEffects.Count > 0)
                 {
-                    foreach (var beam in e.RouteEffects) beam.Destroy();
-                    e.RouteEffects.Clear();
-                    e.ShownRouteCount = 0;
+                    foreach (var beam in zk.RouteEffects) beam.Destroy();
+                    zk.RouteEffects.Clear();
+                    zk.ShownRouteCount = 0;
                 }
             }
         }
@@ -522,7 +519,7 @@ namespace Fbt.View
             }
         }
 
-        static float Median5(float a, float b, float c, float d, float e)
+        internal static float Median5(float a, float b, float c, float d, float e)
         {
             static void Order(ref float x, ref float y) { if (x > y) (x, y) = (y, x); }
             Order(ref a, ref b); Order(ref d, ref e);
@@ -532,25 +529,38 @@ namespace Fbt.View
             return c;
         }
 
-        // Five-sample median along the flight line ignores 1–2 cell heightmap cracks/seams while preserving ramps and stairs.
-        static float SampleGroundY(System.Numerics.Vector2 simPos, System.Numerics.Vector2 dir)
+        // Five-sample median along the flight line ignores 1-2 cell heightmap cracks/seams while preserving ramps and stairs.
+        internal static float SampleGroundY(System.Numerics.Vector2 simPos, System.Numerics.Vector2 dir, System.Func<float, float, float> sampler)
         {
             var d = dir.LengthSquared() > 1e-6f ? dir / System.MathF.Sqrt(dir.LengthSquared()) : System.Numerics.Vector2.UnitX;
             const float step = 48f;
-            float G(float offset)
-            {
-                var p = simPos + d * offset;
-                return WorldScale.GroundY(p.X * WorldScale.MetersPerUnit, p.Y * WorldScale.MetersPerUnit);
-            }
+            float G(float offset) { var p = simPos + d * offset; return sampler(p.X, p.Y); }
             return Median5(G(-2f * step), G(-step), G(0f), G(step), G(2f * step));
         }
 
-        /// <summary>
-        /// Each projectile's effect, moved on between ticks: own ones from the predicted world, others' from the
-        /// interpolated server state, on their caster's timeline. A projectile that ran out of distance or time ends
-        /// its effect (endcap); one removed early (recast, death) drops it at once (Lua Destroy with bSilent).
-        /// </summary>
-        // t: ticks past world.Tick to draw at (a tick fraction for the predicted world, up to a snapshot interval for the remote one).
+        internal static float SampleGroundY(System.Numerics.Vector2 simPos, System.Numerics.Vector2 dir) =>
+            SampleGroundY(simPos, dir, static (sx, sy) => WorldScale.GroundY(sx * WorldScale.MetersPerUnit, sy * WorldScale.MetersPerUnit));
+
+        internal static void EvaluateProjectileSlopeLookAhead(
+            System.Numerics.Vector2 simPos,
+            System.Numerics.Vector2 dir,
+            float speed,
+            System.Func<float, float, float> simGroundSampler,
+            out float groundH,
+            out System.Numerics.Vector2 targetSim,
+            out float targetGroundH,
+            out float slopeScale,
+            float maxScale = 3f)
+        {
+            var d = dir.LengthSquared() > 1e-6f ? dir / System.MathF.Sqrt(dir.LengthSquared()) : System.Numerics.Vector2.UnitX;
+            float lookAheadUnits = Mathf.Clamp(speed * 0.08f, 64f, 160f);
+            groundH = SampleGroundY(simPos, d, simGroundSampler);
+            targetSim = simPos + d * lookAheadUnits;
+            targetGroundH = SampleGroundY(targetSim, d, simGroundSampler);
+            float dz = targetGroundH - groundH;
+            slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, maxScale);
+        }
+
         void DrawProjectiles(Simulation world, float t, Dictionary<int, ProjectileView> projectileViews, int ownUnitId, bool own)
         {
             var visionWorld = boundClient?.World;
@@ -561,7 +571,6 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
-                // Dota ProjectileManagerEx DEFAULT_HEIGHT = 160 applies to item projectiles on every tick.
                 float heightUnits = p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f;
                 float heightOffset = heightUnits * WorldScale.MetersPerUnit;
                 if (!projectileViews.TryGetValue(p.Id, out var view))
@@ -604,23 +613,22 @@ namespace Fbt.View
                 float tick = Simulation.TickDt * scale;
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
-                // Created by ChatGPT/Codex: attached particles slow with the projectile, including their lifetime.
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
                 var simPos = p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled);
                 view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam);
-                float groundY = SampleGroundY(simPos, p.Direction);
+                EvaluateProjectileSlopeLookAhead(
+                    simPos, p.Direction, p.CurrentSpeed,
+                    static (sx, sy) => WorldScale.GroundY(sx * WorldScale.MetersPerUnit, sy * WorldScale.MetersPerUnit) / WorldScale.MetersPerUnit,
+                    out float groundH, out var targetSim, out float targetGroundH, out float slopeScale);
+                float groundY = groundH * WorldScale.MetersPerUnit;
+                float targetGroundY = targetGroundH * WorldScale.MetersPerUnit;
                 var pos = WorldScale.ToWorldFlat(simPos) + Vector3.up * (groundY + heightOffset);
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 view.LastPos = pos;
                 view.LastRot = rot;
-                float lookAheadUnits = Mathf.Clamp(p.CurrentSpeed * 0.08f, 64f, 160f);
-                var targetSim = simPos + p.Direction * lookAheadUnits;
-                float targetGroundY = SampleGroundY(targetSim, p.Direction);
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
-                float dz = (targetGroundY - groundY) / WorldScale.MetersPerUnit;
-                float slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
                 view.Effect.SetControlPoint(3, pos, rot);
                 view.Effect.SetControlPoint(1, cp1, rot);
                 VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
@@ -640,7 +648,6 @@ namespace Fbt.View
             for (int i = 0; i < deadProjectiles.Count; i++) projectileViews.Remove(deadProjectiles[i]);
         }
 
-        // Lua ANIMATION_FREEZE_DELAY: the dash clip stops moving after that much of the dash.
         static void FreezeDashClip(Entry e, Unit unit)
         {
             if (!(unit.Dash is DashState d) || e.Animation == null) return;
@@ -650,7 +657,6 @@ namespace Fbt.View
                 ? 0f : visual.DashRate * unit.TimeScale * d.Clock.Scale;
         }
 
-        // WC3 staging: after its pause the action clip runs on until the next order (or its own end).
         static bool PlayOut(Entry e, Unit unit)
         {
             if (e.PlayOutRate < 0f) return false;
@@ -659,11 +665,9 @@ namespace Fbt.View
             if (state == null || ordered || !e.Animation.IsPlaying(e.Clip) || state.time >= state.length)
             {
                 e.PlayOutRate = -1f;
-                e.PlayingOut = false;
                 return false;
             }
             state.speed = e.PlayOutRate * unit.TimeScale;
-            e.PlayingOut = true;
             return true;
         }
 
@@ -671,12 +675,11 @@ namespace Fbt.View
         {
             var state = e.Animation != null ? e.Animation[clip] : null;
             if (state == null) return false;
-            e.IkkiSwordRibbon?.BreakStrip();
+            if (e.LoadoutView is IkkiLoadoutView ik) ik.IkkiSwordRibbon?.BreakStrip();
             e.PlayOutRate = -1f;
-            e.PlayingOut = false;
             state.speed = speed;
             state.time = 0f;
-            e.Bodygroups?.ApplyAt(state.clip, 0f);
+            if (e.Bodygroups != null) e.Bodygroups.ApplyAt(state.clip, 0f);
             e.Animation.CrossFade(clip, ViewClock.ScaledCrossFade(Fade(e), unitTimeScale));
             e.Clip = clip;
             return true;
@@ -691,44 +694,29 @@ namespace Fbt.View
             var effect = VfxPlayer.Play(path, at, Quaternion.LookRotation(facing));
             if (effect == null) return;
             effect.BindClock(unit.Id, unit.Dash?.Clock.Scale ?? 1f);
-            // Created by ChatGPT/Codex.
             BindParticleModel(effect, e);
             setControlPoints?.Invoke(effect, unit);
             if (follow) follows.Add((effect, e.Transform, e, unit.Id));
         }
-        // A later tick of the same ability closer than it can recast is the shown event re-predicted on a
-        // shifted client timeline (connection start, jitter): moved, not repeated. Under WTF a recast can come
-        // right after the cast, so only the cast time counts.
-        bool IsNew(Unit unit, int ability, long tick, ref int seenAbility, ref long seenTick)
-        {
-            if (tick <= seenTick) return false;
-            bool shifted = ability == seenAbility && seenTick >= 0 && ability >= 0 && ability < unit.Abilities.Count
-                && tick - seenTick < unit.Abilities[ability].MinRecastTicks(unit.TimeScale, boundClient != null && boundClient.World.Wtf);
-            seenAbility = ability;
-            seenTick = tick;
-            return !shifted;
-        }
 
-        // Blend time of a switch: the outgoing clip's vmdl fade_out_time.
         static float Fade(Entry e) => e.Fades != null && e.Clip != null ? e.Fades.FadeOut(e.Clip) : CrossFade;
 
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], CombatBoostModifier.Of(unit) != null) : null;
 
-        // Created by ChatGPT/Codex: Dota's EmitSoundOn translated to a one-shot on the drawn unit.
         static void PlaySound(Entry entry, string name)
         {
-            if (name == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
-            if (!soundClips.TryGetValue(name, out var clip))
-            {
-                // Created by ChatGPT/Codex: an impact can use Ikki's cue on another hero's emitter.
-                clip = Resources.Load<AudioClip>((name.Contains("/") ? "Audio/" : "Audio/Ikki/") + name);
-                soundClips.Add(name, clip);
-                if (clip == null) Debug.LogWarning($"Missing ability audio: {name}");
-            }
+            if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
+            var clip = LoadClip(name, defaultIkkiFolder: true);
             if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }
 
+        static void PlayOneShotOn(AudioSource source, string clipPath)
+        {
+            if (source == null || string.IsNullOrEmpty(clipPath)) return;
+            var clip = LoadClip(clipPath);
+            if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
+        }
 
         static void Play(Entry e, string clip, float speed = 1f, float unitTimeScale = 1f)
         {
@@ -742,7 +730,7 @@ namespace Fbt.View
             {
                 float fade = ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);
                 e.Clip = clip;
-                e.Bodygroups?.ApplyAt(e.Animation[clip].clip, 0f);
+                if (e.Bodygroups != null) e.Bodygroups.ApplyAt(e.Animation[clip].clip, 0f);
                 e.Animation.CrossFade(clip, fade);
             }
             e.Animation[clip].speed = speed;
@@ -753,8 +741,6 @@ namespace Fbt.View
             var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
                 !positionOnly && attachment != null ? attachment.rotation : rotation, boneAttachment: !positionOnly && attachment != null && boneAttachment);
             if (effect == null) return null;
-            // Created by ChatGPT/Codex: particle model inputs read the actual target entity, not the clock owner.
-            // World-origin effects (targetId < 0) carry no CP0 model, matching Dota's PATTACH_WORLDORIGIN.
             if ((uint)targetId < (uint)entries.Count) BindParticleModel(effect, entries[targetId]);
             int ownerId = owner?.Id ?? -1;
             effect.BindClock(ownerId, followDashClock ? (owner?.Dash?.Clock.Scale ?? 1f) : 1f);
@@ -774,7 +760,6 @@ namespace Fbt.View
             return effect;
         }
 
-        // Created by ChatGPT/Codex: supplying the model alone would leave particles following its bind pose.
         static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
         {
             if (effect == null || !effect.IsAlive || effect.System == null || entry.ModelPrefab == null) return;
@@ -782,7 +767,5 @@ namespace Fbt.View
             entry.ParticleModel.UnitTimeScale = entry.CurrentTimeScale;
             effect.System.SetControlPointModel(0, entry.ParticleModel.Model, entry.ParticleModel);
         }
-
-        // Created by ChatGPT/Codex: CP1.x carries the ring radius; it persists through death like Dota.
     }
 }

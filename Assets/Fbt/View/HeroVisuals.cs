@@ -80,7 +80,6 @@ namespace Fbt.View
                 AbilityVisual.IkkiComboRedOverlayEffect,
             },
         };
-        // Created by ChatGPT/Codex.
         static readonly HeroVisual Zenitsu = new HeroVisual
         {
             Name = "АГАЦУМА ЗЕНИЦУ",
@@ -188,7 +187,6 @@ namespace Fbt.View
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
-        // Created by ChatGPT/Codex.
         public static HeroVisual For(string loadout) => loadout switch
         {
             Loadouts.Ikki => Ikki,

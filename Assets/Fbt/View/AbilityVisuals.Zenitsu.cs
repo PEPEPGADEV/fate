@@ -8,7 +8,6 @@ namespace Fbt.View
     {
         // Combat Boost staging from WC3 (B00A branches): Q at 1.5 with a 0.12 s pause (Trig_YH_Q); W's dash
         // end resumes at 2 with a 0.06 s pause (Trig_YH_W_Duang); E2 at 1.75 (Trig_YH_E2).
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuQ = new AbilityVisual
         {
             Icon = "Hud/zenitsu_q",
@@ -24,7 +23,6 @@ namespace Fbt.View
               "От 1 ед. заряда ставит метки D. Полный заряд даёт чистый урон и защиту от ударов по площади."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuW = new AbilityVisual
         {
             Icon = "Hud/zenitsu_w",
@@ -39,7 +37,6 @@ namespace Fbt.View
               $"(+{w.DamagePerJump:0.##} × ЛОВ за прыжок) и оглушение до {w.MaxStunDuration:0.##} с. От 1 ед. ставит метки D; полный заряд — чистый урон."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuE = new AbilityVisual
         {
             Icon = "Hud/zenitsu_e",
@@ -53,7 +50,6 @@ namespace Fbt.View
               $"Полный заряд тащит и подбрасывает первого врага на {Core.ZenitsuE.AirDuration:0.##} с, нанося при приземлении {e.LandingDamageMultiplier:0.##} × ЛОВ{Dmg(u, e.LandingDamageMultiplier)} чистого урона и взрывая метку D."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuR = new AbilityVisual
         {
             Icon = "Hud/zenitsu_r",
@@ -68,7 +64,6 @@ namespace Fbt.View
               $"От {r.KnockupCharge:0.##} заряда подбрасывает первого врага, заходит за спину и вторым рывком оглушает всех на пути на {r.FinalStun:0.##} с, ставя метки D. Полный заряд — чистый урон."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuT = new AbilityVisual
         {
             Icon = "Hud/zenitsu_t",
@@ -98,7 +93,6 @@ namespace Fbt.View
               $"{d.DamageMultiplier:0.##} × ЛОВ{Dmg(u, d.DamageMultiplier)} магического урона, стан {d.StunDuration:0.##} с и +{d.EffectiveMarkChargeGain(u):0.#} заряда."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuF = new AbilityVisual
         {
             Icon = "Hud/zenitsu_f",
@@ -112,7 +106,6 @@ namespace Fbt.View
               $"Рывок LVL 3: скорость {f.MinSpeed:0}–{f.MaxSpeed:0}, урон до {f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)}, стан {f.MinStun:0.##}–{f.MaxStun:0.##} с и метки D."
             : null;
 
-        // Created by ChatGPT/Codex.
         static readonly AbilityVisual ZenitsuRouteQ = new AbilityVisual
         {
             Icon = "Hud/zenitsu_f",
@@ -128,12 +121,11 @@ namespace Fbt.View
             Describe = _ => "W завершает планирование F и запускает записанный маршрут после импульса и подготовки. Без точек рывка не будет.",
         };
 
-
-        // Created by ChatGPT/Codex: combo staging follows the serialized launch/flight stages in UnitViews.
         static readonly AbilityVisual ZenitsuCombo = new AbilityVisual
         {
             Icon = "Hud/zenitsu_g",
             Title = "Громовое комбо",
+            UnavailableStatus = "нужна рел.",
             Clip = "spell9",
             Describe = a => a is Core.ZenitsuCombo g
                 ? $"Зарядка {g.CastTime:0.#} с с защитой от контроля, затем взрыв, неуязвимость и полёт на {g.FlightDuration:0} с. " +

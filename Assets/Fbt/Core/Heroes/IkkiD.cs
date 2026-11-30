@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -12,6 +11,8 @@ namespace Fbt.Core
         public float SlowDuration { get; set; }
         public long LastProcTick { get; internal set; } = -1;
         public override bool IsPassive => true;
+        internal override bool TicksCooldownWhileDead => true;
+        internal override bool TicksOrdinaryCooldown => false;
         public override float RangeHint => Radius;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) => IsReady;
 
@@ -74,12 +75,20 @@ namespace Fbt.Core
             }
         }
 
-        // The intrinsic survives death; its cooldown and the captured attack's timer keep running.
+        // Intrinsic passives survive death; their cooldowns and captured attack timers keep running.
         void StepPassiveCooldowns()
         {
-            foreach (var u in units)
-                if (IkkiD.Of(u) is IkkiD d)
-                    d.CooldownRemaining = d.CooldownRemaining - TickDt * u.TimeScale <= Epsilon ? 0f : d.CooldownRemaining - TickDt * u.TimeScale;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                float dt = TickDt * u.TimeScale;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    var ab = u.abilities[a];
+                    if (ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
+                        ab.CooldownRemaining = ab.CooldownRemaining - dt <= Epsilon ? 0f : ab.CooldownRemaining - dt;
+                }
+            }
         }
 
         // Lua's watched list is in creation order, including non-colliding utility attacks.

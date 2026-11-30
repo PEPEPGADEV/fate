@@ -1,9 +1,7 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
-using System.Reflection;
 using NUnit.Framework;
 using static Fbt.Core.Tests.TestTime;
 
@@ -133,7 +131,7 @@ namespace Fbt.Core.Tests
             Assert.Less(Vector2.Distance(new Vector2(bx, by), b), 0.01f);
         }
 
-        // Created by ChatGPT/Codex: a nearly vertical line can reach a side edge before the top edge.
+        // A nearly vertical line can reach a side edge before the top edge.
         [Test]
         public void LineNearSide_DoesNotBendWhenClippedAlmostParallelToTheEdge()
         {
@@ -172,8 +170,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, caster.Dash.Params.Level);
             Assert.AreEqual(0f, G.Height);
             // Keep ambient strikes away from both victims while isolating dash/finisher damage.
-            var noAmbient = typeof(ZenitsuCombo).GetField("nextLightning", BindingFlags.Instance | BindingFlags.NonPublic);
-            noAmbient.SetValue(G, 10f);
+            G.nextLightning = 10f;
             float before = target.Health, offBefore = offLine.Health;
             Until(ThunderComboStage.Return);
             Assert.AreEqual(before - caster.Agility * G.DashAbility.DamageMultiplier * 0.75f, target.Health, 0.02f);
@@ -283,16 +280,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, read[1].Order.TargetUnitId); Assert.AreEqual(0f, read[1].Order.Angle);
         }
 
-        // Created by ChatGPT/Codex: the base KV bonus is zero; upgraded D must refill the right meter.
+        // The base KV bonus is zero; upgraded D must refill the right meter.
         [TestCase(false)]
         [TestCase(true)]
         public void MarkChargeBonus_RefillsFlight_ThenReserveAfterLastDash(bool final)
         {
             Fly(); if (final) Run(28.5);
             Enemy(Vector2.Zero);
-            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            typeof(ZenitsuD).GetField("markChargeGain", flags).SetValue(ZenitsuD.Of(caster), 2f);
-            typeof(ZenitsuCombo).GetField("nextLightning", flags).SetValue(G, 10f);
+            ZenitsuD.Of(caster).markChargeGain = 2f;
+            G.nextLightning = 10f;
             sim.Apply(caster, Order.CastLine(0, Vector2.Zero, 0f)); Until(ThunderComboStage.Return);
             var d = ZenitsuD.Of(caster);
             float before = G.FlightRemaining;
@@ -302,15 +298,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(final ? 0f : Math.Min(G.FlightDuration, before - Simulation.TickDt + 2f), G.FlightRemaining, 0.001f);
         }
 
-        // Created by ChatGPT/Codex: custom lifts and LVL clashes have separate motion paths from ordinary knockback.
+        // Custom lifts and LVL clashes have separate motion paths from ordinary knockback.
         [TestCase(3, 6f)]
         [TestCase(7, 3f)]
         public void ChargeAnchor_RefusesEnemyEAndRLifts(int index, float charge)
         {
             var enemy = Enemy(caster.Position - new Vector2(350f, 0f));
             var at = caster.Position; Start();
-            typeof(ZenitsuD).GetMethod("AddCharge", BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(ZenitsuD.Of(enemy), new object[] { charge });
+            ZenitsuD.Of(enemy).AddCharge(charge);
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(index, caster.Position + East)));
             if (enemy.Casting != null) Assert.IsTrue(sim.Apply(enemy, Order.Cast(index, East)));
             Run(0.4);
@@ -326,7 +321,7 @@ namespace Fbt.Core.Tests
         public void ComboDash_OnlyClashesWithEqualOrHigherLevel(int level, DashEnd expected)
         {
             Fly();
-            typeof(ZenitsuCombo).GetField("nextLightning", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(G, 10f);
+            G.nextLightning = 10f;
             sim.Apply(caster, Order.CastLine(0, Vector2.Zero, 0f)); Until(ThunderComboStage.Dash);
             var enemy = Enemy(new Vector2(1000f, 0f));
             var p = DashParams.Default(120f); p.Level = level;
@@ -362,22 +357,32 @@ namespace Fbt.Core.Tests
             Assert.DoesNotThrow(() => Restore(Snapshot(sim)));
         }
 
-        [TestCase(0, false)]
-        [TestCase(1, true)]
-        [TestCase(5, true)]
-        [TestCase(9, true)]
-        [TestCase(98, false)]
-        public void Snapshot_RejectsInvalidStageTimersAndLightningCount(int offset, bool floating)
+        [TestCase(255, 0f, 0f, 0f, 0)]
+        [TestCase(0, float.NaN, 0f, 0f, 0)]
+        [TestCase(0, 0f, float.NaN, 0f, 0)]
+        [TestCase(0, 0f, 0f, float.NaN, 0)]
+        [TestCase(0, 0f, 0f, 0f, 255)]
+        public void Snapshot_RejectsInvalidStageTimersAndLightningCount(
+            int stageByte, float stageRem, float flightRem, float chargeRem, int lightningCount)
         {
-            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             using var stream = new MemoryStream();
-            typeof(ZenitsuCombo).GetMethod("Write", flags).Invoke(G, new object[] { new BinaryWriter(stream) });
-            var bytes = stream.ToArray();
-            if (floating) Array.Copy(BitConverter.GetBytes(float.NaN), 0, bytes, offset, 4);
-            else bytes[offset] = 255;
-            var error = Assert.Throws<TargetInvocationException>(() => typeof(ZenitsuCombo).GetMethod("Read", flags)
-                .Invoke(G, new object[] { new BinaryReader(new MemoryStream(bytes)), sim }));
-            Assert.IsInstanceOf<InvalidDataException>(error.InnerException);
+            using (var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                w.Write((byte)stageByte);
+                w.Write(stageRem);
+                w.Write(flightRem);
+                w.Write(chargeRem);
+                w.Write(false);
+                for (int i = 0; i < 8; i++) w.Write(0f); // LaunchOrigin, RouteStart, RouteEnd, BlinkPosition
+                w.Write(0f); // BlinkHeight
+                w.Write(0);  // BlinkEvent
+                w.Write(-1L); w.Write(-1L); w.Write(-1L); w.Write(-1L); // Last*Tick
+                w.Write(0f); w.Write(0f); // nextPulse, nextLightning
+                w.Write(0u); // random
+                w.Write(lightningCount);
+            }
+            stream.Position = 0;
+            Assert.Throws<InvalidDataException>(() => G.Read(new BinaryReader(stream), sim));
         }
     }
 }

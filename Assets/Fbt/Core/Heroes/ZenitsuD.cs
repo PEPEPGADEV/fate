@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,14 +19,13 @@ namespace Fbt.Core
         public float StoredCharge { get; internal set; }
         public bool Used { get; internal set; }
         public bool Finishing { get; private set; }
-        // Created by ChatGPT/Codex: E bursts at landing instead of the ordinary Q/W delay.
         public float FinishDuration { get; private set; } = FinisherDelay;
         public long LastFinisherTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public IReadOnlyList<int> MarkedTargets => marks;
         public IReadOnlyList<int> BurstTargets => burstTargets;
 
-        float markChargeGain;
+        internal float markChargeGain;
         bool oncePerRound;
         readonly List<int> marks = new List<int>();
         readonly List<int> burstTargets = new List<int>();
@@ -92,7 +90,6 @@ namespace Fbt.Core
             }
             Finishing = true;
             LastFinisherTick = sim.Tick;
-            // Created by ChatGPT/Codex.
             FinishDuration = delay;
             caster.LockRemaining = delay;
         }
@@ -113,13 +110,12 @@ namespace Fbt.Core
             foreach (int id in marks)
             {
                 var target = sim.GetUnit(id);
-                if (target == null || !target.IsTargetable || target.IsProtected) continue;
+                if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected) continue;
                 burstTargets.Add(id);
                 if (target.IsDirectOnly) continue;
                 float rawDamage = caster.Agility * DamageMultiplier;
                 float damage = rawDamage * (1f - target.MagicResistance);
                 float gain = EffectiveMarkChargeGain(caster) * caster.ResourceGainMultiplier;
-                // Created by ChatGPT/Codex: a proc refills the active combo before falling back to the reserve.
                 if (sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddCharge(gain);
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             }
@@ -138,6 +134,14 @@ namespace Fbt.Core
         }
 
         internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepFinisher(sim, caster);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (Finishing) CancelFinisher(caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => CancelFinisher(caster);
+        internal override void ResetRoundUsage() => Used = false;
+        internal override void OnEnemyStrongDispelled(Unit dispelledTarget) => RemoveMark(dispelledTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
@@ -185,22 +189,15 @@ namespace Fbt.Core
         internal void Write(BinaryWriter w)
         {
             w.Write(StoredCharge); w.Write(Used); w.Write(Finishing);
-            // Created by ChatGPT/Codex.
             w.Write(FinishDuration);
             w.Write(LastFinisherTick); w.Write(LastBurstTick);
-            WriteIds(w, marks); WriteIds(w, burstTargets);
-            w.Write((byte)buffered.Kind);
-            if (buffered.Kind == OrderKind.None) return;
-            w.Write(buffered.Point.X); w.Write(buffered.Point.Y);
-            w.Write(buffered.AbilityIndex); w.Write(buffered.TargetUnitId);
-            // Created by ChatGPT/Codex.
-            w.Write(buffered.Angle);
+            Simulation.WriteTargetIds(w, marks); Simulation.WriteTargetIds(w, burstTargets);
+            Simulation.WriteBufferedOrder(w, buffered);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
             StoredCharge = r.ReadSingle(); Used = r.ReadBoolean(); Finishing = r.ReadBoolean();
-            // Created by ChatGPT/Codex.
             FinishDuration = r.ReadSingle();
             if (FinishDuration != FinisherDelay && FinishDuration != ZenitsuE.AirDuration)
                 throw new InvalidDataException("Bad Zenitsu finisher duration.");
@@ -210,54 +207,24 @@ namespace Fbt.Core
                 || LastBurstTick < -1 || LastBurstTick > sim.Tick
                 || (Finishing && (LastFinisherTick < 0 || !(caster.LockRemaining > 0f && caster.LockRemaining <= FinishDuration))))
                 throw new InvalidDataException("Bad Zenitsu reserve or finisher.");
-            ReadIds(r, sim, caster.Id, marks); ReadIds(r, sim, caster.Id, burstTargets);
+            Simulation.ReadTargetIds(r, sim, marks, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu mark target.");
+            Simulation.ReadTargetIds(r, sim, burstTargets, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu mark target.");
             if ((Finishing && marks.Count == 0) || (burstTargets.Count > 0 && LastBurstTick < 0))
                 throw new InvalidDataException("Bad Zenitsu mark state.");
 
-            var kind = (OrderKind)r.ReadByte();
-            buffered = Order.None;
-            if (kind == OrderKind.None) return;
-            var point = new Vector2(r.ReadSingle(), r.ReadSingle());
-            int ability = r.ReadInt32(), target = r.ReadInt32();
-            // Created by ChatGPT/Codex.
-            float angle = r.ReadSingle();
-            if (!Finishing || !Simulation.IsFinite(point) || !float.IsFinite(angle)
-                || (kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
-                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count))
-                || (target != -1 && sim.GetUnit(target) == null))
+            buffered = Simulation.ReadBufferedOrder(r, sim, caster, allowNone: true, allowPassiveCast: true, errMsg: "Bad Zenitsu buffered order.");
+            if (buffered.Kind != OrderKind.None && !Finishing)
                 throw new InvalidDataException("Bad Zenitsu buffered order.");
-            buffered = new Order(kind, point, ability, target, angle);
         }
 
         internal void ValidateDash(Unit caster)
         {
-            // Created by ChatGPT/Codex.
             bool markingDash = caster.Dash is DashState dash && dash.AbilityIndex >= 0
                 && (caster.Abilities[dash.AbilityIndex] is ZenitsuChargedDash || caster.Abilities[dash.AbilityIndex] is ZenitsuF
                     || caster.Abilities[dash.AbilityIndex] is ZenitsuComboDash);
             if ((Finishing && (caster.Dash != null || caster.Casting != null || !caster.IsAlive))
                 || (!Finishing && marks.Count > 0 && !markingDash))
                 throw new InvalidDataException("Zenitsu marks without an active dash or finisher.");
-        }
-
-        static void WriteIds(BinaryWriter w, List<int> ids)
-        {
-            w.Write(ids.Count);
-            foreach (int id in ids) w.Write(id);
-        }
-
-        static void ReadIds(BinaryReader r, Simulation sim, int casterId, List<int> ids)
-        {
-            ids.Clear();
-            int count = r.ReadInt32();
-            if (count < 0 || count >= sim.Units.Count) throw new InvalidDataException("Bad Zenitsu mark count.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (sim.GetUnit(id) == null || id == casterId || ids.Contains(id))
-                    throw new InvalidDataException("Bad Zenitsu mark target.");
-                ids.Add(id);
-            }
         }
     }
 }

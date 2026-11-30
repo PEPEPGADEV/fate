@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -90,8 +89,8 @@ namespace Fbt.Core
         internal void React(Simulation sim, Unit caster, Unit enemy)
         {
             if ((Stage != HeavySlashStage.Preparing && Stage != HeavySlashStage.Windup)
-                || !caster.IsAlive || caster.IsStunned || !enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team
-                || Vector2.DistanceSquared(caster.Position, enemy.Position) > ReactionRadius * ReactionRadius) return;
+                || !caster.IsAlive || caster.IsStunned || !sim.CanHitEnemy(caster, enemy, isDirect: true)
+                || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, enemy)) > ReactionRadius * ReactionRadius) return;
             if (caster.Casting == this)
             {
                 reacting = true;
@@ -178,7 +177,7 @@ namespace Fbt.Core
                 foreach (int id in hit.Targets)
                 {
                     var target = sim.GetUnit(id);
-                    if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly) continue;
+                    if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly || target.IsComboProtected) continue;
                     secondHitIds.Add(id);
                     sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
@@ -199,6 +198,18 @@ namespace Fbt.Core
         }
 
         internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override void StepAlways(Simulation sim, Unit caster) => StepSecondHits(sim, caster);
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepSequence(sim, caster, dt);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (!subTick) Cancel(sim, caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => Cancel(sim, caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            Cancel(sim, caster);
+            pending.Clear();
+        }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
@@ -239,14 +250,11 @@ namespace Fbt.Core
         {
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(CapturedRecovery); w.Write(CastId);
             w.Write(SwingEvent); w.Write(StrikeEvent); w.Write(SecondHitEvent);
-            WriteIds(w, firstHitIds); WriteIds(w, secondHitIds);
+            Simulation.WriteTargetIds(w, firstHitIds); Simulation.WriteTargetIds(w, secondHitIds);
             w.Write(pending.Count);
-            foreach (var hit in pending) { w.Write(hit.Remaining); WriteIds(w, hit.Targets); }
+            foreach (var hit in pending) { w.Write(hit.Remaining); Simulation.WriteTargetIds(w, hit.Targets); }
             w.Write((byte)buffered.Count);
-            foreach (var order in buffered)
-            {
-                w.Write((byte)order.Kind); w.Write(order.AbilityIndex); w.Write(order.Point.X); w.Write(order.Point.Y); w.Write(order.TargetUnitId); w.Write(order.Angle);
-            }
+            foreach (var order in buffered) Simulation.WriteBufferedOrder(w, order);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -257,46 +265,26 @@ namespace Fbt.Core
                 || SwingEvent > CastId || StrikeEvent > SwingEvent || SecondHitEvent > StrikeEvent
                 || (Stage == HeavySlashStage.Preparing && caster.Casting != this)
                 || (Stage >= HeavySlashStage.Windup && CapturedRecovery <= 0f)) throw new InvalidDataException("Bad heavy slash sequence.");
-            ReadIds(r, sim, firstHitIds); ReadIds(r, sim, secondHitIds);
+            Simulation.ReadTargetIds(r, sim, firstHitIds, errMsg: "Bad heavy slash targets.");
+            Simulation.ReadTargetIds(r, sim, secondHitIds, errMsg: "Bad heavy slash targets.");
             pending.Clear(); int count = r.ReadInt32();
             if (count < 0 || count > 32) throw new InvalidDataException("Bad delayed slash count.");
             for (int i = 0; i < count; i++)
             {
                 var hit = new PendingHit { Remaining = ReadTime(r) };
-                ReadIds(r, sim, hit.Targets); pending.Add(hit);
+                Simulation.ReadTargetIds(r, sim, hit.Targets, errMsg: "Bad heavy slash targets.");
+                pending.Add(hit);
             }
             buffered.Clear(); count = r.ReadByte();
             if (count > 2) throw new InvalidDataException("Bad heavy slash order queue.");
             for (int i = 0; i < count; i++)
-            {
-                var kind = (OrderKind)r.ReadByte(); int ability = r.ReadInt32();
-                var point = new Vector2(r.ReadSingle(), r.ReadSingle()); int target = r.ReadInt32();
-                // Created by ChatGPT/Codex.
-                float angle = r.ReadSingle();
-                if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
-                    || float.IsNaN(point.X) || float.IsInfinity(point.X) || float.IsNaN(point.Y) || float.IsInfinity(point.Y)
-                    || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || caster.Abilities[ability].IsPassive))
-                    || !float.IsFinite(angle) || (target != -1 && sim.GetUnit(target) == null)) throw new InvalidDataException("Bad buffered slash order.");
-                buffered.Add(new Order(kind, point, ability, target, angle));
-            }
+                buffered.Add(Simulation.ReadBufferedOrder(r, sim, caster, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered slash order."));
         }
 
         static float ReadTime(BinaryReader r)
         {
             float value = r.ReadSingle();
             return value >= 0f && !float.IsInfinity(value) ? value : throw new InvalidDataException("Bad heavy slash timer.");
-        }
-        static void WriteIds(BinaryWriter w, List<int> ids) { w.Write(ids.Count); foreach (int id in ids) w.Write(id); }
-        static void ReadIds(BinaryReader r, Simulation sim, List<int> ids)
-        {
-            ids.Clear(); int count = r.ReadInt32();
-            if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad heavy slash targets.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (sim.GetUnit(id) == null) throw new InvalidDataException("Bad heavy slash target.");
-                ids.Add(id);
-            }
         }
     }
 
@@ -307,6 +295,7 @@ namespace Fbt.Core
         public float TurnPercent { get; internal set; }
         public override float MoveSpeedPercent => -MovePercent;
         public override float TurnRatePercent => -TurnPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override void Write(BinaryWriter w) { w.Write(CastId); w.Write(MovePercent); w.Write(TurnPercent); }
         internal override void Read(BinaryReader r)
         {

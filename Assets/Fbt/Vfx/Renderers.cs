@@ -227,17 +227,17 @@ namespace Fbt.Vfx
                 var point = s.ControlPoint(controlPoint);
                 var toPoint = point.Position - camera.Location;
                 // VRF: the query result counts as fully visible; the proxy radius remap still applies.
-                if (inputMin != inputMax) visibility = Functions.RemapClamped(proxyRadius, inputMin, inputMax, 0f, 1f);
+                if (inputMin != inputMax) visibility = PMath.RemapValClamped(proxyRadius, inputMin, inputMax, 0f, 1f);
                 if (dotInputMin != dotInputMax)
                 {
-                    var from = dotCameraAngles ? camera.Forward : SpriteCard.SafeNormalize(toPoint);
-                    var to = dotControlPointAngles ? point.Forward : SpriteCard.SafeNormalize(-toPoint);
-                    visibility *= Functions.RemapClamped(Vector3.Dot(from, to), dotInputMin, dotInputMax, 0f, 1f);
+                    var from = dotCameraAngles ? camera.Forward : PMath.SafeNormalize(toPoint, Vector3.Zero, 0f);
+                    var to = dotControlPointAngles ? point.Forward : PMath.SafeNormalize(-toPoint, Vector3.Zero, 0f);
+                    visibility *= PMath.RemapValClamped(Vector3.Dot(from, to), dotInputMin, dotInputMax, 0f, 1f);
                 }
                 if (distanceInputMin != distanceInputMax)
-                    visibility *= Functions.RemapClamped(toPoint.Length(), distanceInputMin, distanceInputMax, 0f, 1f);
+                    visibility *= PMath.RemapValClamped(toPoint.Length(), distanceInputMin, distanceInputMax, 0f, 1f);
             }
-            return (Functions.Lerp(alphaScaleMin, alphaScaleMax, visibility), Functions.Lerp(radiusScaleMin, radiusScaleMax, visibility));
+            return (PMath.Lerp(alphaScaleMin, alphaScaleMax, visibility), PMath.Lerp(radiusScaleMin, radiusScaleMax, visibility));
         }
     }
 
@@ -330,9 +330,9 @@ namespace Fbt.Vfx
                     return QuadBasis(new Vector3(0f, -1f, 0f), Vector3.UnitX, roll, yaw);
                 case ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL:
                 {
-                    var n = SafeNormalize(normal, Vector3.UnitZ, 1e-12f);
+                    var n = PMath.SafeNormalize(normal, Vector3.UnitZ, 1e-12f);
                     var reference = MathF.Abs(n.Z) > 0.1f ? new Vector3(0f, -1f, 0f) : Vector3.UnitZ;
-                    var up = SafeNormalize(Vector3.Cross(n, reference), Vector3.UnitY, 1e-12f);
+                    var up = PMath.SafeNormalize(Vector3.Cross(n, reference), Vector3.UnitY, 1e-12f);
                     return QuadBasis(Vector3.Cross(up, n), up, roll, yaw);
                 }
                 case ParticleOrientation.PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL:
@@ -372,6 +372,7 @@ namespace Fbt.Vfx
                 ? RenderView.ScreenAlignedExtentScale(view.WindowSize) : Vector2.One;
             var b = s.Particles;
             int count = b.Count;
+            if (count == 0) return;
             int needed = into.Count + count;
             if (into.Capacity < needed)
             {

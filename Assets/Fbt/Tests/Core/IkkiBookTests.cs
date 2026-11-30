@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.IO;
 using System.Numerics;
 using NUnit.Framework;
@@ -318,7 +317,7 @@ namespace Fbt.Core.Tests
             link.Tick(Order.Cast(5, Vector2.Zero));
             link.Idle(Ticks(0.2));
             link.Tick(Order.CastOn(2, link.ServerRemote.Id, new Vector2(600f, 0f)));
-            // Created by ChatGPT/Codex: the enemy's D slows this utility dash too.
+            // The enemy's D slows this utility dash too.
             link.Idle(Ticks(2));
             var predicted = link.Client.World.GetUnit(link.ServerUnit.Id);
             Assert.IsFalse(IkkiR.Of(link.ServerUnit).Open);

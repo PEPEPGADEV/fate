@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Linq;
 using System.Numerics;
@@ -347,6 +346,63 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MasterState.LenLastStand, len.MasterState);
             Assert.IsTrue(MasterCoreAbility.Of(len).KeepsHealth);
             Assert.AreEqual(0f, len.Position.X, 0.1f);
+        }
+
+        [Test]
+        public void LenSwap_RefusesMidDashHero_AndSetMasterLoadoutRoundTripsCleanly()
+        {
+            var (hero, len) = SpawnPair(Loadouts.Zenitsu, Loadouts.Len);
+            len.MasterUpgraded = true;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster())); // Summon cat
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)))); // Zenitsu Q dash
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)))); // Release Q dash
+            sim.Step();
+            Assert.IsNotNull(hero.Dash);
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()),
+                "LenSwap must not teleport a hero mid-dash (prevents ValidateSnapshotState crash).");
+
+            // SetMasterLoadout clears stale projectiles/events and round-trips snapshots without throwing.
+            sim.SetMasterLoadout(len, Loadouts.Kiritsugu);
+            using var ms = new System.IO.MemoryStream();
+            using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
+                Assert.DoesNotThrow(() => mirror.ReadState(r));
+            Assert.AreEqual(Loadouts.Kiritsugu, mirror.GetMaster(mirror.GetUnit(hero.Id)).Loadout);
+        }
+
+        [Test]
+        public void LowHpMaster_SurvivedHitEntersDownedWithoutMarkingZenitsuThunderclap_WithServerMirrorParity()
+        {
+            var (zen, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin);
+            var enemyHero = sim.Spawn(1, new Vector2(1500f, 0f), 4000f, 300f, Loadouts.Ikki);
+            var kiri = sim.SpawnMaster(enemyHero, Loadouts.Kiritsugu);
+            kiri.MasterState = MasterState.Active;
+            kiri.Position = new Vector2(300f, 0f);
+            kiri.Health = 10f;
+            ZenitsuD.Of(zen).AddCharge(3f);
+
+            // Mirror before Zenitsu charged Q hits low-HP active Master: both server and client mirror must agree SurvivedHit == false!
+            byte[] snapBefore;
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
+                snapBefore = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(snapBefore)))
+                mirror.ReadState(r);
+
+            var qOrder = Order.Cast(0, new Vector2(600f, 0f));
+            Assert.IsTrue(sim.Apply(zen, qOrder));
+            var mZen = mirror.GetUnit(zen.Id);
+            Assert.IsTrue(mirror.Apply(mZen, qOrder));
+
+            for (int i = 0; i < 15; i++) { sim.Step(); mirror.Step(); }
+            Assert.AreEqual(MasterState.Downed, kiri.MasterState);
+            Assert.AreEqual(0, ZenitsuD.Of(zen).MarkedTargets.Count, "Downing a low-HP Master must not mark SurvivedHit Thunderclap.");
+            Assert.AreEqual(0, ZenitsuD.Of(mZen).MarkedTargets.Count, "Client mirror must match server SurvivedHit on low-HP Master.");
         }
     }
 }

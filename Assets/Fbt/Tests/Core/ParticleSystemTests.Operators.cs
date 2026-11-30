@@ -8,7 +8,7 @@ namespace Fbt.Core.Tests
     {
         sealed class FakeObject : IParticleModelObject
         {
-            // Created by ChatGPT/Codex: these legacy sequence/scale tests need no animated bones.
+            // These legacy sequence/scale tests need no animated bones.
             public IParticleModel Model => null;
             public Matrix4x4 Transform => Matrix4x4.Identity;
             public void GetBonePose(Matrix4x4[] pose) { }

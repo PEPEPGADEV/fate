@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -90,8 +89,9 @@ namespace Fbt.Core
             {
                 var u = sim.Units[i];
                 if (u.Kind != UnitKind.Master || u.MasterState != MasterState.Active || u.Team == hero.Team || !sim.IsVisibleToTeam(u, hero.Team)) continue;
-                if (Vector2.DistanceSquared(u.Position, hero.Position) > rangeSq) continue;
-                float d2 = Vector2.DistanceSquared(u.Position, cursor);
+                var seen = sim.SeenPosition(hero, u);
+                if (Vector2.DistanceSquared(seen, hero.Position) > rangeSq) continue;
+                float d2 = Vector2.DistanceSquared(seen, cursor);
                 if (d2 <= bestSq)
                 {
                     bestSq = d2;
@@ -145,6 +145,14 @@ namespace Fbt.Core
             IsAmbush = false;
             AmbushedMasterId = -1;
             base.OnCastInterrupted(sim, caster);
+        }
+
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            EndAmbushSlow(sim);
+            IsAmbush = false;
+            AmbushedMasterId = -1;
+            MarkedMasterId = -1;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)

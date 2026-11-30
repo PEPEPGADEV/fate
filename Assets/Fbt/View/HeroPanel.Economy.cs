@@ -21,7 +21,7 @@ namespace Fbt.View
                 stashTransferBtn.clicked += () =>
                 {
                     GameAudioManager.PlayUiClick();
-                    this.net?.RequestTransferStash();
+                    if (this.net != null) this.net.RequestTransferStash();
                 };
             }
             shopToggleBtn = root.Q<Button>("shop-toggle-btn");
@@ -95,7 +95,7 @@ namespace Fbt.View
                         if (e.button != 0) return;
                         e.StopPropagation();
                         GameAudioManager.PlayUiClick();
-                        this.net?.RequestSpendGrailBoon(boon);
+                        if (this.net != null) this.net.RequestSpendGrailBoon(boon);
                     });
                     card.RegisterCallback<PointerEnterEvent>(_ => OpenGrailTooltip(boon, card));
                     card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredGrailBoon == boon) HideTooltip(); });
@@ -132,7 +132,7 @@ namespace Fbt.View
                         if (e.button != 0 && e.button != 1) return;
                         e.StopPropagation();
                         GameAudioManager.PlayUiClick();
-                        this.net?.RequestBuyShopItem(itemId);
+                        if (this.net != null) this.net.RequestBuyShopItem(itemId);
                     });
                     card.RegisterCallback<PointerEnterEvent>(_ => OpenShopItemTooltip(itemId, card));
                     card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
@@ -153,7 +153,7 @@ namespace Fbt.View
                 buyRelicBtn.clicked += () =>
                 {
                     GameAudioManager.PlayUiClick();
-                    this.net?.RequestBuyRelic();
+                    if (this.net != null) this.net.RequestBuyRelic();
                 };
             }
             if (relicOffer != null)
@@ -208,7 +208,7 @@ namespace Fbt.View
                     {
                         int from = selectedSwapSlot;
                         selectedSwapSlot = -1;
-                        if (from != slotIndex) net?.RequestSwapItemSlots(from, slotIndex);
+                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
                         return;
                     }
                     if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
@@ -219,9 +219,9 @@ namespace Fbt.View
                         dragStartPanel = e.position;
                         slotRoot.CapturePointer(e.pointerId);
                     }
-                    else if (!isStash)
+                    else if (!isStash && playerInput != null)
                     {
-                        playerInput?.ClickItemSlot(slotIndex);
+                        playerInput.ClickItemSlot(slotIndex);
                     }
                 }
                 else if (e.button == 1)
@@ -237,7 +237,7 @@ namespace Fbt.View
                     {
                         int from = selectedSwapSlot;
                         selectedSwapSlot = -1;
-                        if (from != slotIndex) net?.RequestSwapItemSlots(from, slotIndex);
+                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
                     }
                 }
             });
@@ -278,12 +278,12 @@ namespace Fbt.View
                 CancelItemDrag(slotRoot, e.pointerId);
                 if (wasDragging)
                 {
-                    if (target >= 0 && target != slotIndex)
-                        net?.RequestSwapItemSlots(slotIndex, target);
+                    if (target >= 0 && target != slotIndex && net != null)
+                        net.RequestSwapItemSlots(slotIndex, target);
                 }
-                else if (!isStash)
+                else if (!isStash && playerInput != null)
                 {
-                    playerInput?.ClickItemSlot(slotIndex);
+                    playerInput.ClickItemSlot(slotIndex);
                 }
             });
 
@@ -374,7 +374,7 @@ namespace Fbt.View
             }
 
             economyCard.style.display = DisplayStyle.Flex;
-            bool hideEnemyCd = readOnly && ownHero != null && hero.Team != ownHero.Team && !(net?.CanPreview == true);
+            bool hideEnemyCd = readOnly && ownHero != null && hero.Team != ownHero.Team && !(net != null && net.CanPreview);
 
             if (readOnly)
             {
@@ -426,8 +426,8 @@ namespace Fbt.View
             {
                 var view = itemSlotViews[i];
                 if (view == null) continue;
-                var item = readOnly && inspectedFogged
-                    ? (hasSeenInspectData && i < seenInspectInventory.Length ? seenInspectInventory[i] : default)
+                var item = readOnly && inspectedHeroFogged
+                    ? (hasSeenInspectHeroData && i < seenInspectInventory.Length ? seenInspectInventory[i] : default)
                     : hero.Inventory[i];
                 if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) anyStash = true;
 
@@ -444,7 +444,7 @@ namespace Fbt.View
                 if (item.Charges != view.ShownCharges)
                 {
                     view.ShownCharges = item.Charges;
-                    view.Charges.text = item.Charges > 0 ? item.Charges.ToString() : "";
+                    view.Charges.text = item.Charges > 0 ? FormatWholeInt(item.Charges) : "";
                     view.Charges.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 }
 
@@ -453,12 +453,18 @@ namespace Fbt.View
                 float cdFrac = cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
                 view.Progress.SetProgress(cdFrac, -1f, -1f);
 
-                string cdText = cdRem >= 1f ? Mathf.CeilToInt(cdRem).ToString()
-                    : cdRem > 0f ? FormatTenths(cdRem) : "";
-                if (cdText != view.ShownCd)
+                int cdKey = cdRem >= 1f ? 100000 + Mathf.CeilToInt(cdRem)
+                    : cdRem > 0f ? Mathf.Max(1, Mathf.RoundToInt(cdRem * 10f)) : 0;
+                if (cdKey != view.ShownCdKey)
                 {
-                    view.ShownCd = cdText;
-                    view.Cooldown.text = cdText;
+                    view.ShownCdKey = cdKey;
+                    string cdText = cdRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(cdRem))
+                        : cdRem > 0f ? FormatTenths(cdRem) : "";
+                    if (cdText != view.ShownCd)
+                    {
+                        view.ShownCd = cdText;
+                        view.Cooldown.text = cdText;
+                    }
                 }
 
                 if (view.Keycap != null && i < ItemCatalog.MainSlotCount)
@@ -467,7 +473,7 @@ namespace Fbt.View
                 view.Root.EnableInClassList("filled", !item.IsEmpty);
                 view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 view.Root.EnableInClassList("cooling", cdRem > 0f);
-                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput?.ArmedItemSlot == i);
+                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput != null && playerInput.ArmedItemSlot == i);
                 view.Root.EnableInClassList("swap-selected", !readOnly && selectedSwapSlot == i);
             }
 

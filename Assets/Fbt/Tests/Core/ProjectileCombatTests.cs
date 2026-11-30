@@ -19,7 +19,7 @@ namespace Fbt.Core.Tests
             public readonly List<ProjectileEnd> Ends = new List<ProjectileEnd>();
             public Projectile LastProjectile;
 
-            protected override void Execute(Simulation sim, Unit caster, CastTarget target)
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
             {
                 if (target.Unit != null)
                     LastProjectile = sim.LaunchTrackingProjectile(caster, this, target.Unit, Speed, Duration, Params, slowImmune: SlowImmune);
@@ -30,19 +30,19 @@ namespace Fbt.Core.Tests
                 }
             }
 
-            protected override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
+            protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
             {
                 Hits.Add(target.Id);
                 sim.ApplyDamage(source, target, Damage);
             }
 
-            protected override bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
+            protected internal override bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
             {
                 Parriers.Add(parrier?.Id ?? -1);
                 return DestroyOnParry;
             }
 
-            protected override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason) =>
+            protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason) =>
                 Ends.Add(reason);
         }
 

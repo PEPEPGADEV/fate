@@ -416,19 +416,21 @@ namespace Fbt.Vfx
         {
             if (!isRange) return cp;
             int low = cp, high = Math.Max(cp, rangeMax);
-            var candidates = new List<int>();
+            Span<int> candidates = stackalloc int[ParticleSystem.MaxControlPoints];
+            int candCount = 0;
             for (int c = Math.Max(low, 0); c <= Math.Min(high, ParticleSystem.MaxControlPoints - 1); c++)
-                if (s.IsControlPointSet(c)) candidates.Add(c);
+                if (s.IsControlPointSet(c)) candidates[candCount++] = c;
             float growth = endGrowthTime == 0f ? 1f : Math.Min(s.Age, endGrowthTime) / endGrowthTime;
             if (growth < 1f)
             {
                 float limit = MathF.Floor(Math.Clamp(growth, 0f, 1f) * (high - low) + low);
                 int candidate = low + s.Random.NextIndex((int)limit - low + 1);
-                if (candidates.Contains(candidate)) return candidate;
+                for (int k = 0; k < candCount; k++)
+                    if (candidates[k] == candidate) return candidate;
             }
-            else if (candidates.Count == 0) return cp;
-            int index = s.Random.NextIndex(candidates.Count);
-            return candidates.Count == 0 ? cp : candidates[Math.Min(index, candidates.Count - 1)];
+            else if (candCount == 0) return cp;
+            int index = s.Random.NextIndex(candCount);
+            return candCount == 0 ? cp : candidates[Math.Min(index, candCount - 1)];
         }
 
         public Matrix4x4 Next(ParticleSystem s)

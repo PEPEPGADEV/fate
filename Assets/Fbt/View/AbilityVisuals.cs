@@ -12,6 +12,8 @@ namespace Fbt.View
         /// <summary>HUD: icon texture under Resources, slot name, and the tooltip text from the ability's own numbers.</summary>
         public string Icon;
         public string Title;
+        public string UnavailableStatus;
+        public System.Func<Simulation, Unit, Unit, Ability, string> RejectReason;
         public System.Func<Ability, string> Describe;
         public System.Func<Ability, Unit, string> DescribeWithUnit;
 
@@ -79,9 +81,9 @@ namespace Fbt.View
         /// <summary>At the departure point of each Combat Boost blink, facing the blink (null: none yet).</summary>
         public string BlinkEffect;
 
-        // Created by ChatGPT/Codex: names default to Audio/Ikki; explicit paths start below Audio.
+        // Names default to Audio/Ikki; explicit paths start below Audio.
         public string CastSound, ExecuteSound, DashSound, FinishSound, BlinkSound;
-        // Created by ChatGPT/Codex: an alternative sample from the same Dota dash event.
+        // An alternative sample from the same Dota dash event.
         public string DashSoundAlt;
 
         AbilityVisual With(System.Action<AbilityVisual> change)
@@ -146,30 +148,21 @@ namespace Fbt.View
             var visual = ability switch
             {
                 LinearDash _ => ProtoDash,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuCombo _ => ZenitsuCombo,
                 ZenitsuComboDash _ => ZenitsuComboQ,
                 Core.IkkiQ _ => IkkiQ,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuQ _ => ZenitsuQ,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuW _ => ZenitsuW,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuE _ => ZenitsuE,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuR _ => ZenitsuR,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuT _ => ZenitsuT,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuF _ => ZenitsuF,
                 ZenitsuRouteOrder route => route.IsRelease ? ZenitsuRouteW : ZenitsuRouteQ,
-                // Created by ChatGPT/Codex.
                 Core.ZenitsuD _ => ZenitsuD,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,
                 Core.IkkiF _ => IkkiF,
-                // Created by ChatGPT/Codex.
                 Core.IkkiFF _ => IkkiFF,
                 Core.IkkiCombo _ => IkkiCombo,
                 Core.IkkiD _ => IkkiD,

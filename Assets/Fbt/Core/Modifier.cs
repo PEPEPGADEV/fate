@@ -14,20 +14,35 @@ namespace Fbt.Core
         public virtual bool Stuns => false;
         public virtual bool Silences => false;
         public virtual bool DisablesPassives => false;
+        public virtual bool DisablesHealing => false;
+        public virtual bool BlocksActions => false;
         public virtual bool SurvivesDeath => false;
         public virtual bool InfiniteDuration => false;
+        public virtual float VerticalOffset => 0f;
         public virtual float StrengthBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_STATS_AGILITY_BONUS.</summary>
         public virtual float AgilityBonus => 0f;
         public virtual float IntelligenceBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
         public virtual float MoveSpeedAbsolute => -1f;
-        // Created by ChatGPT/Codex: T slows movement and turning independently of action clocks.
+        // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
         public virtual float TurnRatePercent => 0f;
         public virtual float OutgoingDamagePercent => 0f;
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
+
+        public virtual bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        internal virtual void OnDispelled(Simulation sim, Unit target) { }
+        internal virtual bool RemovedOnDisplace(Ability source) => false;
+        /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
+        internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (InfiniteDuration) return false;
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
+        }
+        internal virtual void StepPostCooldown(Simulation sim, Unit unit) { }
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
@@ -39,6 +54,7 @@ namespace Fbt.Core
     {
         public override bool Stuns => true;
         public long CreatedTick { get; internal set; }
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
         internal override void Write(BinaryWriter w) => w.Write(CreatedTick);
         internal override void Read(BinaryReader r)
@@ -53,7 +69,10 @@ namespace Fbt.Core
     /// deals damage (<see cref="Simulation.IssueCast"/>, <see cref="Simulation.ApplyDamage"/>).
     /// </summary>
     // shortcut: no true sight (Lua modifier_truesight): nothing reveals an invisible unit.
-    public sealed class InvisibleModifier : Modifier { }
+    public sealed class InvisibleModifier : Modifier
+    {
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+    }
 
     public enum ParryKind : byte { None, Deflect, Reflect }
 
@@ -72,6 +91,7 @@ namespace Fbt.Core
         public int SourceAbility { get; internal set; } = -1;
         /// <summary>Lua CustomDefense persistent slot (Guard Charm): coexists with skill defenses and does not break when pierced.</summary>
         public bool Persistent { get; internal set; }
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && !Persistent;
 
         internal override void Write(BinaryWriter w)
         {
@@ -125,6 +145,7 @@ namespace Fbt.Core
     public sealed class ProtectionModifier : Modifier
     {
         public float TotalDuration { get; internal set; } = 1f;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
 
         public static ProtectionModifier Of(Unit unit)
         {
@@ -196,6 +217,7 @@ namespace Fbt.Core
         public override float OutgoingDamagePercent => DamagePct;
         public override float ResourceGainPercent => GainPct;
         public override int CombatLevelBonus => 1;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
 
         public static IlyasvielBlessingModifier Of(Unit unit)
         {
@@ -225,6 +247,10 @@ namespace Fbt.Core
         public float ArcElapsed { get; internal set; }
         public int ClockOwnerId { get; internal set; } = -1;
         public float ClockScale { get; internal set; } = 1f;
+
+        public override float VerticalOffset => CurrentHeight;
+        internal override bool RemovedOnDisplace(Ability source) => !(source is LenCatDash);
+        internal override void StepPostCooldown(Simulation sim, Unit unit) => Step(sim, unit);
 
         public float CurrentHeight
         {
@@ -319,8 +345,21 @@ namespace Fbt.Core
         public float BlinkRange { get; internal set; } = 500f;
         public float HideDelay { get; internal set; } = 0.5f;
         public float HideDuration { get; internal set; } = 2f;
+        public override bool BlocksActions => true;
 
         public float FadeProgress => Hidden ? 1f : HideDelay > 1e-4f ? Math.Clamp(1f - Remaining / HideDelay, 0f, 1f) : 1f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining > 1e-4f) return false;
+            if (!Hidden)
+            {
+                sim.ActivateVanishHide(unit, this);
+                return false;
+            }
+            return true;
+        }
 
         public static VanishStepModifier Of(Unit unit)
         {
@@ -369,6 +408,22 @@ namespace Fbt.Core
         }
 
         public static bool IsStunGuarded(Unit unit) => Of(unit)?.StunGuardActive == true;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (Triggered)
+            {
+                TriggerDelayRemaining -= Simulation.TickDt;
+                if (TriggerDelayRemaining <= 1e-4f)
+                {
+                    unit.modifiers.Remove(this);
+                    sim.ExecuteReactionCharm(unit, this);
+                }
+                return false;
+            }
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
+        }
 
         internal override void Write(BinaryWriter w)
         {
@@ -430,6 +485,17 @@ namespace Fbt.Core
         public float SavedZenitsuCharge { get; internal set; } = -1f;
         public float TotalDuration { get; internal set; } = 5f;
         public override bool SurvivesDeath => true;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
+        internal override void OnDispelled(Simulation sim, Unit target) => target.RoundRevivePending = false;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining > 1e-4f) return false;
+            unit.modifiers.Remove(this);
+            sim.FinishDanteClock(unit, this);
+            return false;
+        }
 
         public static DanteClockModifier Of(Unit unit)
         {
@@ -461,6 +527,14 @@ namespace Fbt.Core
     {
         public float TrueSightRadius { get; internal set; }
         public float TotalDuration { get; internal set; } = 360f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining > 1e-4f) return false;
+            if (sim.IsAuthority) unit.Health = 0f;
+            return true;
+        }
 
         public static WardModifier Of(Unit unit)
         {
@@ -496,7 +570,7 @@ namespace Fbt.Core
             Register<DefenseModifier>();
             Register<InvisibleModifier>();
             Register<CombatBoostModifier>();
-            // Created by ChatGPT/Codex: append to preserve existing network ids.
+            // Append to preserve existing network ids.
             Register<HeavySlashSlowModifier>();
             Register<IkkiComboTimeSlowModifier>();
             Register<RecoveryStatsModifier>();

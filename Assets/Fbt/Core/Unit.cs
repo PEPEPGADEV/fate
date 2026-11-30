@@ -10,6 +10,7 @@ namespace Fbt.Core
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
+        internal bool hasHeightAbility;
         Vector2? moveTarget;
         float baseTimeScale = 1f;
         float effectiveTimeScale = 1f;
@@ -136,8 +137,15 @@ namespace Fbt.Core
             }
         }
         // shortcut: no healing abilities exist yet; expose the Lua GetDisableHealing flag for future healers.
-        public bool HealingDisabled => IkkiComboTimeSlowModifier.Of(this) != null;
-        // Created by ChatGPT/Codex: base hero magic resistance as a fraction from KV.
+        public bool HealingDisabled
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].DisablesHealing) return true;
+                return false;
+            }
+        }
         public float MagicResistance { get; internal set; }
         public float BaseStrength { get; set; }
         public float BaseIntelligence { get; set; }
@@ -153,7 +161,7 @@ namespace Fbt.Core
                 return absolute >= 0f ? absolute : MoveSpeed * Math.Max(0f, 1f + percent / 100f);
             }
         }
-        // Created by ChatGPT/Codex: percent turn slows never change cast or dash speeds.
+        // Percent turn slows never change cast or dash speeds.
         public float CurrentTurnRate
         {
             get
@@ -233,12 +241,15 @@ namespace Fbt.Core
         /// <summary>Last cast start and completion, for the view (animation, effects): ability index and tick.</summary>
         public int LastCastAbility { get; internal set; } = -1;
         public long LastCastTick { get; internal set; } = -1;
+        public int CastSeq { get; internal set; }
         public int LastExecuteAbility { get; internal set; } = -1;
         public long LastExecuteTick { get; internal set; } = -1;
+        public int ExecuteSeq { get; internal set; }
         /// <summary>Last dash end: its ability, why, and the tick (view events, like the cast ticks).</summary>
         public int LastDashAbility { get; internal set; } = -1;
         public DashEnd LastDashEnd { get; internal set; }
         public long LastDashEndTick { get; internal set; } = -1;
+        public int DashEndSeq { get; internal set; }
         /// <summary>Tick a defense last deflected this unit's dash (parry effect).</summary>
         public long LastParriedTick { get; internal set; } = -1;
         /// <summary>Tick of the last Combat Boost blink; the unit left <see cref="LastBlinkFrom"/>.</summary>
@@ -352,9 +363,48 @@ namespace Fbt.Core
             }
         }
 
+        internal int VisualSnapCount
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < abilities.Count; i++) total += abilities[i].VisualSnapCount;
+                return total;
+            }
+        }
+
+        internal bool HasActionBlocker
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].BlocksActions) return true;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].BlocksActions(this)) return true;
+                return false;
+            }
+        }
+
+        internal bool HasOrderBlockingAbility
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].BlocksOrder(this, default)) return true;
+                return false;
+            }
+        }
+
+        internal void ClearAbilities()
+        {
+            abilities.Clear();
+            hasHeightAbility = false;
+        }
+
         public T AddAbility<T>(T ability) where T : Ability
         {
             abilities.Add(ability);
+            if (ability.AffectsUnitHeight) hasHeightAbility = true;
             return ability;
         }
 

@@ -13,7 +13,7 @@ namespace Fbt.Vfx
     sealed class WorldTraceConstraint : Constraint
     {
         const int BlockSize = 4;
-        readonly string collisionMode, collisionModeMin;
+        readonly string collisionMode;
         readonly FloatInput radiusScale, bounceAmount, slideAmount, randomDirScale, stopSpeed;
         readonly bool decayBounce, killOnContact, bounceKilled, setNormal;
         readonly float minimumSpeed;
@@ -23,7 +23,7 @@ namespace Fbt.Vfx
         public WorldTraceConstraint(Kv kv) : base(kv)
         {
             collisionMode = kv.Str("m_nCollisionMode", "COLLISION_MODE_PER_PARTICLE_TRACE");
-            collisionModeMin = kv.Str("m_nCollisionModeMin", "COLLISION_MODE_DISABLED");
+            kv.Ignore("m_nCollisionModeMin", "detail level is fixed to ULTRA (VRF default), so minimum collision mode never applies");
             kv.Ignore("m_nCP", "origin of the plane-set traces; the ground plane does not depend on it");
             kv.Ignore("m_vecCpOffset", "origin of the plane-set traces");
             kv.Ignore("m_flCpMovementTolerance", "plane-set retrace distance");
@@ -56,21 +56,6 @@ namespace Fbt.Vfx
             _ => 3,
         };
 
-        /// <summary>A segment against the ground heightfield (z = 0 fallback), hit only when it starts above and crosses it.</summary>
-        static bool TraceGround(ParticleSystem s, Vector3 start, Vector3 end, out float fraction, out float groundZ)
-        {
-            fraction = 1f;
-            var lookup = s.GroundHeight;
-            float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
-            float ge = lookup != null ? lookup(end.X, end.Y) : 0f;
-            groundZ = ge;
-            if (start.Z <= gs || end.Z > ge) return false;
-            float d0 = start.Z - gs;
-            float d1 = ge - end.Z;
-            fraction = d0 / MathF.Max(d0 + d1, 1e-6f);
-            return true;
-        }
-
         public override bool Apply(ParticleSystem s, float strength)
         {
             // Detail level ULTRA (VRF's default): the effective mode is the authored one, never disabled by level.
@@ -86,7 +71,7 @@ namespace Fbt.Vfx
             var lookup = s.GroundHeight;
             float dt = s.FrameTime;
             bool hitAny = false, blockBounces = false, blockScatters = false, scatterDrawn = false;
-            var scatterPoints = new Vector3[BlockSize];
+            Span<Vector3> scatterPoints = stackalloc Vector3[BlockSize];
             for (int i = 0; i < b.Count; i++)
             {
                 if (i % BlockSize == 0)
@@ -109,7 +94,7 @@ namespace Fbt.Vfx
                 float stepLength = MathF.Sqrt(stepLengthSq);
                 var direction = step / stepLength;
                 float halfRadius = radius[i] * radiusScale.Eval(s, i) * 0.5f;
-                if (!TraceGround(s, previous, pos[i] + direction * halfRadius, out float fraction, out _)) continue;
+                if (!PMath.TraceGround(lookup, previous, pos[i] + direction * halfRadius, out float fraction)) continue;
                 hitAny = true;
                 float remaining = Math.Max(0f, 1f - fraction);
                 if ((!killOnContact || bounceKilled) && blockBounces && blockScatters && !scatterDrawn)
@@ -120,7 +105,7 @@ namespace Fbt.Vfx
                 bool tooSlow = minimumSpeed >= 0f && stepLength < minimumSpeed * dt;
                 var contact = previous + step * fraction;
                 var normal = lookup != null && (blockBounces || setNormal)
-                    ? PositionPlaceOnGround.GroundNormal(lookup, contact.X, contact.Y)
+                    ? PMath.GroundNormal(lookup, contact.X, contact.Y)
                     : Vector3.UnitZ;
                 if (killOnContact)
                 {
@@ -135,7 +120,7 @@ namespace Fbt.Vfx
                     if (blockBounces)
                     {
                         var reflected = Vector3.Reflect(direction, normal);
-                        if (blockScatters) reflected = Init.SafeNormalize(reflected + scatterPoints[i % BlockSize] * scatter);
+                        if (blockScatters) reflected = PMath.SafeNormalize(reflected + scatterPoints[i % BlockSize] * scatter);
                         if (decayBounce) reflected *= stepLength;
                         var outgoing = reflected * bounce + (step - Vector3.Dot(step, normal) * normal) * slide;
                         pos[i] = contact + outgoing * remaining;
@@ -187,7 +172,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var radius = b.Floats(Field.Radius);
-            var depths = new float[4];
+            Span<float> depths = stackalloc float[4];
             for (int blockStart = 0; blockStart < b.Count; blockStart += 4)
             {
                 int length = Math.Min(4, b.Count - blockStart);

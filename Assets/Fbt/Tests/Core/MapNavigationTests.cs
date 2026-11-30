@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -644,6 +643,61 @@ namespace Fbt.Core.Tests
             Assert.Greater(trap3.Y, trap2.Y + 50f, "Clones must advance along the wall slide.");
             Assert.Less(enemy.Position.X, 8f * nav.Cell, "Juggled victim must stay outside the building.");
             Assert.GreaterOrEqual(lcd.TrapHitEvent, 2, "Sliding juggle must carry the victim into follow-up clones along the wall.");
+        }
+
+        [Test]
+        public void IkkiBookQAndWSlideAlongWallsWithoutEndingEarly()
+        {
+            // 14x16 grid: vertical wall blocking cols 8..13 (x >= 512).
+            var nav = BuildGrid(14, 16, configure: (flags, _, _, _, _) =>
+            {
+                for (int r = 0; r < 16; r++)
+                    for (int c = 8; c < 14; c++)
+                        flags[r * 14 + c] = 0;
+            });
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var startQ = nav.CellCenter(6, 2);
+            var ikki = sim.Spawn(0, startQ, 2000f, 300f, Loadouts.Ikki);
+
+            // Open book (R = slot 5), face diagonally (+X, +Y) into the wall at x=512, cast Book Q (slot 0).
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vec2.Zero)));
+            Simulation.Face(ikki, new Vec2(1f, 1f), instant: true);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vec2.Zero)));
+
+            // Mid-dash after touching the wall, Book Q must still be active and sliding along +Y.
+            int activeTicksQ = 0;
+            for (int i = 0; i < 60 && ikki.Dash != null; i++)
+            {
+                sim.Step();
+                activeTicksQ++;
+                Assert.Less(ikki.Position.X, 8f * nav.Cell, "Book Q must stay outside the wall.");
+                Assert.IsTrue(nav.IsWalkablePoint(ikki.Position.X, ikki.Position.Y));
+            }
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.GreaterOrEqual(activeTicksQ, 25, "Book Q must not end early on wall contact.");
+            Assert.Greater(ikki.Position.Y, startQ.Y + 250f, "Book Q must slide along the wall.");
+
+            // Book W dashes backward (-Facing): face (-X, -Y) so W goes (+X, +Y) into the wall at x=512.
+            var startW = nav.CellCenter(6, 2);
+            var ikkiW = sim.Spawn(0, startW, 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(ikkiW, Order.Cast(5, Vec2.Zero)));
+            var facingW = Vec2.Normalize(new Vec2(-1f, -1f));
+            Simulation.Face(ikkiW, facingW, instant: true);
+            Assert.IsTrue(sim.Apply(ikkiW, Order.Cast(1, Vec2.Zero)));
+
+            int activeTicksW = 0;
+            for (int i = 0; i < 80 && ikkiW.Dash != null; i++)
+            {
+                sim.Step();
+                activeTicksW++;
+                Assert.Less(ikkiW.Position.X, 8f * nav.Cell, "Book W must stay outside the wall.");
+                Assert.IsTrue(nav.IsWalkablePoint(ikkiW.Position.X, ikkiW.Position.Y));
+            }
+            Assert.AreEqual(DashEnd.Completed, ikkiW.LastDashEnd);
+            Assert.GreaterOrEqual(activeTicksW, 35, "Book W must not end early on wall contact.");
+            Assert.Greater(ikkiW.Position.Y, startW.Y + 250f, "Book W must slide backward along the wall.");
+            Assert.Less(Vec2.Distance(ikkiW.Facing, facingW), 1e-3f, "Book W must preserve facing while sliding.");
         }
     }
 }

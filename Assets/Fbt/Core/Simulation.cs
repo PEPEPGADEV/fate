@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("Fbt.Core.Tests")]
+[assembly: InternalsVisibleTo("Fbt.View.Tests")]
 
 namespace Fbt.Core
 {
@@ -38,14 +42,16 @@ namespace Fbt.Core
         {
             unit.LastCastAbility = abilityIndex;
             unit.LastCastTick = Tick;
-            EmitEvent(unit.Id, SimEventKind.CastStart, abilityIndex);
+            unit.CastSeq++;
+            EmitEvent(unit.Id, SimEventKind.CastStart, abilityIndex, secondaryId: unit.CastSeq);
         }
 
         internal void RecordCastExecute(Unit unit, int abilityIndex)
         {
             unit.LastExecuteAbility = abilityIndex;
             unit.LastExecuteTick = Tick;
-            EmitEvent(unit.Id, SimEventKind.CastExecute, abilityIndex);
+            unit.ExecuteSeq++;
+            EmitEvent(unit.Id, SimEventKind.CastExecute, abilityIndex, secondaryId: unit.ExecuteSeq);
         }
 
         internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
@@ -53,7 +59,8 @@ namespace Fbt.Core
             unit.LastDashAbility = abilityIndex;
             unit.LastDashEnd = reason;
             unit.LastDashEndTick = Tick;
-            EmitEvent(unit.Id, SimEventKind.DashEnd, abilityIndex, reason);
+            unit.DashEndSeq++;
+            EmitEvent(unit.Id, SimEventKind.DashEnd, abilityIndex, reason, secondaryId: unit.DashEndSeq);
         }
 
         internal void RecordParry(Unit unit)
@@ -130,7 +137,7 @@ namespace Fbt.Core
                     foreach (var u in units)
                     {
                         foreach (var a in u.abilities)
-                            if (!(a is ManaRestoreAbility)) a.CooldownRemaining = 0f;
+                            if (a.TicksOrdinaryCooldown || a.TicksCooldownWhileDead) a.CooldownRemaining = 0f;
                         ResetOncePerRound(u);
                         for (int s = 0; s < u.inventory.Length; s++)
                             if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
@@ -163,19 +170,35 @@ namespace Fbt.Core
             SyncTimeScales();
             BeginDashTick();
             BeginProjectileTick();
-            // Created by ChatGPT/Codex: check watched attacks after movement and before collisions.
+            // Check watched attacks after movement and before collisions.
             StepPassiveCooldowns();
             StepItemCooldowns();
-            // Created by ChatGPT/Codex: delayed T hits keep the caster's ordinary clock, also after death.
-            for (int i = 0; i < units.Count; i++) IkkiT.Of(units[i])?.StepSecondHits(this, units[i]);
-            // Created by ChatGPT/Codex: a launched victim keeps falling after its caster dies; Dante's Clock ticks while dead.
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].StepAlways(this, u);
+            }
             for (int i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
                 if (!unit.IsAlive)
                 {
-                    ZenitsuR.Of(unit)?.Step(this, unit, TickDt * unit.TimeScale);
-                    StepDeadDanteClock(unit);
+                    float deadDt = TickDt * unit.TimeScale;
+                    for (int a = 0; a < unit.abilities.Count; a++)
+                        unit.abilities[a].StepWhileDead(this, unit, deadDt);
+                    bool deadSync = false;
+                    for (int m = unit.modifiers.Count - 1; m >= 0; m--)
+                    {
+                        if (m >= unit.modifiers.Count) continue;
+                        var mod = unit.modifiers[m];
+                        if (mod.SurvivesDeath && !mod.InfiniteDuration && mod.StepModifier(this, unit, deadDt, ref deadSync))
+                        {
+                            if (m < unit.modifiers.Count && unit.modifiers[m] == mod) unit.modifiers.RemoveAt(m);
+                            else unit.modifiers.Remove(mod);
+                        }
+                    }
+                    if (deadSync) SyncTimeScales();
                 }
             }
             int activeCount = units.Count;
@@ -186,14 +209,12 @@ namespace Fbt.Core
             ResolveAttackClashes();
             FinishProjectiles();
             FinishDashes();
-            // Created by ChatGPT/Codex: follow the final dash position after clashes and hits have resolved.
+            // Follow final dash positions after clashes and hits have resolved.
             for (int i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
-                ZenitsuE.Of(unit)?.FollowDrag(this, unit);
-                if (unit.Kind == UnitKind.Master)
-                    for (int a = 0; a < unit.abilities.Count; a++)
-                        unit.abilities[a].FollowMasterMotion(this, unit);
+                for (int a = 0; a < unit.abilities.Count; a++)
+                    unit.abilities[a].FollowAfterDashes(this, unit);
             }
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
@@ -225,100 +246,33 @@ namespace Fbt.Core
             // Every duration runs on the unit's own clock, so a time-scale change never makes it jump.
             float dt = TickDt * unit.TimeScale;
 
-            bool removeBoost = false, syncTime = false;
+            bool syncTime = false;
             for (int i = unit.modifiers.Count - 1; i >= 0; i--)
             {
+                if (i >= unit.modifiers.Count) continue;
                 var m = unit.modifiers[i];
                 if (m.InfiniteDuration) continue;
-                if (m is ReactionCharmModifier charm && charm.Triggered)
+                if (m.StepModifier(this, unit, dt, ref syncTime))
                 {
-                    charm.TriggerDelayRemaining -= TickDt;
-                    if (charm.TriggerDelayRemaining <= Epsilon)
-                    {
-                        unit.modifiers.RemoveAt(i);
-                        ExecuteReactionCharm(unit, charm);
-                    }
-                    continue;
+                    if (i < unit.modifiers.Count && unit.modifiers[i] == m) unit.modifiers.RemoveAt(i);
+                    else unit.modifiers.Remove(m);
                 }
-                m.Remaining -= dt;
-                if (m is IkkiComboTimeSlowModifier timeSlow)
-                {
-                    if (m.Remaining <= Epsilon)
-                    {
-                        timeSlow.SpendHealthThrough(this, timeSlow.TotalDuration);
-                        unit.modifiers.RemoveAt(i);
-                        removeBoost = true;
-                        syncTime = true;
-                    }
-                    else timeSlow.StepHealthLoss(this, dt);
-                    continue;
-                }
-                if (m is VanishStepModifier vanish && m.Remaining <= Epsilon)
-                {
-                    if (!vanish.Hidden)
-                    {
-                        ActivateVanishHide(unit, vanish);
-                    }
-                    else
-                    {
-                        unit.modifiers.RemoveAt(i);
-                    }
-                    continue;
-                }
-                if (m is DanteClockModifier dante && m.Remaining <= Epsilon)
-                {
-                    unit.modifiers.RemoveAt(i);
-                    FinishDanteClock(unit, dante);
-                    continue;
-                }
-                if (m is WardModifier && m.Remaining <= Epsilon)
-                {
-                    unit.modifiers.RemoveAt(i);
-                    if (IsAuthority) unit.Health = 0f;
-                    continue;
-                }
-                if (m.Remaining <= Epsilon) unit.modifiers.RemoveAt(i);
             }
-            if (removeBoost) unit.modifiers.RemoveAll(x => x is CombatBoostModifier);
             if (syncTime) SyncTimeScales();
             if (!unit.IsAlive) return;
             float cdDt = unit.Kind == UnitKind.Master
                 ? TickDt * (GetHero(unit)?.TimeScale ?? unit.TimeScale)
                 : dt;
             foreach (var a in unit.abilities)
-                if (!(a is IkkiD) && !(a is ManaRestoreAbility) && a.CooldownRemaining > 0f)
+                if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f)
                     a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
             if (unit.LockRemaining > 0f) unit.LockRemaining = unit.LockRemaining - dt <= Epsilon ? 0f : unit.LockRemaining - dt;
-            LenJuggleModifier.Of(unit)?.Step(this, unit);
-            if (unit.Kind == UnitKind.Master)
-            {
-                for (int i = 0; i < unit.abilities.Count; i++)
-                    unit.abilities[i].StepMaster(this, unit, dt, cdDt);
-            }
-            else if (unit.Kind == UnitKind.Summon)
-            {
-                StrashilkaMineAbility.Of(unit)?.Step(this, unit, dt);
-                StrashilkaHunterAbility.Of(unit)?.Step(this, unit, dt);
-            }
-            else if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
-            {
+            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
+            if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
-            }
-            // Created by ChatGPT/Codex: land before D bursts, also while the caster is stunned.
-            ZenitsuE.Of(unit)?.StepAir(this, unit, dt);
-            // Created by ChatGPT/Codex: Dota's release timer continues through stun; the dash then obeys stun normally.
-            ZenitsuF.Of(unit)?.StepRelease(this, unit, dt);
-            // Created by ChatGPT/Codex: R's lift and staged route use the caster's clock.
-            ZenitsuR.Of(unit)?.Step(this, unit, dt);
-            // Created by ChatGPT/Codex: T pulses and windups run on the caster's clock.
-            ZenitsuT.Of(unit)?.Step(this, unit, dt);
-            // Created by ChatGPT/Codex: launch, flight, charge pulses and lightning use the caster's clock.
-            ZenitsuCombo.Of(unit)?.Step(this, unit, dt);
-            IkkiCombo.Of(unit)?.Step(this, unit, dt);
-            // Created by ChatGPT/Codex: queued R toggles wait for casts and soft locks.
-            IkkiR.Of(unit)?.Step(unit);
-            // Created by ChatGPT/Codex: a miss keeps the frozen pose for 0.2 s even during its self-stun.
-            IkkiFF.Of(unit)?.StepHold(unit, dt);
+            for (int i = 0; i < unit.abilities.Count; i++)
+                unit.abilities[i].StepAbility(this, unit, dt, cdDt);
 
             // A knockback moves the unit even while stunned, on its caster's clock.
             bool knocked = unit.Knockback != null;
@@ -327,22 +281,12 @@ namespace Fbt.Core
             if (unit.IsStunned)
             {
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
-                if (unit.Casting is Ability cast)
-                {
-                    if (!(cast is MasterCastAbility))
-                        cast.CooldownRemaining = Wtf ? 0f : cast is MasterAbilityBase mb ? mb.EffectiveCooldown(unit) : cast.Cooldown;
-                    unit.Casting = null;
-                    cast.OnCastInterrupted(this, unit);
-                }
+                if (unit.Casting != null) CancelCast(unit, startCooldown: true);
                 unit.MoveTarget = null;
                 unit.AttackWardId = -1;
                 unit.AttackSwingRemaining = 0f;
-                // Created by ChatGPT/Codex: stun releases T's lock and removes its pre-strike slows.
-                IkkiT.Of(unit)?.Cancel(this, unit);
-                // Created by ChatGPT/Codex: an external stun ends a successful F-F hold; a miss keeps its short pose.
-                if (IkkiFF.Of(unit) is IkkiFF ff && ff.Stage == BoostDashStage.Hold && ff.Hit) ff.Cancel(unit);
-                // Created by ChatGPT/Codex: the mirror also cancels a finisher when it sees a stun.
-                if (ZenitsuD.Of(unit) is ZenitsuD d && d.Finishing) d.CancelFinisher(unit);
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
                 EndDash(unit, DashEnd.Stunned);
                 return;
             }
@@ -350,12 +294,8 @@ namespace Fbt.Core
             if (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active) return;
 
             if (!unit.MasterCastFacingLocked) Turn(unit, dt);
-            // Created by ChatGPT/Codex: a replayed buffered order starts on this tick without aging its cast twice.
-            if (IkkiT.Of(unit)?.StepSequence(this, unit, dt) == true) return;
-            // Created by ChatGPT/Codex: replay F-F's newest two orders once control is released.
-            if (IkkiFF.Of(unit)?.StepOrders(this, unit) == true) return;
-            // Created by ChatGPT/Codex: burst before replaying the latest order.
-            if (ZenitsuD.Of(unit)?.StepFinisher(this, unit) == true) return;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].StepPostTurn(this, unit, dt)) return;
 
             if (unit.Dash != null)
             {
@@ -365,9 +305,7 @@ namespace Fbt.Core
 
             if (unit.Casting != null)
             {
-                float castDt = (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF)
-                    ? dt * unit.ResourceGainMultiplier
-                    : dt;
+                float castDt = dt * unit.Casting.CastRateMultiplier(unit);
                 unit.CastRemaining -= castDt;
                 if (unit.CastRemaining <= Epsilon)
                 {
@@ -506,7 +444,7 @@ namespace Fbt.Core
 
         internal static bool CanAct(Unit unit) =>
             unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
-                && VanishStepModifier.Of(unit) == null && ZenitsuCombo.Of(unit)?.Active != true;
+                && !unit.HasActionBlocker;
 
         public static bool CanUnitAct(Unit unit) => unit != null && CanAct(unit);
 
@@ -598,10 +536,8 @@ namespace Fbt.Core
 
         void Complete(Unit caster, Ability ability, CastTarget target)
         {
-            if (!(ability is MasterAbilityBase))
-                ability.CooldownRemaining = Wtf ? 0f : ability.Cooldown;
-            // Created by ChatGPT/Codex: W release can trigger a counter, just like the start of its charge.
-            if (ability is ZenitsuW)
+            ability.ApplyCompleteCooldown(this, caster);
+            if (ability.NotifiesReactionOnComplete)
             {
                 NotifyCastStarted(caster);
                 if (!caster.IsAlive || caster.IsStunned)
@@ -616,9 +552,9 @@ namespace Fbt.Core
 
         void Kill(Unit unit)
         {
+            if (unit.Casting != null) CancelCast(unit, startCooldown: true);
             for (int i = 0; i < unit.abilities.Count; i++) unit.abilities[i].OnOwnerKilled(this, unit);
             DisplaceUnit(unit);
-            if (unit.Casting is ZenitsuChargedDash charge) charge.OnCastInterrupted(this, unit);
             for (int i = 0; i < projectiles.Count; )
             {
                 var p = projectiles[i];
@@ -653,10 +589,27 @@ namespace Fbt.Core
             NotifyRoundHeroKilled(unit);
         }
 
-        // Created by ChatGPT/Codex.
-        void CancelBookW(Unit unit)
+        internal void ResetUnitTransientEventsAndProjectiles(Unit u)
         {
-            if (IkkiBookDash.IsBackward(unit)) EndDash(unit, DashEnd.Interrupted);
+            if (u == null) return;
+            u.LastCastAbility = -1;
+            u.LastCastTick = -1;
+            u.CastSeq = 0;
+            u.LastExecuteAbility = -1;
+            u.LastExecuteTick = -1;
+            u.ExecuteSeq = 0;
+            u.LastDashAbility = -1;
+            u.LastDashEnd = default;
+            u.LastDashEndTick = -1;
+            u.DashEndSeq = 0;
+            u.LastParriedTick = -1;
+            u.LastBlinkTick = -1;
+            u.LastBlinkFrom = default;
+            u.LastTeleportTick = -1;
+            u.LastDamagedTick = -1;
+            u.LastAttackTick = -1;
+            events.RemoveAll(ev => ev.UnitId == u.Id);
+            projectiles.RemoveAll(p => p.SourceId == u.Id);
         }
     }
 

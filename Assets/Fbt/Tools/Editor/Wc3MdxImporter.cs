@@ -305,8 +305,8 @@ namespace Fbt.Tools
                 }
             }
 
-            // 2) Bare filename in mapDir root and mapDir/war3mapImported (WC3 MPQ import override convention)
-            string[] prefixes = { "", "war3mapimported/" };
+            // 2) Bare filename in mapDir root, mapDir/war3mapImported, and mapDir/textures
+            string[] prefixes = { "", "war3mapimported/", "textures/" };
             foreach (string pfx in prefixes)
             {
                 foreach (string ext in MapTexExts)
@@ -327,17 +327,23 @@ namespace Fbt.Tools
             // 3) Local WC3 CASC (classic war3.w3mod VFS, where classic .blp textures are stored as .dds)
             if (casc != null)
             {
-                foreach (string ext in CascTexExts)
+                string[] cascStems = slash >= 0 && !string.Equals(stem, "textures/" + bareStem, StringComparison.OrdinalIgnoreCase)
+                    ? new[] { stem, "textures/" + bareStem }
+                    : new[] { stem };
+                foreach (string cs in cascStems)
                 {
-                    string cascKey = $"war3.w3mod:{stem}{ext}";
-                    if (casc.TryReadFile(cascKey, out byte[] rawBytes))
+                    foreach (string ext in CascTexExts)
                     {
-                        if (Wc3BlpDecoder.ConvertToPng(ext, rawBytes, null, pngAssetPath, BlpCli, out error))
+                        string cascKey = $"war3.w3mod:{cs}{ext}";
+                        if (casc.TryReadFile(cascKey, out byte[] rawBytes))
                         {
-                            sourceLabel = $"CASC ({cascKey})";
-                            return true;
+                            if (Wc3BlpDecoder.ConvertToPng(ext, rawBytes, null, pngAssetPath, BlpCli, out error))
+                            {
+                                sourceLabel = $"CASC ({cascKey})";
+                                return true;
+                            }
+                            lastError = error;
                         }
-                        lastError = error;
                     }
                 }
             }

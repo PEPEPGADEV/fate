@@ -132,7 +132,6 @@ namespace Fbt.Tools
                     // Diagonal road corridor plaza & shop strip
                     bool inMiyamaMidStrip = InRect(wx, wz, -44.5f, -24.0f, 14.0f, 26.0f) && h >= 2.35f;
                     // School courtyard & back passage on 3.84m plateau
-                    // Created by ChatGPT/Codex.
                     bool inSchoolPlateau = (InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f) || InRect(wx, wz, -43.48f, -36.68f, 15.55f, 26.36f)) && h >= 3.40f;
 
                     if ((inMiyamaCommercial || inMiyamaMidStrip || inSchoolPlateau) && !embankment[idx])
@@ -239,7 +238,7 @@ namespace Fbt.Tools
                     else if (InRect(wx, wz, 60.0f, 80.8f, -16.0f, 11.8f) && !roadMask[idx])
                         { paved[idx] = false; dirt[idx] = false; pebbles[idx] = false; }
 
-                    // Created by ChatGPT/Codex: Ryuudou Temple courtyard, East/North stairs & clean western lawns
+                    // Ryuudou Temple courtyard, East/North stairs & clean western lawns
                     if (IsRyuudouPaved(wx, wz, h))
                         { paved[idx] = true; style[idx] = StyleGothic; dirt[idx] = false; pebbles[idx] = false; }
                     else if (InRect(wx, wz, -84.50f, -61.20f, -2.00f, 61.40f) && !inSchoolPlateau && !roadMask[idx])
@@ -502,7 +501,6 @@ namespace Fbt.Tools
             RasterizeTrianglesXZ(mesh.vertices, mesh.triangles, mf.transform.localToWorldMatrix, null, mask);
         }
 
-        // Created by ChatGPT/Codex.
         static void RasterizeTrianglesXZ(Vector3[] verts, int[] tris, Matrix4x4? xf, float[] heightGrid, bool[] boolMask)
         {
             for (int t = 0; t + 2 < tris.Length; t += 3)
@@ -778,7 +776,6 @@ namespace Fbt.Tools
             }
         }
 
-        // Created by ChatGPT/Codex.
         static bool IsRyuudouPaved(float wx, float wz, float h) =>
             (InRect(wx, wz, -86.00f, -73.16f, 16.00f, 34.08f) && h >= 7.10f)
             || InRect(wx, wz, -73.24f, -61.60f, 21.52f, 26.64f)

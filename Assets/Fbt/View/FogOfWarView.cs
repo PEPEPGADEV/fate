@@ -60,6 +60,9 @@ namespace Fbt.View
         static int cachedR8Support = -1;
         static Texture2D fowTex;
         static bool useR8;
+#if UNITY_EDITOR
+        static bool reloadHooked;
+#endif
         static byte[] targetMask;
         static float[] smoothMask;
         static byte[] uploadBytes;
@@ -87,8 +90,6 @@ namespace Fbt.View
 
         internal static bool IsActive { get; private set; }
         internal static int TextureVersion { get; private set; }
-
-        internal static void SnapNext() => hasSnapped = false;
 
         internal static void Clear()
         {
@@ -155,10 +156,18 @@ namespace Fbt.View
             if (fowTex == null || fowTex.width != w || fowTex.height != h || useR8 != r8Supported)
             {
                 DestroyTexture();
+#if UNITY_EDITOR
+                if (!reloadHooked)
+                {
+                    reloadHooked = true;
+                    UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Dispose;
+                }
+#endif
                 useR8 = r8Supported;
                 fowTex = new Texture2D(w, h, useR8 ? TextureFormat.R8 : TextureFormat.RGBA32, mipChain: false, linear: true)
                 {
                     name = "FbtFogOfWar",
+                    hideFlags = HideFlags.HideAndDontSave,
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp,
                 };
@@ -235,7 +244,7 @@ namespace Fbt.View
             }
             else if (isSmoothing)
             {
-                float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
+                float dt = world.Paused ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
                 if (dt > 0f)
                 {
                     float kReveal = 1f - Mathf.Exp(-RevealRate * dt);
@@ -501,31 +510,6 @@ namespace Fbt.View
             if (r0 < minR) minR = r0;
             if (c1 > maxC) maxC = c1;
             if (r1 > maxR) maxR = r1;
-        }
-
-        internal static float SampleVisibility(float simX, float simY)
-        {
-            if (!IsActive || boundNav == null || smoothMask == null) return 1f;
-            int w = boundNav.Width;
-            int h = boundNav.Height;
-            if (w <= 0 || h <= 0 || smoothMask.Length < w * h) return 1f;
-
-            float fx = (simX - boundNav.OriginX) / boundNav.Cell - 0.5f;
-            float fy = (simY - boundNav.OriginY) / boundNav.Cell - 0.5f;
-            int x0 = Mathf.Clamp(Mathf.FloorToInt(fx), 0, w - 1);
-            int y0 = Mathf.Clamp(Mathf.FloorToInt(fy), 0, h - 1);
-            int x1 = Mathf.Min(x0 + 1, w - 1);
-            int y1 = Mathf.Min(y0 + 1, h - 1);
-            float tx = Mathf.Clamp01(fx - x0);
-            float ty = Mathf.Clamp01(fy - y0);
-
-            int r0 = y0 * w;
-            int r1 = y1 * w;
-            float v0 = Mathf.Lerp(smoothMask[r0 + x0], smoothMask[r0 + x1], tx);
-            float v1 = Mathf.Lerp(smoothMask[r1 + x0], smoothMask[r1 + x1], tx);
-            float vis = Mathf.Lerp(v0, v1, ty);
-            float s = Mathf.Clamp01((vis - 0.08f) * (1f / 0.84f));
-            return s * s * (3f - 2f * s);
         }
 
         internal static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)

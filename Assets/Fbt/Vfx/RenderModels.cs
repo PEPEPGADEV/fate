@@ -10,7 +10,7 @@ namespace Fbt.Vfx
     /// </summary>
     public interface IParticleModel
     {
-        // Created by ChatGPT/Codex: source-space hitboxes, bind pose and render mesh for model-bound particles.
+        /// <summary>Source-space hitboxes, bind pose and render mesh for model-bound particles.</summary>
         ParticleModelGeometry Geometry { get; }
         /// <summary>Sequence names, in the model's order (VRF ModelElements.SequenceNames).</summary>
         IReadOnlyList<string> Sequences { get; }
@@ -40,11 +40,11 @@ namespace Fbt.Vfx
 
     /// <summary>
     /// The object a control point is bound to (VRF IParticleModelObject: the entity showing the model),
-    /// as the model initializers read it. The view implements it over a live model instance.
+    /// as the model initializers read it. The view implements it over a live model instance;
+    /// the evaluated pose includes hidden renderers and current animation blending.
     /// </summary>
     public interface IParticleModelObject
     {
-        // Created by ChatGPT/Codex: the evaluated pose includes hidden renderers and current animation blending.
         IParticleModel Model { get; }
         Matrix4x4 Transform { get; }
         void GetBonePose(Matrix4x4[] pose);
@@ -96,6 +96,8 @@ namespace Fbt.Vfx
         int authoredModelCount;
         float totalWeight;
         readonly int modelInputControlPoint = -1;
+        internal int ModelInputControlPoint => modelInputControlPoint;
+        internal override int ScaleControlPoint => modelScaleControlPoint;
 
         readonly bool ignoreNormal, orientZ, ignoreRadius, localScale, suppressTint, centerOffset;
         readonly int modelScaleControlPoint, skinCp;
@@ -119,14 +121,24 @@ namespace Fbt.Vfx
         bool animated, drawInterleaved, posedWhenNotAnimated;
         public bool DrawInterleaved => drawInterleaved;
 
-        sealed class SystemState
+        sealed class SystemState : IReusableState
         {
             public int Column = -1;
             public bool PosedForAlpha;
             public readonly List<IParticleModel> InputModels = new List<IParticleModel>();
             public readonly Dictionary<IParticleModel, int> InputModelMap = new Dictionary<IParticleModel, int>();
             public readonly List<float> MaterialVarValues = new List<float>();
+            public void Reset()
+            {
+                Column = -1;
+                PosedForAlpha = false;
+                InputModels.Clear();
+                InputModelMap.Clear();
+                MaterialVarValues.Clear();
+            }
         }
+
+        internal override void InitState(ParticleSystem s) => s.State<SystemState>(this);
 
         public RenderModels(Kv kv) : base(kv)
         {
@@ -271,7 +283,7 @@ namespace Fbt.Vfx
             if (st.Column < 0) st.Column = b.AddColumn(-1f);
             var column = b.Column(st.Column);
             // The selection is evaluated for every new particle before any pick draws.
-            var manual = new int[b.Count - first];
+            var manual = PMath.IntScratch(b.Count - first);
             for (int i = first; i < b.Count; i++) manual[i - first] = (int)manualModelSelection.Eval(s, i);
             for (int i = first; i < b.Count; i++) column[i] = PickModel(manual[i - first], s, st);
         }
@@ -481,7 +493,7 @@ namespace Fbt.Vfx
         Matrix4x4 ParticleTransform(IParticleModel model, Vector3 position, Vector3 normal, float pitch, float yaw, float roll,
             Vector3 rotation, Vector3 scale, Vector3 offset)
         {
-            var turn = Init.Euler(rotation) * EulerRadians(new Vector3(pitch, yaw, roll));
+            var turn = PMath.EulerMatrix(rotation) * EulerRadians(new Vector3(pitch, yaw, roll));
             var scaling = Matrix4x4.CreateScale(scale);
             var basis = ignoreNormal ? Matrix4x4.Identity : NormalBasis(normal, orientZ);
             var m = localScale ? scaling * turn * basis : turn * scaling * basis;
@@ -506,8 +518,8 @@ namespace Fbt.Vfx
         /// <summary>VRF MathUtils.Perpendicular.</summary>
         static Vector3 Perpendicular(Vector3 d)
         {
-            var guess = SafeNormalize(new Vector3((1f - d.Z) * d.Y * d.Y + d.Z, 0f, -d.X));
-            return SafeNormalize(guess - d * Vector3.Dot(guess, d));
+            var guess = PMath.SafeNormalize(new Vector3((1f - d.Z) * d.Y * d.Y + d.Z, 0f, -d.X), Vector3.Zero, 0f);
+            return PMath.SafeNormalize(guess - d * Vector3.Dot(guess, d), Vector3.Zero, 0f);
         }
 
         static Matrix4x4 Basis(Vector3 x, Vector3 y, Vector3 z) => new Matrix4x4(

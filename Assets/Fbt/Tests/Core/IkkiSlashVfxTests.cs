@@ -14,13 +14,11 @@ namespace Fbt.Core.Tests
     public class IkkiSlashVfxTests
     {
         const float Dt = 1f / 60f;
-        const string EffectFile = "Assets/Art/Vfx/Resources/vfx/particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf.txt";
+        const string EffectPath = "particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf";
 
         static ParticleSystem Slash(float facingDegrees, float delay = 0f)
         {
-            string path = Path.Combine(Application.dataPath, "..", EffectFile);
-            if (!File.Exists(path)) Assert.Ignore("Run Fbt/VFX/Import Particles first.");
-            var s = new ParticleSystem(new ParticleSystemDefinition("ikki_slash", File.ReadAllText(path), null), 1);
+            var s = new ParticleSystem(VfxClosureAuditHelper.GetDefinition(EffectPath), 1);
             s.SetControlPoint(2, ControlPoint.At(new System.Numerics.Vector3(facingDegrees, 0f, delay)));
             return s;
         }

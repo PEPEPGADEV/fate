@@ -28,7 +28,7 @@ namespace Fbt.Tools
         static string Cli => Env("FBT_SOURCE2VIEWER_CLI", @"H:\mcp\source2viewer\Source2Viewer-CLI.exe");
         static string DotaDir => Env("FBT_DOTA_DIR", @"H:\SteamLibrary\steamapps\common\dota 2 beta");
         static string DotaPak => Path.Combine(DotaDir, "game", "dota", "pak01_dir.vpk");
-        // Created by ChatGPT/Codex: shared Valve flare textures live in core, outside Dota's VPK.
+        // Shared Valve flare textures live in core, outside Dota's VPK.
         static string CorePak => Path.Combine(DotaDir, "game", "core", "pak01_dir.vpk");
 
         const string OutRoot = "Assets/Art/Vfx/Resources/vfx";
@@ -50,7 +50,7 @@ namespace Fbt.Tools
                 if (Directory.Exists(particleCache)) Directory.Delete(particleCache, true);
                 RunCli($"-i \"{Path.Combine(Addon, "game", "particles")}\" --recursive -d -o \"{particleCache}\" --threads 8");
 
-                // Created by ChatGPT/Codex: vpcf66 text is already canonical; preserve edits newer than the compiled addon.
+                // Vpcf66 text is already canonical; preserve edits newer than the compiled addon.
                 string contentRoot = Path.Combine(Addon, "content");
                 foreach (string source in Directory.GetFiles(Path.Combine(contentRoot, "particles"), "*.vpcf", SearchOption.AllDirectories))
                 {
@@ -94,7 +94,7 @@ namespace Fbt.Tools
             }
         }
 
-        // Created by ChatGPT/Codex: renderer defaults are real dependencies even when omitted from the vpcf.
+        // Renderer defaults are real dependencies even when omitted from the vpcf.
         static IEnumerable<string> TextureDependencies(string text)
         {
             var definition = new ParticleSystemDefinition("import textures", text, null);
@@ -113,51 +113,6 @@ namespace Fbt.Tools
             "particles/econ/events/fall_2021/teleport_",
         };
 
-        // Created by ChatGPT/Codex: incrementally extracts missing stock Dota child particles and their textures into OutRoot.
-        internal static int ImportMissingStockParticles()
-        {
-            if (!File.Exists(Cli) || !File.Exists(DotaPak) || !Directory.Exists(OutRoot)) return 0;
-            var queue = new Queue<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in Directory.GetFiles(OutRoot, "*.vpcf.txt", SearchOption.AllDirectories))
-                foreach (Match m in Regex.Matches(File.ReadAllText(f), "m_ChildRef = resource:\"([^\"]+)\""))
-                    queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
-
-            var added = new List<string>();
-            while (queue.Count > 0)
-            {
-                string p = queue.Dequeue();
-                if (!seen.Add(p)) continue;
-                string dst = Path.Combine(OutRoot, p + ".txt");
-                if (File.Exists(dst))
-                {
-                    foreach (Match m in Regex.Matches(File.ReadAllText(dst), "m_ChildRef = resource:\"([^\"]+)\""))
-                        queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
-                    continue;
-                }
-                if (!StockParticlePrefixes.Any(prefix => p.StartsWith(prefix, StringComparison.Ordinal))) continue;
-                string cached = Path.Combine(Cache, p);
-                if (!File.Exists(cached))
-                    RunCli($"-i \"{DotaPak}\" -f \"{p}_c\" -d -o \"{Cache}\"");
-                if (!File.Exists(cached)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.Copy(cached, dst, true);
-                added.Add(dst);
-                foreach (Match m in Regex.Matches(File.ReadAllText(dst), "m_ChildRef = resource:\"([^\"]+)\""))
-                    queue.Enqueue(m.Groups[1].Value.ToLowerInvariant());
-            }
-            if (added.Count > 0)
-            {
-                var textures = added
-                    .SelectMany(f => TextureDependencies(File.ReadAllText(f)))
-                    .Where(t => !File.Exists(Path.Combine(OutRoot, t.Substring(0, t.Length - ".vtex".Length) + ".png")))
-                    .Distinct().ToList();
-                if (textures.Count > 0) ExtractTextures(textures);
-                AssetDatabase.Refresh();
-            }
-            return added.Count;
-        }
-
         /// <summary>Effects the scripts and vmdl anim events name, plus their children, as lowercase "particles/....vpcf".</summary>
         static (List<string> found, List<string> missing) Closure(string particleCache)
         {
@@ -168,7 +123,7 @@ namespace Fbt.Tools
                 foreach (Match m in Regex.Matches(File.ReadAllText(f), @"particles/[\w/\.\-]+\.vpcf"))
                     queue.Enqueue(m.Value.ToLowerInvariant());
 
-            // Created by ChatGPT/Codex: scan non-disabled AE_CL_CREATE_PARTICLE_EFFECT events inside .vmdl models.
+            // Scan non-disabled AE_CL_CREATE_PARTICLE_EFFECT events inside .vmdl models.
             string modelsDir = Path.Combine(Addon, "content", "models");
             if (Directory.Exists(modelsDir))
                 foreach (var vmdl in Directory.GetFiles(modelsDir, "*.vmdl", SearchOption.AllDirectories))
@@ -278,7 +233,7 @@ namespace Fbt.Tools
                 if (addedPaths.Add(path))
                     table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = modelAsset });
             }
-            // Created by ChatGPT/Codex: converted stock meshes keep their explicit Source path.
+            // Converted stock meshes keep their explicit Source path.
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
@@ -292,7 +247,7 @@ namespace Fbt.Tools
             return table;
         }
 
-        // Created by ChatGPT/Codex: exports missing stock Dota VPK particle meshes (Rin gem, Kiritsugu bullet, Heracles rock)
+        // Exports missing stock Dota VPK particle meshes (Rin gem, Kiritsugu bullet, Heracles rock)
         // with the exact SourceSphere conversion: undo 0.0254 glTF scale, apply 0.01 game scale, reflect X, flip V, reverse winding.
         [MenuItem("Fbt/VFX/Import Stock Models")]
         public static void ImportStockModelsAndTable()
@@ -307,28 +262,40 @@ namespace Fbt.Tools
         internal static string ResolveGltfBaseColorUri(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
-            var imgBlock = Regex.Match(json, "\"images\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-            var uris = new List<string>();
-            if (imgBlock.Success)
-                foreach (Match m in Regex.Matches(imgBlock.Groups[1].Value, "\"uri\"\\s*:\\s*\"([^\"]+)\""))
-                    uris.Add(m.Groups[1].Value);
+            Dictionary<string, object> root;
+            try { root = Fbt.Core.Kv3.Parse(json); }
+            catch { return null; }
 
-            var bc = Regex.Match(json, "\"baseColorTexture\"\\s*:\\s*\\{[^}]*\"index\"\\s*:\\s*(\\d+)");
-            if (bc.Success && int.TryParse(bc.Groups[1].Value, out int texIdx) && uris.Count > 0)
+            var uris = new List<string>();
+            if (root.TryGetValue("images", out var imgsObj) && imgsObj is List<object> imgs)
+                foreach (var item in imgs)
+                    if (item is Dictionary<string, object> img && img.TryGetValue("uri", out var u) && u is string us)
+                        uris.Add(us);
+            if (uris.Count == 0) return null;
+
+            if (root.TryGetValue("materials", out var matsObj) && matsObj is List<object> mats
+                && root.TryGetValue("textures", out var texsObj) && texsObj is List<object> texs)
             {
-                var texBlock = Regex.Match(json, "\"textures\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-                if (texBlock.Success)
+                foreach (var item in mats)
                 {
-                    var sources = Regex.Matches(texBlock.Groups[1].Value, "\"source\"\\s*:\\s*(\\d+)");
-                    if (texIdx < sources.Count && int.TryParse(sources[texIdx].Groups[1].Value, out int imgIdx)
-                        && imgIdx >= 0 && imgIdx < uris.Count)
-                        return uris[imgIdx];
+                    if (!(item is Dictionary<string, object> mat)
+                        || !mat.TryGetValue("pbrMetallicRoughness", out var pbrObj) || !(pbrObj is Dictionary<string, object> pbr)
+                        || !pbr.TryGetValue("baseColorTexture", out var bcObj) || !(bcObj is Dictionary<string, object> bc)
+                        || !bc.TryGetValue("index", out var idxObj))
+                        continue;
+                    int texIdx = Convert.ToInt32(idxObj);
+                    if (texIdx >= 0 && texIdx < texs.Count && texs[texIdx] is Dictionary<string, object> tex
+                        && tex.TryGetValue("source", out var srcObj))
+                    {
+                        int imgIdx = Convert.ToInt32(srcObj);
+                        if (imgIdx >= 0 && imgIdx < uris.Count)
+                            return uris[imgIdx];
+                    }
                 }
             }
             string colorPng = uris.FirstOrDefault(u => u.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                 && u.IndexOf("_color", StringComparison.OrdinalIgnoreCase) >= 0);
-            if (colorPng != null) return colorPng;
-            return uris.FirstOrDefault(u => u.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
+            return colorPng ?? uris.FirstOrDefault(u => u.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
         }
 
     }

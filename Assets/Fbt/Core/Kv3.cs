@@ -12,13 +12,16 @@ namespace Fbt.Core
     /// </summary>
     public static class Kv3
     {
-        public static Dictionary<string, object> Parse(string text)
+        public static object ParseValue(string text)
         {
-            var p = new Reader(text);
+            var p = new Reader(text ?? throw new ArgumentNullException(nameof(text)));
             p.SkipSpace();
-            return p.ReadValue() as Dictionary<string, object>
-                ?? throw new FormatException("KV3 root must be an object.");
+            return p.ReadValue();
         }
+
+        public static Dictionary<string, object> Parse(string text) =>
+            ParseValue(text) as Dictionary<string, object>
+                ?? throw new FormatException("KV3 root must be an object.");
 
         /// <summary>Every object in the tree whose _class equals <paramref name="cls"/>, depth first.</summary>
         public static IEnumerable<Dictionary<string, object>> FindClass(object node, string cls)
@@ -82,7 +85,7 @@ namespace Fbt.Core
                     if (s[i] == '}') { i++; return d; }
                     string key = s[i] == '"' ? ReadString() : ReadWord();
                     SkipSpace();
-                    if (i >= s.Length || s[i] != '=') throw Error($"expected '=' after {key}");
+                    if (i >= s.Length || (s[i] != '=' && s[i] != ':')) throw Error($"expected '=' or ':' after {key}");
                     i++;
                     SkipSpace();
                     d[key] = ReadValue();
@@ -119,8 +122,22 @@ namespace Fbt.Core
                 i++;
                 while (i < s.Length && s[i] != '"')
                 {
-                    if (s[i] == '\\' && i + 1 < s.Length) i++;
-                    sb.Append(s[i++]);
+                    char c = s[i++];
+                    if (c != '\\' || i >= s.Length) { sb.Append(c); continue; }
+                    char esc = s[i++];
+                    switch (esc)
+                    {
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'u' when i + 4 <= s.Length && int.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int cp):
+                            sb.Append((char)cp);
+                            i += 4;
+                            break;
+                        default: sb.Append(esc); break;
+                    }
                 }
                 if (i >= s.Length) throw Error("unclosed string");
                 i++;

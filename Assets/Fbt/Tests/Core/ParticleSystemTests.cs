@@ -8,7 +8,7 @@ namespace Fbt.Core.Tests
     {
         const float Dt = 1f / 60f;
 
-        // Created by ChatGPT/Codex: actual old lightning sources use CP-relative spheres and offsets.
+        // Actual old lightning sources use CP-relative spheres and offsets.
         [Test]
         public void LegacySphere_UsesControlPointScaleAndLocalConvention_WithLegacyOffset()
         {
@@ -35,7 +35,6 @@ namespace Fbt.Core.Tests
             }
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void OscillateVector_OffsetsPositionAndPreviousWithoutAddingVelocity()
         {
@@ -47,7 +46,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(s.Particles.Vectors(Field.Position)[0], s.Particles.Vectors(Field.PositionPrevious)[0]);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void NormalLock_RotatesNormalsWithTheControlPoint()
         {
@@ -60,7 +58,7 @@ namespace Fbt.Core.Tests
             Assert.That(Vector3.Distance(Vector3.UnitY, s.Particles.Vectors(Field.Normal)[0]), Is.LessThan(0.001f));
         }
 
-        // Created by ChatGPT/Codex: route particles follow authored CP endpoints in both path versions.
+        // Route particles follow authored CP endpoints in both path versions.
         [TestCase(7, "C_INIT_CreateSequentialPath", "C_OP_LockToSavedSequentialPath")]
         [TestCase(8, "C_INIT_CreateSequentialPathV2", "C_OP_LockToSavedSequentialPathV2")]
         public void GodspeedPath_SavesEndpointsAndFollowsTheirMovement(int version, string create, string follow)
@@ -78,7 +76,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(200f, s.Particles.Vectors(Field.Position)[2].X, 0.01f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void RouteWarning_MeasuresItsEndpoints_AndPlacesPointListInOrder()
         {
@@ -93,7 +90,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(500f, s.Particles.Vectors(Field.Position)[2].X, 0.001f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void ChargeEndCap_FadesFromTheLiveValue_AndNoiseEmitterStopsAtItsDuration()
         {
@@ -108,7 +104,6 @@ namespace Fbt.Core.Tests
             Run(s, 0.2f); Assert.AreEqual(0f, s.Particles.Floats(Field.Alpha)[0], 0.001f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void DistanceRemap_RampsOnTheSimulationClock()
         {
@@ -119,7 +114,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5.1f, s.Particles.Floats(Field.Radius)[0], 0.001f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void DirectionRemap_RotatesNormalizesAndBlendsWithClampedParticleStrength()
         {
@@ -139,7 +133,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Vector3.UnitZ * 2f, normals[2]);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void DirectionRemap_UnnormalizedUsesThePreviousStepForItsRate()
         {
@@ -150,7 +143,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Vector3.UnitX * 60f, s.Particles.Vectors(Field.Normal)[0]);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void OriginalAftershock_ShockwaveHasSupportedRadialNormals()
         {
@@ -446,7 +438,7 @@ namespace Fbt.Core.Tests
             Assert.That(c.Particles.Floats(Field.ParentParticleId)[0], Is.EqualTo((float)int.MinValue));
         }
 
-        // Created by ChatGPT/Codex: V2 glows stay bound to debris as its buffer compacts.
+        // V2 glows stay bound to debris as its buffer compacts.
         static ParticleSystem ParentInheritanceTree(string operators, int children = 4, int parents = 3)
         {
             var child = new ParticleSystemDefinition("child.vpcf", "{ m_nBehaviorVersion = 9 m_flConstantLifespan = 10 " +
@@ -460,7 +452,6 @@ namespace Fbt.Core.Tests
             return s;
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void InheritParentV2_KeepsPositionAndSizeBindingAfterParentCompaction()
         {
@@ -486,7 +477,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((float)s.ParticleId(0), c.Particles.Floats(Field.ParentParticleId)[1]);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase("MISSING_PARENT_DO_NOTHING")]
         [TestCase("MISSING_PARENT_KILL")]
         [TestCase("MISSING_PARENT_FIND_NEW")]
@@ -505,7 +495,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(behavior == "MISSING_PARENT_KILL" ? 0 : 2, c.Particles.Count);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void InheritParentV2_SubsamplesAndReverses_WithSourceInterpolationRules(bool reverse)
@@ -521,7 +510,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(reverse ? 10f : 30f, c.Particles.Floats(Field.Radius)[2], 0.001f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void InheritParentV2_ClampsColorAndAlpha_AndCopiesIntegers()
         {
@@ -542,7 +530,6 @@ namespace Fbt.Core.Tests
             }
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void InheritParentV2_RandomDistributionKeepsEachSelectedParent()
         {
@@ -560,7 +547,6 @@ namespace Fbt.Core.Tests
             }
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void OriginalAftershockGlow_InheritsDebrisPositionAndFiveTimesItsRadius()
         {

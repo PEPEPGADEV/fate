@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using Fbt.Core;
 using Fbt.View;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -20,10 +21,13 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiImporter
     {
-        const string GodotExe = @"C:\Users\glebu\Tools\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe";
-        const string StandaloneClientPath = @"C:\Users\glebu\fate-standalone\client";
+        static string Env(string name, string fallback = "") =>
+            Environment.GetEnvironmentVariable(name) is string v && v.Length > 0 ? v : fallback;
+
+        static string GodotExe => Env("FBT_GODOT_EXE");
+        static string StandaloneClientPath => Env("FBT_STANDALONE_CLIENT");
         const string GodotExportScript = "Tools/FuyukiExport/export_fuyuki_for_unity.gd";
-        const string StagingDir = "Temp/FuyukiExport";
+        static string StagingDir => Env("FBT_FUYUKI_STAGING", "Temp/FuyukiExport");
 
         const string OutRoot = "Assets/Art/Maps/Fuyuki";
         const string TexDir = OutRoot + "/Textures";
@@ -62,9 +66,10 @@ namespace Fbt.Tools
         [MenuItem("Fbt/Map/Import Fuyuki from fate-standalone")]
         public static void ImportFromGodot()
         {
-            if (!File.Exists(GodotExe))
+            if (string.IsNullOrEmpty(GodotExe) || !File.Exists(GodotExe)
+                || string.IsNullOrEmpty(StandaloneClientPath) || !Directory.Exists(StandaloneClientPath))
             {
-                Debug.LogError($"FuyukiImporter: Godot binary not found at {GodotExe}");
+                Debug.LogError($"FuyukiImporter: set env vars FBT_GODOT_EXE (got '{GodotExe}') and FBT_STANDALONE_CLIENT (got '{StandaloneClientPath}').");
                 return;
             }
 
@@ -77,6 +82,7 @@ namespace Fbt.Tools
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            psi.EnvironmentVariables["FBT_FUYUKI_STAGING"] = Path.GetFullPath(StagingDir).Replace('\\', '/');
 
             using var proc = Process.Start(psi);
             string stdout = proc.StandardOutput.ReadToEnd();
@@ -102,10 +108,12 @@ namespace Fbt.Tools
             }
 
             EnsureDirectories();
+            if (File.Exists(FuyukiDistrictUtils.OrigReliefCachePath))
+                File.Delete(FuyukiDistrictUtils.OrigReliefCachePath);
 
-            var manifest = (Dictionary<string, object>)MiniJson.Deserialize(File.ReadAllText(Path.Combine(StagingDir, "manifest.json"), Encoding.UTF8));
-            var rawMaterials = (List<object>)MiniJson.Deserialize(File.ReadAllText(Path.Combine(StagingDir, "materials.json"), Encoding.UTF8));
-            var rawTextures = (List<object>)MiniJson.Deserialize(File.ReadAllText(Path.Combine(StagingDir, "textures.json"), Encoding.UTF8));
+            var manifest = Kv3.Parse(File.ReadAllText(Path.Combine(StagingDir, "manifest.json"), Encoding.UTF8));
+            var rawMaterials = (List<object>)Kv3.ParseValue(File.ReadAllText(Path.Combine(StagingDir, "materials.json"), Encoding.UTF8));
+            var rawTextures = (List<object>)Kv3.ParseValue(File.ReadAllText(Path.Combine(StagingDir, "textures.json"), Encoding.UTF8));
             var rawMeshes = ReadMeshesBin(Path.Combine(StagingDir, "meshes.bin"));
 
             var textures = ImportTextures(rawTextures);

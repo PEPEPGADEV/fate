@@ -106,7 +106,7 @@ namespace Fbt.Core
         public float Duration { get; internal set; }
         public float Traveled { get; internal set; }
         public float Elapsed { get; internal set; }
-        // Created by ChatGPT/Codex: movement and lifetime share the captured attack's clock.
+        // Movement and lifetime share the captured attack's clock.
         public AttackClock Clock { get; internal set; }
         /// <summary>From this travelled distance on it moves at SlowSpeed (Lua speed_mult); negative: never.</summary>
         public float SlowAfter { get; internal set; } = -1f;
@@ -168,7 +168,7 @@ namespace Fbt.Core
                 TargetUnitId = p.TargetUnitId,
             };
             projectiles.Add(proj);
-            // Created by ChatGPT/Codex: utility and non-colliding projectiles also trigger D.
+            // Utility and non-colliding projectiles also trigger D.
             TrySlowAttack(proj.Clock, proj.Team, proj.Position);
             return proj;
         }
@@ -179,7 +179,7 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsAlive) return null;
             var start = origin ?? source.Position;
-            var dir = TryDirection(start, target.Position, out var d, out _) ? d : source.Facing;
+            var dir = TryDirection(start, SeenPosition(source, target), out var d, out _) ? d : source.Facing;
             p.TargetUnitId = target.Id;
             p.DestroyOnHit = true;
             p.DirectOnly = true;
@@ -438,12 +438,7 @@ namespace Fbt.Core
             var offset = target - p.From;
             float along = Vector2.Dot(offset, p.Direction);
             float perpSq = offset.LengthSquared() - along * along;
-            float combined = p.Params.Radius + HullRadius;
-            float offsetSq = combined * combined - perpSq;
-            if (offsetSq < 0f) return false;
-            float forward = p.Params.ForwardRadius + HullRadius;
-            float entry = combined > 0f ? MathF.Sqrt(offsetSq) * forward / combined : forward;
-            return along - entry <= length && along + entry >= 0f;
+            return TryStepEllipseEntry(p.Params.Radius, p.Params.ForwardRadius, along, perpSq, length, out _);
         }
 
         void NotifyProjectileFinish(Projectile p, ProjectileEnd reason)

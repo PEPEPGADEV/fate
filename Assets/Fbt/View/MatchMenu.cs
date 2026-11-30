@@ -114,25 +114,52 @@ namespace Fbt.View
                 if (testMaster.index >= 0 && testMaster.index < masters.Count)
                 {
                     GameAudioManager.PlayUiClick();
-                    net.SetTestMaster(masters[testMaster.index]);
+                    string ml = masters[testMaster.index];
+                    net.RunSoloTest((sim, u) =>
+                    {
+                        var m = sim.GetMaster(u);
+                        if (m == null || m.Loadout == ml) return false;
+                        sim.SetMasterLoadout(m, ml);
+                        return true;
+                    });
                 }
             });
             masterUpgraded = root.Q<Toggle>("master-upgraded");
-            masterUpgraded?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestMasterUpgraded(e.newValue); });
+            masterUpgraded?.RegisterValueChangedCallback(e =>
+            {
+                GameAudioManager.PlayUiClick();
+                net.RunSoloTest((sim, u) =>
+                {
+                    var m = sim.GetMaster(u);
+                    if (m == null || m.MasterUpgraded == e.newValue) return false;
+                    m.MasterUpgraded = e.newValue;
+                    return true;
+                });
+            });
             sealsEmpowered = root.Q<Toggle>("seals-empowered");
-            sealsEmpowered?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.SetTestSealsEmpowered(e.newValue); });
+            sealsEmpowered?.RegisterValueChangedCallback(e =>
+            {
+                GameAudioManager.PlayUiClick();
+                net.RunSoloTest((sim, u) =>
+                {
+                    var m = sim.GetMaster(u);
+                    if (m == null || m.MasterEmpowered == e.newValue) return false;
+                    m.MasterEmpowered = e.newValue;
+                    return true;
+                });
+            });
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
             noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
-            BindClick(root, "round-end-btn", () => net.TestEndRound());
-            BindClick(root, "round-restart-btn", () => net.TestRestartRound());
-            BindClick(root, "win-blue-btn", () => net.TestAddRoundWin(0));
-            BindClick(root, "win-red-btn", () => net.TestAddRoundWin(1));
-            BindClick(root, "give-gold-btn", () => net.TestGiveGold(10000));
-            BindClick(root, "give-shard-btn", () => net.TestGiveGrailShard());
-            BindClick(root, "give-relic-btn", () => net.TestGiveRelic());
-            BindClick(root, "bm-resolve-btn", () => net.TestResolveBlackMarket());
-            BindClick(root, "bm-restart-btn", () => net.TestRestartBlackMarket());
+            BindClick(root, "round-end-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
+            BindClick(root, "round-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
+            BindClick(root, "win-blue-btn", () => net.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
+            BindClick(root, "win-red-btn", () => net.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(1)));
+            BindClick(root, "give-gold-btn", () => net.RunSoloTest((_, u) => { if (u == null) return false; u.Gold += 10000; return true; }));
+            BindClick(root, "give-shard-btn", () => net.RunSoloTest((sim, u) => { if (u == null) return false; sim.AddHolyGrailShards(u, 1); return true; }));
+            BindClick(root, "give-relic-btn", () => net.RunSoloTest((sim, u) => u != null && sim.GiveHeroRelic(u)));
+            BindClick(root, "bm-resolve-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.BlackMarket.Open) return false; sim.ResolveBlackMarketAuction(); return true; }));
+            BindClick(root, "bm-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.StartBlackMarketAuction(); return true; }));
 
             var bmLotPicker = root.Q<DropdownField>("bm-lot-picker");
             if (bmLotPicker != null)
@@ -146,7 +173,7 @@ namespace Fbt.View
             BindClick(root, "bm-give-lot-btn", () =>
             {
                 int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
-                net.TestGiveBlackMarketLot(ItemCatalog.BlackMarketExclusives[idx]);
+                net.RunSoloTest((sim, u) => u != null && sim.GiveBlackMarketLot(u, ItemCatalog.BlackMarketExclusives[idx]));
             });
             BindClick(root, "spawn-test-enemy", () => net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "restore-heroes", () => net.RestoreTestHeroes());
@@ -348,7 +375,7 @@ namespace Fbt.View
         public void Update()
         {
             var nm = net.Network;
-            bool connectedOrStarting = nm.ServerManager.Started || nm.ClientManager.Started;
+            bool connectedOrStarting = nm.ServerManager.Started || nm.ClientManager.Started || net.HasPendingSessionStart;
             LobbyShown = !connectedOrStarting || net.CurrentLobbyPhase != LobbyPhase.InMatch;
             lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
             if (menu != null) menu.style.display = LobbyShown ? DisplayStyle.None : DisplayStyle.Flex;
@@ -443,7 +470,7 @@ namespace Fbt.View
             dummyTelemetryRow = new VisualElement { style = { marginTop = 4, marginBottom = 4 } };
             dummyStatsLabel = new Label("Комбо: 0 уд. · 0 ур. · DPS: 0") { style = { marginBottom = 4 } };
             dummyStatsLabel.AddToClassList("drawer-hint");
-            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.ResetTestDummyCombo(); }) { text = "СБРОСИТЬ КОМБО" };
+            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.RunSoloTest((sim, _) => sim.Dummy.ResetCombo()); }) { text = "СБРОСИТЬ КОМБО" };
             dummyTelemetryRow.Add(dummyStatsLabel);
             dummyTelemetryRow.Add(resetBtn);
 
@@ -463,8 +490,14 @@ namespace Fbt.View
         void ApplyDummyConfigFromUi()
         {
             var mode = dummyDefenseDropdown.index switch { 1 => DummyDefenseMode.Block, 2 => DummyDefenseMode.Parry, _ => DummyDefenseMode.None };
-            net.ConfigureTestDummy(mode, Mathf.Clamp(dummyLevelDropdown.index + 1, 1, 5),
-                dummySectorDropdown.index == 1 ? 360f : 180f, dummyAutoFaceToggle.value, dummyAutoHealToggle.value);
+            net.RunSoloTest((sim, _) =>
+            {
+                sim.Dummy.DefenseMode = mode;
+                sim.Dummy.DefenseLevel = Mathf.Clamp(dummyLevelDropdown.index + 1, 1, 5);
+                sim.Dummy.DefenseAngle = dummySectorDropdown.index == 1 ? 360f : 180f;
+                sim.Dummy.AutoFace = dummyAutoFaceToggle.value;
+                sim.Dummy.AutoHeal = dummyAutoHealToggle.value;
+            });
         }
 
         void UpdateDummyDrawerSection()

@@ -112,9 +112,7 @@ namespace Fbt.Vfx
             float dx = x[end] - x[start];
             float t = dx != 0f ? (v - x[start]) / dx : v - x[start];
             t = Math.Clamp(t, 0f, 1f);
-            float t2 = t * t, t3 = t2 * t;
-            float r = (2f * t3 - 3f * t2 + 1f) * y[start] + (t3 - 2f * t2 + t) * slopeOut[start] * dx
-                + (-2f * t3 + 3f * t2) * y[end] + (t3 - t2) * slopeIn[end] * dx;
+            float r = PMath.Hermite(y[start], slopeOut[start] * dx, slopeIn[end] * dx, y[end], t);
             return Math.Min(Math.Max(r, domainMinY), domainMaxY);
         }
     }

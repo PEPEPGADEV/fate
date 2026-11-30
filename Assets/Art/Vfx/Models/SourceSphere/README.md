@@ -1,4 +1,3 @@
-<!-- Created by ChatGPT/Codex: conversion and integration notes; Valve owns the source asset. -->
 # Source particle sphere
 
 Original models/particle/sphere.vmdl from Dota game/dota/pak01_dir.vpk, exported

@@ -24,7 +24,7 @@ namespace Fbt.Core
         {
             w.Write(Tick);
             w.Write(wtf);
-            // Created by ChatGPT/Codex: preserve moving-attack creation order across snapshots.
+            // Preserve moving-attack creation order across snapshots.
             w.Write(nextAttackId);
             Rounds.Write(w);
             w.Write(units.Count);
@@ -49,9 +49,10 @@ namespace Fbt.Core
                 w.Write((ushort)ev.UnitId);
                 w.Write((byte)ev.Kind);
                 w.Write((sbyte)ev.AbilityIndex);
-                if (ev.Kind == SimEventKind.DashEnd) w.Write((byte)ev.DashEnd);
+                if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
                 else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect) Write(w, ev.Position);
                 else if (ev.Kind == SimEventKind.HeroKilled) w.Write((short)ev.SecondaryId);
+                else if (ev.Kind == SimEventKind.CastStart || ev.Kind == SimEventKind.CastExecute) w.Write(ev.SecondaryId);
             }
 
             w.Write(Paused);
@@ -160,7 +161,7 @@ namespace Fbt.Core
                     existing.MaxHealth = maxHealth;
                     if (existing.Loadout != normLoadout)
                     {
-                        existing.abilities.Clear();
+                        existing.ClearAbilities();
                         existing.SetLoadout(normLoadout);
                         Loadouts.Apply(existing);
                     }
@@ -186,7 +187,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.HeroKilled)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.CastCancel)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 int ability;
@@ -212,6 +213,8 @@ namespace Fbt.Core
                     byte de = r.ReadByte();
                     if (de > (byte)DashEnd.Parried) throw new InvalidDataException("Bad event dash end.");
                     dashEnd = (DashEnd)de;
+                    secondaryId = r.ReadInt32();
+                    if (secondaryId < 0) throw new InvalidDataException("Bad event dash seq.");
                 }
                 else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemEffect)
                 {
@@ -222,6 +225,11 @@ namespace Fbt.Core
                     secondaryId = r.ReadInt16();
                     if (secondaryId != -1 && (secondaryId < 0 || secondaryId >= units.Count))
                         throw new InvalidDataException("Bad event secondary unit.");
+                }
+                else if (kind == SimEventKind.CastStart || kind == SimEventKind.CastExecute)
+                {
+                    secondaryId = r.ReadInt32();
+                    if (secondaryId < 0) throw new InvalidDataException("Bad event cast seq.");
                 }
                 events.Add(new SimEvent(id, evTick, unitId, kind, ability, dashEnd, pos, secondaryId));
             }
@@ -234,29 +242,57 @@ namespace Fbt.Core
 
             nextProjectileId = r.ReadInt32();
             if (nextProjectileId < 1) throw new InvalidDataException("Bad projectile sequence.");
-            projectiles.Clear();
             int projectileCount = CheckCount(r.ReadInt32(), -1);
             for (int i = 0; i < projectileCount; i++)
             {
-                var p = new Projectile { Id = r.ReadInt32() };
+                int id = r.ReadInt32();
                 var source = GetUnit(r.ReadInt32()) ?? throw new InvalidDataException("Bad projectile source.");
-                p.SourceId = source.Id;
-                p.AbilityIndex = ReadAbilityIndex(r, source);
-                p.Position = ReadFiniteVector(r, "projectile position");
-                p.From = p.Position;
-                p.Direction = ReadDirection(r);
-                p.Speed = r.ReadSingle();
-                p.Distance = r.ReadSingle();
-                p.Duration = r.ReadSingle();
-                p.Traveled = r.ReadSingle();
-                p.Elapsed = r.ReadSingle();
-                p.Clock = AttackClock.Read(r, this, nextAttackId);
-                p.SlowAfter = r.ReadSingle();
-                p.SlowSpeed = r.ReadSingle();
-                if (!(p.Speed >= 0f) || float.IsInfinity(p.Speed) || !(p.Distance >= 0f) || float.IsInfinity(p.Distance)
-                    || !(p.Duration >= 0f) || float.IsInfinity(p.Duration) || float.IsNaN(p.Traveled) || float.IsNaN(p.Elapsed)
-                    || float.IsNaN(p.SlowAfter) || float.IsNaN(p.SlowSpeed) || p.Id >= nextProjectileId)
+                int abilityIndex = ReadAbilityIndex(r, source);
+                var position = ReadFiniteVector(r, "projectile position");
+                var direction = ReadDirection(r);
+                float speed = r.ReadSingle();
+                float distance = r.ReadSingle();
+                float duration = r.ReadSingle();
+                float traveled = r.ReadSingle();
+                float elapsed = r.ReadSingle();
+                var clock = AttackClock.Read(r, this, nextAttackId);
+                float slowAfter = r.ReadSingle();
+                float slowSpeed = r.ReadSingle();
+                if (!(speed >= 0f) || float.IsInfinity(speed) || !(distance >= 0f) || float.IsInfinity(distance)
+                    || !(duration >= 0f) || float.IsInfinity(duration) || float.IsNaN(traveled) || float.IsNaN(elapsed)
+                    || float.IsNaN(slowAfter) || float.IsNaN(slowSpeed) || id >= nextProjectileId)
                     throw new InvalidDataException("Bad projectile.");
+
+                Projectile p;
+                if (i < projectiles.Count)
+                {
+                    p = projectiles[i];
+                    p.hitTimes.Clear();
+                }
+                else
+                {
+                    p = new Projectile();
+                    projectiles.Add(p);
+                }
+                p.Id = id;
+                p.SourceId = source.Id;
+                p.AbilityIndex = abilityIndex;
+                p.Position = position;
+                p.From = position;
+                p.Direction = direction;
+                p.Speed = speed;
+                p.Distance = distance;
+                p.Duration = duration;
+                p.Traveled = traveled;
+                p.Elapsed = elapsed;
+                p.Clock = clock;
+                p.SlowAfter = slowAfter;
+                p.SlowSpeed = slowSpeed;
+                p.PendingEnd = null;
+                p.Parried = false;
+                p.TurnRateRad = 0f;
+                p.TurnRemaining = 0f;
+
                 if (r.ReadBoolean())
                 {
                     byte srcItemByte = r.ReadByte();
@@ -314,8 +350,9 @@ namespace Fbt.Core
                     p.TargetUnitId = -1;
                     p.Params = ProjectileParams.Marker;
                 }
-                projectiles.Add(p);
             }
+            if (projectiles.Count > projectileCount)
+                projectiles.RemoveRange(projectileCount, projectiles.Count - projectileCount);
             SyncTimeScales();
         }
 

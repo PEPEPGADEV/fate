@@ -83,7 +83,7 @@ namespace Fbt.View
             if (cardUnit.Loadout != shownCardLoadout && masterCardName != null)
             {
                 shownCardLoadout = cardUnit.Loadout;
-                masterCardName.text = shownCardName = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
+                masterCardName.text = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
             }
 
             string st = inMaster
@@ -104,7 +104,7 @@ namespace Fbt.View
             {
                 shownSealsCur = master.MasterMana;
                 shownSealsMax = master.MasterMaxMana;
-                masterCardSeals.text = shownCardSeals = $"печати {shownSealsCur} / {shownSealsMax}";
+                masterCardSeals.text = $"печати {shownSealsCur} / {shownSealsMax}";
             }
 
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
@@ -120,7 +120,7 @@ namespace Fbt.View
             {
                 shownMasterRegenVal = regenSec;
                 shownMasterHpVal = cardHpInt;
-                masterHpLabel.text = shownMasterHpLabel = regenSec > 0
+                masterHpLabel.text = regenSec > 0
                     ? $"+1 · {regenSec}с"
                     : $"{cardHpInt} HP";
             }
@@ -177,8 +177,8 @@ namespace Fbt.View
                         }
                         if (playerInput != null && (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0))
                             playerInput.SetControllingMaster(true);
-                        else
-                            playerInput?.ClickHudSlot(ms.SlotIndex);
+                        else if (playerInput != null)
+                            playerInput.ClickHudSlot(ms.SlotIndex);
                     });
                     slotRoot.RegisterCallback<PointerEnterEvent>(_ => OpenMasterSlotTooltip(ms));
                     slotRoot.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredMasterSlot == ms) HideTooltip(); });
@@ -209,7 +209,7 @@ namespace Fbt.View
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
                 ms.Root.EnableInClassList("cooling", rem > 0f);
-                string txt = rem >= 1f ? Mathf.CeilToInt(rem).ToString() : rem > 0f ? FormatTenths(rem) : "";
+                string txt = rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem)) : rem > 0f ? FormatTenths(rem) : "";
                 if (txt != ms.ShownCooldown) ms.Cooldown.text = ms.ShownCooldown = txt;
             }
         }
@@ -310,12 +310,23 @@ namespace Fbt.View
 
         void FillAbilityTooltip(Unit targetUnit, int abilityIndex, string keyText)
         {
-            var look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out var ability);
             bool foreign = isInspecting && targetUnit == unit;
-            bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net?.CanPreview == true);
+            bool fogged = foreign && inspectedFogged;
+            Ability ability;
+            AbilityVisual look;
+            if (fogged)
+            {
+                ability = targetUnit.Abilities[abilityIndex];
+                look = AbilityVisual.For(ability, boosted: false);
+            }
+            else
+            {
+                look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out ability);
+            }
+            bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = look?.Title ?? "Способность";
             tooltipKey.text = ability.IsPassive ? "ПАССИВ" : foreign ? "ОСМОТР" : keyText;
-            ApplyLvlBadge(ability.EffectiveCombatLevel(targetUnit));
+            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
 
             var dmg = ability.DamageKind;
             tooltipType.text = ability.IsPassive ? "Пассивная"
@@ -327,8 +338,8 @@ namespace Fbt.View
             tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
             tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
 
-            float castTime = ability.CastTimeFor(targetUnit);
-            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(targetUnit) : 0;
+            float castTime = fogged ? ability.CastTime : ability.CastTimeFor(targetUnit);
+            int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(fogged ? null : targetUnit) : 0;
             string castMeta = manaCost > 0
                 ? (castTime > 0f ? $"Печати: {manaCost} · Каст: {castTime:0.##} с" : $"Печати: {manaCost}")
                 : castTime > 0f
@@ -337,12 +348,12 @@ namespace Fbt.View
             tooltipCast.text = castMeta;
             tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
 
-            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(targetUnit) : ability.Cooldown;
-            bool lockedByRelic = ability.IsLocked(world, targetUnit);
-            bool exhausted = !lockedByRelic && ability.IsExhausted(world, targetUnit);
+            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(fogged ? null : targetUnit) : ability.Cooldown;
+            bool lockedByRelic = !fogged && ability.IsLocked(world, targetUnit);
+            bool exhausted = !fogged && !lockedByRelic && !hideEnemyCd && ability.IsExhausted(world, targetUnit);
             string cdText = lockedByRelic ? "Нужна реликвия"
                 : exhausted ? "Раз за раунд (использовано)"
-                : cd > 0f ? (!hideEnemyCd && ability.CooldownRemaining > 0f
+                : cd > 0f ? (!hideEnemyCd && !fogged && ability.CooldownRemaining > 0f
                     ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
                     : $"КД: {cd:0.#} с")
                 : "";
@@ -350,7 +361,7 @@ namespace Fbt.View
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
             tooltipMeta.style.display = DisplayStyle.Flex;
 
-            tooltipBody.text = look?.GetDescription(ability, targetUnit) ?? "";
+            tooltipBody.text = look?.GetDescription(ability, fogged ? null : targetUnit) ?? "";
         }
 
         void OpenBuffTooltip(BuffView view)
@@ -381,8 +392,8 @@ namespace Fbt.View
         }
 
         ItemSlot DisplayedItemSlot(Unit itemHero, int slotIndex) =>
-            isInspecting && inspectedFogged
-                ? (hasSeenInspectData && slotIndex < seenInspectInventory.Length ? seenInspectInventory[slotIndex] : default)
+            isInspecting && inspectedHeroFogged
+                ? (hasSeenInspectHeroData && slotIndex < seenInspectInventory.Length ? seenInspectInventory[slotIndex] : default)
                 : itemHero.Inventory[slotIndex];
 
         void OpenItemTooltip(int slotIndex, VisualElement anchor)
@@ -402,7 +413,7 @@ namespace Fbt.View
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
 
-        void RefreshItemTooltipContent(int slotIndex)
+        internal void RefreshItemTooltipContent(int slotIndex)
         {
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
@@ -410,7 +421,7 @@ namespace Fbt.View
             if (item.IsEmpty) { HideTooltip(); return; }
 
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
-            bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net?.CanPreview == true);
+            bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = ItemVisual.TitleOf(item.Id);
             tooltipKey.text = isInspecting ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
             ApplyLvlBadge(0);
@@ -431,7 +442,7 @@ namespace Fbt.View
             tooltipCd.text = cdText;
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
 
-            tooltipBody.text = ItemVisual.DescribeItem(item.Id, world, itemHero);
+            tooltipBody.text = ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero);
         }
 
         void OpenGrailTooltip(int boon, VisualElement anchor)

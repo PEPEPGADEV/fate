@@ -17,11 +17,6 @@ entry. Read before re-opening a settled question.
 
 ## Agent workflow and knowledge
 
-<!-- Created by ChatGPT/Codex: persistent attribution preference. -->
-- 2026-11-10 — Add a ChatGPT/Codex attribution comment at the start of new source
-  files and new independent code blocks (saved in global Codex AGENTS.md too;
-  existing code is not relabelled).
-
 - 2026-11-08 — The agent makes design decisions and edits the roadmap itself,
   asking only when unsure or when a choice is hard to undo. VFX design (step 5)
   needs agreement.
@@ -46,7 +41,6 @@ entry. Read before re-opening a settled question.
 
 ## Code structure
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — Play the Dota addon's original Ikki clips on drawn units
   from existing visual events, keeping `IkkiFF` contacts in snapshots so
   victim sounds play even if a render frame misses dash end. Normal speed
@@ -55,7 +49,6 @@ entry. Read before re-opening a settled question.
   logarithmic `AudioLowPassFilter`, 2026-11-29). Adapt 3D attenuation to
   Unity scale and camera height; gate `IkkiD` proc audio on visibility.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `IkkiFF` follows current Dota Lua/KV (5 s CD, forward
   reach 120; bare `IkkiF` unlocks in sandboxes while `RoundState.Enabled`
   enforces `ItemId.IkkiRelic` gating, 2026-11-28). Append the hidden
@@ -66,7 +59,6 @@ entry. Read before re-opening a settled question.
   canonical vpcf66 text preserving GUIDs; port 2 active VRF initializers
   and import the core glow texture.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-10 — `IkkiT` uses current Dota Lua stage timings and KV numbers
   (addon prose is older). Keep preparation, post-cast sequence, and
   delayed second hits separate so only the first two cancel on
@@ -74,14 +66,12 @@ entry. Read before re-opening a settled question.
   soft-lock queue; append T's index; import core VPK glow/ray textures.
   (Rejected: runtime texture aliases when originals exist in the core VPK.)
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-10 — `IkkiD` follows the Dota passive and its 2 particles. Each
   moving attack owns an `AttackClock` whose temporary D factor stays
   separate from other multipliers, leaving enemy casts, cooldowns, and
   movement untouched. Append D exposing Q/W/E/R/D/F, reject passive cast
   orders before book-W cancel, and add 2 missing VRF operators.
 
-<!-- Created by ChatGPT/Codex: Ikki book scope and simulation choices. -->
 - 2026-11-10 — `IkkiR` follows the Dota addon for mechanics and staging
   (no WC3): append R and its hidden dashes, expose Q/W/E/R/F via slot
   map, and reuse the dash runtime with no-hit/facing/linear speed-ramp
@@ -292,41 +282,34 @@ entry. Read before re-opening a settled question.
 - 2026-11-09 — Local host `GameNet.PreviewSpeed` scales Unity time and FishNet tick rate
   together, resetting when a remote peer joins, the host stops, or the HUD disables.
 
-<!-- Created by ChatGPT/Codex: expand the existing preview controls into the requested local test panel. -->
 - 2026-11-10 — F10 local testing spawns enemies and switches control on `GameNet` (or via
   solo-preview hero cards) while preserving real teams, cutting pending inputs by sequence,
   scaling interpolation time, and restoring the home hero when a remote player connects.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuQ` locks aim on first press (as WC3 does at action start) while
   retaining Dota's up-to-3 s releaseable charge, original audio/particles, and reliable
   post-auth lobby pick instead of WC3's preset charge branches and swaps. `shortcut:`
   unported noise/remap/oscillation/light/endcap operators wait for visual review.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuD` ports Dota's 0.4 s reserve refill (`spell7`, `attach_breath`)
   and source-owned passive mark finisher instead of WC3's channelled mana drain, carrying
   spent Q reserve through existing cast remaining time for prediction.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuW` ports Dota's hold-to-aim continuous 6-leg zigzag from shared
   prediction/view route math and per-segment clash checks, keeping Dota's shared
   charge/dash poses instead of WC3's fixed mana-gated sequences (index 10 at 2×).
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuE` ports Dota's partial multi-hit, full-charge first-target drag,
   paired lift (`1` clip at 0.7×, grounded ring/camera, 0.2 s stun fall, displacement
   release, derived height instead of general vertical physics), and Dota VFX/audio (+2
   operators) instead of WC3's mana-gated multi-hit sequences. `shortcut:` stock aftershock
   projected decals and deferred light remain unsupported.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — Fix `VmdlModelImporter` animation-only FBX slicing (select actual take
   metadata rather than forcing Take 001 at frame 0, offset relative vmdl ranges by first
   frame in OnPreprocessAnimation, and test rendered bone motion) and import core VPK flare
   textures at authored paths without aliases.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuF` uses Dota-only Lua/KV/particles (no WC3): non-interrupting Q/W
   route planning reusing W's routed dash, stun-proof 1.5 s `spell8` release preserving
   world points, unprotected full-charge dash, owner/enemy route visibility, 23 ported VRF
@@ -334,32 +317,27 @@ entry. Read before re-opening a settled question.
   unsupported). (Rejected: Q/W-style area protection, straight substitute path, stale
   compiled `.vpcf`s.)
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-11 — `ZenitsuR` uses Dota-only launch, exact quadratic-drag lift surviving
   caster death, fixed-chord-speed 8-point circle, LVL2/3 half-charge protection, pure
   damage at 6 charge, vpcf45 upgrade rules, and authored textures (deferred lights
   unsupported). (Rejected: Q speed-based progress, generic parabola, full-only guard.)
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-12 — `ZenitsuT` uses Dota-only Lua/KV over stale prose (1.5× AGI passes, 0.5×
   pulses, 3000 range, single per-leg hit history, lag-compensated branch choice at release,
   direct context on final hit only), 8 ported VRF functions + `ParticleSystem.Restart`,
   canonical pass/endcap `.vpcf`, and stock VPK Source sphere skin 12 (aftershock
   projected/light/shake unsupported). (Rejected: guaranteed distant hit, marks per pass.)
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-12 — Collect texture dependencies from effective `SpriteCard` layers as well as
   resource strings so omitted renderer defaults (`base_sprite`, `base_trail`) import from
   the Dota VPK instead of passing regex-only checks or using generic substitutes.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-12 — `ZenitsuCombo` uses Dota-only staged Core state (anchored charge, protected
   overcharge/flight, LVL3 `ZenitsuComboDash` clash floor, retained low-charge final dash,
   seeded lightning RNG, wheel angle in orders, FOV-fitted camera, explicit Harpy cue;
   deferred/CP lights and general RenderSound unsupported). (Rejected: WC3 staging, texture
   substitutes, unconditional pure Q damage.)
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-12 — Port `CreateOnModel` and `LockToBone` in full: ModelDoc hitboxes + skin
   weights on `IParticleModel`, live hidden-renderer bone poses via `IParticleModelObject`,
   underscore punctuation sanitization, reversed reflected winding, and lossless `ulong`
@@ -426,7 +404,6 @@ entry. Read before re-opening a settled question.
   `SetVectorAttributeToVectorExpression`, and starts `ikki_g_red_overlay`
   directly (projected `ikki_g_red_wave` unsupported).
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-27 — Masters and Command Seals (`Assets/Fbt/Core/Masters`) port 4
   Common Seals (`SealDelayedTeleport`, `SealShortTeleport`, `SealRecoveryBurst`,
   `SealProtection` + Empowered) and 4 Masters (`Loadouts.Kiritsugu`,
@@ -435,11 +412,10 @@ entry. Read before re-opening a settled question.
   `IlyasvielBlessingModifier` (`Unit.CombatLevelBonus`,
   `Simulation.BoostCombatLevel`) from `CombatBoostModifier`, keeping
   `RevokeModifier.BlocksMasterAbilities` false on Origin Bullet, porting 16
-  operators (`MasterOperators.cs`) + stock VPK models, and matching bodygroups
+  Source 2 particle operators + stock VPK models, and matching bodygroups
   (`Bodygroups`, `VmdlModel.StripMeshSuffix`, `VmdlModel.BodygroupNodes`
   stripping FBX `Renderer` curves, frame-0 poses for `VfxModelDrawer`).
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-28 — Rounds, Economy, Holy Grail & Relics (`Assets/Fbt/Core/Match`,
   `RoundState`, `Ability.IsLocked` from `round_system.lua`, `holy_grail.lua`,
   `hero_relics`, `holy_grail_anti_stun`, `zelretch_sword` / `item_zelretch_sword`)
@@ -448,7 +424,6 @@ entry. Read before re-opening a settled question.
   reliable `MatchActionBroadcast`, sync `MapSky.PresetForRound`, and port
   `CreateSpiralSphere` + `particles/items2_fx/refresher.vpcf`.
 
-<!-- Created by ChatGPT/Codex. -->
 - 2026-11-28 — Base Shop & Kiritsugu Black Market
   (`Assets/Fbt/Core/Match/SimulationItems.cs`, `BlackMarketState`,
   `BlackMarketState.cs`, `Strashilka.cs`, PvZ `BlackMarketPanel`,
@@ -458,8 +433,8 @@ entry. Read before re-opening a settled question.
   `ItemId.WardObserver` 2 HP, `ItemId.WardSentry` 1 HP with 200 u
   `UnitKind.Ward` `Order.AttackUnit` melee kills), 30 s auction + 4 exclusives
   (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`,
-  `ItemId.Strashilka` + `bashenan_hei`), 10 operators
-  (`Assets/Fbt/Vfx/ItemOperators.cs`), and `Simulation.ApplyMagicalDamage`
+  `ItemId.Strashilka` + `bashenan_hei`), 10 Source 2 item particle operators
+  (`Assets/Fbt/Vfx/SnapshotFunctions.cs`, `Assets/Fbt/Vfx/OperatorsControlPoint.cs`), and `Simulation.ApplyMagicalDamage`
   pre-resistance `ReactionCharmModifier` + `IkkiW`/`IkkiEE`/`IkkiT`/`IkkiFF`
   magical-damage sync (`IkkiQ` Pure).
 - 2026-11-28 — Projectile visuals (`UnitViews`, `AbilityVisual`,
@@ -545,7 +520,7 @@ entry. Read before re-opening a settled question.
   `ViewClock.ScaledCrossFade`, `ViewClock.ApplyBulletTimeAudio`,
   `ViewClock.GlobalTimeScale`):
   - Bind `.vpcf`/`.mdx` effects, `Entry.ActionRemaining` /
-    `Entry.KiritsuguHideRemaining`, `AnimationState.speed` (dividing out
+    `MasterLoadoutView.KiritsuguHideRemaining`, `AnimationState.speed` (dividing out
     `Unit.TimeScale` + `Unit.ResourceGainMultiplier`), 1500 Hz `"Audio"`
     low-pass, 60 Hz shake, `MapSky`, and `_FbtMapTime` to sim clocks.
   - Keep `FollowCamera` viewer controls on `Time.unscaledDeltaTime`. (Rejected:
@@ -583,9 +558,9 @@ entry. Read before re-opening a settled question.
   `Assets/Fbt/Core/Masters/MasterLen.cs`, `Assets/Fbt/Core/Modifier.cs`):
   - `ZenitsuChargedDash`, `ZenitsuF`, and `ZenitsuComboDash` pass through obstacles during
     flight, then settle via `MapNavGrid.NearestFree` at dash end (or `ZenitsuE` interrupt).
-  - `LenCatDash` slides along walls for its full duration by shifting
-    `DashState.Destination`, `LenCatDash.Trap2Position` / `LenCatDash.Trap3Position`, and
-    `LenJuggleModifier` along the deflected path.
+  - `LenCatDash` and `IkkiBookDash` (`IkkiBookDash.Q`, `IkkiBookDash.W`) slide along walls for
+    their full duration by shifting `DashState.Destination` (and `LenCatDash.Trap2Position` /
+    `LenCatDash.Trap3Position` + `LenJuggleModifier` for Len) along the deflected path.
 - 2026-11-29 — World LMB unit selection & read-only foreign unit inspection (`PlayerInput`,
   `HeroPanel`, `GameHud`, `UnitViews`, `DuelTopBar`):
   - Decouple world LMB picking from `GameNet.CanPreview` and

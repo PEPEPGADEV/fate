@@ -16,6 +16,7 @@ namespace Fbt.Core
         RelicAcquired,
         ItemEffect,
         HeroKilled,
+        CastCancel,
     }
 
     /// <summary>

@@ -20,15 +20,12 @@ globs: "**/Assets/Fbt/Core/**"
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
-<!-- Created by ChatGPT/Codex: D observes movement before collision resolution. -->
 - Step order: dash tick reset, passive cooldowns (including dead units); per unit in spawn order:
   modifiers, cooldowns, lock, knockback, stun, turn, dash move or cast or movement; projectile movement,
   D's watched attacks, dash clashes/hits/ends, projectile ends. Changing order changes gameplay: add a test.
 - Ability hooks run on the client mirror too: any state change outside authority-only helpers must be deterministic.
-<!-- Created by ChatGPT/Codex. -->
 - Notify T of cast start after registering it but before start hook/effect; T's delayed second hits
   survive cancellation/death and tick outside StepUnit.
-<!-- Created by ChatGPT/Codex. -->
 - F-F windup sets slow immunity at dash creation before D checks it; windup interruption preserves F,
   every strike-stage end spends F, and its miss hold ticks while stunned.
 - Check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `MapNavGrid`, `ItemCatalog`, `RoundState`)

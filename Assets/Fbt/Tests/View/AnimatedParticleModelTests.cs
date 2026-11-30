@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Linq;
@@ -37,6 +36,7 @@ namespace Fbt.View.Tests
         [OneTimeTearDown]
         public void OneTimeTearDown()
         {
+            model?.DisposeSampler();
             if (instance != null) UnityEngine.Object.DestroyImmediate(instance);
         }
 

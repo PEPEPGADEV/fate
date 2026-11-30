@@ -13,8 +13,9 @@ namespace Fbt.View
         readonly Transform instance;
         readonly Animation animation;
         readonly AnimationState[] states;
-        // Created by ChatGPT/Codex: bind the live skeleton once; read its evaluated transforms on each particle step.
         readonly Transform[] bones;
+        readonly int fixedSequence = -2;
+        readonly float prefabScale;
         // Per-frame snapshot captured on the main thread so parallel particle stepping reads pure C# data.
         int snapshotFrame = -1;
         bool useSnapshot;
@@ -53,6 +54,18 @@ namespace Fbt.View
                 for (int i = 0; i < names.Count; i++) states[i] = animation[names[i]];
             }
             bones = model.FindBones(this.instance);
+            var p = model.Prefab.transform.localScale;
+            prefabScale = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
+        }
+
+        internal SceneModelObject(UnityParticleModel model, Transform instance, int fixedSequence)
+        {
+            this.model = model;
+            this.instance = instance;
+            this.fixedSequence = fixedSequence;
+            bones = model.FindBones(instance);
+            var p = model.Prefab != null ? model.Prefab.transform.localScale : Vector3.one;
+            prefabScale = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
         }
 
         /// <summary>Captures transform, pose and animation state once per frame on the main thread for worker-thread reads.</summary>
@@ -65,7 +78,7 @@ namespace Fbt.View
             {
                 cachedTransform = System.Numerics.Matrix4x4.Identity;
                 cachedScale = 1f;
-                cachedSequenceIndex = -1;
+                cachedSequenceIndex = fixedSequence >= -1 ? fixedSequence : -1;
                 cachedSequenceRate = 1f;
                 int bc = model.Geometry.BindPose.Length;
                 if (cachedBonePose == null || cachedBonePose.Length != bc) cachedBonePose = new System.Numerics.Matrix4x4[bc];
@@ -74,7 +87,12 @@ namespace Fbt.View
             }
             cachedTransform = UnityParticleModel.SourceTransform(instance);
             cachedScale = ReadScale();
-            if (Active(out var state, out int seqIdx))
+            if (fixedSequence >= -1)
+            {
+                cachedSequenceIndex = fixedSequence;
+                cachedSequenceRate = 1f;
+            }
+            else if (Active(out var state, out int seqIdx))
             {
                 cachedSequenceIndex = seqIdx;
                 cachedSequenceRate = animation.enabled ? state.speed / Mathf.Max(0.0001f, UnitTimeScale) : 0f;
@@ -97,14 +115,15 @@ namespace Fbt.View
         {
             if (instance == null) return 1f;
             var s = instance.lossyScale;
-            var p = model.Prefab.transform.localScale;
-            float prefab = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
-            return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefab > 0f ? prefab : 1f);
+            return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefabScale > 0f ? prefabScale : 1f);
         }
 
-        public int SequenceIndex => useSnapshot ? cachedSequenceIndex : (Active(out _, out int seqIdx) ? seqIdx : -1);
+        public int SequenceIndex => useSnapshot ? cachedSequenceIndex
+            : fixedSequence >= -1 ? fixedSequence
+            : (Active(out _, out int seqIdx) ? seqIdx : -1);
 
         public float SequenceRate => useSnapshot ? cachedSequenceRate
+            : fixedSequence >= -1 ? 1f
             : (!Active(out var state, out _) ? 1f : animation.enabled ? state.speed / Mathf.Max(0.0001f, UnitTimeScale) : 0f);
 
         // The playing state with the most weight, as VRF reads the controller's active animation.

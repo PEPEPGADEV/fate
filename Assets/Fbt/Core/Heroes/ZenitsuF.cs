@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -61,6 +60,10 @@ namespace Fbt.Core
         public static ZenitsuF Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuF)caster.Abilities[4] : null;
         public float GatheredCharge(Unit caster) => Math.Clamp(CastTime - caster.CastRemaining, 0f, MaxCharge);
         protected override float MinCastTime => CastTime - MaxCharge;
+        internal override float CastRateMultiplier(Unit caster) => caster.ResourceGainMultiplier;
+        internal override bool CancelsOnMoveOrOtherCast => true;
+        protected internal override Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot) =>
+            caster.Casting == this ? (RouteQ.CastFrom == slot ? RouteQ : RouteW.CastFrom == slot ? RouteW : null) : null;
 
         public override bool IsLocked(Simulation sim, Unit caster) =>
             sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.ZenitsuRelic));
@@ -81,10 +84,8 @@ namespace Fbt.Core
             if (release) { sim.CompleteCast(caster); return true; }
             if (points.Count >= Math.Min(MaxSegments, (int)MathF.Floor(GatheredCharge(caster) + 0.001f))) return false;
             var start = points.Count > 0 ? points[points.Count - 1] : Origin;
-            double x = (double)target.X - start.X, y = (double)target.Y - start.Y;
-            double distance = Math.Sqrt(x * x + y * y);
-            if (distance < 16f) return false;
-            if (distance > RouteRange) target = start + new Vector2((float)(x / distance), (float)(y / distance)) * RouteRange;
+            if (!Simulation.TryDirection(start, target, out var dir, out double distance) || distance < 16.0) return false;
+            if (distance > RouteRange) target = start + dir * RouteRange;
             points.Add(target);
             return true;
         }
@@ -92,9 +93,7 @@ namespace Fbt.Core
         internal void CancelCharge(Simulation sim, Unit caster)
         {
             if (caster.Casting != this) return;
-            caster.Casting = null;
-            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
-            OnCastInterrupted(sim, caster);
+            sim.CancelCast(caster, startCooldown: true);
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
@@ -112,7 +111,7 @@ namespace Fbt.Core
             LastReleaseTick = sim.Tick;
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly) continue;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                 var delta = sim.SeenPosition(caster, enemy) - caster.Position;
                 if (delta.LengthSquared() <= releaseRadius * releaseRadius)
                     sim.ApplyKnockback(enemy, caster, delta, knockbackDistance, knockbackDuration);
@@ -127,12 +126,11 @@ namespace Fbt.Core
             ReleaseRemaining = 0f;
             if (caster.IsStunned || !caster.IsAlive) { points.Clear(); return; }
             float speed = MinSpeed + (MaxSpeed - MinSpeed) * releaseCharge / MaxCharge;
-            float length = 0f;
-            var previous = caster.Position;
-            foreach (var point in points) { length += Vector2.Distance(previous, point); previous = point; }
+            float length = Simulation.RouteLength(caster.Position, points);
             var dash = DashParams.Default(hitRadius);
             dash.Level = Simulation.BoostCombatLevel(caster, level);
             dash.Duration = length / speed;
+            dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             StrikeOrigin = caster.Position;
             LastStrikeTick = sim.Tick;
             sim.StartDash(caster, this, points.ToArray(), speed, dash);
@@ -147,9 +145,10 @@ namespace Fbt.Core
             float progress = Math.Clamp((caster.Dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed), 0f, 1f);
             float raw = caster.Agility * DamageMultiplier * progress;
             float damage = progress < 1f ? raw * (1f - target.MagicResistance) : raw;
+            float hpBefore = target.Health;
             if (progress < 1f) sim.ApplyMagicalDamage(caster, target, raw);
             else sim.ApplyDamage(caster, target, raw);
-            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
+            if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
             var passive = ZenitsuD.Of(caster);
@@ -160,6 +159,13 @@ namespace Fbt.Core
             ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
 
         internal override bool BlocksOrder(Unit caster, Order order) => Releasing;
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepRelease(sim, caster, dt);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (subTick) CancelCharge(sim, caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => CancelRelease();
+        internal override void OnRoundReset(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
         public override int BaseCombatLevel => level;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, level);
@@ -203,8 +209,7 @@ namespace Fbt.Core
             w.Write(LastReleaseTick); w.Write(LastStrikeTick);
             w.Write(points.Count);
             foreach (var p in points) { w.Write(p.X); w.Write(p.Y); }
-            w.Write(hits.Count);
-            foreach (int id in hits) w.Write(id);
+            Simulation.WriteTargetIds(w, hits);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -230,14 +235,7 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad Zenitsu F waypoint.");
                 points.Add(p); previous = p;
             }
-            hits.Clear(); count = r.ReadInt32();
-            if (count < 0 || count >= sim.Units.Count) throw new InvalidDataException("Bad Zenitsu F hit count.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (sim.GetUnit(id) == null || id == caster.Id || hits.Contains(id)) throw new InvalidDataException("Bad Zenitsu F hit.");
-                hits.Add(id);
-            }
+            Simulation.ReadTargetIds(r, sim, hits, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu F hit.");
         }
 
         internal void ValidateState(Unit caster)
@@ -257,6 +255,11 @@ namespace Fbt.Core
         public override float RangeHint => IsRelease ? 0f : Owner.RouteRange;
         public override bool AimOnHudClick => !IsRelease;
         public override (int current, int max) SlotCounter(Unit caster) => IsRelease ? (0, 0) : Owner.SlotCounter(caster);
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = Owner.RouteOrder(sim, caster, IsRelease, target.Point);
+            return true;
+        }
         public override bool CanUseInCurrentState(Simulation sim, Unit caster)
         {
             if (caster.Casting != Owner || !caster.IsAlive || caster.IsStunned) return false;

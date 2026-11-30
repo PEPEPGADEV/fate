@@ -18,8 +18,6 @@ namespace Fbt.View
             for (int i = 0; i < SlotCount; i++)
                 slotKeys[i] = ToLegacyKey(slotBinds[i]);
             AttackMoveKey = ToLegacyKey(attackMoveBind);
-            MatchMenuKey = ToLegacyKey(matchMenuBind);
-            SwitchControlKey = ToLegacyKey(switchControlBind);
         }
 
         static Key ToLegacyKey(InputBind bind) =>
@@ -101,8 +99,6 @@ namespace Fbt.View
             setInt(KeySlotCastPrefix + slot, (int)clamped);
             Changed?.Invoke();
         }
-
-        public void SetSlotCastMode(int slot, CastMode mode) => SetCastMode(slot, mode);
 
         public static string GetSlotLabel(int slot) => slot switch
         {

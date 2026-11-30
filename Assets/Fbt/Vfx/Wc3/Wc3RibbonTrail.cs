@@ -304,8 +304,8 @@ namespace Fbt.Vfx
             for (int s = 1; s <= steps; s++)
             {
                 float t = s * invSteps;
-                Vector3 curT = s == steps ? p2T : EvalHermite(p1T, m1T, p2T, m2T, t);
-                Vector3 curB = s == steps ? p2B : EvalHermite(p1B, m1B, p2B, m2B, t);
+                Vector3 curT = s == steps ? p2T : PMath.Hermite(p1T, m1T, m2T, p2T, t);
+                Vector3 curB = s == steps ? p2B : PMath.Hermite(p1B, m1B, m2B, p2B, t);
                 float curU = uA + (uB - uA) * t;
                 EmitQuad(ref vertices, ref dst, prevT, prevB, curT, curB, prevU, curU, rgb, baseAlpha);
                 prevT = curT; prevB = curB; prevU = curU;
@@ -323,15 +323,6 @@ namespace Fbt.Vfx
             if (tanLenSq > maxLenSq && maxLenSq > 1e-8f)
                 tan *= MathF.Sqrt(maxLenSq / tanLenSq);
             return tan;
-        }
-
-        static Vector3 EvalHermite(Vector3 p1, Vector3 m1, Vector3 p2, Vector3 m2, float t)
-        {
-            float t2 = t * t, t3 = t2 * t;
-            return (2f * t3 - 3f * t2 + 1f) * p1
-                + (t3 - 2f * t2 + t) * m1
-                + (-2f * t3 + 3f * t2) * p2
-                + (t3 - t2) * m2;
         }
 
         void PruneOrphanSingles()

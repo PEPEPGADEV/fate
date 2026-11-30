@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -35,7 +34,15 @@ namespace Fbt.Core
             unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuE)unit.Abilities[3] : null;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => AirRemaining <= 0f;
+        internal override bool AffectsUnitHeight => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Airborne;
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepAir(sim, caster, dt);
+        internal override void FollowAfterDashes(Simulation sim, Unit caster) => FollowDrag(sim, caster);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (subTick) InterruptFall(sim, caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => Cancel(caster);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
         {
@@ -74,10 +81,7 @@ namespace Fbt.Core
             if (fullCharge && TargetId >= 0) return;
             if (TargetId < 0) { TargetId = target.Id; LastHitTick = sim.Tick; }
             base.OnDashHit(sim, caster, target);
-            if (!fullCharge) return;
-            if (!LastHitSurvived) return;
-            // Created by ChatGPT/Codex: the combo charge accepts damage but its anchor refuses paired motion.
-            if (target.IsComboAnchored) return;
+            if (!fullCharge || !LastHitCanDisplace) return;
             targetStartHeight = HeightOf(sim, target);
             Displace(sim, target);
             sim.EndDash(target, DashEnd.Interrupted);
@@ -91,7 +95,7 @@ namespace Fbt.Core
         {
             if (!OwnTarget || AirRemaining > 0f || caster.Dash == null) return;
             var target = sim.GetUnit(TargetId);
-            if (target.IsAlive) SyncDrag(caster, target);
+            if (target?.IsTargetable == true) SyncDrag(caster, target);
         }
 
         // Don't yank a target caught ahead by hit_radius backwards; carry it once the dash reaches it.
@@ -105,7 +109,7 @@ namespace Fbt.Core
         {
             if (!fullCharge) { base.OnDashFinish(sim, caster, dash, reason); return; }
             var target = sim.GetUnit(TargetId);
-            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || !OwnTarget || target?.IsAlive != true)
+            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || !OwnTarget || target?.IsTargetable != true)
             {
                 if (OwnTarget && target?.IsAlive == true)
                 {
@@ -144,7 +148,7 @@ namespace Fbt.Core
         {
             if (AirRemaining <= 0f) return;
             var target = sim.GetUnit(TargetId);
-            if (!caster.IsAlive || !target.IsAlive) { Cancel(caster); return; }
+            if (!caster.IsAlive || target?.IsTargetable != true) { Cancel(caster); return; }
             if (caster.IsStunned) InterruptFall(sim, caster);
             AirRemaining = Math.Max(0f, AirRemaining - dt);
             if (AirRemaining > 1e-4f) return;

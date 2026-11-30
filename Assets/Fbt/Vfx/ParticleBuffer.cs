@@ -75,7 +75,7 @@ namespace Fbt.Vfx
         readonly int[] activeVectors = new int[Fields.Count];
         int activeFloatCount, activeVectorCount;
         readonly List<int> kills = new List<int>();
-        // Created by ChatGPT/Codex: four 16-bit bone indices cannot be stored losslessly in a float.
+        // Four 16-bit bone indices cannot be stored losslessly in a 32-bit float.
         ulong[] boneIndices, initialBoneIndices;
         public ulong[] BoneIndices => boneIndices ?? (boneIndices = NewBoneIndices());
         public ulong[] InitialBoneIndices => initialBoneIndices ?? (initialBoneIndices = NewBoneIndices());

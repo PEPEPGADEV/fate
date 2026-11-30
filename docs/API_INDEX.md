@@ -20,6 +20,7 @@ float RangeHint { get; }
 bool RequiresUnitTarget { get; }
 float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
 Ability AltSlotAbility(Simulation sim, Unit caster)
+bool CanBypassCooldown(Unit caster)
 bool CanUseInCurrentState(Simulation sim, Unit caster)
 float CastDisplayValue(Unit caster)
 float CastFraction(Unit caster)
@@ -152,11 +153,8 @@ static byte InitialCharges(ItemId id)
 static bool IsActive(ItemId id)
 static bool IsBaseShopItem(ItemId id)
 static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
-static bool IsReactionCharm(ItemId id)
 static bool IsRelic(ItemId id)
-static bool IsSoulbound(ItemId id)
 static bool IsStackable(ItemId id)
-static string KeyOf(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
 static ItemTargetKind TargetKindOf(ItemId id)
@@ -239,7 +237,9 @@ byte ZoneId(float x, float y)
 ### Modifier
 ```csharp
 float AgilityBonus { get; }
+bool BlocksActions { get; }
 int CombatLevelBonus { get; }
+bool DisablesHealing { get; }
 bool DisablesPassives { get; }
 bool InfiniteDuration { get; }
 float IntelligenceBonus { get; }
@@ -252,6 +252,8 @@ float StrengthBonus { get; }
 bool Stuns { get; }
 bool SurvivesDeath { get; }
 float TurnRatePercent { get; }
+float VerticalOffset { get; }
+bool CanDispel(bool strong, bool buffs, bool debuffs)
 ```
 
 ### NavPathfinder
@@ -292,7 +294,6 @@ const float SecretShopRadius = 600f
 const float ZoneCaptureTime = 15f
 bool InBuyPhase { get; }
 bool MatchEnded { get; }
-float DefeatRemainingOf(int team)
 int ScoreOf(int team)
 Vector2 SpawnOf(int team)
 bool TryGetActiveDefeatCountdown(out int team, out float remaining)
@@ -320,6 +321,8 @@ static bool CanUnitAct(Unit unit)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
 static void Face(Unit unit, Vector2 direction, bool instant)
 static bool IsRoundHero(Unit u)
+static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback, out double distance)
+static Vector2 SafeForward(Unit unit)
 IReadOnlyList<SimEvent> Events { get; }
 IReadOnlyList<Projectile> Projectiles { get; }
 IReadOnlyList<Unit> Units { get; }
@@ -336,6 +339,7 @@ float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassI
 T ApplyModifier<T>(Unit target, Unit caster, float duration)
 bool BuyHeroRelic(Unit hero)
 bool BuyShopItem(Unit hero, ItemId id)
+bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false)
 void CancelCast(Unit unit, bool startCooldown)
 void CompleteCast(Unit unit)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
@@ -392,7 +396,6 @@ bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
 bool TryGetResourceBar(Unit unit, out ResourceBarState state)
 void TweenProjectileDirection(Projectile p, float degrees, float duration)
 float UnitHeight(Unit unit)
-IEnumerable<Unit> UnitsInRadius(Vector2 center, float radius)
 bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
 void WriteState(BinaryWriter w, bool includeHistory = true)
 ```
@@ -459,13 +462,13 @@ const string PlayerNamePrefKey = "Fbt.Lobby.PlayerName"
 static void ClearActiveNav(MapNavGrid nav)
 static void SetActiveNav(MapNavGrid nav)
 bool CanPreview { get; }
+bool HasPendingSessionStart { get; }
 IReadOnlyList<LobbySlotInfo> LobbySlots { get; }
 NetworkManager Network { get; }
 float PreviewSpeed { get; set; }
 TrainingDummyState TestDummy { get; }
 bool TestNoTimeLimit { get; set; }
 bool Wtf { get; set; }
-bool ConfigureTestDummy(DummyDefenseMode mode, int level, float angle, bool autoFace, bool autoHeal)
 void Disconnect()
 bool IsUnitDisconnected(int unitId)
 bool Join(string address = "localhost")
@@ -485,26 +488,14 @@ void RequestStartImmediate()
 void RequestSwapItemSlots(int fromSlot, int toSlot)
 void RequestTogglePause()
 void RequestTransferStash()
-bool ResetTestDummyCombo()
 bool RestoreTestHeroes()
+bool RunSoloTest(Action<Simulation, Unit> action)
+bool RunSoloTest(Func<Simulation, Unit, bool> action)
 bool SelectTestHero(int unitId)
 bool SetTestDummyEnabled(bool enabled)
-bool SetTestMaster(string masterLoadout)
-bool SetTestMasterUpgraded(bool upgraded)
-bool SetTestSealsEmpowered(bool empowered)
 bool SpawnTestEnemy(string loadout, string masterLoadout = null)
 bool StartLobbyRoom()
 bool StartQuickPlay()
-bool TestAddRoundWin(int team)
-bool TestEndRound()
-bool TestGiveBlackMarketLot(ItemId item)
-bool TestGiveGold(int amount)
-bool TestGiveGrailShard()
-bool TestGiveRelic()
-bool TestResolveBlackMarket()
-bool TestRestartBlackMarket()
-bool TestRestartRound()
-bool TryGetSlotForUnit(int unitId, out LobbySlotInfo slot)
 ```
 
 ## Fbt.View
@@ -573,8 +564,6 @@ void Update(Simulation world, Simulation remote, Unit own)
 static void Clear()
 static void Dispose()
 static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)
-static float SampleVisibility(float simX, float simY)
-static void SnapNext()
 static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
 ```
 
@@ -665,7 +654,6 @@ bool SelectionRings { get; set; }
 float SfxVolume { get; }
 int SfxVolumePercent { get; set; }
 int ShadowQuality { get; set; }
-bool Shadows { get; set; }
 bool ShowBarNumbers { get; set; }
 bool ShowCombatText { get; set; }
 bool ShowControlsHint { get; set; }
@@ -701,7 +689,6 @@ void SetCastMode(int slot, CastMode mode)
 string SetItemBind(int slot, InputBind bind)
 void SetItemCastMode(int slot, CastMode mode)
 string SetSlotBind(int slot, InputBind bind)
-void SetSlotCastMode(int slot, CastMode mode)
 ```
 
 ### HeroVisual
@@ -720,6 +707,7 @@ void Update(Simulation world, Simulation remote, Unit own, bool visible)
 
 ### ItemVisual
 ```csharp
+static readonly string[] Effects
 static Texture2D RelicTokenIcon { get; }
 static string DescribeItem(ItemId id, Simulation world, Unit hero)
 static string GrailBoonDescription(int boon)
@@ -734,8 +722,6 @@ static string TitleOf(ItemId id)
 const float ArenaLightMarginUnits = 650f
 static readonly string[] RoundOrder
 static string PresetForRound(int roundNumber)
-string CurrentPresetName { get; }
-float NightShare { get; }
 MapSkyPreset[] Presets { get; }
 void Apply(string presetName, float seconds = 2f)
 void ApplyImmediate(MapSkyPreset preset)
@@ -776,7 +762,6 @@ Transform Trees { get; }
 Transform ZonesExtra { get; }
 Vector3 ClampFocus(Vector3 focusWorld)
 void Configure(TextAsset navBytes, MapMetadata meta, Transform arenaBaseRoot, Transform reliefRoot, Transform riverRoot, Transform cityDressRoot, Transform treesRoot, Transform outskirtsPortRoot, Transform zonesExtraRoot, Transform streetLampsRoot, Transform spawns)
-float GroundHeightSim(Vector2 simPos)
 float GroundHeightSim(float simX, float simY)
 float GroundHeightWorld(float worldX, float worldZ)
 bool RayGround(Ray ray, out Vector2 simPoint)
@@ -803,7 +788,6 @@ int ArmedSlot { get; }
 bool ControllingMaster { get; }
 int InspectedUnitId { get; }
 bool IsAttackArmed { get; }
-void ClearInspect()
 void InspectUnit(int unitId)
 void SetControllingMaster(bool value)
 void ToggleMasterControl()
@@ -815,7 +799,6 @@ bool TryClearInspect()
 bool IsOpen { get; }
 void AttachVictoryActions(VisualElement root)
 bool Close()
-bool CloseScoreboard()
 void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
 ```
 
@@ -829,7 +812,6 @@ void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitVie
 double RemoteDelayMs { get; }
 void ConsumeCallouts(List<CombatCallout> target)
 Transform Drawn(int unitId, out bool hidden)
-bool HasThunderclapMark(int targetId)
 bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
 ```
 
@@ -837,7 +819,6 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 ```csharp
 const float Wc3UnitScale = 0.65f
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
-static List<VfxPlayer.DrawCall> Collect(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
 static VfxPlayer.BladeRibbon CreateBladeRibbon(Transform bladeBase, Transform bladeTip, string texturePath = "textures/ribbonblur1", float lifeSpan = 0.25f, float emissionRate = 50f, float alpha = 0.6f, float baseLerp = 0.08f, float tipLerp = 1f)
 static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)

@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -40,7 +39,6 @@ namespace Fbt.Core
         public bool Sequencing => Stage != ThunderDanceStage.None;
         public bool Preparing => Stage == ThunderDanceStage.CloseWindup || Stage == ThunderDanceStage.DistantWindup;
         public bool Routed => Stage == ThunderDanceStage.Passes || Stage == ThunderDanceStage.Approach;
-        public int MaxRoutePoints => Math.Max(MaxApproachSegments + 1, MaxPasses / 2 + 2);
         public int DirectTargetId => Stage == ThunderDanceStage.Final ? TargetId : -1;
         readonly float closeFinalDamage, passStun, closeFinalStun, arrivalRange, jumpDistance, zigzagRadius;
         readonly float minCloseSpeed, minFinalSpeed, finalSpeed, minDistantDamage, distantDamage;
@@ -76,10 +74,10 @@ namespace Fbt.Core
         public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
-            || target.Unit != null && target.Unit != caster && target.Unit.IsTargetable && !target.Unit.IsProtected
-                && target.Unit.Team != caster.Team && sim.IsVisibleToTeam(target.Unit, caster.Team)
+            || sim.CanHitEnemy(caster, target.Unit, isDirect: true) && sim.IsVisibleToTeam(target.Unit, caster.Team)
                 && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange * CastRange;
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= ChargedTime - 1e-4f;
+        internal override bool IsDirectDashHitFor(DashState dash, int targetId) => DirectTargetId == targetId;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -93,7 +91,7 @@ namespace Fbt.Core
             hits.Clear();
             ChargeProgress = progress; level = dash.Level; TargetId = target.Unit?.Id ?? -1;
             var victim = sim.GetUnit(TargetId);
-            if (Lost(caster, victim)) return;
+            if (Lost(sim, caster, victim)) return;
             LastReleaseTick = sim.Tick;
             center = sim.SeenPosition(caster, victim);
             close = Vector2.Distance(caster.Position, center) <= CloseRange;
@@ -102,7 +100,7 @@ namespace Fbt.Core
                 LastOpeningTick = sim.Tick; OpeningPosition = caster.Position;
                 Simulation.Face(caster, Aim(caster.Position, center, caster.Facing, out _), instant: true);
                 if (!victim.IsDirectOnly) Damage(sim, caster, victim, InitialDamage);
-                if (Lost(caster, victim) || !caster.IsAlive || caster.IsStunned) return;
+                if (Lost(sim, caster, victim) || !caster.IsAlive || caster.IsStunned) return;
                 int originalPasses = MinPasses + (int)MathF.Floor((MaxPasses - MinPasses) * progress + 1e-5f);
                 var points = new Vector2[originalPasses / 2 + 2];
                 var direction = Aim(caster.Position, center, caster.Facing, out _);
@@ -134,28 +132,22 @@ namespace Fbt.Core
                 points[jumps] = caster.Position + direction * approach;
                 Stage = ThunderDanceStage.Approach;
                 dash.NoUnitHits = true;
-                speed = RouteLength(caster.Position, points) / (points.Length * (0.2f - 0.1f * progress));
+                speed = Simulation.RouteLength(caster.Position, points) / (points.Length * (0.2f - 0.1f * progress));
                 StartRoute(sim, caster, points, speed, dash);
             }
         }
 
-        static float RouteLength(Vector2 from, Vector2[] points)
-        {
-            float length = 0f;
-            foreach (var p in points) { length += Vector2.Distance(from, p); from = p; }
-            return length;
-        }
-
         void StartRoute(Simulation sim, Unit caster, Vector2[] points, float speed, DashParams p)
         {
-            p.Duration = RouteLength(caster.Position, points) / speed + Simulation.TickDt;
+            p.Duration = Simulation.RouteLength(caster.Position, points) / speed + Simulation.TickDt;
+            p.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             sim.StartDash(caster, this, points, speed, p);
         }
 
         void StartFinal(Simulation sim, Unit caster)
         {
             var victim = sim.GetUnit(TargetId);
-            if (Lost(caster, victim)) { Cancel(sim, caster); return; }
+            if (Lost(sim, caster, victim)) { Cancel(sim, caster); return; }
             var direction = Aim(caster.Position, sim.SeenPosition(caster, victim), caster.Facing, out _);
             float p = Math.Clamp((ChargeProgress * CastTime - ChargedTime) / (CastTime - ChargedTime), 0f, 1f);
             float speed = close ? minCloseSpeed + (finalSpeed - minCloseSpeed) * p
@@ -163,6 +155,7 @@ namespace Fbt.Core
             Stage = ThunderDanceStage.Final; StageRemaining = 0f; caster.LockRemaining = 0f;
             var dash = DashParams.Default(radius);
             dash.Level = level; dash.Duration = FinalRange / speed + Simulation.TickDt;
+            dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
         }
 
@@ -186,8 +179,9 @@ namespace Fbt.Core
             hits.Add(target.Id);
             float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
             float dmg = caster.Agility * mult * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
+            float hpBefore = target.Health;
             Damage(sim, caster, target, mult);
-            if (!sim.WouldSurvive(target, dmg * caster.OutgoingDamageMultiplier)) return;
+            if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress);
             ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
         }
@@ -196,7 +190,7 @@ namespace Fbt.Core
         {
             if (reason == DashEnd.Completed && !dash.Parried && caster.IsAlive && !caster.IsStunned
                 && (Stage == ThunderDanceStage.Approach || Stage == ThunderDanceStage.Passes && ProtectedDash(dash))
-                && !Lost(caster, sim.GetUnit(TargetId)) && (Stage != ThunderDanceStage.Passes || !CloseTargetLost(sim, caster)))
+                && !Lost(sim, caster, sim.GetUnit(TargetId)) && (Stage != ThunderDanceStage.Passes || !CloseTargetLost(sim, caster)))
             {
                 Stage = Stage == ThunderDanceStage.Passes ? ThunderDanceStage.CloseWindup : ThunderDanceStage.DistantWindup;
                 StageRemaining = Stage == ThunderDanceStage.CloseWindup ? CloseWindupDuration : DistantWindupDuration;
@@ -210,9 +204,12 @@ namespace Fbt.Core
             }
         }
 
-        static bool Lost(Unit caster, Unit target) => target == null || !target.IsTargetable || target.IsProtected || target.Team == caster.Team;
-        bool CloseTargetLost(Simulation sim, Unit caster) => Lost(caster, sim.GetUnit(TargetId))
-            || Vector2.DistanceSquared(sim.GetUnit(TargetId).Position, center) >= BreakDistance * BreakDistance;
+        static bool Lost(Simulation sim, Unit caster, Unit target) => !sim.CanHitEnemy(caster, target, isDirect: true);
+        bool CloseTargetLost(Simulation sim, Unit caster)
+        {
+            var t = sim.GetUnit(TargetId);
+            return Lost(sim, caster, t) || Vector2.DistanceSquared(sim.SeenPosition(caster, t), center) >= BreakDistance * BreakDistance;
+        }
         void FaceTarget(Simulation sim, Unit caster) => Simulation.Face(caster,
             Aim(caster.Position, sim.SeenPosition(caster, sim.GetUnit(TargetId)), caster.Facing, out _), instant: true);
 
@@ -227,8 +224,8 @@ namespace Fbt.Core
                     LastPulseTick = sim.Tick;
                     foreach (var victim in sim.Units)
                     {
-                        if (!victim.IsTargetable || victim.IsProtected || victim.Team == caster.Team || victim.IsDirectOnly || victim.IsComboProtected
-                            || Vector2.DistanceSquared(caster.Position, victim.Position) > PulseRadius * PulseRadius) continue;
+                        if (!sim.CanHitEnemy(caster, victim, isDirect: false)
+                            || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > PulseRadius * PulseRadius) continue;
                         sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
@@ -236,7 +233,7 @@ namespace Fbt.Core
             }
             if (!Sequencing) return;
             if (!caster.IsAlive || caster.IsStunned || Stage == ThunderDanceStage.Passes && caster.Dash?.Parried != true && CloseTargetLost(sim, caster)
-                || Preparing && Lost(caster, sim.GetUnit(TargetId))) { Cancel(sim, caster); return; }
+                || Preparing && Lost(sim, caster, sim.GetUnit(TargetId))) { Cancel(sim, caster); return; }
             if (!Preparing) return;
             StageRemaining = Math.Max(0f, StageRemaining - dt);
             if (StageRemaining > 1e-4f) return;
@@ -250,12 +247,14 @@ namespace Fbt.Core
             if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this)) sim.EndDash(caster, DashEnd.Interrupted);
         }
 
-        internal void Displace(Simulation sim, Unit caster, Ability source)
-        {
-            if (source != this) Cancel(sim, caster);
-        }
-
         internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (subTick) Cancel(sim, caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => Cancel(sim, caster);
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
         {
             if (owner == unit && source != this) Cancel(sim, owner);
@@ -279,7 +278,7 @@ namespace Fbt.Core
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(ChargeProgress); w.Write(TargetId); w.Write(close); w.Write(level);
             w.Write(center.X); w.Write(center.Y); w.Write(nextPulse);
             w.Write(LastOpeningTick); w.Write(OpeningPosition.X); w.Write(OpeningPosition.Y); w.Write(LastPulseTick); w.Write(LastReleaseTick);
-            w.Write(hits.Count); foreach (int id in hits) w.Write(id);
+            Simulation.WriteTargetIds(w, hits);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -289,14 +288,7 @@ namespace Fbt.Core
             center = new Vector2(r.ReadSingle(), r.ReadSingle()); nextPulse = r.ReadSingle();
             LastOpeningTick = r.ReadInt64(); OpeningPosition = new Vector2(r.ReadSingle(), r.ReadSingle()); LastPulseTick = r.ReadInt64();
             LastReleaseTick = r.ReadInt64();
-            int count = r.ReadInt32(); hits.Clear();
-            if (count < 0 || count >= sim.Units.Count) throw new InvalidDataException("Bad Zenitsu T hit count.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (id == caster.Id || sim.GetUnit(id) == null || hits.Contains(id)) throw new InvalidDataException("Bad Zenitsu T hit target.");
-                hits.Add(id);
-            }
+            Simulation.ReadTargetIds(r, sim, hits, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu T hit target.");
             if (Stage > ThunderDanceStage.Final || !(StageRemaining >= 0f && StageRemaining <= CloseWindupDuration)
                 || !(ChargeProgress >= 0f && ChargeProgress <= 1f) || level < 0 || level > 6
                 || !Simulation.IsFinite(center) || !Simulation.IsFinite(OpeningPosition)

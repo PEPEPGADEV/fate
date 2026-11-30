@@ -12,13 +12,10 @@ namespace Fbt.View
         [SerializeField] GameNet net;
         [SerializeField] Camera cam;
         GameHud hud;
-        // Created by ChatGPT/Codex: picking uses the same transforms the player sees.
         UnitViews views;
         FollowCamera followCam;
-        // Created by ChatGPT/Codex: only the hero that began aiming can cast W on key release.
         int aimingW = -1;
         int lastOwnId = -1;
-        // Created by ChatGPT/Codex: the wheel changes the combo line independently of its cursor position.
         float comboAngle;
         int armedSlot = -1;
         int armedItemSlot = -1;
@@ -46,12 +43,10 @@ namespace Fbt.View
         public int HoveredItemSlot { get; internal set; } = -1;
         public bool ConsumedWheelThisFrame { get; private set; }
 
-        public void ClearInspect() => inspectedUnitId = -1;
-
         public void InspectUnit(int unitId)
         {
-            var world = net?.Client?.World;
-            var own = net?.Client?.OwnUnit;
+            var world = net != null ? net.Client?.World : null;
+            var own = net != null ? net.Client?.OwnUnit : null;
             var master = own != null && world != null ? world.GetMaster(own) : null;
             if (own != null && unitId == own.Id) SetControllingMaster(false);
             else if (master != null && unitId == master.Id) SetControllingMaster(true);
@@ -79,10 +74,12 @@ namespace Fbt.View
             aimingW = -1;
             HoveredSlot = -1;
             HoveredItemSlot = -1;
-            hud?.ClearDashRoute();
-            hud?.ClearRangeCircle();
-            hud?.ClearCursorRing();
-            hud?.ClearAimReticle();
+            if (hud != null)
+            {
+                hud.ClearDashRoute();
+                hud.ClearRangeCircle();
+                hud.ClearCursorRing();
+            }
         }
 
         public void ToggleMasterControl() => SetControllingMaster(!controllingMaster);
@@ -105,10 +102,11 @@ namespace Fbt.View
             if (mouse == null || !mouse.rightButton.isPressed)
                 suppressRmbMoveUntilRelease = false;
 
-            // Created by ChatGPT/Codex: text entry in a dock setting takes precedence over ability keys.
-            var keyboard = hud?.SuppressCombatInput == true ? null : Keyboard.current;
-            var world = net.Client?.World;
-            var own = net.Client?.OwnUnit;
+            // Text entry in a dock setting takes precedence over ability keys.
+            bool hudAlive = hud != null;
+            var keyboard = hudAlive && hud.SuppressCombatInput ? null : Keyboard.current;
+            var world = net != null ? net.Client?.World : null;
+            var own = net != null ? net.Client?.OwnUnit : null;
             int ownId = own?.Id ?? -1;
             if (ownId != lastOwnId)
             {
@@ -126,7 +124,7 @@ namespace Fbt.View
             }
 
             var master = own != null && world != null ? world.GetMaster(own) : null;
-            if (own != null && !(hud?.LobbyBlocking == true) && !(hud?.SuppressCombatInput == true))
+            if (own != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput))
             {
                 var selectHeroBind = settings.GetActionBind(ActionBinding.SelectHero);
                 if (selectHeroBind.WasPressedThisFrame(keyboard, mouse))
@@ -134,8 +132,8 @@ namespace Fbt.View
                     if (selectHeroBind.UsesWheel) ConsumedWheelThisFrame = true;
                     if (controllingMaster || inspectedUnitId >= 0)
                         SetControllingMaster(false);
-                    else if (views?.Drawn(own.Id, out _) is Transform heroTr)
-                        followCam?.CenterOn(heroTr.position);
+                    else if (views != null && followCam != null && views.Drawn(own.Id, out _) is Transform heroTr && heroTr != null)
+                        followCam.CenterOn(heroTr.position);
                 }
 
                 if (master != null)
@@ -146,8 +144,9 @@ namespace Fbt.View
                         if (selectMasterBind.UsesWheel) ConsumedWheelThisFrame = true;
                         if (!controllingMaster || inspectedUnitId >= 0)
                             SetControllingMaster(true);
-                        else if (master.MasterState == MasterState.Active && views?.Drawn(master.Id, out _) is Transform masterTr)
-                            followCam?.CenterOn(masterTr.position);
+                        else if (master.MasterState == MasterState.Active && views != null && followCam != null
+                            && views.Drawn(master.Id, out _) is Transform masterTr && masterTr != null)
+                            followCam.CenterOn(masterTr.position);
                     }
 
                     var switchBind = settings.GetActionBind(ActionBinding.SwitchControl);
@@ -204,18 +203,18 @@ namespace Fbt.View
                     {
                         System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
                         route[0] = to;
-                        hud?.ShowDashRoute(from, route);
+                        if (hudAlive) hud.ShowDashRoute(from, route);
                     }
-                    else hud?.ClearDashRoute();
+                    else if (hudAlive) hud.ClearDashRoute();
                 }
-                else hud?.ClearDashRoute();
+                else if (hudAlive) hud.ClearDashRoute();
             }
             else if (forMaster)
             {
-                hud?.ClearDashRoute();
+                if (hudAlive) hud.ClearDashRoute();
             }
 
-            bool combatActive = own != null && controlled != null && world != null && !(hud?.LobbyBlocking == true) && !(hud?.SuppressCombatInput == true);
+            bool combatActive = own != null && controlled != null && world != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput);
             if (!combatActive)
                 TryCancelArmedOrder();
 
@@ -417,7 +416,7 @@ namespace Fbt.View
                     if (aimingW >= 0)
                     {
                         aimingW = -1;
-                        hud?.ClearDashRoute();
+                        if (hudAlive) hud.ClearDashRoute();
                     }
                     if (rmbDown && hadAim && settings.RightClickCancelsAim)
                     {
@@ -430,7 +429,6 @@ namespace Fbt.View
                         if (attackTargetId >= 0)
                         {
                             net.QueueOrder(Order.AttackUnit(attackTargetId, point));
-                            hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 0.9f);
                             suppressRmbMoveUntilRelease = true;
                         }
                         else
@@ -445,12 +443,12 @@ namespace Fbt.View
                             }
                             if (rmbDown)
                             {
-                                hud?.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
+                                if (hudAlive) hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
                                 nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
                             }
                             else if (Time.unscaledTime >= nextHeldMovePulseTime)
                             {
-                                hud?.ShowGroundClick(point, GameHud.GroundClickKind.Move, 0.72f);
+                                if (hudAlive) hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 0.72f);
                                 nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
                             }
                         }
@@ -459,13 +457,22 @@ namespace Fbt.View
             }
         }
 
+        void NotifyRejected(int slot, string reason)
+        {
+            if (hud != null) hud.NotifySlotRejected(slot, reason);
+        }
+
         void ExecuteAttackMove(Simulation world, Unit own, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
             bool boostBlinkReady = !forMaster && CombatBoostModifier.Of(own)?.BlinkReady == true;
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, own, mousePos) : -1;
-            if (targetId >= 0) net.QueueOrder(Order.AttackUnit(targetId, point));
-            else net.QueueOrder(Order.AttackMove(point).WithMaster(forMaster));
-            hud?.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
+            if (targetId >= 0)
+            {
+                net.QueueOrder(Order.AttackUnit(targetId, point));
+                return;
+            }
+            net.QueueOrder(Order.AttackMove(point).WithMaster(forMaster));
+            if (hud != null) hud.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
         }
 
         internal void ClickItemSlot(int slot) =>
@@ -473,15 +480,15 @@ namespace Fbt.View
 
         void TriggerItemSlot(int slot, bool fromHudClick, System.Numerics.Vector2 point, Vector2 mousePos, InputBind bind)
         {
-            var world = net.Client?.World;
-            var own = net.Client?.OwnUnit;
+            var world = net != null ? net.Client?.World : null;
+            var own = net != null ? net.Client?.OwnUnit : null;
             if (world == null || own == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = own.Inventory[slot];
             if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return;
-            if (!own.IsAlive) { hud?.NotifySlotRejected(-1, "ГЕРОЙ ПОГИБ"); return; }
-            if (own.IsStunned) { hud?.NotifySlotRejected(-1, "ОГЛУШЕНИЕ"); return; }
-            if (own.IsSilenced) { hud?.NotifySlotRejected(-1, "БЕЗМОЛВИЕ"); return; }
-            if (!item.IsReady) { hud?.NotifySlotRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
+            if (!own.IsAlive) { NotifyRejected(-1, "ГЕРОЙ ПОГИБ"); return; }
+            if (own.IsStunned) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
+            if (own.IsSilenced) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
+            if (!item.IsReady) { NotifyRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
 
             var targetKind = ItemCatalog.TargetKindOf(item.Id);
             if (targetKind == ItemTargetKind.NoTarget)
@@ -529,13 +536,13 @@ namespace Fbt.View
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
                 if (unitTarget == null || unitTarget.Team == own.Team)
                 {
-                    hud?.NotifySlotRejected(-1, "НЕТ ЦЕЛИ");
+                    NotifyRejected(-1, "НЕТ ЦЕЛИ");
                     return;
                 }
                 float range = ItemCatalog.CastRange(item.Id);
                 if (range > 0f && System.Numerics.Vector2.DistanceSquared(own.Position, unitTarget.Position) > range * range)
                 {
-                    hud?.NotifySlotRejected(-1, "ВНЕ ДАЛЬНОСТИ");
+                    NotifyRejected(-1, "ВНЕ ДАЛЬНОСТИ");
                     return;
                 }
                 net.QueueOrder(Order.UseItem(slot, point, target));
@@ -546,8 +553,8 @@ namespace Fbt.View
 
         internal void ClickHudSlot(int slot)
         {
-            var world = net.Client?.World;
-            var own = net.Client?.OwnUnit;
+            var world = net != null ? net.Client?.World : null;
+            var own = net != null ? net.Client?.OwnUnit : null;
             if (world == null || own == null) return;
             var controlled = controllingMaster ? world.GetMaster(own) ?? own : own;
             bool forMaster = controlled.Kind == UnitKind.Master;
@@ -595,7 +602,7 @@ namespace Fbt.View
             {
                 if (!active.CanUseInCurrentState(world, own))
                 {
-                    hud?.NotifySlotRejected(slot, "НЕ ГОТОВО");
+                    NotifyRejected(slot, "НЕ ГОТОВО");
                     return;
                 }
                 net.QueueOrder(Order.CastLine(index, point, comboAngle));
@@ -609,13 +616,13 @@ namespace Fbt.View
                 int target = TargetUnderCursor(mousePos, caster.Id);
                 if (target < 0)
                 {
-                    hud?.NotifySlotRejected(slot, "НЕТ ЦЕЛИ");
+                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
                     return;
                 }
                 var unitTarget = world.GetUnit(target);
                 if (unitTarget != null && !active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
                 {
-                    hud?.NotifySlotRejected(slot, "ВНЕ ДАЛЬНОСТИ");
+                    NotifyRejected(slot, "ВНЕ ДАЛЬНОСТИ");
                     return;
                 }
                 net.QueueOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
@@ -627,77 +634,57 @@ namespace Fbt.View
 
         bool ValidateSlotBeforeAim(Simulation world, Unit own, Unit caster, int index, Ability active, int slot)
         {
-            if (!own.IsAlive) { hud?.NotifySlotRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
+            if (!own.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
+            var vis = AbilityVisual.For(active);
             if (caster.Kind == UnitKind.Master)
             {
-                if (caster.MasterState == MasterState.Downed) { hud?.NotifySlotRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
-                if (caster.IsStunned) { hud?.NotifySlotRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-                if (caster.IsSilenced) { hud?.NotifySlotRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+                if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
+                if (caster.IsStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+                if (caster.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
                     if (mb.IsCommonSeal ? own.AreSealsRevoked : own.AreMasterAbilitiesRevoked)
                     {
-                        hud?.NotifySlotRejected(slot, "ПЕЧАТИ БЛОКИРОВАНЫ");
+                        NotifyRejected(slot, "ПЕЧАТИ БЛОКИРОВАНЫ");
                         return false;
                     }
                     if (!mb.IsCommonSeal && caster.MasterState == MasterState.LenLastStand)
                     {
-                        hud?.NotifySlotRejected(slot, "НЕДОСТУПНО");
+                        NotifyRejected(slot, "НЕДОСТУПНО");
                         return false;
                     }
                     if (mb.RequiresHeroUnstunned && own.IsStunned)
                     {
-                        hud?.NotifySlotRejected(slot, "ГЕРОЙ ОГЛУШЁН");
+                        NotifyRejected(slot, "ГЕРОЙ ОГЛУШЁН");
                         return false;
                     }
                     if (!active.IsReady)
                     {
-                        hud?.NotifySlotRejected(slot, "ПЕРЕЗАРЯДКА");
+                        NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                         return false;
                     }
                     if (!world.Wtf && caster.MasterMana < mb.ManaCost(caster))
                     {
-                        hud?.NotifySlotRejected(slot, "НЕТ ПЕЧАТЕЙ");
-                        return false;
-                    }
-                    if (active is SealShortTeleport && (own.IsAnchored || own.IsComboProtected))
-                    {
-                        hud?.NotifySlotRejected(slot, "ГЕРОЙ ЗАКРЕПЛЁН");
-                        return false;
-                    }
-                    if (active is LenDream && caster.MasterState != MasterState.Parked)
-                    {
-                        hud?.NotifySlotRejected(slot, "УЖЕ ПРИЗВАНА");
-                        return false;
-                    }
-                    if (active is HeraclesCharge hc && hc.Stage != HeraclesStage.None)
-                    {
-                        hud?.NotifySlotRejected(slot, "УЖЕ АКТИВНО");
-                        return false;
-                    }
-                    if (active is LenSwap && !active.CanUseInCurrentState(world, caster))
-                    {
-                        hud?.NotifySlotRejected(slot, "ГЕРОЙ ЗАНЯТ");
+                        NotifyRejected(slot, "НЕТ ПЕЧАТЕЙ");
                         return false;
                     }
                 }
+                string masterReason = vis?.RejectReason?.Invoke(world, own, caster, active);
+                if (masterReason != null) { NotifyRejected(slot, masterReason); return false; }
                 return true;
             }
 
-            if (own.IsStunned) { hud?.NotifySlotRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-            if (own.IsSilenced) { hud?.NotifySlotRejected(slot, "БЕЗМОЛВИЕ"); return false; }
-            if (active.IsLocked(world, own)) { hud?.NotifySlotRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
-            if (active.IsExhausted(world, own)) { hud?.NotifySlotRejected(slot, "ИСЧЕРПАНО"); return false; }
-            if (!active.IsReady && !(active is IkkiBookDash bd && bd.CanRecastNow(own)) && own.Casting != active)
+            if (own.IsStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (own.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            if (active.IsLocked(world, own)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
+            if (active.IsExhausted(world, own)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
+            if (!active.IsReady && !active.CanBypassCooldown(own) && own.Casting != active)
             {
-                hud?.NotifySlotRejected(slot, "ПЕРЕЗАРЯДКА");
+                NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                 return false;
             }
-            if (active is IkkiCombo && CombatBoostModifier.Of(own) == null)
-            {
-                hud?.NotifySlotRejected(slot, "НУЖНА ШУРА (F)");
-                return false;
-            }
+            string heroReason = vis?.RejectReason?.Invoke(world, own, caster, active);
+            if (heroReason != null) { NotifyRejected(slot, heroReason); return false; }
             return true;
         }
 
@@ -710,7 +697,7 @@ namespace Fbt.View
                 inspectedUnitId = -1;
                 return;
             }
-            var drawnSim = net.Client?.Remote.World ?? world;
+            var drawnSim = (net != null ? net.Client?.Remote.World : null) ?? world;
             if (drawnSim.GetUnit(inspectedUnitId) == null)
                 inspectedUnitId = -1;
         }
@@ -728,13 +715,15 @@ namespace Fbt.View
             suppressRmbMoveUntilRelease = false;
             HoveredSlot = -1;
             HoveredItemSlot = -1;
-            hud?.ClearDashRoute();
-            hud?.ClearRangeCircle();
-            hud?.ClearCursorRing();
-            hud?.ClearAimReticle();
-            hud?.ClearHoverRing();
-            hud?.ClearGroundClicks();
-            views?.ClearHoveredUnit();
+            if (hud != null)
+            {
+                hud.ClearDashRoute();
+                hud.ClearRangeCircle();
+                hud.ClearCursorRing();
+                hud.ClearHoverRing();
+                hud.ClearGroundClicks();
+            }
+            if (views != null) views.ClearHoveredUnit();
             GameCursor.Reset();
         }
 

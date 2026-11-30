@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Fbt.Core;
 using FishNet.Broadcast;
 using FishNet.Connection;
@@ -9,19 +10,15 @@ using FishNet.Transporting;
 using UnityEngine;
 using Vec2 = System.Numerics.Vector2;
 
+[assembly: InternalsVisibleTo("Fbt.View.Tests")]
+
 namespace Fbt.Net
 {
-    // Created by ChatGPT/Codex: a reliable, authenticated pick sent once when joining.
-    public struct HeroSelectionBroadcast : IBroadcast
-    {
-        public string Loadout;
-        public string MasterLoadout;
-    }
-
-    /// <summary>InputPacket bytes: the newest unacked input frames.</summary>
+    /// <summary>InputPacket bytes: the newest unacked input frames for a specific match epoch.</summary>
     public struct InputBroadcast : IBroadcast
     {
         public byte[] Frames;
+        public byte MatchEpoch;
     }
 
     /// <summary>One SnapshotChunks chunk of the full state, with this client's ack and unit.</summary>
@@ -31,6 +28,7 @@ namespace Fbt.Net
         public uint Ack;
         public int OwnUnit;
         public bool ServerPaused;
+        public int ServerPauseTeam;
         public byte MatchEpoch;
     }
 
@@ -88,6 +86,7 @@ namespace Fbt.Net
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
         bool hadRemotePeer;
         long serverNetFrame;
+        long pausedNetFrame;
         byte serverMatchEpoch;
         byte clientMatchEpoch;
         bool hasClientMatchEpoch;
@@ -153,19 +152,165 @@ namespace Fbt.Net
         }
         float previewSpeed = 1f;
 
+        enum PendingStart : byte { None = 0, QuickHost = 1, LobbyHost = 2, JoinClient = 3 }
+        PendingStart pendingStart;
+        string pendingJoinAddress;
+        bool stoppingNetwork;
+
+        public bool HasPendingSessionStart => pendingStart != PendingStart.None;
+
         void Update()
         {
+            StepPendingSessionStart();
             if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
             if (ShowHitboxes && !CanPreview && network != null && (network.ServerManager.Started || network.ClientManager.Started))
                 ShowHitboxes = false;
-            Client?.Remote.Advance(Time.timeAsDouble);
+            if (Client != null && !Client.World.Paused) Client.Remote.Advance(Time.timeAsDouble);
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
             UpdateLobbyAndDraft(Time.unscaledDeltaTime);
         }
 
+        public bool StartQuickPlay() => StartHostSession(quick: true);
+        public bool StartLobbyRoom() => StartHostSession(quick: false);
+
+        bool StartHostSession(bool quick)
+        {
+            if (network == null) return false;
+            QuickStartRequested = quick;
+            CurrentLobbyPhase = quick ? LobbyPhase.InMatch : LobbyPhase.PreMatch;
+            DraftRemaining = 0f;
+            if (IsNetworkActiveOrStopping())
+            {
+                StopActiveNetwork();
+                pendingStart = quick ? PendingStart.QuickHost : PendingStart.LobbyHost;
+                pendingJoinAddress = null;
+                return true;
+            }
+            pendingStart = PendingStart.None;
+            pendingJoinAddress = null;
+            stoppingNetwork = false;
+            startingSession = true;
+            try
+            {
+                if (!network.ServerManager.StartConnection())
+                {
+                    QuickStartRequested = false;
+                    CurrentLobbyPhase = LobbyPhase.PreMatch;
+                    return false;
+                }
+                network.ClientManager.StartConnection();
+                return true;
+            }
+            finally
+            {
+                startingSession = false;
+            }
+        }
+
+        public bool Join(string address = "localhost")
+        {
+            if (network == null || string.IsNullOrWhiteSpace(address)) return false;
+            string trimmed = address.Trim();
+            QuickStartRequested = false;
+            CurrentLobbyPhase = LobbyPhase.PreMatch;
+            DraftRemaining = 0f;
+            if (IsNetworkActiveOrStopping())
+            {
+                StopActiveNetwork();
+                pendingStart = PendingStart.JoinClient;
+                pendingJoinAddress = trimmed;
+                return true;
+            }
+            pendingStart = PendingStart.None;
+            pendingJoinAddress = null;
+            stoppingNetwork = false;
+            startingSession = true;
+            try
+            {
+                return network.ClientManager.StartConnection(trimmed);
+            }
+            finally
+            {
+                startingSession = false;
+            }
+        }
+
+        void StepPendingSessionStart()
+        {
+            if (!IsNetworkActiveOrStopping()) stoppingNetwork = false;
+            if (pendingStart == PendingStart.None || stoppingNetwork) return;
+            var mode = pendingStart;
+            string addr = pendingJoinAddress;
+            pendingStart = PendingStart.None;
+            pendingJoinAddress = null;
+            if (mode == PendingStart.JoinClient) Join(addr);
+            else StartHostSession(mode == PendingStart.QuickHost);
+        }
+
+        bool IsNetworkActiveOrStopping()
+        {
+            if (network == null) return false;
+            if (network.ClientManager.Started || network.ServerManager.Started) return true;
+            var transport = network.TransportManager != null ? network.TransportManager.Transport : null;
+            return transport != null
+                && (transport.GetConnectionState(false) != LocalConnectionState.Stopped
+                    || transport.GetConnectionState(true) != LocalConnectionState.Stopped);
+        }
+
+        void StopActiveNetwork()
+        {
+            if (stoppingNetwork || !IsNetworkActiveOrStopping()) return;
+            stoppingNetwork = true;
+            bool notifyRemotes = hadRemotePeer || network.ServerManager.Clients.Count > 1;
+            var transport = network.TransportManager != null ? network.TransportManager.Transport : null;
+            if (transport != null)
+            {
+                var cliState = transport.GetConnectionState(false);
+                if (cliState != LocalConnectionState.Stopped && cliState != LocalConnectionState.Stopping)
+                    network.ClientManager.StopConnection();
+                var srvState = transport.GetConnectionState(true);
+                if (network.ServerManager.Started && srvState == LocalConnectionState.Started)
+                    network.ServerManager.StopConnection(notifyRemotes);
+                else if (srvState != LocalConnectionState.Stopped && srvState != LocalConnectionState.Stopping)
+                    transport.StopConnection(true);
+            }
+            else
+            {
+                network.ClientManager.StopConnection();
+                if (network.ServerManager.Started) network.ServerManager.StopConnection(notifyRemotes);
+            }
+        }
+
+        public void Disconnect()
+        {
+            if (network == null) return;
+            pendingStart = PendingStart.None;
+            pendingJoinAddress = null;
+            QuickStartRequested = false;
+            CurrentLobbyPhase = LobbyPhase.PreMatch;
+            DraftRemaining = 0f;
+            StopActiveNetwork();
+            PreviewSpeed = 1f;
+            ShowHitboxes = false;
+        }
+
         bool CanRunSoloTest() => CanPreview && server != null && Client != null && players.Count == 1;
+
+        public bool RunSoloTest(Func<Simulation, Unit, bool> action)
+        {
+            if (!CanRunSoloTest() || action == null) return false;
+            SyncDummyControlledUnit();
+            if (!action(server, players[0].Unit)) return false;
+            if (players[0].Unit == players[0].HomeUnit && server.GetMaster(players[0].Unit) is Unit m)
+                players[0].MasterLoadout = m.Loadout;
+            RefreshTestControl(players[0]);
+            return true;
+        }
+
+        public bool RunSoloTest(Action<Simulation, Unit> action) =>
+            action != null && RunSoloTest((sim, unit) => { action(sim, unit); return true; });
 
         public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
         {
@@ -196,44 +341,7 @@ namespace Fbt.Net
             return true;
         }
 
-        public bool RestoreTestHeroes()
-        {
-            if (!CanRunSoloTest()) return false;
-            server.RestoreTrainingUnits();
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool SetTestMaster(string masterLoadout)
-        {
-            if (!CanRunSoloTest() || !Loadouts.IsMaster(masterLoadout)) return false;
-            var master = server.GetMaster(players[0].Unit);
-            if (master == null || master.Loadout == masterLoadout) return false;
-            server.SetMasterLoadout(master, masterLoadout);
-            if (players[0].Unit == players[0].HomeUnit) players[0].MasterLoadout = masterLoadout;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool SetTestMasterUpgraded(bool upgraded)
-        {
-            if (!CanRunSoloTest()) return false;
-            var master = server.GetMaster(players[0].Unit);
-            if (master == null || master.MasterUpgraded == upgraded) return false;
-            master.MasterUpgraded = upgraded;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool SetTestSealsEmpowered(bool empowered)
-        {
-            if (!CanRunSoloTest()) return false;
-            var master = server.GetMaster(players[0].Unit);
-            if (master == null || master.MasterEmpowered == empowered) return false;
-            master.MasterEmpowered = empowered;
-            RefreshTestControl(players[0]);
-            return true;
-        }
+        public bool RestoreTestHeroes() => RunSoloTest((sim, _) => sim.RestoreTrainingUnits());
 
         public bool SetTestDummyEnabled(bool enabled)
         {
@@ -250,27 +358,6 @@ namespace Fbt.Net
             return true;
         }
 
-        public bool ConfigureTestDummy(DummyDefenseMode mode, int level, float angle, bool autoFace, bool autoHeal)
-        {
-            if (!CanRunSoloTest()) return false;
-            SyncDummyControlledUnit();
-            server.Dummy.DefenseMode = mode;
-            server.Dummy.DefenseLevel = Mathf.Clamp(level, 1, 5);
-            server.Dummy.DefenseAngle = angle >= 300f ? 360f : 180f;
-            server.Dummy.AutoFace = autoFace;
-            server.Dummy.AutoHeal = autoHeal;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool ResetTestDummyCombo()
-        {
-            if (!CanRunSoloTest()) return false;
-            server.Dummy.ResetCombo();
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
         void SyncDummyControlledUnit()
         {
             if (server != null && players.Count > 0 && players[0].Unit != null)
@@ -280,81 +367,12 @@ namespace Fbt.Net
         public bool TestNoTimeLimit
         {
             get => server != null && server.Rounds.NoTimeLimit;
-            set
+            set => RunSoloTest((sim, _) =>
             {
-                if (!CanRunSoloTest() || server.Rounds.NoTimeLimit == value) return;
-                server.Rounds.NoTimeLimit = value;
-                RefreshTestControl(players[0]);
-            }
-        }
-
-        public bool TestEndRound()
-        {
-            if (!CanRunSoloTest() || !server.Rounds.Enabled) return false;
-            server.EndRound(-1);
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestRestartRound()
-        {
-            if (!CanRunSoloTest() || !server.Rounds.Enabled) return false;
-            server.RestartRound();
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestAddRoundWin(int team)
-        {
-            if (!CanRunSoloTest() || !server.Rounds.Enabled || !server.AddRoundWin(team)) return false;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestGiveGold(int amount)
-        {
-            if (!CanRunSoloTest() || players[0].Unit == null || amount <= 0) return false;
-            players[0].Unit.Gold += amount;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestGiveGrailShard()
-        {
-            if (!CanRunSoloTest() || players[0].Unit == null) return false;
-            server.AddHolyGrailShards(players[0].Unit, 1);
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestGiveRelic()
-        {
-            if (!CanRunSoloTest() || players[0].Unit == null || !server.GiveHeroRelic(players[0].Unit)) return false;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestResolveBlackMarket()
-        {
-            if (!CanRunSoloTest() || !server.Rounds.BlackMarket.Open) return false;
-            server.ResolveBlackMarketAuction();
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestRestartBlackMarket()
-        {
-            if (!CanRunSoloTest() || !server.Rounds.Enabled) return false;
-            server.StartBlackMarketAuction();
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool TestGiveBlackMarketLot(ItemId item)
-        {
-            if (!CanRunSoloTest() || players[0].Unit == null || !server.GiveBlackMarketLot(players[0].Unit, item)) return false;
-            RefreshTestControl(players[0]);
-            return true;
+                if (sim.Rounds.NoTimeLimit == value) return false;
+                sim.Rounds.NoTimeLimit = value;
+                return true;
+            });
         }
 
         public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);
@@ -366,7 +384,7 @@ namespace Fbt.Net
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
-            if (Client == null || network == null || !network.ClientManager.Started) return;
+            if (Client == null || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated) return;
             network.ClientManager.Broadcast(new MatchActionBroadcast { Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1 }, Channel.Reliable);
         }
 
@@ -396,6 +414,8 @@ namespace Fbt.Net
             int unitId = player.Unit != null ? player.Unit.Id : -1;
             uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.timeAsDouble);
             player.Inputs.DiscardThrough(discarded);
+            clientMatchEpoch = serverMatchEpoch;
+            hasClientMatchEpoch = true;
             lastServerSnapshotTick = server.Tick;
             SnapshotApplied?.Invoke();
         }
@@ -457,7 +477,6 @@ namespace Fbt.Net
             network.ServerManager.OnRemoteConnectionState += OnRemoteState;
             network.ClientManager.OnClientConnectionState += OnClientState;
             network.ClientManager.OnAuthenticated += OnClientAuthenticated;
-            network.ServerManager.RegisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
             network.ServerManager.RegisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
@@ -473,7 +492,6 @@ namespace Fbt.Net
             network.ServerManager.OnRemoteConnectionState -= OnRemoteState;
             network.ClientManager.OnClientConnectionState -= OnClientState;
             network.ClientManager.OnAuthenticated -= OnClientAuthenticated;
-            network.ServerManager.UnregisterBroadcast<HeroSelectionBroadcast>(OnHeroSelection);
             network.ServerManager.UnregisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
@@ -483,7 +501,7 @@ namespace Fbt.Net
 
         void OnMatchAction(NetworkConnection conn, MatchActionBroadcast msg, Channel channel)
         {
-            if (server == null) return;
+            if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
             var player = players.Find(p => p.Connection == conn);
             if (player?.Unit == null) return;
             bool changed = (MatchActionKind)msg.Kind switch
@@ -503,8 +521,7 @@ namespace Fbt.Net
         Unit SpawnHero(int team, Vec2 position, string loadout, string masterLoadout)
         {
             var heroKv = HeroData.Hero(Loadouts.HeroKey(loadout));
-            float speed = loadout == Loadouts.Ikki ? 300f : Kv1.Float(heroKv, "MovementSpeed");
-            var hero = server.Spawn(team, position, Kv1.Float(heroKv, "StatusHealth"), speed, loadout);
+            var hero = server.Spawn(team, position, Kv1.Float(heroKv, "StatusHealth"), Kv1.Float(heroKv, "MovementSpeed", 300f), loadout);
             server.SpawnMaster(hero, masterLoadout);
             SyncDummyControlledUnit();
             return hero;
@@ -528,56 +545,116 @@ namespace Fbt.Net
             return SpawnHero(team, spawnPos, heroLoadout, masterLoadout);
         }
 
-        void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
+        internal static bool TryEnqueueEpochInputs(ServerInputQueue queue, byte serverEpoch, bool serverPaused, InputBroadcast msg, List<InputFrame> scratch)
         {
-            var player = players.Find(p => p.Connection == conn);
-            if (player == null || !InputPacket.TryRead(msg.Frames, receivedFrames)) return;
-            for (int i = 0; i < receivedFrames.Count; i++) player.Inputs.Enqueue(receivedFrames[i]);
+            if (queue == null || serverPaused || msg.MatchEpoch != serverEpoch || !InputPacket.TryRead(msg.Frames, scratch)) return false;
+            for (int i = 0; i < scratch.Count; i++) queue.Enqueue(scratch[i]);
+            return true;
         }
 
-        void OnSnapshot(SnapshotBroadcast msg, Channel channel)
+        void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
         {
-            if (Client == null) return;
-            if (hasClientMatchEpoch)
+            if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+            var player = players.Find(p => p.Connection == conn);
+            if (player?.Unit == null) return;
+            TryEnqueueEpochInputs(player.Inputs, serverMatchEpoch, server.Paused, msg, receivedFrames);
+        }
+
+        internal static bool ApplySnapshotPacket(
+            ref ClientPrediction client,
+            ref SnapshotAssembler assembler,
+            ref bool hasEpoch,
+            ref byte clientEpoch,
+            ref long lastSnapshotTick,
+            SnapshotBroadcast msg,
+            double now,
+            MapNavGrid nav,
+            out bool enteredMatch,
+            Action onEpochReset = null)
+        {
+            enteredMatch = false;
+            if (client == null || assembler == null) return false;
+            if (hasEpoch)
             {
-                sbyte epochDiff = (sbyte)(msg.MatchEpoch - clientMatchEpoch);
-                if (epochDiff < 0) return;
+                sbyte epochDiff = (sbyte)(msg.MatchEpoch - clientEpoch);
+                if (epochDiff < 0) return false;
                 if (epochDiff > 0)
                 {
-                    clientMatchEpoch = msg.MatchEpoch;
-                    Client = new ClientPrediction(ActiveNav);
-                    snapshots = new SnapshotAssembler();
-                    queuedOrders.Clear();
-                    lastServerSnapshotTick = -1;
+                    clientEpoch = msg.MatchEpoch;
+                    client = new ClientPrediction(nav);
+                    assembler = new SnapshotAssembler();
+                    lastSnapshotTick = -1;
+                    onEpochReset?.Invoke();
                 }
             }
             else
             {
-                hasClientMatchEpoch = true;
-                clientMatchEpoch = msg.MatchEpoch;
+                hasEpoch = true;
+                clientEpoch = msg.MatchEpoch;
             }
 
-            var state = snapshots.Add(msg.Chunk);
-            if (state == null) return;
-            if (CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
+            if (!SnapshotChunks.TryReadTick(msg.Chunk, out long chunkTick)) return false;
+            if (chunkTick >= 0 && chunkTick == lastSnapshotTick && msg.OwnUnit != client.OwnUnitId)
+                assembler.AllowRetransmit(chunkTick);
+
+            var state = assembler.Add(msg.Chunk);
+            sbyte wantPauseTeam = msg.ServerPaused && msg.ServerPauseTeam >= -1 && msg.ServerPauseTeam <= 2
+                ? (sbyte)msg.ServerPauseTeam : (sbyte)-1;
+            if (state == null)
+            {
+                if (lastSnapshotTick >= 0 && chunkTick >= lastSnapshotTick && msg.OwnUnit == client.OwnUnitId
+                    && (msg.ServerPaused != client.World.Paused || wantPauseTeam != client.World.PauseTeam))
+                {
+                    enteredMatch = true;
+                    client.SetPaused(msg.ServerPaused, wantPauseTeam);
+                    return true;
+                }
+                return false;
+            }
+
+            enteredMatch = true;
             try
             {
                 long snapTick = state.Length >= 8 ? System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state) : -1;
-                if (Client.OnSnapshot(state, msg.Ack, msg.OwnUnit, Time.timeAsDouble))
+                if (client.OnSnapshot(state, msg.Ack, msg.OwnUnit, now))
                 {
-                    lastServerSnapshotTick = snapTick;
-                    SnapshotApplied?.Invoke();
+                    client.SetPaused(msg.ServerPaused, wantPauseTeam);
+                    lastSnapshotTick = snapTick;
+                    return true;
                 }
-                else if (snapTick >= 0 && snapTick == lastServerSnapshotTick && (msg.ServerPaused || Client.World.Paused))
+                if (snapTick >= 0 && snapTick == lastSnapshotTick)
                 {
-                    Client.ResetControl(state, msg.OwnUnit, Time.timeAsDouble);
-                    SnapshotApplied?.Invoke();
+                    if (msg.OwnUnit != client.OwnUnitId)
+                    {
+                        client.ResetControl(state, msg.OwnUnit, now);
+                        client.SetPaused(msg.ServerPaused, wantPauseTeam);
+                        return true;
+                    }
+                    if (msg.ServerPaused != client.World.Paused || wantPauseTeam != client.World.PauseTeam)
+                    {
+                        client.SetPaused(msg.ServerPaused, wantPauseTeam);
+                        return true;
+                    }
                 }
             }
             catch (InvalidDataException ex)
             {
                 Debug.LogWarning($"Dropped invalid snapshot: {ex.Message}");
             }
+            return false;
+        }
+
+        void OnSnapshot(SnapshotBroadcast msg, Channel channel)
+        {
+            var client = Client;
+            if (client == null) return;
+            bool applied = ApplySnapshotPacket(
+                ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
+                ref lastServerSnapshotTick, msg, Time.timeAsDouble, ActiveNav,
+                out bool enteredMatch, queuedOrders.Clear);
+            Client = client;
+            if (enteredMatch && CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
+            if (applied) SnapshotApplied?.Invoke();
         }
 
         void OnTick()
@@ -589,15 +666,20 @@ namespace Fbt.Net
         void ServerTick()
         {
             if (CurrentLobbyPhase != LobbyPhase.InMatch) return;
-            serverNetFrame++;
             if (!server.Paused)
             {
+                pausedNetFrame = 0;
+                serverNetFrame++;
                 for (int i = 0; i < players.Count; i++)
                     if (players[i].Connected)
                         players[i].Inputs.ApplyTick(server, players[i].Unit);
                 server.Step();
+                if (serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0) BroadcastSnapshots();
             }
-            if (serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0) BroadcastSnapshots();
+            else if (++pausedNetFrame % (Simulation.TickRate / 6) == 0)
+            {
+                BroadcastSnapshots();
+            }
         }
 
         void BroadcastSnapshots()
@@ -622,22 +704,27 @@ namespace Fbt.Net
         {
             if (p.Connection == null || !p.Connected || !p.Connection.IsAuthenticated) return;
             int ownUnitId = p.Unit != null ? p.Unit.Id : -1;
+            int pauseTeam = server.Paused ? server.PauseTeam : -1;
             for (int c = 0; c < chunks.Count; c++)
             {
                 network.ServerManager.Broadcast(p.Connection, new SnapshotBroadcast
                 {
                     Chunk = chunks[c], Ack = p.Inputs.LastApplied, OwnUnit = ownUnitId,
-                    ServerPaused = server.Paused, MatchEpoch = serverMatchEpoch,
+                    ServerPaused = server.Paused, ServerPauseTeam = pauseTeam, MatchEpoch = serverMatchEpoch,
                 }, channel: Channel.Unreliable);
             }
         }
 
         void ClientTick()
         {
-            if (CurrentLobbyPhase != LobbyPhase.InMatch) return;
+            if (!hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
             if (Client.World.Paused) { queuedOrders.Clear(); return; }
             Client.Tick(queuedOrders.DequeueTick());
-            network.ClientManager.Broadcast(new InputBroadcast { Frames = InputPacket.Write(Client.Pending) }, Channel.Unreliable);
+            network.ClientManager.Broadcast(new InputBroadcast
+            {
+                Frames = InputPacket.Write(Client.Pending),
+                MatchEpoch = clientMatchEpoch,
+            }, Channel.Unreliable);
             ClientTicked?.Invoke();
         }
     }

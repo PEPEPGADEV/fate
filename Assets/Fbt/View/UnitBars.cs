@@ -100,7 +100,7 @@ namespace Fbt.View
                 combatTextContainer.style.display = showPopups ? DisplayStyle.Flex : DisplayStyle.None;
 
             var cam = Camera.main;
-            float dt = Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
+            float dt = world != null && world.Paused ? 0f : Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
             if (views != null)
             {
                 views.ConsumeCallouts(calloutBuffer);
@@ -140,14 +140,12 @@ namespace Fbt.View
                     continue;
                 }
 
-                Vector3 screen = cam.WorldToScreenPoint(headWorld);
-                if (screen.z <= 0f)
+                if (!HudChrome.TryWorldToPanel(panel, cam, headWorld, out var panelPt))
                 {
                     bar.Root.style.display = DisplayStyle.None;
                     continue;
                 }
 
-                var panelPt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
                 var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
                 SyncUnitBar(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt);
             }
@@ -166,18 +164,8 @@ namespace Fbt.View
         internal static bool ShouldShowUnit(Unit unit) =>
             unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected;
 
-        static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
-        {
-            if (predicted == null)
-            {
-                drawnSim = world;
-                return null;
-            }
-            bool localOwned = own != null && world != null
-                && (predicted.Id == own.Id || world.GetHero(predicted)?.Id == own.Id);
-            drawnSim = localOwned ? world : (remote ?? world);
-            return localOwned ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
-        }
+        static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim) =>
+            HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out drawnSim);
 
         static void HideBar(Bar bar)
         {
@@ -583,8 +571,7 @@ namespace Fbt.View
                     continue;
                 }
 
-                Vector3 screen = cam.WorldToScreenPoint(pop.WorldOrigin);
-                if (screen.z <= 0f)
+                if (!HudChrome.TryWorldToPanel(panel, cam, pop.WorldOrigin, out var pt))
                 {
                     pop.Label.style.display = DisplayStyle.None;
                     continue;
@@ -593,7 +580,6 @@ namespace Fbt.View
                 pop.Label.style.display = DisplayStyle.Flex;
                 float u = Mathf.Clamp01(pop.Elapsed / PopupDuration);
                 float lift = 1f - (1f - u) * (1f - u);
-                var pt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
                 var localPt = combatTextContainer != null ? combatTextContainer.WorldToLocal(pt) : pt;
                 var pos = new Vector2(localPt.x + pop.DriftX * lift, localPt.y - 40f * lift);
                 if (float.IsNaN(pop.ShownPos.x) || (pos - pop.ShownPos).sqrMagnitude >= 0.01f)

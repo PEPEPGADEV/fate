@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Numerics;
 
@@ -12,7 +11,6 @@ namespace Fbt.Core
         public float MinDamageMultiplier { get; }
         public float MaxDamageMultiplier { get; }
         public float MaxStunDuration { get; }
-        // Created by ChatGPT/Codex.
         public float MinStunDuration { get; }
         readonly float hitRadius;
         readonly int maxLevel;
@@ -23,12 +21,10 @@ namespace Fbt.Core
             var values = Kv1.Block(data, "AbilityValues");
             CastTime = Kv1.Float(values, "custom_cast_time");
             Cooldown = Kv1.Float(values, "custom_cooldown");
-            // Created by ChatGPT/Codex: T's baseline is its distant final dash, named separately in KV.
             bool dance = name == "zenitsu_t";
             Distance = Kv1.Float(values, dance ? "final_dash_range" : "dash_distance");
             MinSpeed = Kv1.Float(values, dance ? "min_final_dash_speed" : "min_dash_speed");
             MaxSpeed = Kv1.Float(values, dance ? "final_dash_speed" : "max_dash_speed");
-            // Created by ChatGPT/Codex: E names its dash damage separately from landing damage.
             MinDamageMultiplier = Kv1.Float(values, dance ? "min_distant_damage_multiplier"
                 : name == "zenitsu_e" ? "initial_damage_multiplier" : "damage_multiplier");
             MaxDamageMultiplier = Kv1.Float(values, dance ? "distant_damage_multiplier"
@@ -40,6 +36,7 @@ namespace Fbt.Core
         }
 
         protected override float MinCastTime => 0f;
+        internal override float CastRateMultiplier(Unit caster) => caster.ResourceGainMultiplier;
         public override int BaseCombatLevel => maxLevel;
         public override int EffectiveCombatLevel(Unit caster)
         {
@@ -56,13 +53,20 @@ namespace Fbt.Core
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             (caster.Casting == this && caster.IsAlive && !caster.IsStunned) || base.CanUseInCurrentState(sim, caster);
 
-        protected static Vector2 Aim(Vector2 origin, Vector2 target, Vector2 facing, out double distance)
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {
-            // Use double for a finite network point even when its squared length would overflow.
-            double x = (double)target.X - origin.X, y = (double)target.Y - origin.Y;
-            distance = Math.Sqrt(x * x + y * y);
-            return distance >= 0.001 ? new Vector2((float)(x / distance), (float)(y / distance)) : facing;
+            if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
+            {
+                sim.CompleteCast(caster);
+                handled = true;
+                return true;
+            }
+            handled = false;
+            return false;
         }
+
+        protected static Vector2 Aim(Vector2 origin, Vector2 target, Vector2 facing, out double distance) =>
+            Simulation.SafeDirection(origin, target, facing, out distance);
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -82,6 +86,7 @@ namespace Fbt.Core
             int raw = Math.Max(1, maxLevel - (progress >= 1f ? 0 : progress >= 0.5f - 1e-5f ? 1 : 2));
             dash.Level = Simulation.BoostCombatLevel(caster, raw);
             dash.FrontOnly = true;
+            dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             LaunchDash(sim, caster, target, speed, progress, dash);
         }
 
@@ -92,19 +97,17 @@ namespace Fbt.Core
 
         public static bool IsFullDash(Unit unit) =>
             unit.Dash is DashState dash && dash.AbilityIndex >= 0
-            && (unit.Abilities[dash.AbilityIndex] is ZenitsuChargedDash ability && ability.ProtectedDash(dash)
-                // Created by ChatGPT/Codex: combo Q retains the full dash's LVL clash floor.
-                || unit.Abilities[dash.AbilityIndex] is ZenitsuComboDash);
+            && unit.Abilities[dash.AbilityIndex].IgnoresLowerLevelClash(unit, dash);
 
-        // Created by ChatGPT/Codex: R's protection starts at half charge and also covers its fixed-speed circle.
         protected virtual bool ProtectedDash(DashState dash) => dash.Speed >= MaxSpeed;
+        internal override bool IgnoresLowerLevelClash(Unit caster, DashState dash) => ProtectedDash(dash);
 
         internal override bool IsDirectOnlyActive(Unit caster) =>
             caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this && ProtectedDash(dash);
 
         protected virtual float DamageBonus(DashState dash) => 0f;
 
-        protected bool LastHitSurvived { get; private set; }
+        protected bool LastHitCanDisplace { get; private set; }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -114,11 +117,12 @@ namespace Fbt.Core
             float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * progress + DamageBonus(dash);
             float rawDamage = caster.Agility * multiplier;
             float damage = progress < 1f ? rawDamage * (1f - target.MagicResistance) : rawDamage;
-            bool survives = target.Health > damage * caster.OutgoingDamageMultiplier;
+            float hpBefore = target.Health;
             if (progress < 1f) sim.ApplyMagicalDamage(caster, target, rawDamage);
             else sim.ApplyDamage(caster, target, rawDamage);
-            LastHitSurvived = sim.IsAuthority ? target.IsAlive : survives;
-            // Created by ChatGPT/Codex.
+            float finalDamage = damage * caster.OutgoingDamageMultiplier;
+            bool survives = sim.SurvivedHit(caster, target, hpBefore, finalDamage);
+            LastHitCanDisplace = sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage);
             sim.ApplyModifier<StunModifier>(target, caster, MinStunDuration + (MaxStunDuration - MinStunDuration) * progress);
             if (survives) ZenitsuD.Of(caster)?.MarkTarget(target, progress * CastTime);
         }

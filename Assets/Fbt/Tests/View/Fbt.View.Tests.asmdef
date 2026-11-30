@@ -3,6 +3,7 @@
     "rootNamespace": "Fbt.View.Tests",
     "references": [
         "Fbt.Core",
+        "Fbt.Core.Tests",
         "Fbt.Vfx",
         "Fbt.Net",
         "Fbt.View",

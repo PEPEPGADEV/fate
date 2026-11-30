@@ -78,7 +78,6 @@ Numbers live in data, behavior in C#. Read matching section of `docs/ARCHITECTUR
 - Play Mode pauses unfocused: set `EditorApplication.isPaused` + `EditorApplication.Step` in `execute_code`, then render a `Camera` to RT.
   Never start FishNet host from `execute_code` while paused (floods SendAsServer NREs and crashes next Play entry).
   Effects alone: `VfxPlayer.Play` with control points, no network.
-<!-- Created by ChatGPT/Codex. -->
 - After a Play Mode domain reload or FishNet disposed-socket errors, restart the editor before entering Play again.
 - Batchmode tests (editor closed; paths from `AGENTS.local.md`):
   `& '<Unity.exe>' -batchmode -projectPath <repo> -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`

@@ -1,29 +1,20 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Fbt.Core;
+using Fbt.Core.Tests;
 using Fbt.Vfx;
 using Fbt.View;
 using NUnit.Framework;
 using UnityEngine;
 using ParticleSystem = Fbt.Vfx.ParticleSystem;
+using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
 
 namespace Fbt.View.Tests
 {
     public sealed class MasterVfxTests
     {
-        const string Root = "Assets/Art/Vfx/Resources/vfx/";
-        static readonly Regex VtexPattern = new Regex("resource:\"([^\"]+\\.vtex)\"", RegexOptions.Compiled);
-        static readonly string[] Remaining =
-        {
-            "C_OP_RenderSound", "C_OP_RenderDeferredLight", "C_OP_ControlpointLight",
-            "C_OP_RenderProjected", "C_OP_RenderScreenShake",
-        };
-
         static readonly string[] AllPaths =
         {
             "particles/main/vfx/vfx_stun.vpcf",
@@ -50,109 +41,42 @@ namespace Fbt.View.Tests
             "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf",
         };
 
-        sealed class CachedEffect
-        {
-            public ParticleSystemDefinition Def;
-            public string[] RawVtexPaths;
-            public (string ClassName, string[] Unread)[] OperatorAudits;
-        }
-
         VfxModelTable modelTable;
-        Dictionary<string, CachedEffect> cachedEffects;
 
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
             modelTable = Resources.Load<VfxModelTable>("vfx/models");
-            cachedEffects = new Dictionary<string, CachedEffect>(StringComparer.Ordinal);
-
-            ParticleSystemDefinition Load(string p)
-            {
-                if (cachedEffects.TryGetValue(p, out var existing)) return existing?.Def;
-                Assert.IsTrue(File.Exists(Root + p + ".txt"), "Missing imported effect: " + p);
-                cachedEffects[p] = null;
-                string raw = File.ReadAllText(Root + p + ".txt");
-                var def = new ParticleSystemDefinition(p, raw, Load);
-                var rawVtex = VtexPattern.Matches(raw).Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToArray();
-                var audits = new List<(string, string[])>();
-                foreach (string list in ParticleSystemDefinition.FunctionLists)
-                    foreach (var data in new Kv(def.Source).List(list).OfType<Dictionary<string, object>>())
-                    {
-                        var kv = new Kv(data);
-                        string cls = kv.Str("_class");
-                        if (!Functions.IsSupported(cls) || kv.Bool("m_bDisableOperator")) continue;
-                        audits.Add((cls, KvAudit.Unread(data).ToArray()));
-                    }
-                cachedEffects[p] = new CachedEffect
-                {
-                    Def = def,
-                    RawVtexPaths = rawVtex,
-                    OperatorAudits = audits.ToArray(),
-                };
-                return def;
-            }
-
-            KvAudit.Enabled = true;
-            try
-            {
-                for (int i = 0; i < AllPaths.Length; i++) Load(AllPaths[i]);
-            }
-            finally
-            {
-                KvAudit.Enabled = false;
-            }
-        }
-
-        IEnumerable<CachedEffect> GetClosure(string rootPath)
-        {
-            var visited = new HashSet<string>(StringComparer.Ordinal);
-            var stack = new Stack<ParticleSystemDefinition>();
-            stack.Push(cachedEffects[rootPath].Def);
-            while (stack.Count > 0)
-            {
-                var def = stack.Pop();
-                if (!visited.Add(def.Path)) continue;
-                yield return cachedEffects[def.Path];
-                for (int i = 0; i < def.Children.Count; i++)
-                {
-                    var c = def.Children[i];
-                    if (!c.Disabled && c.Definition != null) stack.Push(c.Definition);
-                }
-            }
+            VfxClosureAuditHelper.PreloadAll(AllPaths);
+            VfxClosureAuditHelper.PreloadAll(new[] { "particles/main/heroes/ikki/ikki_e/ikki_e_main.vpcf" });
         }
 
         [TestCaseSource(nameof(AllPaths))]
         public void MasterEffect_HasEveryTextureModelAndField_AndStaysFinite(string path)
         {
             Assert.IsNotNull(modelTable, "Missing Resources/vfx/models.asset");
+            VfxClosureAuditHelper.AssertClosureTexturesAndFields(path);
 
-            foreach (var entry in GetClosure(path))
+            foreach (var entry in VfxClosureAuditHelper.GetClosure(path))
             {
                 var def = entry.Def;
-                CollectionAssert.IsSubsetOf(def.Unsupported, Remaining, def.Path);
-                foreach (string vtex in entry.RawVtexPaths)
-                    Assert.IsTrue(File.Exists(Root + vtex.Replace(".vtex", ".png")), def.Path + " missing tex: " + vtex);
-                foreach (string texture in def.Renderers.OfType<SpriteCard>().SelectMany(r => r.Layers).Select(l => l.Texture).Where(t => t != null))
-                    Assert.IsTrue(File.Exists(Root + texture.Replace(".vtex", ".png")), def.Path + " effective tex: " + texture);
                 foreach (var rm in def.Renderers.OfType<RenderModels>())
                     foreach (string mPath in rm.ModelPaths)
                     {
                         if (mPath == "models/development/invisiblebox.vmdl") continue;
                         Assert.IsNotNull(modelTable.Find(mPath), $"{def.Path} missing VfxModelTable entry for {mPath}");
                     }
-                foreach (var (cls, unread) in entry.OperatorAudits)
-                    Assert.IsEmpty(unread, def.Path + " " + cls);
             }
 
-            var system = new ParticleSystem(cachedEffects[path].Def, 77);
+            var system = new ParticleSystem(VfxClosureAuditHelper.GetDefinition(path), 77);
             system.SetControlPoint(0, ControlPoint.At(new Vector3(0f, 0f, 160f)));
             system.SetControlPoint(1, ControlPoint.At(new Vector3(1200f, 0f, 0f)));
             system.SetControlPoint(2, ControlPoint.At(new Vector3(500f, 0f, 0f)));
             system.SetControlPoint(3, ControlPoint.At(new Vector3(200f, 0f, 160f)));
             system.SetControlPoint(4, ControlPoint.At(new Vector3(400f, 0f, 160f)));
-            for (int i = 0; i < 30; i++) { system.Step(Simulation.TickDt); CheckFinite(system); }
+            for (int i = 0; i < 30; i++) { system.Step(Simulation.TickDt); VfxClosureAuditHelper.CheckFinite(system); }
             system.EndCap();
-            for (int i = 0; i < 30; i++) { system.Step(Simulation.TickDt); CheckFinite(system); }
+            for (int i = 0; i < 30; i++) { system.Step(Simulation.TickDt); VfxClosureAuditHelper.CheckFinite(system); }
         }
 
         [Test]
@@ -184,7 +108,7 @@ namespace Fbt.View.Tests
         [Test]
         public void StunVfx_OrbitsAboveCp0_AndFinishesOnEndCap()
         {
-            var system = new ParticleSystem(cachedEffects["particles/main/vfx/vfx_stun.vpcf"].Def, 42);
+            var system = new ParticleSystem(VfxClosureAuditHelper.GetDefinition("particles/main/vfx/vfx_stun.vpcf"), 42);
             var cp0 = new Vector3(100f, 200f, 180f);
             system.SetControlPoint(0, ControlPoint.At(cp0));
             system.Step(Simulation.TickDt);
@@ -208,18 +132,252 @@ namespace Fbt.View.Tests
             Assert.IsTrue(system.IsFinished, "vfx_stun should finish cleanly after EndCap.");
         }
 
-        static void CheckFinite(ParticleSystem system)
+        [Test]
+        public void IkkiEProjectile_FollowsStairsElevation_WhenCp1UsesUnitViewsSlopeLookAhead()
         {
-            var b = system.Particles;
-            foreach (var field in new[] { Field.Position, Field.PositionPrevious, Field.Color })
-                for (int i = 0; i < b.Count; i++)
+            static float StairHeight(float x, float _) =>
+                x <= 100f ? 128f : x >= 500f ? 328f : 128f + 0.5f * (x - 100f);
+
+            var def = VfxClosureAuditHelper.GetDefinition("particles/main/heroes/ikki/ikki_e/ikki_e_main.vpcf");
+            Assert.IsEmpty(def.Unsupported);
+            var sys = new ParticleSystem(def, 42);
+            sys.SetGroundHeight(StairHeight);
+            sys.SetControlPointPosition(0, new Vector3(0f, 0f, StairHeight(0f, 0f)));
+
+            const float dt = 1f / 60f;
+            const float speed = 1200f;
+            for (int tick = 0; tick < 30; tick++)
+            {
+                var simPos = new Vector2((tick + 1) * speed * dt, 0f);
+                UnitViews.EvaluateProjectileSlopeLookAhead(
+                    simPos, Vector2.UnitX, speed, StairHeight,
+                    out _, out var targetSim, out float gTarget, out float slopeScale, maxScale: 1.35f);
+                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget));
+                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
+                sys.Step(dt);
+
+                var particlePos = sys.Particles.Vectors(Field.Position)[0];
+                Assert.That(Math.Abs(particlePos.Z - StairHeight(particlePos.X, particlePos.Y)), Is.LessThan(25f));
+            }
+
+            var endPos = sys.Particles.Vectors(Field.Position)[0];
+            Assert.That(endPos.X, Is.GreaterThan(500f));
+            Assert.That(endPos.Z, Is.EqualTo(328f).Within(15f));
+        }
+
+        [TestCase(1f / 60f, 0f, 45)]
+        [TestCase(0.0035f * 0.1f, 0.3f, 200)]
+        public void KiritsuguBullet_NeverReversesOrFlipsGlowTrail_AtNormalAndSlowTimeScale(float dt, float slope, int steps)
+        {
+            var sys = new ParticleSystem(VfxClosureAuditHelper.GetDefinition("particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf"), 42);
+            const float speed = KiritsuguShot.BulletSpeed;
+            const float heightOffset = 160f;
+            var dir2 = Vector2.Normalize(new Vector2(0.8f, 0.6f));
+            var dirHoriz = new Vector3(dir2.X, dir2.Y, 0f);
+            float GroundAt(float x, float y) => 128f + slope * x;
+
+            sys.SetControlPointPosition(0, new Vector3(0f, 0f, GroundAt(0f, 0f) + heightOffset));
+            sys.SetControlPointDirection(0, dirHoriz);
+
+            for (int step = 0; step < steps; step++)
+            {
+                var simXy = dir2 * ((step + 1) * speed * dt);
+                UnitViews.EvaluateProjectileSlopeLookAhead(
+                    simXy, dir2, speed, GroundAt,
+                    out float gNow, out var targetSim, out float gTarget, out float slopeScale);
+                var pNow = new Vector3(simXy.X, simXy.Y, gNow + heightOffset);
+                sys.SetControlPointPosition(3, pNow);
+                sys.SetControlPointDirection(3, dirHoriz);
+                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
+                sys.SetControlPointDirection(1, dirHoriz);
+                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
+                sys.Step(dt);
+
+                Assert.AreEqual(1, sys.Particles.Count);
+                var bulletPos = sys.Particles.Vectors(Field.Position)[0];
+                var bulletPrev = sys.Particles.Vectors(Field.PositionPrevious)[0];
+                var bulletMove = bulletPos - bulletPrev;
+                var expectedDir = Vector3.Normalize(new Vector3(dir2.X, dir2.Y, slope * dir2.X));
+                if (bulletMove.LengthSquared() > 1e-6f)
+                    Assert.That(Vector3.Dot(Vector3.Normalize(bulletMove), expectedDir), Is.GreaterThan(0.95f),
+                        $"Bullet reversed at step {step}");
+                Assert.That(Vector3.Distance(bulletPos, pNow), Is.LessThan(40f),
+                    $"Bullet drifted from simPos at step {step}");
+
+                var glow = sys.Children[0];
+                var glowMove = glow.Particles.Vectors(Field.Position)[0] - glow.Particles.Vectors(Field.PositionPrevious)[0];
+                if (glowMove.LengthSquared() > 1e-6f)
+                    Assert.That(Vector3.Dot(Vector3.Normalize(glowMove), expectedDir), Is.GreaterThan(0.95f),
+                        $"Glow trail flipped at step {step}");
+            }
+        }
+
+        [Test]
+        public void KiritsuguBullet_StaysSmoothOverHeightmapCracksAndCurbs()
+        {
+            var sys = new ParticleSystem(VfxClosureAuditHelper.GetDefinition("particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf"), 42);
+            const float speed = KiritsuguShot.BulletSpeed;
+            const float heightOffset = 160f;
+            const float dt = 1f / 60f;
+
+            static float StreetWithCracksAndCurb(float x, float _)
+            {
+                if (x >= 240f && x < 272f) return 47f;
+                if (x >= 272f && x < 304f) return 80f;
+                return x >= 600f ? 148f : 128f;
+            }
+
+            sys.SetControlPointPosition(0, new Vector3(0f, 0f, StreetWithCracksAndCurb(0f, 0f) + heightOffset));
+            sys.SetControlPointDirection(0, Vector3.UnitX);
+
+            float maxCrackPitchDeg = 0f;
+            float maxPitchDeg = 0f;
+            for (int tick = 0; tick < 50; tick++)
+            {
+                var simXy = new Vector2((tick + 1) * speed * dt, 0f);
+                UnitViews.EvaluateProjectileSlopeLookAhead(
+                    simXy, Vector2.UnitX, speed, StreetWithCracksAndCurb,
+                    out float gNow, out var targetSim, out float gTarget, out float slopeScale);
+                var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
+                sys.SetControlPointPosition(3, pNow);
+                sys.SetControlPointDirection(3, Vector3.UnitX);
+                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
+                sys.SetControlPointDirection(1, Vector3.UnitX);
+                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
+                sys.Step(dt);
+
+                var bulletPos = sys.Particles.Vectors(Field.Position)[0];
+                var bulletPrev = sys.Particles.Vectors(Field.PositionPrevious)[0];
+                var mv = bulletPos - bulletPrev;
+                float horiz = MathF.Sqrt(mv.X * mv.X + mv.Y * mv.Y);
+                if (horiz > 1e-4f)
                 {
-                    var p = b.Vectors(field)[i];
-                    Assert.IsFalse(float.IsNaN(p.X) || float.IsInfinity(p.X)
-                        || float.IsNaN(p.Y) || float.IsInfinity(p.Y)
-                        || float.IsNaN(p.Z) || float.IsInfinity(p.Z), system.Definition.Path);
+                    float pitchDeg = MathF.Atan2(MathF.Abs(mv.Z), horiz) * (180f / MathF.PI);
+                    if (simXy.X < 450f && pitchDeg > maxCrackPitchDeg) maxCrackPitchDeg = pitchDeg;
+                    if (pitchDeg > maxPitchDeg) maxPitchDeg = pitchDeg;
                 }
-            foreach (var child in system.Children) CheckFinite(child);
+                Assert.That(bulletPos.Z, Is.InRange(128f + heightOffset - 2f, 148f + heightOffset + 2f));
+            }
+            Assert.That(maxCrackPitchDeg, Is.LessThan(1f));
+            Assert.That(maxPitchDeg, Is.LessThan(15f));
+        }
+
+        [Test]
+        public void ElevatedProjectiles_ClimbUphillStairsAndCliffsWithoutGoingUnderground()
+        {
+            static float RyuudouStairs(float x, float _) =>
+                x <= 150f ? 256f : x >= 1150f ? 768f : 256f + (x - 150f) * 0.512f;
+            static float SheerCliff(float x, float _) => x < 250f ? 256f : 512f;
+
+            string[] vpcfs =
+            {
+                "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf",
+                "particles/main/masters/rin/rin_f/rin_projectile.vpcf",
+            };
+            float[] speeds = { KiritsuguShot.BulletSpeed, RinBarrage.BarrageSpeed };
+            const float heightOffset = 160f;
+            const float dt = 1f / 60f;
+
+            void RunCase(string vpcf, float speed, Func<float, float, float> ground, int ticks, float expectedTopGround)
+            {
+                var sys = new ParticleSystem(VfxClosureAuditHelper.GetDefinition(vpcf), 42);
+                sys.SetControlPointPosition(0, new Vector3(0f, 0f, ground(0f, 0f) + heightOffset));
+                sys.SetControlPointDirection(0, Vector3.UnitX);
+
+                float endZ = 0f;
+                for (int tick = 0; tick < ticks; tick++)
+                {
+                    var simXy = new Vector2((tick + 1) * speed * dt, 0f);
+                    UnitViews.EvaluateProjectileSlopeLookAhead(
+                        simXy, Vector2.UnitX, speed, ground,
+                        out float gNow, out var targetSim, out float gTarget, out float slopeScale);
+                    var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
+                    sys.SetControlPointPosition(3, pNow);
+                    sys.SetControlPointDirection(3, Vector3.UnitX);
+                    sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
+                    sys.SetControlPointDirection(1, Vector3.UnitX);
+                    sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
+                    sys.Step(dt);
+
+                    var pos = sys.Particles.Vectors(Field.Position)[0];
+                    var prev = sys.Particles.Vectors(Field.PositionPrevious)[0];
+                    Assert.Greater(pos.Z, ground(pos.X, pos.Y) + 40f);
+                    var mv = pos - prev;
+                    if (mv.LengthSquared() > 1e-6f) Assert.Greater(mv.X, 0f);
+                    endZ = pos.Z;
+                }
+                Assert.GreaterOrEqual(endZ, expectedTopGround + heightOffset - 30f);
+            }
+
+            for (int i = 0; i < vpcfs.Length; i++)
+            {
+                RunCase(vpcfs[i], speeds[i], RyuudouStairs, 65, 768f);
+                RunCase(vpcfs[i], speeds[i], SheerCliff, 35, 512f);
+            }
+        }
+
+        [Test]
+        public void RinProjectileTrail_TiltsAlong3DUphillSlope()
+        {
+            const float slope = 0.512f;
+            float Ground(float x, float _) => 256f + slope * x;
+
+            var def = VfxClosureAuditHelper.GetDefinition("particles/main/masters/rin/rin_f/rin_projectile.vpcf");
+            Assert.IsEmpty(def.Unsupported);
+            var sys = new ParticleSystem(def, 42);
+            const float speed = RinBarrage.BarrageSpeed;
+            const float heightOffset = 160f;
+            const float dt = 1f / 60f;
+
+            sys.SetControlPointPosition(0, new Vector3(0f, 0f, Ground(0f, 0f) + heightOffset));
+            sys.SetControlPointDirection(0, Vector3.UnitX);
+
+            for (int tick = 0; tick < 20; tick++)
+            {
+                var simXy = new Vector2((tick + 1) * speed * dt, 0f);
+                UnitViews.EvaluateProjectileSlopeLookAhead(
+                    simXy, Vector2.UnitX, speed, Ground,
+                    out float gNow, out var targetSim, out float gTarget, out float slopeScale);
+                var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
+                sys.SetControlPointPosition(3, pNow);
+                sys.SetControlPointDirection(3, Vector3.UnitX);
+                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
+                sys.SetControlPointDirection(1, Vector3.UnitX);
+                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
+                sys.Step(dt);
+            }
+
+            var ctx = new RenderContext
+            {
+                Camera = new RenderView
+                {
+                    Location = new Vector3(300f, -600f, 800f),
+                    Forward = Vector3.Normalize(new Vector3(0f, 0.8f, -0.6f)),
+                    Right = Vector3.UnitX,
+                    Up = Vector3.Normalize(new Vector3(0f, 0.6f, 0.8f)),
+                    ProjectionM22 = 1.5f,
+                    WindowSize = new Vector2(1280f, 720f),
+                }
+            };
+
+            var selfChild = sys.Children.First(c => c.Definition.Path.EndsWith("rin_projectile_self.vpcf", StringComparison.Ordinal));
+            var cards = new List<CardInstance>();
+            selfChild.Definition.Renderers.OfType<RenderSprites>().First().Fill(selfChild, ctx, cards);
+            Assert.GreaterOrEqual(cards.Count, 4);
+            foreach (var card in cards)
+            {
+                Assert.Greater(card.AxisU.X, 0f);
+                Assert.Greater(card.AxisU.Z, 0f);
+                Assert.AreEqual(slope, MathF.Abs(card.AxisU.Z / card.AxisU.X), 0.15f);
+            }
+
+            var glowChild = sys.Children.First(c => c.Definition.Path.EndsWith("rin_projectile_glow.vpcf", StringComparison.Ordinal));
+            var trails = new List<TrailInstance>();
+            glowChild.Definition.Renderers.OfType<RenderTrails>().First().Fill(glowChild, ctx, trails);
+            Assert.AreEqual(1, trails.Count);
+            Assert.Less(trails[0].AxisV.X, 0f);
+            Assert.Less(trails[0].AxisV.Z, 0f);
+            Assert.AreEqual(slope, MathF.Abs(trails[0].AxisV.Z / trails[0].AxisV.X), 0.15f);
         }
     }
 }

@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,8 +28,8 @@ namespace Fbt.View
             if (metadata != null)
                 foreach (var box in metadata.Boxes)
                 {
-                    var bone = all.FirstOrDefault(t => t.name == box.Bone)
-                        ?? all.FirstOrDefault(t => SourceBoneName(t.name) == box.Bone);
+                    var bone = all.FirstOrDefault(t => t.name == box.Bone);
+                    if (bone == null) bone = all.FirstOrDefault(t => SourceBoneName(t.name) == box.Bone);
                     if (bone != null) wanted.Add(bone);
                 }
             var bones = all.Where(wanted.Contains).ToArray();

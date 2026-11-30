@@ -1,76 +1,12 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using MeshStamp = Fbt.Tools.FuyukiMeshStamp;
 
 namespace Fbt.Tools
 {
     public static partial class FuyukiSWParkBuilder
     {
-        internal struct MeshStamp
-        {
-            public Vector3[] Verts;
-            public Vector3[] Norms;
-            public Vector2[] UVs;
-            public int[] Tris;
-
-            public static MeshStamp ExtractSubmeshRegion(Mesh src, int subMesh, Vector3 pivot, Func<Vector3, Vector3, Vector3, bool> triFilter)
-            {
-                if (src == null || subMesh < 0 || subMesh >= src.subMeshCount) return default;
-                var sv = src.vertices; var sn = src.normals; var suv = src.uv;
-                var st = src.GetTriangles(subMesh);
-                bool hasNorm = sn != null && sn.Length == sv.Length;
-                bool hasUv = suv != null && suv.Length == sv.Length;
-                var vOut = new List<Vector3>(); var nOut = new List<Vector3>();
-                var uvOut = new List<Vector2>(); var tOut = new List<int>();
-                var map = new Dictionary<int, int>();
-
-                int MapVert(int idx)
-                {
-                    if (map.TryGetValue(idx, out int mapped)) return mapped;
-                    mapped = vOut.Count; map[idx] = mapped;
-                    vOut.Add(sv[idx] - pivot);
-                    nOut.Add(hasNorm ? sn[idx] : Vector3.up);
-                    uvOut.Add(hasUv ? suv[idx] : Vector2.zero);
-                    return mapped;
-                }
-
-                for (int t = 0; t + 2 < st.Length; t += 3)
-                {
-                    Vector3 a = sv[st[t]], b = sv[st[t + 1]], c = sv[st[t + 2]];
-                    if (!triFilter(a, b, c)) continue;
-                    tOut.Add(MapVert(st[t])); tOut.Add(MapVert(st[t + 1])); tOut.Add(MapVert(st[t + 2]));
-                }
-                return new MeshStamp { Verts = vOut.ToArray(), Norms = nOut.ToArray(), UVs = uvOut.ToArray(), Tris = tOut.ToArray() };
-            }
-
-            public bool IsValid => Tris != null && Tris.Length >= 3;
-
-            public void Stamp(MeshGen dst, Vector3 pos, float yawDeg, Vector3 scale, float tiltDegX = 0f)
-            {
-                if (!IsValid) return;
-                Quaternion rot = Quaternion.Euler(tiltDegX, yawDeg, 0f);
-                Vector3 invScale = new Vector3(
-                    Mathf.Abs(scale.x) > 1e-4f ? 1f / scale.x : 1f,
-                    Mathf.Abs(scale.y) > 1e-4f ? 1f / scale.y : 1f,
-                    Mathf.Abs(scale.z) > 1e-4f ? 1f / scale.z : 1f);
-                bool flipWinding = (scale.x * scale.y * scale.z) < 0f;
-
-                for (int t = 0; t + 2 < Tris.Length; t += 3)
-                {
-                    int i0 = Tris[t], i1 = flipWinding ? Tris[t + 2] : Tris[t + 1], i2 = flipWinding ? Tris[t + 1] : Tris[t + 2];
-                    dst.AddRawTri(
-                        pos + rot * Vector3.Scale(Verts[i0], scale),
-                        pos + rot * Vector3.Scale(Verts[i1], scale),
-                        pos + rot * Vector3.Scale(Verts[i2], scale),
-                        (rot * Vector3.Scale(Norms[i0], invScale)).normalized,
-                        (rot * Vector3.Scale(Norms[i1], invScale)).normalized,
-                        (rot * Vector3.Scale(Norms[i2], invScale)).normalized,
-                        UVs[i0], UVs[i1], UVs[i2]);
-                }
-            }
-        }
-
         internal struct LampTemplates
         {
             public MeshStamp Pole;
@@ -80,7 +16,7 @@ namespace Fbt.Tools
 
         internal static LampTemplates LoadNorthCanalLampTemplates()
         {
-            var riverLib = LoadAssetMeshLookup(RiverMeshesPath);
+            var riverLib = FuyukiDistrictUtils.LoadAssetMeshLookup(RiverMeshesPath);
             if (!riverLib.TryGetValue("River_m372", out var railMesh) || railMesh == null)
             {
                 Debug.LogError("FuyukiSWParkBuilder: missing River_m372 in River_meshes.asset.");
@@ -175,7 +111,7 @@ namespace Fbt.Tools
                 return idx;
             }
 
-            // Created by ChatGPT/Codex: Sutherland-Hodgman exact convex-hole subtraction with zero seam gaps.
+            // Sutherland-Hodgman exact convex-hole subtraction with zero seam gaps.
             public void ClipOutsideConvex(Plane2D[] holePlanes)
             {
                 var inside = new List<ClipVert>(8);
@@ -300,7 +236,7 @@ namespace Fbt.Tools
         internal static Dictionary<string, Mesh> BuildSWCorrectedRoadMeshes(List<Mesh> allMeshes)
         {
             var result = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            var lib = LoadAssetMeshLookup(ArenaMeshesPath);
+            var lib = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
             if (!lib.TryGetValue("ArenaBase_m50", out var asphSrc) || !lib.TryGetValue("ArenaBase_m51", out var walkSrc)
                 || !lib.TryGetValue("ArenaBase_m52", out var curbSrc) || !lib.TryGetValue("ArenaBase_m53", out var markSrc))
             {
@@ -529,7 +465,7 @@ namespace Fbt.Tools
 
         internal static Mesh BuildSWConnectedPolesAndWires(List<Mesh> allMeshes)
         {
-            var lib = LoadAssetMeshLookup(CityDressMeshesPath);
+            var lib = FuyukiDistrictUtils.LoadAssetMeshLookup(CityDressMeshesPath);
             if (!lib.TryGetValue("CityDress_m373", out var src) || src == null)
             {
                 Debug.LogError("FuyukiSWParkBuilder: missing CityDress_m373 in CityDress_meshes.asset.");

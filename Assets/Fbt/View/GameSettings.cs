@@ -167,8 +167,6 @@ namespace Fbt.View
 
         public Key[] SlotKeys => slotKeys;
         public Key AttackMoveKey { get; private set; }
-        public Key MatchMenuKey { get; private set; }
-        public Key SwitchControlKey { get; private set; }
 
         CastMode defaultCastMode;
         public CastMode DefaultCastMode
@@ -494,12 +492,6 @@ namespace Fbt.View
             }
         }
 
-        public bool Shadows
-        {
-            get => shadowQuality > 0;
-            set => ShadowQuality = value ? (shadowQuality > 0 ? shadowQuality : 2) : 0;
-        }
-
         bool ssao;
         public bool Ssao
         {
@@ -529,16 +521,12 @@ namespace Fbt.View
         static int origTextureMipmapLimit;
         static ScriptableRendererFeature ssaoFeature;
         static bool origSsaoActive = true;
-        static Light sunLight;
-        static LightShadowResolution origSunShadowRes = LightShadowResolution.FromQualitySettings;
         static bool hookRegistered;
 
         internal GameSettings(Func<string, int, int> getInt, Action<string, int> setInt, Action saveStore)
-            : this(getInt, setInt, CreateMemoryStringGetter(), null, saveStore)
+            : this(getInt, setInt, null, null, saveStore)
         {
         }
-
-        static Func<string, string, string> CreateMemoryStringGetter() => null;
 
         internal GameSettings(
             Func<string, int, int> getInt,

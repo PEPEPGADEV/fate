@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -536,46 +535,77 @@ namespace Fbt.Core.Tests
         public void RefresherVfx_LoadsAndStepsWithZeroUnsupportedClasses()
         {
             const string path = "particles/items2_fx/refresher.vpcf";
-            var defs = new Dictionary<string, ParticleSystemDefinition>();
-            ParticleSystemDefinition Load(string p)
+            VfxClosureAuditHelper.AssertClosureTexturesAndFields(path, System.Array.Empty<string>());
+            var system = new Fbt.Vfx.ParticleSystem(VfxClosureAuditHelper.GetDefinition(path), 42);
+            system.SetControlPoint(0, ControlPoint.At(new Vector3(0f, 0f, 100f)));
+            int maxParticles = 0;
+            for (int i = 0; i < 60; i++)
             {
-                if (defs.TryGetValue(p, out var found)) return found;
-                Assert.IsTrue(File.Exists(VfxRoot + p + ".txt"), "Missing imported effect: " + p);
-                defs[p] = null;
-                return defs[p] = new ParticleSystemDefinition(p, File.ReadAllText(VfxRoot + p + ".txt"), Load);
+                system.Step(Simulation.TickDt);
+                maxParticles = System.Math.Max(maxParticles, CountFiniteParticles(system));
             }
+            Assert.Greater(maxParticles, 0, "refresher.vpcf + C_INIT_CreateSpiralSphere must emit live finite particles");
+        }
 
-            KvAudit.Enabled = true;
-            try
-            {
-                var system = new Fbt.Vfx.ParticleSystem(Load(path), 42);
-                foreach (var def in defs.Values.Where(d => d != null))
-                {
-                    Assert.IsEmpty(def.Unsupported, def.Path + " unsupported classes");
-                    foreach (Match texture in Regex.Matches(File.ReadAllText(VfxRoot + def.Path + ".txt"), "resource:\"([^\"]+\\.vtex)\""))
-                        Assert.IsTrue(File.Exists(VfxRoot + texture.Groups[1].Value.Replace(".vtex", ".png")), def.Path + " missing tex: " + texture.Value);
-                    foreach (string list in ParticleSystemDefinition.FunctionLists)
-                        foreach (var data in new Kv(def.Source).List(list).OfType<Dictionary<string, object>>())
-                        {
-                            var kv = new Kv(data);
-                            if (!Functions.IsSupported(kv.Str("_class")) || kv.Bool("m_bDisableOperator")) continue;
-                            Assert.IsEmpty(KvAudit.Unread(data).ToArray(), def.Path + " " + kv.Str("_class"));
-                        }
-                }
+        [Test]
+        public void RoundTransition_ClearsProjectilesDelayedSealsIkkiTAndTemporaryModifiers()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, rin) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Rin);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 5f);
+            Run(5.2); // Leave Round 1 Buy-Time
 
-                system.SetControlPoint(0, ControlPoint.At(new Vector3(0f, 0f, 100f)));
-                int maxParticles = 0;
-                for (int i = 0; i < 60; i++)
-                {
-                    system.Step(Simulation.TickDt);
-                    maxParticles = System.Math.Max(maxParticles, CountFiniteParticles(system));
-                }
-                Assert.Greater(maxParticles, 0, "refresher.vpcf + C_INIT_CreateSpiralSphere must emit live finite particles");
-            }
-            finally
-            {
-                KvAudit.Enabled = false;
-            }
+            // Kill enemy hero, step near the end of the 7s defeat confirmation window, then launch active projectiles/stances/seals/buffs.
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Run(6.5);
+            Assert.IsFalse(sim.Rounds.PendingNextRound, "Still inside 7s defeat confirmation window");
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(800f, 0f))));
+            Run(0.1);
+            Assert.Greater(sim.Projectiles.Count, 0);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            Run(0.1);
+            Assert.AreNotEqual(HeavySlashStage.None, IkkiT.Of(ikki).Stage);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, s0).WithMaster()));
+            Assert.Greater(SealDelayedTeleport.Of(rin).PendingRemaining, 0f);
+            sim.ApplyModifier<CombatBoostModifier>(ikki, ikki, 10f);
+
+            // Cross the 7s defeat confirmation threshold -> EndRound + StartRound(Round 2) fire and immediately clean up all transient combat state!
+            Run(0.5);
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.InBuyPhase);
+            Assert.AreEqual(0, sim.Projectiles.Count, "EndRound/StartRound must clear active projectiles");
+            Assert.AreEqual(0f, SealDelayedTeleport.Of(rin).PendingRemaining, 1e-4f, "EndRound/StartRound must cancel delayed Seal Q teleport");
+            Assert.AreEqual(HeavySlashStage.None, IkkiT.Of(ikki).Stage, "EndRound/StartRound must cancel persistent IkkiT stance");
+            Assert.IsNull(CombatBoostModifier.Of(ikki), "EndRound/StartRound must strip temporary combat modifiers");
+        }
+
+        [Test]
+        public void RestartRound_InRound1_SnapsLivingHeroesEndsCombosClearsModifiersAndHealsFull()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (zen, rin) = SpawnPair(0, s0, Loadouts.Zenitsu, Loadouts.Rin);
+            var (ikki, _) = SpawnPair(1, s1, Loadouts.Ikki, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 0f);
+
+            zen.Position = new Vector2(-200f, 300f);
+            zen.Health = 700f;
+            rin.MasterUpgraded = true;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, zen.Position + new Vector2(100f, 0f)).WithMaster()));
+            Assert.IsTrue(RinBarrage.Of(rin).StonesMode);
+            sim.ApplyModifier<StunModifier>(zen, ikki, 4f);
+
+            sim.RestartRound();
+
+            Assert.AreEqual(1, sim.Rounds.RoundNumber);
+            Assert.AreEqual(zen.MaxHealth, zen.Health, 1e-3f);
+            Assert.Less(Vector2.Distance(zen.Position, s0), 1f, "Living hero must snap back to team spawn on RestartRound");
+            Assert.IsFalse(zen.IsStunned, "RestartRound in Round 1 must strip temporary stun/combat modifiers");
+            Assert.AreEqual(MasterState.Parked, rin.MasterState);
+            Assert.IsFalse(RinBarrage.Of(rin).StonesMode, "RinBarrage.CancelActive must clear StonesMode");
         }
 
         static int CountFiniteParticles(Fbt.Vfx.ParticleSystem sys)

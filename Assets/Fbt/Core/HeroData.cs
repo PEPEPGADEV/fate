@@ -10,6 +10,7 @@ namespace Fbt.Core
     {
         static readonly Dictionary<string, Dictionary<string, object>> abilities = new Dictionary<string, Dictionary<string, object>>();
         static readonly Dictionary<string, Dictionary<string, object>> heroes = new Dictionary<string, Dictionary<string, object>>();
+        internal static int Version { get; private set; }
 
         /// <summary>Adds every entry of a "DOTAAbilities", "DOTAHeroes", or "DOTAUnits" file; later files replace same names.</summary>
         public static void Load(string kvText)
@@ -23,6 +24,7 @@ namespace Fbt.Core
                 foreach (var e in entries)
                     if (e.Value is Dictionary<string, object> d) into[e.Key] = d;
             }
+            Version++;
         }
 
         public static bool HasAbility(string name) => abilities.ContainsKey(name);

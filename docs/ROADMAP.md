@@ -21,7 +21,6 @@ docs/STATUS.md.
    renderer; first hero effect draws. Simulation and the spritecard renderers (sprites,
    trails, ropes) then re-ported from VRF in full and checked by the user. Parent
    particles, model renderers and afterimages done (191/355 effects after F-F).
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-12: model/hitbox placement and bone locking, original hitbox import and live hidden poses.
    2026-11-29: zero-alloc `VfxPlayer` worker pool, streaming buffers, commutative batching, and `ViewClock` binding implemented; remaining VRF operators ported on demand per ability (docs/DECISIONS.md).
 6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
@@ -30,35 +29,21 @@ docs/STATUS.md.
    2026-11-10: R book Q/W/E, icons, clips and target orders; book effects are the user's.
    2026-11-10: D passive, independent attack clocks, Dota rings and HUD cooldown.
    2026-11-10: T heavy slash, reaction, preparation slow, delayed second hit and Dota effects.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: F-F boost dash, two moving stages, miss penalty and Dota sword/rope effects.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Dota ability audio for Ikki's current skills, with victim sounds on T and F-F.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu Q, two-hero lobby selection and a choice of training opponents.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu D reserve refill, Q mark finisher and charge HUD.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu W zigzag, local route preview and shared D finisher.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu E charged dash, first-target drag, paired lift and landing finisher.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu F route planning, release blast/preparation, routed Godspeed dash and Dota assets.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-11: Zenitsu R launch, drag-based lift, eight-point circle, final dash and original Dota assets.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-12: Zenitsu T close passes, distant zigzag/final dash, charge pulses and original Dota assets.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-12: Zenitsu G combo, protected flight, rotated edge-to-edge Q, original Dota assets/audio.
    2026-11-27: Fuyuki map port (editable Unity layers, 13 URP shaders, sky presets, scene nav baker) and Core A* pathfinding + obstacle/cliff/boundary enforcement.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-27: Ikki G combo (global time slow, cast push, Q CD reduction, Dota rings/wind/red overlay/audio) and full attacking projectile system (linear/tracking hits, defenses, clashes, book W reflection).
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-27: Masters & Command Seals — Master engine (`MasterCore`), 4 Common Seals + Empowered Seals, all 4 finished Masters (`Loadouts.Kiritsugu`, `Loadouts.Rin`, `Loadouts.Ilyasviel` + `HeraclesCharge`, `Loadouts.Len` + cat/traps/juggle/`LenSwap` decoy) + Master Upgrades, Tab HUD switch + Master status card, F10 Master/upgrade/empowered controls, 16 VRF operators, stock VPK meshes/effects, models and audio.
-   <!-- Created by ChatGPT/Codex. -->
    2026-11-28: Core Rounds & Match Economy — `RoundState` (120 s rounds, `+2500` gold, 12 wins, 7 s defeat confirm, 1200 u / 15 s capture zone, Base/Secret Shop), 6+6 `Unit.Inventory`, Holy Grail shards & 4 boons (`AntiStunModifier`), Hero Relics (gating Ikki G/F-F and Zenitsu F/G), Rin's `ItemId.ZelretchSword`, `MatchActionBroadcast`, `CreateSpiralSphere` + `refresher.vpcf`, HUD panels/hotkeys/rings and `MatchEconomyTests`.
-   <!-- Created by ChatGPT/Codex. -->
-   2026-11-28: Regular Shop Items & Kiritsugu Black Market — 9 Base Shop items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`, `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry` with melee ward attacks & Sentry true sight), `BlackMarketState` 30 s auction + 4 exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka` mine + Bashenan hunter), PvZ trunk `BlackMarketPanel`, 10 VRF operators (`ItemOperators.cs`), 7 stock item models + audio/icons, Ikki/Zenitsu Dota sync (`Simulation.ApplyMagicalDamage`), and `ShopAndBlackMarketTests`.
+   2026-11-28: Regular Shop Items & Kiritsugu Black Market — 9 Base Shop items (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`, `ItemId.VanishStep`, `ItemId.TohsakaTokiomi`, `ItemId.Bat`, `ItemId.Kawarimi`, `ItemId.WardObserver`, `ItemId.WardSentry` with melee ward attacks & Sentry true sight), `BlackMarketState` 30 s auction + 4 exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlackMarketGuard`, `ItemId.Strashilka` mine + Bashenan hunter), PvZ trunk `BlackMarketPanel`, 10 VRF operators (`SnapshotFunctions.cs`, `OperatorsControlPoint.cs`), 7 stock item models + audio/icons, Ikki/Zenitsu Dota sync (`Simulation.ApplyMagicalDamage`), and `ShopAndBlackMarketTests`.
    2026-11-29: Lobby/Draft (`LobbyPhase`), 5 s pre-round Buy-Time (`RoundState.InBuyPhase`), DDA Fog of War (`FogOfWarView`) & `ScoreboardPanel`, F10 Smart Dummy (`TrainingDummyState`) & Hitboxes (`GameNet.ShowHitboxes`), LMB unit inspection, and hero melee auto-attack.
    Ikki, Zenitsu, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop, Black Market, Lobby/Draft, Buy-Time, Fog of War, and Smart Dummy/Hitboxes are ported; third hero (Nanaya) and live Play Mode feel check remain.
 7. [x] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).

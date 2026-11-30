@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using UnityEngine;
 
 namespace Fbt.View

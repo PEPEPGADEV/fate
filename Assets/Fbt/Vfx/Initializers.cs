@@ -4,100 +4,34 @@ using System.Numerics;
 
 namespace Fbt.Vfx
 {
-    // Initializers, ported from Source2Viewer (ValveResourceFormat/Particles/Initializers, MIT) file by
-    // file. VRF splits long batches into SIMD blocks with their own random streams; one path is
-    // ported (the per-particle one), which changes only which random numbers are drawn.
-
-    static class Init
+    /// <summary>VRF RangeSampler: per-component random, or an evenly distributed (Halton) sequence.</summary>
+    internal sealed class RangeSampler
     {
-        public static Vector3 SafeNormalize(Vector3 v) => v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : Vector3.Zero;
+        readonly bool even;
+        readonly int seed = -1;
 
-        /// <summary>VRF EntityTransformHelper.EulerAnglesToRotationMatrix (pitch, yaw, roll in degrees).</summary>
-        public static Matrix4x4 Euler(Vector3 pitchYawRoll)
+        public RangeSampler(Kv kv)
         {
-            var r = pitchYawRoll * (MathF.PI / 180f);
-            return Matrix4x4.CreateRotationX(r.Z) * Matrix4x4.CreateRotationY(r.X) * Matrix4x4.CreateRotationZ(r.Y);
+            if (!kv.Has("m_randomnessParameters")) return;
+            var p = kv.Sub("m_randomnessParameters");
+            even = p.Bool("m_bDistributeEvenly");
+            seed = p.Int("m_nSeed", -1);
         }
 
-        /// <summary>
-        /// VRF TransformOrientationMath.Compute: a transform's rotation (+ offset in degrees: pitch, yaw, roll
-        /// = X, Y, Z added to the angles, or Y, Z, X composed as a quaternion) as radians and forward.
-        /// </summary>
-        public static (Vector3 Angles, Vector3 Forward) Orientation(Matrix4x4 transform, Vector3 offset, bool useQuat)
+        public Vector3 Between(ParticleSystem s, int spawnIndex, Vector3 min, Vector3 max)
         {
-            var rotation = Quaternion.CreateFromRotationMatrix(transform);
-            if (useQuat)
-            {
-                var final = rotation * EulerQuaternion(new Vector3(offset.Y, offset.Z, offset.X));
-                return (ToEulerAngles(final) * (MathF.PI / 180f), Vector3.Transform(Vector3.UnitX, final));
-            }
-            var angles = ToEulerAngles(rotation) + offset;
-            var r = angles * (MathF.PI / 180f);
-            return (r, new Vector3(MathF.Cos(r.X) * MathF.Cos(r.Y), MathF.Cos(r.X) * MathF.Sin(r.Y), -MathF.Sin(r.X)));
+            if (!even)
+                return new Vector3(s.Random.Between(min.X, max.X), s.Random.Between(min.Y, max.Y), s.Random.Between(min.Z, max.Z));
+            int start = seed < 0 ? seed + s.Random.Seed : seed;
+            int sample = (start + spawnIndex) & 0x7FFFFFFF;
+            return min + (max - min) * new Vector3(RadicalInverse(sample, 2), RadicalInverse(sample, 3), RadicalInverse(sample, 5));
         }
 
-        /// <summary>VRF EntityTransformHelper.EulerAnglesToQuaternion (degrees).</summary>
-        public static Quaternion EulerQuaternion(Vector3 pyr)
+        static float RadicalInverse(int n, int b)
         {
-            float sp = MathF.Sin(pyr.X * MathF.PI / 360f), cp = MathF.Cos(pyr.X * MathF.PI / 360f);
-            float sy = MathF.Sin(pyr.Y * MathF.PI / 360f), cy = MathF.Cos(pyr.Y * MathF.PI / 360f);
-            float sr = MathF.Sin(pyr.Z * MathF.PI / 360f), cr = MathF.Cos(pyr.Z * MathF.PI / 360f);
-            return new Quaternion(sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy);
-        }
-
-        /// <summary>VRF EntityTransformHelper.ToEulerAngles: pitch, yaw, roll in degrees, gimbal lock into yaw.</summary>
-        internal static Vector3 ToEulerAngles(Quaternion q)
-        {
-            float fx = 1 - 2 * (q.Y * q.Y + q.Z * q.Z), fy = 2 * (q.X * q.Y + q.W * q.Z), fz = 2 * (q.X * q.Z - q.W * q.Y);
-            float xy = MathF.Sqrt(fx * fx + fy * fy);
-            var a = new Vector3(MathF.Atan2(-fz, xy), 0f, 0f);
-            if (xy > 0.001f)
-            {
-                a.Y = MathF.Atan2(fy, fx);
-                a.Z = MathF.Atan2(2 * (q.Y * q.Z + q.W * q.X), 1 - 2 * (q.X * q.X + q.Y * q.Y));
-            }
-            else a.Y = MathF.Atan2(-(2 * (q.X * q.Y - q.W * q.Z)), 1 - 2 * (q.X * q.X + q.Z * q.Z));
-            return a * (180f / MathF.PI);
-        }
-
-        /// <summary>VRF ParticleFieldExtensions.ApplySetMethod (initializers: initial and current are the same value).</summary>
-        public static float Set(string method, float value, float initial, float current, float dt) => method switch
-        {
-            "PARTICLE_SET_SCALE_INITIAL_VALUE" => value * initial,
-            "PARTICLE_SET_ADD_TO_INITIAL_VALUE" => value + initial,
-            "PARTICLE_SET_SCALE_CURRENT_VALUE" => value * current,
-            "PARTICLE_SET_ADD_TO_CURRENT_VALUE" => value + current,
-            "PARTICLE_SET_RAMP_CURRENT_VALUE" => current + value * dt,
-            _ => value,
-        };
-
-        /// <summary>VRF RangeSampler: per-component random, or an evenly distributed (Halton) sequence.</summary>
-        public sealed class RangeSampler
-        {
-            readonly bool even;
-            readonly int seed = -1;
-            public RangeSampler(Kv kv)
-            {
-                if (!kv.Has("m_randomnessParameters")) return;
-                var p = kv.Sub("m_randomnessParameters");
-                even = p.Bool("m_bDistributeEvenly");
-                seed = p.Int("m_nSeed", -1);
-            }
-
-            public Vector3 Between(ParticleSystem s, int spawnIndex, Vector3 min, Vector3 max)
-            {
-                if (!even) return new Vector3(s.Random.Between(min.X, max.X), s.Random.Between(min.Y, max.Y), s.Random.Between(min.Z, max.Z));
-                int start = seed < 0 ? seed + s.Random.Seed : seed;
-                int sample = (start + spawnIndex) & 0x7FFFFFFF;
-                return min + (max - min) * new Vector3(RadicalInverse(sample, 2), RadicalInverse(sample, 3), RadicalInverse(sample, 5));
-            }
-
-            static float RadicalInverse(int n, int b)
-            {
-                float inv = 1f / b, f = inv, r = 0f;
-                for (; n > 0; n /= b, f *= inv) r += (n % b) * f;
-                return r;
-            }
+            float inv = 1f / b, f = inv, r = 0f;
+            for (; n > 0; n /= b, f *= inv) r += (n % b) * f;
+            return r;
         }
     }
 
@@ -108,17 +42,14 @@ namespace Fbt.Vfx
         readonly VectorInput localSpeedMin, localSpeedMax, distanceBias;
         readonly float speedRandExp;
         readonly Vector3 biasAbs;
-        readonly bool localCoords;
+        readonly bool localCoords, legacy;
         readonly Field output, velocity;
-        // Created by ChatGPT/Codex: legacy sphere fields are upgraded as in VRF's vpcf26/49/61 steps.
-        readonly bool legacy;
         readonly int scaleCp = -1;
-        internal int ScaleControlPoint => scaleCp;
+        internal override int ScaleControlPoint => scaleCp;
 
         public CreateWithinSphereTransform(Kv kv, bool legacy = false) : base(kv)
         {
             transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
-            // Created by ChatGPT/Codex.
             this.legacy = legacy;
             if (legacy)
             {
@@ -162,6 +93,7 @@ namespace Fbt.Vfx
             var outputs = Fields.IsVector(output) ? b.Vectors(output) : null;
             var velocities = writesVelocity && Fields.IsVector(velocity) ? b.Vectors(velocity) : null;
             var previous = writesVelocity && output == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
+            var scale = scaleCp >= 0 ? s.ControlPoint(scaleCp).Position : Vector3.One;
             for (int i = first; i < b.Count; i++)
             {
                 var random = s.Random.InUnitBall(out float radiusFraction);
@@ -169,23 +101,20 @@ namespace Fbt.Vfx
                 if (biasAbs.Y != 0f) random.Y = MathF.Abs(random.Y);
                 if (biasAbs.Z != 0f) random.Z = MathF.Abs(random.Z);
                 var bias = distanceBias.Eval(s, i);
-                var direction = Init.SafeNormalize(random * bias);
+                var direction = PMath.SafeNormalize(random * bias);
                 var t = transform.AtTime(s, created[i]);
-                if (localCoords && (bias != Vector3.One || biasAbs != Vector3.Zero)) direction = Vector3.TransformNormal(direction, t);
-                // Created by ChatGPT/Codex: the old scale CP independently scales radius, speed and local velocity.
-                var scale = scaleCp >= 0 ? s.ControlPoint(scaleCp).Position : Vector3.One;
-                float distance = Functions.Lerp(radiusMin.Eval(s, i), radiusMax.Eval(s, i), radiusFraction) * scale.X;
+                if (localCoords && (bias != Vector3.One || biasAbs != Vector3.Zero))
+                    direction = Vector3.TransformNormal(direction, t);
+                float distance = PMath.Lerp(radiusMin.Eval(s, i), radiusMax.Eval(s, i), radiusFraction) * scale.X;
                 var world = t.Translation + direction * distance;
                 if (outputs != null) outputs[i] = world;
                 if (!writesVelocity) continue;
 
                 float u = s.Random.Next01();
                 float exp = u > 0f || speedRandExp >= 0f ? MathF.Pow(u, speedRandExp) : 1f;
-                float speed = Functions.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), exp) * scale.Y;
+                float speed = PMath.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), exp) * scale.Y;
                 Vector3 lmin = localSpeedMin.Eval(s, i), lmax = localSpeedMax.Eval(s, i);
-                var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z));
-                // Created by ChatGPT/Codex: vpcf62 reverses the old local Y convention (applies to vpcf <= 61).
-                local *= scale.Z;
+                var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z)) * scale.Z;
                 if (legacy || s.Definition.FormatVersion <= 61) local.Y = -local.Y;
                 var v = -(direction * speed) - Vector3.TransformNormal(local, t);
                 if (velocity == Field.PositionPrevious) v *= s.PreviousStep;
@@ -200,17 +129,16 @@ namespace Fbt.Vfx
         readonly VectorInput min, max;
         readonly TransformInput transform;
         readonly bool localCoords, proportional;
-        readonly Init.RangeSampler sampler;
+        readonly RangeSampler sampler;
 
         public PositionOffset(Kv kv) : base(kv)
         {
             min = kv.VectorInput("m_OffsetMin", Vector3.Zero);
             max = kv.VectorInput("m_OffsetMax", Vector3.Zero);
-            // Created by ChatGPT/Codex: vpcf49's CP becomes the fallback transform (VRF vpcf49→50).
             transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nControlPointNumber")), true));
             localCoords = kv.Bool("m_bLocalCoords");
             proportional = kv.Bool("m_bProportional");
-            sampler = new Init.RangeSampler(kv);
+            sampler = new RangeSampler(kv);
         }
 
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
@@ -258,20 +186,19 @@ namespace Fbt.Vfx
                 for (int i = first; i < b.Count; i++)
                 {
                     float current = vs[i].X;
-                    vs[i].X = Functions.Lerp(current, Init.Set(method, value.Eval(s, i), current, current, s.FrameTime), strength.Eval(s, i));
+                    vs[i].X = PMath.Lerp(current, PMath.SetMethod(method, value.Eval(s, i), current, current, s.FrameTime), strength.Eval(s, i));
                 }
                 return;
             }
             if (!Fields.IsScalar(output)) return;
-            // Angles are authored in degrees; the scaling methods take a unitless multiplier.
             bool angle = Fields.IsAngle(output) && method != "PARTICLE_SET_SCALE_INITIAL_VALUE" && method != "PARTICLE_SET_SCALE_CURRENT_VALUE";
             var o = b.Floats(output);
             for (int i = first; i < b.Count; i++)
             {
                 float v = value.Eval(s, i);
-                if (angle) v = Functions.Deg(v);
+                if (angle) v = PMath.Deg(v);
                 float current = o[i];
-                float result = Functions.Lerp(current, Init.Set(method, v, current, current, s.FrameTime), strength.Eval(s, i));
+                float result = PMath.Lerp(current, PMath.SetMethod(method, v, current, current, s.FrameTime), strength.Eval(s, i));
                 o[i] = Fields.IsInteger(output) ? (int)result : result;
             }
         }
@@ -306,8 +233,8 @@ namespace Fbt.Vfx
             for (int i = first; i < b.Count; i++)
             {
                 var current = vs[i];
-                var v = Functions.ApplyVec(method, value.Eval(s, i), current, current, s.FrameTime);
-                if (normalize) v = Init.SafeNormalize(v);
+                var v = PMath.ApplyVec(method, value.Eval(s, i), current, current, s.FrameTime);
+                if (normalize) v = PMath.SafeNormalize(v);
                 vs[i] = v;
                 if (writesPrevious) prev[i] = v;
             }
@@ -333,7 +260,6 @@ namespace Fbt.Vfx
             output = kv.Field("m_nFieldOutput", Field.Color);
             kv.Ignore("m_nTintCP", "where the ambient light is sampled; it is uniform here");
             kv.Ignore("m_flUpdateThreshold", "re-sample distance for the ambient light; it is uniform here");
-            // VRF LightTint with VRF's unlit ambient (white): the light in bytes, clamped to the tint range.
             var light = new Vector3(255f);
             tint = Vector3.Max(Vector3.Min(light, Round255(tintMax)), Round255(tintMin)) * (amplification / 255f);
         }
@@ -353,7 +279,6 @@ namespace Fbt.Vfx
             }
         }
 
-        /// <summary>VRF ParticleColorBlendMode.Blend.</summary>
         Vector3 Blend(Vector3 color, Vector3 t) => tintBlend switch
         {
             "PARTICLEBLEND_OVERLAY" => new Vector3(Overlay(color.X, t.X), Overlay(color.Y, t.Y), Overlay(color.Z, t.Z)),
@@ -387,7 +312,13 @@ namespace Fbt.Vfx
         readonly bool shuffle, linear;
         readonly (int sequence, float weight)[] weighted = Array.Empty<(int, float)>();
         readonly float totalWeight;
-        sealed class State { public bool Init; public int Next, WeightedCursor; public readonly int[] Table = new int[TableSize]; }
+        sealed class State : IReusableState
+        {
+            public bool Init;
+            public int Next, WeightedCursor;
+            public readonly int[] Table = new int[TableSize];
+            public void Reset() { Init = false; Next = WeightedCursor = 0; Array.Clear(Table, 0, Table.Length); }
+        }
 
         public RandomSequence(Kv kv) : base(kv)
         {
@@ -484,12 +415,25 @@ namespace Fbt.Vfx
         static void Set(State st, int seq, int value) { if ((uint)seq < TableSize) st.Table[seq] = value; }
     }
 
+    sealed class RandomSecondSequence : Initializer
+    {
+        readonly int min, max;
+        public RandomSecondSequence(Kv kv) : base(kv) { min = kv.Int("m_nSequenceMin"); max = kv.Int("m_nSequenceMax"); }
+        public override ulong WrittenFields => Mask(Field.SecondSequenceNumber);
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var values = s.Particles.Floats(Field.SecondSequenceNumber);
+            for (int i = first; i < s.Particles.Count; i++)
+                values[i] = max >= min ? min + s.Random.NextIndex(max - min + 1) : min;
+        }
+    }
+
     sealed class RingWave : Initializer
     {
         readonly bool even, xyOnly;
         readonly FloatInput radius, thickness, perOrbit, speedMin, speedMax, roll, pitch, yaw;
         readonly TransformInput transform;
-        sealed class State { public uint Orbit; }
+        sealed class State : IReusableState { public uint Orbit; public void Reset() => Orbit = 0; }
 
         public RingWave(Kv kv) : base(kv)
         {
@@ -525,13 +469,12 @@ namespace Fbt.Vfx
                 var t = transform.AtTime(s, created[i]);
                 st.Orbit++;
                 float angle = even
-                    ? st.Orbit * (2f * MathF.PI / Math.Max(1f, orbit == -1f ? active : orbit))
-                    : st.Orbit * (s.Random.Next01() * 2f * MathF.PI);
+                    ? st.Orbit * (PMath.Tau / Math.Max(1f, orbit == -1f ? active : orbit))
+                    : st.Orbit * (s.Random.Next01() * PMath.Tau);
                 var ring = Vector3.TransformNormal(new Vector3(r * MathF.Cos(angle), r * MathF.Sin(angle), 0f),
-                    Init.Euler(new Vector3(pitch.Eval(s, i), yaw.Eval(s, i), roll.Eval(s, i))));
+                    PMath.EulerMatrix(new Vector3(pitch.Eval(s, i), yaw.Eval(s, i), roll.Eval(s, i))));
                 var p = Vector3.Transform(ring + thicknessOffset, t);
-                // Speed pushes outward along the line from the transform to where the particle landed.
-                var outward = Init.SafeNormalize(p - t.Translation);
+                var outward = PMath.SafeNormalize(p - t.Translation);
                 float speed = s.Random.Between(speedMin.Eval(s, i), speedMax.Eval(s, i));
                 var before = p - outward * (speed * s.PreviousStep);
                 if (xyOnly) before.Z = p.Z;
@@ -547,7 +490,7 @@ namespace Fbt.Vfx
         readonly FloatInput speedMin, speedMax;
         readonly int cp;
         readonly bool ignoreDt;
-        readonly Init.RangeSampler sampler;
+        readonly RangeSampler sampler;
 
         public VelocityRandom(Kv kv) : base(kv)
         {
@@ -557,7 +500,7 @@ namespace Fbt.Vfx
             speedMax = kv.FloatInput("m_fSpeedMax", 0f);
             cp = Math.Clamp(kv.Int("m_nControlPointNumber"), 0, ParticleSystem.MaxControlPoints - 1);
             ignoreDt = kv.Bool("m_bIgnoreDT");
-            sampler = new Init.RangeSampler(kv);
+            sampler = new RangeSampler(kv);
         }
 
         public override ulong WrittenFields => Mask(Field.PositionPrevious);
@@ -579,9 +522,33 @@ namespace Fbt.Vfx
                 }
                 float smin = speedMin.Eval(s, i), smax = speedMax.Eval(s, i);
                 if (smin != 0f || smax != 0f)
-                    v += Init.SafeNormalize(s.Random.InUnitBall(out _)) * s.Random.Between(smin, smax);
+                    v += PMath.SafeNormalize(s.Random.InUnitBall(out _)) * s.Random.Between(smin, smax);
                 prev[i] -= ignoreDt ? v : v * s.PreviousStep;
             }
+        }
+    }
+
+    sealed class InheritVelocity : Initializer
+    {
+        readonly int cp;
+        readonly float velocityScale;
+
+        public InheritVelocity(Kv kv) : base(kv)
+        {
+            cp = Math.Clamp(kv.Int("m_nControlPointNumber"), 0, ParticleSystem.MaxControlPoints - 1);
+            velocityScale = kv.Float("m_flVelocityScale", 1f);
+        }
+
+        public override ulong WrittenFields => Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (s.FrameTime <= 0f) return;
+            var step = (s.ControlPoint(cp).Position - s.PreviousControlPoint(cp).Position) * (s.PreviousStep / s.FrameTime);
+            if (step.LengthSquared() >= 10000f) return;
+            var scaled = step * velocityScale;
+            var prev = s.Particles.Vectors(Field.PositionPrevious);
+            for (int i = first; i < s.Particles.Count; i++) prev[i] -= scaled;
         }
     }
 }

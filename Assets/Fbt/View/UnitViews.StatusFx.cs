@@ -50,8 +50,9 @@ namespace Fbt.View
         Material GetSelectionRingMaterial()
         {
             if (selectionRingMaterial != null) return selectionRingMaterial;
-            var shader = Resources.Load<Shader>("SelectionRing") ?? Shader.Find("Fbt/SelectionRing")
-                ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var shader = Resources.Load<Shader>("SelectionRing");
+            if (shader == null) shader = Shader.Find("Fbt/SelectionRing");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
             selectionRingMaterial = new Material(shader) { name = "SelectionRing" };
             return selectionRingMaterial;
         }
@@ -114,10 +115,11 @@ namespace Fbt.View
 
         bool HasActiveBoneEffects(Entry e, int entryIndex)
         {
-            if ((e.BoostDashSword != null && e.BoostDashSword.IsAlive)
-                || (e.IkkiFCastHand != null && e.IkkiFCastHand.IsAlive)
-                || (e.IkkiBoostLeftHand != null && e.IkkiBoostLeftHand.IsAlive)
-                || (e.IkkiBoostRightHand != null && e.IkkiBoostRightHand.IsAlive))
+            if (e.LoadoutView is IkkiLoadoutView ik
+                && ((ik.BoostDashSword != null && ik.BoostDashSword.IsAlive)
+                    || (ik.IkkiFCastHand != null && ik.IkkiFCastHand.IsAlive)
+                    || (ik.IkkiBoostLeftHand != null && ik.IkkiBoostLeftHand.IsAlive)
+                    || (ik.IkkiBoostRightHand != null && ik.IkkiBoostRightHand.IsAlive)))
                 return true;
             for (int i = 0; i < timedEffects.Count; i++)
             {
@@ -139,9 +141,10 @@ namespace Fbt.View
             if (resetActive) e.HitFlashRemaining = 0f;
         }
 
-        void CollectUnitStatusFx(Entry e, Unit unit, bool hidden, bool downedMaster)
+        void CollectUnitStatusFx(Entry e, Unit unit, bool hidden, bool downedMaster, bool worldPaused)
         {
-            e.HitFlashRemaining = Mathf.Max(0f, e.HitFlashRemaining - Time.unscaledDeltaTime);
+            if (!worldPaused)
+                e.HitFlashRemaining = Mathf.Max(0f, e.HitFlashRemaining - Time.unscaledDeltaTime);
 
             if ((unit.LastDamagedTick < 0 && e.SeenDamagedTick >= 0) || e.SeenDamagedTick - unit.LastDamagedTick > 30)
                 e.SeenDamagedTick = unit.LastDamagedTick;
@@ -216,46 +219,21 @@ namespace Fbt.View
         static void UpdateStunFx(Entry e, Unit unit, bool hidden, bool downedMaster)
         {
             bool stunned = !hidden && !e.MeshHidden && unit.IsAlive && !downedMaster && unit.IsStunned;
-            if (stunned)
-            {
-                // vfx_stun places its orbit halo +35 Source units (+0.35 m) above CP0; anchor CP0 at head top so it sits at HeadHeight (PATTACH_OVERHEAD_FOLLOW).
-                var overhead = e.Transform.position + Vector3.up * (e.HeadHeight - 0.35f);
-                if (e.StunFx == null || !e.StunFx.IsAlive)
-                {
-                    e.StunFx = VfxPlayer.Play(AbilityVisual.StunEffect, overhead, Quaternion.identity);
-                    e.StunFx?.BindClock(unit.Id);
-                }
-                if (e.StunFx != null)
-                    e.StunFx.SetControlPoint(0, overhead, Quaternion.identity);
-            }
-            else if (e.StunFx != null)
-            {
-                if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster) e.StunFx.Destroy();
-                else e.StunFx.Stop();
-                e.StunFx = null;
-            }
+            var overhead = e.Transform.position + Vector3.up * (e.HeadHeight - 0.35f);
+            SyncLoopEffect(ref e.StunFx, stunned, AbilityVisual.StunEffect, unit.Id, overhead, Quaternion.identity,
+                destroyOnEnd: hidden || e.MeshHidden || !unit.IsAlive || downedMaster);
         }
 
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
             e.CurrentUnit = null;
             if (e.Audio != null) e.Audio.Stop();
-            ClearPassive(e);
-            ClearIkkiCombatBoost(e);
-            e.TCastVortex?.Destroy(); e.TCastVortex = null; e.TGhostRemaining = 0;
-            e.IkkiSwordRibbon?.Destroy(); e.IkkiSwordRibbon = null;
-            ClearZenitsuEffect(e);
-            e.BoostDashSword?.Destroy(); e.BoostDashSword = null;
+            e.LoadoutView?.Cleanup(this, e, id, dropTimed);
+            e.TGhostRemaining = 0;
+            e.TStage = HeavySlashStage.None;
             e.BoostFx?.Destroy(); e.BoostFx = null;
-            e.IkkiComboRings?.Destroy(); e.IkkiComboRings = null;
-            e.IkkiComboOverlay?.Destroy(); e.IkkiComboOverlay = null;
-            e.SealQPreview?.Destroy(); e.SealQPreview = null;
             e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
             e.StunFx?.Destroy(); e.StunFx = null;
-            e.IlyaCastFx?.Destroy(); e.IlyaCastFx = null;
-            e.HeraclesAppearFx?.Destroy(); e.HeraclesAppearFx = null;
-            e.HeraclesRoarFx?.Destroy(); e.HeraclesRoarFx = null;
-            e.HeraclesChargeFx?.Destroy(); e.HeraclesChargeFx = null;
             e.GuardCharmFx?.Destroy(); e.GuardCharmFx = null;
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
@@ -276,25 +254,16 @@ namespace Fbt.View
             e.VanishFadeAlpha = 1f;
             e.StealthDimmed = false;
             e.HitFlashRemaining = 0f;
-            e.KiritsuguHideRemaining = 0f;
-            e.SeenRinAnimCycle = -1;
-            e.IkkiComboCasting = false;
-            if (e.IkkiComboMusicStarted)
-            {
-                if (e.ComboMusic != null) e.ComboMusic.Stop();
-                e.IkkiComboMusicStarted = false;
-            }
             e.ActionRemaining = 0f;
             e.ActionBaseRate = 1f;
             e.PlayOutRate = -1f;
-            e.PlayingOut = false;
             if (dropTimed)
             {
                 HideIkkiAfterimagesFor(id);
                 for (int i = follows.Count - 1; i >= 0; i--)
                     if (follows[i].at == e.Transform) { follows[i].effect?.Destroy(); follows.RemoveAt(i); }
                 for (int i = timedEffects.Count - 1; i >= 0; i--)
-                    if (timedEffects[i].TargetId == id || (timedEffects[i].Attachment != null && timedEffects[i].Attachment.IsChildOf(e.Transform)))
+                    if (timedEffects[i].TargetId == id || (timedEffects[i].Attachment != null && e.Transform != null && timedEffects[i].Attachment.IsChildOf(e.Transform)))
                     {
                         timedEffects[i].Effect.Destroy();
                         timedEffects.RemoveAt(i);
@@ -302,7 +271,6 @@ namespace Fbt.View
             }
         }
 
-        // A new connection starts a new world: drop state from the old one.
         void Bind(ClientPrediction client)
         {
             if (client == boundClient && (client?.OwnUnitId ?? -1) == boundUnitId) return;
@@ -320,7 +288,6 @@ namespace Fbt.View
             remoteProjectiles.Clear();
             foreach (var f in follows) f.effect?.Destroy();
             follows.Clear();
-            // Created by ChatGPT/Codex: one-shots and effects cannot survive a disconnected or rebound world.
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
@@ -337,7 +304,14 @@ namespace Fbt.View
             HideAllIkkiAfterimages();
         }
 
-        // Created by ChatGPT/Codex: instantiate the asset for this loadout once per drawn unit.
+        static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
+        {
+            Loadouts.Ikki => new IkkiLoadoutView(),
+            Loadouts.Zenitsu => new ZenitsuLoadoutView(),
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+            _ => null,
+        };
+
         Entry Create(int id, string loadout, GameObject modelPrefab)
         {
             var prefab = modelPrefab != null ? modelPrefab : unitModel;
@@ -347,9 +321,8 @@ namespace Fbt.View
             var anim = go.GetComponent<Animation>();
             var renderers = go.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
-            if (anim?.clip != null) bg.ApplyAt(anim.clip, 0f);
+            if (anim != null && anim.clip != null) bg.ApplyAt(anim.clip, 0f);
 
-            // Ground selection ring: hollow MOBA ring aligned to local terrain slope.
             var ring = new GameObject("Ring");
             ring.transform.SetParent(go.transform, false);
             ring.transform.localPosition = new Vector3(0f, 0.045f, 0f);
@@ -360,10 +333,11 @@ namespace Fbt.View
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ringRenderer.receiveShadows = false;
 
-            // Casts from before this client joined are not replayed: Resync marks them seen from the world it is drawn from.
+            var loadoutView = CreateLoadoutView(loadout);
             var entry = new Entry
             {
                 Loadout = loadout,
+                LoadoutView = loadoutView,
                 ModelPrefab = prefab,
                 Transform = go.transform,
                 Animation = anim,
@@ -379,7 +353,6 @@ namespace Fbt.View
             {
                 if (renderers[r] == null || renderers[r] == ringRenderer || !renderers[r].enabled) continue;
                 var b = renderers[r].bounds;
-                // Ignore Blender 100x-scaled rootBone SMR world bounds (e.g. rin2.fbx, iliya.fbx) and fall back to skeleton height.
                 if (b.size.sqrMagnitude > 0.001f && b.size.y <= 5f)
                     maxTop = Mathf.Max(maxTop, b.max.y);
             }
@@ -393,43 +366,45 @@ namespace Fbt.View
             }
             entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
             if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
+            if (precachedLoadouts.Add("__items")) VfxPlayer.Precache(ItemVisual.Effects);
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
                 if (loadout == Loadouts.Ikki) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
             }
-            // Created by ChatGPT/Codex: hidden dash/flight meshes still need an evaluated skeleton for particle attachments.
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
-            // Created by ChatGPT/Codex: keep 3D cues + bullet-time low-pass isolated from 2D combo music on the root.
             var audioGo = new GameObject("Audio");
             audioGo.transform.SetParent(go.transform, false);
-            var audio = audioGo.AddComponent<AudioSource>();
-            audio.playOnAwake = false;
-            audio.spatialBlend = 1f;
-            audio.dopplerLevel = 0f;
-            audio.rolloffMode = AudioRolloffMode.Linear;
-            audio.minDistance = 12f;
-            audio.maxDistance = 95f;
+            entry.Audio = AddAudioSource(audioGo, spatial: true);
             var lowPass = audioGo.AddComponent<AudioLowPassFilter>();
             lowPass.cutoffFrequency = 22000f;
             lowPass.lowpassResonanceQ = 1.15f;
             lowPass.enabled = false;
-            entry.Audio = audio;
             entry.AudioLowPass = lowPass;
-            // Created by ChatGPT/Codex: these named attachments are imported from the hero's vmdl.
+
+            var ik = loadoutView as IkkiLoadoutView;
+            var zk = loadoutView as ZenitsuLoadoutView;
+            var mv = loadoutView as MasterLoadoutView;
             foreach (var at in go.GetComponentsInChildren<Transform>(true))
             {
-                if (at.name == "attach_sword") entry.Sword = at;
-                // Created by ChatGPT/Codex: F-F attaches to the sword tip; T uses attach_sword.
-                if (at.name == "attach_sword1") entry.SwordTip = at;
                 if (at.name == "attach_hitloc") entry.HitLocation = at;
-                // Created by ChatGPT/Codex.
-                if (at.name == "attach_breath") entry.Breath = at;
-                if (at.name == "attach_gun") entry.Gun = at;
-                if (at.name == "attach_hand_hit") entry.HandHit = at;
-                if (at.name == "bone_016" || (at.name == "bone_010" && entry.RightHand == null)) entry.RightHand = at;
-                if (at.name == "bone_025" || (at.name == "bone_020" && entry.LeftHand == null)) entry.LeftHand = at;
+                if (ik != null)
+                {
+                    if (at.name == "attach_sword") ik.Sword = at;
+                    if (at.name == "attach_sword1") ik.SwordTip = at;
+                    if (at.name == "bone_016" || (at.name == "bone_010" && ik.RightHand == null)) ik.RightHand = at;
+                    if (at.name == "bone_025" || (at.name == "bone_020" && ik.LeftHand == null)) ik.LeftHand = at;
+                }
+                else if (zk != null)
+                {
+                    if (at.name == "attach_breath") zk.Breath = at;
+                }
+                else if (mv != null)
+                {
+                    if (at.name == "attach_gun") mv.Gun = at;
+                    if (at.name == "attach_hand_hit") mv.HandHit = at;
+                }
             }
             return entry;
         }

@@ -1,4 +1,4 @@
-// Created by ChatGPT/Codex. Ability entries copied from the FBT Dota addon.
+// Ability entries copied from the FBT Dota addon.
 "DOTAAbilities"
 {
 	"zenitsu_q"
@@ -27,7 +27,7 @@
 			"hit_radius"                               "120"
 		}
 	}
-	// Created by ChatGPT/Codex. W entry copied from the FBT Dota addon.
+	// W entry copied from the FBT Dota addon.
 	"zenitsu_w"
 	{
 		"BaseClass"                                 "ability_lua"
@@ -82,7 +82,6 @@
 		}
 	}
 
-// Created by ChatGPT/Codex.
 	"zenitsu_e"
 	{
 		"BaseClass"                                 "ability_lua"
@@ -113,7 +112,7 @@
 		}
 	}
 
-	// Created by ChatGPT/Codex: imported original Dota F and route data.
+	// Imported original Dota F and route data.
 	"zenitsu_f"
 	{
 		"BaseClass"                                 "ability_lua"
@@ -173,8 +172,8 @@
 		"AbilityCooldown"                           "0.0"
 		"AbilityManaCost"                           "0"
 	}
-	// Created by ChatGPT/Codex: current Dota R values.
-	// Created by ChatGPT/Codex: T entry copied from the current Dota addon.
+	// Current Dota R values.
+	// T entry copied from the current Dota addon.
 	"zenitsu_t"
 	{
 		"BaseClass"                                 "ability_lua"
@@ -260,7 +259,7 @@
 			"air_height"                                "1000"
 		}
 	}
-// Created by ChatGPT/Codex: Unity bindings for the original Dota combo.
+// Unity bindings for the original Dota combo.
 	"zenitsu_combo"
 	{
 		"BaseClass"                                 "ability_lua"

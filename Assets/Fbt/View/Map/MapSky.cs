@@ -36,6 +36,13 @@ namespace Fbt.View
 
         readonly List<MapNightLight> allNightLights = new List<MapNightLight>();
         readonly List<MapNightLight> nightLights = new List<MapNightLight>();
+        readonly Dictionary<Material, (bool hasGlow, float glow, bool hasEmission, Color emission, bool wasDirty)> savedMaterialGlow =
+            new Dictionary<Material, (bool, float, bool, Color, bool)>();
+        readonly Dictionary<Material, Material> runtimeGlowMaterials = new Dictionary<Material, Material>();
+        readonly List<(Renderer renderer, Material[] originals)> swappedRenderers = new List<(Renderer, Material[])>();
+#if UNITY_EDITOR
+        bool reloadHooked;
+#endif
 
         MapSkyPreset currentPreset;
         MapSkyPreset toPreset;
@@ -53,8 +60,6 @@ namespace Fbt.View
         float curFogDensity, startFogDensity;
         float startNightShare;
 
-        public string CurrentPresetName => currentPreset != null ? currentPreset.PresetName : initialPreset;
-        public float NightShare => currentNightShare;
         public MapSkyPreset[] Presets => presets;
 
         public static string PresetForRound(int roundNumber) =>
@@ -62,9 +67,34 @@ namespace Fbt.View
 
         void OnEnable()
         {
+#if UNITY_EDITOR
+            if (!reloadHooked)
+            {
+                reloadHooked = true;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += CleanupAllGlowOverrides;
+            }
+#endif
             CollectReferences();
             var p = FindPreset(initialPreset);
             if (p != null) ApplyImmediate(p);
+        }
+
+        void OnDisable()
+        {
+            CleanupAllGlowOverrides();
+            Shader.SetGlobalFloat(MapNightShareId, 0f);
+        }
+
+        void OnDestroy()
+        {
+#if UNITY_EDITOR
+            if (reloadHooked)
+            {
+                reloadHooked = false;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= CleanupAllGlowOverrides;
+            }
+#endif
+            CleanupAllGlowOverrides();
         }
 
         void Update()
@@ -96,6 +126,7 @@ namespace Fbt.View
 
         public void Configure(Light sunLight, MapSkyPreset[] skyPresets, GlowEntry[] nightGlowEntries, string startPreset = "day")
         {
+            CleanupAllGlowOverrides();
             sun = sunLight;
             presets = skyPresets ?? Array.Empty<MapSkyPreset>();
             glowEntries = nightGlowEntries ?? Array.Empty<GlowEntry>();
@@ -190,7 +221,8 @@ namespace Fbt.View
             CollectReferences();
             toPreset = null;
             currentPreset = preset;
-            initialPreset = preset.PresetName;
+            if (!Application.isPlaying && initialPreset != preset.PresetName)
+                initialPreset = preset.PresetName;
 
             curAngles = preset.SunAngles;
             curSunColor = preset.SunColor;
@@ -247,22 +279,141 @@ namespace Fbt.View
                     nightLights[i].ApplyNightShare(currentNightShare);
             }
 
-            if (glowEntries != null)
+            if (glowEntries != null && glowEntries.Length > 0)
             {
+                bool useRuntimeClones = Application.isPlaying;
+                if (useRuntimeClones) EnsureRuntimeGlowMaterials();
+
                 for (int i = 0; i < glowEntries.Length; i++)
                 {
                     var e = glowEntries[i];
                     if (e.Material == null) continue;
-                    if (e.UseShaderGlow && e.Material.HasProperty(GlowId))
+                    Material targetMat = e.Material;
+                    if (useRuntimeClones && !runtimeGlowMaterials.TryGetValue(e.Material, out targetMat))
+                        continue;
+
+                    if (e.UseShaderGlow && targetMat.HasProperty(GlowId))
                     {
-                        e.Material.SetFloat(GlowId, Mathf.Lerp(e.DayGlow, e.NightGlow, currentNightShare));
+                        float targetGlow = Mathf.Lerp(e.DayGlow, e.NightGlow, currentNightShare);
+                        if (Mathf.Abs(targetMat.GetFloat(GlowId) - targetGlow) > 1e-5f)
+                        {
+                            if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
+                            targetMat.SetFloat(GlowId, targetGlow);
+                            if (!useRuntimeClones) ClearDirtyIfSavedClean(targetMat);
+                        }
                     }
-                    else if (e.Material.HasProperty(EmissionColorId))
+                    else if (targetMat.HasProperty(EmissionColorId))
                     {
-                        e.Material.SetColor(EmissionColorId, Color.Lerp(e.DayEmission, e.NightEmission, currentNightShare));
+                        Color targetEmission = Color.Lerp(e.DayEmission, e.NightEmission, currentNightShare);
+                        if (targetMat.GetColor(EmissionColorId) != targetEmission)
+                        {
+                            if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
+                            targetMat.SetColor(EmissionColorId, targetEmission);
+                            if (!useRuntimeClones) ClearDirtyIfSavedClean(targetMat);
+                        }
                     }
                 }
             }
+        }
+
+        void EnsureRuntimeGlowMaterials()
+        {
+            if (runtimeGlowMaterials.Count > 0 || glowEntries == null || glowEntries.Length == 0) return;
+            for (int i = 0; i < glowEntries.Length; i++)
+            {
+                var src = glowEntries[i].Material;
+                if (src == null || runtimeGlowMaterials.ContainsKey(src)) continue;
+                var clone = new Material(src)
+                {
+                    name = src.name + " (MapSky Runtime)",
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+                runtimeGlowMaterials[src] = clone;
+            }
+            if (runtimeGlowMaterials.Count == 0) return;
+
+            var renderers = GetComponentsInChildren<Renderer>(true);
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                var ren = renderers[r];
+                if (ren == null) continue;
+                var shared = ren.sharedMaterials;
+                bool anyReplaced = false;
+                for (int m = 0; m < shared.Length; m++)
+                {
+                    if (shared[m] != null && runtimeGlowMaterials.ContainsKey(shared[m]))
+                    {
+                        anyReplaced = true;
+                        break;
+                    }
+                }
+                if (!anyReplaced) continue;
+                var replaced = (Material[])shared.Clone();
+                for (int m = 0; m < replaced.Length; m++)
+                {
+                    if (replaced[m] != null && runtimeGlowMaterials.TryGetValue(replaced[m], out var clone))
+                        replaced[m] = clone;
+                }
+                swappedRenderers.Add((ren, shared));
+                ren.sharedMaterials = replaced;
+            }
+        }
+
+        void CleanupAllGlowOverrides()
+        {
+            for (int i = 0; i < swappedRenderers.Count; i++)
+            {
+                var (ren, originals) = swappedRenderers[i];
+                if (ren != null) ren.sharedMaterials = originals;
+            }
+            swappedRenderers.Clear();
+            foreach (var clone in runtimeGlowMaterials.Values)
+            {
+                if (clone == null) continue;
+                if (Application.isPlaying) Destroy(clone);
+                else DestroyImmediate(clone);
+            }
+            runtimeGlowMaterials.Clear();
+            RestoreMaterialGlow();
+        }
+
+        void ClearDirtyIfSavedClean(Material mat)
+        {
+#if UNITY_EDITOR
+            if (mat != null && savedMaterialGlow.TryGetValue(mat, out var saved) && !saved.wasDirty && UnityEditor.AssetDatabase.Contains(mat))
+                UnityEditor.EditorUtility.ClearDirty(mat);
+#endif
+        }
+
+        void SnapshotMaterialGlow(Material mat)
+        {
+            if (mat == null || savedMaterialGlow.ContainsKey(mat)) return;
+            bool hasGlow = mat.HasProperty(GlowId);
+            float glow = hasGlow ? mat.GetFloat(GlowId) : 0f;
+            bool hasEmission = mat.HasProperty(EmissionColorId);
+            Color emission = hasEmission ? mat.GetColor(EmissionColorId) : Color.black;
+            bool wasDirty = false;
+#if UNITY_EDITOR
+            wasDirty = UnityEditor.EditorUtility.IsDirty(mat);
+#endif
+            savedMaterialGlow[mat] = (hasGlow, glow, hasEmission, emission, wasDirty);
+        }
+
+        void RestoreMaterialGlow()
+        {
+            foreach (var kv in savedMaterialGlow)
+            {
+                var mat = kv.Key;
+                if (mat == null) continue;
+                var (hasGlow, glow, hasEmission, emission, wasDirty) = kv.Value;
+                if (hasGlow && mat.HasProperty(GlowId)) mat.SetFloat(GlowId, glow);
+                if (hasEmission && mat.HasProperty(EmissionColorId)) mat.SetColor(EmissionColorId, emission);
+#if UNITY_EDITOR
+                if (!wasDirty && UnityEditor.AssetDatabase.Contains(mat))
+                    UnityEditor.EditorUtility.ClearDirty(mat);
+#endif
+            }
+            savedMaterialGlow.Clear();
         }
     }
 }

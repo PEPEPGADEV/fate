@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 
 namespace Fbt.Core
@@ -50,7 +49,7 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Data-driven item constants read from copied Dota KV files (with defaults for headless tests).</summary>
+    /// <summary>Data-driven item constants read from copied Dota KV files (cached per <see cref="HeroData"/> load, with defaults for headless tests).</summary>
     public static class ItemCatalog
     {
         public const int MainSlotCount = 6;
@@ -99,27 +98,134 @@ namespace Fbt.Core
             ItemId.Strashilka,
         };
 
-        public static string KeyOf(ItemId id) => id switch
+        static int cachedVersion = -1;
+        static readonly int[] costs = new int[(int)MaxItemId + 1];
+        static readonly float[] castRanges = new float[(int)MaxItemId + 1];
+        static readonly int[] combatLevels = new int[(int)MaxItemId + 1];
+
+        static int relicCost;
+        static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
+        static float zelretchCooldown, zelretchEmptyCooldown;
+        static byte antiStunCharges, pigBrickCharges;
+        static float antiStunCooldown, antiStunDuration;
+        static float pigBrickCooldown, pigBrickDamage, pigBrickStunDuration, pigBrickSpeed, pigBrickRadius, pigBrickLifetime;
+        static float pigBrickPointDistance, pigBrickKnockbackDistance, pigBrickKnockbackDuration;
+        static float fatePigCooldown, fatePigSpeed, fatePigChargeTime, fatePigMaxDamage, fatePigMaxRadius, fatePigMaxStun;
+        static float guardCharmCooldown, guardCharmDuration;
+        static int guardCharmLevel;
+        static float vanishStepCooldown, vanishStepHideDelay, vanishStepHideDuration, vanishStepBlinkRange;
+        static float reactionCharmCooldown, reactionCharmDuration, reactionCharmThreshold;
+        static float tohsakaRadius, tohsakaStunDuration, batBehindDistance, kawarimiMinRadius, kawarimiMaxRadius;
+        static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
+        static float danteClockCooldown, danteClockDuration;
+        static float strashilkaRadius, strashilkaStunDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
+
+        static float KvFloat(string key, string field, float fallback) =>
+            HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
+
+        static float AbilityVal(string key, string field, float fallback) =>
+            HeroData.HasAbility(key) && HeroData.Ability(key).TryGetValue("AbilityValues", out var block)
+                && block is System.Collections.Generic.Dictionary<string, object> d
+                ? Kv1.Float(d, field, fallback)
+                : fallback;
+
+        static void EnsureCache()
         {
-            ItemId.IkkiRelic => IkkiRelicKey,
-            ItemId.ZenitsuRelic => ZenitsuRelicKey,
-            ItemId.ZelretchSword => ZelretchSwordKey,
-            ItemId.HolyGrailAntiStun => HolyGrailAntiStunKey,
-            ItemId.PigBrick => PigBrickKey,
-            ItemId.PigBrickPoint => PigBrickPointKey,
-            ItemId.GuardCharm => GuardCharmKey,
-            ItemId.VanishStep => VanishStepKey,
-            ItemId.TohsakaTokiomi => TohsakaTokiomiKey,
-            ItemId.Bat => BatKey,
-            ItemId.Kawarimi => KawarimiKey,
-            ItemId.WardObserver => WardObserverKey,
-            ItemId.WardSentry => WardSentryKey,
-            ItemId.FatePig => FatePigKey,
-            ItemId.DanteClock => DanteClockKey,
-            ItemId.BlackMarketGuard => BlackMarketGuardKey,
-            ItemId.Strashilka => StrashilkaKey,
-            _ => null,
-        };
+            int ver = HeroData.Version;
+            if (cachedVersion == ver) return;
+            cachedVersion = ver;
+
+            relicCost = (int)KvFloat(RelicTokenKey, "ItemCost", 10000f);
+            ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
+            ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
+            zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
+            zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
+            zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
+            antiStunCharges = (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
+            antiStunCooldown = AbilityVal(HolyGrailAntiStunKey, "custom_cooldown", 15f);
+            antiStunDuration = AbilityVal(HolyGrailAntiStunKey, "duration", 7f);
+
+            pigBrickCharges = (byte)Math.Clamp((int)KvFloat(PigBrickKey, "ItemInitialCharges", 6f), 1, 99);
+            pigBrickCooldown = AbilityVal(PigBrickKey, "custom_cooldown", 15f);
+            pigBrickDamage = AbilityVal(PigBrickKey, "damage", 80f);
+            pigBrickStunDuration = AbilityVal(PigBrickKey, "stun_duration", 1f);
+            pigBrickSpeed = AbilityVal(PigBrickKey, "projectile_speed", 900f);
+            pigBrickRadius = AbilityVal(PigBrickKey, "projectile_radius", 72f);
+            pigBrickLifetime = AbilityVal(PigBrickKey, "projectile_lifetime", 1.5f);
+            pigBrickPointDistance = AbilityVal(PigBrickPointKey, "projectile_distance", 900f);
+            pigBrickKnockbackDistance = AbilityVal(PigBrickKey, "knockback_distance", 30f);
+            pigBrickKnockbackDuration = AbilityVal(PigBrickKey, "knockback_duration", 0.1f);
+
+            fatePigCooldown = AbilityVal(FatePigKey, "custom_cooldown", 15f);
+            fatePigSpeed = AbilityVal(FatePigKey, "projectile_speed", 600f);
+            fatePigChargeTime = AbilityVal(FatePigKey, "charge_time", 3f);
+            fatePigMaxDamage = AbilityVal(FatePigKey, "max_damage", 1500f);
+            fatePigMaxRadius = AbilityVal(FatePigKey, "max_radius", 1500f);
+            fatePigMaxStun = AbilityVal(FatePigKey, "max_stun_duration", 3f);
+
+            guardCharmCooldown = AbilityVal(GuardCharmKey, "custom_cooldown", 20f);
+            guardCharmLevel = (int)AbilityVal(GuardCharmKey, "defense_level", 1f);
+            guardCharmDuration = AbilityVal(GuardCharmKey, "duration", 3f);
+
+            vanishStepCooldown = AbilityVal(VanishStepKey, "custom_cooldown", 30f);
+            vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 0.5f);
+            vanishStepHideDuration = AbilityVal(VanishStepKey, "hide_duration", 2f);
+            vanishStepBlinkRange = AbilityVal(VanishStepKey, "blink_range", 500f);
+
+            reactionCharmCooldown = AbilityVal(TohsakaTokiomiKey, "custom_cooldown", 20f);
+            reactionCharmDuration = AbilityVal(TohsakaTokiomiKey, "duration", 1f);
+            reactionCharmThreshold = AbilityVal(TohsakaTokiomiKey, "damage_threshold", 75f);
+            tohsakaRadius = AbilityVal(TohsakaTokiomiKey, "radius", 350f);
+            tohsakaStunDuration = AbilityVal(TohsakaTokiomiKey, "stun_duration", 1f);
+            batBehindDistance = AbilityVal(BatKey, "behind_distance", 100f);
+            kawarimiMinRadius = AbilityVal(KawarimiKey, "blink_min_radius", 250f);
+            kawarimiMaxRadius = AbilityVal(KawarimiKey, "blink_radius", 550f);
+
+            wardObserverLifetime = AbilityVal(WardObserverKey, "lifetime", 360f);
+            wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
+            wardSentryTrueSightRange = AbilityVal(WardSentryKey, "true_sight_range", 1050f);
+
+            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 30f);
+            danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
+
+            strashilkaRadius = AbilityVal(StrashilkaKey, "radius", 300f);
+            strashilkaStunDuration = AbilityVal(StrashilkaKey, "stun_duration", 4.5f);
+            strashilkaHitDamage = AbilityVal(StrashilkaKey, "hunter_hit_damage", 35f);
+            strashilkaHitStun = AbilityVal(StrashilkaKey, "hunter_hit_stun_duration", 1f);
+            strashilkaThrowDamage = AbilityVal(StrashilkaKey, "hunter_throw_damage", 75f);
+            strashilkaThrowDistance = AbilityVal(StrashilkaKey, "hunter_throw_distance", 500f);
+
+            Array.Clear(costs, 0, costs.Length);
+            costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
+            costs[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "ItemCost", 600f);
+            costs[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "ItemCost", 5000f);
+            costs[(int)ItemId.VanishStep] = (int)KvFloat(VanishStepKey, "ItemCost", 5000f);
+            costs[(int)ItemId.TohsakaTokiomi] = (int)KvFloat(TohsakaTokiomiKey, "ItemCost", 5000f);
+            costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
+            costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
+            costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 1000f);
+            costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1000f);
+            costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
+            costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 6000f);
+            costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
+            costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 10000f);
+            costs[(int)ItemId.IkkiRelic] = relicCost;
+            costs[(int)ItemId.ZenitsuRelic] = relicCost;
+
+            Array.Clear(castRanges, 0, castRanges.Length);
+            castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
+            castRanges[(int)ItemId.PigBrickPoint] = pigBrickPointDistance;
+            castRanges[(int)ItemId.VanishStep] = vanishStepBlinkRange;
+            castRanges[(int)ItemId.WardObserver] = KvFloat(WardObserverKey, "AbilityCastRange", 500f);
+            castRanges[(int)ItemId.WardSentry] = KvFloat(WardSentryKey, "AbilityCastRange", 500f);
+            castRanges[(int)ItemId.Strashilka] = KvFloat(StrashilkaKey, "AbilityCastRange", 400f);
+
+            Array.Clear(combatLevels, 0, combatLevels.Length);
+            combatLevels[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "CombatLevel", 1f);
+            combatLevels[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "CombatLevel", 1f);
+            combatLevels[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "CombatLevel", 1f);
+            combatLevels[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "CombatLevel", 3f);
+        }
 
         public static ItemTargetKind TargetKindOf(ItemId id) => id switch
         {
@@ -167,14 +273,8 @@ namespace Fbt.Core
             _ => false,
         };
 
-        public static bool IsReactionCharm(ItemId id) =>
-            id == ItemId.TohsakaTokiomi || id == ItemId.Bat || id == ItemId.Kawarimi;
-
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry;
-
-        public static bool IsSoulbound(ItemId id) =>
-            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.ZelretchSword || id == ItemId.HolyGrailAntiStun;
 
         public static string SharedCooldownGroup(ItemId id) => id switch
         {
@@ -190,44 +290,9 @@ namespace Fbt.Core
             _ => ItemId.None,
         };
 
-        static float KvFloat(string key, string field, float fallback) =>
-            HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
-
-        static float AbilityVal(string key, string field, float fallback) =>
-            HeroData.HasAbility(key) && HeroData.Ability(key).TryGetValue("AbilityValues", out var block)
-                && block is System.Collections.Generic.Dictionary<string, object> d
-                ? Kv1.Float(d, field, fallback)
-                : fallback;
-
-        public static int Cost(ItemId id) => id switch
-        {
-            ItemId.PigBrick => (int)KvFloat(PigBrickKey, "ItemCost", 1000f),
-            ItemId.PigBrickPoint => (int)KvFloat(PigBrickPointKey, "ItemCost", 600f),
-            ItemId.GuardCharm => (int)KvFloat(GuardCharmKey, "ItemCost", 5000f),
-            ItemId.VanishStep => (int)KvFloat(VanishStepKey, "ItemCost", 5000f),
-            ItemId.TohsakaTokiomi => (int)KvFloat(TohsakaTokiomiKey, "ItemCost", 5000f),
-            ItemId.Bat => (int)KvFloat(BatKey, "ItemCost", 5000f),
-            ItemId.Kawarimi => (int)KvFloat(KawarimiKey, "ItemCost", 5000f),
-            ItemId.WardObserver => (int)KvFloat(WardObserverKey, "ItemCost", 1000f),
-            ItemId.WardSentry => (int)KvFloat(WardSentryKey, "ItemCost", 1000f),
-            ItemId.FatePig => (int)KvFloat(FatePigKey, "ItemCost", 6000f),
-            ItemId.DanteClock => (int)KvFloat(DanteClockKey, "ItemCost", 6000f),
-            ItemId.BlackMarketGuard => (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f),
-            ItemId.Strashilka => (int)KvFloat(StrashilkaKey, "ItemCost", 10000f),
-            ItemId.IkkiRelic or ItemId.ZenitsuRelic => RelicCost,
-            _ => 0,
-        };
-
-        public static float CastRange(ItemId id) => id switch
-        {
-            ItemId.PigBrick => KvFloat(PigBrickKey, "AbilityCastRange", 585f),
-            ItemId.PigBrickPoint => PigBrickPointDistance,
-            ItemId.VanishStep => VanishStepBlinkRange,
-            ItemId.WardObserver => KvFloat(WardObserverKey, "AbilityCastRange", 500f),
-            ItemId.WardSentry => KvFloat(WardSentryKey, "AbilityCastRange", 500f),
-            ItemId.Strashilka => KvFloat(StrashilkaKey, "AbilityCastRange", 400f),
-            _ => 0f,
-        };
+        public static int Cost(ItemId id) { EnsureCache(); return (uint)id < (uint)costs.Length ? costs[(int)id] : 0; }
+        public static float CastRange(ItemId id) { EnsureCache(); return (uint)id < (uint)castRanges.Length ? castRanges[(int)id] : 0f; }
+        public static int CombatLevelOf(ItemId id) { EnsureCache(); return (uint)id < (uint)combatLevels.Length ? combatLevels[(int)id] : 0; }
 
         public static float AreaHint(ItemId id) => id switch
         {
@@ -236,81 +301,65 @@ namespace Fbt.Core
             _ => 0f,
         };
 
-        public static int CombatLevelOf(ItemId id) => id switch
-        {
-            ItemId.PigBrick => (int)KvFloat(PigBrickKey, "CombatLevel", 1f),
-            ItemId.PigBrickPoint => (int)KvFloat(PigBrickPointKey, "CombatLevel", 1f),
-            ItemId.GuardCharm => (int)KvFloat(GuardCharmKey, "CombatLevel", 1f),
-            ItemId.FatePig => (int)KvFloat(FatePigKey, "CombatLevel", 3f),
-            _ => 0,
-        };
+        public static int RelicCost { get { EnsureCache(); return relicCost; } }
+        public static float IkkiRelicDuration { get { EnsureCache(); return ikkiRelicDuration; } }
+        public static float IkkiRelicBonusAgility { get { EnsureCache(); return ikkiRelicBonusAgility; } }
+        public static float ZenitsuRelicMarkChargeGain { get { EnsureCache(); return zenitsuRelicMarkChargeGain; } }
+        public static float ZelretchCooldown { get { EnsureCache(); return zelretchCooldown; } }
+        public static float ZelretchEmptyCooldown { get { EnsureCache(); return zelretchEmptyCooldown; } }
+        public static byte AntiStunCharges { get { EnsureCache(); return antiStunCharges; } }
+        public static float AntiStunCooldown { get { EnsureCache(); return antiStunCooldown; } }
+        public static float AntiStunDuration { get { EnsureCache(); return antiStunDuration; } }
 
-        public static int RelicCost => (int)KvFloat(RelicTokenKey, "ItemCost", 10000f);
-        public static float IkkiRelicDuration => AbilityVal(IkkiRelicKey, "duration", 45f);
-        public static float IkkiRelicBonusAgility => AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
-        public static float ZenitsuRelicMarkChargeGain => AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
-        public static float ZelretchCooldown => AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
-        public static float ZelretchEmptyCooldown => AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
-        public static byte AntiStunCharges => (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
-        public static float AntiStunCooldown => AbilityVal(HolyGrailAntiStunKey, "custom_cooldown", 15f);
-        public static float AntiStunDuration => AbilityVal(HolyGrailAntiStunKey, "duration", 7f);
+        public static byte PigBrickCharges { get { EnsureCache(); return pigBrickCharges; } }
+        public static float PigBrickCooldown { get { EnsureCache(); return pigBrickCooldown; } }
+        public static float PigBrickDamage { get { EnsureCache(); return pigBrickDamage; } }
+        public static float PigBrickStunDuration { get { EnsureCache(); return pigBrickStunDuration; } }
+        public static float PigBrickSpeed { get { EnsureCache(); return pigBrickSpeed; } }
+        public static float PigBrickRadius { get { EnsureCache(); return pigBrickRadius; } }
+        public static float PigBrickLifetime { get { EnsureCache(); return pigBrickLifetime; } }
+        public static float PigBrickPointDistance { get { EnsureCache(); return pigBrickPointDistance; } }
+        public static float PigBrickKnockbackDistance { get { EnsureCache(); return pigBrickKnockbackDistance; } }
+        public static float PigBrickKnockbackDuration { get { EnsureCache(); return pigBrickKnockbackDuration; } }
 
-        // Pig Brick / Point / Fate Pig
-        public static byte PigBrickCharges => (byte)Math.Clamp((int)KvFloat(PigBrickKey, "ItemInitialCharges", 6f), 1, 99);
-        public static float PigBrickCooldown => AbilityVal(PigBrickKey, "custom_cooldown", 15f);
-        public static float PigBrickDamage => AbilityVal(PigBrickKey, "damage", 80f);
-        public static float PigBrickStunDuration => AbilityVal(PigBrickKey, "stun_duration", 1f);
-        public static float PigBrickSpeed => AbilityVal(PigBrickKey, "projectile_speed", 900f);
-        public static float PigBrickRadius => AbilityVal(PigBrickKey, "projectile_radius", 72f);
-        public static float PigBrickLifetime => AbilityVal(PigBrickKey, "projectile_lifetime", 1.5f);
-        public static float PigBrickPointDistance => AbilityVal(PigBrickPointKey, "projectile_distance", 900f);
-        public static float PigBrickKnockbackDistance => AbilityVal(PigBrickKey, "knockback_distance", 30f);
-        public static float PigBrickKnockbackDuration => AbilityVal(PigBrickKey, "knockback_duration", 0.1f);
+        public static float FatePigCooldown { get { EnsureCache(); return fatePigCooldown; } }
+        public static float FatePigSpeed { get { EnsureCache(); return fatePigSpeed; } }
+        public static float FatePigChargeTime { get { EnsureCache(); return fatePigChargeTime; } }
+        public static float FatePigMaxDamage { get { EnsureCache(); return fatePigMaxDamage; } }
+        public static float FatePigMaxRadius { get { EnsureCache(); return fatePigMaxRadius; } }
+        public static float FatePigMaxStun { get { EnsureCache(); return fatePigMaxStun; } }
 
-        public static float FatePigCooldown => AbilityVal(FatePigKey, "custom_cooldown", 15f);
-        public static float FatePigSpeed => AbilityVal(FatePigKey, "projectile_speed", 600f);
-        public static float FatePigChargeTime => AbilityVal(FatePigKey, "charge_time", 3f);
-        public static float FatePigMaxDamage => AbilityVal(FatePigKey, "max_damage", 1500f);
-        public static float FatePigMaxRadius => AbilityVal(FatePigKey, "max_radius", 1500f);
-        public static float FatePigMaxStun => AbilityVal(FatePigKey, "max_stun_duration", 3f);
+        public static float GuardCharmCooldown { get { EnsureCache(); return guardCharmCooldown; } }
+        public static int GuardCharmLevel { get { EnsureCache(); return guardCharmLevel; } }
+        public static float GuardCharmDuration { get { EnsureCache(); return guardCharmDuration; } }
 
-        // Guard Charm
-        public static float GuardCharmCooldown => AbilityVal(GuardCharmKey, "custom_cooldown", 20f);
-        public static int GuardCharmLevel => (int)AbilityVal(GuardCharmKey, "defense_level", 1f);
-        public static float GuardCharmDuration => AbilityVal(GuardCharmKey, "duration", 3f);
+        public static float VanishStepCooldown { get { EnsureCache(); return vanishStepCooldown; } }
+        public static float VanishStepHideDelay { get { EnsureCache(); return vanishStepHideDelay; } }
+        public static float VanishStepHideDuration { get { EnsureCache(); return vanishStepHideDuration; } }
+        public static float VanishStepBlinkRange { get { EnsureCache(); return vanishStepBlinkRange; } }
 
-        // Vanish Step
-        public static float VanishStepCooldown => AbilityVal(VanishStepKey, "custom_cooldown", 30f);
-        public static float VanishStepHideDelay => AbilityVal(VanishStepKey, "hide_delay", 0.5f);
-        public static float VanishStepHideDuration => AbilityVal(VanishStepKey, "hide_duration", 2f);
-        public static float VanishStepBlinkRange => AbilityVal(VanishStepKey, "blink_range", 500f);
+        public static float ReactionCharmCooldown { get { EnsureCache(); return reactionCharmCooldown; } }
+        public static float ReactionCharmDuration { get { EnsureCache(); return reactionCharmDuration; } }
+        public static float ReactionCharmThreshold { get { EnsureCache(); return reactionCharmThreshold; } }
+        public static float TohsakaRadius { get { EnsureCache(); return tohsakaRadius; } }
+        public static float TohsakaStunDuration { get { EnsureCache(); return tohsakaStunDuration; } }
+        public static float BatBehindDistance { get { EnsureCache(); return batBehindDistance; } }
+        public static float KawarimiMinRadius { get { EnsureCache(); return kawarimiMinRadius; } }
+        public static float KawarimiMaxRadius { get { EnsureCache(); return kawarimiMaxRadius; } }
 
-        // Reaction Charms
-        public static float ReactionCharmCooldown => AbilityVal(TohsakaTokiomiKey, "custom_cooldown", 20f);
-        public static float ReactionCharmDuration => AbilityVal(TohsakaTokiomiKey, "duration", 1f);
-        public static float ReactionCharmThreshold => AbilityVal(TohsakaTokiomiKey, "damage_threshold", 75f);
-        public static float TohsakaRadius => AbilityVal(TohsakaTokiomiKey, "radius", 350f);
-        public static float TohsakaStunDuration => AbilityVal(TohsakaTokiomiKey, "stun_duration", 1f);
-        public static float BatBehindDistance => AbilityVal(BatKey, "behind_distance", 100f);
-        public static float KawarimiMinRadius => AbilityVal(KawarimiKey, "blink_min_radius", 250f);
-        public static float KawarimiMaxRadius => AbilityVal(KawarimiKey, "blink_radius", 550f);
+        public static float WardObserverLifetime { get { EnsureCache(); return wardObserverLifetime; } }
+        public static float WardSentryLifetime { get { EnsureCache(); return wardSentryLifetime; } }
+        public static float WardSentryTrueSightRange { get { EnsureCache(); return wardSentryTrueSightRange; } }
 
-        // Wards
-        public static float WardObserverLifetime => AbilityVal(WardObserverKey, "lifetime", 360f);
-        public static float WardSentryLifetime => AbilityVal(WardSentryKey, "lifetime", 420f);
-        public static float WardSentryTrueSightRange => AbilityVal(WardSentryKey, "true_sight_range", 1050f);
+        public static float DanteClockCooldown { get { EnsureCache(); return danteClockCooldown; } }
+        public static float DanteClockDuration { get { EnsureCache(); return danteClockDuration; } }
 
-        // Dante Clock
-        public static float DanteClockCooldown => AbilityVal(DanteClockKey, "custom_cooldown", 30f);
-        public static float DanteClockDuration => AbilityVal(DanteClockKey, "duration", 5f);
-
-        // Strashilka
-        public static float StrashilkaRadius => AbilityVal(StrashilkaKey, "radius", 300f);
-        public static float StrashilkaStunDuration => AbilityVal(StrashilkaKey, "stun_duration", 4.5f);
-        public static float StrashilkaHitDamage => AbilityVal(StrashilkaKey, "hunter_hit_damage", 35f);
-        public static float StrashilkaHitStun => AbilityVal(StrashilkaKey, "hunter_hit_stun_duration", 1f);
-        public static float StrashilkaThrowDamage => AbilityVal(StrashilkaKey, "hunter_throw_damage", 75f);
-        public static float StrashilkaThrowDistance => AbilityVal(StrashilkaKey, "hunter_throw_distance", 500f);
+        public static float StrashilkaRadius { get { EnsureCache(); return strashilkaRadius; } }
+        public static float StrashilkaStunDuration { get { EnsureCache(); return strashilkaStunDuration; } }
+        public static float StrashilkaHitDamage { get { EnsureCache(); return strashilkaHitDamage; } }
+        public static float StrashilkaHitStun { get { EnsureCache(); return strashilkaHitStun; } }
+        public static float StrashilkaThrowDamage { get { EnsureCache(); return strashilkaThrowDamage; } }
+        public static float StrashilkaThrowDistance { get { EnsureCache(); return strashilkaThrowDistance; } }
 
         public static byte InitialCharges(ItemId id) => id switch
         {

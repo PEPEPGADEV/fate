@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -50,7 +49,23 @@ namespace Fbt.Core
         public static ZenitsuR FromData() => new ZenitsuR();
         public static ZenitsuR Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuR)caster.Abilities[7] : null;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
+        internal override bool AffectsUnitHeight => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
+        internal override bool BlocksTargetKnockback(Unit owner, Unit target) => TargetId == target.Id && OwnTarget;
+        internal override void StepWhileDead(Simulation sim, Unit caster, float dt) => Step(sim, caster, dt);
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (subTick) Cancel(sim, caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => Cancel(sim, caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            Cancel(sim, caster);
+            AirRemaining = 0f;
+            OwnTarget = false;
+        }
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) =>
             OwnTarget && TargetId == unit.Id && AirRemaining > 0f ? Height() : 0f;
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
@@ -93,10 +108,12 @@ namespace Fbt.Core
                 caster.Dash.Destination = origin + direction * along;
                 caster.Dash.Arrived = false;
             }
+            float hpBefore = target.Health;
             if (ChargeProgress >= 1f) sim.ApplyDamage(caster, target, raw);
             else sim.ApplyMagicalDamage(caster, target, raw);
-            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
-            if (launch && !target.IsComboAnchored)
+            float finalDamage = damage * caster.OutgoingDamageMultiplier;
+            if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage)) return;
+            if (launch && sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage))
             {
                 startHeight = ZenitsuE.HeightOf(sim, target);
                 ZenitsuE.Displace(sim, target);
@@ -123,7 +140,7 @@ namespace Fbt.Core
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
                 return;
             }
-            if (Stage == ThunderLaunchStage.Approach && OwnTarget && sim.GetUnit(TargetId)?.IsAlive == true)
+            if (Stage == ThunderLaunchStage.Approach && OwnTarget && sim.GetUnit(TargetId)?.IsTargetable == true)
             {
                 Stage = ThunderLaunchStage.Pause;
                 StageRemaining = CircleDelay;
@@ -150,11 +167,11 @@ namespace Fbt.Core
             if (AirRemaining > 0f)
             {
                 AirRemaining = Math.Max(0f, AirRemaining - dt);
-                if (AirRemaining <= 1e-4f || sim.GetUnit(TargetId)?.IsAlive != true) { AirRemaining = 0f; OwnTarget = false; }
+                if (AirRemaining <= 1e-4f || sim.GetUnit(TargetId)?.IsTargetable != true) { AirRemaining = 0f; OwnTarget = false; }
             }
             if (!Sequencing) return;
             if (!caster.IsAlive || caster.IsStunned || (Stage != ThunderLaunchStage.Approach && Stage != ThunderLaunchStage.Final
-                && TargetId >= 0 && sim.GetUnit(TargetId)?.IsAlive != true))
+                && TargetId >= 0 && sim.GetUnit(TargetId)?.IsTargetable != true))
             { Cancel(sim, caster); return; }
             if (Stage != ThunderLaunchStage.Pause && Stage != ThunderLaunchStage.Windup) return;
             FaceTarget(sim, caster);
@@ -165,6 +182,7 @@ namespace Fbt.Core
             var center = sim.SeenPosition(caster, target);
             var p = DashParams.Default(HeroData.Value("zenitsu_r_dash", "hit_radius"));
             p.Level = level;
+            p.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             if (Stage == ThunderLaunchStage.Pause)
             {
                 var from = caster.Position;
@@ -179,10 +197,7 @@ namespace Fbt.Core
                 Stage = ThunderLaunchStage.Circle;
                 p.NoUnitHits = true;
                 float speed = 2f * CircleRadius * MathF.Sin(MathF.PI / CirclePoints) / CircleStep;
-                float length = 0f;
-                var previous = from;
-                foreach (var point in points) { length += Vector2.Distance(previous, point); previous = point; }
-                p.Duration = length / speed + Simulation.TickDt;
+                p.Duration = Simulation.RouteLength(from, points) / speed + Simulation.TickDt;
                 sim.StartDash(caster, this, points, speed, p);
             }
             else
@@ -205,31 +220,6 @@ namespace Fbt.Core
             StageRemaining = 0f;
             caster.LockRemaining = 0f;
             if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this)) sim.EndDash(caster, DashEnd.Interrupted);
-        }
-
-        internal static void Displace(Simulation sim, Unit unit, Ability source)
-        {
-            foreach (var owner in sim.Units)
-            {
-                var r = Of(owner);
-                if (r == null) continue;
-                if (r.TargetId == unit.Id) r.OwnTarget = false;
-                if (owner == unit && source != r) r.Cancel(sim, owner);
-            }
-        }
-
-        public static bool BlocksKnockback(Simulation sim, Unit unit)
-        {
-            foreach (var owner in sim.Units)
-                if (Of(owner) is ZenitsuR r && r.TargetId == unit.Id && r.OwnTarget) return true;
-            return false;
-        }
-
-        public static float HeightOf(Simulation sim, Unit unit)
-        {
-            foreach (var owner in sim.Units)
-                if (Of(owner) is ZenitsuR r && r.TargetId == unit.Id && r.OwnTarget) return r.Height();
-            return 0f;
         }
 
         // Quadratic air drag: solve both halves for the authored apex and landing time.
@@ -273,8 +263,8 @@ namespace Fbt.Core
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(TargetId); w.Write(OwnTarget);
             w.Write(AirRemaining); w.Write(airDuration); w.Write(startHeight); w.Write(ChargeProgress); w.Write(level);
             w.Write(origin.X); w.Write(origin.Y); w.Write(direction.X); w.Write(direction.Y);
-            w.Write(LastAirTick); w.Write(hits.Count);
-            foreach (int id in hits) w.Write(id);
+            w.Write(LastAirTick);
+            Simulation.WriteTargetIds(w, hits);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -283,15 +273,7 @@ namespace Fbt.Core
             AirRemaining = r.ReadSingle(); airDuration = r.ReadSingle(); startHeight = r.ReadSingle(); ChargeProgress = r.ReadSingle(); level = r.ReadInt32();
             origin = new Vector2(r.ReadSingle(), r.ReadSingle()); direction = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastAirTick = r.ReadInt64();
-            hits.Clear();
-            int count = r.ReadInt32();
-            if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad Zenitsu R hit count.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (id == caster.Id || sim.GetUnit(id) == null) throw new InvalidDataException("Bad Zenitsu R hit target.");
-                hits.Add(id);
-            }
+            Simulation.ReadTargetIds(r, sim, hits, forbidId: caster.Id, unique: false, strictLessThanUnitCount: false, errMsg: "Bad Zenitsu R hit target.");
             if (Stage > ThunderLaunchStage.Final || !(StageRemaining >= 0f && StageRemaining <= WindupDuration)
                 || !(airDuration >= 0f && airDuration <= AirDuration + StopDistance / KnockupMinSpeed)
                 || !(AirRemaining >= 0f && AirRemaining <= airDuration) || !(startHeight >= 0f) || float.IsInfinity(startHeight)

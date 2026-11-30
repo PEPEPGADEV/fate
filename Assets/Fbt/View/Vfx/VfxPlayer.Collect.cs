@@ -22,30 +22,12 @@ namespace Fbt.View
             cmd.SetGlobalFloat(IdSheetCacheHeight, g.SheetCacheHeight);
         }
 
-        static void ApplyGlobalShaders(in CameraGlobals g)
-        {
-            Shader.SetGlobalVector(IdVfxCameraPosition, g.CameraPosition);
-            Shader.SetGlobalVector(IdVfxCameraForward, g.CameraForward);
-            Shader.SetGlobalFloat(IdVfxMetersPerUnit, g.MetersPerUnit);
-            Shader.SetGlobalFloat(IdVfxScreenSpace, 0f);
-            if (g.SheetCache != null) Shader.SetGlobalTexture(IdSheetCache, g.SheetCache);
-            Shader.SetGlobalFloat(IdSheetCacheHeight, g.SheetCacheHeight);
-        }
-
         /// <summary>
         /// Builds this frame's draws for <paramref name="camera"/>: effects farthest first by their sort
         /// distance (VRF ParticleSceneNode.GetCameraDistance), each system before its children, renderers
         /// in definition order; commutative ADD/LIGHTEN static-uniform renderers are merged across instances;
         /// screen-space effects draw last, over the scene.
         /// </summary>
-        public static List<DrawCall> Collect(Camera camera)
-        {
-            if (instance == null) return null;
-            var draws = instance.CollectFor(camera, out var globals);
-            ApplyGlobalShaders(globals);
-            return draws;
-        }
-
         public static List<DrawCall> Collect(Camera camera, out CameraGlobals globals)
         {
             if (instance == null) { globals = default; return null; }

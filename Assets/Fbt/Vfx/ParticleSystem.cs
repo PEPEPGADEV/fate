@@ -63,7 +63,7 @@ namespace Fbt.Vfx
         public void AdvanceOperatorOffset() => OperatorOffset += OperatorStride;
 
         public float Next01() => At(queryCount++ + Seed);
-        // Created by ChatGPT/Codex: VRF PositionWarp displaces the random-table slot by the seed twice.
+        /// <summary>VRF PositionWarp displaces the random-table slot by the seed twice.</summary>
         public float NextSeededTwice() => At(queryCount++ + Seed + Seed);
         public float Between(float a, float b) => a + (b - a) * Next01();
         public int NextIndex(int count) => (int)(count * Next01());
@@ -89,8 +89,6 @@ namespace Fbt.Vfx
             float ring = sinPolar * radiusFraction;
             return new Vector3(ring * MathF.Cos(azimuth), ring * MathF.Sin(azimuth), radiusFraction * cosPolar);
         }
-
-        public Vector3 InUnitSphere() => InUnitBall(out _);
 
         static float At(int index)
         {
@@ -175,6 +173,7 @@ namespace Fbt.Vfx
             Particles = new ParticleBuffer(definition.MaxParticles);
             definition.ApplyConstants(Particles);
             InitControlPoints();
+            InitRendererStates();
             for (int slot = 0; slot < definition.Children.Count; slot++)
             {
                 var child = definition.Children[slot];
@@ -182,6 +181,16 @@ namespace Fbt.Vfx
                 var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay, slot) { Parent = this };
                 c.Age = c.IsEndCapChild ? float.MinValue : -c.startDelay;
                 Children.Add(c);
+            }
+        }
+
+        void InitScalePoints<T>(List<T> list) where T : Function
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                int cp = list[i].ScaleControlPoint;
+                if ((uint)cp < MaxControlPoints)
+                    previousPoints[cp] = controlPoints[cp] = Vfx.ControlPoint.At(Vector3.One);
             }
         }
 
@@ -194,19 +203,20 @@ namespace Fbt.Vfx
                 controlPointChangeTime[i] = -1f;
                 changePending[i] = false;
             }
-            // Created by ChatGPT/Codex: VRF's default scale CP is identity until the caller writes it.
-            foreach (var initializer in Definition.Initializers)
-            {
-                if (initializer is PositionWarp warp && (uint)warp.ScaleControlPoint < MaxControlPoints)
-                    previousPoints[warp.ScaleControlPoint] = controlPoints[warp.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
-                else if (initializer is CreateWithinSphereTransform sphere && (uint)sphere.ScaleControlPoint < MaxControlPoints)
-                    previousPoints[sphere.ScaleControlPoint] = controlPoints[sphere.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
-                else if (initializer is InitRemapParticleCountToScalar remap && (uint)remap.ScaleControlPoint < MaxControlPoints)
-                    previousPoints[remap.ScaleControlPoint] = controlPoints[remap.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
-            }
-            foreach (var op in Definition.Operators)
-                if (op is CycleScalar cs && (uint)cs.ScaleControlPoint < MaxControlPoints)
-                    previousPoints[cs.ScaleControlPoint] = controlPoints[cs.ScaleControlPoint] = Vfx.ControlPoint.At(Vector3.One);
+            // VRF's default scale CP is identity until the caller writes it.
+            InitScalePoints(Definition.PreEmissionOperators);
+            InitScalePoints(Definition.Emitters);
+            InitScalePoints(Definition.Initializers);
+            InitScalePoints(Definition.Operators);
+            InitScalePoints(Definition.ForceGenerators);
+            InitScalePoints(Definition.Constraints);
+            InitScalePoints(Definition.Renderers);
+        }
+
+        void InitRendererStates()
+        {
+            for (int i = 0; i < Definition.Renderers.Count; i++)
+                Definition.Renderers[i].InitState(this);
         }
 
         readonly List<object> dropKeys = new List<object>();
@@ -233,6 +243,7 @@ namespace Fbt.Vfx
             InitializedFields = 0; CallStamp = 0; InitializingFirst = -1;
             particleNumberBase = particlesCreated = particlesCreatedThisFrame = particlesCreatedThisStep = spawnIndexBase = HighestControlPoint = 0;
             InitControlPoints();
+            InitRendererStates();
             for (int i = 0; i < Children.Count; i++) { var c = Children[i]; c.Reset(seed + 129 * (c.childSlot + 1)); }
         }
 
@@ -365,7 +376,17 @@ namespace Fbt.Vfx
             return (T)s;
         }
 
-        // Created by ChatGPT/Codex: per-function state can reset without losing other functions' random draws.
+        internal bool TryState<T>(object owner, out T value) where T : class
+        {
+            if (state.TryGetValue(owner, out var raw) && raw is T typed)
+            {
+                value = typed;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+
         internal void ResetState(object owner)
         {
             if (state.TryGetValue(owner, out var v) && v is IReusableState r) r.Reset();
@@ -631,7 +652,7 @@ namespace Fbt.Vfx
                     Random.AdvanceOperatorOffset();
                 }
             }
-            foreach (var r in Definition.Renderers) r.Simulate(this);
+            foreach (var r in Definition.Renderers) { BeginFunctionCall(); r.Simulate(this); }
             stepping = false;
         }
 

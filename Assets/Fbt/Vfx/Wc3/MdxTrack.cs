@@ -165,7 +165,7 @@ namespace Fbt.Vfx
             float t = (frame - left.Frame) / (right.Frame - left.Frame);
             result = track.LineType switch
             {
-                MdxLineType.Hermite => Hermite(left.Value, left.OutTan, right.InTan, right.Value, t),
+                MdxLineType.Hermite => PMath.Hermite(left.Value, left.OutTan, right.InTan, right.Value, t),
                 MdxLineType.Bezier => Bezier(left.Value, left.OutTan, right.InTan, right.Value, t),
                 _ => left.Value + (right.Value - left.Value) * t,
             };
@@ -201,7 +201,7 @@ namespace Fbt.Vfx
             float t = (frame - left.Frame) / (right.Frame - left.Frame);
             result = track.LineType switch
             {
-                MdxLineType.Hermite => HermiteVec3(left.Value, left.OutTan, right.InTan, right.Value, t),
+                MdxLineType.Hermite => PMath.Hermite(left.Value, left.OutTan, right.InTan, right.Value, t),
                 MdxLineType.Bezier => BezierVec3(left.Value, left.OutTan, right.InTan, right.Value, t),
                 _ => Vector3.Lerp(left.Value, right.Value, t),
             };
@@ -246,32 +246,12 @@ namespace Fbt.Vfx
             return true;
         }
 
-        static float Hermite(float a, float outTan, float inTan, float b, float t)
-        {
-            float t2 = t * t;
-            float f1 = t2 * (2f * t - 3f) + 1f;
-            float f2 = t2 * (t - 2f) + t;
-            float f3 = t2 * (t - 1f);
-            float f4 = t2 * (3f - 2f * t);
-            return a * f1 + outTan * f2 + inTan * f3 + b * f4;
-        }
-
         static float Bezier(float a, float outTan, float inTan, float b, float t)
         {
             float inv = 1f - t;
             float inv2 = inv * inv;
             float t2 = t * t;
             return a * (inv2 * inv) + outTan * (3f * t * inv2) + inTan * (3f * t2 * inv) + b * (t2 * t);
-        }
-
-        static Vector3 HermiteVec3(Vector3 a, Vector3 outTan, Vector3 inTan, Vector3 b, float t)
-        {
-            float t2 = t * t;
-            float f1 = t2 * (2f * t - 3f) + 1f;
-            float f2 = t2 * (t - 2f) + t;
-            float f3 = t2 * (t - 1f);
-            float f4 = t2 * (3f - 2f * t);
-            return a * f1 + outTan * f2 + inTan * f3 + b * f4;
         }
 
         static Vector3 BezierVec3(Vector3 a, Vector3 outTan, Vector3 inTan, Vector3 b, float t)

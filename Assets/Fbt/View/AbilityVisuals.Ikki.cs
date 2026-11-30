@@ -122,9 +122,16 @@ namespace Fbt.View
             ExecuteSound = "ikki_F",
             BlinkSound = "YY-EXG",
         };
+        static string AttackMoveHint()
+        {
+            string k = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
+            if (string.IsNullOrEmpty(k)) k = "A";
+            return GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal ? $"{k} + ЛКМ" : k;
+        }
+
         static string DescribeIkkiF(Ability a, Unit u) => a is Core.IkkiF f
             ? $"Раз за раунд. Стойка {f.CastTime:0.##} с, затем на {f.EffectiveDuration(u):0} с: +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.MoveSpeed:0}, " +
-              $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. A + ЛКМ — блинк до {f.TeleportRange:0} к курсору " +
+              $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. {AttackMoveHint()} — блинк до {f.TeleportRange:0} к курсору " +
               $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
             : null;
 
@@ -135,7 +142,6 @@ namespace Fbt.View
         public const string IkkiFHandEffect = "abilities/weapons/avengermissile/avengermissile.mdx";
         public const string IkkiFBlinkRingEffect = "war3mapimported/white-qiquan.mdx";
 
-        // Created by ChatGPT/Codex: F-F phases keep one clip; particles are from the Dota addon.
         static readonly AbilityVisual IkkiFF = new AbilityVisual
         {
             Icon = "Hud/ikki_f2",
@@ -164,6 +170,8 @@ namespace Fbt.View
         {
             Icon = "Hud/ikki_g",
             Title = "Итто Шура",
+            UnavailableStatus = "нужна F",
+            RejectReason = (_, own, _, _) => CombatBoostModifier.Of(own) == null ? "НУЖНА ШУРА (F)" : null,
             Clip = "spell_channel",
             Rate = 1f,
             CastSound = "YH-G",
@@ -174,7 +182,6 @@ namespace Fbt.View
                 : null,
         };
 
-        // Created by ChatGPT/Codex: T's later stages are drawn from its serialized sequence.
         static readonly AbilityVisual IkkiT = new AbilityVisual
         {
             Icon = "Hud/ikki_t",
@@ -198,7 +205,6 @@ namespace Fbt.View
         public const string IkkiTStrikeSlashEffect = "war3mapimported/rb7 orange.mdx";
         public const string IkkiTFirstHitBloodEffect = "abilities/spells/other/stampede/stampedemissiledeath.mdx";
 
-        // Created by ChatGPT/Codex: D uses the imported Dota rings.
         static readonly AbilityVisual IkkiD = new AbilityVisual
         {
             Icon = "Hud/ikki_d",
@@ -210,7 +216,6 @@ namespace Fbt.View
         public const string IkkiDRingEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring_always.vpcf";
         public const string IkkiDProcEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring.vpcf";
 
-        // Created by ChatGPT/Codex: Dota book clips/icons; particles will be made by the user in Unity.
         static readonly AbilityVisual IkkiR = new AbilityVisual
         {
             Icon = "Hud/ikki_r",

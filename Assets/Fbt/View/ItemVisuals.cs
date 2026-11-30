@@ -4,9 +4,26 @@ using UnityEngine;
 
 namespace Fbt.View
 {
-    // Created by ChatGPT/Codex: HUD icons, titles and tooltips for items and Holy Grail boons.
     public static class ItemVisual
     {
+        public static readonly string[] Effects =
+        {
+            "particles/items2_fx/refresher.vpcf",
+            "particles/main/items/pig_brick/pig_brick.vpcf",
+            "particles/main/items/fate_pig/pig_fate.vpcf",
+            "particles/valve/techies/techies_land_mine_explode.vpcf",
+            "particles/main/items/tohsaka_tokiomi/tohsaka_tokiomi.vpcf",
+            "particles/main/items/bat/phantom_assassin_phantom_strike_end.vpcf",
+            "particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf",
+            "particles/valve/other/items_fx/immunity_sphere_buff.vpcf",
+            "particles/main/items/dante_clock/shrine_recharge_timer.vpcf",
+            "particles/main/items/strashilka/strashilka_bait.vpcf",
+            "particles/valve/techies/techies_stasis_trap_explode.vpcf",
+            "particles/main/emoji/bo_sinn.vpcf",
+            "particles/main/vfx/vfx_hit_red.vpcf",
+            "particles/main/items/strashilka/strashilka_realnostrashno.vpcf",
+        };
+
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
 
         static Texture2D LoadIcon(string path)
@@ -27,7 +44,7 @@ namespace Fbt.View
             ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
             ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
-            ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") ?? LoadIcon("Hud/grail_anti_magic"),
+            ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") is var g && g != null ? g : LoadIcon("Hud/grail_anti_magic"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
             ItemId.GuardCharm => LoadIcon("Hud/item_guard_charm"),

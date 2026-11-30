@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -46,6 +45,8 @@ namespace Fbt.Core
         public bool UniversalShop { get; set; }
 
         public int RoundNumber { get; internal set; }
+        /// <summary>Monotonic modulo-256 sequence incremented on StartMatch, Rematch, RestartRound, and ResetFirstRoundForMatchStart.</summary>
+        public byte FreshMatchSeq { get; internal set; }
         public float Remaining { get; internal set; }
         public float BuyTimeDuration { get; set; }
         public float BuyTimeRemaining { get; internal set; }
@@ -82,7 +83,6 @@ namespace Fbt.Core
         public int ScoreOf(int team) => team == 0 ? Team0Score : team == 1 ? Team1Score : 0;
         public float ZoneProgressOf(int team) => team == 0 ? ZoneProgress0 : team == 1 ? ZoneProgress1 : 0f;
         public Vector2 SpawnOf(int team) => team == 1 ? Team1Spawn : Team0Spawn;
-        public float DefeatRemainingOf(int team) => team == 0 ? DefeatRemaining0 : team == 1 ? DefeatRemaining1 : -1f;
 
         /// <summary>Active defeat countdown for HUD display (returns -1 if none, else team 0 or 1 and remaining seconds).</summary>
         public bool TryGetActiveDefeatCountdown(out int team, out float remaining)
@@ -117,6 +117,7 @@ namespace Fbt.Core
             BuyTimeRemaining = 0f;
             LastEndReason = RoundEndReason.None;
             LastRoundWinner = -1;
+            FreshMatchSeq = 0;
             Team0Score = 0;
             Team1Score = 0;
             MatchWinner = -1;
@@ -179,6 +180,7 @@ namespace Fbt.Core
             w.Write(BuyTimeRemaining);
             w.Write((byte)LastEndReason);
             w.Write(LastRoundWinner);
+            w.Write(FreshMatchSeq);
         }
 
         internal void Read(BinaryReader r)
@@ -248,6 +250,7 @@ namespace Fbt.Core
             BuyTimeRemaining = r.ReadSingle();
             byte endReasonByte = r.ReadByte();
             sbyte lastWinner = r.ReadSByte();
+            byte freshSeq = r.ReadByte();
 
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
@@ -261,6 +264,7 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad round state.");
             LastEndReason = (RoundEndReason)endReasonByte;
             LastRoundWinner = lastWinner;
+            FreshMatchSeq = freshSeq;
         }
     }
 }

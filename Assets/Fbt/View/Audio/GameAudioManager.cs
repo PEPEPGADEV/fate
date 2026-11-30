@@ -24,6 +24,7 @@ namespace Fbt.View
         AudioSource musicSource;
         AudioSource previewSource;
         AudioClip uiClickClip;
+        bool ownsClickClip;
 
         bool matchActive;
         bool wasSuppressed;
@@ -56,7 +57,7 @@ namespace Fbt.View
 
         public static void PlayUiClick()
         {
-            Instance?.PlayUiClickInternal();
+            if (Instance != null) Instance.PlayUiClickInternal();
         }
 
         void Awake()
@@ -71,7 +72,12 @@ namespace Fbt.View
             uiSource = Create2DSource();
             musicSource = Create2DSource();
             previewSource = Create2DSource();
-            uiClickClip = Resources.Load<AudioClip>("Audio/Ui/buttonclick") ?? CreateClickFallback();
+            uiClickClip = Resources.Load<AudioClip>("Audio/Ui/buttonclick");
+            if (uiClickClip == null)
+            {
+                uiClickClip = CreateClickFallback();
+                ownsClickClip = true;
+            }
 
             MusicLibrary.Current.Ensure();
         }
@@ -101,6 +107,18 @@ namespace Fbt.View
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (musicSource != null) { musicSource.Stop(); musicSource.clip = null; }
+            if (previewSource != null) { previewSource.Stop(); previewSource.clip = null; }
+            foreach (var clip in clipCache.Values)
+            {
+                if (clip != null) Destroy(clip);
+            }
+            clipCache.Clear();
+            if (ownsClickClip && uiClickClip != null)
+            {
+                Destroy(uiClickClip);
+                uiClickClip = null;
+            }
         }
 
         void PlayUiClickInternal()
@@ -320,6 +338,11 @@ namespace Fbt.View
             {
                 if (!string.IsNullOrEmpty(id) && id == PreviewTrack && !MusicLibrary.Current.Playable(id))
                     PreviewStop();
+                if (!string.IsNullOrEmpty(id) && !MusicLibrary.Current.Has(id) && clipCache.TryGetValue(id, out var oldClip))
+                {
+                    clipCache.Remove(id);
+                    if (oldClip != null) Destroy(oldClip);
+                }
             }
             else if (what == "playlist" && matchActive && GameSettings.Current.MusicEnabled && waitNextTimer < 0f)
             {

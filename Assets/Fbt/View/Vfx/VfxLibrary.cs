@@ -44,6 +44,16 @@ namespace Fbt.View
             if (wc3Textures.TryGetValue(key, out var tex) && tex != null) return tex;
             bool hadEntry = wc3Textures.ContainsKey(key);
             tex = Resources.Load<Texture2D>("wc3/" + key);
+            if (tex == null)
+            {
+                int slash = key.LastIndexOf('/');
+                if (slash >= 0)
+                {
+                    string bare = key.Substring(slash + 1);
+                    tex = Resources.Load<Texture2D>("wc3/textures/" + bare);
+                    if (tex == null) tex = Resources.Load<Texture2D>("wc3/" + bare);
+                }
+            }
             if (tex == null && !hadEntry) Debug.LogWarning($"VFX: no imported WC3 texture {key}");
             return wc3Textures[key] = tex;
         }
@@ -96,6 +106,22 @@ namespace Fbt.View
         static VfxModelTable modelTable;
         static readonly Dictionary<GameObject, UnityParticleModel> models = new Dictionary<GameObject, UnityParticleModel>();
         static readonly Dictionary<string, string> vmats = new Dictionary<string, string>();
+#if UNITY_EDITOR
+        static bool reloadHooked;
+        static void EnsureReloadHook()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeEditorCaches;
+        }
+        static void DisposeEditorCaches()
+        {
+            foreach (var m in models.Values) m?.DisposeSampler();
+            models.Clear();
+            foreach (var g in gradients.Values) if (g != null) Object.DestroyImmediate(g);
+            gradients.Clear();
+        }
+#endif
 
         /// <summary>An imported model by its Source path ("models/x.vmdl"), or null when it was not imported.</summary>
         public static IParticleModel Model(string vmdlPath)
@@ -108,6 +134,9 @@ namespace Fbt.View
         /// <summary>A model prefab as a particle model (what a control point carries, as Dota's entity model).</summary>
         public static UnityParticleModel ModelOf(GameObject prefab)
         {
+#if UNITY_EDITOR
+            EnsureReloadHook();
+#endif
             if (!models.TryGetValue(prefab, out var m)) models[prefab] = m = new UnityParticleModel(prefab);
             return m;
         }
@@ -117,7 +146,8 @@ namespace Fbt.View
         {
             string key = vmatPath.ToLowerInvariant();
             if (vmats.TryGetValue(key, out var hit)) return hit;
-            return vmats[key] = Resources.Load<TextAsset>("vfx/" + key)?.text;
+            var asset = Resources.Load<TextAsset>("vfx/" + key);
+            return vmats[key] = asset != null ? asset.text : null;
         }
 
         /// <summary>An imported texture by its Source path ("materials/x.png" or ".vtex"), or null.</summary>
@@ -131,6 +161,9 @@ namespace Fbt.View
         /// <summary>A gradient layer's ramp: 64x1 sRGB, bilinear, clamped or repeating as the layer says.</summary>
         public static Texture2D Gradient(TextureLayer layer)
         {
+#if UNITY_EDITOR
+            EnsureReloadHook();
+#endif
             if (gradients.TryGetValue(layer.Gradient, out var t) && t != null) return t;
             t = new Texture2D(TextureLayer.GradientWidth, 1, TextureFormat.RGBA32, false, false)
             {

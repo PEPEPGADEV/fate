@@ -1,0 +1,405 @@
+using System;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    sealed class DistanceRemap : Operator
+    {
+        readonly Field field;
+        readonly FloatInput min, max, outMin, outMax;
+        readonly TransformInput start, end;
+        readonly VectorInput scale;
+        readonly bool between, los, active, additive;
+        readonly float trace, losScale;
+        readonly string method;
+
+        public DistanceRemap(Kv kv, bool betweenTransforms) : base(kv)
+        {
+            between = betweenTransforms;
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            min = kv.FloatInput("m_flInputMin", 0f);
+            max = kv.FloatInput("m_flInputMax", 128f);
+            outMin = kv.FloatInput("m_flOutputMin", 0f);
+            outMax = kv.FloatInput("m_flOutputMax", 1f);
+            bool legacy = kv.Str("_class") == "C_OP_DistanceBetweenCPs";
+            start = kv.TransformInput("m_TransformStart", TransformInput.ControlPoint(kv.Int("m_nStartCP"), true));
+            end = kv.TransformInput("m_TransformEnd", TransformInput.ControlPoint(kv.Int("m_nEndCP", legacy ? 1 : 0), true));
+            los = kv.Bool("m_bLOS");
+            trace = kv.Float("m_flMaxTraceLength", -1f);
+            losScale = kv.Float("m_flLOSScale");
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            active = kv.Bool("m_bActiveRange");
+            additive = kv.Bool("m_bAdditive");
+            scale = kv.VectorInput("m_vecComponentScale", Vector3.One);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(field)) return;
+            var a = start.Next(s).Translation;
+            var z = end.Next(s).Translation;
+            var b = s.Particles;
+            var values = b.Floats(field);
+            var initial = b.InitialFloats(field);
+            var positions = b.Vectors(Field.Position);
+            Span<float> remapped = stackalloc float[4];
+            Span<bool> pass = stackalloc bool[4];
+            for (int block = 0; block < b.Count; block += 4)
+            {
+                bool any = false;
+                for (int i = block; i < Math.Min(block + 4, b.Count); i++)
+                {
+                    float low = min.Eval(s, i), high = max.Eval(s, i);
+                    float distance = between ? Vector3.Distance(a, z) : ((positions[i] - a) * scale.Eval(s, i)).LengthSquared();
+                    if (!between) { low *= low; high *= high; }
+                    bool allowed = between || !active || distance >= low && distance <= high;
+                    pass[i - block] = allowed;
+                    any |= allowed;
+                    if (los && allowed) distance = PMath.TraceLosDistance(s, a, between ? z : positions[i], distance, trace, losScale);
+                    float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
+                    if (!between && Fields.IsAlpha(field)) { x = PMath.Saturate(x); y = PMath.Saturate(y); }
+                    remapped[i - block] = PMath.RemapValClamped(distance, low, high, x, y);
+                }
+                if (!any) continue;
+                for (int i = block; i < Math.Min(block + 4, b.Count); i++)
+                {
+                    float value = PMath.SetMethod(method, remapped[i - block], initial[i], values[i], s.FrameTime);
+                    float result = PMath.Lerp(values[i], value, pass[i - block] ? strength : 0f);
+                    values[i] = !between && additive ? values[i] + result : result;
+                }
+            }
+        }
+    }
+
+    sealed class PercentageBetweenTransforms : Operator
+    {
+        readonly Field field;
+        readonly float min, max, outMin, outMax;
+        readonly TransformInput start, end;
+        readonly string method;
+        readonly bool active, radial;
+
+        public PercentageBetweenTransforms(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            min = kv.Float("m_flInputMin");
+            max = kv.Float("m_flInputMax", 1f);
+            outMin = kv.Float("m_flOutputMin");
+            outMax = kv.Float("m_flOutputMax", 1f);
+            bool legacy = kv.Str("_class") == "C_OP_PercentageBetweenCPs";
+            start = kv.TransformInput("m_TransformStart", TransformInput.ControlPoint(kv.Int("m_nStartCP"), true));
+            end = kv.TransformInput("m_TransformEnd", TransformInput.ControlPoint(kv.Int("m_nEndCP", legacy ? 1 : 0), true));
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            active = kv.Bool("m_bActiveRange");
+            radial = kv.Bool("m_bRadialCheck", true);
+            if (Fields.IsAlpha(field)) { outMin = PMath.Saturate(outMin); outMax = PMath.Saturate(outMax); }
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(field)) return;
+            var a = start.Next(s).Translation;
+            var z = end.Next(s).Translation;
+            var axis = z - a;
+            float length = axis.Length();
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var values = b.Floats(field);
+            var initial = b.InitialFloats(field);
+            for (int i = 0; i < b.Count; i++)
+            {
+                float p = radial ? (Vector3.Distance(pos[i], a) + PMath.FloatEpsilon) / (length + PMath.FloatEpsilon)
+                    : axis.LengthSquared() < 1e-5f ? 0f : Vector3.Dot(axis, pos[i] - a) / axis.LengthSquared();
+                if (active && (p < min || p > max)) continue;
+                values[i] = PMath.SetMethod(method, PMath.RemapValClamped(p, min, max, outMin, outMax), initial[i], values[i], s.FrameTime);
+            }
+        }
+    }
+
+    sealed class RemapCPtoScalar : Operator
+    {
+        readonly int cp, component;
+        readonly Field field;
+        readonly float min, max, outMin, outMax, start, end, interp;
+        readonly string method;
+        sealed class State : IReusableState { public bool Started; public float Last, Start; public void Reset() { Started = false; Last = Start = 0f; } }
+
+        public RemapCPtoScalar(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nCPInput");
+            component = Math.Clamp(kv.Int("m_nField"), 0, 2);
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            min = kv.Float("m_flInputMin");
+            max = kv.Float("m_flInputMax", 1f);
+            outMin = kv.Float("m_flOutputMin");
+            outMax = kv.Float("m_flOutputMax", 1f);
+            start = kv.Float("m_flStartTime", -1f);
+            end = kv.Float("m_flEndTime", -1f);
+            interp = kv.Float("m_flInterpRate");
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var p = s.ControlPoint(cp).Position;
+            float input = component == 0 ? p.X : component == 1 ? p.Y : p.Z, blend = 1f;
+            if (interp > 0f)
+            {
+                var state = s.State<State>(this);
+                if (!state.Started) { state.Started = true; state.Start = s.Age; state.Last = input; }
+                else
+                {
+                    float until = state.Start + interp;
+                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; until = state.Start + interp; }
+                    blend = PMath.RemapValClamped(s.Age, state.Start, until, 0f, 1f);
+                }
+            }
+            if (!Fields.IsScalar(field)) return;
+            float a = Fields.IsAlpha(field) ? PMath.Saturate(outMin) : outMin;
+            float z = Fields.IsAlpha(field) ? PMath.Saturate(outMax) : outMax;
+            float value = PMath.RemapValClamped(input, min, max, a, z);
+            var b = s.Particles;
+            var values = b.Floats(field);
+            var initial = b.InitialFloats(field);
+            var times = b.Floats(Field.CreationTime);
+            for (int i = 0; i < b.Count; i++)
+            {
+                if (start != -1f && end != -1f && (times[i] < start || times[i] >= end)) continue;
+                float target = PMath.SetMethod(method, value, initial[i], values[i], s.FrameTime);
+                float result = PMath.Lerp(values[i], target, blend);
+                values[i] = Fields.IsInteger(field) ? (int)result : result;
+            }
+        }
+    }
+
+    sealed class RemapCPtoVector : Operator
+    {
+        readonly int cp, local;
+        readonly Field field;
+        readonly Vector3 min, max, outMin, outMax;
+        readonly float start, end, interp;
+        readonly string method;
+        readonly bool offset, accelerate;
+        sealed class State : IReusableState { public bool Started; public Vector3 Last; public float Start; public void Reset() { Started = false; Last = Vector3.Zero; Start = 0f; } }
+
+        public RemapCPtoVector(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nCPInput");
+            field = kv.Field("m_nFieldOutput", Field.Position);
+            local = kv.Int("m_nLocalSpaceCP", -1);
+            min = kv.Vec("m_vInputMin");
+            max = kv.Vec("m_vInputMax");
+            outMin = kv.Vec("m_vOutputMin");
+            outMax = kv.Vec("m_vOutputMax");
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            offset = kv.Bool("m_bOffset");
+            accelerate = kv.Bool("m_bAccelerate");
+            start = kv.Float("m_flStartTime", -1f);
+            end = kv.Float("m_flEndTime", -1f);
+            interp = kv.Float("m_flInterpRate");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsVector(field)) return;
+            var input = s.ControlPoint(cp).Position;
+            var a = outMin;
+            var z = outMax;
+            if (local != -1) { var matrix = s.ControlPoint(local).Rotation; a = Vector3.TransformNormal(a, matrix); z = Vector3.TransformNormal(z, matrix); }
+            float blend = 1f;
+            if (interp > 0f)
+            {
+                var state = s.State<State>(this);
+                if (!state.Started) { state.Started = true; state.Start = s.Age; state.Last = input; }
+                else
+                {
+                    float until = state.Start + interp;
+                    if (state.Last != input || s.Age > until) { state.Start = s.Age; state.Last = input; until = state.Start + interp; }
+                    blend = PMath.RemapValClamped(s.Age, state.Start, until, 0f, 1f);
+                }
+            }
+            var value = PMath.RemapVec(input, min, max, a, z);
+            var b = s.Particles;
+            var values = b.Vectors(field);
+            var initial = b.InitialVectors(field);
+            var times = b.Floats(Field.CreationTime);
+            bool position = field == Field.Position || field == Field.PositionPrevious;
+            var prev = b.Vectors(Field.PositionPrevious);
+            for (int i = 0; i < b.Count; i++)
+            {
+                if (start != -1f && end != -1f && (times[i] < start || times[i] >= end)) continue;
+                var current = values[i];
+                var result = method == "PARTICLE_SET_SCALE_CURRENT_VALUE" ? value * current.X
+                    : method == "PARTICLE_SET_RAMP_CURRENT_VALUE" ? value * s.FrameTime + initial[i] : PMath.ApplyVec(method, value, initial[i], current, s.FrameTime);
+                result = Vector3.Lerp(current, result, blend);
+                if (field == Field.Color || field == Field.GlowRgb) result = Vector3.Clamp(result, Vector3.Zero, Vector3.One);
+                if (!position) { values[i] = result; continue; }
+                if (accelerate && !offset) { values[i] = result * s.FrameTime; continue; }
+                var previous = prev[i];
+                if (offset) { var delta = result; result = current + delta; previous += delta; } else previous = result;
+                values[i] = accelerate ? result * (1f + s.FrameTime) : result;
+                prev[i] = previous;
+            }
+        }
+    }
+
+    sealed class RemapDirectionToCPToVector : Operator
+    {
+        readonly int controlPoint;
+        readonly Field output, strengthField;
+        readonly float scale;
+        readonly bool normalize;
+        readonly Matrix4x4 rotation;
+
+        public RemapDirectionToCPToVector(Kv kv) : base(kv)
+        {
+            controlPoint = kv.Int("m_nCP");
+            output = kv.Field("m_nFieldOutput", Field.Position);
+            scale = kv.Float("m_flScale", 1f);
+            normalize = kv.Bool("m_bNormalize");
+            strengthField = kv.Field("m_nFieldStrength", Field.NoneDisabled);
+            var axis = kv.Vec("m_vecOffsetAxis");
+            float rot = PMath.Deg(kv.Float("m_flOffsetRot"));
+            rotation = rot != 0f && axis.LengthSquared() > 1e-12f
+                ? Matrix4x4.CreateFromAxisAngle(Vector3.Normalize(axis), rot) : Matrix4x4.Identity;
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsVector(output)) return;
+            var b = s.Particles;
+            var positions = b.Vectors(Field.Position);
+            var values = b.Vectors(output);
+            var strengths = strengthField != Field.NoneDisabled && Fields.IsScalar(strengthField) ? b.Floats(strengthField) : null;
+            var center = s.ControlPoint(controlPoint).Position;
+            float factor = normalize ? scale : scale / Math.Max(1e-20f, s.PreviousStep);
+            for (int i = 0; i < b.Count; i++)
+            {
+                var direction = Vector3.Transform(positions[i] - center, rotation);
+                if (normalize) direction = PMath.SafeNormalize(direction, Vector3.Zero, 0f);
+                var value = direction * factor;
+                values[i] = strengths != null ? Vector3.Lerp(values[i], value, PMath.Saturate(strengths[i])) : value;
+            }
+        }
+    }
+
+    sealed class RemapVelocityToVector : Operator
+    {
+        readonly Field output;
+        readonly float scale;
+        readonly bool normalize;
+
+        public RemapVelocityToVector(Kv kv) : base(kv)
+        {
+            output = kv.Field("m_nFieldOutput", Field.Position);
+            scale = kv.Float("m_flScale", 1f);
+            normalize = kv.Bool("m_bNormalize");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (output == Field.Position || output == Field.PositionPrevious || !Fields.IsVector(output)) return;
+            float perSec = s.PreviousStep > 0f ? scale / s.PreviousStep : 0f;
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var prev = b.Vectors(Field.PositionPrevious);
+            var o = b.Vectors(output);
+            for (int i = 0; i < b.Count; i++)
+            {
+                var vel = pos[i] - prev[i];
+                if (normalize)
+                {
+                    if (vel != Vector3.Zero) o[i] = PMath.SafeNormalize(vel) * scale;
+                }
+                else o[i] = vel * perSec;
+            }
+        }
+    }
+
+    sealed class RemapTransformOrientationToYaw : Operator
+    {
+        readonly TransformInput transform;
+        readonly Field output;
+        readonly float rotOffset, spinStrength;
+
+        public RemapTransformOrientationToYaw(Kv kv) : base(kv)
+        {
+            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            output = kv.Field("m_nFieldOutput", Field.Yaw);
+            rotOffset = kv.Float("m_flRotOffset");
+            spinStrength = kv.Float("m_flSpinStrength", 1f);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(transform.Next(s)));
+            var forward = Vector3.Transform(Vector3.UnitX, rot);
+            float yaw = MathF.Atan2(forward.Y, forward.X) + MathF.PI + PMath.Deg(rotOffset);
+            float w = strength * spinStrength;
+            var b = s.Particles;
+            var o = b.Floats(output);
+            for (int i = 0; i < b.Count; i++) o[i] = o[i] * (1f - w) + yaw * w;
+        }
+    }
+
+    sealed class Orient2DRelToCPOperator : Operator
+    {
+        readonly int cp;
+        readonly Field output;
+        readonly float offset, spinStrength;
+
+        public Orient2DRelToCPOperator(Kv kv) : base(kv)
+        {
+            offset = PMath.Deg(kv.Float("m_flRotOffset"));
+            spinStrength = kv.Float("m_flSpinStrength", 1f);
+            cp = kv.Int("m_nCP");
+            output = kv.Field("m_nFieldOutput", Field.Roll);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var center = s.ControlPoint(cp).Position;
+            var pos = s.Particles.Vectors(Field.Position);
+            var o = s.Particles.Floats(output);
+            for (int i = 0; i < s.Particles.Count; i++)
+                if (Orient2DRelToCP.Angle(pos[i], center) is float a) o[i] = PMath.Lerp(o[i], a + offset, spinStrength);
+        }
+    }
+
+    sealed class RemapTransformVisibilityToScalar : Operator
+    {
+        const float FullyVisible = 1f;
+        readonly string method;
+        readonly Field output;
+        readonly float inputMin, inputMax, outputMin, outputMax;
+
+        public RemapTransformVisibilityToScalar(Kv kv) : base(kv)
+        {
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            output = kv.Field("m_nFieldOutput", Field.Radius);
+            inputMin = kv.Float("m_flInputMin");
+            inputMax = kv.Float("m_flInputMax", 1f);
+            outputMin = kv.Float("m_flOutputMin");
+            outputMax = kv.Float("m_flOutputMax", 1f);
+            if (Fields.IsAlpha(output)) { outputMin = PMath.Saturate(outputMin); outputMax = PMath.Saturate(outputMax); }
+            kv.Ignore("m_TransformInput", "visibility always reads as full (VRF), so the transform is never sampled");
+            kv.Ignore("m_flRadius", "visibility always reads as full (VRF), so the test radius is never used");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            float value = PMath.RemapValClamped(FullyVisible, inputMin, inputMax, outputMin, outputMax);
+            if (!Fields.IsScalar(output)) return;
+            var b = s.Particles;
+            var o = b.Floats(output);
+            var initial = b.InitialFloats(output);
+            for (int i = 0; i < b.Count; i++)
+            {
+                float target = PMath.SetMethod(method, value, initial[i], o[i], s.FrameTime);
+                o[i] += (target - o[i]) * strength;
+            }
+        }
+    }
+}

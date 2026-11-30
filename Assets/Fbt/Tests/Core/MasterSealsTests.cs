@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.IO;
 using NUnit.Framework;
 using static Fbt.Core.Tests.TestTime;

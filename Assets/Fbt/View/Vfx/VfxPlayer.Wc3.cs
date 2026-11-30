@@ -66,7 +66,10 @@ namespace Fbt.View
         void EnsureWc3Shader()
         {
             if (wc3Shader == null)
-                wc3Shader = Resources.Load<Material>("wc3/_shader_ref")?.shader ?? Shader.Find("Fbt/Wc3Mdx");
+            {
+                var shaderRef = Resources.Load<Material>("wc3/_shader_ref");
+                wc3Shader = shaderRef != null && shaderRef.shader != null ? shaderRef.shader : Shader.Find("Fbt/Wc3Mdx");
+            }
         }
 
         void DisposeWc3()

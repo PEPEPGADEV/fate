@@ -64,18 +64,8 @@ namespace Fbt.View
             screenFlash.style.backgroundColor = Color.Lerp(flashStart, flashEnd, t);
         }
 
-        bool TryProjectPoint(Camera cam, Vector3 worldPos, out Vector2 localPoint)
-        {
-            var screen = cam.WorldToScreenPoint(worldPos);
-            if (screen.z <= 0f)
-            {
-                localPoint = default;
-                return false;
-            }
-            var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(screen.x, Screen.height - screen.y));
-            localPoint = worldOverlay.WorldToLocal(panel);
-            return true;
-        }
+        bool TryProjectPoint(Camera cam, Vector3 worldPos, out Vector2 localPoint) =>
+            HudChrome.TryWorldToLocal(worldOverlay, cam, worldPos, out localPoint);
 
         void ProjectWorldOverlays(Simulation world, Simulation remote, Unit own)
         {
@@ -159,7 +149,6 @@ namespace Fbt.View
                     ProjectGroundClicks(cam);
             }
 
-            bool aimVisible = hasAimReticle && !LobbyBlocking;
             bool hasOverlay = projectedChevrons.Count > 0
                 || projectedArcs.Count > 0
                 || projectedZoneArcs.Count > 0
@@ -169,9 +158,8 @@ namespace Fbt.View
                 || projectedRoutePoints.Count >= 2
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
-                || projectedHoverPoints.Count >= 3
-                || aimVisible;
-            ulong overlayHash = hasOverlay ? ComputeWorldOverlayHash(aimVisible) : 0UL;
+                || projectedHoverPoints.Count >= 3;
+            ulong overlayHash = hasOverlay ? ComputeWorldOverlayHash() : 0UL;
             if (hasOverlay != hadProjectedOverlay || (hasOverlay && overlayHash != lastOverlayHash))
             {
                 hadProjectedOverlay = hasOverlay;
@@ -249,7 +237,7 @@ namespace Fbt.View
                 projectedZoneArcs.Add(cachedStaticZoneArcs[i]);
         }
 
-        ulong ComputeWorldOverlayHash(bool aimVisible)
+        ulong ComputeWorldOverlayHash()
         {
             const ulong fnvOffset = 14695981039346656037UL;
             const ulong fnvPrime = 1099511628211UL;
@@ -308,8 +296,6 @@ namespace Fbt.View
                 var d = projectedClickDots[i];
                 hash = MixCol(Mix(MixPt(hash, d.Center), Mathf.RoundToInt(d.Radius * 4f)), d.Color);
             }
-            hash = Mix(hash, aimVisible ? 1 : 0);
-            if (aimVisible) hash = MixPt(hash, aimReticleScreen);
             return hash;
         }
 
@@ -603,17 +589,6 @@ namespace Fbt.View
                 painter.Arc(d.Center, d.Radius, 0f, 360f);
                 painter.ClosePath();
                 painter.Fill();
-            }
-
-            if (hasAimReticle && worldOverlay?.panel != null && !LobbyBlocking)
-            {
-                var panel = RuntimePanelUtils.ScreenToPanel(worldOverlay.panel, new Vector2(aimReticleScreen.x, Screen.height - aimReticleScreen.y));
-                var center = worldOverlay.WorldToLocal(panel);
-                painter.lineWidth = 2.0f;
-                painter.strokeColor = new Color(0.95f, 0.82f, 0.45f, 0.92f);
-                painter.BeginPath();
-                painter.Arc(center, 14f, 0f, 360f);
-                painter.Stroke();
             }
         }
 

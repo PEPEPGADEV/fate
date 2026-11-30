@@ -3,9 +3,10 @@ extends SceneTree
 # into a self-contained staging folder for the Unity importer (Temp/FuyukiExport).
 # Read-only against fate-standalone!
 
-const OUT_DIR := "c:/Users/glebu/.gemini/antigravity/scratch/fate/Temp/FuyukiExport"
 const FUYUKI_SCENE := "res://content/maps/fuyuki/fuyuki.tscn"
 const S := 0.01 / 0.0254 # 0.3937007874015748 (Godot 0.0254m/u -> Unity 0.01m/u)
+
+var _out_dir := OS.get_environment("FBT_FUYUKI_STAGING") if not OS.get_environment("FBT_FUYUKI_STAGING").is_empty() else "Temp/FuyukiExport"
 
 var _mesh_ids := {}
 var _meshes := [] # Array of dictionaries describing surfaces -> written to meshes.bin
@@ -29,7 +30,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var t0 := Time.get_ticks_msec()
-	DirAccess.make_dir_recursive_absolute(OUT_DIR + "/textures")
+	DirAccess.make_dir_recursive_absolute(_out_dir + "/textures")
 
 	var packed := load(FUYUKI_SCENE) as PackedScene
 	if packed == null:
@@ -49,7 +50,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 
-	_mesh_bin = FileAccess.open(OUT_DIR + "/meshes.bin", FileAccess.WRITE)
+	_mesh_bin = FileAccess.open(_out_dir + "/meshes.bin", FileAccess.WRITE)
 	if _mesh_bin == null:
 		push_error("export_fuyuki_for_unity: cannot open meshes.bin for write")
 		quit(1)
@@ -101,9 +102,9 @@ func _run() -> void:
 		"layers": layers_out,
 	}
 
-	_write_json(OUT_DIR + "/manifest.json", manifest)
-	_write_json(OUT_DIR + "/materials.json", _materials)
-	_write_json(OUT_DIR + "/textures.json", _textures)
+	_write_json(_out_dir + "/manifest.json", manifest)
+	_write_json(_out_dir + "/materials.json", _materials)
+	_write_json(_out_dir + "/textures.json", _textures)
 
 	print("export_fuyuki_for_unity: done in %d ms | layers=%d nodes=%d meshes=%d surfaces=%d materials=%d textures=%d arena_trees=%d outskirts_trees=%d lights=%d" % [
 		Time.get_ticks_msec() - t0, layers_out.size(), _node_count, _meshes.size(), _surface_total,
@@ -536,7 +537,7 @@ func _save_all_textures() -> void:
 			img = img.duplicate()
 		if entry["flip_y"]:
 			img.flip_y()
-		var out_path: String = OUT_DIR + "/textures/" + str(meta["filename"])
+		var out_path: String = _out_dir + "/textures/" + str(meta["filename"])
 		var err: Error = img.save_png(out_path)
 		if err != OK:
 			push_warning("Failed saving PNG %s err=%d" % [out_path, err])

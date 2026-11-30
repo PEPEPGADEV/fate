@@ -14,7 +14,6 @@ namespace Fbt.Core
     public sealed class IkkiCombo : Ability
     {
         public const string Name = "ikki_combo";
-        public const float RedWaveTime = 0.6f;
 
         public float BuffDuration { get; set; }
         public float HealthLossPctPerSecond { get; set; }
@@ -69,6 +68,8 @@ namespace Fbt.Core
                 sim.SyncTimeScales();
             }
         }
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ForceEndCombo(sim, caster);
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -142,8 +143,8 @@ namespace Fbt.Core
             float r2 = PushRadius * PushRadius;
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
-                var delta = enemy.Position - caster.Position;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
+                var delta = sim.SeenPosition(caster, enemy) - caster.Position;
                 if (delta.LengthSquared() > r2) continue;
                 sim.ApplyKnockback(enemy, caster, delta, PushDistance, PushDuration);
             }
@@ -194,6 +195,21 @@ namespace Fbt.Core
         public float TotalDuration => Combo.BuffDuration;
         public int SlowPercentRounded => (int)MathF.Floor(SlowPercent + 0.5f);
         public float GlobalFactor => Math.Max(0.0001f, 1f - SlowPercent / 100f);
+        public override bool DisablesHealing => true;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining <= 1e-4f)
+            {
+                SpendHealthThrough(sim, TotalDuration);
+                unit.modifiers.RemoveAll(x => x is CombatBoostModifier);
+                syncTime = true;
+                return true;
+            }
+            StepHealthLoss(sim, dt);
+            return false;
+        }
 
         public static IkkiComboTimeSlowModifier Of(Unit unit)
         {

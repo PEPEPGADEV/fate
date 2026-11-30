@@ -17,11 +17,11 @@ namespace Fbt.Core
         public readonly OrderKind Kind;
         public readonly Vector2 Point;
         public readonly int AbilityIndex;
-        // Created by ChatGPT/Codex: a stable unit id travels with targeted casts.
+        // A stable unit id travels with targeted casts.
         public readonly int TargetUnitId;
-        // Created by ChatGPT/Codex: the combo line keeps its wheel-selected world angle through replay.
+        // The combo line keeps its wheel-selected world angle through replay.
         public readonly float Angle;
-        // Created by ChatGPT/Codex: routes this command to the hero's paired Master support unit.
+        // Routes this command to the hero's paired Master support unit.
         public readonly bool ForMaster;
 
         public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false)
@@ -39,11 +39,9 @@ namespace Fbt.Core
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
         public static Order AttackUnit(int unitId, Vector2 point) => new Order(OrderKind.AttackMove, point, -1, unitId);
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
-        // Created by ChatGPT/Codex.
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
-        // Created by ChatGPT/Codex.
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
-        // Created by ChatGPT/Codex: active inventory slot use (0..5) through the 60 Hz input stream.
+        // Active inventory slot use (0..5) through the 60 Hz input stream.
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public Order WithMaster(bool forMaster = true) =>

@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -55,6 +54,7 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
 
         internal void Step(Simulation sim, Unit mine, float dt)
         {
@@ -78,7 +78,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsTargetable || u.Team == mine.Team || u.IsComboProtected || u.IsProtected || u.IsHiddenByItem) continue;
+                if (!sim.CanHitEnemy(mine, u, isDirect: true)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, mine.Position);
                 if (d2 <= radiusSq && d2 < closestDistSq)
                 {
@@ -100,7 +100,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsTargetable || u.Team == mine.Team || u.IsComboProtected || u.IsProtected || u.IsHiddenByItem) continue;
+                if (!sim.CanHitEnemy(mine, u, isDirect: true)) continue;
                 if (Vector2.DistanceSquared(u.Position, mine.Position) > radiusSq) continue;
                 sim.ApplyModifier<StunModifier>(u, ownerHero, stunDur);
                 if (u.Kind == UnitKind.Hero)
@@ -237,11 +237,13 @@ namespace Fbt.Core
                 CollisionRadius = DashRadius,
                 Level = 0,
                 StopOnHit = true,
+                TerrainMode = DashTerrainMode.PassThrough,
             };
             sim.StartDash(hunter, this, dest, speed, p, slowImmune: false);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {

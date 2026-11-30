@@ -51,7 +51,8 @@ namespace Fbt.View
                 root.name = "Ikki Afterimage";
                 var anim = root.GetComponent<Animation>();
                 if (anim != null) { anim.playAutomatically = false; anim.Stop(); anim.cullingType = AnimationCullingType.AlwaysAnimate; }
-                var bg = root.GetComponent<Bodygroups>() ?? root.AddComponent<Bodygroups>();
+                var bg = root.GetComponent<Bodygroups>();
+                if (bg == null) bg = root.AddComponent<Bodygroups>();
                 var renderers = root.GetComponentsInChildren<Renderer>(true);
                 bg.Init(renderers);
                 for (int r = 0; r < renderers.Length; r++)
@@ -81,7 +82,7 @@ namespace Fbt.View
             ApplyAfterimageAlpha(clone);
         }
 
-        void StepIkkiAfterimages()
+        void StepIkkiAfterimages(bool worldPaused = false)
         {
             if (lastAfterimageStepFrame == Time.frameCount) return;
             lastAfterimageStepFrame = Time.frameCount;
@@ -93,13 +94,14 @@ namespace Fbt.View
                 if ((uint)c.OwnerEntryIndex < (uint)entries.Count)
                 {
                     var ownerEntry = entries[c.OwnerEntryIndex];
-                    if (!ownerEntry.Transform.gameObject.activeSelf)
+                    if (ownerEntry.HiddenByFog || ownerEntry.Transform == null || !ownerEntry.Transform.gameObject.activeSelf)
                     {
                         c.Active = false;
                         c.Root.SetActive(false);
                         continue;
                     }
                 }
+                if (worldPaused) continue;
 
                 float scale = c.OwnerEntryIndex >= 0 ? ResolveUnitClock(c.OwnerEntryIndex) : c.TimeScale * ViewClock.GlobalTimeScale;
                 float dt = Time.deltaTime * scale;
@@ -129,12 +131,13 @@ namespace Fbt.View
         static void SampleAfterimagePose(IkkiAfterimageClone c)
         {
             if (c.Animation == null || string.IsNullOrEmpty(c.Clip)) return;
-            var state = c.Animation[c.Clip] ?? c.Animation["walk"];
+            var state = c.Animation[c.Clip];
+            if (state == null) state = c.Animation["walk"];
             if (state == null) return;
             float sampleTime = state.length > 0f
                 ? (state.wrapMode == WrapMode.Loop ? Mathf.Repeat(c.AnimTime, state.length) : Mathf.Clamp(c.AnimTime, 0f, state.length))
                 : c.AnimTime;
-            c.Bodygroups?.ApplyAt(state.clip, sampleTime);
+            if (c.Bodygroups != null) c.Bodygroups.ApplyAt(state.clip, sampleTime);
             state.enabled = true;
             state.weight = 1f;
             state.time = sampleTime;
@@ -156,17 +159,8 @@ namespace Fbt.View
         {
             if (source == null) return null;
             if (ikkiAfterimageMaterials.TryGetValue(source, out var hit) && hit != null) return hit;
-            var m = new Material(ikkiAfterimageShader) { name = "Ikki afterimage " + source.name };
-            m.EnableKeyword("_MODE_TEXTURED");
-            if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
-            if (source.HasProperty("_BaseColor")) m.SetColor("_ColorTint", source.GetColor("_BaseColor"));
-            m.SetFloat("_TexAlpha", 0f);
-            m.SetShaderPassEnabled("SRPDefaultUnlit", true);
-            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
-            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            m.SetFloat("_ZWrite", 0f);
-            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            return ikkiAfterimageMaterials[source] = m;
+            return ikkiAfterimageMaterials[source] = VfxModelDrawer.CreateParticleModelMaterial(
+                ikkiAfterimageShader, source, "Ikki afterimage ");
         }
 
         void HideIkkiAfterimagesFor(int entryIndex)

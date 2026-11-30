@@ -87,17 +87,28 @@ namespace Fbt.Core
             RecordCore(world, ownUnitId, now, rawState);
         }
 
+        /// <summary>Clears jitter-buffer timing across a match pause so unpausing never spikes DelayTicks or RenderTick.</summary>
+        public void NotifyPaused()
+        {
+            lateness.Clear();
+            lastRecordNow = double.NaN;
+            lastNow = double.NaN;
+        }
+
         /// <summary>Resets remote timelines on a local training hero switch, including same-tick switches.</summary>
         internal void ResetForControlSwitch(Simulation world, int ownUnitId, double now, byte[] rawState)
         {
             history.Clear();
             lastBlinks.Clear();
             states.Clear();
+            NotifyPaused();
+            DelayTicks = MinDelayTicks + 1;
             latestTick = -1;
             worldTick = -1;
             RecordCore(world, ownUnitId, now, rawState);
-            RenderTick = world.Tick;
-            UpdateWorld();
+            RenderTick = Math.Max(0.0, world.Tick - DelayTicks);
+            var initial = states[states.Count - 1];
+            LoadState(initial.tick, initial.state);
         }
 
         void RecordCore(Simulation world, int ownUnitId, double now, byte[] rawState)
@@ -109,7 +120,7 @@ namespace Fbt.Core
                 if (!history.TryGetValue(u.Id, out var samples))
                     history[u.Id] = samples = new List<SamplePoint>();
                 float height = world.UnitHeight(u);
-                int comboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0;
+                int comboBlink = u.VisualSnapCount;
                 bool teleported = false;
                 if (samples.Count > 0)
                 {
@@ -159,17 +170,35 @@ namespace Fbt.Core
         public void Advance(double now)
         {
             if (latestTick < 0) return;
-            double target = (now - minLateness) / Simulation.TickDt - DelayTicks;
-            double elapsed = double.IsNaN(lastNow) ? 0 : now - lastNow;
+            double prevRenderTick = RenderTick;
+            double elapsed = double.IsNaN(lastNow) ? 0.0 : Math.Max(0.0, now - lastNow);
             lastNow = now;
 
-            double error = target - RenderTick;
-            if (double.IsNaN(RenderTick) || Math.Abs(error) > SnapTicks) RenderTick = target;
+            if (lateness.Count == 0)
+            {
+                // Waiting for the first post-pause snapshot to anchor wall-clock minLateness:
+                // glide through any remaining pre-pause buffer up to latestTick without snapping.
+                if (double.IsNaN(RenderTick)) RenderTick = Math.Max(0.0, latestTick - DelayTicks);
+                else RenderTick = Math.Min(latestTick, RenderTick + elapsed * Simulation.TickRate);
+            }
             else
             {
-                double correction = Clamp(error * 0.1, -MaxRateCorrection, MaxRateCorrection);
-                RenderTick += elapsed * Simulation.TickRate * (1 + correction);
+                double target = Math.Min((now - minLateness) / Simulation.TickDt - DelayTicks, latestTick);
+                double error = target - RenderTick;
+                if (double.IsNaN(RenderTick) || error > SnapTicks) RenderTick = target;
+                else if (error < -SnapTicks)
+                {
+                    // Never rewind RenderTick backward into already-rendered history; hold until server catches up.
+                    RenderTick = Math.Min(RenderTick, latestTick);
+                }
+                else
+                {
+                    double correction = Clamp(error * 0.1, -MaxRateCorrection, MaxRateCorrection);
+                    RenderTick = Math.Min(latestTick, RenderTick + elapsed * Simulation.TickRate * (1 + correction));
+                }
             }
+            if (!double.IsNaN(prevRenderTick) && RenderTick < prevRenderTick)
+                RenderTick = prevRenderTick;
             UpdateWorld();
         }
 
@@ -180,17 +209,19 @@ namespace Fbt.Core
             {
                 var (tick, state) = states[i];
                 if (tick > RenderTick) continue;
-                if (tick > worldTick)
-                {
-                    readStream.Position = 0;
-                    readStream.SetLength(0);
-                    readStream.Write(state, 0, state.Length);
-                    readStream.Position = 0;
-                    World.ReadState(readReader);
-                    worldTick = tick;
-                }
+                if (tick > worldTick) LoadState(tick, state);
                 return;
             }
+        }
+
+        void LoadState(long tick, byte[] state)
+        {
+            readStream.Position = 0;
+            readStream.SetLength(0);
+            readStream.Write(state, 0, state.Length);
+            readStream.Position = 0;
+            World.ReadState(readReader);
+            worldTick = tick;
         }
 
         public bool TryGetPosition(int unitId, out Vector2 position) => Sample(unitId, RenderTick, out position, out _);

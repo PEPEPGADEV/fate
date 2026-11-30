@@ -33,7 +33,7 @@ namespace Fbt.Core
 
         static bool SnapIfTeleported(Unit u, Track t, float height)
         {
-            int comboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0;
+            int comboBlink = u.VisualSnapCount;
             bool teleported = u.LastBlinkTick > t.LastBlinkTick
                 || u.LastTeleportTick > t.LastTeleportTick
                 || comboBlink > t.LastComboBlink;
@@ -48,11 +48,20 @@ namespace Fbt.Core
             return true;
         }
 
+        static bool ShouldTrackUnit(Simulation world, Unit u, int onlyUnitId)
+        {
+            if (onlyUnitId < 0) return true;
+            if (u.Id == onlyUnitId) return true;
+            var own = world.GetUnit(onlyUnitId);
+            return own != null && (own.MasterUnitId == u.Id || u.OwnerUnitId == onlyUnitId);
+        }
+
         /// <summary>Call after each client tick.</summary>
-        public void OnTick(Simulation world)
+        public void OnTick(Simulation world, int onlyUnitId = -1)
         {
             foreach (var u in world.Units)
             {
+                if (!ShouldTrackUnit(world, u, onlyUnitId)) continue;
                 float height = world.UnitHeight(u);
                 if (!tracks.TryGetValue(u.Id, out var t))
                 {
@@ -64,7 +73,7 @@ namespace Fbt.Core
                         CurrentHeight = height,
                         LastBlinkTick = u.LastBlinkTick,
                         LastTeleportTick = u.LastTeleportTick,
-                        LastComboBlink = ZenitsuCombo.Of(u)?.BlinkEvent ?? 0,
+                        LastComboBlink = u.VisualSnapCount,
                     };
                     continue;
                 }
@@ -77,11 +86,11 @@ namespace Fbt.Core
         }
 
         /// <summary>Call after each snapshot replay: positions may differ from the prediction.</summary>
-        public void OnCorrected(Simulation world)
+        public void OnCorrected(Simulation world, int onlyUnitId = -1)
         {
             foreach (var u in world.Units)
             {
-                if (!tracks.TryGetValue(u.Id, out var t)) continue;
+                if (!ShouldTrackUnit(world, u, onlyUnitId) || !tracks.TryGetValue(u.Id, out var t)) continue;
                 float height = world.UnitHeight(u);
                 if (SnapIfTeleported(u, t, height)) continue;
                 var delta = u.Position - t.Current;

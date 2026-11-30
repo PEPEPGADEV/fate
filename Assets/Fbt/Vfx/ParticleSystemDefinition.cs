@@ -15,6 +15,8 @@ namespace Fbt.Vfx
     {
         public readonly string ClassName;
         public virtual bool UsesControlPointModel => false;
+        internal virtual int ScaleControlPoint => -1;
+        internal virtual void InitState(ParticleSystem s) { }
         readonly string endCapState;
         protected readonly float FadeInStart, FadeInEnd, FadeOutStart, FadeOutEnd, FadeOscillatePeriod;
         readonly FloatInput opStrength;
@@ -48,7 +50,7 @@ namespace Fbt.Vfx
         public bool RunsInCurrentPhase(ParticleSystem s) =>
             endCapState == "PARTICLE_ENDCAP_ALWAYS_ON" || s.InEndCap == (endCapState == "PARTICLE_ENDCAP_ENDCAP_ON");
 
-        // Created by ChatGPT/Codex: a restart preserves live particles and calls only functions with restart state.
+        /// <summary>A restart preserves live particles and calls only functions with restart state.</summary>
         public virtual void Restart(ParticleSystem s) { }
 
         /// <summary>
@@ -211,7 +213,6 @@ namespace Fbt.Vfx
         public readonly List<string> Unsupported = new List<string>();
         /// <summary>The parsed file, for the importer's field audit (<see cref="KvAudit"/>).</summary>
         public readonly Dictionary<string, object> Source;
-        // Created by ChatGPT/Codex: model placement falls back only when the authored system allows it.
         public readonly bool HitboxesFallBackToRenderBounds;
         public static readonly string[] FunctionLists =
             { "m_PreEmissionOperators", "m_Emitters", "m_Initializers", "m_Operators", "m_ForceGenerators", "m_Constraints", "m_Renderers" };

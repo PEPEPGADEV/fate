@@ -36,7 +36,6 @@ namespace Fbt.Core
     {
         public readonly Vector2 Point;
         public readonly Unit Unit;
-        // Created by ChatGPT/Codex.
         public readonly float Angle;
 
         internal CastTarget(Vector2 point, Unit unit, float angle = 0f)
@@ -59,9 +58,9 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
-        // Created by ChatGPT/Codex: passive slots show cooldowns but never accept cast orders.
+        // Passive slots show cooldowns but never accept cast orders.
         public virtual bool IsPassive => false;
-        // Created by ChatGPT/Codex: unit-target orders are validated before starting a cast.
+        // Unit-target orders are validated before starting a cast.
         public virtual bool RequiresUnitTarget => false;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
@@ -87,6 +86,8 @@ namespace Fbt.Core
 
         /// <summary>The ability an order for this slot casts (Lua Spellbook swaps, as E to its recast while the marker flies).</summary>
         protected internal virtual Ability ActiveForm(Simulation sim, Unit caster) => this;
+        protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot) => null;
+        protected internal virtual bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled) { handled = false; return false; }
 
         /// <summary>Extra cast condition beyond cooldown and control (Lua CaptureCustomCastContext returning nil).</summary>
         protected internal virtual bool CanCast(Simulation sim, Unit caster) => true;
@@ -112,6 +113,14 @@ namespace Fbt.Core
         /// <summary>A stun ended the cast before completion (Lua OnCustomCastAbort).</summary>
         protected internal virtual void OnCastInterrupted(Simulation sim, Unit caster) { }
 
+        protected internal virtual void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (startCooldown) CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+        }
+
+        protected internal virtual void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
+            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+
         /// <summary>A defense this ability gave its caster parried an attack travelling along <paramref name="travel"/> (Lua on_parry).</summary>
         protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) { }
 
@@ -123,15 +132,39 @@ namespace Fbt.Core
         internal virtual void ValidateSnapshotState(Unit caster) { }
 
         internal virtual bool BlocksOrder(Unit caster, Order order) => false;
+        internal virtual bool BlocksActions(Unit caster) => false;
+        internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool TryBufferOrder(Unit caster, Order order) => false;
+        internal virtual bool CancelsOnMoveOrOtherCast => false;
+        internal virtual bool CancelsDashOnOrder(Unit caster) => false;
+        internal virtual bool NotifiesReactionOnComplete => false;
+        internal virtual bool SuppressStartReaction(Unit caster, float castTime) => false;
+        internal virtual bool AllowsDashWhileComboAnchored => false;
+        internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash) => false;
+        internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
+        internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
+        internal virtual bool BlocksTargetKnockback(Unit owner, Unit target) => false;
+        internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget) { }
+        internal virtual bool TicksCooldownWhileDead => false;
+        internal virtual bool TicksOrdinaryCooldown => true;
+        internal virtual float CastRateMultiplier(Unit caster) => 1f;
+        internal virtual bool AffectsUnitHeight => false;
+        internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
+        internal virtual void StepAlways(Simulation sim, Unit caster) { }
+        internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
+        internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
+        internal virtual bool StepPostTurn(Simulation sim, Unit caster, float dt) => false;
+        internal virtual void FollowAfterDashes(Simulation sim, Unit caster) { }
+        internal virtual void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) { }
+        internal virtual void CancelActive(Simulation sim, Unit caster) { }
+        internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
+        internal virtual void ResetRoundUsage() { }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;
         internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }
-        internal virtual void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt) { }
-        internal virtual void FollowMasterMotion(Simulation sim, Unit master) { }
         internal virtual void ForceEndCombo(Simulation sim, Unit caster) { }
 
         public virtual int BaseCombatLevel => 0;
@@ -142,6 +175,7 @@ namespace Fbt.Core
         public virtual float RangeHintFor(Unit caster) => RangeHint;
         public virtual bool CenterRangeOnOwnerHero => false;
         public virtual bool IsCombo => false;
+        public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;

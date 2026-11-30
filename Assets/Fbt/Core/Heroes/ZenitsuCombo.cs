@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -59,7 +58,8 @@ namespace Fbt.Core
         Vector2 arenaMin = new Vector2(-ArenaHalfSize);
         Vector2 arenaMax = new Vector2(ArenaHalfSize);
         Vector2 arenaCenter = Vector2.Zero;
-        float nextPulse, nextLightning;
+        float nextPulse;
+        internal float nextLightning;
         uint random;
 
         ZenitsuCombo()
@@ -82,6 +82,13 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             !Active && (!sim.Rounds.Enabled || caster.HasItem(ItemId.ZenitsuRelic));
         public override bool IsCombo => true;
+        internal override bool AffectsUnitHeight => true;
+        internal override int VisualSnapCount => BlinkEvent;
+        internal override bool BlocksActions(Unit caster) => Active;
+        protected internal override Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot) =>
+            InFlight && DashAbility?.CastFrom == slot ? DashAbility : null;
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ForceEndCombo(sim, caster);
         internal override void ForceEndCombo(Simulation sim, Unit caster)
         {
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
@@ -125,6 +132,14 @@ namespace Fbt.Core
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => End(sim, caster);
+
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) { }
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (!startCooldown) CooldownRemaining = 0f;
+            else if (beforeCastStart) CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -261,6 +276,7 @@ namespace Fbt.Core
                     var p = DashParams.Default(DashAbility.Radius);
                     p.Level = DashAbility.EffectiveCombatLevel(caster); p.FrontOnly = true;
                     p.Duration = DashAbility.Duration + Simulation.TickDt;
+                    p.TerrainMode = DashTerrainMode.PassThrough;
                     sim.StartDash(caster, DashAbility, RouteEnd, Vector2.Distance(RouteStart, RouteEnd) / DashAbility.Duration, p);
                     break;
                 case ThunderComboStage.Return:
@@ -332,7 +348,7 @@ namespace Fbt.Core
         {
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsTargetable || enemy.IsProtected || enemy.Team == caster.Team || enemy.IsDirectOnly || enemy.IsComboProtected) continue;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                 var delta = (rewind ? sim.SeenPosition(caster, enemy) : enemy.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
                 sim.ApplyMagicalDamage(caster, enemy, caster.Agility * damage);
@@ -439,6 +455,13 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.TryDash(sim, caster, target);
+        internal override bool AllowsDashWhileComboAnchored => true;
+        internal override bool IgnoresLowerLevelClash(Unit caster, DashState dash) => true;
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = Owner.TryDash(sim, caster, target);
+            return true;
+        }
         public override int BaseCombatLevel => Level;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, Level);
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -451,8 +474,9 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float damage = raw * (1f - target.MagicResistance);
+            float hpBefore = target.Health;
             sim.ApplyMagicalDamage(caster, target, raw);
-            if (!sim.WouldSurvive(target, damage * caster.OutgoingDamageMultiplier)) return;
+            if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             ZenitsuD.Of(caster)?.MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
         }

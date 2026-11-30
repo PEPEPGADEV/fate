@@ -15,7 +15,6 @@ globs: "**/Assets/Fbt/Tests/**"
   - At task completion / `/handoff`: run both `Fbt.Core.Tests` and `Fbt.View.Tests` in full.
 - Cache shared disk/editor assets (`.vpcf.txt` trees, `.kv.txt`, `fuyuki.nav`, FBX prefabs, `VfxModelTable`)
   in `[OneTimeSetUp]` rather than re-reading or instantiating inside every `[TestCase]`.
-<!-- Created by ChatGPT/Codex. -->
 - Particle emitters floor floating accumulation; an integer duration/rate product can
   emit one fewer particle. Bound that count and verify the emission window.
 - Write time in seconds with `TestTime.Ticks` and `TestTime.PerTick`, never literal tick
@@ -27,9 +26,7 @@ globs: "**/Assets/Fbt/Tests/**"
   server with a fixed delay. Use it for any prediction or snapshot change.
 - `DocsFreshnessTests` checks backticked identifiers, filenames, and paths in `AGENTS.md`, `README.md`,
   `docs/`, and `.agents/`. Fix stale docs or run `Fbt/Docs/Regenerate API Index`, never weaken the test.
-<!-- Created by ChatGPT/Codex. -->
 - Snapshot directions are normalized on read; angled circle facing may change by an
   ULP. Compare motion with tolerance and hero-specific serialized state exactly.
-<!-- Created by ChatGPT/Codex. -->
 - Legacy BakeMesh includes skeleton scale even with useScale=false; compare its output
   through renderer position/rotation without multiplying that scale a second time.

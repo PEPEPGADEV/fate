@@ -47,6 +47,7 @@ namespace Fbt.View
         {
             Icon = "Hud/cmd_seal_2",
             Title = "Короткий перенос",
+            RejectReason = (_, own, _, _) => (own.IsAnchored || own.IsComboProtected) ? "ГЕРОЙ ЗАКРЕПЛЁН" : null,
             DescribeWithUnit = (a, u) => a is SealShortTeleport w
                 ? $"Мгновенно снимает {(u?.MasterEmpowered == true ? "сильным диспелом все негативные эффекты и метки" : "оглушение и замедления")}, " +
                   $"прерывает текущее действие героя и переносит его до {w.RangeHintFor(u):0} к курсору. Разрешено в стане."
@@ -148,6 +149,7 @@ namespace Fbt.View
         {
             Icon = "Hud/iliya_q",
             Title = "Натиск Геракла",
+            RejectReason = (_, _, _, active) => active is HeraclesCharge hc && hc.Stage != HeraclesStage.None ? "УЖЕ АКТИВНО" : null,
             DescribeWithUnit = (a, _) => a is HeraclesCharge h
                 ? $"Призывает неуязвимого Геракла (1 печать, КД {h.Cooldown:0} с): {h.PulseCount} импульсов рёва по {h.PulseStrMultiplier:0.#} × СИЛ в радиусе {h.PulseRadius:0}, " +
                   $"затем рывок LVL {h.CombatLevel} до {h.MaxDistance:0} с захватом первого врага и сокрушающий удар в радиусе {h.AoeRadius:0} на {h.StrMultiplier:0.#} × СИЛ " +
@@ -159,9 +161,10 @@ namespace Fbt.View
         {
             Icon = "Hud/len_f",
             Title = "Сон Лен",
+            RejectReason = (_, _, caster, _) => caster.MasterState != MasterState.Parked ? "УЖЕ ПРИЗВАНА" : null,
             DescribeWithUnit = (a, u) => a is LenDream d
                 ? $"Призывает невидимую кошку Лен на {(u?.MasterUpgraded == true ? d.UpgradedManifestDuration : d.ManifestDuration):0} с. " +
-                  $"Приказ атаки (A + ЛКМ) запускает рывок LVL 1 на {d.DashDistance:0} ({d.DashAgiMultiplier:0.#} × ЛОВ и стан {d.DashStunDuration:0.#} с)." +
+                  $"Приказ атаки ({AttackMoveHint()}) запускает рывок LVL 1 на {d.DashDistance:0} ({d.DashAgiMultiplier:0.#} × ЛОВ и стан {d.DashStunDuration:0.#} с)." +
                   (u?.MasterUpgraded == true
                       ? $" При попадании продолжает рывком LVL {d.SecondDashCombatLevel} с 3 клонами-ловушками по {d.CloneAgiMultiplier:0.#} × ЛОВ и подбросом; повторная F меняет героя и кошку местами."
                       : "")
@@ -182,6 +185,7 @@ namespace Fbt.View
         {
             Icon = "Hud/len_f2",
             Title = "Подмена Лен",
+            RejectReason = (world, _, caster, active) => !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ" : null,
             DescribeWithUnit = (a, _) => a is LenSwap s
                 ? $"Оставляет на месте героя приманку на {s.DecoyDuration:0.#} с (продолжающую анимацию каста или бег), переносит героя к кошке с невидимостью на {s.InvisibilityDuration:0.#} с. Если приманка выжила, на её месте проявляется Лен в «Последнем сне»."
                 : null,

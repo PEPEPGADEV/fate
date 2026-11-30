@@ -1,4 +1,3 @@
-<!-- Created by ChatGPT/Codex: import notes; particle art belongs to its original authors. -->
 F-F uses the Dota addon's vpcf66 text sources: ikki_f_pin_rays, ikki_f_rope and their
 children, copied without changing particle data. The import tool prefers vpcf66 source
 text over stale compiled files. Sword CP0 follows attach_sword1; CP1 follows the hero.

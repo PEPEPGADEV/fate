@@ -229,7 +229,7 @@ namespace Fbt.View
                 nowButton.style.display = DisplayStyle.None;
             }
 
-            string previewTrack = audio?.PreviewTrack ?? "";
+            string previewTrack = (audio != null ? audio.PreviewTrack : null) ?? "";
             foreach (var kv in playButtons)
             {
                 string symbol = kv.Key == previewTrack ? StopSymbol : PlaySymbol;
@@ -241,7 +241,7 @@ namespace Fbt.View
         {
             if (!seeking) return;
             seeking = false;
-            GameAudioManager.Instance?.PreviewSeek(nowSlider.value);
+            if (GameAudioManager.Instance != null) GameAudioManager.Instance.PreviewSeek(nowSlider.value);
         }
 
         void OnNowButtonClicked()
@@ -535,7 +535,7 @@ namespace Fbt.View
         void StopPreview()
         {
             seeking = false;
-            GameAudioManager.Instance?.PreviewStop();
+            if (GameAudioManager.Instance != null) GameAudioManager.Instance.PreviewStop();
         }
 
         void Say(string text)

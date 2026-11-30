@@ -1,191 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Fbt.View;
 using UnityEditor;
 using UnityEngine;
+using MeshGen = Fbt.Tools.FuyukiMeshGen;
 
 namespace Fbt.Tools
 {
     public static partial class FuyukiChurchRedesignBuilder
     {
-        sealed class MeshGen
-        {
-            readonly List<Vector3> verts = new List<Vector3>();
-            readonly List<Vector3> norms = new List<Vector3>();
-            readonly List<Vector2> uvs = new List<Vector2>();
-            readonly List<int> tris = new List<int>();
-
-            public void AddBox(Vector3 center, Vector3 size, float yawDeg = 0f, float tiltDegX = 0f, float tiltDegZ = 0f)
-            {
-                Vector3 h = size * 0.5f;
-                Quaternion rot = Quaternion.Euler(tiltDegX, yawDeg, tiltDegZ);
-                Vector3[] p =
-                {
-                    new Vector3(-h.x, -h.y, -h.z), new Vector3(h.x, -h.y, -h.z),
-                    new Vector3(h.x, -h.y, h.z),   new Vector3(-h.x, -h.y, h.z),
-                    new Vector3(-h.x, h.y, -h.z),  new Vector3(h.x, h.y, -h.z),
-                    new Vector3(h.x, h.y, h.z),    new Vector3(-h.x, h.y, h.z),
-                };
-                for (int i = 0; i < 8; i++) p[i] = center + rot * p[i];
-
-                AddQuad(p[4], p[7], p[6], p[5], rot * Vector3.up);
-                AddQuad(p[0], p[1], p[2], p[3], rot * Vector3.down);
-                AddQuad(p[3], p[2], p[6], p[7], rot * Vector3.forward);
-                AddQuad(p[0], p[4], p[5], p[1], rot * Vector3.back);
-                AddQuad(p[1], p[5], p[6], p[2], rot * Vector3.right);
-                AddQuad(p[0], p[3], p[7], p[4], rot * Vector3.left);
-            }
-
-            public void AddMiteredWallRun(Vector2[] pts, float yBot, float yTop, float thickness)
-            {
-                if (pts == null || pts.Length < 2) return;
-                int n = pts.Length;
-                var dirs = new Vector2[n - 1];
-                var rights = new Vector2[n - 1];
-                for (int i = 0; i < n - 1; i++)
-                {
-                    dirs[i] = (pts[i + 1] - pts[i]).normalized;
-                    rights[i] = new Vector2(dirs[i].y, -dirs[i].x);
-                }
-
-                float hw = thickness * 0.5f;
-                var left = new Vector2[n];
-                var right = new Vector2[n];
-                for (int k = 0; k < n; k++)
-                {
-                    Vector2 miter;
-                    if (k == 0) miter = rights[0] * hw;
-                    else if (k == n - 1) miter = rights[n - 2] * hw;
-                    else
-                    {
-                        Vector2 sum = rights[k - 1] + rights[k];
-                        Vector2 t = sum.sqrMagnitude > 1e-6f ? sum.normalized : rights[k];
-                        miter = t * (hw / Mathf.Max(0.35f, Vector2.Dot(t, rights[k])));
-                    }
-                    left[k] = pts[k] - miter;
-                    right[k] = pts[k] + miter;
-                }
-
-                for (int i = 0; i < n - 1; i++)
-                {
-                    Vector3 l0b = new Vector3(left[i].x, yBot, left[i].y);
-                    Vector3 l1b = new Vector3(left[i + 1].x, yBot, left[i + 1].y);
-                    Vector3 r0b = new Vector3(right[i].x, yBot, right[i].y);
-                    Vector3 r1b = new Vector3(right[i + 1].x, yBot, right[i + 1].y);
-                    Vector3 l0t = new Vector3(left[i].x, yTop, left[i].y);
-                    Vector3 l1t = new Vector3(left[i + 1].x, yTop, left[i + 1].y);
-                    Vector3 r0t = new Vector3(right[i].x, yTop, right[i].y);
-                    Vector3 r1t = new Vector3(right[i + 1].x, yTop, right[i + 1].y);
-
-                    Vector3 rn = new Vector3(rights[i].x, 0f, rights[i].y);
-                    AddQuad(l0t, l1t, r1t, r0t, Vector3.up);
-                    AddQuad(r0b, r1b, l1b, l0b, Vector3.down);
-                    AddQuad(r0b, r0t, r1t, r1b, rn);
-                    AddQuad(l0b, l1b, l1t, l0t, -rn);
-
-                    if (i == 0) AddQuad(l0b, l0t, r0t, r0b, new Vector3(-dirs[0].x, 0f, -dirs[0].y));
-                    if (i == n - 2) AddQuad(r1b, r1t, l1t, l1b, new Vector3(dirs[n - 2].x, 0f, dirs[n - 2].y));
-                }
-            }
-
-            public void AddMiteredCopingRun(Vector2[] pts, float yBot, float height, float width, float endExtend = 0.02f)
-            {
-                if (pts == null || pts.Length < 2) return;
-                var ext = (Vector2[])pts.Clone();
-                Vector2 d0 = (ext[1] - ext[0]).normalized;
-                Vector2 dN = (ext[ext.Length - 1] - ext[ext.Length - 2]).normalized;
-                ext[0] -= d0 * endExtend;
-                ext[ext.Length - 1] += dN * endExtend;
-                AddMiteredWallRun(ext, yBot, yBot + height, width);
-            }
-
-            public void AddSlopedSpandrel(Vector2 botXZ, Vector2 topXZ, float yBot, float yTop0, float yTop1, float width, MeshGen copingGen, float copeH = 0.055f, float copeOverhang = 0.01f)
-            {
-                Vector2 d = topXZ - botXZ;
-                float len = d.magnitude;
-                if (len < 1e-4f) return;
-                Vector2 dir = d / len;
-                Vector2 right = new Vector2(dir.y, -dir.x);
-                float hw = width * 0.5f;
-                Vector3 Pt(float s, float t, float y) => new Vector3(botXZ.x + dir.x * s + right.x * t, y, botXZ.y + dir.y * s + right.y * t);
-
-                Vector3 rightN = new Vector3(right.x, 0f, right.y);
-                Vector3 leftN = -rightN;
-                Vector3 backN = new Vector3(-dir.x, 0f, -dir.y);
-                Vector3 fwdN = -backN;
-                Vector3 slopeDir = (Pt(len, 0f, yTop1) - Pt(0f, 0f, yTop0)).normalized;
-                Vector3 topN = Vector3.Cross(rightN, slopeDir).normalized;
-                if (topN.y < 0f) topN = -topN;
-
-                AddQuad(Pt(0f, -hw, yBot), Pt(len, -hw, yBot), Pt(len, -hw, yTop1), Pt(0f, -hw, yTop0), leftN);
-                AddQuad(Pt(0f, hw, yBot), Pt(0f, hw, yTop0), Pt(len, hw, yTop1), Pt(len, hw, yBot), rightN);
-                AddQuad(Pt(0f, -hw, yBot), Pt(0f, -hw, yTop0), Pt(0f, hw, yTop0), Pt(0f, hw, yBot), backN);
-                AddQuad(Pt(len, -hw, yBot), Pt(len, hw, yBot), Pt(len, hw, yTop1), Pt(len, -hw, yTop1), fwdN);
-                AddQuad(Pt(0f, -hw, yTop0), Pt(len, -hw, yTop1), Pt(len, hw, yTop1), Pt(0f, hw, yTop0), topN);
-
-                float chw = hw + copeOverhang;
-                copingGen.AddQuad(Pt(0f, -chw, yTop0 + copeH), Pt(len, -chw, yTop1 + copeH), Pt(len, chw, yTop1 + copeH), Pt(0f, chw, yTop0 + copeH), topN);
-                copingGen.AddQuad(Pt(0f, -chw, yTop0), Pt(len, -chw, yTop1), Pt(len, -chw, yTop1 + copeH), Pt(0f, -chw, yTop0 + copeH), leftN);
-                copingGen.AddQuad(Pt(0f, chw, yTop0), Pt(0f, chw, yTop0 + copeH), Pt(len, chw, yTop1 + copeH), Pt(len, chw, yTop1), rightN);
-                copingGen.AddQuad(Pt(0f, -chw, yTop0), Pt(0f, -chw, yTop0 + copeH), Pt(0f, chw, yTop0 + copeH), Pt(0f, chw, yTop0), backN);
-                copingGen.AddQuad(Pt(len, -chw, yTop1), Pt(len, chw, yTop1), Pt(len, chw, yTop1 + copeH), Pt(len, -chw, yTop1 + copeH), fwdN);
-            }
-
-            public void AddPier(Vector2 xz, float yBot, float yTop, float width, MeshGen copingGen, float capH = 0.08f)
-            {
-                AddBox(new Vector3(xz.x, (yBot + yTop) * 0.5f, xz.y), new Vector3(width, yTop - yBot, width));
-                copingGen.AddBox(new Vector3(xz.x, yTop + capH * 0.5f, xz.y), new Vector3(width + 0.08f, capH, width + 0.08f));
-            }
-
-            public void AddPitchedRoof(Vector3 baseCenter, float widthX, float depthZ, float eaveH, float ridgeH, float yawDeg = 0f)
-            {
-                Quaternion rot = Quaternion.Euler(0f, yawDeg, 0f);
-                float hx = widthX * 0.5f, hz = depthZ * 0.5f;
-                Vector3 Tr(Vector3 l) => baseCenter + rot * l;
-                Vector3 fl = Tr(new Vector3(-hx, eaveH, hz)), fr = Tr(new Vector3(hx, eaveH, hz));
-                Vector3 bl = Tr(new Vector3(-hx, eaveH, -hz)), br = Tr(new Vector3(hx, eaveH, -hz));
-                Vector3 rf = Tr(new Vector3(0f, ridgeH, hz)), rb = Tr(new Vector3(0f, ridgeH, -hz));
-
-                Vector3 nL = Vector3.Cross(rb - fl, rf - fl).normalized; if (nL.y < 0) nL = -nL;
-                AddQuad(fl, bl, rb, rf, nL);
-                Vector3 nR = Vector3.Cross(fr - br, rb - br).normalized; if (nR.y < 0) nR = -nR;
-                AddQuad(br, fr, rf, rb, nR);
-                AddTri(fl, rf, fr, rot * Vector3.forward);
-                AddTri(br, rb, bl, rot * Vector3.back);
-                AddQuad(bl, fl, fr, br, Vector3.down);
-            }
-
-            public void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n) { AddTri(a, b, c, n); AddTri(a, c, d, n); }
-
-            public void AddTri(Vector3 a, Vector3 b, Vector3 c, Vector3 n)
-            {
-                int i = verts.Count;
-                verts.Add(a); verts.Add(b); verts.Add(c);
-                norms.Add(n); norms.Add(n); norms.Add(n);
-                uvs.Add(ProjUV(a, n)); uvs.Add(ProjUV(b, n)); uvs.Add(ProjUV(c, n));
-                if (Vector3.Dot(Vector3.Cross(b - a, c - a), n) < 0f) { tris.Add(i); tris.Add(i + 2); tris.Add(i + 1); }
-                else { tris.Add(i); tris.Add(i + 1); tris.Add(i + 2); }
-            }
-
-            static Vector2 ProjUV(Vector3 p, Vector3 n)
-            {
-                if (Mathf.Abs(n.y) > 0.5f) return new Vector2(p.x * 0.5f, p.z * 0.5f);
-                Vector2 h = new Vector2(-n.z, n.x);
-                if (h.sqrMagnitude > 1e-6f) h.Normalize();
-                return new Vector2((p.x * h.x + p.z * h.y) * 0.5f, p.y * 0.5f);
-            }
-
-            public Mesh ToMesh(string name)
-            {
-                var m = new Mesh { name = name };
-                if (verts.Count > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                m.SetVertices(verts); m.SetNormals(norms); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
-                m.RecalculateBounds();
-                return m;
-            }
-        }
-
         static void BuildHillRetainingWallsAndBalustrades(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen)
         {
             const float DeepBot = 1.85f;
@@ -526,131 +349,12 @@ namespace Fbt.Tools
             }
         }
 
-        static void BuildLanternPost(MeshGen frameGen, MeshGen glowGen, Vector3 pos)
-        {
-            frameGen.AddBox(pos + Vector3.up * 0.18f, new Vector3(0.32f, 0.36f, 0.32f));
-            frameGen.AddBox(pos + Vector3.up * 1.35f, new Vector3(0.10f, 2.05f, 0.10f));
-            frameGen.AddBox(pos + Vector3.up * 2.40f, new Vector3(0.32f, 0.06f, 0.32f));
-            frameGen.AddBox(pos + Vector3.up * 2.74f, new Vector3(0.36f, 0.08f, 0.36f));
-            frameGen.AddBox(pos + Vector3.up * 2.86f, new Vector3(0.16f, 0.16f, 0.16f));
-            foreach (var sx in new[] { -0.12f, 0.12f })
-            foreach (var sz in new[] { -0.12f, 0.12f })
-                frameGen.AddBox(pos + new Vector3(sx, 2.57f, sz), new Vector3(0.03f, 0.30f, 0.03f));
-            glowGen.AddBox(pos + Vector3.up * 2.57f, new Vector3(0.18f, 0.26f, 0.18f));
-        }
-
         static bool IsSEFoliageProp(string n) =>
             n.StartsWith("m_bush_", StringComparison.Ordinal)
             || n.StartsWith("m_flowers_", StringComparison.Ordinal)
             || n.StartsWith("m_plants", StringComparison.Ordinal)
             || n.StartsWith("m_leaves_", StringComparison.Ordinal)
             || n.StartsWith("m_campfire_rocks", StringComparison.Ordinal);
-
-        static Dictionary<string, Mesh> LoadAssetMeshLookup(string assetPath)
-        {
-            var dict = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(assetPath))
-                if (obj is Mesh m) dict[m.name] = m;
-            return dict;
-        }
-
-        static Mesh FindOriginalArenaMesh(Dictionary<string, Mesh> arenaLib, Mesh currentMesh, string propName)
-        {
-            if (arenaLib.TryGetValue(propName, out var byGo)) return byGo;
-            if (currentMesh != null)
-            {
-                if (AssetDatabase.GetAssetPath(currentMesh) == ArenaMeshesPath) return currentMesh;
-                string baseName = currentMesh.name.Replace("_se_trimmed", "");
-                if (arenaLib.TryGetValue(baseName, out var byBase)) return byBase;
-            }
-            return currentMesh;
-        }
-
-        static bool HasTrianglesInRects(Mesh src, Transform xf, Rect[] boxes)
-        {
-            var v = src.vertices;
-            for (int s = 0; s < src.subMeshCount; s++)
-            {
-                var tris = src.GetTriangles(s);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    Vector3 c = xf.TransformPoint((v[tris[t]] + v[tris[t + 1]] + v[tris[t + 2]]) * (1f / 3f));
-                    var pt = new Vector2(c.x, c.z);
-                    for (int b = 0; b < boxes.Length; b++)
-                        if (boxes[b].Contains(pt)) return true;
-                }
-            }
-            return false;
-        }
-
-        static Mesh TrimMeshOutsideRects(Mesh src, Transform xf, string newName, Rect[] boxes)
-        {
-            var dst = UnityEngine.Object.Instantiate(src);
-            dst.name = src.name.StartsWith("ArenaBase_", StringComparison.Ordinal) ? src.name + "_se_trimmed" : newName;
-            var v = dst.vertices;
-            for (int s = 0; s < dst.subMeshCount; s++)
-            {
-                var tris = dst.GetTriangles(s);
-                var kept = new List<int>(tris.Length);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    Vector3 c = xf.TransformPoint((v[tris[t]] + v[tris[t + 1]] + v[tris[t + 2]]) * (1f / 3f));
-                    var pt = new Vector2(c.x, c.z);
-                    bool drop = false;
-                    for (int b = 0; b < boxes.Length; b++)
-                        if (boxes[b].Contains(pt)) { drop = true; break; }
-                    if (drop) continue;
-                    kept.Add(tris[t]); kept.Add(tris[t + 1]); kept.Add(tris[t + 2]);
-                }
-                dst.SetTriangles(kept, s);
-            }
-            dst.RecalculateBounds();
-            return dst;
-        }
-
-        static Material EnsureMaterial(string path, Color baseColor, float metallic, float smoothness)
-        {
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-                AssetDatabase.CreateAsset(mat, path);
-            }
-            mat.SetColor("_BaseColor", baseColor);
-            mat.SetFloat("_Metallic", metallic);
-            mat.SetFloat("_Smoothness", smoothness);
-            EditorUtility.SetDirty(mat);
-            return mat;
-        }
-
-        static Material EnsureTexturedMaterial(string path, Texture baseTex, Color baseColor, float metallic, float smoothness)
-        {
-            var mat = EnsureMaterial(path, baseColor, metallic, smoothness);
-            if (baseTex != null)
-            {
-                mat.SetTexture("_BaseMap", baseTex);
-                mat.SetTextureScale("_BaseMap", new Vector2(2.2f, 2.2f));
-                EditorUtility.SetDirty(mat);
-            }
-            return mat;
-        }
-
-        static Material EnsureEmissiveMaterial(string path, Color baseColor, Color emission)
-        {
-            var mat = EnsureMaterial(path, baseColor, 0f, 0.2f);
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", emission);
-            EditorUtility.SetDirty(mat);
-            return mat;
-        }
-
-        static void SaveMeshLibrary(string assetPath, Mesh[] meshes)
-        {
-            if (File.Exists(assetPath)) AssetDatabase.DeleteAsset(assetPath);
-            AssetDatabase.CreateAsset(meshes[0], assetPath);
-            for (int i = 1; i < meshes.Length; i++) AssetDatabase.AddObjectToAsset(meshes[i], assetPath);
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-        }
 
         static void WireArenaBase(
             Dictionary<string, Mesh> trimmedArena,
@@ -678,17 +382,17 @@ namespace Fbt.Tools
                 var container = new GameObject("ChurchGraveyardRedesign");
                 container.transform.SetParent(root.transform, false);
 
-                AddNode(container.transform, "ChurchParapetCoping", mCoping, copingMat, MapSurfaceKind.Ignored, false);
-                AddNode(container.transform, "ChurchStoneWalls", mWall, wallMat, MapSurfaceKind.Obstacle, false);
-                AddNode(container.transform, "ChurchIronFences", mIron, ironMat, MapSurfaceKind.Ignored, false);
-                AddNode(container.transform, "ChurchEntryArch", mArch, copingMat, MapSurfaceKind.Ignored, true);
-                AddNode(container.transform, "GraveyardMonuments", mGraves, graveMat, MapSurfaceKind.Obstacle, false);
-                AddNode(container.transform, "GraveyardPlotTurf", mTurf, turfMat, MapSurfaceKind.Ignored, false);
-                AddNode(container.transform, "GraveyardCentralMemorial", mMem, stoneMat, MapSurfaceKind.Obstacle, true);
-                AddNode(container.transform, "GraveyardMausoleum", mMaus, wallMat, MapSurfaceKind.Obstacle, true);
-                AddNode(container.transform, "GraveyardMausoleumRoof", mMausRoof, roofMat, MapSurfaceKind.Ignored, true);
-                AddNode(container.transform, "ChurchLanternFrames", mLampFrame, ironMat, MapSurfaceKind.Ignored, false);
-                AddNode(container.transform, "ChurchLanternGlow", mLampGlow, glowMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchParapetCoping", mCoping, copingMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchStoneWalls", mWall, wallMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchIronFences", mIron, ironMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchEntryArch", mArch, copingMat, MapSurfaceKind.Ignored, true);
+                FuyukiDistrictUtils.AddNode(container.transform, "GraveyardMonuments", mGraves, graveMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "GraveyardPlotTurf", mTurf, turfMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "GraveyardCentralMemorial", mMem, stoneMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(container.transform, "GraveyardMausoleum", mMaus, wallMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(container.transform, "GraveyardMausoleumRoof", mMausRoof, roofMat, MapSurfaceKind.Ignored, true);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchLanternFrames", mLampFrame, ironMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(container.transform, "ChurchLanternGlow", mLampGlow, glowMat, MapSurfaceKind.Ignored, false);
 
                 PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
             }
@@ -696,17 +400,6 @@ namespace Fbt.Tools
             {
                 PrefabUtility.UnloadPrefabContents(root);
             }
-        }
-
-        static void AddNode(Transform parent, string name, Mesh mesh, Material mat, MapSurfaceKind roleKind, bool isOccluder)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
-            var role = go.AddComponent<MapSurfaceRole>();
-            role.Role = roleKind;
-            role.IsOccluder = isOccluder;
         }
 
         static void UpdateCypressTrees()
@@ -748,43 +441,6 @@ namespace Fbt.Tools
                 }
 
                 PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
-        }
-
-        static void UpdateLanternLights(Vector3[] lanternPositions)
-        {
-            var root = PrefabUtility.LoadPrefabContents(StreetLampsPrefabPath);
-            try
-            {
-                var old = root.transform.Find("ChurchLanternLights");
-                if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
-
-                var group = new GameObject("ChurchLanternLights");
-                group.transform.SetParent(root.transform, false);
-
-                for (int i = 0; i < lanternPositions.Length; i++)
-                {
-                    var go = new GameObject($"ChurchLamp_{i:00}");
-                    go.transform.SetParent(group.transform, false);
-                    go.transform.localPosition = lanternPositions[i] + Vector3.up * 2.65f;
-
-                    var light = go.AddComponent<Light>();
-                    light.type = LightType.Point;
-                    light.color = new Color(1.0f, 0.74f, 0.40f, 1f);
-                    light.range = 8.5f;
-                    light.intensity = 0f;
-                    light.enabled = false;
-                    light.shadows = LightShadows.None;
-
-                    var nl = go.AddComponent<MapNightLight>();
-                    nl.MaxIntensity = 5.5f;
-                }
-
-                PrefabUtility.SaveAsPrefabAsset(root, StreetLampsPrefabPath);
             }
             finally
             {

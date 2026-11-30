@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -272,7 +271,7 @@ namespace Fbt.Core.Tests
             Assert.Less(link.ServerRemote.Health, 1000f);
         }
 
-        // Created by ChatGPT/Codex: defenses, lost targets and malformed sequence state are independent release cases.
+        // Defenses, lost targets and malformed sequence state are independent release cases.
         [Test]
         public void ParriedPasses_KeepTheirReflectedRouteAfterTargetLoss_AndNeverPrepareFinal()
         {

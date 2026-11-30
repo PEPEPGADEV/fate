@@ -19,7 +19,6 @@ namespace Fbt.Tools
         public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
         public const string ReliefMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/Relief_meshes.asset";
         public const string AddedStairsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiAddedStairs_meshes.asset";
-        public const string OrigReliefCachePath = "Temp/FuyukiReliefOrigPos.bin";
 
         const string StepsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_077.mat";
         const string KerbsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
@@ -153,7 +152,6 @@ namespace Fbt.Tools
                 TopXZ = new Vector2(-60.40f, 19.60f),
                 LowY = 2.56f, HighY = 3.84f, Width = 2.88f, PavingStyle = 0,
             },
-            // Created by ChatGPT/Codex.
             new StairFlightSpec
             {
                 Name = "Stair_13_SchoolWestPark",
@@ -161,7 +159,6 @@ namespace Fbt.Tools
                 TopXZ = new Vector2(-65.84f, 9.84f),
                 LowY = 2.56f, HighY = 3.84f, Width = 2.88f, PavingStyle = 0,
             },
-            // Created by ChatGPT/Codex.
             new StairFlightSpec
             {
                 Name = "Stair_14a_RyuudouEastLower",
@@ -201,60 +198,6 @@ namespace Fbt.Tools
             },
         };
 
-        sealed class MeshBuilder
-        {
-            readonly List<Vector3> verts = new List<Vector3>();
-            readonly List<Vector3> norms = new List<Vector3>();
-            readonly List<Vector2> uvs = new List<Vector2>();
-            readonly List<int> tris = new List<int>();
-
-            public void AddTri(Vector3 a, Vector3 b, Vector3 c, Vector3 normal)
-            {
-                int i = verts.Count;
-                verts.Add(a); verts.Add(b); verts.Add(c);
-                norms.Add(normal); norms.Add(normal); norms.Add(normal);
-                uvs.Add(ComputeUV(a, normal));
-                uvs.Add(ComputeUV(b, normal));
-                uvs.Add(ComputeUV(c, normal));
-
-                // Ensure Unity clockwise winding when viewed against `normal`
-                Vector3 cross = Vector3.Cross(b - a, c - a);
-                if (Vector3.Dot(cross, normal) < 0f)
-                {
-                    tris.Add(i); tris.Add(i + 2); tris.Add(i + 1);
-                }
-                else
-                {
-                    tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
-                }
-            }
-
-            public void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal)
-            {
-                AddTri(a, b, c, normal);
-                AddTri(a, c, d, normal);
-            }
-
-            static Vector2 ComputeUV(Vector3 p, Vector3 n)
-            {
-                if (Mathf.Abs(n.y) > 0.5f)
-                    return new Vector2(p.x * 0.5f, p.z * 0.5f);
-                return new Vector2((p.x + p.z) * 0.5f, p.y * 0.5f);
-            }
-
-            public Mesh ToMesh(string name)
-            {
-                var m = new Mesh { name = name };
-                if (verts.Count > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                m.SetVertices(verts);
-                m.SetNormals(norms);
-                m.SetUVs(0, uvs);
-                m.SetTriangles(tris, 0);
-                m.RecalculateBounds();
-                return m;
-            }
-        }
-
         [MenuItem("Fbt/Map/Rebuild Added Stairs")]
         public static void RebuildAll()
         {
@@ -267,9 +210,9 @@ namespace Fbt.Tools
                 return;
             }
 
-            var stepsMb = new MeshBuilder();
-            var nosingMb = new MeshBuilder();
-            var kerbsMb = new MeshBuilder();
+            var stepsMb = new FuyukiMeshGen();
+            var nosingMb = new FuyukiMeshGen();
+            var kerbsMb = new FuyukiMeshGen();
 
             foreach (var f in Flights)
                 BuildFlight(f, stepsMb, nosingMb, kerbsMb);
@@ -278,7 +221,7 @@ namespace Fbt.Tools
             var nosingMesh = nosingMb.ToMesh("added_nosing");
             var kerbsMesh = kerbsMb.ToMesh("added_kerbs");
 
-            SaveMeshLibrary(AddedStairsMeshesPath, stepsMesh, nosingMesh, kerbsMesh);
+            FuyukiDistrictUtils.SaveMeshLibrary(AddedStairsMeshesPath, stepsMesh, nosingMesh, kerbsMesh);
             CarveReliefUnderFlights();
             ClearBlockingParkTrees();
             WireReliefPrefab(stepsMesh, nosingMesh, kerbsMesh, stepsMat, nosingMat, kerbsMat);
@@ -288,7 +231,7 @@ namespace Fbt.Tools
             Debug.Log($"FuyukiStairsBuilder: rebuilt {Flights.Length} stair flights and carved relief.");
         }
 
-        static void BuildFlight(StairFlightSpec f, MeshBuilder stepsMb, MeshBuilder nosingMb, MeshBuilder kerbsMb)
+        static void BuildFlight(StairFlightSpec f, FuyukiMeshGen stepsMb, FuyukiMeshGen nosingMb, FuyukiMeshGen kerbsMb)
         {
             Vector2 dir = f.Dir;
             Vector2 right = new Vector2(dir.y, -dir.x); // perp in XZ
@@ -367,7 +310,7 @@ namespace Fbt.Tools
         }
 
         static void BuildKerbSide(
-            MeshBuilder mb,
+            FuyukiMeshGen mb,
             Func<float, float, float, Vector3> pt,
             float tInner, float tOuter,
             float s0, float s1,
@@ -390,20 +333,7 @@ namespace Fbt.Tools
             // Front & back caps
             mb.AddQuad(pt(s0, tMin, yb0), pt(s0, tMax, yb0), pt(s0, tMax, yt0), pt(s0, tMin, yt0), backN);
             mb.AddQuad(pt(s1, tMin, yb1), pt(s1, tMin, yt1), pt(s1, tMax, yt1), pt(s1, tMax, yb1), fwdN);
-            // Quiet compiler warning for unused upN if not needed
             _ = upN;
-        }
-
-        static void SaveMeshLibrary(string assetPath, params Mesh[] meshes)
-        {
-            if (File.Exists(assetPath))
-                AssetDatabase.DeleteAsset(assetPath);
-
-            AssetDatabase.CreateAsset(meshes[0], assetPath);
-            for (int i = 1; i < meshes.Length; i++)
-                AssetDatabase.AddObjectToAsset(meshes[i], assetPath);
-
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
         }
 
         static void CarveReliefUnderFlights()
@@ -442,7 +372,6 @@ namespace Fbt.Tools
                     FuyukiNWTerracesBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
                     FuyukiChurchRedesignBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
                     FuyukiSouthRiverBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
-                    // Created by ChatGPT/Codex.
                     FuyukiSWParkBuilder.ApplySchoolAndSWHeightShaping(v.x, v.z, ref targetY);
                     FuyukiRyuudouBuilder.ApplyReliefHeightShaping(v.x, v.z, ref targetY);
                     foreach (var f in Flights)
@@ -677,49 +606,8 @@ namespace Fbt.Tools
             return w > 0.001f;
         }
 
-        static Dictionary<string, Vector3[]> LoadOrCaptureBaselineVertices(List<(string key, Mesh mesh)> meshes)
-        {
-            var dict = new Dictionary<string, Vector3[]>(StringComparer.Ordinal);
-            if (File.Exists(OrigReliefCachePath))
-            {
-                using var br = new BinaryReader(File.OpenRead(OrigReliefCachePath));
-                int count = br.ReadInt32();
-                if (count == meshes.Count && count > 0)
-                {
-                    bool valid = true;
-                    for (int i = 0; i < count; i++)
-                    {
-                        string name = br.ReadString();
-                        int vCount = br.ReadInt32();
-                        var arr = new Vector3[vCount];
-                        for (int k = 0; k < vCount; k++)
-                            arr[k] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
-                        if (name != meshes[i].key || vCount != meshes[i].mesh.vertexCount) valid = false;
-                        dict[name] = arr;
-                    }
-                    if (valid) return dict;
-                    dict.Clear();
-                }
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(OrigReliefCachePath) ?? "Temp");
-            using var bw = new BinaryWriter(File.Create(OrigReliefCachePath));
-            bw.Write(meshes.Count);
-            foreach (var (key, m) in meshes)
-            {
-                var v = m.vertices;
-                dict[key] = v;
-                bw.Write(key);
-                bw.Write(v.Length);
-                for (int k = 0; k < v.Length; k++)
-                {
-                    bw.Write(v[k].x);
-                    bw.Write(v[k].y);
-                    bw.Write(v[k].z);
-                }
-            }
-            return dict;
-        }
+        static Dictionary<string, Vector3[]> LoadOrCaptureBaselineVertices(List<(string key, Mesh mesh)> meshes) =>
+            FuyukiDistrictUtils.LoadOrCaptureBaselineVertices(meshes);
 
         static void ClearBlockingParkTrees()
         {

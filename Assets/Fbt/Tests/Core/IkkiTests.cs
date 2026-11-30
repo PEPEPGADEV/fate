@@ -321,7 +321,7 @@ namespace Fbt.Core.Tests
         {
             var defender = Ikki(0);
             var attacker = Ikki(1, 700f);
-            // Created by ChatGPT/Codex: isolate the parry window from D's automatic attack slow.
+            // Isolate the parry window from D's automatic attack slow.
             IkkiD.Of(defender).Radius = IkkiD.Of(attacker).Radius = 0f;
             TurnTo(attacker, -Vector2.UnitX);
             sim.Apply(attacker, Order.Cast(1, Vector2.Zero));
@@ -366,7 +366,7 @@ namespace Fbt.Core.Tests
             TurnTo(b, -Vector2.UnitX);
             sim.Apply(a, Order.Cast(1, Vector2.Zero));
             sim.Apply(b, Order.Cast(1, Vector2.Zero));
-            // Created by ChatGPT/Codex: both D passives slow the opposing W before contact.
+            // Both D passives slow the opposing W before contact.
             Run(1.7);
 
             Assert.AreEqual((DashEnd.Collide, DashEnd.Collide), (a.LastDashEnd, b.LastDashEnd));
@@ -658,6 +658,34 @@ namespace Fbt.Core.Tests
             var copy = mirror.GetUnit(0);
             Assert.AreEqual(95f, copy.Agility);
             Assert.IsFalse(CombatBoostModifier.Of(copy).BlinkReady);
+        }
+
+        [Test]
+        public void IkkiEE_TeleportMarksLastTeleportTick()
+        {
+            var ikki = Ikki(0);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(300f, 0f))));
+            for (int i = 0; i < 10; i++) sim.Step();
+            Assert.Less(ikki.LastTeleportTick, 0);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
+            Assert.AreEqual(sim.Tick, ikki.LastTeleportTick);
+        }
+
+        [Test]
+        public void Kill_DuringCast_EmitsCastCancelAndInvokesInterruptHook()
+        {
+            var ikki = Ikki(0);
+            var killer = Dummy(1, 300f);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(300f, 0f))));
+            sim.Step();
+            Assert.IsNotNull(ikki.Casting);
+
+            sim.ApplyDamage(killer, ikki, 99999f);
+            Assert.IsFalse(ikki.IsAlive);
+            Assert.IsNull(ikki.Casting);
+            Assert.IsTrue(sim.Events.Any(e => e.UnitId == ikki.Id && e.Kind == SimEventKind.CastCancel && e.AbilityIndex == 0),
+                "Lethal damage mid-cast must emit CastCancel for the interrupted ability.");
         }
 
         static long Spread(System.Collections.Generic.HashSet<long> ticks)

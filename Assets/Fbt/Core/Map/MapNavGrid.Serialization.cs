@@ -105,7 +105,7 @@ namespace Fbt.Core
             return true;
         }
 
-        // Created by ChatGPT/Codex: precompute O(1) neighbor step bitmasks, connected components, and bounding boxes.
+        // Precompute O(1) neighbor step bitmasks, connected components, and bounding boxes.
         void BuildNavigationCaches()
         {
             int count = Width * Height;

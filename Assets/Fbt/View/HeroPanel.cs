@@ -59,6 +59,7 @@ namespace Fbt.View
             public int SlotIndex;
             public ItemId ShownId;
             public byte ShownCharges;
+            public int ShownCdKey = -1;
             public string ShownCd;
         }
 
@@ -87,7 +88,7 @@ namespace Fbt.View
         readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, castToast;
         readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals, masterHpLabel;
         readonly Label statAgi, statStr, statInt, statSpd, statMr, statTurn;
-        readonly Label comboKeycap, comboTitle, comboStatus;
+        readonly Label comboKeycap, comboStatus;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
 
         readonly List<Slot> slots = new List<Slot>();
@@ -126,7 +127,12 @@ namespace Fbt.View
         Unit unit;
         bool isInspecting;
         bool inspectedFogged;
+        bool inspectedHeroFogged;
         bool hasSeenInspectData;
+        bool hasSeenInspectHeroData;
+        bool seenInspectHasRelic;
+        bool wasInspectRound1Buy;
+        int prevInspectMatchSeq = -1;
         readonly ItemSlot[] seenInspectInventory = new ItemSlot[ItemCatalog.MainSlotCount];
         int displayedUnitId = -1;
 
@@ -138,7 +144,7 @@ namespace Fbt.View
         ResourceBarStyle shownResStyle;
         string shownState, shownBadgeText;
         Texture2D shownCardPortrait;
-        string shownCardName, shownCardState, shownCardSeals, shownMasterHpLabel;
+        string shownCardState;
         bool lastCardInMaster;
         float toastUntil;
         float nextTooltipRefresh;
@@ -199,7 +205,6 @@ namespace Fbt.View
             comboArt = root.Q("combo-art");
             comboCurtain = root.Q("combo-curtain");
             comboKeycap = root.Q<Label>("combo-keycap");
-            comboTitle = root.Q<Label>("combo-title");
             comboStatus = root.Q<Label>("combo-status");
             if (comboBanner != null)
             {
@@ -212,7 +217,7 @@ namespace Fbt.View
                 {
                     if (e.button != 0 || comboSlot == null || isInspecting) return;
                     e.StopPropagation();
-                    this.playerInput?.ClickHudSlot(comboSlot.SlotIndex);
+                    if (this.playerInput != null) this.playerInput.ClickHudSlot(comboSlot.SlotIndex);
                 });
                 comboBanner.RegisterCallback<PointerEnterEvent>(_ =>
                 {
@@ -263,7 +268,7 @@ namespace Fbt.View
                 {
                     if (e.button != 0) return;
                     e.StopPropagation();
-                    this.playerInput?.ToggleMasterControl();
+                    if (this.playerInput != null) this.playerInput.ToggleMasterControl();
                 });
             }
 
@@ -271,14 +276,18 @@ namespace Fbt.View
             RefreshKeyLabels();
         }
 
-        void CenterCameraOnControlled()
+        internal void CenterCameraOnControlled()
         {
-            if (unit == null) return;
+            if (unit == null || (isInspecting && inspectedFogged)) return;
             if (followCam == null) followCam = UnityEngine.Object.FindFirstObjectByType<FollowCamera>();
             if (unitViews == null) unitViews = UnityEngine.Object.FindFirstObjectByType<UnitViews>();
-            var tr = unitViews?.Drawn(unit.Id, out _);
-            if (tr != null) followCam?.CenterOn(tr.position);
-            else followCam?.CenterOn(WorldScale.ToWorld(unit.Position));
+            if (unitViews != null)
+            {
+                var tr = unitViews.Drawn(unit.Id, out bool hidden);
+                if (isInspecting && hidden) return;
+                if (tr != null) { if (followCam != null) followCam.CenterOn(tr.position); return; }
+            }
+            if (followCam != null) followCam.CenterOn(WorldScale.ToWorld(unit.Position));
         }
 
         public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true)
@@ -288,13 +297,31 @@ namespace Fbt.View
             this.unit = unit;
             isInspecting = inspecting && unit != null;
             bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
+            bool canPreview = net != null && net.CanPreview;
             inspectedFogged = isInspecting && !inspectedVisible && unit.IsAlive;
 
+            var srcHero = isInspecting
+                ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
+                : null;
+            bool srcHeroVisible = srcHero != null && (srcHero == unit
+                ? (inspectedVisible || !srcHero.IsAlive)
+                : (!isEnemyInspect || canPreview || !srcHero.IsAlive || (world != null && world.IsVisibleToTeam(srcHero, ownHero.Team))));
+            inspectedHeroFogged = isInspecting && srcHero != null && !srcHeroVisible;
+
+            bool roundsEnabled = world != null && world.Rounds.Enabled;
+            int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
+            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
+            bool rematchReset = (isRound1Buy && !wasInspectRound1Buy) || (prevInspectMatchSeq >= 0 && curMatchSeq != prevInspectMatchSeq);
+            wasInspectRound1Buy = isRound1Buy;
+            prevInspectMatchSeq = curMatchSeq;
+
             int nextUnitId = unit?.Id ?? -1;
-            if (nextUnitId != displayedUnitId)
+            if (nextUnitId != displayedUnitId || rematchReset)
             {
                 displayedUnitId = nextUnitId;
                 hasSeenInspectData = false;
+                hasSeenInspectHeroData = false;
+                seenInspectHasRelic = false;
                 Array.Clear(seenInspectInventory, 0, seenInspectInventory.Length);
                 HideTooltip();
                 damageTrailFraction = -1f;
@@ -303,15 +330,21 @@ namespace Fbt.View
                 shownStatusKind = -1;
                 shownGold = shownGrailShards = -1;
                 shownResTenths = shownResMaxTenths = -1;
+                shownAgi = shownStr = shownInt = shownSpd = shownMr = shownTurn = -1;
+                shownAgiBonus = shownStrBonus = shownIntBonus = -999;
+                shownBadgeText = null;
+                shownState = "\0";
             }
 
             if (isInspecting && inspectedVisible)
-            {
                 hasSeenInspectData = true;
-                var srcHero = unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null;
-                if (srcHero != null)
-                    for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
-                        seenInspectInventory[i] = srcHero.Inventory[i];
+            if (isInspecting && srcHero != null && srcHeroVisible)
+            {
+                hasSeenInspectHeroData = true;
+                for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
+                    seenInspectInventory[i] = srcHero.Inventory[i];
+                var rId = ItemCatalog.RelicForHero(srcHero.Loadout);
+                seenInspectHasRelic = rId != ItemId.None && srcHero.HasItem(rId);
             }
 
             string displayLoadout = unit?.Kind == UnitKind.Decoy
@@ -327,6 +360,8 @@ namespace Fbt.View
             var heroForStats = isInspecting
                 ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
                 : ownHero;
+            bool heroStatsVisible = heroForStats != null
+                && (!isEnemyInspect || canPreview || !heroForStats.IsAlive || (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team)));
             bool dead = unit != null && (!unit.IsAlive || (isMaster && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
@@ -348,7 +383,8 @@ namespace Fbt.View
             {
                 var relicUnit = heroForStats;
                 var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
-                bool hasRelic = relicId != ItemId.None && relicUnit != null && (!inspectedFogged && relicUnit.HasItem(relicId));
+                bool hasRelic = relicId != ItemId.None && relicUnit != null
+                    && (isInspecting ? (heroStatsVisible ? relicUnit.HasItem(relicId) : seenInspectHasRelic) : relicUnit.HasItem(relicId));
                 string badge = isMaster ? "М"
                     : unit != null && unit.Kind == UnitKind.Ward ? "В"
                     : hasRelic ? "★"
@@ -361,7 +397,7 @@ namespace Fbt.View
             }
 
             UpdateHealthAndStatus(unit);
-            if (!inspectedFogged) UpdateStats(unit, heroForStats);
+            if (!inspectedFogged) UpdateStats(unit, heroStatsVisible ? heroForStats : null);
             else if (!hasSeenInspectData) UpdateStats(null, null);
             if (inspectedFogged)
             {
@@ -374,7 +410,7 @@ namespace Fbt.View
                 UpdateResourceBar(world, unit);
                 UpdateBuffBar(world, unit);
             }
-            UpdateMasterCard(world, ownHero, isInspecting ? (playerInput?.ControllingMaster == true ? world?.GetMaster(ownHero) : ownHero) : unit);
+            UpdateMasterCard(world, ownHero, isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
             var econHero = isInspecting
                 ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
                 : ownHero;
@@ -469,7 +505,7 @@ namespace Fbt.View
 
             if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
                 damageTrailFraction = hpFraction;
-            else
+            else if (world == null || !world.Paused)
                 damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
 
             healthBar.SetFill(hpFraction, damageTrailFraction);
@@ -555,44 +591,66 @@ namespace Fbt.View
             {
                 if (shownAgi != -2)
                 {
-                    shownAgi = -2;
+                    shownAgi = shownStr = shownInt = shownSpd = shownMr = shownTurn = -2;
+                    shownAgiBonus = shownStrBonus = shownIntBonus = -999;
                     statAgi.text = statStr.text = statInt.text = statSpd.text = statMr.text = statTurn.text = "—";
+                    statAgi.EnableInClassList("buffed", false);
+                    statStr.EnableInClassList("buffed", false);
+                    statInt.EnableInClassList("buffed", false);
+                    statSpd.EnableInClassList("buffed", false);
+                    statSpd.EnableInClassList("debuffed", false);
+                    statTurn.EnableInClassList("debuffed", false);
                 }
                 return;
             }
 
-            var attrUnit = unit.Kind == UnitKind.Master && heroRef != null ? heroRef : unit;
-            int baseAgi = Mathf.RoundToInt(attrUnit.BaseAgility);
-            int totalAgi = Mathf.RoundToInt(attrUnit.Agility);
-            int bonusAgi = totalAgi - baseAgi;
-            if (totalAgi != shownAgi || bonusAgi != shownAgiBonus)
+            var attrUnit = unit.Kind == UnitKind.Master ? heroRef : unit;
+            if (attrUnit == null)
             {
-                shownAgi = totalAgi;
-                shownAgiBonus = bonusAgi;
-                statAgi.text = totalAgi.ToString();
-                statAgi.EnableInClassList("buffed", bonusAgi > 0);
+                if (shownAgi != -3)
+                {
+                    shownAgi = shownStr = shownInt = -3;
+                    shownAgiBonus = shownStrBonus = shownIntBonus = -999;
+                    statAgi.text = statStr.text = statInt.text = "—";
+                    statAgi.EnableInClassList("buffed", false);
+                    statStr.EnableInClassList("buffed", false);
+                    statInt.EnableInClassList("buffed", false);
+                }
             }
-
-            int baseStr = Mathf.RoundToInt(attrUnit.BaseStrength);
-            int totalStr = Mathf.RoundToInt(attrUnit.Strength);
-            int bonusStr = totalStr - baseStr;
-            if (totalStr != shownStr || bonusStr != shownStrBonus)
+            else
             {
-                shownStr = totalStr;
-                shownStrBonus = bonusStr;
-                statStr.text = totalStr.ToString();
-                statStr.EnableInClassList("buffed", bonusStr > 0);
-            }
+                int baseAgi = Mathf.RoundToInt(attrUnit.BaseAgility);
+                int totalAgi = Mathf.RoundToInt(attrUnit.Agility);
+                int bonusAgi = totalAgi - baseAgi;
+                if (totalAgi != shownAgi || bonusAgi != shownAgiBonus)
+                {
+                    shownAgi = totalAgi;
+                    shownAgiBonus = bonusAgi;
+                    statAgi.text = totalAgi.ToString();
+                    statAgi.EnableInClassList("buffed", bonusAgi > 0);
+                }
 
-            int baseIntel = Mathf.RoundToInt(attrUnit.BaseIntelligence);
-            int totalIntel = Mathf.RoundToInt(attrUnit.Intelligence);
-            int bonusIntel = totalIntel - baseIntel;
-            if (totalIntel != shownInt || bonusIntel != shownIntBonus)
-            {
-                shownInt = totalIntel;
-                shownIntBonus = bonusIntel;
-                statInt.text = totalIntel.ToString();
-                statInt.EnableInClassList("buffed", bonusIntel > 0);
+                int baseStr = Mathf.RoundToInt(attrUnit.BaseStrength);
+                int totalStr = Mathf.RoundToInt(attrUnit.Strength);
+                int bonusStr = totalStr - baseStr;
+                if (totalStr != shownStr || bonusStr != shownStrBonus)
+                {
+                    shownStr = totalStr;
+                    shownStrBonus = bonusStr;
+                    statStr.text = totalStr.ToString();
+                    statStr.EnableInClassList("buffed", bonusStr > 0);
+                }
+
+                int baseIntel = Mathf.RoundToInt(attrUnit.BaseIntelligence);
+                int totalIntel = Mathf.RoundToInt(attrUnit.Intelligence);
+                int bonusIntel = totalIntel - baseIntel;
+                if (totalIntel != shownInt || bonusIntel != shownIntBonus)
+                {
+                    shownInt = totalIntel;
+                    shownIntBonus = bonusIntel;
+                    statInt.text = totalIntel.ToString();
+                    statInt.EnableInClassList("buffed", bonusIntel > 0);
+                }
             }
 
             int spd = Mathf.RoundToInt(unit.CurrentMoveSpeed);
@@ -620,7 +678,10 @@ namespace Fbt.View
 
         void UpdateResourceBar(Simulation world, Unit unit)
         {
-            if (world == null || unit == null || !world.TryGetResourceBar(unit, out var res) || res.Max <= 0f)
+            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
+                && !(net != null && net.CanPreview);
+            if (world == null || unit == null || !world.TryGetResourceBar(unit, out var res) || res.Max <= 0f
+                || (hideEnemySeals && res.Style == ResourceBarStyle.Seals))
             {
                 resourceTrack.style.display = DisplayStyle.None;
                 shownResTenths = -1;
@@ -628,7 +689,8 @@ namespace Fbt.View
             }
 
             resourceTrack.style.display = DisplayStyle.Flex;
-            if (res.Style != shownResStyle)
+            bool styleChanged = res.Style != shownResStyle;
+            if (styleChanged)
             {
                 shownResStyle = res.Style;
                 var fill = res.Style == ResourceBarStyle.Overcharge ? HudTheme.OverchargeFill
@@ -648,7 +710,7 @@ namespace Fbt.View
 
             int valTenths = Mathf.RoundToInt(res.Value * 10f);
             int maxTenths = Mathf.RoundToInt(res.Max * 10f);
-            if (valTenths != shownResTenths || maxTenths != shownResMaxTenths)
+            if (styleChanged || valTenths != shownResTenths || maxTenths != shownResMaxTenths)
             {
                 shownResTenths = valTenths;
                 shownResMaxTenths = maxTenths;
@@ -663,120 +725,6 @@ namespace Fbt.View
                     resourceLabel.text = $"{prefix}   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#}";
                 }
             }
-        }
-
-        void ClearBuffBar()
-        {
-            for (int i = 0; i < buffViews.Count; i++)
-            {
-                var view = buffViews[i];
-                if (hoveredBuff == view) HideTooltip();
-                view.Root.style.display = DisplayStyle.None;
-                view.Key = null;
-                view.PeakRemaining = 0f;
-            }
-        }
-
-        void UpdateBuffBar(Simulation world, Unit unit)
-        {
-            HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null);
-            while (buffViews.Count < buffBuffer.Count)
-                buffViews.Add(CreateBuffView());
-
-            for (int i = 0; i < buffViews.Count; i++)
-            {
-                var view = buffViews[i];
-                if (i >= buffBuffer.Count)
-                {
-                    if (hoveredBuff == view) HideTooltip();
-                    view.Root.style.display = DisplayStyle.None;
-                    view.Key = null;
-                    view.PeakRemaining = 0f;
-                    continue;
-                }
-
-                var info = buffBuffer[i];
-                view.Info = info;
-                view.Root.style.display = DisplayStyle.Flex;
-                if (view.Key != info.Key)
-                {
-                    view.Key = info.Key;
-                    view.PeakRemaining = info.Remaining;
-                }
-                else if (info.Remaining > view.PeakRemaining)
-                {
-                    view.PeakRemaining = info.Remaining;
-                }
-
-                view.Root.EnableInClassList("kind-shield", info.Kind == HudBuffKind.Shield);
-                view.Root.EnableInClassList("kind-parry", info.Kind == HudBuffKind.Parry);
-                view.Root.EnableInClassList("kind-ready", info.Kind == HudBuffKind.Ready);
-                view.Root.EnableInClassList("kind-cooldown", info.Kind == HudBuffKind.Cooldown);
-                view.Root.EnableInClassList("kind-debuff", info.Kind == HudBuffKind.Debuff);
-
-                if (view.ShownIcon != info.Icon)
-                {
-                    view.ShownIcon = info.Icon;
-                    view.Icon.style.backgroundImage = info.Icon != null
-                        ? new StyleBackground(info.Icon)
-                        : new StyleBackground(StyleKeyword.None);
-                }
-
-                string timer = info.Remaining >= 10f ? FormatWholeInt(Mathf.CeilToInt(info.Remaining))
-                    : info.Remaining > 0.05f ? FormatTenths(info.Remaining) : "";
-                if (view.ShownTimer != timer)
-                {
-                    view.ShownTimer = timer;
-                    view.Timer.text = timer;
-                }
-
-                string glyph = info.Icon == null && string.IsNullOrEmpty(timer) ? (info.Glyph ?? "") : "";
-                if (view.ShownGlyph != glyph)
-                {
-                    view.ShownGlyph = glyph;
-                    view.Glyph.text = glyph;
-                }
-
-                float sweep = info.Fraction >= 0f ? info.Fraction
-                    : info.Remaining > 0f && view.PeakRemaining > 0f ? Mathf.Clamp01(info.Remaining / view.PeakRemaining)
-                    : 0f;
-                view.Sweep.SetFraction(sweep, info.Kind == HudBuffKind.Debuff || info.Kind == HudBuffKind.Cooldown);
-
-                string badge = info.Badge ?? "";
-                if (view.ShownBadge != badge)
-                {
-                    view.ShownBadge = badge;
-                    view.Badge.text = badge;
-                    view.Badge.style.display = string.IsNullOrEmpty(badge) ? DisplayStyle.None : DisplayStyle.Flex;
-                }
-            }
-        }
-
-        BuffView CreateBuffView()
-        {
-            var view = new BuffView
-            {
-                Root = new VisualElement { pickingMode = PickingMode.Position },
-                Icon = new VisualElement { pickingMode = PickingMode.Ignore },
-                Sweep = new RadialSweep(),
-                Glyph = new Label { pickingMode = PickingMode.Ignore },
-                Timer = new Label { pickingMode = PickingMode.Ignore },
-                Badge = new Label { pickingMode = PickingMode.Ignore },
-            };
-            view.Root.AddToClassList("buff-item");
-            view.Icon.AddToClassList("buff-icon");
-            view.Glyph.AddToClassList("buff-glyph");
-            view.Timer.AddToClassList("buff-timer");
-            view.Badge.AddToClassList("buff-badge");
-            view.Root.Add(view.Icon);
-            view.Root.Add(view.Sweep);
-            view.Root.Add(view.Glyph);
-            view.Root.Add(view.Timer);
-            view.Root.Add(view.Badge);
-            view.Root.RegisterCallback<PointerEnterEvent>(_ => OpenBuffTooltip(view));
-            view.Root.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredBuff == view) HideTooltip(); });
-            buffBar.Add(view.Root);
-            return view;
         }
     }
 }

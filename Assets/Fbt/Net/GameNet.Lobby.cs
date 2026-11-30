@@ -59,7 +59,31 @@ namespace Fbt.Net
         public const float DraftMasterDuration = 45f;
         public const string PlayerNamePrefKey = "Fbt.Lobby.PlayerName";
 
-        static readonly string SessionClientToken = Guid.NewGuid().ToString("N");
+        static string sessionClientToken;
+        static string ClientTokenPrefKey => $"Fbt.Lobby.ClientToken.{StablePathHash(Application.dataPath):X8}";
+
+        internal static uint StablePathHash(string s)
+        {
+            uint h = 2166136261u;
+            if (s != null)
+                for (int i = 0; i < s.Length; i++)
+                    h = (h ^ char.ToLowerInvariant(s[i])) * 16777619u;
+            return h;
+        }
+
+        static string GetOrCreateClientToken()
+        {
+            if (!string.IsNullOrEmpty(sessionClientToken)) return sessionClientToken;
+            string key = ClientTokenPrefKey;
+            sessionClientToken = PlayerPrefs.GetString(key, "");
+            if (string.IsNullOrWhiteSpace(sessionClientToken))
+            {
+                sessionClientToken = Guid.NewGuid().ToString("N");
+                PlayerPrefs.SetString(key, sessionClientToken);
+                PlayerPrefs.Save();
+            }
+            return sessionClientToken;
+        }
 
         readonly List<LobbySlotInfo> clientLobbySlots = new List<LobbySlotInfo>();
         readonly HashSet<int> disconnectedUnitIds = new HashSet<int>();
@@ -67,6 +91,8 @@ namespace Fbt.Net
         readonly System.Random draftRng = new System.Random();
         int nextSlotIndex;
         int lastBroadcastDraftSecond = -1;
+        bool launchedFromLobby;
+        bool startingSession;
 
         public LobbyPhase CurrentLobbyPhase { get; private set; } = LobbyPhase.PreMatch;
         public float DraftRemaining { get; private set; }
@@ -95,52 +121,7 @@ namespace Fbt.Net
             return trimmed.Length > 20 ? trimmed.Substring(0, 20) : trimmed;
         }
 
-        public bool StartQuickPlay() => StartHostSession(quick: true);
-        public bool StartLobbyRoom() => StartHostSession(quick: false);
-
-        bool StartHostSession(bool quick)
-        {
-            if (network == null) return false;
-            QuickStartRequested = quick;
-            CurrentLobbyPhase = quick ? LobbyPhase.InMatch : LobbyPhase.PreMatch;
-            DraftRemaining = 0f;
-            if (!network.ServerManager.StartConnection())
-            {
-                QuickStartRequested = false;
-                CurrentLobbyPhase = LobbyPhase.PreMatch;
-                return false;
-            }
-            network.ClientManager.StartConnection();
-            return true;
-        }
-
-        public bool Join(string address = "localhost")
-        {
-            if (network == null || string.IsNullOrWhiteSpace(address)) return false;
-            QuickStartRequested = false;
-            CurrentLobbyPhase = LobbyPhase.PreMatch;
-            DraftRemaining = 0f;
-            return network.ClientManager.StartConnection(address.Trim());
-        }
-
-        public void Disconnect()
-        {
-            if (network == null) return;
-            network.ClientManager.StopConnection();
-            if (network.ServerManager.Started) network.ServerManager.StopConnection(true);
-            PreviewSpeed = 1f;
-            ShowHitboxes = false;
-        }
-
         public bool IsUnitDisconnected(int unitId) => unitId >= 0 && disconnectedUnitIds.Contains(unitId);
-
-        public bool TryGetSlotForUnit(int unitId, out LobbySlotInfo slot)
-        {
-            for (int i = 0; unitId >= 0 && i < clientLobbySlots.Count; i++)
-                if (clientLobbySlots[i].UnitId == unitId) { slot = clientLobbySlots[i]; return true; }
-            slot = default;
-            return false;
-        }
 
         public void RequestSetTeam(byte team) => SendLobbyCommand(LobbyCommandKind.SetTeam, team, "");
         public void RequestSetReady(bool ready) => SendLobbyCommand(LobbyCommandKind.SetReady, ready ? 1 : 0, "");
@@ -154,7 +135,7 @@ namespace Fbt.Net
 
         void SendLobbyCommand(LobbyCommandKind kind, int intArg, string strArg)
         {
-            if (network != null && network.ClientManager.Started)
+            if (network != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated)
                 network.ClientManager.Broadcast(new LobbyCommandBroadcast { Kind = (byte)kind, IntArg = intArg, StrArg = strArg ?? "" }, Channel.Reliable);
         }
 
@@ -178,7 +159,9 @@ namespace Fbt.Net
             {
                 server = new Simulation(isAuthority: true, nav: ActiveNav);
                 hadRemotePeer = false;
+                launchedFromLobby = false;
                 serverNetFrame = 0;
+                pausedNetFrame = 0;
                 serverMatchEpoch++;
                 players.Clear();
                 disconnectedUnitIds.Clear();
@@ -191,11 +174,15 @@ namespace Fbt.Net
             {
                 server = null;
                 hadRemotePeer = false;
-                QuickStartRequested = false;
+                launchedFromLobby = false;
                 players.Clear();
                 disconnectedUnitIds.Clear();
-                CurrentLobbyPhase = LobbyPhase.PreMatch;
-                DraftRemaining = 0f;
+                if (!startingSession && pendingStart == PendingStart.None)
+                {
+                    QuickStartRequested = false;
+                    CurrentLobbyPhase = LobbyPhase.PreMatch;
+                    DraftRemaining = 0f;
+                }
             }
         }
 
@@ -224,8 +211,11 @@ namespace Fbt.Net
 
         void ResetClientLobbyCache()
         {
-            CurrentLobbyPhase = LobbyPhase.PreMatch;
-            DraftRemaining = 0f;
+            if (!startingSession && pendingStart == PendingStart.None)
+            {
+                CurrentLobbyPhase = LobbyPhase.PreMatch;
+                DraftRemaining = 0f;
+            }
             clientLobbySlots.Clear();
             disconnectedUnitIds.Clear();
         }
@@ -270,18 +260,11 @@ namespace Fbt.Net
             PlayerName = SanitizePlayerName(PlayerName);
             network.ClientManager.Broadcast(new ClientHelloBroadcast
             {
-                ClientToken = SessionClientToken, PlayerName = PlayerName,
+                ClientToken = GetOrCreateClientToken(), PlayerName = PlayerName,
                 PreferredHero = ValidHeroOrFirst(SelectedHero), PreferredMaster = ValidMasterOrFirst(SelectedMaster),
                 QuickStart = QuickStartRequested && network.IsHostStarted,
             }, Channel.Reliable);
         }
-
-        void OnHeroSelection(NetworkConnection conn, HeroSelectionBroadcast msg, Channel channel) =>
-            OnClientHello(conn, new ClientHelloBroadcast
-            {
-                ClientToken = "", PlayerName = "Игрок", PreferredHero = msg.Loadout, PreferredMaster = msg.MasterLoadout,
-                QuickStart = players.Count == 0 && conn.IsLocalClient,
-            }, channel);
 
         Player CreateSlotPlayer(NetworkConnection conn, string token, string name, byte team, string hero, string master,
             bool ready, bool heroLocked, bool masterLocked, Unit unit = null) => new Player
@@ -297,10 +280,13 @@ namespace Fbt.Net
             string safeName = SanitizePlayerName(msg.PlayerName);
             string hero = ValidHeroOrFirst(msg.PreferredHero);
             string master = ValidMasterOrFirst(msg.PreferredMaster);
+            string clientToken = msg.ClientToken ?? "";
+            if (clientToken.Length > 0 && players.Exists(p => p.Connected && p.ClientToken == clientToken))
+                clientToken = Guid.NewGuid().ToString("N");
 
-            if (!string.IsNullOrEmpty(msg.ClientToken))
+            if (clientToken.Length > 0)
             {
-                var dropped = players.Find(p => !p.Connected && p.ClientToken == msg.ClientToken);
+                var dropped = players.Find(p => !p.Connected && p.ClientToken == clientToken);
                 if (dropped != null)
                 {
                     dropped.Connection = conn;
@@ -325,33 +311,64 @@ namespace Fbt.Net
             if (CurrentLobbyPhase == LobbyPhase.InMatch)
             {
                 int team0Count = 0, team1Count = 0;
+                bool hasDroppedCombatant = false;
                 for (int i = 0; i < players.Count; i++)
-                    if (players[i].Team == 0) team0Count++; else if (players[i].Team == 1) team1Count++;
-                byte team = (byte)(team0Count <= team1Count ? 0 : 1);
+                {
+                    if (players[i].Team == 0) team0Count++;
+                    else if (players[i].Team == 1) team1Count++;
+                    if (!players[i].Connected && players[i].Team <= 1) hasDroppedCombatant = true;
+                }
+                bool isLocalQuickStart = players.Count == 0 && conn.IsLocalClient;
+                bool isFirstQuickOpponent = !launchedFromLobby && !hasDroppedCombatant
+                    && team0Count == 1 && team1Count == 0
+                    && server.Rounds.RoundNumber <= 1 && server.Rounds.Team0Score == 0 && server.Rounds.Team1Score == 0;
+
+                if (!isLocalQuickStart && !isFirstQuickOpponent)
+                {
+                    var spectator = CreateSlotPlayer(conn, clientToken, safeName, 2, hero, master, false, false, false, null);
+                    players.Add(spectator);
+                    BroadcastLobbyState();
+                    SendSnapshotChunksToPlayer(spectator, SerializeSnapshotChunks());
+                    return;
+                }
+
+                byte team = (byte)(isLocalQuickStart ? 0 : 1);
                 int teamSlot = team == 0 ? team0Count : team1Count;
                 bool hadCombatants = team0Count + team1Count > 0;
                 if (!server.Rounds.Enabled) StartServerMatch(buyTime: 0f);
                 server.Rounds.UniversalShop = CanPreview;
 
                 var unit = SpawnPlayerHero(team, teamSlot, hero, master);
-                var joined = CreateSlotPlayer(conn, msg.ClientToken, safeName, team, hero, master, true, true, true, unit);
+                var joined = CreateSlotPlayer(conn, clientToken, safeName, team, hero, master, true, true, true, unit);
                 players.Add(joined);
                 SyncDummyControlledUnit();
+                if (conn.IsLocalClient)
+                {
+                    clientMatchEpoch = serverMatchEpoch;
+                    hasClientMatchEpoch = true;
+                }
 
-                if (!hadCombatants) server.StartRound();
-                else if (team == 1 && team1Count == 0 && server.Rounds.RoundNumber == 1
-                    && server.Rounds.Team0Score == 0 && server.Rounds.Team1Score == 0)
+                if (!hadCombatants)
+                {
+                    server.StartRound();
+                    BroadcastLobbyState();
+                    SendSnapshotChunksToPlayer(joined, SerializeSnapshotChunks());
+                }
+                else
+                {
+                    server.Paused = false; server.PauseTeam = -1;
+                    serverMatchEpoch++; serverNetFrame = pausedNetFrame = 0;
+                    for (int i = 0; i < players.Count; i++) players[i].Inputs = new ServerInputQueue();
                     server.ResetFirstRoundForMatchStart();
-                else unit.Gold += RoundState.RoundGold;
-
-                BroadcastLobbyState();
-                SendSnapshotChunksToPlayer(joined, SerializeSnapshotChunks());
+                    BroadcastLobbyState();
+                    BroadcastSnapshots();
+                }
                 return;
             }
 
             byte assignedTeam = PickBalancedTeam();
             bool autoLockHero = CurrentLobbyPhase == LobbyPhase.DraftMaster && assignedTeam <= 1;
-            players.Add(CreateSlotPlayer(conn, msg.ClientToken, safeName, assignedTeam,
+            players.Add(CreateSlotPlayer(conn, clientToken, safeName, assignedTeam,
                 ChooseAvailableHero(hero, null), master, false, autoLockHero, false));
             BroadcastLobbyState();
         }
@@ -442,7 +459,7 @@ namespace Fbt.Net
                     BroadcastSnapshots();
                     break;
                 case LobbyCommandKind.Rematch:
-                    if (CurrentLobbyPhase != LobbyPhase.InMatch || (!isHost && !server.Rounds.MatchEnded)) return;
+                    if (CurrentLobbyPhase != LobbyPhase.InMatch || (player.Team == 2 && !isHost) || (!isHost && !server.Rounds.MatchEnded)) return;
                     server.Paused = false;
                     server.PauseTeam = -1;
                     serverMatchEpoch++;
@@ -456,9 +473,10 @@ namespace Fbt.Net
                     if (CurrentLobbyPhase != LobbyPhase.InMatch || !isHost) return;
                     players.RemoveAll(p => !p.Connected);
                     disconnectedUnitIds.Clear();
+                    launchedFromLobby = false;
                     server = new Simulation(isAuthority: true, nav: ActiveNav);
                     serverMatchEpoch++;
-                    serverNetFrame = 0;
+                    serverNetFrame = pausedNetFrame = 0;
                     for (int i = 0; i < players.Count; i++)
                     {
                         var p = players[i];
@@ -498,9 +516,10 @@ namespace Fbt.Net
 
         void LaunchLobbyMatch(float buyTime)
         {
+            launchedFromLobby = true;
             server = new Simulation(isAuthority: true, nav: ActiveNav);
             serverMatchEpoch++;
-            serverNetFrame = 0;
+            serverNetFrame = pausedNetFrame = 0;
             StartServerMatch(buyTime);
 
             int team0Slot = 0, team1Slot = 0;
@@ -524,7 +543,7 @@ namespace Fbt.Net
         }
 
         bool IsHostConnection(NetworkConnection conn) =>
-            conn != null && (conn.IsLocalClient || (players.Count > 0 && players[0].Connection == conn));
+            conn != null && conn.IsLocalClient;
 
         bool HasCombatant() => players.Exists(p => p.Connected && p.Team <= 1);
 

@@ -15,7 +15,6 @@ namespace Fbt.View
         public readonly GameObject Prefab;
         readonly List<AnimationClip> clips = new List<AnimationClip>();
         readonly string[] names;
-        // Created by ChatGPT/Codex: stock particle models can select their original material group.
         readonly ParticleModelSkins skins;
         readonly string[] materialGroups;
         static readonly string[] DefaultGroups = { "default" };
@@ -24,7 +23,6 @@ namespace Fbt.View
         public UnityParticleModel(GameObject prefab)
         {
             Prefab = prefab;
-            // Created by ChatGPT/Codex.
             skins = prefab.GetComponent<ParticleModelSkins>();
             materialGroups = skins != null ? new string[skins.Materials.Length] : DefaultGroups;
             if (skins != null) for (int i = 0; i < materialGroups.Length; i++) materialGroups[i] = i.ToString();
@@ -52,7 +50,6 @@ namespace Fbt.View
         public Num.Vector3 BoundsCenter { get; }
         // shortcut: hero mesh/body groups stay as imported; map them when a particle selects another group.
         public IReadOnlyList<string> MaterialGroups => materialGroups;
-        // Created by ChatGPT/Codex.
         public string MaterialForSkin(int index) => skins != null && (uint)index < skins.Materials.Length ? skins.Materials[index] : null;
         public int MeshGroupCount => 1;
         public ulong DefaultMeshGroupMask => 1;
@@ -62,10 +59,46 @@ namespace Fbt.View
 
         static Num.Vector3 ToSourceDirection(Vector3 u) => new Num.Vector3(u.z, -u.x, u.y);
 
-        // A hidden copy posed for attachment queries; the scene owns it, so it goes with the scene and is remade.
+        // A hidden copy posed for attachment queries; HideAndDontSave keeps editor scenes clean.
+        static readonly List<UnityParticleModel> activeSamplers = new List<UnityParticleModel>();
+        static bool cleanupHooked;
         GameObject sampler;
         Animation samplerAnimation;
         readonly Dictionary<(Transform, string), Transform> attachments = new Dictionary<(Transform, string), Transform>();
+
+        static void EnsureCleanupHooks()
+        {
+            if (cleanupHooked) return;
+            cleanupHooked = true;
+            Application.quitting += DisposeAllSamplers;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeAllSamplers;
+            UnityEditor.EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode
+                    || state == UnityEditor.PlayModeStateChange.ExitingEditMode)
+                    DisposeAllSamplers();
+            };
+#endif
+        }
+
+        internal static void DisposeAllSamplers()
+        {
+            for (int i = activeSamplers.Count - 1; i >= 0; i--)
+                activeSamplers[i]?.DisposeSampler();
+            activeSamplers.Clear();
+        }
+
+        public void DisposeSampler()
+        {
+            attachments.Clear();
+            samplerAnimation = null;
+            if (sampler != null)
+            {
+                Object.DestroyImmediate(sampler);
+                sampler = null;
+            }
+        }
 
         public bool TryAttachment(string name, int sequence, float time, out Num.Matrix4x4 modelSpace)
         {
@@ -75,10 +108,12 @@ namespace Fbt.View
             {
                 if (sampler == null)
                 {
+                    EnsureCleanupHooks();
                     attachments.Clear();
                     sampler = Object.Instantiate(Prefab);
                     sampler.name = "VFX attachment probe " + Prefab.name;
-                    sampler.hideFlags = HideFlags.HideInHierarchy;
+                    sampler.hideFlags = HideFlags.HideAndDontSave;
+                    if (!activeSamplers.Contains(this)) activeSamplers.Add(this);
                     // Bodygroups toggles renderer.enabled, so hide through forceRenderingOff (shadows too).
                     foreach (var r in sampler.GetComponentsInChildren<UnityEngine.Renderer>(true)) r.forceRenderingOff = true;
                     samplerAnimation = sampler.GetComponent<Animation>();

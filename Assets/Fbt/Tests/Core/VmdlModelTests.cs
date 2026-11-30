@@ -5,7 +5,7 @@ namespace Fbt.Core.Tests
 {
     public class VmdlModelTests
     {
-        // Created by ChatGPT/Codex: hitboxes stay in source bone coordinates; the view applies FBX units once.
+        // Hitboxes stay in source bone coordinates; the view applies FBX units once.
         [Test]
         public void Parse_ReadsNamedHitboxSetsAndTheirBoneBounds()
         {

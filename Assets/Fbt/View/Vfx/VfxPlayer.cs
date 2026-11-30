@@ -34,12 +34,12 @@ namespace Fbt.View
             internal Effect(MdxInstance mdx) { Mdx = mdx; }
 
             public bool IsAlive => !Destroyed;
-            // Created by ChatGPT/Codex: effects can follow a moving attack's timeline independently.
+            // Effects can follow a moving attack's timeline independently.
             public float TimeScale = 1f;
             internal bool HasBoundClock;
             internal int ClockUnitId = -1;
             internal float ClockMultiplier = 1f;
-            // Created by ChatGPT/Codex: sample animated attachments after Unity has evaluated the pose.
+            // Sample animated attachments after Unity has evaluated the pose.
             public Transform Attachment;
             /// <summary>True when <see cref="Attachment"/> is an imported VMDL bone child (FBX bone space: -X forward, +Y left, +Z up).</summary>
             public bool AttachmentIsBone;
@@ -427,14 +427,17 @@ namespace Fbt.View
         public static bool WantsSceneDepth { get; private set; }
         public static bool WantsSceneColor { get; private set; }
 
-        void Awake()
+        void Awake() => EnsureInitialized();
+        void OnEnable() => EnsureInitialized();
+
+        void EnsureInitialized()
         {
             instance = this;
             if (spritecardShader == null) spritecardShader = Shader.Find("Fbt/ParticleSpritecard");
             if (modelShader == null) modelShader = Shader.Find("Fbt/ParticleModel");
             if (wc3Shader == null) wc3Shader = Shader.Find("Fbt/Wc3Mdx");
             context.SheetOf = VfxLibrary.SheetFunc;
-            modelDrawer = new VfxModelDrawer(transform, modelShader);
+            if (modelDrawer == null) modelDrawer = new VfxModelDrawer(transform, modelShader);
         }
 
         void OnDestroy()
@@ -697,7 +700,7 @@ namespace Fbt.View
                 if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
                 if (effect.HasBoundClock && UnitClockResolver != null)
                     effect.TimeScale = UnitClockResolver(effect.ClockUnitId) * effect.ClockMultiplier;
-                // Created by ChatGPT/Codex: CP0 follows the current sword/hit-location pose before particles step.
+                // CP0 follows the current sword/hit-location pose before particles step.
                 if (effect.Attachment != null)
                 {
                     bool deferMdx = dt > 0f && effect.TimeScale > 0f && effect.Mdx != null && !effect.Mdx.IsFinished;
@@ -771,6 +774,7 @@ namespace Fbt.View
             bool depth = false, color = false;
             Camera mainCam = null;
             bool fetchedCam = false;
+            if (modelDrawer == null) EnsureInitialized();
             modelDrawer.BeginFrame();
             for (int e = effects.Count - 1; e >= 0; e--)
             {

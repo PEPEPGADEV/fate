@@ -78,7 +78,7 @@ namespace Fbt.Core
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
         public IReadOnlyList<InputFrame> Pending => pending;
 
-        // Created by ChatGPT/Codex: local training changes control without replaying the previous hero's orders.
+        // Local training changes control without replaying the previous hero's orders.
         public uint ResetControl(byte[] state, int ownUnitId, double now)
         {
             uint discardThrough = nextSeq - 1;
@@ -93,6 +93,21 @@ namespace Fbt.Core
             return discardThrough;
         }
 
+        /// <summary>Updates pause state on a same-tick snapshot without discarding unacked pending client inputs.</summary>
+        public void SetPaused(bool paused, sbyte pauseTeam = -1)
+        {
+            sbyte resolvedTeam = paused ? pauseTeam : (sbyte)-1;
+            bool changed = World.Paused != paused || Remote.World.Paused != paused
+                || World.PauseTeam != resolvedTeam || Remote.World.PauseTeam != resolvedTeam;
+            if (!changed) return;
+            bool pauseChanged = World.Paused != paused || Remote.World.Paused != paused;
+            World.Paused = paused;
+            World.PauseTeam = resolvedTeam;
+            Remote.World.Paused = paused;
+            Remote.World.PauseTeam = resolvedTeam;
+            if (pauseChanged) Remote.NotifyPaused();
+        }
+
         /// <param name="ackSeq">Last input seq the server applied before writing this state.</param>
         /// <param name="now">Local time in seconds of the arrival (interpolation clock).</param>
         /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
@@ -104,15 +119,27 @@ namespace Fbt.Core
             if (tick <= lastSnapshotTick) return false;
             lastSnapshotTick = tick;
             resimTimer.Restart();
+            bool wasPaused = World.Paused;
             ReadWorldState(state);
+            bool pausedNow = World.Paused;
+            sbyte pauseTeamNow = World.PauseTeam;
             OwnUnitId = ownUnitId;
+            if (wasPaused && !pausedNow) Remote.NotifyPaused();
             // World holds exactly the server's state at its tick until the replay below.
             Remote.Record(World, ownUnitId, now, state);
+            if (pausedNow) Remote.NotifyPaused();
+            Remote.World.Paused = pausedNow;
+            Remote.World.PauseTeam = pauseTeamNow;
             World.SyncHistoryFrom(Remote, ownUnitId);
             int drop = 0;
             while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
             if (drop > 0) pending.RemoveRange(0, drop);
-            for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
+            if (pending.Count > 0)
+            {
+                World.Paused = false;
+                for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
+                World.Paused = pausedNow;
+            }
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
             return true;
         }
@@ -160,7 +187,7 @@ namespace Fbt.Core
         /// <summary>Seq of the last applied frame; send it with the snapshot.</summary>
         public uint LastApplied { get; private set; }
 
-        // Created by ChatGPT/Codex: also reject old resend packets after a local control switch.
+        // Also reject old resend packets after a local control switch.
         public void DiscardThrough(uint seq)
         {
             frames.Clear();
@@ -206,7 +233,9 @@ namespace Fbt.Core
         void ApplyNext(Simulation sim, Unit unit)
         {
             var frame = frames.Dequeue();
-            if (unit != null) sim.Apply(unit, frame);
+            if (sim != null && (maxViewTick > sim.Tick || frame.ViewTick > sim.Tick + 1.0))
+                maxViewTick = -1;
+            if (unit != null && sim != null) sim.Apply(unit, frame);
             LastApplied = frame.Seq;
         }
     }

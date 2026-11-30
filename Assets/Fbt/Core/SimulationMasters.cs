@@ -58,10 +58,19 @@ namespace Fbt.Core
             if (master.Casting != null) CancelCast(master, startCooldown: false);
             MasterCore.StopMasterActions(this, master);
             for (int i = 0; i < units.Count; i++)
-                if (units[i].OwnerUnitId == master.Id) { units[i].Dash = null; units[i].MoveTarget = null; units[i].Health = 0f; }
+            {
+                if (units[i].OwnerUnitId == master.Id)
+                {
+                    units[i].Dash = null;
+                    units[i].MoveTarget = null;
+                    units[i].Health = 0f;
+                    ResetUnitTransientEventsAndProjectiles(units[i]);
+                }
+            }
+            ResetUnitTransientEventsAndProjectiles(master);
             master.modifiers.Clear();
             master.MasterState = MasterState.Parked;
-            master.abilities.Clear();
+            master.ClearAbilities();
             master.SetLoadout(masterLoadout);
             Loadouts.Apply(master);
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
@@ -89,9 +98,10 @@ namespace Fbt.Core
                     u.Knockback = null;
                     u.MoveTarget = null;
                     u.LockRemaining = 0f;
+                    ResetUnitTransientEventsAndProjectiles(u);
                     if (u.Loadout != loadout)
                     {
-                        u.abilities.Clear();
+                        u.ClearAbilities();
                         u.SetLoadout(loadout);
                         Loadouts.Apply(u);
                     }
@@ -116,25 +126,23 @@ namespace Fbt.Core
         public bool HasLenOrderCancel(Unit unit) =>
             unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
 
+        internal void InterruptHeroForSupportTeleport(Unit hero) =>
+            CancelHeroActiveState(hero, cancelCastWithCooldown: true);
 
-        internal void InterruptHeroForSupportTeleport(Unit hero)
+        internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
         {
             if (hero == null) return;
             if (hero.Casting != null && !hero.Casting.IsCombo)
-                CancelCast(hero, startCooldown: true);
-            EndDash(hero, DashEnd.Interrupted);
-            IkkiT.Of(hero)?.Cancel(this, hero);
-            IkkiFF.Of(hero)?.Cancel(hero, clearOrders: true);
-            ZenitsuD.Of(hero)?.CancelFinisher(hero);
-            ZenitsuE.Of(hero)?.Cancel(hero);
-            ZenitsuF.Of(hero)?.CancelRelease();
-            ZenitsuR.Of(hero)?.Cancel(this, hero);
-            ZenitsuT.Of(hero)?.Cancel(this, hero);
+                CancelCast(hero, startCooldown: cancelCastWithCooldown);
+            if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
+            for (int i = 0; i < hero.abilities.Count; i++)
+                hero.abilities[i].CancelActive(this, hero);
+            hero.AttackWardId = -1;
+            hero.AttackSwingRemaining = 0f;
             hero.LockRemaining = 0f;
             hero.Knockback = null;
             hero.MoveTarget = null;
         }
-
 
         public void OnRoundStart()
         {
@@ -150,9 +158,8 @@ namespace Fbt.Core
                 }
                 else if (u.Kind == UnitKind.Master)
                 {
-                    HeraclesCharge.Of(u)?.ResetSnapshotState();
-                    LenSwap.Of(u)?.ResetSnapshotState();
-                    MasterCoreAbility.Of(u)?.OnRoundStart(this, u);
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        u.abilities[a].OnRoundReset(this, u);
                 }
             }
             SyncTimeScales();

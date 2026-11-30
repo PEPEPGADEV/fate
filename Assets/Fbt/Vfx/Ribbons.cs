@@ -44,7 +44,13 @@ namespace Fbt.Vfx
         readonly VectorInput headColorScale, tailColorScale;
         readonly ParticleOrientation orientation;
         readonly Field prevPositionSource, horizontalCropField, verticalCropField;
-        sealed class TrailState { public Vector3 HeadColor = Vector3.One, TailColor = Vector3.One; }
+        sealed class TrailState : IReusableState
+        {
+            public Vector3 HeadColor = Vector3.One, TailColor = Vector3.One;
+            public float[] Inputs;
+            public int CachedCount = -1;
+            public void Reset() { HeadColor = TailColor = Vector3.One; CachedCount = -1; }
+        }
 
         public RenderTrails(Kv kv, int behaviorVersion) : base(kv, "materials/particle/base_trail.vtex")
         {
@@ -74,36 +80,46 @@ namespace Fbt.Vfx
             headColorScale = kv.VectorInput("m_vecHeadColorScale", Vector3.One);
             tailColorScale = kv.VectorInput("m_vecTailColorScale", Vector3.One);
             appliesVisibility = behaviorVersion >= 11;
-            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
-                DynamicUniforms |= DynamicUniformFlags.SizeBounds;
-            if (!headColorScale.IsLiteral || !tailColorScale.IsLiteral)
-                DynamicUniforms |= DynamicUniformFlags.TrailColors;
+            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral) DynamicUniforms |= DynamicUniformFlags.SizeBounds;
+            if (!headColorScale.IsLiteral || !tailColorScale.IsLiteral) DynamicUniforms |= DynamicUniformFlags.TrailColors;
             HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
 
-        static float CropScale(ParticleSystem s, Field f, int i)
-        {
-            if (!Fields.IsScalar(f)) return 1f;
-            float crop = (int)(Math.Clamp(s.Particles.Floats(f)[i] * 0.5f, 0f, 1f) * 255f) / 255f;
-            return 1f - crop;
-        }
+        static float CropScale(ParticleSystem s, Field f, int i) =>
+            !Fields.IsScalar(f) ? 1f : 1f - (int)(Math.Clamp(s.Particles.Floats(f)[i] * 0.5f, 0f, 1f) * 255f) / 255f;
 
-        [ThreadStatic] static float[] trailScratch;
+        internal override void InitState(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this));
+        public override void Restart(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this));
+        public override void InitializeParticles(ParticleSystem s, int first) => EvaluateTrailInputs(s, s.State<TrailState>(this));
+        public override void Simulate(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this));
 
-        static float[] Scratch(int needed)
+        void EvaluateTrailInputs(ParticleSystem s, TrailState tst)
         {
-            if (trailScratch == null || trailScratch.Length < needed) trailScratch = new float[Math.Max(needed, 256)];
-            return trailScratch;
+            int count = s.Particles.Count;
+            if (count > 0)
+            {
+                if (tst.Inputs == null || tst.Inputs.Length < count * 4)
+                {
+                    int cap = tst.Inputs == null || tst.Inputs.Length == 0 ? 64 : tst.Inputs.Length * 2;
+                    while (cap < count * 4) cap *= 2;
+                    tst.Inputs = new float[cap];
+                }
+                var buf = tst.Inputs;
+                for (int i = 0; i < count; i++) buf[i] = tailRadiusTaper.Eval(s, i);
+                for (int i = 0; i < count; i++) buf[count + i] = headRadiusTaper.Eval(s, i);
+                tst.TailColor = tailColorScale.Eval(s);
+                for (int i = 0; i < count; i++) buf[count * 2 + i] = tailAlphaScale.Eval(s, i);
+                tst.HeadColor = headColorScale.Eval(s);
+                for (int i = 0; i < count; i++) buf[count * 3 + i] = headAlphaScale.Eval(s, i);
+            }
+            else { tst.TailColor = tailColorScale.Eval(s); tst.HeadColor = headColorScale.Eval(s); }
+            tst.CachedCount = count;
         }
 
         public float MaxLength => maxLength;
 
         /// <summary>VRF RenderTrails.UpdateVertices.</summary>
-        public void Fill(ParticleSystem s, RenderContext ctx, List<TrailInstance> into)
-        {
-            into.Clear();
-            FillAppend(s, ctx, into);
-        }
+        public void Fill(ParticleSystem s, RenderContext ctx, List<TrailInstance> into) { into.Clear(); FillAppend(s, ctx, into); }
 
         public void FillAppend(ParticleSystem s, RenderContext ctx, List<TrailInstance> into)
         {
@@ -114,6 +130,7 @@ namespace Fbt.Vfx
             float oneOverDt = ignoreDeltaTime || !usesVerletDelta || s.FrameTime == 0f ? 1f : 1f / s.FrameTime;
             var b = s.Particles;
             int count = b.Count;
+            if (count == 0) return;
             int needed = into.Count + count;
             if (into.Capacity < needed)
             {
@@ -123,16 +140,22 @@ namespace Fbt.Vfx
             }
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, camera.Location) : null;
-            // Inputs evaluate for every particle before the loop, in VRF's order.
-            var scratch = Scratch(count * 4);
             int oTailTaper = 0, oHeadTaper = count, oTailAlpha = count * 2, oHeadAlpha = count * 3;
-            var tst = s.State<TrailState>(this);
-            for (int i = 0; i < count; i++) scratch[oTailTaper + i] = tailRadiusTaper.Eval(s, i);
-            for (int i = 0; i < count; i++) scratch[oHeadTaper + i] = headRadiusTaper.Eval(s, i);
-            tst.TailColor = tailColorScale.Eval(s);
-            for (int i = 0; i < count; i++) scratch[oTailAlpha + i] = tailAlphaScale.Eval(s, i);
-            tst.HeadColor = headColorScale.Eval(s);
-            for (int i = 0; i < count; i++) scratch[oHeadAlpha + i] = headAlphaScale.Eval(s, i);
+            s.TryState<TrailState>(this, out var tst);
+            float[] scratch;
+            if (tst != null && tst.CachedCount == count && (count == 0 || tst.Inputs != null)) scratch = tst.Inputs;
+            else
+            {
+                // Single-thread fallback when Fill is called without Step/InitializeParticles (e.g. direct unit test).
+                scratch = PMath.FloatScratch(count * 4);
+                for (int i = 0; i < count; i++) scratch[oTailTaper + i] = tailRadiusTaper.Eval(s, i);
+                for (int i = 0; i < count; i++) scratch[oHeadTaper + i] = headRadiusTaper.Eval(s, i);
+                var tailCol = tailColorScale.Eval(s);
+                for (int i = 0; i < count; i++) scratch[oTailAlpha + i] = tailAlphaScale.Eval(s, i);
+                var headCol = headColorScale.Eval(s);
+                for (int i = 0; i < count; i++) scratch[oHeadAlpha + i] = headAlphaScale.Eval(s, i);
+                if (tst != null) { tst.TailColor = tailCol; tst.HeadColor = headCol; }
+            }
 
             var baseSheet = BaseSheet(ctx);
             bool keepZeroAlpha = UsesOpaqueVertexAlpha;
@@ -202,12 +225,12 @@ namespace Fbt.Vfx
 
         protected override void DrawUniforms(ParticleSystem s, RenderContext ctx, SpritecardUniforms u)
         {
-            var tst = s.State<TrailState>(this);
+            s.TryState<TrailState>(this, out var tst);
             SizeClampAndFade(u, enableFadingAndClamping, minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
             ViewAngleFade(u, FadesByViewAngle);
             u.uFrameZoom = Vector2.One;
-            u.uTrailHeadColorScale = tst.HeadColor;
-            u.uTrailTailColorScale = tst.TailColor;
+            u.uTrailHeadColorScale = tst != null ? tst.HeadColor : headColorScale.Eval(s);
+            u.uTrailTailColorScale = tst != null ? tst.TailColor : tailColorScale.Eval(s);
         }
 
         protected override void DrawDynamicUniforms(ParticleSystem s, SpritecardUniforms u, DynamicUniformFlags flags)
@@ -216,9 +239,9 @@ namespace Fbt.Vfx
                 u.uSizeBounds = new Vector4(minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
             if ((flags & DynamicUniformFlags.TrailColors) != 0)
             {
-                var tst = s.State<TrailState>(this);
-                u.uTrailHeadColorScale = tst.HeadColor;
-                u.uTrailTailColorScale = tst.TailColor;
+                s.TryState<TrailState>(this, out var tst);
+                u.uTrailHeadColorScale = tst != null ? tst.HeadColor : headColorScale.Eval(s);
+                u.uTrailTailColorScale = tst != null ? tst.TailColor : tailColorScale.Eval(s);
             }
         }
     }
@@ -242,7 +265,6 @@ namespace Fbt.Vfx
             public float VOffsetAccumulator, FirstSegmentLength;
             public int FirstParticleId = -1, SegmentOrderCount = -1;
             public Vector2 VMapping = new Vector2(0f, 1f);
-            public Node[] Nodes;
             public int[] SegmentOrder;
             public Dictionary<int, int> Repeats, Starts;
             public void Reset()
@@ -254,6 +276,8 @@ namespace Fbt.Vfx
                 Starts?.Clear();
             }
         }
+
+        internal override void InitState(ParticleSystem s) => s.State<State>(this);
 
         static void GrowArray<T>(ref T[] arr, int needed)
         {
@@ -318,8 +342,6 @@ namespace Fbt.Vfx
             public Vector3 Position, Color, Orientation, Rotation;
             public float Radius, Alpha, Scalar, Extra1, Extra2;
         }
-
-        struct Sample { public Vector3 Position, WidthAxis, FacingAxis; public float Radius; public Vector4 Color; }
 
         int WalkIndex(int n, int count) => reverse ? count - 1 - n : n;
 
@@ -394,7 +416,7 @@ namespace Fbt.Vfx
             else
             {
                 // Read-only fallback when Fill is called without Step (e.g. unit test).
-                var places = new int[count];
+                var places = PMath.IntScratch(count);
                 Array.Copy(order, places, count);
                 for (int i = 0; i < count; i++)
                 {
@@ -524,6 +546,7 @@ namespace Fbt.Vfx
         }
 
         [ThreadStatic] static RopeVertex[] ropeScratch;
+        [ThreadStatic] static Node[] ropeNodeScratch;
 
         public bool TryShareGeometry(RenderRopes source, ParticleSystem s, RenderContext ctx)
         {
@@ -540,7 +563,8 @@ namespace Fbt.Vfx
             if (aScale.Radius != bScale.Radius || aScale.Alpha != bScale.Alpha || aScale.VisibleAlpha != bScale.VisibleAlpha || aScale.Color != bScale.Color)
                 return false;
             if (TextureV(s) != source.TextureV(s)) return false;
-            s.State<State>(this).VMapping = s.State<State>(source).VMapping;
+            if (s.TryState<State>(this, out var dstSt) && s.TryState<State>(source, out var srcSt))
+                dstSt.VMapping = srcSt.VMapping;
             return true;
         }
 
@@ -559,9 +583,9 @@ namespace Fbt.Vfx
         {
             int count = s.Particles.Count;
             if (count < 2) return;
-            var st = s.State<State>(this);
-            GrowArray(ref st.Nodes, count);
-            var nodes = st.Nodes;
+            if (!s.TryState<State>(this, out var st)) st = s.State<State>(this);
+            GrowArray(ref ropeNodeScratch, count);
+            var nodes = ropeNodeScratch;
             int nodeCount = CollectNodes(s, ctx, st, nodes);
             if (nodeCount < 2) return;
             var camera = ctx.Camera;
@@ -757,7 +781,7 @@ namespace Fbt.Vfx
             SizeClampAndFade(u, enableFadingAndClamping, minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
             ViewAngleFade(u, FadesByViewAngle);
             u.uFrameZoom = Vector2.One;
-            u.uRopeVMapping = s.State<State>(this).VMapping;
+            u.uRopeVMapping = s.TryState<State>(this, out var st) ? st.VMapping : new Vector2(0f, 1f);
             u.uClampV = clampV;
             u.Opaque = DrawAsOpaque;
         }
@@ -767,7 +791,7 @@ namespace Fbt.Vfx
             if ((flags & DynamicUniformFlags.SizeBounds) != 0)
                 u.uSizeBounds = new Vector4(minSize, startFadeSize.Eval(s), endFadeSize.Eval(s), maxSize);
             if ((flags & DynamicUniformFlags.RopeVMapping) != 0)
-                u.uRopeVMapping = s.State<State>(this).VMapping;
+                u.uRopeVMapping = s.TryState<State>(this, out var st) ? st.VMapping : new Vector2(0f, 1f);
         }
     }
 }

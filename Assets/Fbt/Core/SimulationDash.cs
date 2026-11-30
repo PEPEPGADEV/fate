@@ -42,21 +42,16 @@ namespace Fbt.Core
         public void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false) =>
             StartDash(unit, source, destination, speed, p, slowImmune, null);
 
-        // Created by ChatGPT/Codex: W's route is serialized with its ability index.
         internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p) =>
             StartDash(unit, source, waypoints[0], speed, p, false, waypoints);
 
-        // Created by ChatGPT/Codex.
         void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune, Vector2[] waypoints)
         {
             if (!unit.IsAlive || speed <= 0f || waypoints == null && Vector2.Distance(unit.Position, destination) <= Epsilon) return;
-            // Created by ChatGPT/Codex: the combo charge is anchored and flight owns its own dash.
-            if (unit.IsComboAnchored && source != ZenitsuCombo.Of(unit)?.DashAbility) return;
-            // Created by ChatGPT/Codex: a newer dash releases an older E's movement claim.
+            if (unit.IsComboAnchored && (source == null || !source.AllowsDashWhileComboAnchored)) return;
             DisplaceUnit(unit, source);
             unit.MoveTarget = null;
             unit.Dash = new DashState(destination, speed, unit.abilities.IndexOf(source), p) { From = unit.Position };
-            // Created by ChatGPT/Codex: keep one clock and hit list for the whole route.
             if (waypoints != null)
             {
                 unit.Dash.Waypoints = waypoints;
@@ -64,7 +59,6 @@ namespace Fbt.Core
                 unit.Dash.RouteEndFacing = waypoints[waypoints.Length - 1]
                     - (waypoints.Length > 1 ? waypoints[waypoints.Length - 2] : unit.Position);
             }
-            // Created by ChatGPT/Codex: attacks born inside D's radius slow before their first move.
             unit.Dash.Clock = new AttackClock(nextAttackId++, slowImmune);
             TrySlowAttack(unit.Dash.Clock, unit.Team, unit.Position);
             if (!p.KeepFacing) Face(unit, destination - unit.Position, instant: true);
@@ -82,14 +76,11 @@ namespace Fbt.Core
                 }
         }
 
-        static bool IgnoresTerrainDuringDash(Unit unit, DashState dash) =>
-            dash.AbilityIndex >= 0 && (unit.abilities[dash.AbilityIndex] is ZenitsuChargedDash
-                || unit.abilities[dash.AbilityIndex] is ZenitsuF
-                || unit.abilities[dash.AbilityIndex] is ZenitsuComboDash
-                || unit.abilities[dash.AbilityIndex] is StrashilkaHunterAbility);
+        static bool IgnoresTerrainDuringDash(DashState dash) =>
+            dash.Params.TerrainMode == DashTerrainMode.PassThrough || dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle;
 
-        static bool SlidesAlongTerrainDuringDash(Unit unit, DashState dash) =>
-            dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex] is LenCatDash;
+        static bool SlidesAlongTerrainDuringDash(DashState dash) =>
+            dash.Params.TerrainMode == DashTerrainMode.Slide;
 
         // Advances along dir by step, sliding along MapNavGrid walls/corners instead of stopping on contact.
         internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, float step)
@@ -167,7 +158,6 @@ namespace Fbt.Core
         {
             float duration = Math.Min(dt, Math.Max(0f, dash.Params.Duration - dash.Elapsed));
             float step = dash.Speed * duration;
-            // Created by ChatGPT/Codex: integrate the linear ramp across tick boundaries on the dash clock.
             float ramp = dash.Params.AccelerationDuration;
             if (ramp > 0f)
             {
@@ -176,7 +166,6 @@ namespace Fbt.Core
             }
             dash.Elapsed += dt;
             dash.Moved = true;
-            // Created by ChatGPT/Codex: spend the rest of the tick after turning at a waypoint.
             if (dash.Waypoints != null)
             {
                 MoveRoutedDash(unit, dash, step, dash.Speed * dt);
@@ -188,10 +177,10 @@ namespace Fbt.Core
             bool arrived = distance <= step || distance - step < 1f;
             var dir = distance > 1e-4f ? to / distance : (unit.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX);
             var desired = arrived ? dash.Destination : unit.Position + dir * step;
-            if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(unit, dash)
+            if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(dash)
                 && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
-                if (SlidesAlongTerrainDuringDash(unit, dash))
+                if (SlidesAlongTerrainDuringDash(dash))
                 {
                     var slid = SlideStep(Nav, unit.Position, dir, arrived ? distance : step);
                     // Keep the remaining heading constant while counting down the dash distance along walls.
@@ -208,10 +197,9 @@ namespace Fbt.Core
             if (arrived) dash.Arrived = true;
         }
 
-        // Created by ChatGPT/Codex.
         void MoveRoutedDash(Unit unit, DashState dash, float remaining, float tickDistance)
         {
-            bool checkNav = Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(unit, dash);
+            bool checkNav = Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(dash);
             float traveled = 0f, end = 0f;
             while (remaining > 0f && !dash.Arrived)
             {
@@ -294,30 +282,36 @@ namespace Fbt.Core
                 if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
                 if (teamA == teamB) continue;
 
-                // Full-charge Zenitsu dashes only clash with attacks of their own LVL or higher.
-                if ((!a.IsProjectile && la > lb && ZenitsuChargedDash.IsFullDash(units[a.Index]))
-                    || (!b.IsProjectile && lb > la && ZenitsuChargedDash.IsFullDash(units[b.Index]))) continue;
+                // Full-charge dashes only clash with attacks of their own LVL or higher.
+                if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]))
+                    || (!b.IsProjectile && lb > la && IgnoresLowerClash(units[b.Index]))) continue;
 
-                // Book W deflects dashes and projectiles without losing a clash to a stronger attack.
+                // Deflecting dashes parry dashes and projectiles without losing a clash to a stronger attack.
                 if (!a.IsProjectile && !b.IsProjectile)
                 {
                     var ua = units[a.Index];
                     var ub = units[b.Index];
-                    if (la >= lb ? (BookParry(ua, ub, t) || BookParry(ub, ua, t)) : (BookParry(ub, ua, t) || BookParry(ua, ub, t))) continue;
+                    if (la >= lb ? (DashDeflectClash(ua, ub, t) || DashDeflectClash(ub, ua, t)) : (DashDeflectClash(ub, ua, t) || DashDeflectClash(ua, ub, t))) continue;
                 }
                 else if (!a.IsProjectile && b.IsProjectile)
                 {
-                    if (BookParryProjectile(units[a.Index], projectiles[b.Index], t)) continue;
+                    if (DashDeflectProjectile(units[a.Index], projectiles[b.Index], t)) continue;
                 }
                 else if (a.IsProjectile && !b.IsProjectile)
                 {
-                    if (BookParryProjectile(units[b.Index], projectiles[a.Index], t)) continue;
+                    if (DashDeflectProjectile(units[b.Index], projectiles[a.Index], t)) continue;
                 }
 
                 if (la <= lb) CancelAttackAtContact(a, t);
                 if (lb <= la) CancelAttackAtContact(b, t);
             }
         }
+
+        static bool IgnoresLowerClash(Unit u) =>
+            u.Dash is DashState d && d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].IgnoresLowerLevelClash(u, d);
+
+        static bool DeflectsClashes(Unit u) =>
+            u.Dash is DashState d && d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].DeflectsClashingAttacks(u, d);
 
         bool IsAttackActive(MovingAttack m, out int team, out int level)
         {
@@ -378,11 +372,9 @@ namespace Fbt.Core
             else CancelAtContact(units[m.Index], t);
         }
 
-        // Lua ikki_common.lua on_attack_collide: Book W deflects enemy projectiles of its LVL or lower 90 deg aside
-        // (or re-homes tracking projectiles on their sender), ending W on equal LVL and passing higher LVL through.
-        bool BookParryProjectile(Unit defender, Projectile proj, float t)
+        bool DashDeflectProjectile(Unit defender, Projectile proj, float t)
         {
-            if (!IkkiBookDash.IsBackward(defender)) return false;
+            if (!DeflectsClashes(defender)) return false;
             var own = defender.Dash;
             if (proj.Params.Level > own.Params.Level) return true;
             var projAt = proj.From + (proj.Position - proj.From) * t;
@@ -398,13 +390,13 @@ namespace Fbt.Core
             return proj.Params.Level < own.Params.Level;
         }
 
-        // Created by ChatGPT/Codex: the W protection stays until FinishDashes, including an equal-LVL parry.
-        bool BookParry(Unit defender, Unit attacker, float t)
+        // Deflect protection stays until FinishDashes, including an equal-LVL parry.
+        bool DashDeflectClash(Unit defender, Unit attacker, float t)
         {
-            if (!IkkiBookDash.IsBackward(defender)) return false;
+            if (!DeflectsClashes(defender)) return false;
             var own = defender.Dash;
             var other = attacker.Dash;
-            if (other.Params.Level > own.Params.Level) return !IkkiBookDash.IsBackward(attacker);
+            if (other.Params.Level > own.Params.Level) return !DeflectsClashes(attacker);
             if (other.Parried) return true;
             var attackerAt = DashPositionAt(attacker, t);
             var defenderAt = DashPositionAt(defender, t);
@@ -432,7 +424,6 @@ namespace Fbt.Core
         {
             var d = unit.Dash;
             d.PendingEnd = DashEnd.Collide;
-            // Created by ChatGPT/Codex: a clash can stop a routed dash on either side of a turn.
             if (d.Segments != null)
                 foreach (var segment in d.Segments)
                     if (t <= segment.End)
@@ -443,7 +434,6 @@ namespace Fbt.Core
             unit.Position = d.From + (unit.Position - d.From) * t;
         }
 
-        // Created by ChatGPT/Codex: only compare segments that were traversed at the same time.
         static float? DashContactTime(Unit a, Unit b, float radius)
         {
             var first = a.Dash.Segments;
@@ -490,7 +480,6 @@ namespace Fbt.Core
                 var d = u.Dash;
                 if (d == null || !(d.Moved || d.PendingEnd != null)) continue;
                 if (d.PendingEnd is DashEnd end) { EndDash(u, end); continue; }
-                // Created by ChatGPT/Codex: each leg has its own heading and jump bonus.
                 if (!d.Params.NoUnitHits)
                 {
                     if (d.Segments == null) ResolveDashHits(u, d, d.From, u.Position);
@@ -498,7 +487,6 @@ namespace Fbt.Core
                         foreach (var segment in d.Segments)
                         {
                             if (segment.Index < 0) break;
-                            // Created by ChatGPT/Codex: keep the current leg's contacts across simulation ticks.
                             if (d.Params.HitPerPathSegment && d.HitSegmentIndex != segment.Index) d.hitIds.Clear();
                             d.HitSegmentIndex = segment.Index;
                             if (ResolveDashHits(u, d, segment.From, segment.To)) break;
@@ -523,11 +511,9 @@ namespace Fbt.Core
             foreach (var other in units)
             {
                 if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
-                // Created by ChatGPT/Codex: protected casters cannot block, parry or absorb enemy contacts.
                 if (other.IsComboProtected) continue;
-                // Created by ChatGPT/Codex: book W accepts only effects aimed directly at its unit.
-                if (other.IsDirectOnly && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex] is ZenitsuT dance
-                    && dance.DirectTargetId == other.Id)) continue;
+                if (other.IsDirectOnly && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
+                    continue;
                 if (!dash.Parried && other.Team == unit.Team) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
@@ -583,17 +569,24 @@ namespace Fbt.Core
             float along = Vector2.Dot(toTarget, direction);
             if (p.FrontOnly && along < 0f) return null;
             var perpendicular = toTarget - direction * along;
-            float combined = p.HitRadius + HullRadius;
-            float offsetSquared = combined * combined - perpendicular.LengthSquared();
-            float entry = MathF.Sqrt(Math.Max(0f, offsetSquared));
-            if (p.ForwardRadius >= 0f)
-            {
-                if (offsetSquared < 0f) return null;
-                float forward = p.ForwardRadius + HullRadius;
-                entry = combined > 0f ? entry * forward / combined : forward;
-                if (along - entry > length || along + entry < 0f) return null;
-            }
+            if (!TryStepEllipseEntry(p.HitRadius, p.ForwardRadius, along, perpendicular.LengthSquared(), length, out float entry))
+                return null;
             return Math.Clamp(along - entry, 0f, length);
+        }
+
+        internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry)
+        {
+            float combined = hitRadius + HullRadius;
+            float offsetSquared = combined * combined - perpSq;
+            if (forwardRadius >= 0f)
+            {
+                if (offsetSquared < 0f) { entry = 0f; return false; }
+                float forward = forwardRadius + HullRadius;
+                entry = combined > 0f ? MathF.Sqrt(offsetSquared) * forward / combined : forward;
+                return along - entry <= stepLength && along + entry >= 0f;
+            }
+            entry = MathF.Sqrt(Math.Max(0f, offsetSquared));
+            return true;
         }
 
         static void PlaceAtContact(Unit unit, DashParams p, Vector2 from, Vector2 to, Vector2 target)
@@ -611,7 +604,6 @@ namespace Fbt.Core
             if (n.Length() >= 0.001f && Vector2.Dot(heading, n) < 0f)
             {
                 n = Vector2.Normalize(n);
-                // Created by ChatGPT/Codex: the reflected W keeps every remaining turn.
                 if (dash.Waypoints != null)
                 {
                     for (int i = dash.WaypointIndex; i < dash.Waypoints.Length; i++)
@@ -627,7 +619,6 @@ namespace Fbt.Core
             RecordParry(unit);
             return true;
 
-            // Created by ChatGPT/Codex.
             Vector2 Reflect(Vector2 point)
             {
                 var offset = point - unit.Position;
@@ -641,8 +632,7 @@ namespace Fbt.Core
             var dash = unit.Dash;
             if (dash == null) return;
             unit.Dash = null;
-            if (Nav != null && Nav.IsLoaded && dash.AbilityIndex >= 0
-                && (unit.abilities[dash.AbilityIndex] is ZenitsuChargedDash || unit.abilities[dash.AbilityIndex] is ZenitsuF))
+            if (Nav != null && Nav.IsLoaded && dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle)
                 unit.Position = SettleOnNav(unit.Position);
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);

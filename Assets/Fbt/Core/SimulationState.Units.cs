@@ -88,9 +88,9 @@ namespace Fbt.Core
             if (u.LastTeleportTick >= 0) evMask |= EvTeleport;
             if (u.LastDamagedTick >= 0) evMask |= EvDamaged;
             w.Write(evMask);
-            if ((evMask & EvCast) != 0) { w.Write((sbyte)u.LastCastAbility); w.Write(u.LastCastTick); }
-            if ((evMask & EvExecute) != 0) { w.Write((sbyte)u.LastExecuteAbility); w.Write(u.LastExecuteTick); }
-            if ((evMask & EvDashEnd) != 0) { w.Write((sbyte)u.LastDashAbility); w.Write((byte)u.LastDashEnd); w.Write(u.LastDashEndTick); }
+            if ((evMask & EvCast) != 0) { w.Write((sbyte)u.LastCastAbility); w.Write(u.LastCastTick); w.Write(u.CastSeq); }
+            if ((evMask & EvExecute) != 0) { w.Write((sbyte)u.LastExecuteAbility); w.Write(u.LastExecuteTick); w.Write(u.ExecuteSeq); }
+            if ((evMask & EvDashEnd) != 0) { w.Write((sbyte)u.LastDashAbility); w.Write((byte)u.LastDashEnd); w.Write(u.LastDashEndTick); w.Write(u.DashEndSeq); }
             if ((evMask & EvParry) != 0) w.Write(u.LastParriedTick);
             if ((evMask & EvBlink) != 0) { w.Write(u.LastBlinkTick); Write(w, u.LastBlinkFrom); }
             if ((evMask & EvTeleport) != 0) w.Write(u.LastTeleportTick);
@@ -170,6 +170,7 @@ namespace Fbt.Core
                 if (p.HitPerPathSegment) w.Write(d.HitSegmentIndex);
                 w.Write(p.AccelerationDuration);
                 w.Write(p.AccelerationStart);
+                w.Write((byte)p.TerrainMode);
                 w.Write(d.Elapsed);
                 d.Clock.Write(w);
                 w.Write(d.Parried);
@@ -292,18 +293,32 @@ namespace Fbt.Core
             u.LockRemaining = ReadFiniteNonNegative(r, "lock");
 
             byte evMask = r.ReadByte();
-            if ((evMask & EvCast) != 0) { u.LastCastAbility = ReadAbilityIndexByte(r, u); u.LastCastTick = ReadEventTick(r); }
-            else { u.LastCastAbility = -1; u.LastCastTick = -1; }
-            if ((evMask & EvExecute) != 0) { u.LastExecuteAbility = ReadAbilityIndexByte(r, u); u.LastExecuteTick = ReadEventTick(r); }
-            else { u.LastExecuteAbility = -1; u.LastExecuteTick = -1; }
+            if ((evMask & EvCast) != 0)
+            {
+                u.LastCastAbility = ReadAbilityIndexByte(r, u);
+                u.LastCastTick = ReadEventTick(r);
+                u.CastSeq = r.ReadInt32();
+                if (u.CastSeq < 0) throw new InvalidDataException("Bad cast seq.");
+            }
+            else { u.LastCastAbility = -1; u.LastCastTick = -1; u.CastSeq = 0; }
+            if ((evMask & EvExecute) != 0)
+            {
+                u.LastExecuteAbility = ReadAbilityIndexByte(r, u);
+                u.LastExecuteTick = ReadEventTick(r);
+                u.ExecuteSeq = r.ReadInt32();
+                if (u.ExecuteSeq < 0) throw new InvalidDataException("Bad execute seq.");
+            }
+            else { u.LastExecuteAbility = -1; u.LastExecuteTick = -1; u.ExecuteSeq = 0; }
             if ((evMask & EvDashEnd) != 0)
             {
                 u.LastDashAbility = ReadAbilityIndexByte(r, u);
                 byte dashEnd = r.ReadByte();
                 u.LastDashEnd = dashEnd <= (byte)DashEnd.Parried ? (DashEnd)dashEnd : throw new InvalidDataException("Bad dash end.");
                 u.LastDashEndTick = ReadEventTick(r);
+                u.DashEndSeq = r.ReadInt32();
+                if (u.DashEndSeq < 0) throw new InvalidDataException("Bad dash end seq.");
             }
-            else { u.LastDashAbility = -1; u.LastDashEnd = default; u.LastDashEndTick = -1; }
+            else { u.LastDashAbility = -1; u.LastDashEnd = default; u.LastDashEndTick = -1; u.DashEndSeq = 0; }
             u.LastParriedTick = (evMask & EvParry) != 0 ? ReadEventTick(r) : -1;
             if ((evMask & EvBlink) != 0) { u.LastBlinkTick = ReadEventTick(r); u.LastBlinkFrom = ReadFiniteVector(r, "blink origin"); }
             else { u.LastBlinkTick = -1; u.LastBlinkFrom = default; }
@@ -394,58 +409,77 @@ namespace Fbt.Core
                 else u.abilities[i].ResetSnapshotState();
             }
 
-            u.Dash = null;
             if (r.ReadBoolean())
             {
-                var destination = ReadFiniteVector(r, "dash destination");
-                float speed = r.ReadSingle();
-                int ability = ReadAbilityIndex(r, u);
-                var p = new DashParams
+                try
                 {
-                    Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
-                    ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
-                    CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
-                    StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
-                };
-                p.HitPerPathSegment = r.ReadBoolean();
-                int hitSegment = p.HitPerPathSegment ? r.ReadInt32() : -1;
-                p.AccelerationDuration = r.ReadSingle(); p.AccelerationStart = r.ReadSingle();
-                if (!(speed > 0f) || float.IsInfinity(speed) || float.IsNaN(p.Duration) || !(p.Duration >= 0f)
-                    || !float.IsFinite(p.ForwardRadius) || p.Level < 0 || p.Level > 6
-                    || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
-                    || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f))
-                    throw new InvalidDataException("Bad dash.");
-                float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
-                var dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
-                dash.Clock = AttackClock.Read(r, this, nextAttackId);
-                dash.Parried = r.ReadBoolean();
-                int ignore = r.ReadInt32();
-                dash.IgnoreId = ignore == -1 || GetUnit(ignore) != null ? ignore : throw new InvalidDataException("Bad dash ignore.");
-                int hits = CheckCount(r.ReadInt32(), -1);
-                if (hits > units.Count) throw new InvalidDataException("Bad dash hit count.");
-                for (int i = 0; i < hits; i++)
-                {
-                    int hitId = r.ReadInt32();
-                    if (GetUnit(hitId) == null) throw new InvalidDataException("Bad dash hit target.");
-                    dash.hitIds.Add(hitId);
+                    var destination = ReadFiniteVector(r, "dash destination");
+                    float speed = r.ReadSingle();
+                    int ability = ReadAbilityIndex(r, u);
+                    var p = new DashParams
+                    {
+                        Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
+                        ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
+                        CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
+                        StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
+                    };
+                    p.HitPerPathSegment = r.ReadBoolean();
+                    int hitSegment = p.HitPerPathSegment ? r.ReadInt32() : -1;
+                    p.AccelerationDuration = r.ReadSingle(); p.AccelerationStart = r.ReadSingle();
+                    byte terrainByte = r.ReadByte();
+                    if (!(speed > 0f) || float.IsInfinity(speed) || float.IsNaN(p.Duration) || !(p.Duration >= 0f)
+                        || !float.IsFinite(p.ForwardRadius) || p.Level < 0 || p.Level > 6
+                        || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
+                        || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f)
+                        || terrainByte > (byte)DashTerrainMode.PassThroughAndSettle)
+                        throw new InvalidDataException("Bad dash.");
+                    p.TerrainMode = (DashTerrainMode)terrainByte;
+                    float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
+                    var clock = AttackClock.Read(r, this, nextAttackId);
+                    bool parried = r.ReadBoolean();
+                    int ignore = r.ReadInt32();
+                    if (ignore != -1 && GetUnit(ignore) == null) throw new InvalidDataException("Bad dash ignore.");
+
+                    var dash = u.Dash;
+                    if (dash == null) dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
+                    else dash.ResetFromSnapshot(destination, speed, ability, p, elapsed, hitSegment);
+                    dash.Clock = clock;
+                    dash.Parried = parried;
+                    dash.IgnoreId = ignore;
+                    ReadTargetIds(r, this, dash.hitIds, strictLessThanUnitCount: false, errMsg: "Bad dash hit target.");
+                    if (r.ReadBoolean())
+                    {
+                        int pointCount = r.ReadInt32(), index = r.ReadInt32();
+                        var facing = ReadFiniteVector(r, "route facing");
+                        if (pointCount < 1 || pointCount > 64 || index < 0 || index >= pointCount)
+                            throw new InvalidDataException("Bad dash route.");
+                        if (p.HitPerPathSegment && (hitSegment < -1 || hitSegment > index))
+                            throw new InvalidDataException("Bad dash hit segment.");
+                        if (dash.Waypoints == null || dash.Waypoints.Length != pointCount)
+                            dash.Waypoints = new Vector2[pointCount];
+                        dash.WaypointIndex = index;
+                        dash.RouteEndFacing = facing;
+                        dash.Segments ??= new List<DashSegment>();
+                        for (int i = 0; i < pointCount; i++)
+                            dash.Waypoints[i] = ReadFiniteVector(r, "dash waypoint");
+                        if (dash.Waypoints[index] != destination) throw new InvalidDataException("Bad dash route destination.");
+                    }
+                    else
+                    {
+                        dash.Waypoints = null;
+                        dash.Segments = null;
+                    }
+                    u.Dash = dash;
                 }
-                if (r.ReadBoolean())
+                catch
                 {
-                    int pointCount = r.ReadInt32(), index = r.ReadInt32();
-                    var facing = ReadFiniteVector(r, "route facing");
-                    if (pointCount < 1 || pointCount > 64 || index < 0 || index >= pointCount)
-                        throw new InvalidDataException("Bad dash route.");
-                    if (p.HitPerPathSegment && (hitSegment < -1 || hitSegment > index))
-                        throw new InvalidDataException("Bad dash hit segment.");
-                    dash.Waypoints = new Vector2[pointCount];
-                    dash.WaypointIndex = index;
-                    dash.RouteEndFacing = facing;
-                    dash.Segments = new List<DashSegment>();
-                    for (int i = 0; i < pointCount; i++)
-                        dash.Waypoints[i] = ReadFiniteVector(r, "dash waypoint");
-                    if (dash.Waypoints[index] != destination) throw new InvalidDataException("Bad dash route destination.");
+                    u.Dash = null;
+                    throw;
                 }
-                u.Dash = dash;
+            }
+            else
+            {
+                u.Dash = null;
             }
 
             int modifiers = CheckCount(r.ReadInt32(), -1);
@@ -534,6 +568,56 @@ namespace Fbt.Core
             if (count < 0 || count > 4096 || (expected >= 0 && count != expected))
                 throw new InvalidDataException($"Bad count {count}.");
             return count;
+        }
+
+        internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
+        {
+            w.Write(ids.Count);
+            for (int i = 0; i < ids.Count; i++) w.Write(ids[i]);
+        }
+
+        internal static void ReadTargetIds(BinaryReader r, Simulation sim, List<int> ids,
+            int forbidId = -1, bool unique = false, bool strictLessThanUnitCount = false, string errMsg = "Bad target id.")
+        {
+            ids.Clear();
+            int count = r.ReadInt32();
+            int max = strictLessThanUnitCount ? sim.units.Count - 1 : sim.units.Count;
+            if (count < 0 || count > max) throw new InvalidDataException(errMsg);
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                if (id == forbidId || sim.GetUnit(id) == null || (unique && ids.Contains(id)))
+                    throw new InvalidDataException(errMsg);
+                ids.Add(id);
+            }
+        }
+
+        internal static void WriteBufferedOrder(BinaryWriter w, Order o)
+        {
+            w.Write((byte)o.Kind);
+            if (o.Kind == OrderKind.None) return;
+            w.Write(o.AbilityIndex);
+            w.Write(o.Point.X);
+            w.Write(o.Point.Y);
+            w.Write(o.TargetUnitId);
+            w.Write(o.Angle);
+        }
+
+        internal static Order ReadBufferedOrder(BinaryReader r, Simulation sim, Unit caster, bool allowNone = false,
+            bool allowPassiveCast = false, string errMsg = "Bad buffered order.")
+        {
+            var kind = (OrderKind)r.ReadByte();
+            if (allowNone && kind == OrderKind.None) return Order.None;
+            int ability = r.ReadInt32();
+            var point = new Vector2(r.ReadSingle(), r.ReadSingle());
+            int target = r.ReadInt32();
+            float angle = r.ReadSingle();
+            if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
+                || !IsFinite(point) || !float.IsFinite(angle)
+                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassive)))
+                || (target != -1 && sim.GetUnit(target) == null))
+                throw new InvalidDataException(errMsg);
+            return new Order(kind, point, ability, target, angle);
         }
     }
 }

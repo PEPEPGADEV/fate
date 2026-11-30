@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -168,6 +167,51 @@ namespace Fbt.Core.Tests
             var bytes = Snapshot(sim, includeHistory: false);
             var chunks = SnapshotChunks.Split(bytes, 1282 - 64);
             Assert.AreEqual(1, chunks.Count, $"2 heroes + 2 Masters should fit in 1 MTU chunk, got {bytes.Length} bytes");
+        }
+
+        [TestCase(3)] // Zenitsu E full charge
+        [TestCase(7)] // Zenitsu R full knockup charge
+        public void ZenitsuER_LethalHitOnActiveLen_SkipsDisplacementOnBothAuthorityAndMirror(int slot)
+        {
+            var server = new Simulation();
+            var zen = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
+            zen.BaseAgility = 40f;
+            var eHero = server.Spawn(1, new Vector2(1800f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var len = server.SpawnMaster(eHero, Loadouts.Len);
+            len.MasterState = MasterState.Active;
+            len.Position = new Vector2(220f, 0f);
+            len.Health = 30f; // Drops to 1 HP -> enters immovable LenLastStand on hit!
+            ZenitsuD.Of(zen).AddCharge(6f);
+
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new BinaryReader(new MemoryStream(Snapshot(server)))) mirror.ReadState(r);
+            var mZen = mirror.GetUnit(zen.Id);
+            var mLen = mirror.GetUnit(len.Id);
+
+            var castOrder = Order.Cast(slot, new Vector2(500f, 0f));
+            Assert.IsTrue(server.Apply(zen, castOrder));
+            Assert.IsTrue(mirror.Apply(mZen, castOrder));
+            // Step past remaining CastTime (0s for 3s E, 3s for 6s R) + dash + 0.6s ZenitsuD finisher.
+            bool sawLenLastStand = false;
+            for (int i = 0; i < Ticks(4.2); i++)
+            {
+                server.Step();
+                mirror.Step();
+                sawLenLastStand |= len.MasterState == MasterState.LenLastStand;
+                Assert.AreEqual(ZenitsuE.Of(zen).Airborne, ZenitsuE.Of(mZen).Airborne, $"ZenitsuE.Airborne must match at step {i}");
+                Assert.AreEqual(ZenitsuR.Of(zen).Stage, ZenitsuR.Of(mZen).Stage, $"ZenitsuR.Stage must match at step {i}");
+                Assert.AreEqual(ZenitsuD.Of(zen).Finishing, ZenitsuD.Of(mZen).Finishing, $"ZenitsuD.Finishing must match at step {i}");
+            }
+
+            Assert.IsTrue(sawLenLastStand, "Authority Len entered LenLastStand upon lethal hit");
+            Assert.IsFalse(ZenitsuE.Of(zen).OwnTarget || ZenitsuR.Of(zen).OwnTarget, "Authority does not grab/launch LastStand Len");
+            Assert.IsFalse(ZenitsuE.Of(mZen).OwnTarget || ZenitsuR.Of(mZen).OwnTarget, "Mirror agrees and does not predict phantom grab/launch");
+            if (slot == 7)
+            {
+                Assert.Greater(ZenitsuD.Of(zen).LastBurstTick, 0, "ZenitsuR non-launch fallback marks Len and completes finisher");
+                Assert.AreEqual(ZenitsuD.Of(zen).LastBurstTick, ZenitsuD.Of(mZen).LastBurstTick);
+            }
+            Assert.Less(Vector2.Distance(zen.Position, mZen.Position), 0.05f, "Authority and mirror end at identical Zenitsu position");
         }
     }
 }

@@ -1,4 +1,3 @@
-<!-- Created by ChatGPT/Codex: import notes; the particle art belongs to its original authors. -->
 F uses the current Dota addon sources, with canonical vpcf66 text preferred over
 older compiled assets. The seven roots and their active children form 63 effects:
 charge, owner route beam/precast, enemy warning, release blast, strike and dash trail.
@@ -18,7 +17,6 @@ check dependencies and fields, then simulate start/endcap and check finite posit
 The charge and release clips also have tests proving that the skinned bones move.
 The source RenderSound Harpy cue is imported and played explicitly by UnitViews.
 
-<!-- Created by ChatGPT/Codex. -->
 C_INIT_CreateOnModel and C_OP_LockToBone use the original hitboxes, mesh skin and
 live animated bones. Hidden heroes still evaluate their skeletons. Placement supports
 hitbox/bone and mesh modes, shell/bias/volume sampling and inherited bone velocity;

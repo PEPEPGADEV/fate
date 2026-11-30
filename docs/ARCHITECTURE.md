@@ -78,10 +78,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   alongside continuous RMB movement.
 - **Broadcasts**: `ClientHelloBroadcast`, `LobbyCommandBroadcast`, and `LobbyStateBroadcast` (reliable
   room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
-  `HeroSelectionBroadcast` (reliable once), `MatchActionBroadcast` (reliable shop/Grail),
-  `InputBroadcast` (unreliable `InputPacket` resend window), and `SnapshotBroadcast` (unreliable
-  30 Hz `SnapshotChunks` reassembled by `SnapshotAssembler`). Snapshot writer omits rewind history
-  and skips idle slot/event fields. Details: docs/API_INDEX.md.
+  `MatchActionBroadcast` (reliable shop/Grail, gated by `LobbyPhase.InMatch` and `!Simulation.Paused`),
+  `InputBroadcast` (unreliable `InputPacket` resend window tagged with `InputBroadcast.MatchEpoch`),
+  and `SnapshotBroadcast` (unreliable 30 Hz `SnapshotChunks` reassembled by `SnapshotAssembler`).
+  Snapshot writer omits rewind history and skips idle slot/event fields. Details: docs/API_INDEX.md.
 
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
@@ -164,9 +164,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **Editor Baking (`Fbt.Tools`)**: `FuyukiImporter` (FuyukiImporter.cs, FuyukiImporter.Assets.cs)
   generates scene prefabs/materials from `0.0254` to `WorldScale.MetersPerUnit`; district builders
   (`FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiChurchRedesignBuilder`, `FuyukiSWParkBuilder`,
-  `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`) rebuild stairs, retaining walls, canals,
+  `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`, `FuyukiRyuudouBuilder`, shared
+  `FuyukiMeshGen`/`FuyukiDistrictUtils`) rebuild stairs, retaining walls, canals,
   overlooks, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
   scene geometry/trees back into `fuyuki.nav.bytes`; `FuyukiMapOptimizer` (FuyukiMapOptimizer.cs,
-  FuyukiMapOptimizer.Meshes.cs) deterministically merges untextured building submeshes into
+  FuyukiMapOptimizer.Meshes.cs, `FuyukiOrigBindings`) deterministically merges untextured building submeshes into
   `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes.
   Editing workflow & contracts: `.agents/rules/map.md`.

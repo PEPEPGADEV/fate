@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Numerics;
 
@@ -15,7 +14,9 @@ namespace Fbt.Core
         public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true, float buyTime = 0f)
         {
             if (!IsAuthority) return;
+            byte prevSeq = Rounds.FreshMatchSeq;
             Rounds.Reset();
+            Rounds.FreshMatchSeq = unchecked((byte)(prevSeq + 1));
             Rounds.Enabled = true;
             Rounds.BuyTimeDuration = float.IsFinite(buyTime) ? Math.Clamp(buyTime, 0f, 60f) : 0f;
             Rounds.Team0Spawn = team0Spawn;
@@ -68,6 +69,7 @@ namespace Fbt.Core
         public void StartRound()
         {
             if (!IsAuthority || !Rounds.Enabled || Rounds.MatchEnded) return;
+            projectiles.Clear();
             Rounds.PendingNextRound = false;
             Rounds.RoundNumber++;
             Rounds.Active = true;
@@ -91,12 +93,21 @@ namespace Fbt.Core
         public void RestartRound()
         {
             if (!IsAuthority || !Rounds.Enabled) return;
+            projectiles.Clear();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
             Rounds.MatchWinner = -1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
+            ReturnRoundHeroes();
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); }
+                else if (IsRoundHero(u) && u.IsAlive) u.Health = u.MaxHealth;
+            }
             if (Rounds.RoundNumber > 0) Rounds.RoundNumber--;
+            unchecked { Rounds.FreshMatchSeq++; }
             StartRound();
         }
 
@@ -113,6 +124,7 @@ namespace Fbt.Core
                 if (IsRoundHero(u)) ResetHeroForFreshMatch(u, clearInventory: false);
             }
             Rounds.RoundNumber = 0;
+            unchecked { Rounds.FreshMatchSeq++; }
             StartRound();
         }
 
@@ -176,6 +188,7 @@ namespace Fbt.Core
         public void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+            projectiles.Clear();
             Rounds.Active = false;
             Rounds.BuyTimeRemaining = 0f;
             Rounds.LastEndReason = reason;
@@ -210,6 +223,7 @@ namespace Fbt.Core
             Rounds.LastRoundWinner = -1;
             Rounds.RoundNumber = 0;
             Rounds.BuyTimeRemaining = 0f;
+            unchecked { Rounds.FreshMatchSeq++; }
             Rounds.Team0HadDeath = false;
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
@@ -277,18 +291,24 @@ namespace Fbt.Core
                 hero.LastDamageSourceHeroId = -1;
                 hero.LastDamageAbilityCode = -1;
                 ResetOncePerRound(hero);
-                hero.modifiers.RemoveAll(m => m is DanteClockModifier);
+                if (Rounds.RoundNumber > 1)
+                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
                 hero.RoundRevivePending = false;
+                hero.BaseTimeScale = 1f;
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                if (hero.Casting != null) CancelCast(hero, startCooldown: false);
+                if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
+                for (int a = 0; a < hero.abilities.Count; a++)
+                    hero.abilities[a].OnRoundReset(this, hero);
                 if (!hero.IsAlive)
                 {
                     hero.Health = hero.MaxHealth;
-                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath);
                     hero.Casting = null;
                     hero.Dash = null;
                     hero.Knockback = null;
                     hero.MoveTarget = null;
                     hero.LockRemaining = 0f;
-                    hero.BaseTimeScale = 1f;
                     SnapHeroToTeamSpawn(hero);
                 }
             }
@@ -298,26 +318,37 @@ namespace Fbt.Core
         {
             for (int i = 0; i < units.Count; i++)
             {
-                var hero = units[i];
-                if (!IsRoundHero(hero) || !hero.IsAlive) continue;
-                ForceEndHeroCombos(hero);
-                if (hero.IsComboProtected || hero.IsAnchored) continue;
+                var u = units[i];
+                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                {
+                    u.Dash = null;
+                    u.MoveTarget = null;
+                    u.Health = 0f;
+                    foreach (var a in u.abilities) a.ResetSnapshotState();
+                    continue;
+                }
+                if (u.Kind == UnitKind.Master)
+                {
+                    if (u.Casting != null) CancelCast(u, startCooldown: false);
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        u.abilities[a].CancelActive(this, u);
+                    if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
+                        MasterCore.ReturnToHolding(this, u);
+                    continue;
+                }
+                if (!IsRoundHero(u)) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].OnRoundReset(this, u);
+                u.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
+                u.RoundRevivePending = false;
+                u.BaseTimeScale = 1f;
+                if (!u.IsAlive) continue;
+                ForceEndHeroCombos(u);
+                if (u.IsComboProtected || u.IsAnchored) continue;
 
-                if (hero.Casting != null) CancelCast(hero, startCooldown: false);
-                if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
-                IkkiT.Of(hero)?.Cancel(this, hero);
-                IkkiFF.Of(hero)?.Cancel(hero, clearOrders: true);
-                ZenitsuD.Of(hero)?.CancelFinisher(hero);
-                ZenitsuE.Of(hero)?.Cancel(hero);
-                ZenitsuF.Of(hero)?.CancelRelease();
-                ZenitsuR.Of(hero)?.Cancel(this, hero);
-                ZenitsuT.Of(hero)?.Cancel(this, hero);
-                hero.LockRemaining = 0f;
-                hero.Knockback = null;
-                hero.MoveTarget = null;
-
-                SnapHeroToTeamSpawn(hero);
-                hero.Health = Math.Min(hero.MaxHealth, hero.Health + hero.MaxHealth * 0.5f);
+                CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                SnapHeroToTeamSpawn(u);
+                u.Health = Math.Min(u.MaxHealth, u.Health + u.MaxHealth * 0.5f);
             }
             SyncTimeScales();
         }
@@ -344,8 +375,8 @@ namespace Fbt.Core
         public void ResetOncePerRound(Unit hero)
         {
             if (hero == null) return;
-            if (IkkiF.Of(hero) is IkkiF f) f.Used = false;
-            if (ZenitsuD.Of(hero) is ZenitsuD d) d.Used = false;
+            for (int i = 0; i < hero.abilities.Count; i++)
+                hero.abilities[i].ResetRoundUsage();
         }
 
         bool IsTeamDefeated(int team)

@@ -29,5 +29,6 @@
 		"StatusHealth"				"2000"
 		"MagicalResistance"		"25"
 		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"300"
 	}
 }

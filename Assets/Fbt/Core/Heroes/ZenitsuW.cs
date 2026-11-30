@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Numerics;
 
@@ -21,6 +20,9 @@ namespace Fbt.Core
         }
 
         public static ZenitsuW FromData() => new ZenitsuW();
+        internal override bool NotifiesReactionOnComplete => true;
+        internal override bool SuppressStartReaction(Unit caster, float castTime) =>
+            ZenitsuD.Of(caster)?.StoredCharge >= castTime;
 
         public int JumpCount(float progress) => Math.Max(1, (int)MathF.Ceiling(MaxJumps * progress - 1e-5f));
 
@@ -41,14 +43,7 @@ namespace Fbt.Core
         {
             var points = new Vector2[JumpCount(progress)];
             Route(caster.Position, target.Point, caster.Facing, points);
-            float length = 0f;
-            var previous = caster.Position;
-            foreach (var point in points)
-            {
-                length += Vector2.Distance(previous, point);
-                previous = point;
-            }
-            dash.Duration = length / speed;
+            dash.Duration = Simulation.RouteLength(caster.Position, points) / speed;
             sim.StartDash(caster, this, points, speed, dash);
         }
 

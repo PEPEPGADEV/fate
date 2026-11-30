@@ -1,8 +1,104 @@
+using Fbt.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Fbt.View
 {
+    /// <summary>
+    /// Shared HUD projection, timeline-unit resolution, and UI Toolkit layout micro-builders.
+    /// </summary>
+    internal static class HudChrome
+    {
+        public static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
+        {
+            if (predicted == null)
+            {
+                drawnSim = world;
+                return null;
+            }
+            bool isOwn = own != null && (predicted.Id == own.Id || (world != null && world.GetHero(predicted)?.Id == own.Id));
+            drawnSim = isOwn ? world : (remote ?? world);
+            return isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+        }
+
+        public static bool TryWorldToPanel(IPanel panel, Camera cam, Vector3 worldPos, out Vector2 panelPoint)
+        {
+            if (panel == null || cam == null)
+            {
+                panelPoint = default;
+                return false;
+            }
+            var screen = cam.WorldToScreenPoint(worldPos);
+            if (screen.z <= 0f)
+            {
+                panelPoint = default;
+                return false;
+            }
+            panelPoint = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
+            return true;
+        }
+
+        public static bool TryWorldToLocal(VisualElement target, Camera cam, Vector3 worldPos, out Vector2 localPoint)
+        {
+            if (target?.panel == null || !TryWorldToPanel(target.panel, cam, worldPos, out var panelPt))
+            {
+                localPoint = default;
+                return false;
+            }
+            localPoint = target.WorldToLocal(panelPt);
+            return true;
+        }
+
+        public static VisualElement Row()
+        {
+            var el = new VisualElement { pickingMode = PickingMode.Ignore };
+            el.style.flexDirection = FlexDirection.Row;
+            el.style.alignItems = Align.Center;
+            return el;
+        }
+
+        public static void Pad(VisualElement el, float v, float h)
+        {
+            el.style.paddingTop = el.style.paddingBottom = v;
+            el.style.paddingLeft = el.style.paddingRight = h;
+        }
+
+        public static void BorderColor(VisualElement el, Color c) =>
+            el.style.borderTopColor = el.style.borderBottomColor = el.style.borderLeftColor = el.style.borderRightColor = c;
+
+        public static void Radius(VisualElement el, float r) =>
+            el.style.borderTopLeftRadius = el.style.borderBottomLeftRadius = el.style.borderTopRightRadius = el.style.borderBottomRightRadius = r;
+
+        public static void Border(VisualElement el, float w, Color c, float r = 0f)
+        {
+            el.style.borderTopWidth = el.style.borderBottomWidth = el.style.borderLeftWidth = el.style.borderRightWidth = w;
+            BorderColor(el, c);
+            if (r > 0f) Radius(el, r);
+        }
+
+        public static T StyleBox<T>(T el, float padV, float padH, Color bg, Color border, float radius) where T : VisualElement
+        {
+            Pad(el, padV, padH);
+            el.style.backgroundColor = bg;
+            Border(el, 1f, border, radius);
+            return el;
+        }
+
+        public static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
+        {
+            var lbl = new Label(text) { pickingMode = PickingMode.Ignore };
+            lbl.style.fontSize = size;
+            lbl.style.color = color;
+            lbl.style.marginLeft = lbl.style.marginRight = lbl.style.marginTop = lbl.style.marginBottom = 0f;
+            lbl.style.paddingLeft = lbl.style.paddingRight = lbl.style.paddingTop = lbl.style.paddingBottom = 0f;
+            if (bold) lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (center) lbl.style.unityTextAlign = TextAnchor.MiddleCenter;
+            if (spacing > 0f) lbl.style.letterSpacing = spacing;
+            parent.Add(lbl);
+            return lbl;
+        }
+    }
+
     /// <summary>
     /// Shared visual tokens matching the fate-standalone HUD theme (UiKit palette).
     /// </summary>

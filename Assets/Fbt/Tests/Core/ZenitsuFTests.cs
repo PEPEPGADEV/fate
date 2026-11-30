@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.IO;
 using System.Numerics;
 using NUnit.Framework;

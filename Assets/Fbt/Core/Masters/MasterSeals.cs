@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -67,7 +66,9 @@ namespace Fbt.Core
             PreviewEvent++;
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void CancelActive(Simulation sim, Unit caster) => PendingRemaining = 0f;
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (PendingRemaining <= 0f) return;
             var hero = sim.GetHero(master);
@@ -233,8 +234,8 @@ namespace Fbt.Core
             float r2 = Radius * Radius;
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsTargetable || enemy.Team == hero.Team || enemy.IsProtected || enemy.IsComboProtected || enemy.IsDirectOnly) continue;
-                var delta = enemy.Position - hero.Position;
+                if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
+                var delta = sim.SeenPosition(caster, enemy) - hero.Position;
                 if (delta.LengthSquared() > r2) continue;
                 sim.ApplyModifier<StunModifier>(enemy, caster, StunDuration);
                 sim.ApplyKnockback(enemy, caster, delta, KnockbackDistance, KnockbackDuration);

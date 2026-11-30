@@ -3,55 +3,6 @@ using System.Numerics;
 
 namespace Fbt.Vfx
 {
-    // Operators, ported from Source2Viewer (ValveResourceFormat/Particles/Operators, MIT) file by file.
-
-    /// <summary>VRF ParticleMath / MathUtils helpers the operators share.</summary>
-    static class PMath
-    {
-        public const float FloatEpsilon = 1.1920929e-7f;
-        public static float Saturate(float x) => Math.Clamp(x, 0f, 1f);
-        public static float ClampToUnit(float v) => v >= 0f ? Math.Min(v, 1f) : 0f;
-        public static float NormalizedAge(float age, float life) => age / Math.Max(0.0001f, life);
-        public static float Lerp(float a, float b, float t) => a + (b - a) * t;
-
-        public static float Smoothstep(float e0, float e1, float x)
-        {
-            if (e0 == e1) return x < e0 ? 0f : 1f;
-            float t = Saturate((x - e0) / (e1 - e0));
-            return t * t * (3f - 2f * t);
-        }
-
-        public static float Bias(float x, float bias)
-        {
-            if (bias <= 0f) return 0f;
-            if (bias >= 1f) return 1f;
-            return x / ((1f - x) * (1f / bias - 2f) + 1f);
-        }
-
-        public static float RemapValClamped(float x, float a, float b, float outA, float outB) =>
-            a == b ? (x >= b ? outB : outA) : outA + (outB - outA) * Saturate((x - a) / (b - a));
-
-        public static float TruncateToQuarterSteps(float e) => (int)(Math.Clamp(e, -255f, 255f) * 4f) * 0.25f;
-        public static float PowQuarterSteps(float v, float e) => MathF.Pow(v, TruncateToQuarterSteps(e));
-
-        /// <summary>VRF SinPi: sin(pi x) through its half-wave parabola.</summary>
-        public static float SinPi(float x)
-        {
-            bool negative = x < 0f || (x == 0f && float.IsNegative(x));
-            float phase = MathF.Abs(x) % 2f;
-            bool secondHalf = phase >= 1f;
-            float t = secondHalf ? phase - 1f : phase;
-            float value = (4f - 4f * t) * t;
-            return negative ^ secondHalf ? -value : value;
-        }
-
-        public static float SetMethod(string method, float value, float initial, float current, float dt) =>
-            Init.Set(method, value, initial, current, dt);
-
-        public static bool ReadsInitial(string method) =>
-            method == "PARTICLE_SET_SCALE_INITIAL_VALUE" || method == "PARTICLE_SET_ADD_TO_INITIAL_VALUE";
-    }
-
     sealed class Decay : Operator
     {
         readonly bool ropeDecay;
@@ -72,12 +23,71 @@ namespace Fbt.Vfx
                     if (life[i] <= 0f || life[i] <= s.ParticleAge(i)) b.Kill(i);
                 return;
             }
-            // A rope particle dies only once it and the next two are past their lifetime.
             int last = b.Count - 1;
             for (int i = 0; i <= last; i++)
             {
                 int j = Math.Min(i + 1, last), k = Math.Min(i + 2, last);
                 if (s.ParticleAge(i) > life[i] && s.ParticleAge(j) > life[j] && s.ParticleAge(k) > life[k]) b.Kill(i);
+            }
+        }
+    }
+
+    sealed class RadiusDecay : Operator
+    {
+        readonly float min;
+        public RadiusDecay(Kv kv) : base(kv) { min = kv.Float("m_flMinRadius", 1f); }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var values = s.Particles.Floats(Field.Radius);
+            for (int i = 0; i < s.Particles.Count; i++)
+                if (values[i] <= min) s.Particles.Kill(i);
+        }
+    }
+
+    sealed class AlphaDecay : Operator
+    {
+        readonly float threshold;
+        public AlphaDecay(Kv kv) : base(kv) { threshold = Math.Max(0f, kv.Float("m_flMinAlpha")) + PMath.FloatEpsilon; }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var b = s.Particles;
+            var alpha = b.Floats(Field.Alpha);
+            var alt = b.Floats(Field.AlphaAlternate);
+            for (int i = 0; i < b.Count; i++)
+                if (alpha[i] * alt[i] <= threshold) b.Kill(i);
+        }
+    }
+
+    sealed class DistanceCull : Operator
+    {
+        readonly int cp;
+        readonly Vector3 pointOffset;
+        readonly FloatInput distance;
+        readonly bool cullInside;
+        readonly Field attribute;
+
+        public DistanceCull(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nControlPoint");
+            pointOffset = kv.Vec("m_vecPointOffset");
+            distance = kv.FloatInput("m_flDistance", 0f);
+            cullInside = kv.Bool("m_bCullInside");
+            attribute = kv.Field("m_nAttribute", Field.Position);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsVector(attribute)) return;
+            float r = distance.Eval(s), r2 = r * r;
+            var center = s.ControlPoint(cp).Position + pointOffset;
+            var b = s.Particles;
+            var vals = b.Vectors(attribute);
+            for (int i = 0; i < b.Count; i++)
+            {
+                float d2 = Vector3.DistanceSquared(vals[i], center);
+                if (cullInside ? d2 < r2 : d2 > r2) b.Kill(i);
             }
         }
     }
@@ -162,16 +172,17 @@ namespace Fbt.Vfx
             RunConstraints(s);
         }
 
-        /// <summary>VRF ParticleSystemSimulation.RunConstraints.</summary>
         void RunConstraints(ParticleSystem s)
         {
             var constraints = s.Definition.Constraints;
-            if (constraints.Count == 0 || s.Particles.Count == 0) return;
-            var settled = new bool[constraints.Count];
+            int cCount = constraints.Count;
+            if (cCount == 0 || s.Particles.Count == 0) return;
+            Span<bool> settled = cCount <= 32 ? stackalloc bool[cCount] : new bool[cCount];
+            settled.Clear();
             for (int pass = 0; pass < maxConstraintPasses; pass++)
             {
                 bool changed = false;
-                for (int i = 0; i < constraints.Count; i++)
+                for (int i = 0; i < cCount; i++)
                 {
                     var c = constraints[i];
                     if (settled[i] || c.IsFinal) continue;
@@ -182,7 +193,7 @@ namespace Fbt.Vfx
                     if (c.Apply(s, k))
                     {
                         changed = true;
-                        for (int j = 0; j < constraints.Count; j++) if (j != i) settled[j] = false;
+                        for (int j = 0; j < cCount; j++) if (j != i) settled[j] = false;
                     }
                 }
                 if (!changed) break;
@@ -226,7 +237,6 @@ namespace Fbt.Vfx
             {
                 float t = PMath.NormalizedAge(s.ParticleAge(i), life[i]);
                 float frameFraction = dt / life[i];
-                // A window shorter than a frame carries a frame's worth of slack so it is entered.
                 bool shortWindow = life[i] * (end - start) <= dt;
                 float windowEnd = shortWindow ? start + frameFraction : end;
                 if (!(life[i] > 0f && t >= start && t <= frameFraction + windowEnd)) continue;
@@ -316,7 +326,6 @@ namespace Fbt.Vfx
         }
     }
 
-    /// <summary>VRF PositionLock: particles follow the transform, optionally only inside a random life window.</summary>
     sealed class PositionLock : Operator
     {
         readonly TransformInput transform;
@@ -335,7 +344,6 @@ namespace Fbt.Vfx
 
         public PositionLock(Kv kv) : base(kv)
         {
-            // Created by ChatGPT/Codex: preserve the authored CP when the compiled transform is absent.
             transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nControlPointNumber")), true));
             startMin = kv.Float("m_flStartTime_min", 1f);
             startMax = kv.Float("m_flStartTime_max", 1f);
@@ -385,7 +393,6 @@ namespace Fbt.Vfx
             float[] windows = null;
             if (!alwaysLocked)
             {
-                // VRF draws the window ends anew every frame (its thread generator), per particle.
                 if (st.Windows == null || st.Windows.Length < b.Count)
                 {
                     int cap = st.Windows == null ? 64 : st.Windows.Length * 2;
@@ -409,7 +416,7 @@ namespace Fbt.Vfx
                 if (!alwaysLocked)
                 {
                     window = windows[i];
-                    if (IsUnlocked(windows, i, rotatesWholeBlocks)) continue;
+                    if (IsUnlocked(windows, i, b.Count, rotatesWholeBlocks)) continue;
                 }
                 var current = pos[i];
                 float creationFraction = Math.Min(s.ParticleAge(i), dt) / dt;
@@ -438,11 +445,11 @@ namespace Fbt.Vfx
             }
         }
 
-        static bool IsUnlocked(float[] windows, int index, bool wholeBlocks)
+        static bool IsUnlocked(float[] windows, int index, int liveCount, bool wholeBlocks)
         {
             if (windows[index] > 0f) return false;
             if (!wholeBlocks) return true;
-            int blockStart = index & ~3, blockEnd = Math.Min(blockStart + 4, windows.Length);
+            int blockStart = index & ~3, blockEnd = Math.Min(blockStart + 4, liveCount);
             for (int i = blockStart; i < blockEnd; i++) if (windows[i] > 0f) return false;
             return true;
         }
@@ -461,7 +468,6 @@ namespace Fbt.Vfx
         }
     }
 
-    /// <summary>VRF CGeneralSpin (C_OP_Spin on roll, C_OP_SpinYaw on yaw).</summary>
     sealed class Spin : Operator
     {
         readonly int rateDegrees, minRateDegrees;
@@ -478,13 +484,13 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            float rate = strength * Functions.Deg(rateDegrees);
+            float rate = strength * PMath.Deg(rateDegrees);
             if (rate == 0f) return;
             float dt = s.FrameTime;
-            float step = MathF.Abs(rate * Functions.Tau) * dt;
-            if (stopTime == 0f) step %= Functions.Tau;
+            float step = MathF.Abs(rate * PMath.Tau) * dt;
+            if (stopTime == 0f) step %= PMath.Tau;
             if (rate < 0f) step = -step;
-            float minimumStep = Functions.Deg(minRateDegrees) * Functions.Tau * dt;
+            float minimumStep = PMath.Deg(minRateDegrees) * PMath.Tau * dt;
             var b = s.Particles;
             var angles = b.Floats(field);
             var life = b.Floats(Field.LifeDuration);
@@ -495,11 +501,10 @@ namespace Fbt.Vfx
                 else
                 {
                     float stopAge = life[i] * stopTime;
-                    // The step decays linearly from full at birth to 0 at the stop age.
                     d = stopAge == 0f ? 0f : Math.Max(1f - s.ParticleAge(i) / stopAge, 0f) * step;
                     d = rate >= 0f ? Math.Max(d, minimumStep) : Math.Min(d, minimumStep);
                 }
-                angles[i] = (angles[i] + d) % Functions.Tau;
+                angles[i] = (angles[i] + d) % PMath.Tau;
             }
         }
     }
@@ -528,10 +533,9 @@ namespace Fbt.Vfx
             bool readsInitial = PMath.ReadsInitial(method);
             for (int i = 0; i < b.Count; i++)
             {
-                // VRF evaluates the lerp input before the value (random draw order).
                 float l = Math.Clamp(lerp.Eval(s, i), 0f, 1f);
                 float v = value.Eval(s, i);
-                if (toRadians) v = Functions.Deg(v);
+                if (toRadians) v = PMath.Deg(v);
                 if (method == "PARTICLE_SET_RAMP_CURRENT_VALUE")
                 {
                     o[i] = Fields.ClampSet(output, o[i] + l * (strength * s.FrameTime) * v);
@@ -589,7 +593,6 @@ namespace Fbt.Vfx
             endMax = kv.Float("m_flEndTime_max", 1f);
             proportional = kv.Bool("m_bProportionalOp", true);
             output = kv.Field("m_nField", Field.Radius);
-            // A window spanning the whole normalized life is not tested, so particles past their life keep ramping.
             hasWindow = startMin != 0f || startMax != 0f || endMin != 1f || endMax != 1f || !proportional;
         }
 
@@ -617,7 +620,86 @@ namespace Fbt.Vfx
         }
     }
 
-    /// <summary>VRF CGeneralRandomFade: per-particle fade time from a range with an exponent.</summary>
+    sealed class RampScalarSpline : Operator
+    {
+        const int RateOffset = 0, StartTimeOffset = 11, EndTimeOffset = 12;
+        readonly float rateMin, rateMax, startMin, startMax, endMin, endMax, bias;
+        readonly Field output;
+        readonly bool proportional, easeOut;
+
+        public RampScalarSpline(Kv kv) : base(kv)
+        {
+            rateMin = kv.Float("m_RateMin");
+            rateMax = kv.Float("m_RateMax");
+            startMin = kv.Float("m_flStartTime_min");
+            startMax = kv.Float("m_flStartTime_max");
+            endMin = kv.Float("m_flEndTime_min", 1f);
+            endMax = kv.Float("m_flEndTime_max", 1f);
+            bias = kv.Float("m_flBias", 0.5f);
+            output = kv.Field("m_nField", Field.Radius);
+            proportional = kv.Bool("m_bProportionalOp", true);
+            easeOut = kv.Bool("m_bEaseOut");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (bias <= 0f || !Fields.IsScalar(output)) return;
+            float step = strength * s.FrameTime;
+            var b = s.Particles;
+            var o = b.Floats(output);
+            var life = b.Floats(Field.LifeDuration);
+            for (int i = 0; i < b.Count; i++)
+            {
+                if (life[i] <= 0f) continue;
+                int id = s.ParticleId(i);
+                float age = s.ParticleAge(i);
+                float t = proportional ? age / life[i] : age;
+                float st = s.Random.ForParticleBetween(id, StartTimeOffset, startMin, startMax);
+                float et = s.Random.ForParticleBetween(id, EndTimeOffset, endMin, endMax);
+                if (t < st || t >= et) continue;
+                float rate = s.Random.ForParticleBetween(id, RateOffset, rateMin, rateMax);
+                float frac = PMath.Saturate((t - st) / (et - st + PMath.FloatEpsilon));
+                if (easeOut) frac = (frac > 0.5f ? 1f - frac : frac) * 2f;
+                o[i] = Fields.ClampSet(output, o[i] + PMath.Bias(frac, bias) * step * rate);
+            }
+        }
+    }
+
+    sealed class RampScalarSplineSimple : Operator
+    {
+        readonly float rate, start, end;
+        readonly Field output;
+        readonly bool easeOut;
+
+        public RampScalarSplineSimple(Kv kv) : base(kv)
+        {
+            rate = kv.Float("m_Rate");
+            start = kv.Float("m_flStartTime");
+            end = kv.Float("m_flEndTime", 1f);
+            output = kv.Field("m_nField", Field.Radius);
+            easeOut = kv.Bool("m_bEaseOut");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(output)) return;
+            float step = strength * s.FrameTime * rate;
+            float invWindow = 1f / (end - start + PMath.FloatEpsilon);
+            var b = s.Particles;
+            var o = b.Floats(output);
+            var life = b.Floats(Field.LifeDuration);
+            for (int i = 0; i < b.Count; i++)
+            {
+                if (life[i] <= 0f) continue;
+                float normAge = s.ParticleAge(i) / life[i];
+                if (normAge < start || normAge >= end) continue;
+                float frac = PMath.Saturate((normAge - start) * invWindow);
+                if (easeOut) frac = (frac > 0.5f ? 1f - frac : frac) * 2f;
+                o[i] = Fields.ClampSet(output, o[i] + PMath.Smoothstep(0f, 1f, frac) * step);
+            }
+        }
+    }
+
     abstract class RandomFade : Operator
     {
         readonly float min, max, exponent;
@@ -639,7 +721,6 @@ namespace Fbt.Vfx
     sealed class FadeOutRandom : RandomFade
     {
         readonly bool ease;
-
         public FadeOutRandom(Kv kv) : base(kv, "m_flFadeOutTime", randomFromZeroIsInstant: true)
         {
             ease = kv.Bool("m_bEaseInAndOut", true);
@@ -649,18 +730,14 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
-            var alpha = b.Floats(Field.Alpha);
-            var initial = b.InitialFloats(Field.Alpha);
-            var life = b.Floats(Field.LifeDuration);
+            float[] alpha = b.Floats(Field.Alpha), initial = b.InitialFloats(Field.Alpha), life = b.Floats(Field.LifeDuration);
             for (int i = 0; i < b.Count; i++)
             {
-                float fade = FadeTime(s, i);
-                float age = s.ParticleAge(i);
+                float fade = FadeTime(s, i), age = s.ParticleAge(i);
                 float left = Proportional ? 1f - PMath.NormalizedAge(age, life[i]) : life[i] - age;
                 if (!(left < fade)) continue;
                 float elapsed = PMath.Saturate(1f - left / fade);
-                if (!ease) { alpha[i] = (1f - elapsed) * initial[i]; continue; }
-                alpha[i] = Math.Max(0f, (1f - PMath.Smoothstep(0f, 1f, elapsed)) * initial[i]);
+                alpha[i] = !ease ? (1f - elapsed) * initial[i] : Math.Max(0f, (1f - PMath.Smoothstep(0f, 1f, elapsed)) * initial[i]);
             }
         }
     }
@@ -672,13 +749,10 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
-            var alpha = b.Floats(Field.Alpha);
-            var initial = b.InitialFloats(Field.Alpha);
-            var life = b.Floats(Field.LifeDuration);
+            float[] alpha = b.Floats(Field.Alpha), initial = b.InitialFloats(Field.Alpha), life = b.Floats(Field.LifeDuration);
             for (int i = 0; i < b.Count; i++)
             {
                 float age = s.ParticleAge(i), fade = FadeTime(s, i);
-                // The stop test is in seconds even when the fade is proportional.
                 if (!(Math.Max(0f, age - s.FrameTime) < fade)) continue;
                 float t = Proportional ? PMath.Saturate(PMath.NormalizedAge(age, life[i])) : age;
                 alpha[i] = PMath.Smoothstep(0f, fade, t) * initial[i];
@@ -719,20 +793,6 @@ namespace Fbt.Vfx
                 else if (t >= startIn && t < endIn) a = initial[i] * (PMath.Smoothstep(startIn, endIn, t) * (1f - startAlpha) + startAlpha);
                 alpha[i] = BlendByStrength(alpha[i], a, strength);
             }
-        }
-    }
-
-    sealed class AlphaDecay : Operator
-    {
-        readonly float threshold;
-        public AlphaDecay(Kv kv) : base(kv) { threshold = Math.Max(0f, kv.Float("m_flMinAlpha")) + PMath.FloatEpsilon; }
-
-        public override void Operate(ParticleSystem s, float strength)
-        {
-            var b = s.Particles;
-            var alpha = b.Floats(Field.Alpha);
-            var alt = b.Floats(Field.AlphaAlternate);
-            for (int i = 0; i < b.Count; i++) if (alpha[i] * alt[i] <= threshold) b.Kill(i);
         }
     }
 }

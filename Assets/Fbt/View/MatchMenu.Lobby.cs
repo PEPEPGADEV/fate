@@ -137,9 +137,9 @@ namespace Fbt.View
 
             roomLeaveBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.Disconnect(); }) { text = "Покинуть лобби" };
             roomLeaveBtn.style.height = 36;
-            SetPadding(roomLeaveBtn, 0, 14);
+            HudChrome.Pad(roomLeaveBtn, 0, 14);
             roomLeaveBtn.style.backgroundColor = C32(58, 20, 24, 255);
-            SetBorderColor(roomLeaveBtn, C32(184, 67, 74, 255));
+            HudChrome.BorderColor(roomLeaveBtn, C32(184, 67, 74, 255));
             roomLeaveBtn.style.color = C32(255, 180, 176, 255);
 
             header.Add(titleCol);
@@ -182,7 +182,7 @@ namespace Fbt.View
                 {
                     text = joinTexts[t], style = { height = 26, fontSize = 11 },
                 };
-                SetPadding(joinBtn, 0, 10);
+                HudChrome.Pad(joinBtn, 0, 10);
                 joinBtns[t] = joinBtn;
 
                 colHead.Add(titleLbl);
@@ -553,8 +553,16 @@ namespace Fbt.View
                 {
                     style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 4 },
                 }, 6, 8, C32(23, 26, 34, 255), C32(43, 48, 60, 255), 5);
-                var name = new Label("") { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = C32(244, 241, 234, 255) } };
-                var badge = new Label("") { style = { fontSize = 10, unityFontStyleAndWeight = FontStyle.Bold } };
+                var name = new Label("")
+                {
+                    style =
+                    {
+                        fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, flexShrink = 1, minWidth = 0,
+                        marginRight = 6, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap,
+                        color = C32(244, 241, 234, 255),
+                    },
+                };
+                var badge = new Label("") { style = { fontSize = 10, unityFontStyleAndWeight = FontStyle.Bold, flexShrink = 0, whiteSpace = WhiteSpace.NoWrap } };
                 root.Add(name);
                 root.Add(badge);
                 teamColumnLists[team].Add(root);
@@ -569,16 +577,31 @@ namespace Fbt.View
             while (list.Count <= index)
             {
                 var root = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 4, backgroundColor = C32(22, 25, 33, 255) } };
-                SetPadding(root, 3, 6);
-                SetBorderRadius(root, 4);
+                HudChrome.Pad(root, 3, 6);
+                HudChrome.Radius(root, 4);
                 var portrait = StyleBox(new VisualElement
                 {
-                    style = { width = 32, height = 28, marginRight = 8, alignItems = Align.Center, justifyContent = Justify.Center },
+                    style = { width = 32, height = 28, marginRight = 8, flexShrink = 0, alignItems = Align.Center, justifyContent = Justify.Center },
                 }, 0, 0, C32(35, 40, 56, 255), C32(74, 80, 96, 255), 3);
                 var question = new Label("?") { style = { fontSize = 13, unityFontStyleAndWeight = FontStyle.Bold, color = C32(167, 174, 189, 255) } };
                 portrait.Add(question);
-                var name = new Label("") { style = { fontSize = 11, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, color = C32(244, 241, 234, 255) } };
-                var pick = new Label("") { style = { fontSize = 11, unityFontStyleAndWeight = FontStyle.Bold } };
+                var name = new Label("")
+                {
+                    style =
+                    {
+                        fontSize = 11, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, flexShrink = 1, minWidth = 0,
+                        marginRight = 6, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap,
+                        color = C32(244, 241, 234, 255),
+                    },
+                };
+                var pick = new Label("")
+                {
+                    style =
+                    {
+                        fontSize = 10, unityFontStyleAndWeight = FontStyle.Bold, flexShrink = 0, whiteSpace = WhiteSpace.NoWrap,
+                        unityTextAlign = TextAnchor.MiddleRight,
+                    },
+                };
                 root.Add(portrait);
                 root.Add(name);
                 root.Add(pick);
@@ -588,40 +611,21 @@ namespace Fbt.View
             return list[index];
         }
 
-        static VisualElement StyleBox(VisualElement el, float padV, float padH, Color bg, Color border, float radius)
-        {
-            SetPadding(el, padV, padH);
-            el.style.backgroundColor = bg;
-            el.style.borderTopWidth = el.style.borderBottomWidth = el.style.borderLeftWidth = el.style.borderRightWidth = 1;
-            SetBorderColor(el, border);
-            SetBorderRadius(el, radius);
-            return el;
-        }
+        static T StyleBox<T>(T el, float padV, float padH, Color bg, Color border, float radius) where T : VisualElement =>
+            HudChrome.StyleBox(el, padV, padH, bg, border, radius);
 
         static void StyleSecondaryActionButton(Button btn, int height, int marginRight, int fontSize)
         {
             btn.style.height = height;
-            SetPadding(btn, 0, 16);
+            HudChrome.Pad(btn, 0, 16);
             btn.style.marginRight = marginRight;
             btn.style.fontSize = fontSize;
             btn.style.backgroundColor = C32(51, 41, 15, 255);
-            SetBorderColor(btn, C32(245, 201, 92, 255));
+            HudChrome.BorderColor(btn, C32(245, 201, 92, 255));
             btn.style.color = C32(255, 226, 143, 255);
-            SetBorderRadius(btn, 6);
+            HudChrome.Radius(btn, 6);
         }
 
         static Color C32(byte r, byte g, byte b, byte a = 255) => new Color32(r, g, b, a);
-
-        static void SetPadding(VisualElement el, float v, float h)
-        {
-            el.style.paddingTop = el.style.paddingBottom = v;
-            el.style.paddingLeft = el.style.paddingRight = h;
-        }
-
-        static void SetBorderColor(VisualElement el, Color c) =>
-            el.style.borderTopColor = el.style.borderBottomColor = el.style.borderLeftColor = el.style.borderRightColor = c;
-
-        static void SetBorderRadius(VisualElement el, float r) =>
-            el.style.borderTopLeftRadius = el.style.borderTopRightRadius = el.style.borderBottomLeftRadius = el.style.borderBottomRightRadius = r;
     }
 }

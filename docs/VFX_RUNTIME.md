@@ -44,34 +44,25 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `Curve`) evaluate parameters; `Noise` and `NoiseTables` implement Source 2 noise. Constraints
   trace the flat arena floor (`z = 0`, unless `ParticleSystem.SetGroundHeight` binds terrain
   elevation). `KvAudit` records which KV fields the port reads for the importer's coverage report.
-- **Function Files**:
-  - Emitters and pre-emission operators: `Functions.cs` (`Functions` registry).
-  - Core initializers/operators: Initializers.cs, InitializersSequence.cs, Operators.cs,
-    OperatorsRemap.cs, ForceGenerators.cs, Constraints.cs.
-  - Sequential paths & warps (PathInitializers.cs): `CreateSequentialPathV2` (Bezier path
-    parameters) and `PositionWarp` (persistent path traversal, reversed/pair spans, loops,
-    ping-pong, endpoints, offsets/bulge/jitter, CP-local pos/prev-pos/radius scaling with
-    time/count ramps; unwritten warp scale CPs default to identity).
-  - Model attachments (ModelAttachmentFunctions.cs): `CreateOnModel` and `LockToBone` (named
+- **Function Files (organized by Source 2 role in `Assets/Fbt/Vfx`)**:
+  - Registry, shared math & pre-emission/emission: `Functions.cs` (`Functions` registry),
+    `PMath.cs`, `PreEmissionOperators.cs`, and `Emitters.cs` (`Function.ScaleControlPoint`
+    initializes scale CPs to `(1, 1, 1)` automatically).
+  - Initializers: `Initializers.cs`, `InitializersSequence.cs`, `InitializersRemap.cs`,
+    `SnapshotFunctions.cs` (`.vsnap` mesh/point sampling & skinned snapshots), and
+    `PathInitializers.cs` (`CreateSequentialPathV2` & `PositionWarp`).
+  - Operators, forces & constraints: `Operators.cs`, `OperatorsControlPoint.cs` (`PinParticleToCP`,
+    `InheritParentOperatorV2`), `OperatorsChildControlPoint.cs` (child CP assignment/restart via
+    `ParticleSystem.Restart`), `OperatorsRemap.cs`, `OperatorsTransformRemap.cs`, `ForceGenerators.cs`,
+    and `Constraints.cs`.
+  - Model attachments (`ModelAttachmentFunctions.cs`): `CreateOnModel` and `LockToBone` (named
     hitboxes/bones, volume/Halton sampling, shell/bias, inherited bone velocity, skinned
     triangle placement, rigid/fading motion, normal/angle locking). `ModelHitboxCache` shares
     current/previous world boxes per system/control point. `ParticleBuffer.BoneIndices` stores
     four lossless 16-bit indices across compaction. `IParticleModel.Geometry` supplies original
     hitboxes, bind poses, and mesh skin data; `IParticleModelObject.GetBonePose` supplies live
-    poses (UnityParticleModelGeometry.cs converts skeletons/meshes to Source space, sanitizes
+    poses (`UnityParticleModelGeometry.cs` converts skeletons/meshes to Source space, sanitizes
     FBX punctuation in bone names, and reverses reflected triangle winding).
-  - Godspeed functions (GodspeedPaths.cs, GodspeedRemaps.cs, GodspeedVectors.cs): legacy/V2
-    path, `InheritParentOperatorV2` (parent rebinding/freeze/kill, scalar/vector blend rules,
-    direct integer copies, evaluated scale/increment/interpolation), remapping, noise, and
-    endcap operators used by `ZenitsuF`.
-  - Thunder Dance & Pinning (ThunderDanceOperators.cs, PinParticleToCP.cs): maintained
-    emission, child CP assignment/restart (`ParticleSystem.Restart` preserves live particles
-    and age, resets fade time, and calls `Function.Restart`), pinning, CP orientation, and
-    speed/scalar remapping.
-  - Master/Seal operators (MasterOperators.cs): 16 Source 2 operators used by Command Seals
-    and Master effects.
-  - Item/Black Market operators (ItemOperators.cs): 10 Source 2 operators used by Base Shop
-    and Black Market item effects.
 - **Renderers (`SpriteCard.cs`, `Renderers.cs`, `Ribbons.cs`, `SpriteSheet.cs`, `RenderModels.cs`)**:
   - `SpriteCard` holds shared settings and up to 5 `TextureLayer` entries (baked gradients);
     `SpriteCard.Uniforms` fills `SpritecardUniforms` matching VRF's shader uniforms. `SheetCache`

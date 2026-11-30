@@ -410,330 +410,102 @@ namespace Fbt.Core.Tests
             Assert.That(deepMiss.Particles.Floats(Field.LifeDuration)[0], Is.LessThan(0f));
         }
 
-        static ParticleSystemDefinition LoadRealVfx(string path)
-        {
-            string file = "Assets/Art/Vfx/Resources/vfx/" + path + ".txt";
-            return File.Exists(file) ? new ParticleSystemDefinition(path, File.ReadAllText(file), LoadRealVfx) : null;
-        }
-
-        static float Median5(float a, float b, float c, float d, float e)
-        {
-            static void Order(ref float x, ref float y) { if (x > y) (x, y) = (y, x); }
-            Order(ref a, ref b); Order(ref d, ref e);
-            Order(ref a, ref c); Order(ref b, ref c);
-            Order(ref a, ref d); Order(ref c, ref d);
-            Order(ref b, ref e); Order(ref b, ref c);
-            return c;
-        }
-
-        static float SampleGroundH(Func<float, float, float> ground, Vector2 simPos, Vector2 dir)
-        {
-            var d = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : Vector2.UnitX;
-            const float step = 48f;
-            float G(float offset) { var p = simPos + d * offset; return ground(p.X, p.Y); }
-            return Median5(G(-2f * step), G(-step), G(0f), G(step), G(2f * step));
-        }
-
         [Test]
-        public void IkkiEProjectile_FollowsStairsElevation_WhenCp1UsesGroundHeightLookAhead()
+        public void RenderTrails_PreallocatesStateOnMainThreadAndEvaluatesInputsInStep()
         {
-            static float StairHeight(float x, float _) =>
-                x <= 100f ? 128f : x >= 500f ? 328f : 128f + 0.5f * (x - 100f);
+            var sys = Make(@"m_nInitialParticles = 2 m_flConstantRadius = 8
+                m_Renderers = [ { _class = ""C_OP_RenderTrails"" m_flMaxLength = 120 m_flMinLength = 10 } ]");
+            sys.Particles.Vectors(Field.Position)[0] = new Vector3(50f, 0f, 0f);
+            sys.Step(Dt);
 
-            var def = LoadRealVfx("particles/main/heroes/ikki/ikki_e/ikki_e_main.vpcf");
-            Assert.IsNotNull(def);
-            Assert.IsEmpty(def.Unsupported);
-            var sys = new ParticleSystem(def, 42);
-            sys.SetGroundHeight(StairHeight);
-            sys.SetControlPointPosition(0, new Vector3(0f, 0f, StairHeight(0f, 0f)));
-
-            const float dt = 1f / 60f;
-            const float speed = 1200f;
-            float lookAheadUnits = Math.Clamp(speed * 0.08f, 64f, 160f);
-            for (int tick = 0; tick < 30; tick++)
-            {
-                var simPos = new Vector2((tick + 1) * speed * dt, 0f);
-                float gNow = SampleGroundH(StairHeight, simPos, Vector2.UnitX);
-                var targetSim = simPos + Vector2.UnitX * lookAheadUnits;
-                float gTarget = SampleGroundH(StairHeight, targetSim, Vector2.UnitX);
-                float dz = gTarget - gNow;
-                float slopeScale = Math.Clamp(MathF.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 1.35f);
-                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget));
-                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
-                sys.Step(dt);
-
-                var particlePos = sys.Particles.Vectors(Field.Position)[0];
-                Assert.That(Math.Abs(particlePos.Z - StairHeight(particlePos.X, particlePos.Y)), Is.LessThan(25f));
-            }
-
-            var endPos = sys.Particles.Vectors(Field.Position)[0];
-            Assert.That(endPos.X, Is.GreaterThan(500f));
-            Assert.That(endPos.Z, Is.EqualTo(328f).Within(15f));
-        }
-
-        [TestCase(1f / 60f, 0f, 45)]
-        [TestCase(0.0035f * 0.1f, 0.3f, 200)]
-        public void KiritsuguBullet_NeverReversesOrFlipsGlowTrail_AtNormalAndSlowTimeScale(float dt, float slope, int steps)
-        {
-            var def = LoadRealVfx("particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf");
-            Assert.IsNotNull(def);
-            var sys = new ParticleSystem(def, 42);
-            const float speed = KiritsuguShot.BulletSpeed;
-            const float heightOffset = 160f;
-            var dir2 = Vector2.Normalize(new Vector2(0.8f, 0.6f));
-            var dirHoriz = new Vector3(dir2.X, dir2.Y, 0f);
-            float GroundAt(float x, float y) => 128f + slope * x;
-            float lookAheadUnits = Math.Clamp(speed * 0.08f, 64f, 160f);
-
-            sys.SetControlPointPosition(0, new Vector3(0f, 0f, GroundAt(0f, 0f) + heightOffset));
-            sys.SetControlPointDirection(0, dirHoriz);
-
-            for (int step = 0; step < steps; step++)
-            {
-                var simXy = dir2 * ((step + 1) * speed * dt);
-                float gNow = SampleGroundH(GroundAt, simXy, dir2);
-                var pNow = new Vector3(simXy.X, simXy.Y, gNow + heightOffset);
-                var targetSim = simXy + dir2 * lookAheadUnits;
-                float gTarget = SampleGroundH(GroundAt, targetSim, dir2);
-                float dz = gTarget - gNow;
-                float slopeScale = Math.Clamp(MathF.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
-
-                sys.SetControlPointPosition(3, pNow);
-                sys.SetControlPointDirection(3, dirHoriz);
-                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
-                sys.SetControlPointDirection(1, dirHoriz);
-                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
-                sys.Step(dt);
-
-                Assert.AreEqual(1, sys.Particles.Count);
-                var bulletPos = sys.Particles.Vectors(Field.Position)[0];
-                var bulletPrev = sys.Particles.Vectors(Field.PositionPrevious)[0];
-                var bulletMove = bulletPos - bulletPrev;
-                var expectedDir = Vector3.Normalize(new Vector3(dir2.X, dir2.Y, slope * dir2.X));
-                if (bulletMove.LengthSquared() > 1e-6f)
-                    Assert.That(Vector3.Dot(Vector3.Normalize(bulletMove), expectedDir), Is.GreaterThan(0.95f),
-                        $"Bullet reversed at step {step}");
-                Assert.That(Vector3.Distance(bulletPos, pNow), Is.LessThan(40f),
-                    $"Bullet drifted from simPos at step {step}");
-
-                var glow = sys.Children[0];
-                Assert.AreEqual(1, glow.Particles.Count);
-                var glowPos = glow.Particles.Vectors(Field.Position)[0];
-                var glowPrev = glow.Particles.Vectors(Field.PositionPrevious)[0];
-                var glowMove = glowPos - glowPrev;
-                if (glowMove.LengthSquared() > 1e-6f)
-                    Assert.That(Vector3.Dot(Vector3.Normalize(glowMove), expectedDir), Is.GreaterThan(0.95f),
-                        $"Glow trail flipped at step {step}");
-            }
-        }
-
-        [Test]
-        public void KiritsuguBullet_StaysSmoothOverHeightmapCracksAndCurbs()
-        {
-            var def = LoadRealVfx("particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf");
-            Assert.IsNotNull(def);
-            var sys = new ParticleSystem(def, 42);
-            const float speed = KiritsuguShot.BulletSpeed;
-            const float heightOffset = 160f;
-            const float dt = 1f / 60f;
-            float lookAheadUnits = Math.Clamp(speed * 0.08f, 64f, 160f);
-
-            // Real Fuyuki road seam crack (128 -> 47 -> 80 -> 128 across 64u) plus a 20u sidewalk curb at x >= 600.
-            static float StreetWithCracksAndCurb(float x, float _)
-            {
-                if (x >= 240f && x < 272f) return 47f;
-                if (x >= 272f && x < 304f) return 80f;
-                return x >= 600f ? 148f : 128f;
-            }
-
-            sys.SetControlPointPosition(0, new Vector3(0f, 0f, StreetWithCracksAndCurb(0f, 0f) + heightOffset));
-            sys.SetControlPointDirection(0, Vector3.UnitX);
-
-            float maxCrackPitchDeg = 0f;
-            float maxPitchDeg = 0f;
-            for (int tick = 0; tick < 50; tick++)
-            {
-                var simXy = new Vector2((tick + 1) * speed * dt, 0f);
-                float gNow = SampleGroundH(StreetWithCracksAndCurb, simXy, Vector2.UnitX);
-                var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
-                var targetSim = simXy + Vector2.UnitX * lookAheadUnits;
-                float gTarget = SampleGroundH(StreetWithCracksAndCurb, targetSim, Vector2.UnitX);
-                float dz = gTarget - gNow;
-                float slopeScale = Math.Clamp(MathF.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
-
-                sys.SetControlPointPosition(3, pNow);
-                sys.SetControlPointDirection(3, Vector3.UnitX);
-                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
-                sys.SetControlPointDirection(1, Vector3.UnitX);
-                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
-                sys.Step(dt);
-
-                var bulletPos = sys.Particles.Vectors(Field.Position)[0];
-                var bulletPrev = sys.Particles.Vectors(Field.PositionPrevious)[0];
-                var mv = bulletPos - bulletPrev;
-                float horiz = MathF.Sqrt(mv.X * mv.X + mv.Y * mv.Y);
-                if (horiz > 1e-4f)
-                {
-                    float pitchDeg = MathF.Atan2(MathF.Abs(mv.Z), horiz) * (180f / MathF.PI);
-                    if (simXy.X < 450f && pitchDeg > maxCrackPitchDeg) maxCrackPitchDeg = pitchDeg;
-                    if (pitchDeg > maxPitchDeg) maxPitchDeg = pitchDeg;
-                }
-                Assert.That(bulletPos.Z, Is.InRange(128f + heightOffset - 2f, 148f + heightOffset + 2f),
-                    $"Bullet dipped/spiked into crack at tick {tick}");
-
-                var glow = sys.Children[0];
-                var glowMove = glow.Particles.Vectors(Field.Position)[0] - glow.Particles.Vectors(Field.PositionPrevious)[0];
-                if (glowMove.LengthSquared() > 1e-6f)
-                    Assert.That(Vector3.Dot(Vector3.Normalize(glowMove), Vector3.UnitX), Is.GreaterThan(0.95f),
-                        $"Glow reversed at tick {tick}");
-            }
-            Assert.That(maxCrackPitchDeg, Is.LessThan(1f));
-            Assert.That(maxPitchDeg, Is.LessThan(15f));
-        }
-
-        [Test]
-        public void ElevatedProjectiles_ClimbUphillStairsAndCliffsWithoutGoingUnderground()
-        {
-            static float RyuudouStairs(float x, float _) =>
-                x <= 150f ? 256f : x >= 1150f ? 768f : 256f + (x - 150f) * 0.512f;
-            static float SheerCliff(float x, float _) => x < 250f ? 256f : 512f;
-
-            string[] vpcfs =
-            {
-                "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf",
-                "particles/main/masters/rin/rin_f/rin_projectile.vpcf",
-            };
-            float[] speeds = { KiritsuguShot.BulletSpeed, RinBarrage.BarrageSpeed };
-            const float heightOffset = 160f;
-            const float dt = 1f / 60f;
-
-            void RunCase(string vpcf, float speed, Func<float, float, float> ground, int ticks, float expectedTopGround)
-            {
-                var def = LoadRealVfx(vpcf);
-                Assert.IsNotNull(def, vpcf);
-                var sys = new ParticleSystem(def, 42);
-                float lookAheadUnits = Math.Clamp(speed * 0.08f, 64f, 160f);
-
-                sys.SetControlPointPosition(0, new Vector3(0f, 0f, ground(0f, 0f) + heightOffset));
-                sys.SetControlPointDirection(0, Vector3.UnitX);
-
-                float endZ = 0f;
-                for (int tick = 0; tick < ticks; tick++)
-                {
-                    var simXy = new Vector2((tick + 1) * speed * dt, 0f);
-                    float gNow = SampleGroundH(ground, simXy, Vector2.UnitX);
-                    var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
-                    var targetSim = simXy + Vector2.UnitX * lookAheadUnits;
-                    float gTarget = SampleGroundH(ground, targetSim, Vector2.UnitX);
-                    float dz = gTarget - gNow;
-                    float slopeScale = Math.Clamp(MathF.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
-
-                    sys.SetControlPointPosition(3, pNow);
-                    sys.SetControlPointDirection(3, Vector3.UnitX);
-                    sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
-                    sys.SetControlPointDirection(1, Vector3.UnitX);
-                    sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
-                    sys.Step(dt);
-
-                    Assert.AreEqual(1, sys.Particles.Count);
-                    var pos = sys.Particles.Vectors(Field.Position)[0];
-                    var prev = sys.Particles.Vectors(Field.PositionPrevious)[0];
-                    float localGround = ground(pos.X, pos.Y);
-                    Assert.Greater(pos.Z, localGround + 40f, $"{vpcf} buried underground at tick {tick}: z={pos.Z}, ground={localGround}");
-                    var mv = pos - prev;
-                    if (mv.LengthSquared() > 1e-6f)
-                        Assert.Greater(mv.X, 0f, $"{vpcf} reversed horizontally at tick {tick}");
-                    endZ = pos.Z;
-                }
-
-                Assert.GreaterOrEqual(endZ, expectedTopGround + heightOffset - 30f, $"{vpcf} did not climb to plateau height.");
-            }
-
-            for (int i = 0; i < vpcfs.Length; i++)
-            {
-                RunCase(vpcfs[i], speeds[i], RyuudouStairs, 65, 768f);
-                RunCase(vpcfs[i], speeds[i], SheerCliff, 35, 512f);
-            }
-        }
-
-        [Test]
-        public void RinProjectileTrail_TiltsAlong3DUphillSlope()
-        {
-            const float slope = 0.512f;
-            float Ground(float x, float _) => 256f + slope * x;
-
-            var def = LoadRealVfx("particles/main/masters/rin/rin_f/rin_projectile.vpcf");
-            Assert.IsNotNull(def);
-            Assert.IsEmpty(def.Unsupported);
-            var sys = new ParticleSystem(def, 42);
-            foreach (var child in sys.Children)
-                Assert.IsEmpty(child.Definition.Unsupported, child.Definition.Path);
-
-            const float speed = RinBarrage.BarrageSpeed;
-            const float heightOffset = 160f;
-            const float dt = 1f / 60f;
-            float lookAheadUnits = Math.Clamp(speed * 0.08f, 64f, 160f);
-
-            sys.SetControlPointPosition(0, new Vector3(0f, 0f, Ground(0f, 0f) + heightOffset));
-            sys.SetControlPointDirection(0, Vector3.UnitX);
-
-            for (int tick = 0; tick < 20; tick++)
-            {
-                var simXy = new Vector2((tick + 1) * speed * dt, 0f);
-                float gNow = SampleGroundH(Ground, simXy, Vector2.UnitX);
-                var pNow = new Vector3(simXy.X, 0f, gNow + heightOffset);
-                var targetSim = simXy + Vector2.UnitX * lookAheadUnits;
-                float gTarget = SampleGroundH(Ground, targetSim, Vector2.UnitX);
-                float dz = gTarget - gNow;
-                float slopeScale = Math.Clamp(MathF.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, 3f);
-
-                sys.SetControlPointPosition(3, pNow);
-                sys.SetControlPointDirection(3, Vector3.UnitX);
-                sys.SetControlPointPosition(1, new Vector3(targetSim.X, targetSim.Y, gTarget + heightOffset));
-                sys.SetControlPointDirection(1, Vector3.UnitX);
-                sys.SetControlPointPosition(2, new Vector3(speed * slopeScale, 0f, 0f));
-                sys.Step(dt);
-            }
-
+            var renderer = sys.Definition.Renderers.OfType<RenderTrails>().Single();
             var ctx = new RenderContext
             {
                 Camera = new RenderView
                 {
-                    Location = new Vector3(300f, -600f, 800f),
-                    Forward = Vector3.Normalize(new Vector3(0f, 0.8f, -0.6f)),
+                    Location = new Vector3(0f, 0f, 500f),
+                    Forward = -Vector3.UnitZ,
                     Right = Vector3.UnitX,
-                    Up = Vector3.Normalize(new Vector3(0f, 0.6f, 0.8f)),
+                    Up = Vector3.UnitY,
                     ProjectionM22 = 1.5f,
                     WindowSize = new Vector2(1280f, 720f),
                 }
             };
-
-            var selfChild = sys.Children.FirstOrDefault(c => c.Definition.Path.EndsWith("rin_projectile_self.vpcf", StringComparison.Ordinal));
-            Assert.IsNotNull(selfChild, "Missing child rin_projectile_self.vpcf");
-            var spriteRenderer = selfChild.Definition.Renderers.OfType<RenderSprites>().FirstOrDefault();
-            Assert.IsNotNull(spriteRenderer, "Expected RenderSprites in rin_projectile_self.vpcf");
-            var cards = new List<CardInstance>();
-            spriteRenderer.Fill(selfChild, ctx, cards);
-            Assert.GreaterOrEqual(cards.Count, 4, "Expected continuous 64/s sprite trail particles.");
-            foreach (var card in cards)
-            {
-                Assert.Greater(card.AxisU.X, 0f, "Sprite AxisU should align forward along slope.");
-                Assert.Greater(card.AxisU.Z, 0f, "Sprite AxisU should tilt uphill along stairs.");
-                Assert.AreEqual(slope, MathF.Abs(card.AxisU.Z / card.AxisU.X), 0.15f,
-                    "Sprite trail card tilt should follow stairs angle.");
-            }
-
-            var glowChild = sys.Children.FirstOrDefault(c => c.Definition.Path.EndsWith("rin_projectile_glow.vpcf", StringComparison.Ordinal));
-            Assert.IsNotNull(glowChild, "Missing child rin_projectile_glow.vpcf");
-            var trailRenderer = glowChild.Definition.Renderers.OfType<RenderTrails>().FirstOrDefault();
-            Assert.IsNotNull(trailRenderer, "Expected RenderTrails in rin_projectile_glow.vpcf");
             var trails = new List<TrailInstance>();
-            trailRenderer.Fill(glowChild, ctx, trails);
-            Assert.AreEqual(1, trails.Count, "Expected 1 trail instance in rin_projectile_glow.vpcf");
-            Assert.Less(trails[0].AxisV.X, 0f, "rin_projectile_glow.vpcf trail should point backward.");
-            Assert.Less(trails[0].AxisV.Z, 0f, "rin_projectile_glow.vpcf trail should tilt downhill along upward slope.");
-            Assert.AreEqual(slope, MathF.Abs(trails[0].AxisV.Z / trails[0].AxisV.X), 0.15f,
-                "rin_projectile_glow.vpcf trail slope should follow stairs angle.");
+            renderer.FillAppend(sys, ctx, trails);
+            Assert.AreEqual(2, trails.Count, "Pre-allocated RenderTrails state must emit trails safely on worker FillAppend.");
+
+            var emptyDynamic = Make(@"m_nMaxParticles = 8
+                m_Renderers = [ { _class = ""C_OP_RenderTrails""
+                    m_vecHeadColorScale = { m_nType = ""PVEC_TYPE_FLOAT_COMPONENTS""
+                        m_FloatComponentX = { m_nType = ""PF_TYPE_RANDOM_UNIFORM"" m_flRandomMin = 0.2 m_flRandomMax = 0.8 }
+                        m_FloatComponentY = { m_nType = ""PF_TYPE_LITERAL"" m_flLiteralValue = 1 }
+                        m_FloatComponentZ = { m_nType = ""PF_TYPE_LITERAL"" m_flLiteralValue = 1 } } } ]");
+            var emptyRenderer = emptyDynamic.Definition.Renderers.OfType<RenderTrails>().Single();
+            long callStampBefore = emptyDynamic.CallStamp;
+            trails.Clear();
+            emptyRenderer.FillAppend(emptyDynamic, ctx, trails);
+            Assert.AreEqual(0, trails.Count);
+            Assert.AreEqual(callStampBefore, emptyDynamic.CallStamp, "0-particle RenderTrails FillAppend must return immediately without evaluating inputs on workers.");
+        }
+
+        [Test]
+        public void ControlPointClamps_AndScaleControlPointDefaults_PreventOutOfRangeAndZeroScale()
+        {
+            var sys = Make(@"m_nInitialParticles = 4
+                m_Emitters = [ { _class = ""C_OP_NoiseEmitter"" m_nScaleControlPoint = 11 } ]
+                m_Operators = [
+                    { _class = ""C_OP_SetControlPointsToParticle"" m_nFirstControlPoint = 60 m_nNumControlPoints = 10 }
+                    { _class = ""C_OP_CycleScalar"" m_nCPScale = 120 m_flCycleTime = 1.0 }
+                ]
+                m_Renderers = [ { _class = ""C_OP_RenderModels"" m_nModelScaleCP = 9 } ]");
+
+            Assert.AreEqual(Vector3.One, sys.ControlPoint(9).Position, "RenderModels scale CP must default to (1,1,1).");
+            Assert.AreEqual(Vector3.One, sys.ControlPoint(11).Position, "NoiseEmitter scale CP must default to (1,1,1).");
+            Assert.DoesNotThrow(() => sys.Step(Dt), "Out-of-range CP indices in SetControlPointsToParticle and CycleScalar must clamp to <= 63.");
+        }
+
+        sealed class NamedSeqModel : IParticleModel
+        {
+            public ParticleModelGeometry Geometry { get; } = new ParticleModelGeometry();
+            public IReadOnlyList<string> Sequences { get; set; } = Array.Empty<string>();
+            public bool IsLooping(int sequence) => false;
+            public float CycleFrames(int sequence) => 0f;
+            public float CycleDuration(int sequence) => 0f;
+            public bool CanAnimate => false;
+            public bool IsTranslucent => false;
+            public Vector3 BoundsCenter => Vector3.Zero;
+            public IReadOnlyList<string> MaterialGroups => Array.Empty<string>();
+            public int MeshGroupCount => 1;
+            public ulong DefaultMeshGroupMask => 1;
+            public IReadOnlyList<int[]> BodyGroups => Array.Empty<int[]>();
+            public bool TryAttachment(string name, int sequence, float time, out Matrix4x4 pose) { pose = Matrix4x4.Identity; return false; }
+        }
+
+        [Test]
+        public void NamedModelSequences_RespectAuthoredNamesLinearOrderAndInitialRangeScale()
+        {
+            var linear = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 3 } ]
+                m_Initializers = [
+                    { _class = ""C_INIT_RandomNamedModelSequence"" m_nControlPointNumber = 0 m_names = [ ""seq_b"", ""seq_d"", ""seq_a"" ] m_bLinear = true }
+                    { _class = ""C_INIT_RemapParticleCountToNamedModelSequenceScalar"" m_nControlPointNumber = 0 m_nInputMin = 0 m_nInputMax = 2
+                      m_outputMinName = ""seq_c"" m_outputMaxName = ""seq_e"" m_nFieldOutput = 18 }
+                ]");
+            var cp0 = ControlPoint.At(Vector3.Zero);
+            cp0.Model = new NamedSeqModel { Sequences = new[] { "seq_a", "seq_b", "seq_c", "seq_d", "seq_e" } };
+            linear.SetControlPoint(0, cp0);
+            linear.Step(Dt);
+
+            var seq = linear.Particles.Floats(Field.SequenceNumber);
+            Assert.AreEqual(1f, seq[0], 1e-4f, "seq_b -> index 1");
+            Assert.AreEqual(3f, seq[1], 1e-4f, "seq_d -> index 3");
+            Assert.AreEqual(0f, seq[2], 1e-4f, "seq_a -> index 0");
+
+            var seq2 = linear.Particles.Floats(Field.ScratchFloat);
+            Assert.AreEqual(2f, seq2[0], 1e-4f, "Particle 0 remaps to outputMinName ('seq_c' = 2)");
+            Assert.AreEqual(3f, seq2[1], 1e-4f, "Particle 1 remaps halfway to 3");
+            Assert.AreEqual(4f, seq2[2], 1e-4f, "Particle 2 remaps to outputMaxName ('seq_e' = 4)");
         }
     }
 }

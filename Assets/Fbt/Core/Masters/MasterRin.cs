@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -87,6 +86,7 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster) => StonesMode ? StonesCastTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, StonesCastTime);
+        internal override bool AffectsUnitHeight => true;
 
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
         {
@@ -126,7 +126,14 @@ namespace Fbt.Core
             base.OnCastInterrupted(sim, caster);
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void CancelActive(Simulation sim, Unit owner)
+        {
+            StonesMode = false;
+            ShotsFired = 0;
+            owner.MasterCastFacingLocked = false;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (master.Casting != this) return;
             var hero = sim.GetHero(master);

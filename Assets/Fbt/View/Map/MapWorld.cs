@@ -154,6 +154,7 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            RestoreAllOccluders();
             if (Current == this) Current = null;
             if (GameNet.SpawnResolver == ResolveSpawn) GameNet.SpawnResolver = null;
             if (GameNet.MatchGeometryResolver == ResolveMatchGeometry) GameNet.MatchGeometryResolver = null;
@@ -162,11 +163,30 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            RestoreAllOccluders();
             foreach (var copy in fadedCopies.Values)
             {
                 if (copy != null) Destroy(copy);
             }
             fadedCopies.Clear();
+        }
+
+        void RestoreAllOccluders()
+        {
+            for (int i = 0; i < occluders.Count; i++)
+            {
+                var entry = occluders[i];
+                if (!entry.Faded) continue;
+                entry.Faded = false;
+                entry.Alpha = 1f;
+                entry.Blocking = false;
+                entry.Hold = 0f;
+                if (entry.Renderer != null)
+                {
+                    if (entry.OrigMaterials != null) entry.Renderer.sharedMaterials = entry.OrigMaterials;
+                    entry.Renderer.SetPropertyBlock(null);
+                }
+            }
         }
 
         public void ReloadNav()
@@ -181,9 +201,6 @@ namespace Fbt.View
             if (!nav.TryLoadBytes(navAsset.bytes, out var err))
                 Debug.LogWarning($"MapWorld: failed to load navAsset ({err})");
         }
-
-        public float GroundHeightSim(Num.Vector2 simPos) =>
-            nav.IsLoaded ? nav.GroundHeight(simPos.X, simPos.Y) : 0f;
 
         public float GroundHeightSim(float simX, float simY) =>
             nav.IsLoaded ? nav.GroundHeight(simX, simY) : 0f;
@@ -453,6 +470,7 @@ namespace Fbt.View
             AddArenaLayer(cityDress);
             AddArenaLayer(trees);
             AddArenaLayer(outskirtsPort);
+            AddArenaLayer(streetLamps);
 
             extraZones.Clear();
             if (zonesExtra != null)

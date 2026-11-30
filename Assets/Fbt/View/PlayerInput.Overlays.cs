@@ -17,7 +17,7 @@ namespace Fbt.View
         {
             if (hud == null)
             {
-                views?.ClearHoveredUnit();
+                if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
             }
@@ -25,9 +25,8 @@ namespace Fbt.View
             {
                 hud.ClearRangeCircle();
                 hud.ClearCursorRing();
-                hud.ClearAimReticle();
                 hud.ClearHoverRing();
-                views?.ClearHoveredUnit();
+                if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
             }
@@ -35,14 +34,12 @@ namespace Fbt.View
             int aimSlot = armedSlot >= 0 ? armedSlot : releaseAimSlot;
             int aimItemSlot = armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
 
-            // Hover unit picking (drives both hardware cursor state and MOBA silhouette/ring highlight).
             int hoveredId = overWorld ? HoverUnitUnderCursor(world, own, mousePos) : -1;
             Unit hoveredShown = null;
             bool hoveredEnemy = false;
             if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
             {
-                var remoteUnit = net.Client?.Remote.World.GetUnit(hoveredId);
-                hoveredShown = hoveredUnit.Id == own.Id ? hoveredUnit : (remoteUnit ?? hoveredUnit);
+                hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.Remote.World : null, own, hoveredUnit, out _);
                 hoveredEnemy = hoveredShown.Team != own.Team;
             }
 
@@ -56,7 +53,7 @@ namespace Fbt.View
 
             if (hoveredShown != null && settings.HoverHighlight)
             {
-                views?.SetHoveredUnit(hoveredId, hoveredEnemy ? EnemyHoverOutline : AllyHoverOutline);
+                if (views != null) views.SetHoveredUnit(hoveredId, hoveredEnemy ? EnemyHoverOutline : AllyHoverOutline);
                 var ringSimPos = views != null && views.TryGetHudAnchor(hoveredId, out var groundPos, out _)
                     ? WorldScale.ToSim(groundPos)
                     : hoveredShown.Position;
@@ -65,7 +62,7 @@ namespace Fbt.View
             }
             else
             {
-                views?.ClearHoveredUnit();
+                if (views != null) views.ClearHoveredUnit();
                 hud.ClearHoverRing();
             }
 
@@ -128,45 +125,27 @@ namespace Fbt.View
             }
             if (!showedRange) hud.ClearRangeCircle();
 
-            // Cursor AoE ring or targeting reticle
+            // Cursor AoE ring
             if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !own.Inventory[aimItemSlot].IsEmpty)
             {
                 float area = settings.AoeOnAim ? ItemCatalog.AreaHint(own.Inventory[aimItemSlot].Id) : 0f;
-                if (worldInput && area > 0f)
-                {
-                    hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
-                    hud.ClearAimReticle();
-                }
-                else
-                {
-                    hud.ClearCursorRing();
-                    hud.ClearAimReticle();
-                }
+                if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
+                else hud.ClearCursorRing();
             }
             else if (worldInput && IsAttackArmed)
             {
                 hud.ShowCursorRing(point, 60f, new Color(0.95f, 0.25f, 0.2f, 0.9f));
-                hud.ClearAimReticle();
             }
             else if (aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
             {
                 var active = world.ActiveForm(caster, slots[aimSlot]);
                 float area = settings.AoeOnAim ? active.AreaHint : 0f;
-                if (worldInput && area > 0f)
-                {
-                    hud.ShowCursorRing(point, area, new Color(0.95f, 0.45f, 0.4f, 0.9f));
-                    hud.ClearAimReticle();
-                }
-                else
-                {
-                    hud.ClearCursorRing();
-                    hud.ClearAimReticle();
-                }
+                if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.95f, 0.45f, 0.4f, 0.9f));
+                else hud.ClearCursorRing();
             }
             else
             {
                 hud.ClearCursorRing();
-                hud.ClearAimReticle();
             }
         }
 
@@ -184,7 +163,7 @@ namespace Fbt.View
             if (aimingW >= 0)
             {
                 aimingW = -1;
-                hud?.ClearDashRoute();
+                if (hud != null) hud.ClearDashRoute();
             }
             return cancelled;
         }
@@ -199,24 +178,20 @@ namespace Fbt.View
             return id >= 0 && world.GetUnit(id) is Unit u && u.Team != own.Team ? id : -1;
         }
 
-        int EnemyWardUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
-            PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: false, includeEnemyWardsOnly: true, includeAllWards: false);
-
         int HoverUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
             PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true);
 
         int SelectUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
             PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true, preferEnemy: false);
 
-        // Created by ChatGPT/Codex: use the drawn world, including remote interpolation and invisibility.
         int TargetUnderCursor(Vector2 cursor, int ownId) =>
-            PickUnitByRay(net.Client?.World, net.Client?.OwnUnit, cursor, excludeUnitId: ownId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
+            PickUnitByRay(net != null ? net.Client?.World : null, net != null ? net.Client?.OwnUnit : null, cursor, excludeUnitId: ownId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
             bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards,
             bool includeProtected = false, bool preferEnemy = true)
         {
-            if (world == null || views == null || cam == null || net.Client == null) return -1;
+            if (world == null || views == null || cam == null || net == null || net.Client == null) return -1;
             var ray = cam.ScreenPointToRay(cursor);
             var remote = net.Client.Remote.World;
             int ownTeam = own?.Team ?? -1;
@@ -329,19 +304,20 @@ namespace Fbt.View
             return true;
         }
 
-        // Created by ChatGPT/Codex: first W chooses the cursor on key-up; a second press releases the charge.
+        // First W chooses the cursor on key-up; a second press releases the charge.
         bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point)
         {
             if (ability == null || !own.IsAlive || own.IsStunned)
             {
                 aimingW = -1;
-                hud?.ClearDashRoute();
+                if (hud != null) hud.ClearDashRoute();
                 return false;
             }
             var slotBind = settings.GetSlotBind(1);
             bool charging = own.Casting == ability;
             bool normalArmed = armedSlot == 1;
             bool useReleaseAim = !slotBind.IsEmpty && !slotBind.UsesWheel && settings.GetEffectiveSlotCastMode(1) == CastMode.QuickRelease;
+            bool hudAlive = hud != null;
 
             if (!normalArmed && useReleaseAim)
             {
@@ -358,26 +334,26 @@ namespace Fbt.View
                 }
                 bool release = worldInput && slotBind.BaseWasReleasedThisFrame(keyboard, mouse) && aimingW == own.Id && !charging;
                 if (release || !IsBaseBindHeld(slotBind, keyboard, mouse) || aimingW != own.Id || charging) aimingW = -1;
-                if (hud != null && (charging ? !hud.LobbyBlocking : worldInput && aimingW == own.Id && ability.IsReady))
+                if (hudAlive && (charging ? !hud.LobbyBlocking : worldInput && aimingW == own.Id && ability.IsReady))
                 {
                     float progress = charging ? ability.Progress(own) : Mathf.Clamp01(ZenitsuD.Of(own).StoredCharge / ability.CastTime);
                     System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[ability.JumpCount(progress)];
                     ability.Route(own.Position, charging ? own.CastTarget.Point : point, own.Facing, route);
                     hud.ShowDashRoute(own.Position, route);
                 }
-                else hud?.ClearDashRoute();
+                else if (hudAlive) hud.ClearDashRoute();
                 return release;
             }
 
             aimingW = -1;
-            if (hud != null && (charging || (normalArmed && worldInput && ability.IsReady)))
+            if (hudAlive && (charging || (normalArmed && worldInput && ability.IsReady)))
             {
                 float progress = charging ? ability.Progress(own) : Mathf.Clamp01(ZenitsuD.Of(own).StoredCharge / ability.CastTime);
                 System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[ability.JumpCount(progress)];
                 ability.Route(own.Position, charging ? own.CastTarget.Point : point, own.Facing, route);
                 hud.ShowDashRoute(own.Position, route);
             }
-            else hud?.ClearDashRoute();
+            else if (hudAlive) hud.ClearDashRoute();
             return false;
         }
 

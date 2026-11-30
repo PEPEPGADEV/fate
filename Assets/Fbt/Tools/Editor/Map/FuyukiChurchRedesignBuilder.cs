@@ -60,35 +60,35 @@ namespace Fbt.Tools
         {
             var wallMat = AssetDatabase.LoadAssetAtPath<Material>(WallMatPath);
             var copingMat = AssetDatabase.LoadAssetAtPath<Material>(CopingMatPath);
-            var stoneMat = EnsureMaterial(GothicStoneMatPath, new Color(0.50f, 0.50f, 0.48f), 0.05f, 0.18f);
-            var roofMat = EnsureMaterial(MausoleumRoofMatPath, new Color(0.26f, 0.27f, 0.30f), 0.10f, 0.28f);
-            var turfMat = EnsureMaterial(GraveTurfMatPath, new Color(0.21f, 0.33f, 0.19f), 0.00f, 0.08f);
-            var ironMat = EnsureMaterial(IronMatPath, new Color(0.14f, 0.15f, 0.17f), 0.72f, 0.42f);
-            var glowMat = EnsureEmissiveMaterial(LanternGlowMatPath, new Color(1.0f, 0.76f, 0.38f), new Color(1.0f, 0.68f, 0.25f) * 2.4f);
+            var stoneMat = FuyukiDistrictUtils.EnsureMaterial(GothicStoneMatPath, new Color(0.50f, 0.50f, 0.48f), 0.05f, 0.18f);
+            var roofMat = FuyukiDistrictUtils.EnsureMaterial(MausoleumRoofMatPath, new Color(0.26f, 0.27f, 0.30f), 0.10f, 0.28f);
+            var turfMat = FuyukiDistrictUtils.EnsureMaterial(GraveTurfMatPath, new Color(0.21f, 0.33f, 0.19f), 0.00f, 0.08f);
+            var ironMat = FuyukiDistrictUtils.EnsureMaterial(IronMatPath, new Color(0.14f, 0.15f, 0.17f), 0.72f, 0.42f);
+            var glowMat = FuyukiDistrictUtils.EnsureEmissiveMaterial(LanternGlowMatPath, new Color(1.0f, 0.76f, 0.38f), new Color(1.0f, 0.68f, 0.25f) * 2.4f);
 
             if (wallMat == null || copingMat == null)
             {
                 Debug.LogError("FuyukiChurchRedesignBuilder: missing lit_078 / lit_079 stone materials.");
                 return;
             }
-            var graveMat = EnsureTexturedMaterial(TombGraniteMatPath, wallMat.GetTexture("_BaseMap"), new Color(0.40f, 0.42f, 0.45f), 0.06f, 0.28f);
+            var graveMat = FuyukiDistrictUtils.EnsureTexturedMaterial(TombGraniteMatPath, wallMat.GetTexture("_BaseMap"), new Color(0.40f, 0.42f, 0.45f), 0.06f, 0.28f);
 
             // 1. Patch SE relief holes & run unified stair + relief height shaping pass
             EnsureReliefHolesPatched();
             FuyukiStairsBuilder.RebuildAll();
 
             // 2. Generate retaining walls, balustrades, fences, arch, mausoleum, memorial, burial beds & lanterns
-            var copingGen = new MeshGen();
-            var wallGen = new MeshGen();
-            var ironGen = new MeshGen();
-            var archGen = new MeshGen();
-            var gravesGen = new MeshGen();
-            var turfGen = new MeshGen();
-            var memorialGen = new MeshGen();
-            var mausoleumGen = new MeshGen();
-            var mausoleumRoofGen = new MeshGen();
-            var lanternFrameGen = new MeshGen();
-            var lanternGlowGen = new MeshGen();
+            var copingGen = new FuyukiMeshGen();
+            var wallGen = new FuyukiMeshGen();
+            var ironGen = new FuyukiMeshGen();
+            var archGen = new FuyukiMeshGen();
+            var gravesGen = new FuyukiMeshGen();
+            var turfGen = new FuyukiMeshGen();
+            var memorialGen = new FuyukiMeshGen();
+            var mausoleumGen = new FuyukiMeshGen();
+            var mausoleumRoofGen = new FuyukiMeshGen();
+            var lanternFrameGen = new FuyukiMeshGen();
+            var lanternGlowGen = new FuyukiMeshGen();
 
             BuildHillRetainingWallsAndBalustrades(wallGen, copingGen, ironGen);
             BuildEntryArch(wallGen, copingGen, archGen, ironGen, new Vector3(67.44f, HillY, -1.40f), clearHalfZ: 2.25f);
@@ -109,7 +109,7 @@ namespace Fbt.Tools
                 new Vector3(73.15f, YardY, -13.40f),
             };
             foreach (var lp in lanternPositions)
-                BuildLanternPost(lanternFrameGen, lanternGlowGen, lp);
+                FuyukiDistrictUtils.BuildLanternPost(lanternFrameGen, lanternGlowGen, lp);
 
             var allMeshes = new List<Mesh>
             {
@@ -127,7 +127,7 @@ namespace Fbt.Tools
             };
 
             // 3. Idempotently trim floating SE Dota foliage/rocks in ArenaBase.prefab
-            var origArena = LoadAssetMeshLookup(ArenaMeshesPath);
+            var origArena = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
             var trimmedArena = new Dictionary<string, Mesh>(StringComparer.Ordinal);
             var arenaCheck = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
             try
@@ -136,10 +136,10 @@ namespace Fbt.Tools
                 {
                     string n = mf.gameObject.name;
                     if (!IsSEFoliageProp(n) || mf.sharedMesh == null) continue;
-                    Mesh src = FindOriginalArenaMesh(origArena, mf.sharedMesh, n);
+                    Mesh src = FuyukiDistrictUtils.FindOriginalMesh(origArena, mf.sharedMesh, ArenaMeshesPath, n, "_se_trimmed");
                     if (src == null || !src.isReadable) continue;
-                    if (!HasTrianglesInRects(src, mf.transform, SEFoliageTrimBoxes)) continue;
-                    var trimmed = TrimMeshOutsideRects(src, mf.transform, n + "_se_trimmed", SEFoliageTrimBoxes);
+                    if (!FuyukiDistrictUtils.HasTrianglesInRects(src, mf.transform, SEFoliageTrimBoxes)) continue;
+                    var trimmed = FuyukiDistrictUtils.TrimMeshOutsideRects(src, mf.transform, n + "_se_trimmed", SEFoliageTrimBoxes, "_se_trimmed");
                     trimmedArena[n] = trimmed;
                     allMeshes.Add(trimmed);
                 }
@@ -149,7 +149,7 @@ namespace Fbt.Tools
                 PrefabUtility.UnloadPrefabContents(arenaCheck);
             }
 
-            SaveMeshLibrary(RedesignMeshesPath, allMeshes.ToArray());
+            FuyukiDistrictUtils.SaveMeshLibrary(RedesignMeshesPath, allMeshes.ToArray());
 
             WireArenaBase(
                 trimmedArena,
@@ -158,7 +158,9 @@ namespace Fbt.Tools
                 copingMat, wallMat, ironMat, stoneMat, roofMat, graveMat, turfMat, glowMat);
 
             UpdateCypressTrees();
-            UpdateLanternLights(lanternPositions);
+            FuyukiDistrictUtils.UpdateNightLights(
+                StreetLampsPrefabPath, "ChurchLanternLights", "ChurchLamp",
+                lanternPositions, 2.65f, new Color(1.0f, 0.74f, 0.40f, 1f), 8.5f, 5.5f);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -168,115 +170,13 @@ namespace Fbt.Tools
         public static void EnsureReliefHolesPatched()
         {
             var box = Rect.MinMaxRect(59.50f, -16.20f, 81.20f, 12.20f);
-            bool anyPatched = false;
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            FuyukiDistrictUtils.PatchReliefChunks(ReliefPrefabPath, new[]
             {
-                foreach (var goName in new[] { "relief_7", "relief_8", "relief_16", "relief_17" })
-                {
-                    Mesh mesh = null;
-                    foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
-                    {
-                        if (mf.gameObject.name == goName) { mesh = mf.sharedMesh; break; }
-                    }
-                    if (mesh != null && PatchChunkGridHoles(mesh, box))
-                        anyPatched = true;
-                }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
-
-            if (anyPatched && File.Exists(FuyukiStairsBuilder.OrigReliefCachePath))
-                File.Delete(FuyukiStairsBuilder.OrigReliefCachePath);
-        }
-
-        static bool PatchChunkGridHoles(Mesh mesh, Rect patchXZ)
-        {
-            var verts = new List<Vector3>(mesh.vertices);
-            var tris = new List<int>(mesh.GetTriangles(0));
-            if (verts.Count == 0) return false;
-
-            float xMin = float.MaxValue, xMax = float.MinValue;
-            float zMin = float.MaxValue, zMax = float.MinValue;
-            foreach (var v in verts)
-            {
-                if (v.x < xMin) xMin = v.x;
-                if (v.x > xMax) xMax = v.x;
-                if (v.z < zMin) zMin = v.z;
-                if (v.z > zMax) zMax = v.z;
-            }
-            xMin = Mathf.Round(xMin * 100f) * 0.01f;
-            zMin = Mathf.Round(zMin * 100f) * 0.01f;
-            const float Step = 0.32f;
-            int nx = Mathf.RoundToInt((xMax - xMin) / Step) + 1;
-            int nz = Mathf.RoundToInt((zMax - zMin) / Step) + 1;
-
-            var gridIdx = new int[nx * nz];
-            Array.Fill(gridIdx, -1);
-            for (int i = 0; i < verts.Count; i++)
-            {
-                int ci = Mathf.Clamp(Mathf.RoundToInt((verts[i].x - xMin) / Step), 0, nx - 1);
-                int ri = Mathf.Clamp(Mathf.RoundToInt((verts[i].z - zMin) / Step), 0, nz - 1);
-                gridIdx[ri * nx + ci] = i;
-            }
-
-            var present = new HashSet<int>();
-            for (int t = 0; t + 2 < tris.Count; t += 3)
-            {
-                Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
-                int ci = Mathf.Clamp(Mathf.RoundToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - xMin) / Step), 0, nx - 2);
-                int ri = Mathf.Clamp(Mathf.RoundToInt((Mathf.Min(a.z, Mathf.Min(b.z, c.z)) - zMin) / Step), 0, nz - 2);
-                present.Add(ri * nx + ci);
-            }
-
-            int GetOrCreateVert(int ci, int ri)
-            {
-                int key = ri * nx + ci;
-                if (gridIdx[key] >= 0) return gridIdx[key];
-                float sumY = 0f; int cnt = 0;
-                for (int r = Mathf.Max(0, ri - 3); r <= Mathf.Min(nz - 1, ri + 3); r++)
-                for (int c = Mathf.Max(0, ci - 3); c <= Mathf.Min(nx - 1, ci + 3); c++)
-                {
-                    int vi = gridIdx[r * nx + c];
-                    if (vi >= 0) { sumY += verts[vi].y; cnt++; }
-                }
-                int newIdx = verts.Count;
-                verts.Add(new Vector3(xMin + ci * Step, cnt > 0 ? sumY / cnt : YardY, zMin + ri * Step));
-                gridIdx[key] = newIdx;
-                return newIdx;
-            }
-
-            int added = 0;
-            for (int ri = 0; ri < nz - 1; ri++)
-            {
-                float cz = zMin + (ri + 0.5f) * Step;
-                if (cz < patchXZ.yMin || cz > patchXZ.yMax) continue;
-                for (int ci = 0; ci < nx - 1; ci++)
-                {
-                    float cx = xMin + (ci + 0.5f) * Step;
-                    if (cx < patchXZ.xMin || cx > patchXZ.xMax) continue;
-                    if (present.Contains(ri * nx + ci)) continue;
-
-                    int v00 = GetOrCreateVert(ci, ri);
-                    int v10 = GetOrCreateVert(ci + 1, ri);
-                    int v01 = GetOrCreateVert(ci, ri + 1);
-                    int v11 = GetOrCreateVert(ci + 1, ri + 1);
-                    tris.Add(v00); tris.Add(v01); tris.Add(v11);
-                    tris.Add(v00); tris.Add(v11); tris.Add(v10);
-                    added++;
-                }
-            }
-            if (added == 0) return false;
-
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
-            EditorUtility.SetDirty(mesh);
-            return true;
+                ("relief_7", box),
+                ("relief_8", box),
+                ("relief_16", box),
+                ("relief_17", box),
+            }, YardY, averageNeighborY: true);
         }
 
         public static void ApplyReliefHeightShaping(float wx, float wz, ref float y)

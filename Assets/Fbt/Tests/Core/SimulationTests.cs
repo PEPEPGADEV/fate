@@ -14,9 +14,9 @@ namespace Fbt.Core.Tests
             public float Radius = 200f;
             public float StunDuration = 1f;
 
-            protected override void Execute(Simulation sim, Unit caster, CastTarget target)
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
             {
-                foreach (var u in sim.UnitsInRadius(target.Point, Radius).ToList())
+                foreach (var u in sim.Units.Where(u => u.IsAlive && Vector2.DistanceSquared(u.Position, target.Point) <= Radius * Radius).ToList())
                 {
                     if (u.Team == caster.Team) continue;
                     sim.ApplyDamage(caster, u, Damage);

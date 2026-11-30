@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -164,6 +163,8 @@ namespace Fbt.Core
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterState == MasterState.Active && caster.MasterIsLenCat && Stage == LenDashStage.None;
 
+        internal override void CancelActive(Simulation sim, Unit caster) => ResetCombo();
+
         internal void ResetCombo()
         {
             Stage = LenDashStage.None;
@@ -201,6 +202,7 @@ namespace Fbt.Core
                 CollisionRadius = dream.DashRadius,
                 Level = dream.CombatLevel,
                 StopOnHit = true,
+                TerrainMode = DashTerrainMode.Slide,
             });
             if (caster.Dash == null) MasterCore.ReturnToHolding(sim, caster);
         }
@@ -242,7 +244,7 @@ namespace Fbt.Core
             }
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             var dream = LenDream.Of(master);
             var hero = sim.GetHero(master);
@@ -304,6 +306,7 @@ namespace Fbt.Core
                             CollisionRadius = dream.DashRadius,
                             Level = dream.SecondDashCombatLevel,
                             StopOnHit = false,
+                            TerrainMode = DashTerrainMode.Slide,
                         });
                         if (master.Dash != null) CarryClockScale = master.Dash.Clock.Scale;
                         else MasterCore.ReturnToHolding(sim, master);
@@ -492,9 +495,9 @@ namespace Fbt.Core
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterUpgraded && caster.MasterState == MasterState.Active
-            && !hero.IsStunned && hero.LockRemaining <= 0f && !hero.IsComboAnchored && !hero.IsComboProtected
-            && ZenitsuD.Of(hero)?.Finishing != true && ZenitsuE.Of(hero)?.Airborne != true
-            && ZenitsuR.Of(hero)?.Sequencing != true && ZenitsuT.Of(hero)?.Sequencing != true;
+            && !hero.IsStunned && hero.Dash == null && hero.LockRemaining <= 0f
+            && !hero.IsComboAnchored && !hero.IsComboProtected
+            && !hero.HasActionBlocker && !hero.HasOrderBlockingAbility;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -505,6 +508,7 @@ namespace Fbt.Core
             var catPos = caster.Position;
             var heroPos = hero.Position;
             var heroForward = MasterCore.SafeForward(hero);
+            bool heroWasMoving = hero.MoveTarget.HasValue;
 
             var decoy = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.HeroDecoy, hero.MaxHealth, hero.CurrentMoveSpeed);
             DecoyUnitId = decoy.Id;
@@ -520,21 +524,18 @@ namespace Fbt.Core
                 DecoyCastAbilityIndex = hero.abilities.IndexOf(hero.Casting);
                 DecoyCastElapsed = Math.Max(0f, hero.Casting.CastTimeFor(hero) - hero.CastRemaining);
                 decoy.MoveTarget = null;
-                sim.CancelCast(hero, startCooldown: true);
             }
             else
             {
                 DecoyCastAbilityIndex = -1;
                 DecoyCastElapsed = 0f;
-                if (hero.MoveTarget.HasValue)
+                if (heroWasMoving)
                     sim.IssueMove(decoy, heroPos + heroForward * DecoyMoveDistance);
                 else
                     decoy.MoveTarget = null;
             }
 
-            IkkiT.Of(hero)?.ClearBufferedOrders();
-            IkkiFF.Of(hero)?.Cancel(hero, clearOrders: true);
-            hero.MoveTarget = null;
+            sim.InterruptHeroForSupportTeleport(hero);
             MasterCore.TryTeleportHero(sim, hero, catPos);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = caster, Remaining = InvisibilityDuration });
@@ -543,7 +544,18 @@ namespace Fbt.Core
             SwapEvent++;
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            if (DecoyUnitId >= 0 && sim.GetUnit(DecoyUnitId) is Unit decoy)
+            {
+                decoy.MoveTarget = null;
+                decoy.Health = 0f;
+            }
+            DecoyRemaining = 0f;
+            DecoyCastAbilityIndex = -1;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (DecoyRemaining <= 0f) return;
             var decoy = sim.GetUnit(DecoyUnitId);

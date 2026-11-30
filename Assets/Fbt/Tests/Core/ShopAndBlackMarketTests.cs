@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.IO;
 using Fbt.Vfx;
 using NUnit.Framework;
@@ -472,14 +471,9 @@ namespace Fbt.Core.Tests
         [Test]
         public void PigParticles_TrackVelocityAndFatePigGrowsWithChildren()
         {
-            string root = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Assets", "Art", "Vfx", "Resources", "vfx");
-            ParticleSystemDefinition Load(string path)
-            {
-                string full = System.IO.Path.Combine(root, path.Replace('/', System.IO.Path.DirectorySeparatorChar) + ".txt");
-                return new ParticleSystemDefinition(path, System.IO.File.ReadAllText(full), Load);
-            }
-
-            var fate = Load("particles/main/items/fate_pig/pig_fate.vpcf");
+            const string pigPath = "particles/main/items/fate_pig/pig_fate.vpcf";
+            VfxClosureAuditHelper.AssertClosureTexturesAndFields(pigPath);
+            var fate = VfxClosureAuditHelper.GetDefinition(pigPath);
             Assert.IsEmpty(fate.Unsupported);
             Assert.IsTrue(fate.NeedsMainThreadStep);
             var sys = new ParticleSystem(fate, 7);

@@ -12,11 +12,9 @@ namespace Fbt.Core
         /// <summary>Ikki's entry in ikki.kv.</summary>
         public const string IkkiHero = "npc_dota_hero_juggernaut_template";
 
-        // Created by ChatGPT/Codex.
         public const string Zenitsu = "zenitsu";
         public const string ZenitsuHero = "npc_dota_hero_zuus_template";
 
-        // Created by ChatGPT/Codex: Masters & companion summons.
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -40,7 +38,6 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter;
 
-        // Created by ChatGPT/Codex: the playable hero keys are also used to validate lobby picks.
         public static string HeroKey(string loadout) => loadout switch
         {
             Ikki => IkkiHero,
@@ -50,11 +47,11 @@ namespace Fbt.Core
 
         static readonly int[] NoSlots = new int[0];
         static readonly int[] ProtoSlots = { 0 };
-        // Created by ChatGPT/Codex: Q W E R D F T G; hidden recasts keep their existing indexes.
+        // Q W E R D F T G; hidden recasts keep their existing indexes.
         static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
-        // Created by ChatGPT/Codex: new skills are appended to preserve existing input indexes.
+        // New skills are appended to preserve existing input indexes.
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
-        // Created by ChatGPT/Codex: Q W E [skip R] D F + passive Provision & ManaRestore.
+        // Q W E [skip R] D F + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
         /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
@@ -69,7 +66,6 @@ namespace Fbt.Core
 
         internal static void Apply(Unit unit)
         {
-            // Created by ChatGPT/Codex: hero stats are reconstructed from the same KV on both peers.
             string key = HeroKey(unit.Loadout);
             if (key != null)
             {
@@ -97,7 +93,6 @@ namespace Fbt.Core
                     e.Recast.CastFrom = e;
                     // Slot 4 is F (Combat Boost).
                     unit.AddAbility(IkkiF.FromData());
-                    // Created by ChatGPT/Codex: book dashes cast through the original Q/W/E slots.
                     var book = unit.AddAbility(new IkkiR());
                     book.Dashes = new[]
                     {
@@ -106,35 +101,25 @@ namespace Fbt.Core
                         unit.AddAbility(IkkiBookDash.FromData(IkkiBookDash.E)),
                     };
                     for (int i = 0; i < book.Dashes.Length; i++) book.Dashes[i].CastFrom = unit.Abilities[i];
-                    // Created by ChatGPT/Codex: append D to preserve existing input indexes.
                     unit.AddAbility(IkkiD.FromData());
-                    // Created by ChatGPT/Codex: T is available in both regular and book panels.
                     unit.AddAbility(IkkiT.FromData());
-                    // Created by ChatGPT/Codex: append F-F without changing existing input indexes.
                     var boost = (IkkiF)unit.Abilities[4];
                     boost.Dash = unit.AddAbility(IkkiFF.FromData());
                     boost.Dash.CastFrom = boost;
-                    // Append G combo at index 12 without shifting existing input indexes.
                     unit.AddAbility(IkkiCombo.FromData());
                     return;
-                // Created by ChatGPT/Codex.
                 case Zenitsu:
                     unit.AddAbility(ZenitsuQ.FromData());
                     unit.AddAbility(ZenitsuD.FromData());
                     unit.AddAbility(ZenitsuW.FromData());
-                    // Created by ChatGPT/Codex.
                     unit.AddAbility(ZenitsuE.FromData());
-                    // Created by ChatGPT/Codex: route helpers swap Q/W only during F's charge.
                     var godspeed = unit.AddAbility(ZenitsuF.FromData());
                     godspeed.RouteQ = unit.AddAbility(new ZenitsuRouteOrder(godspeed, false));
                     godspeed.RouteW = unit.AddAbility(new ZenitsuRouteOrder(godspeed, true));
                     godspeed.RouteQ.CastFrom = unit.Abilities[0];
                     godspeed.RouteW.CastFrom = unit.Abilities[2];
-                    // Created by ChatGPT/Codex: append R after F's hidden route actions.
                     unit.AddAbility(ZenitsuR.FromData());
-                    // Created by ChatGPT/Codex: T follows R without shifting existing orders.
                     unit.AddAbility(ZenitsuT.FromData());
-                    // Created by ChatGPT/Codex: G and its hidden Q retain all previous ability indexes.
                     var combo = unit.AddAbility(ZenitsuCombo.FromData());
                     combo.DashAbility = unit.AddAbility(new ZenitsuComboDash(combo));
                     combo.DashAbility.CastFrom = unit.Abilities[0];

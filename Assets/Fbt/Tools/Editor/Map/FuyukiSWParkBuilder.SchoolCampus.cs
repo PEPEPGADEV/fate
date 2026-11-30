@@ -1,8 +1,8 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using Fbt.View;
 using UnityEngine;
+using MeshGen = Fbt.Tools.FuyukiMeshGen;
 
 namespace Fbt.Tools
 {
@@ -118,7 +118,7 @@ namespace Fbt.Tools
                 y = TerracesY;
                 return;
             }
-            // Created by ChatGPT/Codex: Keep Relief cleanly below 2.83m pink sidewalk behind Konbini/Zakkyo
+            // Keep Relief cleanly below 2.83m pink sidewalk behind Konbini/Zakkyo
             if (wx >= -36.60f && wx <= -35.40f && wz >= 15.20f && wz <= 27.80f)
             {
                 if (y > 2.76f) y = 2.76f;
@@ -222,7 +222,7 @@ namespace Fbt.Tools
                 copingGen.AddMiteredCopingRun(seg, SchoolWallTop, SchoolCopeH, CopeW);
             }
 
-            // Created by ChatGPT/Codex: NE steps_0 wing spandrel into Konbini east retaining wall
+            // NE steps_0 wing spandrel into Konbini east retaining wall
             wallGen.AddSlopedWingBlock(
                 new Vector2(-36.58f, 14.80f), new Vector2(-36.72f, 15.68f),
                 yBot: 2.30f, yTop0: 2.86f, yTop1: SchoolWallTop, width: 0.44f, copingGen);
@@ -251,7 +251,6 @@ namespace Fbt.Tools
                 (new Vector3(-65.84f, SchoolFenceY, 11.32f), new Vector3(-65.84f, SchoolFenceY, 19.60f), new[] { 4.14f }),
                 (new Vector3(-65.84f, SchoolFenceY, 19.60f), new Vector3(-61.96f, SchoolFenceY, 19.60f), new[] { 3.64f }),
                 (new Vector3(-58.84f, SchoolFenceY, 19.60f), new Vector3(-43.44f, SchoolFenceY, 19.60f), new[] { 0.24f, 7.70f, 15.10f }),
-                // Created by ChatGPT/Codex.
                 (new Vector3(-43.44f, SchoolFenceY, 19.60f), new Vector3(-43.44f, SchoolFenceY, 26.32f), new[] { 3.36f }),
                 (new Vector3(-43.44f, SchoolFenceY, 26.32f), new Vector3(-36.72f, SchoolFenceY, 26.32f), new[] { 3.36f }),
                 (new Vector3(-36.72f, SchoolFenceY, 26.32f), new Vector3(-36.72f, SchoolFenceY, 15.84f), new[] { 5.24f }),

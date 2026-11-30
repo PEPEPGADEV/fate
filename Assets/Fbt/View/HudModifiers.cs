@@ -180,18 +180,23 @@ namespace Fbt.View
                         bool ready = boost.BlinkReady;
                         float blinkRem = boost.BlinkCooldownRemaining;
                         float blinkDur = boost.BlinkCooldownDuration;
+                        string atkKey = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
+                        if (string.IsNullOrEmpty(atkKey)) atkKey = "A";
+                        bool normalAtk = GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal;
+                        string readyBadge = normalAtk ? $"{atkKey}+ЛКМ" : atkKey;
+                        string readyCombo = normalAtk ? $"{atkKey} + ЛКМ" : atkKey;
                         results.Add(new HudBuffInfo
                         {
                             Key = "combat-boost-blink",
                             Kind = ready ? HudBuffKind.Ready : HudBuffKind.Cooldown,
                             Icon = icon,
                             Glyph = icon == null ? "БЛК" : null,
-                            Badge = ready ? "A+ЛКМ" : "БЛИНК",
+                            Badge = ready ? readyBadge : "БЛИНК",
                             Remaining = ready ? 0f : blinkRem,
                             Fraction = !ready && blinkDur > 0f ? Mathf.Clamp01(blinkRem / blinkDur) : -1f,
                             Title = ready ? "Блинк Шуры — Готов" : "Блинк Шуры — Перезарядка",
                             Description = !includeTooltipText ? null : ready
-                                ? $"A + ЛКМ мгновенно переносит до {boost.TeleportRange:0} к курсору. Перезарядка {blinkDur:0.#} с."
+                                ? $"{readyCombo} мгновенно переносит до {boost.TeleportRange:0} к курсору. Перезарядка {blinkDur:0.#} с."
                                 : $"До готовности: {blinkRem:0.0} с. Попадание Q мгновенно сбрасывает перезарядку блинка.",
                         });
                         break;

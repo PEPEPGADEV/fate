@@ -27,8 +27,6 @@ namespace Fbt.View
             public bool ShownDisconnected;
             public string ShownOverlay;
             public long LastVisTick = -1;
-            public Vector2 LastVisPos;
-            public Vector2 LastOwnPos;
             public int LastOwnTeam = -1;
             public bool LastFogged;
         }
@@ -40,6 +38,7 @@ namespace Fbt.View
         readonly List<Card> cards = new List<Card>();
         int shownAllyScore = -1, shownEnemyScore = -1;
         int shownAllyAlive = -1, shownEnemyAlive = -1;
+        int prevMatchSeq = -1;
 
         public DuelTopBar(VisualElement root, GameNet net, PlayerInput playerInput = null)
         {
@@ -63,6 +62,11 @@ namespace Fbt.View
             int ownTeam = own?.Team ?? 0;
             int allyAliveCount = 0, enemyAliveCount = 0;
             bool canSelect = net != null && net.CanPreview;
+            bool roundsEnabled = world != null && world.Rounds.Enabled;
+            int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
+            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
+            bool freshMatchReset = isRound1Buy || (prevMatchSeq >= 0 && curMatchSeq != prevMatchSeq);
+            prevMatchSeq = curMatchSeq;
 
             for (int i = 0; i < cards.Count; i++)
             {
@@ -75,18 +79,18 @@ namespace Fbt.View
                 }
 
                 bool isOwn = own != null && predicted.Id == own.Id;
-                var drawnSim = isOwn ? world : (remote ?? world);
-                var unit = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                var unit = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (unit == null)
                 {
                     card.Root.style.display = DisplayStyle.None;
                     continue;
                 }
 
-                if (card.UnitId != predicted.Id)
+                if (card.UnitId != predicted.Id || freshMatchReset || (card.LastVisTick >= 0 && world.Tick < card.LastVisTick))
                 {
                     card.UnitId = predicted.Id;
                     card.LastVisTick = -1;
+                    card.LastVisibleHp = 1f;
                 }
                 card.Root.style.display = DisplayStyle.Flex;
                 card.Root.pickingMode = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
@@ -112,19 +116,14 @@ namespace Fbt.View
                     }
                     else if (own != null)
                     {
-                        var unitPos = new Vector2(unit.Position.X, unit.Position.Y);
-                        var ownPos = new Vector2(own.Position.X, own.Position.Y);
-                        if (drawnSim.Tick == card.LastVisTick && card.LastVisPos == unitPos
-                            && card.LastOwnPos == ownPos && card.LastOwnTeam == own.Team)
+                        if (world.Tick == card.LastVisTick && card.LastOwnTeam == own.Team)
                         {
                             fogged = card.LastFogged;
                         }
                         else
                         {
-                            fogged = !drawnSim.IsVisibleToTeam(unit, own.Team);
-                            card.LastVisTick = drawnSim.Tick;
-                            card.LastVisPos = unitPos;
-                            card.LastOwnPos = ownPos;
+                            fogged = !world.IsVisibleToTeam(predicted, own.Team);
+                            card.LastVisTick = world.Tick;
                             card.LastOwnTeam = own.Team;
                             card.LastFogged = fogged;
                         }

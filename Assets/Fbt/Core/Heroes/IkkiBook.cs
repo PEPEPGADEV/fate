@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Numerics;
 
@@ -44,6 +43,21 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Toggle(caster);
+        internal override bool BypassesOrderBuffer => true;
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = Toggle(caster);
+            return true;
+        }
+        protected internal override Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot)
+        {
+            if (Open && Dashes != null)
+                for (int i = 0; i < Dashes.Length; i++)
+                    if (Dashes[i].CastFrom == slot) return Dashes[i];
+            return null;
+        }
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster) { Open = false; QueuedToggles = 0; }
 
         public override bool IsToggleOn(Unit caster) => Open;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
@@ -83,8 +97,17 @@ namespace Fbt.Core
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => CastFrom?.ActiveForm(sim, caster);
         public bool CanRecastNow(Unit caster) =>
             Name == Q && caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this) && caster.IsAlive && !caster.IsStunned;
+        public override bool CanBypassCooldown(Unit caster) => CanRecastNow(caster);
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             CanRecastNow(caster) || (IsBackward(caster) && IsReady && CanCast(sim, caster)) || base.CanUseInCurrentState(sim, caster);
+        internal override bool CancelsDashOnOrder(Unit caster) => Name == W;
+        internal override bool DeflectsClashingAttacks(Unit caster, DashState dash) => Name == W;
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (Recast(sim, caster)) { handled = true; return true; }
+            handled = false;
+            return false;
+        }
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
             if (CanRecastNow(caster) && caster.Dash.Params.Duration > 0f)
@@ -154,6 +177,7 @@ namespace Fbt.Core
                 Level = Name == W ? IkkiCommon.Level(caster, CombatLevel) : 0,
                 AccelerationDuration = AccelerationDuration,
                 AccelerationStart = AccelerationStart,
+                TerrainMode = Name == Q || Name == W ? DashTerrainMode.Slide : DashTerrainMode.Stop,
             };
             sim.StartDash(caster, this, caster.Position + Vector2.Normalize(direction) * distance, Speed, p);
             if (Name == E && caster.Dash != null) sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);

@@ -11,24 +11,27 @@ namespace Fbt.Core
         public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
         {
             if (!IsAuthority || target == null || !target.IsAlive) return;
-            if (debuffs)
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
             {
-                target.modifiers.RemoveAll(m => m is StunModifier || m is HeavySlashSlowModifier);
-                if (strong)
-                    for (int i = 0; i < units.Count; i++)
-                        if (units[i].Team != target.Team) ZenitsuD.Of(units[i])?.RemoveMark(target.Id);
+                var m = target.modifiers[i];
+                if (!m.CanDispel(strong, buffs, debuffs)) continue;
+                target.modifiers.RemoveAt(i);
+                m.OnDispelled(this, target);
             }
-            if (buffs)
+            if (debuffs && strong)
             {
-                if (strong && DanteClockModifier.Of(target) != null)
+                for (int i = 0; i < units.Count; i++)
                 {
-                    target.modifiers.RemoveAll(m => m is DanteClockModifier);
-                    target.RoundRevivePending = false;
+                    if (units[i].Team == target.Team) continue;
+                    for (int a = 0; a < units[i].abilities.Count; a++)
+                        units[i].abilities[a].OnEnemyStrongDispelled(target);
                 }
-                target.modifiers.RemoveAll(m => (m is DefenseModifier dm && !dm.Persistent) || m is InvisibleModifier
-                    || (strong && (m is ProtectionModifier || m is CombatBoostModifier || m is IlyasvielBlessingModifier)));
             }
         }
+
+        public bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false) =>
+            target != null && target != caster && target.IsTargetable && target.Team != caster?.Team
+            && !target.IsProtected && !target.IsComboProtected && (isDirect || !target.IsDirectOnly);
 
         public float Heal(Unit target, float amount)
         {
@@ -39,21 +42,25 @@ namespace Fbt.Core
             return target.Health - before;
         }
 
-        // Entry point for player input, local or from the network.
-
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f)
         {
             if (!IsAuthority || !target.IsAlive || duration <= 0f) return;
             if (target != caster && (!target.IsTargetable || (target.IsProtected && caster?.Team != target.Team))) return;
-            // Created by ChatGPT/Codex: the combo cast window and Master non-active states anchor motion against displacement.
-            if (target.IsAnchored) return;
-            // Created by ChatGPT/Codex: the airborne modifier owns motion until it ends or a teleport/dash replaces it.
-            if (ZenitsuR.BlocksKnockback(this, target)) return;
-            // Created by ChatGPT/Codex: the newest motion owns the target.
+            if (target.IsAnchored || IsKnockbackBlocked(target)) return;
             DisplaceUnit(target);
-            if (direction.LengthSquared() < 1e-12f) direction = target.Facing;
-            direction = Vector2.Normalize(direction);
+            direction = SafeForwardOr(direction, target.Facing);
             target.Knockback = new KnockbackState(target.Position, target.Position + direction * Math.Max(0f, distance), duration, caster?.Id ?? target.Id, 0f, Math.Max(0f, height));
+        }
+
+        bool IsKnockbackBlocked(Unit target)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var owner = units[i];
+                for (int a = 0; a < owner.abilities.Count; a++)
+                    if (owner.abilities[a].BlocksTargetKnockback(owner, target)) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -161,8 +168,7 @@ namespace Fbt.Core
             target.modifiers.RemoveAll(m => m is DefenseModifier d && d.SourceAbility == index);
         }
 
-        /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>
-
+        /// <summary>Double-precision direction between two finite points so extreme coordinates never overflow to NaN.</summary>
         internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
         {
             double dx = (double)to.X - from.X, dy = (double)to.Y - from.Y;
@@ -176,9 +182,58 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Mirror-safe survivability check after a predicted hit (on authority, target.IsAlive is already updated).</summary>
-        internal bool WouldSurvive(Unit target, float damage) =>
-            IsAuthority ? target.IsAlive : target.IsAlive && target.Health > damage;
+        public static Vector2 SafeForward(Unit unit) =>
+            unit != null && unit.Facing.LengthSquared() > 1e-12f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX;
+
+        internal static Vector2 SafeForwardOr(Vector2 primary, Vector2 fallback) =>
+            primary.LengthSquared() > 1e-12f ? Vector2.Normalize(primary)
+            : fallback.LengthSquared() > 1e-12f ? Vector2.Normalize(fallback)
+            : Vector2.UnitX;
+
+        public static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback, out double distance) =>
+            TryDirection(from, to, out var dir, out distance) ? dir : SafeForwardOr(fallback, Vector2.UnitX);
+
+        internal static float RouteLength(Vector2 from, ReadOnlySpan<Vector2> points)
+        {
+            float length = 0f;
+            for (int i = 0; i < points.Length; i++) { length += Vector2.Distance(from, points[i]); from = points[i]; }
+            return length;
+        }
+
+        internal static float RouteLength(Vector2 from, List<Vector2> points)
+        {
+            float length = 0f;
+            for (int i = 0; i < points.Count; i++) { length += Vector2.Distance(from, points[i]); from = points[i]; }
+            return length;
+        }
+
+        /// <summary>Mirror-safe survivability check after a hit (accounts for Master Downed / LenLastStand transitions on both authority and mirror).</summary>
+        internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
+        {
+            if (target == null) return false;
+            if (IsAuthority) return target.IsTargetable;
+            if (!target.IsTargetable) return false;
+            if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return true;
+            if (target.Kind == UnitKind.Master)
+            {
+                float postHp = Math.Max(1f, preHitHealth - finalDamage);
+                if (target.MasterState == MasterState.LenLastStand)
+                    return MasterCoreAbility.Of(target)?.KeepsHealth == true && postHp > 1.0001f;
+                return target.MasterState == MasterState.Active && (postHp > 1.0001f || target.Loadout == Loadouts.Len);
+            }
+            return preHitHealth > finalDamage;
+        }
+
+        /// <summary>Mirror-safe displacement check after a hit (false if a Master dropped into Downed or immovable LenLastStand).</summary>
+        internal bool CanDisplaceAfterHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
+        {
+            if (!SurvivedHit(caster, target, preHitHealth, finalDamage) || target.IsAnchored) return false;
+            if (IsAuthority) return true;
+            if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return true;
+            if (target.Kind == UnitKind.Master)
+                return target.MasterState == MasterState.Active && Math.Max(1f, preHitHealth - finalDamage) > 1.0001f;
+            return true;
+        }
 
         /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
         internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f)
@@ -215,7 +270,6 @@ namespace Fbt.Core
         public T ApplyModifier<T>(Unit target, Unit caster, float duration) where T : Modifier, new()
         {
             if (!IsAuthority || !target.IsTargetable || duration <= 0f) return null;
-            // Created by ChatGPT/Codex: charge blocks stuns; launch, flight and D Seal reject enemy effects.
             if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
@@ -230,16 +284,11 @@ namespace Fbt.Core
                 }
             }
             target.modifiers.Add(modifier);
-            // Created by ChatGPT/Codex: even a stun shorter than a tick removes the finisher lock.
-            if (modifier.Stuns && ZenitsuD.Of(target) is ZenitsuD d && d.Finishing) d.CancelFinisher(target);
-            // Created by ChatGPT/Codex: even a sub-tick external stun starts E's safe fall.
-            if (modifier.Stuns) ZenitsuE.Of(target)?.InterruptFall(this, target);
-            // Created by ChatGPT/Codex: even a sub-tick stun interrupts F's charge.
-            if (modifier.Stuns) ZenitsuF.Of(target)?.CancelCharge(this, target);
-            // Created by ChatGPT/Codex: even a sub-tick stun interrupts R between its dashes.
-            if (modifier.Stuns) ZenitsuR.Of(target)?.Cancel(this, target);
-            // Created by ChatGPT/Codex: even a sub-tick stun ends the dance's windup.
-            if (modifier.Stuns) ZenitsuT.Of(target)?.Cancel(this, target);
+            if (modifier.Stuns)
+            {
+                for (int i = 0; i < target.abilities.Count; i++)
+                    target.abilities[i].OnOwnerStunned(this, target, subTick: true);
+            }
             return modifier;
         }
 
@@ -251,7 +300,6 @@ namespace Fbt.Core
         public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f)
         {
             if (!IsAuthority || target == null || !target.IsTargetable || amount <= 0f) return 0f;
-            // Created by ChatGPT/Codex: Dota's combo invulnerability has no enemy piercing exception.
             if (target.IsComboProtected && source?.Team != target.Team) return 0f;
             if (target.IsProtected && source?.Team != target.Team && !(bypassInvulnerability && target.Kind == UnitKind.Hero))
                 return 0f;
@@ -291,14 +339,5 @@ namespace Fbt.Core
             else if (dealt > 0f) OnReactionCharmDamage(source, target, charmAmount);
             return dealt;
         }
-
-        public IEnumerable<Unit> UnitsInRadius(Vector2 center, float radius)
-        {
-            float r2 = radius * radius;
-            foreach (var u in units)
-                if (u.IsAlive && Vector2.DistanceSquared(u.Position, center) <= r2)
-                    yield return u;
-        }
-
     }
 }

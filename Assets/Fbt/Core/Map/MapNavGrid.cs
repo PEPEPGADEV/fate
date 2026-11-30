@@ -20,7 +20,7 @@ namespace Fbt.Core
         public const byte ZoneArena = 1;
         public const byte ZoneAotk = 2;
         public const byte ZoneUbw = 3;
-        // Created by ChatGPT/Codex: maximum height delta between neighboring cell centers (stairs <= 48, cliffs >= 72).
+        // Maximum height delta between neighboring cell centers (stairs <= 48, cliffs >= 72).
         public const float MaxStepHeight = 48f;
         public const int MaxMoveWaypoints = 64;
 
@@ -154,7 +154,7 @@ namespace Fbt.Core
                 ? cellHeights[row * Width + col]
                 : GroundHeight(OriginX + (col + 0.5f) * Cell, OriginY + (row + 0.5f) * Cell);
 
-        // Created by ChatGPT/Codex: O(1) lookup against precomputed neighbor step bitmasks.
+        // O(1) lookup against precomputed neighbor step bitmasks.
         public bool CanStepCells(int fromCol, int fromRow, int toCol, int toRow)
         {
             if (!IsLoaded) return true;
@@ -388,7 +388,7 @@ namespace Fbt.Core
             return ClampPointInCell(lastCol, lastRow, new Vector2(start.X + dirX * lastTExit, start.Y + dirY * lastTExit));
         }
 
-        // Created by ChatGPT/Codex: AABB-projected O(R) perimeter search so far/unreachable clicks never scan O(R^3) grids.
+        // AABB-projected O(R) perimeter search so far/unreachable clicks never scan O(R^3) grids.
         Vector2 FindNearestCell(Vector2 pos, ushort requiredComponent, byte requiredZone)
         {
             if (!IsLoaded) return pos;

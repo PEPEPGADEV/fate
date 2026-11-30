@@ -496,19 +496,6 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IkkiEE_TeleportMarksLastTeleportTick()
-        {
-            var sim = new Simulation();
-            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(300f, 0f))));
-            for (int i = 0; i < 10; i++) sim.Step();
-            Assert.Less(ikki.LastTeleportTick, 0);
-
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
-            Assert.AreEqual(sim.Tick, ikki.LastTeleportTick);
-        }
-
-        [Test]
         public void MdxInstance_And_BladeRibbon_TrackDynamicTimeScaleAndZeroFreeze()
         {
             var b = new MdxBuilder();

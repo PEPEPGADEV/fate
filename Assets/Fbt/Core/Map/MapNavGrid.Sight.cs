@@ -46,18 +46,26 @@ namespace Fbt.Core
 
             int startCol = col, startRow = row;
             bool startInTree = (fl[startRow * w + startCol] & NavTree) != 0;
+            return TraceSightCells(from, startCol, startRow, endCol, endRow, to.X - from.X, to.Y - from.Y, maxVisH, closeMelee, startInTree, checkTargetCell: true);
+        }
 
-            float dx = to.X - from.X;
-            float dy = to.Y - from.Y;
+        bool TraceSightCells(Vector2 origin, int startCol, int startRow, int endCol, int endRow,
+            float dx, float dy, float maxVisH, bool closeMelee, bool startInTree, bool checkTargetCell)
+        {
+            int w = Width;
+            byte[] fl = flags;
+            float[] ch = cellHeights;
+            float ox = OriginX, oy = OriginY, cell = Cell;
+            int col = startCol, row = startRow;
             int stepX = endCol > col ? 1 : (endCol < col ? -1 : 0);
             int stepY = endRow > row ? 1 : (endRow < row ? -1 : 0);
 
-            float tMaxX = stepX > 0 ? MathF.Max(0f, (ox + (col + 1) * cell - from.X) / dx)
-                : (stepX < 0 ? MathF.Max(0f, (ox + col * cell - from.X) / dx) : float.PositiveInfinity);
+            float tMaxX = stepX > 0 ? MathF.Max(0f, (ox + (col + 1) * cell - origin.X) / dx)
+                : (stepX < 0 ? MathF.Max(0f, (ox + col * cell - origin.X) / dx) : float.PositiveInfinity);
             float tDeltaX = stepX != 0 ? MathF.Abs(cell / dx) : float.PositiveInfinity;
 
-            float tMaxY = stepY > 0 ? MathF.Max(0f, (oy + (row + 1) * cell - from.Y) / dy)
-                : (stepY < 0 ? MathF.Max(0f, (oy + row * cell - from.Y) / dy) : float.PositiveInfinity);
+            float tMaxY = stepY > 0 ? MathF.Max(0f, (oy + (row + 1) * cell - origin.Y) / dy)
+                : (stepY < 0 ? MathF.Max(0f, (oy + row * cell - origin.Y) / dy) : float.PositiveInfinity);
             float tDeltaY = stepY != 0 ? MathF.Abs(cell / dy) : float.PositiveInfinity;
 
             while (col != endCol || row != endRow)
@@ -96,9 +104,11 @@ namespace Fbt.Core
                     tMaxY += tDeltaY;
                 }
 
+                bool atEnd = col == endCol && row == endRow;
+                if (atEnd && !checkTargetCell) break;
                 int idx = row * w + col;
                 byte f = fl[idx];
-                if ((f & NavSightBlocked) != 0 && !(col == endCol && row == endRow && closeMelee))
+                if ((f & NavSightBlocked) != 0 && !(atEnd && closeMelee))
                     return false;
                 if (!closeMelee && (ch[idx] > maxVisH
                     || ((f & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(row - startRow) <= 1))))
@@ -301,74 +311,7 @@ namespace Fbt.Core
                         continue;
                     }
 
-                    int col = startCol, row = startRow;
-                    int stepX = endCol > col ? 1 : (endCol < col ? -1 : 0);
-                    int stepY = endRow > row ? 1 : (endRow < row ? -1 : 0);
-
-                    float tMaxX = stepX > 0 ? MathF.Max(0f, (ox + (col + 1) * cell - viewerPos.X) / dx)
-                        : (stepX < 0 ? MathF.Max(0f, (ox + col * cell - viewerPos.X) / dx) : float.PositiveInfinity);
-                    float tDeltaX = stepX != 0 ? MathF.Abs(cell / dx) : float.PositiveInfinity;
-
-                    float tMaxY = stepY > 0 ? MathF.Max(0f, (oy + (row + 1) * cell - viewerPos.Y) / dy)
-                        : (stepY < 0 ? MathF.Max(0f, (oy + row * cell - viewerPos.Y) / dy) : float.PositiveInfinity);
-                    float tDeltaY = stepY != 0 ? MathF.Abs(cell / dy) : float.PositiveInfinity;
-
-                    bool blocked = false;
-                    while (col != endCol || row != endRow)
-                    {
-                        if (col != endCol && row != endRow && MathF.Abs(tMaxX - tMaxY) <= 1e-5f)
-                        {
-                            int cX = col + stepX;
-                            int idxX = row * w + cX;
-                            byte fX = fl[idxX];
-                            bool blockX = (fX & NavSightBlocked) != 0
-                                || (!closeMelee && (ch[idxX] > maxVisH
-                                    || ((fX & NavTree) != 0 && !(startInTree && Math.Abs(cX - startCol) <= 1 && Math.Abs(row - startRow) <= 1))));
-                            if (blockX)
-                            {
-                                int rY = row + stepY;
-                                int idxY = rY * w + col;
-                                byte fY = fl[idxY];
-                                bool blockY = (fY & NavSightBlocked) != 0
-                                    || (!closeMelee && (ch[idxY] > maxVisH
-                                        || ((fY & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(rY - startRow) <= 1))));
-                                if (blockY)
-                                {
-                                    blocked = true;
-                                    break;
-                                }
-                            }
-                            col = cX;
-                            row += stepY;
-                            tMaxX += tDeltaX;
-                            tMaxY += tDeltaY;
-                        }
-                        else if (col != endCol && (row == endRow || tMaxX <= tMaxY))
-                        {
-                            col += stepX;
-                            tMaxX += tDeltaX;
-                        }
-                        else
-                        {
-                            row += stepY;
-                            tMaxY += tDeltaY;
-                        }
-
-                        if (col != endCol || row != endRow)
-                        {
-                            int idx = row * w + col;
-                            byte f = fl[idx];
-                            if ((f & NavSightBlocked) != 0
-                                || (!closeMelee && (ch[idx] > maxVisH
-                                    || ((f & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(row - startRow) <= 1)))))
-                            {
-                                blocked = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!blocked)
+                    if (TraceSightCells(viewerPos, startCol, startRow, endCol, endRow, dx, dy, maxVisH, closeMelee, startInTree, checkTargetCell: false))
                         mask[endIdx] = peakVal;
                 }
             }

@@ -50,6 +50,8 @@ namespace Fbt.View
             public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
             public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
             public string ShownHeroLoadout, ShownMasterLoadout;
+            public int ShownKills = -1, ShownDeaths = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownGold = int.MinValue;
+            public bool ShownGoldAlly;
         }
 
         readonly GameNet net;
@@ -72,7 +74,9 @@ namespace Fbt.View
         bool pinnedOpen, holdOpen;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
-        bool trackedBuyPhase, trackedMatchEnded;
+        bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
+        int prevFogMatchSeq = -1;
+        Simulation lastFogWorld;
         long lastEventWorldTick = -1, lastFogWorldTick = -1, lastSampledFogTick = -1;
         string shownPauseKey;
         int shownDummyHits = -1, shownDummyDmg = -1, shownDummyLast = -1, shownDummyDps = -1;
@@ -132,7 +136,7 @@ namespace Fbt.View
             pauseSubtitle.style.marginTop = 4f;
             pauseHint = AddLabel(pauseCard, "", 11f, HudTheme.Muted, center: true);
             pauseHint.style.marginTop = 2f; pauseHint.style.marginBottom = 12f;
-            var resumeBtn = ActionBtn("ПРОДОЛЖИТЬ", true, () => this.net?.RequestTogglePause());
+            var resumeBtn = ActionBtn("ПРОДОЛЖИТЬ", true, () => { if (this.net != null) this.net.RequestTogglePause(); });
             resumeBtn.style.minWidth = 168f; resumeBtn.style.height = 36f;
             pauseCard.Add(resumeBtn); pauseBackdrop.Add(pauseCard);
             AttachLayer(pauseBackdrop);
@@ -163,8 +167,6 @@ namespace Fbt.View
             return true;
         }
 
-        public bool CloseScoreboard() => Close();
-
         public void AttachVictoryActions(VisualElement root)
         {
             var victoryCard = root?.Q("match-victory")?.Q(className: "victory-card");
@@ -174,9 +176,9 @@ namespace Fbt.View
             var row = new VisualElement { name = "victory-host-actions" };
             row.style.flexDirection = FlexDirection.Row; row.style.justifyContent = Justify.Center;
             row.style.width = Length.Percent(100f); row.style.marginBottom = 8f;
-            var rematchBtn = ActionBtn("РЕВАНШ", true, () => net?.RequestRematch());
+            var rematchBtn = ActionBtn("РЕВАНШ", true, () => { if (net != null) net.RequestRematch(); });
             rematchBtn.style.flexGrow = 1f; rematchBtn.style.marginRight = 8f;
-            var draftBtn = ActionBtn("НОВЫЙ ДРАФТ", false, () => net?.RequestReturnToDraft());
+            var draftBtn = ActionBtn("НОВЫЙ ДРАФТ", false, () => { if (net != null) net.RequestReturnToDraft(); });
             draftBtn.style.flexGrow = 1f; draftBtn.style.height = 42f;
             row.Add(rematchBtn); row.Add(draftBtn);
             var lobbyBtn = victoryCard.Q<Button>("victory-lobby");
@@ -191,7 +193,7 @@ namespace Fbt.View
 
             if (victoryHostActions != null)
             {
-                bool hosting = net?.Network != null && (net.Network.IsHostStarted || net.Network.ServerManager.Started);
+                bool hosting = net != null && net.Network != null && (net.Network.IsHostStarted || net.Network.ServerManager.Started);
                 victoryHostActions.style.display = hosting ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
@@ -211,7 +213,7 @@ namespace Fbt.View
                 {
                     if (pauseBind.UsesWheel) consumedWheel = true;
                     GameAudioManager.PlayUiClick();
-                    net?.RequestTogglePause();
+                    if (net != null) net.RequestTogglePause();
                 }
 
                 var scoreBind = settings.GetActionBind(ActionBinding.Scoreboard);
@@ -231,8 +233,9 @@ namespace Fbt.View
             }
             else if (IsOpen) Close();
 
-            UpdateBanners(world, dt, lobbyBlocking);
-            UpdateKillFeed(world, remote, dt, lobbyBlocking);
+            float matchDt = world.Paused ? 0f : dt;
+            UpdateBanners(world, matchDt, lobbyBlocking);
+            UpdateKillFeed(world, remote, matchDt, lobbyBlocking);
             UpdatePauseOverlay(world, lobbyBlocking);
             UpdateDummyCard(world, lobbyBlocking);
             UpdateFogCacheAndScoreboard(world, remote, own);
@@ -241,7 +244,8 @@ namespace Fbt.View
         void ResetTracking()
         {
             trackedRound = -1;
-            trackedBuyPhase = trackedMatchEnded = false;
+            trackedBuyPhase = trackedMatchEnded = wasFogRound1Buy = false;
+            lastFogWorld = null;
             roundEndTimer = fightTimer = 0f;
             lastEventWorldTick = lastFogWorldTick = lastSampledFogTick = -1;
             seenWorldEvents.Clear(); seenRemoteEvents.Clear();
@@ -441,11 +445,18 @@ namespace Fbt.View
 
         void UpdateFogCacheAndScoreboard(Simulation world, Simulation remote, Unit own)
         {
-            if (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30)
+            bool roundsEnabled = world.Rounds.Enabled;
+            int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
+            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
+            bool freshMatchReset = (isRound1Buy && !wasFogRound1Buy) || (prevFogMatchSeq >= 0 && curMatchSeq != prevFogMatchSeq);
+            wasFogRound1Buy = isRound1Buy;
+            prevFogMatchSeq = curMatchSeq;
+            if (world != lastFogWorld || freshMatchReset || (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30))
             {
                 fogCache.Clear();
                 lastSampledFogTick = -1;
             }
+            lastFogWorld = world;
             lastFogWorldTick = world.Tick;
             scoreboardBackdrop.style.display = IsOpen ? DisplayStyle.Flex : DisplayStyle.None;
             if (!IsOpen && world.Tick == lastSampledFogTick) return;
@@ -463,13 +474,11 @@ namespace Fbt.View
             {
                 var u = world.Units[i];
                 if (u == null || u.Kind != UnitKind.Hero || string.IsNullOrEmpty(u.Loadout)) continue;
-                bool isOwn = own != null && u.Id == own.Id;
-                var drawnSim = isOwn ? world : (remote ?? world);
-                var unit = isOwn ? u : (remote?.GetUnit(u.Id) ?? u);
+                var unit = HudChrome.ResolveDrawnUnit(world, remote, own, u, out var drawnSim);
                 if (unit == null) continue;
 
                 if (!fogCache.TryGetValue(unit.Id, out var snap)) fogCache[unit.Id] = snap = new FogSnapshot();
-                if (unit.Team == ownTeam || (!unit.IsHiddenByItem && drawnSim.IsVisibleToTeam(unit, ownTeam)))
+                if (unit.Team == ownTeam || (!u.IsHiddenByItem && world.IsVisibleToTeam(u, ownTeam)))
                 {
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     var relicId = ItemCatalog.RelicForHero(unit.Loadout);
@@ -522,11 +531,32 @@ namespace Fbt.View
                 else { row.MasterPortrait.style.display = DisplayStyle.None; row.MasterName.text = "—"; }
             }
 
-            row.Kda.text = $"{unit.Kills} / {unit.Deaths}";
-            row.DmgRound.text = $"{Mathf.RoundToInt(unit.RoundDamageDealt):N0}";
-            row.DmgTotal.text = $"{Mathf.RoundToInt(unit.TotalDamageDealt):N0}";
-            row.Gold.text = isAlly ? $"{unit.Gold:N0}" : "—";
-            row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
+            if (row.ShownKills != unit.Kills || row.ShownDeaths != unit.Deaths)
+            {
+                row.ShownKills = unit.Kills;
+                row.ShownDeaths = unit.Deaths;
+                row.Kda.text = $"{unit.Kills} / {unit.Deaths}";
+            }
+            int dmgRound = Mathf.RoundToInt(unit.RoundDamageDealt);
+            if (row.ShownDmgRound != dmgRound)
+            {
+                row.ShownDmgRound = dmgRound;
+                row.DmgRound.text = $"{dmgRound:N0}";
+            }
+            int dmgTotal = Mathf.RoundToInt(unit.TotalDamageDealt);
+            if (row.ShownDmgTotal != dmgTotal)
+            {
+                row.ShownDmgTotal = dmgTotal;
+                row.DmgTotal.text = $"{dmgTotal:N0}";
+            }
+            int goldVal = isAlly ? unit.Gold : -1;
+            if (row.ShownGold != goldVal || row.ShownGoldAlly != isAlly)
+            {
+                row.ShownGold = goldVal;
+                row.ShownGoldAlly = isAlly;
+                row.Gold.text = isAlly ? $"{unit.Gold:N0}" : "—";
+                row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
+            }
 
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
@@ -657,12 +687,7 @@ namespace Fbt.View
             return card;
         }
 
-        static VisualElement Row()
-        {
-            var el = new VisualElement { pickingMode = PickingMode.Ignore };
-            el.style.flexDirection = FlexDirection.Row; el.style.alignItems = Align.Center;
-            return el;
-        }
+        static VisualElement Row() => HudChrome.Row();
 
         static VisualElement MiniPortrait(Texture2D tex, float size)
         {
@@ -674,25 +699,14 @@ namespace Fbt.View
             return el;
         }
 
-        static void Pad(VisualElement el, float v, float h) { el.style.paddingTop = el.style.paddingBottom = v; el.style.paddingLeft = el.style.paddingRight = h; }
-        static void Border(VisualElement el, float w, Color c, float r = 0f) { el.style.borderTopWidth = el.style.borderBottomWidth = el.style.borderLeftWidth = el.style.borderRightWidth = w; BorderColor(el, c); if (r > 0f) Radius(el, r); }
-        static void BorderColor(VisualElement el, Color c) => el.style.borderTopColor = el.style.borderBottomColor = el.style.borderLeftColor = el.style.borderRightColor = c;
-        static void Radius(VisualElement el, float r) => el.style.borderTopLeftRadius = el.style.borderBottomLeftRadius = el.style.borderTopRightRadius = el.style.borderBottomRightRadius = r;
+        static void Pad(VisualElement el, float v, float h) => HudChrome.Pad(el, v, h);
+        static void Border(VisualElement el, float w, Color c, float r = 0f) => HudChrome.Border(el, w, c, r);
+        static void BorderColor(VisualElement el, Color c) => HudChrome.BorderColor(el, c);
+        static void Radius(VisualElement el, float r) => HudChrome.Radius(el, r);
         static void AddColHeader(VisualElement p, string t, float w, bool c) => AddLabel(p, t, 10f, HudTheme.Muted, bold: true, center: c).style.width = w;
         static Label AddCellLabel(VisualElement p, float w, Color col, bool b) { var l = AddLabel(p, "", 12f, col, bold: b, center: true); l.style.width = w; return l; }
-
-        static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
-        {
-            var lbl = new Label(text) { pickingMode = PickingMode.Ignore };
-            lbl.style.fontSize = size; lbl.style.color = color;
-            lbl.style.marginLeft = lbl.style.marginRight = lbl.style.marginTop = lbl.style.marginBottom = 0f;
-            lbl.style.paddingLeft = lbl.style.paddingRight = lbl.style.paddingTop = lbl.style.paddingBottom = 0f;
-            if (bold) lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            if (center) lbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-            if (spacing > 0f) lbl.style.letterSpacing = spacing;
-            parent.Add(lbl);
-            return lbl;
-        }
+        static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f) =>
+            HudChrome.AddLabel(parent, text, size, color, bold, center, spacing);
 
         static Color TeamTextColor(int team) => team == 0 ? HudTheme.ManaSoft : HudTheme.CrimsonSoft;
     }

@@ -548,7 +548,7 @@ namespace Fbt.View
             {
                 e.StopPropagation();
                 bool forMaster = playerInput != null && playerInput.ControllingMaster;
-                net?.QueueOrder(Order.Move(simPos).WithMaster(forMaster));
+                if (net != null) net.QueueOrder(Order.Move(simPos).WithMaster(forMaster));
                 onMoveOrder?.Invoke(simPos);
             }
         }

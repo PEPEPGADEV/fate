@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System.IO;
 using System.Numerics;
 using NUnit.Framework;
@@ -13,12 +12,9 @@ namespace Fbt.Core.Tests
         Simulation sim;
         Unit zenitsu;
         ZenitsuQ Q => (ZenitsuQ)zenitsu.Abilities[0];
-        // Created by ChatGPT/Codex.
         ZenitsuW W => (ZenitsuW)zenitsu.Abilities[2];
-        // Created by ChatGPT/Codex.
         ZenitsuE E => (ZenitsuE)zenitsu.Abilities[3];
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void HalfE_HitsAllEnemiesWithMagicalDamageAndMinimumStun()
         {
@@ -35,7 +31,6 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void UnchargedE_StillStunsForHalfASecond()
         {
@@ -48,14 +43,12 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ZenitsuD.Of(zenitsu).HasMark(target.Id));
         }
 
-        // Created by ChatGPT/Codex.
         void FinishEDash()
         {
             for (int i = Ticks(2); i > 0 && zenitsu.Dash != null; i--) sim.Step();
             Assert.IsNull(zenitsu.Dash);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void FullE_DragsOnlyFirstEnemy_LiftsPair_AndBurstsAtLanding()
         {
@@ -162,7 +155,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((h0Target + h1Target) * 0.5f, midTarget, 0.01f);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void FullE_ExternalStunDropsPairWithoutLandingDamage(bool duringFlight)
@@ -188,7 +180,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void FullE_NewerTargetMotionIsNeverPulledBack(bool duringFlight)
@@ -205,7 +196,6 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(E.Airborne || E.OwnTarget);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void FullE_ReserveDragAndFlightReplayThroughDelayedSnapshots()
         {
@@ -222,7 +212,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void FullE_MissOrLethalFirstHitDoesNotStartFlight(bool lethalHit)
@@ -238,7 +227,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, zenitsu.LockRemaining);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void FullE_DeathReleasesBothParticipantsWithoutBurst(bool casterDies)
@@ -256,7 +244,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void FullE_CasterDisplacementReleasesControlAndSurvivesSnapshotDuringNewCast()
         {
@@ -311,7 +298,7 @@ namespace Fbt.Core.Tests
             var ally = sim.Spawn(0, new Vector2(400f, 0f), 2000f, 300f);
             var behind = sim.Spawn(1, new Vector2(-50f, 0f), 2000f, 300f);
 
-            // Created by ChatGPT/Codex: new abilities preserve Q/W/D indexes and physical keys.
+            // New abilities preserve Q/W/D indexes and physical keys.
             CollectionAssert.AreEqual(new[] { 0, 2, 3, 7, 1, 4, 8, 9 }, Loadouts.Slots(Loadouts.Zenitsu));
             Assert.AreEqual(11, zenitsu.Abilities.Count);
             Assert.AreEqual(72f, zenitsu.Agility);
@@ -333,7 +320,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.AreEqual(2000f, ally.Health);
             Assert.AreEqual(2000f, behind.Health);
-            // Created by ChatGPT/Codex: wait out the order buffer before checking normal cooldown rejection.
+            // Wait out the order buffer before checking normal cooldown rejection.
             Run(ZenitsuD.FinisherDelay);
             Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(0, East)));
         }
@@ -415,7 +402,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void HalfW_FixesAimAndStepSize_DamagesEachTargetOnceWithLegBonus()
         {
@@ -441,7 +427,6 @@ namespace Fbt.Core.Tests
             CollectionAssert.AreEquivalent(new[] { first.Id, last.Id }, ZenitsuD.Of(zenitsu).MarkedTargets);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void FullW_UsesDAndResolvesTheRealPathAcrossMultipleTurnsInATick()
         {
@@ -470,7 +455,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1226f, last.Health, 0.01f);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(1)]
         [TestCase(3)]
         [TestCase(4)]
@@ -496,7 +480,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(level != 3, enemy.Dash != null);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void W_ClampsItsRoute_AndInterruptionReturnsReserve()
         {
@@ -516,7 +499,6 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zenitsu.Dash);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void ParriedW_ReflectsTheRemainingWaypoints()
         {
@@ -539,7 +521,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, Vector2.Distance(second, zenitsu.Dash.Destination), 0.02f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void W_RouteAndMarksReplayThroughDelayedSnapshots()
         {
@@ -556,7 +537,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void D_RefillsOnlyOnCompletion_AndPaysForImmediateFullQ()
         {
@@ -587,7 +567,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(7f, d.StoredCharge);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void StunCancelsActiveD_AndInterruptedQStoresItsPartialCharge()
         {
@@ -613,7 +592,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.2f, d.StoredCharge, 0.001f, "already committed reserve is refunded once");
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(0.9, false)]
         [TestCase(1.0, true)]
         public void MarksRequireOneCharge(double seconds, bool expected)
@@ -627,7 +605,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(expected, ZenitsuD.Of(zenitsu).HasMark(enemy.Id));
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void CompletedDash_BurstsEveryMark_AndReplaysOnlyTheLastOrder()
         {
@@ -659,7 +636,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, d.StoredCharge, "the base finisher adds no reserve without the relic");
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void BrokenDashOrInterruptedFinisher_ClearsMarksWithoutBurst(bool duringFinisher)
@@ -678,7 +654,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, d.LastBurstTick);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void ReserveAndFinisher_ResimulateThroughDelayedSnapshots()
         {

@@ -114,8 +114,7 @@ namespace Fbt.View
         float hoverRingRadius;
         Color hoverRingColor;
 
-        bool hasAimReticle;
-        Vector2 aimReticleScreen;
+        AudioSource bmThemeSource, bmSfxSource;
 
         bool hadProjectedOverlay;
         internal bool ConsumedWheelThisFrame { get; private set; }
@@ -190,7 +189,19 @@ namespace Fbt.View
                 hero?.HideTooltip();
                 settingsMenu.Show(true);
             });
-            blackMarket = new BlackMarketPanel(root, net, gameObject);
+            if (bmThemeSource == null)
+            {
+                bmThemeSource = gameObject.AddComponent<AudioSource>();
+                bmThemeSource.spatialBlend = 0f;
+                bmThemeSource.playOnAwake = false;
+            }
+            if (bmSfxSource == null)
+            {
+                bmSfxSource = gameObject.AddComponent<AudioSource>();
+                bmSfxSource.spatialBlend = 0f;
+                bmSfxSource.playOnAwake = false;
+            }
+            blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             hero = new HeroPanel(root, playerInput, net, () => blackMarket?.Toggle());
             scoreboard = new ScoreboardPanel(root, net);
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
@@ -305,14 +316,6 @@ namespace Fbt.View
         }
 
         internal void ClearHoverRing() => hasHoverRing = false;
-
-        internal void ShowAimReticle(Vector2 screenPos)
-        {
-            hasAimReticle = true;
-            aimReticleScreen = screenPos;
-        }
-
-        internal void ClearAimReticle() => hasAimReticle = false;
 
         internal void ShowGroundClick(System.Numerics.Vector2 simPos, GroundClickKind kind, float scale = 1f)
         {
@@ -451,8 +454,8 @@ namespace Fbt.View
                 }
                 else if (!settingsMenu.HandleEscape()
                     && !(hero?.ClosePopovers() == true)
-                    && !(playerInput?.TryCancelArmedOrder() == true)
-                    && !(playerInput?.TryClearInspect() == true))
+                    && !(playerInput != null && playerInput.TryCancelArmedOrder())
+                    && !(playerInput != null && playerInput.TryClearInspect()))
                 {
                     hero?.HideTooltip();
                     settingsMenu.Show(true);
@@ -471,7 +474,7 @@ namespace Fbt.View
 
             var nm = net.Network;
             menu.Update();
-            GameAudioManager.Instance?.SetMatchActive(net.Client != null);
+            if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
             int clientCount = connState == 3 ? nm.ServerManager.Clients.Count : 0;
@@ -509,11 +512,11 @@ namespace Fbt.View
             var world = net.Client?.World;
             var remote = net.Client?.Remote.World;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-            var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
+            var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             Unit inspected = null;
             Simulation inspectedSim = world;
             bool inspectedVisible = true;
-            int inspId = playerInput?.InspectedUnitId ?? -1;
+            int inspId = playerInput != null ? playerInput.InspectedUnitId : -1;
             if (inspId >= 0 && world != null && own != null)
             {
                 inspectedSim = remote ?? world;
@@ -623,7 +626,7 @@ namespace Fbt.View
             {
                 lastSkyRound = rounds.RoundNumber;
                 if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
-                mapSky?.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
+                if (mapSky != null) mapSky.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
             }
 
             long remSec = rounds.InBuyPhase
@@ -700,7 +703,7 @@ namespace Fbt.View
             var world = net.Client?.World;
             var remote = net.Client?.Remote.World;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-            var controlled = playerInput?.ControllingMaster == true && own != null ? world.GetMaster(own) ?? own : own;
+            var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true);
             ProjectWorldOverlays(world, remote, own);
             UpdateScreenFlash();

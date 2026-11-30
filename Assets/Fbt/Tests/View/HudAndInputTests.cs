@@ -15,6 +15,7 @@ namespace Fbt.View.Tests
     public sealed class HudAndInputTests
     {
         const string HeroDataRoot = "Assets/Data/Resources/npc/heroes/";
+        const string MasterDataRoot = "Assets/Data/Resources/npc/masters/";
         static readonly Regex CodeComments = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*", RegexOptions.Compiled);
 
         [OneTimeSetUp]
@@ -24,6 +25,8 @@ namespace Fbt.View.Tests
             HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki_abilities.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
+                HeroData.Load(File.ReadAllText(MasterDataRoot + file + ".kv.txt"));
         }
 
         static int Ticks(double seconds) => (int)Math.Round(seconds * Simulation.TickRate);
@@ -657,6 +660,84 @@ namespace Fbt.View.Tests
             Assert.AreEqual(-1, ikki.AttackWardId);
             Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(zen.Position + new Vector2(80f, 0f))));
             Assert.AreEqual(zen.Id, ikki.AttackWardId);
+        }
+
+        [Test]
+        public void PredictedCastEvents_LenCancelRecastReplaysAnimWhileReconciliationShiftStaysDeduped()
+        {
+            var sim = new Simulation();
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            sim.SpawnMaster(ikki, Loadouts.Len);
+
+            var tryCastStart = typeof(UnitViews).GetMethod("TryConsumePredictedCastStart", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(tryCastStart);
+
+            int seenCastSeq = 0;
+
+            int ConsumeEvents(Simulation world, Unit unit)
+            {
+                if (unit.CastSeq < seenCastSeq) seenCastSeq = unit.CastSeq;
+                int dispatched = 0;
+                var events = world.Events;
+                for (int i = 0; i < events.Count; i++)
+                {
+                    var ev = events[i];
+                    if (ev.UnitId != unit.Id || ev.Kind != SimEventKind.CastStart) continue;
+                    var args = new object[] { events, i, unit.Id, seenCastSeq };
+                    bool ok = (bool)tryCastStart.Invoke(null, args);
+                    seenCastSeq = (int)args[3];
+                    if (ok) dispatched++;
+                }
+                return dispatched;
+            }
+
+            // 1. Cast Q -> observed.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            sim.Step();
+            Assert.AreEqual(1, ConsumeEvents(sim, ikki), "First Q cast must dispatch animation.");
+
+            // 2. Len cancels Q with Move -> emits CastCancel and round-trips through snapshots.
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 200f))));
+            sim.Step();
+            Assert.IsTrue(sim.Events.Any(e => e.UnitId == ikki.Id && e.Kind == SimEventKind.CastCancel));
+            byte[] snap;
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms)) { sim.WriteState(w); snap = ms.ToArray(); }
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new BinaryReader(new MemoryStream(snap))) mirror.ReadState(r);
+            Assert.IsTrue(mirror.Events.Any(e => e.UnitId == ikki.Id && e.Kind == SimEventKind.CastCancel));
+            Assert.AreEqual(0, ConsumeEvents(sim, ikki));
+
+            // 3. Recast Q immediately (well inside MinRecastTicks) -> MUST dispatch animation again.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            sim.Step();
+            Assert.AreEqual(1, ConsumeEvents(sim, ikki), "Recast Q after Len cancel must replay cast animation.");
+
+            // 4. Cancel + recast within a single rendered frame -> still dispatches the recast once.
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, -200f))));
+            sim.Step();
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            sim.Step();
+            Assert.AreEqual(1, ConsumeEvents(sim, ikki), "Same-frame cancel + recast Q must dispatch the new Q cast.");
+
+            // 5. Reconciliation shift (+2 ticks) of that cancel+recast sequence must NOT double-play.
+            var shiftedSim = new Simulation();
+            var shiftedIkki = shiftedSim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            shiftedSim.SpawnMaster(shiftedIkki, Loadouts.Len);
+            shiftedSim.Step();
+            shiftedSim.Step();
+            Assert.IsTrue(shiftedSim.Apply(shiftedIkki, Order.Cast(0, new Vector2(200f, 0f))));
+            shiftedSim.Step();
+            Assert.IsTrue(shiftedSim.Apply(shiftedIkki, Order.Move(new Vector2(0f, 200f))));
+            shiftedSim.Step();
+            Assert.IsTrue(shiftedSim.Apply(shiftedIkki, Order.Cast(0, new Vector2(200f, 0f))));
+            shiftedSim.Step();
+            Assert.IsTrue(shiftedSim.Apply(shiftedIkki, Order.Move(new Vector2(0f, -200f))));
+            shiftedSim.Step();
+            Assert.IsTrue(shiftedSim.Apply(shiftedIkki, Order.Cast(0, new Vector2(200f, 0f))));
+            shiftedSim.Step();
+
+            Assert.AreEqual(0, ConsumeEvents(shiftedSim, shiftedIkki), "Reconciliation +2 tick shift must not double-play the active cast.");
         }
     }
 }

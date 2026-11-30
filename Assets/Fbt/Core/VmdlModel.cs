@@ -22,13 +22,13 @@ namespace Fbt.Core
             public bool Looping;
             /// <summary>Seconds of blend into and out of the clip (vmdl fade_in_time, fade_out_time; default 0.2).</summary>
             public float FadeIn, FadeOut;
-            // Created by ChatGPT/Codex: active AnimOffset turns/shifts clips authored in a different root orientation.
+            // Active AnimOffset turns/shifts clips authored in a different root orientation.
             public bool HasAnimOffset;
             public System.Numerics.Vector3 OffsetTranslation, OffsetRotationXyz;
             public List<BodygroupSet> Bodygroups = new List<BodygroupSet>();
         }
 
-        // Created by ChatGPT/Codex: non-disabled AE_CL_CREATE_PARTICLE_EFFECT events referenced inside the vmdl.
+        // Non-disabled AE_CL_CREATE_PARTICLE_EFFECT events referenced inside the vmdl.
         public sealed class ParticleEvent
         {
             public string Clip, Particle, Attachment0, AttachmentType0, Attachment1, AttachmentType1;
@@ -57,7 +57,7 @@ namespace Fbt.Core
         public string PrimaryMeshSource;
         public readonly List<Clip> Clips = new List<Clip>();
         public readonly List<ParticleEvent> ParticleEvents = new List<ParticleEvent>();
-        // Created by ChatGPT/Codex: model-space hitboxes retain their source bone coordinates for VFX.
+        // Model-space hitboxes retain their source bone coordinates for VFX.
         public sealed class Hitbox
         {
             public string Set, Bone;
@@ -182,7 +182,6 @@ namespace Fbt.Core
             foreach (var mod in Kv3.FindClass(root, "ModelModifier_ScaleAndMirror"))
                 if (mod.TryGetValue("scale", out var s) && s is double scale) model.Scale *= (float)scale;
 
-            // Created by ChatGPT/Codex.
             foreach (var set in Kv3.FindClass(root, "HitboxSet"))
                 foreach (var box in Kv3.FindClass(set, "Hitbox"))
                     model.Hitboxes.Add(new Hitbox { Set = Str(set, "name") ?? "default", Bone = Str(box, "parent_bone"),

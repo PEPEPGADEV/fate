@@ -406,13 +406,13 @@ namespace Fbt.Vfx
                 if (bones == null || bones.Length == 0)
                 {
                     scratchPositions[v] = Vector3.Transform(p, instanceMatrix);
-                    scratchNormals[v] = SafeNormalize(Vector3.TransformNormal(n, instanceMatrix), Vector3.UnitZ);
+                    scratchNormals[v] = PMath.SafeNormalize(Vector3.TransformNormal(n, instanceMatrix), Vector3.UnitZ);
                 }
                 else if (bones.Length == 1)
                 {
                     Matrix4x4 bm = GetNodeMatrix(bones[0], nodeMats);
                     scratchPositions[v] = Vector3.Transform(p, bm);
-                    scratchNormals[v] = SafeNormalize(Vector3.TransformNormal(n, bm), Vector3.UnitZ);
+                    scratchNormals[v] = PMath.SafeNormalize(Vector3.TransformNormal(n, bm), Vector3.UnitZ);
                 }
                 else
                 {
@@ -424,7 +424,7 @@ namespace Fbt.Vfx
                         sumN += Vector3.TransformNormal(n, bm);
                     }
                     scratchPositions[v] = sumP * (1f / bones.Length);
-                    scratchNormals[v] = SafeNormalize(sumN, Vector3.UnitZ);
+                    scratchNormals[v] = PMath.SafeNormalize(sumN, Vector3.UnitZ);
                 }
             }
         }
@@ -512,11 +512,11 @@ namespace Fbt.Vfx
                     Vector3 worldPivot = Vector3.Transform(node.PivotPoint, m);
                     bool lockX = (node.Flags & MdxNodeFlags.BillboardedLockX) != 0;
                     Vector3 localAxis = lockX ? Vector3.UnitX : (node.Flags & MdxNodeFlags.BillboardedLockY) != 0 ? Vector3.UnitY : Vector3.UnitZ;
-                    Vector3 worldAxis = SafeNormalize(Vector3.TransformNormal(localAxis, m), Vector3.Zero);
+                    Vector3 worldAxis = PMath.SafeNormalize(Vector3.TransformNormal(localAxis, m), Vector3.Zero);
                     if (worldAxis.LengthSquared() > 1e-12f)
                     {
                         Vector3 rawFrom = Vector3.TransformNormal(lockX ? Vector3.UnitZ : Vector3.UnitX, m);
-                        Vector3 fromDir = SafeNormalize(rawFrom - Vector3.Dot(rawFrom, worldAxis) * worldAxis, Vector3.Zero);
+                        Vector3 fromDir = PMath.SafeNormalize(rawFrom - Vector3.Dot(rawFrom, worldAxis) * worldAxis, Vector3.Zero);
                         Vector3 desired = lockX ? camUp : negCamForward;
                         Vector3 proj = desired - Vector3.Dot(desired, worldAxis) * worldAxis;
                         if (fromDir.LengthSquared() > 1e-12f && proj.LengthSquared() > 1e-12f)
@@ -665,21 +665,15 @@ namespace Fbt.Vfx
         {
             negForward = camera.Forward.LengthSquared() > 1e-12f ? Vector3.Normalize(-camera.Forward) : Vector3.UnitX;
             up = camera.Up.LengthSquared() > 1e-12f ? Vector3.Normalize(camera.Up) : Vector3.UnitZ;
-            right = camera.Right.LengthSquared() > 1e-12f ? Vector3.Normalize(camera.Right) : SafeNormalize(Vector3.Cross(-negForward, up), Vector3.UnitY);
+            right = camera.Right.LengthSquared() > 1e-12f ? Vector3.Normalize(camera.Right) : PMath.SafeNormalize(Vector3.Cross(-negForward, up), Vector3.UnitY);
         }
 
         static Matrix4x4 ExtractRotationMatrix(in Matrix4x4 m)
         {
-            Vector3 r0 = SafeNormalize(new Vector3(m.M11, m.M12, m.M13), Vector3.UnitX);
-            Vector3 r1 = SafeNormalize(new Vector3(m.M21, m.M22, m.M23), Vector3.UnitY);
-            Vector3 r2 = SafeNormalize(new Vector3(m.M31, m.M32, m.M33), Vector3.UnitZ);
+            Vector3 r0 = PMath.SafeNormalize(new Vector3(m.M11, m.M12, m.M13), Vector3.UnitX);
+            Vector3 r1 = PMath.SafeNormalize(new Vector3(m.M21, m.M22, m.M23), Vector3.UnitY);
+            Vector3 r2 = PMath.SafeNormalize(new Vector3(m.M31, m.M32, m.M33), Vector3.UnitZ);
             return new Matrix4x4(r0.X, r0.Y, r0.Z, 0f, r1.X, r1.Y, r1.Z, 0f, r2.X, r2.Y, r2.Z, 0f, 0f, 0f, 0f, 1f);
-        }
-
-        static Vector3 SafeNormalize(Vector3 v, Vector3 fallback)
-        {
-            float lenSq = v.LengthSquared();
-            return lenSq > 1e-12f ? v * (1f / MathF.Sqrt(lenSq)) : fallback;
         }
 
         static void EnsureVertexCapacity(ref Wc3Vertex[] vertices, int needed)

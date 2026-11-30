@@ -1,4 +1,3 @@
-<!-- Created by ChatGPT/Codex. Import notes; the particle assets belong to the original addon. -->
 # Zenitsu E particles
 
 The four roots are kez_katana_impale (rise), zen_lighting_impale_strike (fall),
@@ -27,7 +26,6 @@ The original light_glow_01 and point_spotlight_cone textures are imported from
 game/core/pak01_dir.vpk. The importer checks addon, Dota and core in that order.
 No replacement textures are needed for this closure.
 
-<!-- Created by ChatGPT/Codex. -->
 The V2 operator reads all eight source fields. It retains the parent id through
 buffer compaction, supports forward/reverse/fractional/random binding and all four
 missing-parent policies, and applies the source's vector/scalar interpolation rules.

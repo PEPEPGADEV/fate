@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Linq;
 using Fbt.Core;
@@ -58,7 +57,7 @@ namespace Fbt.View.Tests
             }
         }
 
-        // Created by ChatGPT/Codex: every sample named by the combo's current Dota soundevents must be loadable.
+        // Every sample named by the combo's current Dota soundevents must be loadable.
         [TestCase("zenitsu_G_ost")]
         [TestCase("zenitsu_G_ost2")]
         [TestCase("zenitsu_G_q")]
@@ -72,7 +71,7 @@ namespace Fbt.View.Tests
             Assert.IsNotNull(Resources.Load<Texture2D>("Hud/zenitsu_g"));
         }
 
-        // Created by ChatGPT/Codex: the stock opening sphere must draw its real mesh and selected material.
+        // The stock opening sphere must draw its real mesh and selected material.
         [Test]
         public void TOpeningSphere_HasOriginalGeometryAndSkin12Textures()
         {
@@ -98,7 +97,7 @@ namespace Fbt.View.Tests
         [TestCase("spell9")]
         [TestCase("spell15")]
         [TestCase("spell8")]
-        // Created by ChatGPT/Codex: flight and Q's short preparation use their own original clips.
+        // Flight and Q's short preparation use their own original clips.
         [TestCase("spell8_reserve")]
         [TestCase("spell9_reserve")]
         public void ImportedAbilityClip_ActuallyAnimatesTheSkinnedModel(string name)
@@ -112,7 +111,7 @@ namespace Fbt.View.Tests
                 "The ability clip must move bones bound to the visible mesh.");
         }
 
-        // Created by ChatGPT/Codex: this texture is implicit in the sprite renderer rather than authored in the effect.
+        // This texture is implicit in the sprite renderer rather than authored in the effect.
         [TestCase("materials/particle/base_sprite")]
         [TestCase("materials/particle/base_trail")]
         [TestCase("materials/particles/light_flare/point_spotlight_cone")]

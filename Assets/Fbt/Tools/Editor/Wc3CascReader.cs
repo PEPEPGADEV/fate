@@ -103,8 +103,6 @@ namespace Fbt.Tools
             this.vfsFiles = vfsFiles;
         }
 
-        public int FileCount => vfsFiles.Count;
-
         public static Wc3CascReader TryOpen(string cascRoot, out string error)
         {
             error = null;
@@ -175,8 +173,6 @@ namespace Fbt.Tools
                 return null;
             }
         }
-
-        public bool Exists(string virtualPath) => TryResolveSpans(virtualPath, out _);
 
         public bool TryReadFile(string virtualPath, out byte[] data)
         {

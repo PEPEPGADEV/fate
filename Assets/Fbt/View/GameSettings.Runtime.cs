@@ -77,12 +77,6 @@ namespace Fbt.View
                 ? Mathf.Clamp(origMainLightShadowRes / 2, 512, 1024)
                 : origMainLightShadowRes;
 
-            if (sunLight != null)
-            {
-                sunLight.shadowResolution = shadowQuality == 1
-                    ? LightShadowResolution.Medium
-                    : shadowQuality >= 2 ? LightShadowResolution.High : origSunShadowRes;
-            }
             if (ssaoFeature != null)
                 ssaoFeature.SetActive(ssao);
         }
@@ -103,9 +97,6 @@ namespace Fbt.View
 
             ssaoFeature = FindSsaoFeature(urp.scriptableRenderer);
             if (ssaoFeature != null) origSsaoActive = ssaoFeature.isActive;
-
-            sunLight = FindDirectionalSun();
-            if (sunLight != null) origSunShadowRes = sunLight.shadowResolution;
 
             urpSnapshotted = true;
             if (!hookRegistered)
@@ -134,15 +125,6 @@ namespace Fbt.View
             return null;
         }
 
-        static Light FindDirectionalSun()
-        {
-            if (RenderSettings.sun != null) return RenderSettings.sun;
-            var lights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
-            for (int i = 0; i < lights.Length; i++)
-                if (lights[i].type == LightType.Directional) return lights[i];
-            return null;
-        }
-
 #if UNITY_EDITOR
         static void OnPlayModeStateChanged(PlayModeStateChange state)
         {
@@ -165,13 +147,10 @@ namespace Fbt.View
             QualitySettings.globalTextureMipmapLimit = origTextureMipmapLimit;
             if (ssaoFeature != null)
                 ssaoFeature.SetActive(origSsaoActive);
-            if (sunLight != null)
-                sunLight.shadowResolution = origSunShadowRes;
 
             urpSnapshotted = false;
             snapshottedUrpAsset = null;
             ssaoFeature = null;
-            sunLight = null;
         }
 
     }

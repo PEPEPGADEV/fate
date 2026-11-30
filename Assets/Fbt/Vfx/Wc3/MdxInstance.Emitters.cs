@@ -430,10 +430,10 @@ namespace Fbt.Vfx
                         if (toCam.LengthSquared() < 1e-12f) toCam = negCamForward;
                         Vector3 side = Vector3.Cross(worldVel, toCam);
                         if (side.LengthSquared() < 1e-12f) side = Vector3.Cross(worldVel, camUp);
-                        side = SafeNormalize(side, camRight) * worldScale;
+                        side = PMath.SafeNormalize(side, camRight) * worldScale;
                         Vector3 tailOffset = -worldVel * def.TailLength;
                         EmitQuad(ref vertices, ref dst, worldPos + side, worldPos - side, worldPos + side + tailOffset, worldPos - side + tailOffset,
-                            SafeNormalize(toCam, negCamForward), u0, v0, u1, v1, vColor);
+                            PMath.SafeNormalize(toCam, negCamForward), u0, v0, u1, v1, vColor);
                     }
 
                     if (def.EmitsHead)
@@ -445,7 +445,7 @@ namespace Fbt.Vfx
                             {
                                 NormalizeXy(p.Velocity.X, p.Velocity.Y, 1f, 0f, out float ux, out float uy);
                                 float c = ux * pScale, s = uy * pScale;
-                                Vector3 nrm = SafeNormalize(Vector3.TransformNormal(Vector3.UnitZ, emitterMat), Vector3.UnitZ);
+                                Vector3 nrm = PMath.SafeNormalize(Vector3.TransformNormal(Vector3.UnitZ, emitterMat), Vector3.UnitZ);
                                 EmitQuad(ref vertices, ref dst,
                                     Vector3.Transform(p.Position + new Vector3(-c - s, -s + c, 0f), emitterMat),
                                     Vector3.Transform(p.Position + new Vector3(-c + s, -s - c, 0f), emitterMat),
@@ -536,7 +536,7 @@ namespace Fbt.Vfx
                         Vector3 s1Bot = i + 1 < segCount ? segs[i + 1].Bottom : st.LiveBottom;
                         float uLeft = uBase + (1f - i * invDenom) * cellW;
                         float uRight = uBase + (1f - (i + 1) * invDenom) * cellW;
-                        Vector3 nrm = SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
+                        Vector3 nrm = PMath.SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
                         if (hasUvAnim)
                         {
                             EmitQuadUv(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm,

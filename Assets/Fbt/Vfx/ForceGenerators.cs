@@ -85,7 +85,7 @@ namespace Fbt.Vfx
 
         public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
         {
-            var a = Init.SafeNormalize(localSpace ? Vector3.TransformNormal(axis, s.ControlPoint(axisCp).Rotation) : axis);
+            var a = PMath.SafeNormalize(localSpace ? Vector3.TransformNormal(axis, s.ControlPoint(axisCp).Rotation) : axis);
             var center = s.ControlPoint(cp).Position;
             float amount = forceAmount * strength;
             var pos = s.Particles.Vectors(Field.Position);
@@ -93,7 +93,7 @@ namespace Fbt.Vfx
             {
                 var delta = pos[i] - center;
                 if (delta.LengthSquared() <= PMath.FloatEpsilon) continue;
-                var direction = Init.SafeNormalize(delta);
+                var direction = PMath.SafeNormalize(delta);
                 float alignment = 1f - Vector3.Dot(direction, a);
                 if (alignment * alignment <= PMath.FloatEpsilon) continue;
                 forces[i] += Vector3.Cross(direction, a) * amount;

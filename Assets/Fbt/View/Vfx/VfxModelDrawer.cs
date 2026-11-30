@@ -29,10 +29,9 @@ namespace Fbt.View
             public Animation Animation;
             public Bodygroups Bodygroups;
             public Renderer[] Renderers;
-            // Created by ChatGPT/Codex.
             public int Skin = -1;
             public Material[][] DefaultMaterials;
-            public readonly Dictionary<int, PosedModelObject> Objects = new Dictionary<int, PosedModelObject>();
+            public readonly Dictionary<int, SceneModelObject> Objects = new Dictionary<int, SceneModelObject>();
         }
 
         /// <summary>What an override material reads per instance: the dissolve threshold's variable.</summary>
@@ -118,12 +117,25 @@ namespace Fbt.View
             {
                 if (!(renderers[rIdx] is RenderModels renderer)) continue;
                 if (!pools.TryGetValue(renderer, out var pool)) pools[renderer] = pool = new Pool();
+                ClearBoundControlPoints(s);
                 if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances, materialVarValues);
                 else { instances.Clear(); materialVarValues.Clear(); }
                 for (int i = 0; i < instances.Count; i++) BindControlPoints(s, instances[i], Place(pool, renderer, s, instances[i]));
             }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++) Draw(children[i], context, visible);
+        }
+
+        static void ClearBoundControlPoints(ParticleSystem s)
+        {
+            var ops = s.Definition.Operators;
+            for (int i = 0; i < ops.Count; i++)
+            {
+                if (!(ops[i] is SetControlPointsToModelParticles binding)) continue;
+                int count = binding.MaxBoundCount;
+                for (int k = 0; k < count; k++)
+                    s.SetControlPointModel(binding.FirstControlPoint + k, null, null);
+            }
         }
 
         /// <summary>
@@ -134,7 +146,7 @@ namespace Fbt.View
         // shortcut: the bound object reports the pose's sequence at rate 1 (VRF: the node's playback rate).
         void BindControlPoints(ParticleSystem s, in ModelInstance instance, Copy copy)
         {
-            if (copy == null) return;
+            if (copy == null || !(instance.Model is UnityParticleModel upm)) return;
             foreach (var op in s.Definition.Operators)
             {
                 if (!(op is SetControlPointsToModelParticles binding)) continue;
@@ -142,41 +154,9 @@ namespace Fbt.View
                 if (offset < 0 || offset >= binding.ActiveCount(s.Particles.Count)) continue;
                 int index = binding.FirstControlPoint + offset;
                 if (!copy.Objects.TryGetValue(instance.Sequence, out var modelObject))
-                    copy.Objects[instance.Sequence] = modelObject = new PosedModelObject(copy.Root.transform, instance.Model, instance.Sequence);
+                    copy.Objects[instance.Sequence] = modelObject = new SceneModelObject(upm, copy.Root.transform, instance.Sequence);
                 s.SetControlPointModel(index, instance.Model, modelObject);
             }
-        }
-
-        /// <summary>A pooled copy as the object a control point is bound to: its scale and the sequence it is posed in.</summary>
-        sealed class PosedModelObject : IParticleModelObject
-        {
-            // Created by ChatGPT/Codex: a pooled, sampled model also exposes the pose its particles follow.
-            readonly UnityParticleModel model;
-            readonly Transform[] bones;
-            public IParticleModel Model => model;
-            public System.Numerics.Matrix4x4 Transform => UnityParticleModel.SourceTransform(root);
-            public void GetBonePose(System.Numerics.Matrix4x4[] pose) => model.GetPose(root, bones, pose);
-            readonly Transform root;
-            readonly float prefabScale;
-            public PosedModelObject(Transform root, IParticleModel model, int sequence)
-            {
-                this.root = root;
-                this.model = (UnityParticleModel)model;
-                bones = this.model.FindBones(root);
-                var p = (model as UnityParticleModel)?.Prefab.transform.localScale ?? Vector3.one;
-                prefabScale = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y), Mathf.Abs(p.z));
-                SequenceIndex = sequence;
-            }
-            public float Scale
-            {
-                get
-                {
-                    var s = root.lossyScale;
-                    return Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)) / (prefabScale > 0f ? prefabScale : 1f);
-                }
-            }
-            public int SequenceIndex { get; }
-            public float SequenceRate => 1f;
         }
 
         Copy Place(Pool pool, RenderModels renderer, ParticleSystem s, in ModelInstance instance)
@@ -190,7 +170,6 @@ namespace Fbt.View
             copy.Root.SetActive(true);
             SetTransform(copy.Root.transform, instance.Transform);
             string skinPath = renderer.OverrideMaterial == null ? model.MaterialForSkin(instance.Skin) : null;
-            // Created by ChatGPT/Codex: a selected Source skin replaces the prefab's own material.
             if (renderer.OverrideMaterial == null && copy.Skin != instance.Skin)
             {
                 copy.Skin = instance.Skin;
@@ -213,7 +192,7 @@ namespace Fbt.View
                 var state = copy.Animation[clip.name];
                 if (state != null)
                 {
-                    copy.Bodygroups?.ApplyAt(clip, instance.Time);
+                    if (copy.Bodygroups != null) copy.Bodygroups.ApplyAt(clip, instance.Time);
                     state.enabled = true;
                     state.weight = 1f;
                     state.time = instance.Time;
@@ -272,7 +251,6 @@ namespace Fbt.View
                 if (renderer.DisableShadows) r.shadowCastingMode = ShadowCastingMode.Off;
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            // Created by ChatGPT/Codex: restore own materials when switching from a mapped skin to the default.
             var defaults = new Material[renderers.Length][];
             for (int i = 0; i < renderers.Length; i++) defaults[i] = renderers[i].sharedMaterials;
             return new Copy { Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, DefaultMaterials = defaults };
@@ -328,7 +306,6 @@ namespace Fbt.View
             var scale = V("g_vTexCoordScale", new Vector4(1f, 1f, 0f, 0f));
             var offset = V("g_vTexCoordOffset", Vector4.zero);
             m.SetVector("_TexScaleOffset", new Vector4(scale.x, scale.y, offset.x, offset.y));
-            // Created by ChatGPT/Codex: the stock sphere's shield skin rotates UVs and draws both faces.
             m.SetFloat("_TexRotation", F("g_flTexCoordRotation", 0f) * Mathf.Deg2Rad);
             m.SetFloat("_Cull", On("F_RENDER_BACKFACES") ? 0f : 2f);
 
@@ -355,8 +332,7 @@ namespace Fbt.View
                 bool additive = On("F_ADDITIVE_BLEND");
                 Blend(m, BlendMode.One, additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
             }
-            // Created by ChatGPT/Codex: opaque override materials (e.g. Rin's gem, Charlie bullet) draw their base texture and fade with particle alpha.
-            else if (vfx != null && (vfx.StartsWith("global_lit_simple") || vfx.StartsWith("hero")) && Tex("TextureColor") is Texture2D baseMap)
+            else if (vfx != null && (vfx.StartsWith("global_lit_simple") || vfx.StartsWith("hero")) && Tex("TextureColor") is Texture2D baseMap && baseMap != null)
             {
                 m.EnableKeyword("_MODE_TEXTURED");
                 m.SetTexture("_BaseMap", baseMap);
@@ -374,6 +350,19 @@ namespace Fbt.View
             return overrides[vmatPath] = o;
         }
 
+        internal static Material CreateParticleModelMaterial(Shader shader, Material source, string namePrefix)
+        {
+            if (source == null || shader == null) return null;
+            var m = new Material(shader) { name = namePrefix + source.name };
+            m.EnableKeyword("_MODE_TEXTURED");
+            if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+            if (source.HasProperty("_BaseColor")) m.SetColor("_ColorTint", source.GetColor("_BaseColor"));
+            m.SetFloat("_TexAlpha", 0f);
+            Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
+            m.SetShaderPassEnabled("SRPDefaultUnlit", true);
+            return m;
+        }
+
         /// <summary>
         /// A model's own material as drawn by a particle: its base map and colour, tinted and faded by
         /// the particle, with the depth pre-pass so a faded model does not show its own inside.
@@ -384,14 +373,7 @@ namespace Fbt.View
         {
             if (source == null) return null;
             if (own.TryGetValue(source, out var hit)) return hit;
-            var m = new Material(shader) { name = "VFX model " + source.name };
-            m.EnableKeyword("_MODE_TEXTURED");
-            if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
-            if (source.HasProperty("_BaseColor")) m.SetColor("_ColorTint", source.GetColor("_BaseColor"));
-            m.SetFloat("_TexAlpha", 0f);
-            Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
-            m.SetShaderPassEnabled("SRPDefaultUnlit", true);
-            return own[source] = m;
+            return own[source] = CreateParticleModelMaterial(shader, source, "VFX model ");
         }
 
         static void Blend(Material m, BlendMode src, BlendMode dst, bool zwrite, int queue)

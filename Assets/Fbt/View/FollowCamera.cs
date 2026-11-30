@@ -15,13 +15,12 @@ namespace Fbt.View
         Vector3 offset;
         Vector3 velocity;
         Vector3 basePosition;
-        // Created by ChatGPT/Codex: a combo temporarily owns the pose without changing the saved zoom.
         Quaternion normalRotation, cinematicRotation;
         Vector3 cinematicPosition;
         bool wasCinematic;
 
-        // Created by ChatGPT/Codex: retain the last followed point so distance is adjustable in the lobby.
         Vector3 focusPosition;
+        internal Vector3 FocusPosition => focusPosition;
         bool hasInitializedFocus;
         bool panDrag;
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
@@ -34,7 +33,6 @@ namespace Fbt.View
             hasInitializedFocus = true;
         }
 
-        // Created by ChatGPT/Codex: the menu and wheel update the same local preference.
         internal int DistancePercent
         {
             get => GameSettings.Current.CameraDistancePercent;
@@ -73,7 +71,6 @@ namespace Fbt.View
             playerInput = FindFirstObjectByType<PlayerInput>();
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
-            // Created by ChatGPT/Codex.
             normalRotation = transform.rotation;
             basePosition = offset * (DistancePercent / 100f);
             transform.position = basePosition;
@@ -148,9 +145,8 @@ namespace Fbt.View
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
 
-            // Created by ChatGPT/Codex: wheel input belongs to the combo's route while the flight is active.
             if (settings.WheelCameraZoom && combo?.Active != true && !localConsumedWheel
-                && !(playerInput?.ConsumedWheelThisFrame == true) && !(hud?.ConsumedWheelThisFrame == true) && mouse != null)
+                && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
                 float scroll = mouse.scroll.ReadValue().y;
@@ -189,7 +185,6 @@ namespace Fbt.View
                 panDrag = false;
             }
 
-            // Created by ChatGPT/Codex.
             if (own != null && follow)
             {
                 focusPosition = units.RouteCamera ?? own.position;
@@ -201,7 +196,6 @@ namespace Fbt.View
                     focusPosition += pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * Time.unscaledDeltaTime);
             }
 
-            // Created by ChatGPT/Codex: frame the actual arena through Unity's field of view and aspect ratio.
             bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
             if (cinematic)
             {
@@ -251,7 +245,6 @@ namespace Fbt.View
             transform.rotation = smooth > 0.0001f
                 ? Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
                 : normalRotation;
-            // Created by ChatGPT/Codex: paired airborne moves keep both participants in the ground-centred view.
             if (MapWorld.Current != null)
             {
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
@@ -266,7 +259,6 @@ namespace Fbt.View
 
             Vector3 renderFocus = MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
             renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
-            // Created by ChatGPT/Codex: every route endpoint recentres immediately, as Dota's camera anchor does.
             if (snapInitial || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag) { basePosition = renderFocus + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
             else basePosition = Vector3.SmoothDamp(basePosition, renderFocus + offset * (DistancePercent / 100f), ref velocity, smooth, Mathf.Infinity, camDt);
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
@@ -282,7 +274,8 @@ namespace Fbt.View
             }
             bool allowShake = settings.CameraShake && shakeRemaining > 0f;
             transform.position = allowShake ? basePosition + shakeOffset : basePosition;
-            MapWorld.Current?.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
+            if (MapWorld.Current != null)
+                MapWorld.Current.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
         }
 
         static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud)
@@ -296,7 +289,7 @@ namespace Fbt.View
                 if (kb.downArrowKey.isPressed) pan.z -= 1f;
             }
 
-            if (settings.EdgePan && Application.isFocused && mouse != null && hud?.IsPointerCaptured != true)
+            if (settings.EdgePan && Application.isFocused && mouse != null && (hud == null || !hud.IsPointerCaptured))
                 pan += ComputeEdgePan(mouse.position.ReadValue(), Screen.width, Screen.height, settings.EdgePanWidth);
             if (pan.sqrMagnitude > 1f) pan.Normalize();
             return pan;

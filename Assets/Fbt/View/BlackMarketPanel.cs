@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using Fbt.Core;
@@ -145,18 +144,11 @@ namespace Fbt.View
 
         public bool IsOpen { get; private set; }
 
-        public BlackMarketPanel(VisualElement root, GameNet net, GameObject audioHost)
+        public BlackMarketPanel(VisualElement root, GameNet net, AudioSource themeSource, AudioSource sfxSource)
         {
             this.net = net;
-            if (audioHost != null)
-            {
-                openThemeSource = audioHost.AddComponent<AudioSource>();
-                openThemeSource.spatialBlend = 0f;
-                openThemeSource.playOnAwake = false;
-                sfxSource = audioHost.AddComponent<AudioSource>();
-                sfxSource.spatialBlend = 0f;
-                sfxSource.playOnAwake = false;
-            }
+            openThemeSource = themeSource;
+            this.sfxSource = sfxSource;
 
             overlay = new VisualElement { name = "black-market-overlay" };
             overlay.style.position = Position.Absolute;
@@ -219,8 +211,10 @@ namespace Fbt.View
             closeBtn.style.alignItems = Align.Center;
             closeBtn.style.justifyContent = Justify.Center;
             var normalTex = LoadTex("main_menu");
-            var hoverTex = LoadTex("main_menu_hover") ?? normalTex;
-            var downTex = LoadTex("main_menu_down") ?? hoverTex;
+            var loadedHover = LoadTex("main_menu_hover");
+            var hoverTex = loadedHover != null ? loadedHover : normalTex;
+            var loadedDown = LoadTex("main_menu_down");
+            var downTex = loadedDown != null ? loadedDown : hoverTex;
             if (normalTex != null) closeBtn.style.backgroundImage = new StyleBackground(normalTex);
             closeBtn.RegisterCallback<PointerEnterEvent>(_ => { if (hoverTex != null) closeBtn.style.backgroundImage = new StyleBackground(hoverTex); });
             closeBtn.RegisterCallback<PointerLeaveEvent>(_ => { if (normalTex != null) closeBtn.style.backgroundImage = new StyleBackground(normalTex); });
@@ -364,7 +358,7 @@ namespace Fbt.View
             if (goldText != lastGoldText)
             {
                 lastGoldText = goldText;
-                SetBitmapText(goldContainer, CoinFont, goldText);
+                SetBitmapText(goldContainer, CoinFont, goldText, maxWidth: 114f);
             }
 
             int sec = bm.Open ? Mathf.Max(0, Mathf.CeilToInt(bm.Remaining - 0.001f)) : 0;
@@ -456,7 +450,7 @@ namespace Fbt.View
             if (tagBg != null) priceTag.style.backgroundImage = new StyleBackground(tagBg);
             if (leading) priceTag.style.unityBackgroundImageTintColor = new Color(0.44f, 1f, 0.44f, 1f);
             string priceStr = FormatMoney(lot.Price);
-            SetBitmapText(priceTag, TagFont, priceStr);
+            SetBitmapText(priceTag, TagFont, priceStr, maxWidth: 52f);
             slot.Add(priceTag);
 
             var entry = new SlotEntry
@@ -474,7 +468,7 @@ namespace Fbt.View
             if (open)
             {
                 var row = new VisualElement();
-                row.style.width = 69;
+                row.style.width = 73;
                 row.style.height = 17;
                 row.style.marginTop = 5;
                 row.style.flexDirection = FlexDirection.Row;
@@ -494,10 +488,11 @@ namespace Fbt.View
                 });
 
                 var offerTag = new VisualElement { pickingMode = PickingMode.Ignore };
-                offerTag.style.width = 41;
+                offerTag.style.width = 45;
                 offerTag.style.height = 17;
                 offerTag.style.marginLeft = 1;
                 offerTag.style.marginRight = 1;
+                offerTag.style.overflow = Overflow.Hidden;
                 offerTag.style.alignItems = Align.Center;
                 offerTag.style.justifyContent = Justify.Center;
                 if (tagBg != null) offerTag.style.backgroundImage = new StyleBackground(tagBg);
@@ -533,7 +528,7 @@ namespace Fbt.View
                     int offer = CurrentOffer(index, l);
                     if (offer > Budget(l, currentHero)) return;
                     PlaySfx("coin");
-                    net?.RequestBlackMarketBid(index, offer);
+                    if (net != null) net.RequestBlackMarketBid(index, offer);
                 });
             }
 
@@ -574,7 +569,7 @@ namespace Fbt.View
                 if (offerStr != entry.LastOfferText)
                 {
                     entry.LastOfferText = offerStr;
-                    SetBitmapText(entry.OfferTag, TagFont, offerStr);
+                    SetBitmapText(entry.OfferTag, TagFont, offerStr, maxWidth: 41f);
                 }
                 entry.MinusBtn.SetEnabled(offer - BlackMarketState.BidStep >= minBid);
                 entry.PlusBtn.SetEnabled(offer + BlackMarketState.BidStep <= budget);
@@ -624,7 +619,7 @@ namespace Fbt.View
             return el;
         }
 
-        static void SetBitmapText(VisualElement container, BitmapFont font, string text)
+        static void SetBitmapText(VisualElement container, BitmapFont font, string text, float maxWidth = 0f)
         {
             container.Clear();
             var row = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -632,6 +627,15 @@ namespace Fbt.View
             row.style.alignItems = Align.Center;
             row.style.justifyContent = Justify.Center;
             float scale = font.Scale;
+            if (maxWidth > 0f && !string.IsNullOrEmpty(text))
+            {
+                float rawAdvance = 0f;
+                for (int i = 0; i < text.Length; i++)
+                    if (font.Glyphs.TryGetValue(text[i], out var gm))
+                        rawAdvance += gm.Advance * scale;
+                if (rawAdvance > maxWidth)
+                    scale *= maxWidth / rawAdvance;
+            }
             row.style.height = font.Height * scale;
             for (int i = 0; i < text.Length; i++)
             {

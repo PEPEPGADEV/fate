@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -69,6 +68,8 @@ namespace Fbt.Core
             CastFxActive = false;
             base.OnCastInterrupted(sim, caster);
         }
+
+        internal override void CancelActive(Simulation sim, Unit caster) => CastFxActive = false;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -242,7 +243,9 @@ namespace Fbt.Core
             SummonEvent++;
         }
 
-        internal override void StepMaster(Simulation sim, Unit master, float masterDt, float heroDt)
+        internal override void CancelActive(Simulation sim, Unit caster) => Despawn(sim.GetUnit(HeraclesUnitId));
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (Stage == HeraclesStage.None) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
@@ -328,8 +331,8 @@ namespace Fbt.Core
                 float dmgBase = hero.Strength * PulseStrMultiplier;
                 foreach (var enemy in sim.Units)
                 {
-                    if (!enemy.IsTargetable || enemy.Team == hero.Team || enemy.IsProtected || enemy.IsComboProtected || enemy.IsDirectOnly) continue;
-                    var delta = enemy.Position - heracles.Position;
+                    if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
+                    var delta = sim.SeenPosition(hero, enemy) - heracles.Position;
                     if (delta.LengthSquared() > r2) continue;
                     sim.ApplyMagicalDamage(hero, enemy, dmgBase);
                     if (enemy.IsAlive && enemy.IsTargetable)
@@ -362,7 +365,7 @@ namespace Fbt.Core
             }
         }
 
-        internal override void FollowMasterMotion(Simulation sim, Unit master)
+        internal override void FollowAfterDashes(Simulation sim, Unit master)
         {
             if (Stage != HeraclesStage.Charge || !GrabOwned) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
@@ -399,8 +402,9 @@ namespace Fbt.Core
             float str = hero.Strength;
             foreach (var enemy in sim.Units)
             {
-                if (!enemy.IsTargetable || enemy.Team == hero.Team || enemy.IsProtected || enemy.IsComboProtected || enemy.IsDirectOnly) continue;
-                if (Vector2.DistanceSquared(enemy.Position, EndCenter) > r2) continue;
+                if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
+                var seenPos = Carried && enemy.Id == GrabbedUnitId ? enemy.Position : sim.SeenPosition(hero, enemy);
+                if (Vector2.DistanceSquared(seenPos, EndCenter) > r2) continue;
                 float mult = StrMultiplier + (Carried && enemy.Id == GrabbedUnitId ? GrabBonusStrMultiplier : 0f);
                 sim.ApplyMagicalDamage(hero, enemy, str * mult);
                 if (Carried && enemy.IsAlive && enemy.IsTargetable)

@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.IO;
 using System.Numerics;
@@ -140,7 +139,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1650f, caster.Position.X, 0.02f);
         }
 
-        // Created by ChatGPT/Codex.
         [TestCase(false)]
         [TestCase(true)]
         public void ChargedMissOrLethalLaunch_HasNoCircleOrLeakedLock(bool lethal)
@@ -156,7 +154,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, caster.LockRemaining);
         }
 
-        // Created by ChatGPT/Codex.
         [Test]
         public void KillingPrimaryDuringFinalDash_DoesNotSkipLaterCollateral()
         {

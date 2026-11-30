@@ -1,7 +1,5 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Fbt.View;
 using UnityEditor;
 using UnityEngine;
@@ -142,7 +140,7 @@ namespace Fbt.Tools
             // 5. Idempotently clamp OutskirtsPort ground under Ryuudou & lower park
             var outGround = BuildShapedOutskirtsGround(allMeshes);
 
-            SaveMeshLibrary(RyuudouMeshesPath, allMeshes.ToArray());
+            FuyukiDistrictUtils.SaveMeshLibrary(RyuudouMeshesPath, allMeshes.ToArray());
 
             // 6. Wire Relief, ArenaBase, OutskirtsPort, Trees, StreetLamps
             WireReliefPrefab(trimmedRelief, in arch, wallMat, copingMat, stepMat, ironMat);
@@ -151,7 +149,9 @@ namespace Fbt.Tools
                 darkGraniteMat, ironMat, waterMat, glowMat, soilMat, blossomMat);
             WireOutskirtsPrefab(outGround);
             UpdateRyuudouTrees();
-            UpdateRyuudouLights(arch.LightPositions);
+            FuyukiDistrictUtils.UpdateNightLights(
+                StreetLampsPrefabPath, "RyuudouTempleLights", "RyuudouLantern",
+                arch.LightPositions, 0f, new Color(1.0f, 0.80f, 0.48f, 1f), 7.5f, 4.2f);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -168,194 +168,7 @@ namespace Fbt.Tools
                 ("relief_18", Rect.MinMaxRect(-81.84f, 34.32f, -67.76f, 39.12f), BastionY),
                 ("relief_27", Rect.MinMaxRect(-81.84f, 39.12f, -67.76f, 56.00f), ParkY),
             };
-
-            List<(string key, Vector3[] verts)> origCache = LoadExistingOrigReliefCache(out var cacheIndex);
-            bool cacheDirty = false;
-
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
-            {
-                var meshByName = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-                foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
-                {
-                    if (mf.sharedMesh != null && mf.gameObject.name.StartsWith("relief_", StringComparison.Ordinal))
-                        meshByName[mf.gameObject.name] = mf.sharedMesh;
-                }
-
-                foreach (var (goName, box, fillY) in patchSpecs)
-                {
-                    if (!meshByName.TryGetValue(goName, out var mesh) || mesh == null)
-                        continue;
-
-                    if (!PatchChunkGridHoles(mesh, box, fillY))
-                        continue;
-
-                    if (origCache != null && cacheIndex.TryGetValue(goName, out int ci))
-                    {
-                        var oldOrig = origCache[ci].verts;
-                        var newVerts = mesh.vertices;
-                        if (newVerts.Length > oldOrig.Length)
-                        {
-                            var merged = new Vector3[newVerts.Length];
-                            Array.Copy(oldOrig, merged, oldOrig.Length);
-                            Array.Copy(newVerts, oldOrig.Length, merged, oldOrig.Length, newVerts.Length - oldOrig.Length);
-                            origCache[ci] = (goName, merged);
-                            cacheDirty = true;
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
-
-            if (cacheDirty && origCache != null)
-                WriteOrigReliefCache(origCache);
-        }
-
-        static List<(string key, Vector3[] verts)> LoadExistingOrigReliefCache(out Dictionary<string, int> indexByKey)
-        {
-            indexByKey = new Dictionary<string, int>(StringComparer.Ordinal);
-            string path = FuyukiStairsBuilder.OrigReliefCachePath;
-            if (!File.Exists(path)) return null;
-
-            try
-            {
-                using var br = new BinaryReader(File.OpenRead(path));
-                int count = br.ReadInt32();
-                if (count <= 0) return null;
-                var list = new List<(string key, Vector3[] verts)>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    string name = br.ReadString();
-                    int vCount = br.ReadInt32();
-                    var arr = new Vector3[vCount];
-                    for (int k = 0; k < vCount; k++)
-                        arr[k] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
-                    indexByKey[name] = i;
-                    list.Add((name, arr));
-                }
-                return list;
-            }
-            catch
-            {
-                indexByKey.Clear();
-                return null;
-            }
-        }
-
-        static void WriteOrigReliefCache(List<(string key, Vector3[] verts)> entries)
-        {
-            string path = FuyukiStairsBuilder.OrigReliefCachePath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? "Temp");
-            using var bw = new BinaryWriter(File.Create(path));
-            bw.Write(entries.Count);
-            foreach (var (key, v) in entries)
-            {
-                bw.Write(key);
-                bw.Write(v.Length);
-                for (int k = 0; k < v.Length; k++)
-                {
-                    bw.Write(v[k].x);
-                    bw.Write(v[k].y);
-                    bw.Write(v[k].z);
-                }
-            }
-        }
-
-        static bool PatchChunkGridHoles(Mesh mesh, Rect patchXZ, float fillY)
-        {
-            var verts = new List<Vector3>(mesh.vertices);
-            var tris = new List<int>(mesh.GetTriangles(0));
-            if (verts.Count == 0) return false;
-
-            float xMin = float.MaxValue, xMax = float.MinValue;
-            float zMin = float.MaxValue, zMax = float.MinValue;
-            foreach (var v in verts)
-            {
-                if (v.x < xMin) xMin = v.x;
-                if (v.x > xMax) xMax = v.x;
-                if (v.z < zMin) zMin = v.z;
-                if (v.z > zMax) zMax = v.z;
-            }
-            xMin = Mathf.Round(xMin * 100f) * 0.01f;
-            zMin = Mathf.Round(zMin * 100f) * 0.01f;
-            const float Step = 0.32f;
-            int nx = Mathf.RoundToInt((xMax - xMin) / Step) + 1;
-            int nz = Mathf.RoundToInt((zMax - zMin) / Step) + 1;
-
-            var gridIdx = new int[nx * nz];
-            Array.Fill(gridIdx, -1);
-            for (int i = 0; i < verts.Count; i++)
-            {
-                int ci = Mathf.Clamp(Mathf.RoundToInt((verts[i].x - xMin) / Step), 0, nx - 1);
-                int ri = Mathf.Clamp(Mathf.RoundToInt((verts[i].z - zMin) / Step), 0, nz - 1);
-                gridIdx[ri * nx + ci] = i;
-            }
-
-            var present = new HashSet<int>();
-            for (int t = 0; t + 2 < tris.Count; t += 3)
-            {
-                Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
-                int ci = Mathf.Clamp(Mathf.RoundToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - xMin) / Step), 0, nx - 2);
-                int ri = Mathf.Clamp(Mathf.RoundToInt((Mathf.Min(a.z, Mathf.Min(b.z, c.z)) - zMin) / Step), 0, nz - 2);
-                present.Add(ri * nx + ci);
-            }
-
-            int GetOrCreateVert(int ci, int ri)
-            {
-                int key = ri * nx + ci;
-                if (gridIdx[key] >= 0) return gridIdx[key];
-
-                float sumY = 0f;
-                int cnt = 0;
-                for (int r = Mathf.Max(0, ri - 3); r <= Mathf.Min(nz - 1, ri + 3); r++)
-                for (int c = Mathf.Max(0, ci - 3); c <= Mathf.Min(nx - 1, ci + 3); c++)
-                {
-                    int vi = gridIdx[r * nx + c];
-                    if (vi >= 0) { sumY += verts[vi].y; cnt++; }
-                }
-                float y = cnt > 0 ? sumY / cnt : fillY;
-                int newIdx = verts.Count;
-                verts.Add(new Vector3(xMin + ci * Step, y, zMin + ri * Step));
-                gridIdx[key] = newIdx;
-                return newIdx;
-            }
-
-            int addedCells = 0;
-            for (int ri = 0; ri < nz - 1; ri++)
-            {
-                float cz = zMin + (ri + 0.5f) * Step;
-                if (cz < patchXZ.yMin || cz > patchXZ.yMax) continue;
-                for (int ci = 0; ci < nx - 1; ci++)
-                {
-                    float cx = xMin + (ci + 0.5f) * Step;
-                    if (cx < patchXZ.xMin || cx > patchXZ.xMax) continue;
-                    int cellKey = ri * nx + ci;
-                    if (present.Contains(cellKey)) continue;
-
-                    int v00 = GetOrCreateVert(ci, ri);
-                    int v10 = GetOrCreateVert(ci + 1, ri);
-                    int v01 = GetOrCreateVert(ci, ri + 1);
-                    int v11 = GetOrCreateVert(ci + 1, ri + 1);
-
-                    tris.Add(v00); tris.Add(v01); tris.Add(v11);
-                    tris.Add(v00); tris.Add(v11); tris.Add(v10);
-                    addedCells++;
-                }
-            }
-
-            if (addedCells == 0) return false;
-
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
-            EditorUtility.SetDirty(mesh);
-            Debug.Log($"FuyukiRyuudouBuilder: patched {addedCells} missing grid cells in {mesh.name}.");
-            return true;
+            FuyukiDistrictUtils.PatchReliefChunks(ReliefPrefabPath, patchSpecs, averageNeighborY: true);
         }
 
         public static void ApplyReliefHeightShaping(float wx, float wz, ref float y)
@@ -436,53 +249,23 @@ namespace Fbt.Tools
             {
                 if (!origRelief.TryGetValue(goName, out var src) || src == null || !src.isReadable)
                     continue;
-                var m = TrimMeshOutsideRects(src, null, goName + "_ryuudou_trimmed", boxes);
+                var m = FuyukiDistrictUtils.TrimMeshOutsideRects(src, null, goName + "_ryuudou_trimmed", boxes);
                 trimmed[goName] = m;
                 allMeshes.Add(m);
             }
             return trimmed;
         }
 
-        static Dictionary<string, Mesh> LoadOriginalReliefMeshByGoName()
-        {
-            var result = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            var reliefAssetMeshes = LoadAssetMeshLookup(ReliefMeshesPath);
-
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
-            {
-                foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
-                {
-                    if (mf.sharedMesh == null) continue;
-                    if (AssetDatabase.GetAssetPath(mf.sharedMesh) == ReliefMeshesPath)
-                        result[mf.gameObject.name] = mf.sharedMesh;
-                }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
-
-            foreach (var m in reliefAssetMeshes.Values)
-            {
-                if (!result.ContainsKey("steps_0") && m.vertexCount == 2940 && m.bounds.min.y < 2.50f) result["steps_0"] = m;
-                else if (!result.ContainsKey("nosing_0") && m.vertexCount == 2940 && m.bounds.min.y >= 2.50f) result["nosing_0"] = m;
-                else if (!result.ContainsKey("kerbs_0") && m.vertexCount == 7026) result["kerbs_0"] = m;
-                else if (!result.ContainsKey("kerbs_1") && m.vertexCount == 7596) result["kerbs_1"] = m;
-                else if (!result.ContainsKey("walls_0") && m.vertexCount == 2640) result["walls_0"] = m;
-                else if (!result.ContainsKey("relief_45") && m.vertexCount == 168) result["relief_45"] = m;
-                else if (!result.ContainsKey("extra_stairs") && m.subMeshCount == 4) result["extra_stairs"] = m;
-            }
-            return result;
-        }
+        static Dictionary<string, Mesh> LoadOriginalReliefMeshByGoName() =>
+            FuyukiDistrictUtils.LoadOriginalReliefMeshByGoName(ReliefPrefabPath, ReliefMeshesPath);
 
         static Dictionary<string, Mesh> BuildTrimmedArenaMeshes(List<Mesh> allMeshes)
         {
-            var arenaLib = LoadAssetMeshLookup(ArenaMeshesPath);
-            var swLib = LoadAssetMeshLookup(SWParkMeshesPath);
-            var nwLib = LoadAssetMeshLookup(NWMeshesPath);
-            var srLib = LoadAssetMeshLookup(SouthRiverMeshesPath);
-            var seLib = LoadAssetMeshLookup(ChurchMeshesPath);
+            var arenaLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
+            var swLib = FuyukiDistrictUtils.LoadAssetMeshLookup(SWParkMeshesPath);
+            var nwLib = FuyukiDistrictUtils.LoadAssetMeshLookup(NWMeshesPath);
+            var srLib = FuyukiDistrictUtils.LoadAssetMeshLookup(SouthRiverMeshesPath);
+            var seLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ChurchMeshesPath);
 
             var trimmed = new Dictionary<string, Mesh>(StringComparer.Ordinal);
             var foliageBoxes = new[] { RyuudouFoliageTrimXZ, EmiyaGroveFoliageTrimXZ };
@@ -491,7 +274,7 @@ namespace Fbt.Tools
             try
             {
                 // Trim wooden cauldron rack out of o_ryuu4_0_52 (ArenaBase_m42)
-                var ryuu4 = FindChildByName(root.transform, "o_ryuu4_0_52");
+                var ryuu4 = FuyukiDistrictUtils.FindChildByName(root.transform, "o_ryuu4_0_52");
                 if (ryuu4 != null && ryuu4.TryGetComponent<MeshFilter>(out var r4mf))
                 {
                     if (arenaLib.TryGetValue("ArenaBase_m42", out var src42) && src42.isReadable)
@@ -515,10 +298,10 @@ namespace Fbt.Tools
 
                     Mesh src = ResolvePreRyuudouArenaMesh(n, mf.sharedMesh, swLib, nwLib, srLib, seLib, arenaLib);
                     if (src == null || !src.isReadable) continue;
-                    if (!HasTrianglesInRects(src, mf.transform, foliageBoxes)) continue;
+                    if (!FuyukiDistrictUtils.HasTrianglesInRects(src, mf.transform, foliageBoxes)) continue;
 
                     string outName = n + "__" + src.name + "_ryuudou_trimmed";
-                    var m = TrimMeshOutsideRects(src, mf.transform, outName, foliageBoxes);
+                    var m = FuyukiDistrictUtils.TrimMeshOutsideRects(src, mf.transform, outName, foliageBoxes);
                     trimmed[n] = m;
                     allMeshes.Add(m);
                 }
@@ -596,8 +379,8 @@ namespace Fbt.Tools
 
         static Mesh BuildShapedOutskirtsGround(List<Mesh> allMeshes)
         {
-            var srLib = LoadAssetMeshLookup(SouthRiverMeshesPath);
-            var outLib = LoadAssetMeshLookup(OutskirtsMeshesPath);
+            var srLib = FuyukiDistrictUtils.LoadAssetMeshLookup(SouthRiverMeshesPath);
+            var outLib = FuyukiDistrictUtils.LoadAssetMeshLookup(OutskirtsMeshesPath);
             Mesh src = srLib.TryGetValue("OutskirtsPort_m532_sr_shaped", out var srMesh)
                 ? srMesh : (outLib.TryGetValue("OutskirtsPort_m532", out var origMesh) ? origMesh : null);
             if (src == null || !src.isReadable) return null;

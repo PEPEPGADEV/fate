@@ -71,107 +71,58 @@ namespace Fbt.View
 
         VisualElement CreateSlotBindRow(int slot)
         {
-            var card = new VisualElement();
-            card.AddToClassList("settings-card");
-
-            var texts = new VisualElement();
-            texts.AddToClassList("settings-card-texts");
-            var label = new Label(GameSettings.GetSlotLabel(slot));
-            label.AddToClassList("settings-card-title");
-            texts.Add(label);
-            card.Add(texts);
-
-            var controls = new VisualElement();
-            controls.AddToClassList("keys-row-controls");
-
-            var btn = CreateBindButton(
+            var row = CreateCastBindRow(
+                GameSettings.GetSlotLabel(slot),
                 settings.GetSlotBind(slot).FormatDisplay(),
-                onLeft: () => StartSlotCapture(slot),
-                onRight: () => ClearSlotBind(slot));
+                () => StartSlotCapture(slot),
+                () => ClearSlotBind(slot),
+                settings.GetRawSlotCastMode(slot),
+                m => settings.SetCastMode(slot, m),
+                out var btn);
             slotBindButtons[slot] = btn;
-            controls.Add(btn);
-
-            int castIdx = Mathf.Max(0, Array.IndexOf(SlotCastModes, settings.GetRawSlotCastMode(slot)));
-            var mode = new DropdownField(SlotCastLabels, castIdx);
-            mode.AddToClassList("settings-dropdown");
-            mode.AddToClassList("cast-dropdown");
-            mode.RegisterValueChangedCallback(_ =>
-            {
-                if (mode.index >= 0 && mode.index < SlotCastModes.Length)
-                {
-                    GameAudioManager.PlayUiClick();
-                    settings.SetCastMode(slot, SlotCastModes[mode.index]);
-                }
-            });
-            controls.Add(mode);
-
-            card.Add(controls);
-            return card;
+            return row;
         }
 
         VisualElement CreateItemBindRow(int slot)
         {
-            var card = new VisualElement();
-            card.AddToClassList("settings-card");
-
-            var texts = new VisualElement();
-            texts.AddToClassList("settings-card-texts");
-            var label = new Label(GameSettings.GetItemSlotLabel(slot));
-            label.AddToClassList("settings-card-title");
-            texts.Add(label);
-            card.Add(texts);
-
-            var controls = new VisualElement();
-            controls.AddToClassList("keys-row-controls");
-
-            var btn = CreateBindButton(
+            var row = CreateCastBindRow(
+                GameSettings.GetItemSlotLabel(slot),
                 settings.GetItemBind(slot).FormatDisplay(),
-                onLeft: () => StartItemCapture(slot),
-                onRight: () => ClearItemBind(slot));
+                () => StartItemCapture(slot),
+                () => ClearItemBind(slot),
+                settings.GetRawItemCastMode(slot),
+                m => settings.SetItemCastMode(slot, m),
+                out var btn);
             itemBindButtons[slot] = btn;
-            controls.Add(btn);
-
-            int castIdx = Mathf.Max(0, Array.IndexOf(SlotCastModes, settings.GetRawItemCastMode(slot)));
-            var mode = new DropdownField(SlotCastLabels, castIdx);
-            mode.AddToClassList("settings-dropdown");
-            mode.AddToClassList("cast-dropdown");
-            mode.RegisterValueChangedCallback(_ =>
-            {
-                if (mode.index >= 0 && mode.index < SlotCastModes.Length)
-                {
-                    GameAudioManager.PlayUiClick();
-                    settings.SetItemCastMode(slot, SlotCastModes[mode.index]);
-                }
-            });
-            controls.Add(mode);
-
-            card.Add(controls);
-            return card;
+            return row;
         }
 
         VisualElement CreateAttackMoveRow()
         {
-            var card = new VisualElement();
-            card.AddToClassList("settings-card");
+            var row = CreateCastBindRow(
+                GameSettings.GetActionLabel(ActionBinding.AttackMove),
+                settings.GetActionBind(ActionBinding.AttackMove).FormatDisplay(),
+                () => StartActionCapture(ActionBinding.AttackMove),
+                () => ClearActionBind(ActionBinding.AttackMove),
+                settings.AttackMoveCastMode,
+                m => settings.AttackMoveCastMode = m,
+                out var btn);
+            actionBindButtons[ActionBinding.AttackMove] = btn;
+            return row;
+        }
 
-            var texts = new VisualElement();
-            texts.AddToClassList("settings-card-texts");
-            var label = new Label(GameSettings.GetActionLabel(ActionBinding.AttackMove));
-            label.AddToClassList("settings-card-title");
-            texts.Add(label);
-            card.Add(texts);
-
+        VisualElement CreateCastBindRow(
+            string title, string bindText, Action onLeft, Action onRight,
+            CastMode currentMode, Action<CastMode> onModeChanged, out Button bindBtn)
+        {
+            var card = CreateBindCard(title);
             var controls = new VisualElement();
             controls.AddToClassList("keys-row-controls");
 
-            var btn = CreateBindButton(
-                settings.GetActionBind(ActionBinding.AttackMove).FormatDisplay(),
-                onLeft: () => StartActionCapture(ActionBinding.AttackMove),
-                onRight: () => ClearActionBind(ActionBinding.AttackMove));
-            actionBindButtons[ActionBinding.AttackMove] = btn;
-            controls.Add(btn);
+            bindBtn = CreateBindButton(bindText, onLeft, onRight);
+            controls.Add(bindBtn);
 
-            int castIdx = Mathf.Max(0, Array.IndexOf(SlotCastModes, settings.AttackMoveCastMode));
+            int castIdx = Mathf.Max(0, Array.IndexOf(SlotCastModes, currentMode));
             var mode = new DropdownField(SlotCastLabels, castIdx);
             mode.AddToClassList("settings-dropdown");
             mode.AddToClassList("cast-dropdown");
@@ -180,34 +131,36 @@ namespace Fbt.View
                 if (mode.index >= 0 && mode.index < SlotCastModes.Length)
                 {
                     GameAudioManager.PlayUiClick();
-                    settings.AttackMoveCastMode = SlotCastModes[mode.index];
+                    onModeChanged(SlotCastModes[mode.index]);
                 }
             });
             controls.Add(mode);
-
             card.Add(controls);
             return card;
         }
 
         VisualElement CreateActionBindRow(ActionBinding action)
         {
-            var card = new VisualElement();
-            card.AddToClassList("settings-card");
-
-            var texts = new VisualElement();
-            texts.AddToClassList("settings-card-texts");
-            var label = new Label(GameSettings.GetActionLabel(action));
-            label.AddToClassList("settings-card-title");
-            texts.Add(label);
-            card.Add(texts);
-
+            var card = CreateBindCard(GameSettings.GetActionLabel(action));
             var btn = CreateBindButton(
                 settings.GetActionBind(action).FormatDisplay(),
                 onLeft: () => StartActionCapture(action),
                 onRight: () => ClearActionBind(action));
             actionBindButtons[action] = btn;
             card.Add(btn);
+            return card;
+        }
 
+        static VisualElement CreateBindCard(string title)
+        {
+            var card = new VisualElement();
+            card.AddToClassList("settings-card");
+            var texts = new VisualElement();
+            texts.AddToClassList("settings-card-texts");
+            var label = new Label(title);
+            label.AddToClassList("settings-card-title");
+            texts.Add(label);
+            card.Add(texts);
             return card;
         }
 

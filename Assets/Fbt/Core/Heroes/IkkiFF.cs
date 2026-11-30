@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,7 +25,7 @@ namespace Fbt.Core
         public float MissStunDuration { get; set; }
         public BoostDashStage Stage { get; private set; }
         public float HoldRemaining { get; private set; }
-        // Created by ChatGPT/Codex: successful contacts survive dash completion for positional impact audio.
+        // Successful contacts survive dash completion for positional impact audio.
         readonly List<int> hitTargetIds = new List<int>();
         public IReadOnlyList<int> HitTargetIds => hitTargetIds;
         public bool Hit => hitTargetIds.Count > 0;
@@ -65,11 +64,7 @@ namespace Fbt.Core
         {
             // An instant cast can be countered by T before Execute; its new lock is then removed immediately.
             if (caster.IsStunned) return;
-            // Use double here so a finite aim point cannot overflow while being normalized.
-            double x = (double)target.Point.X - caster.Position.X;
-            double y = (double)target.Point.Y - caster.Position.Y;
-            double length = Math.Sqrt(x * x + y * y);
-            Direction = length < 0.001 ? IkkiCommon.Forward(caster) : new Vector2((float)(x / length), (float)(y / length));
+            Direction = Simulation.SafeDirection(caster.Position, target.Point, IkkiCommon.Forward(caster), out _);
             Stage = BoostDashStage.Windup; HoldRemaining = 0f;
             caster.LockRemaining = WindupDuration;
             float distance = (WindupStartSpeed + WindupEndSpeed) * 0.5f * WindupDuration;
@@ -158,6 +153,13 @@ namespace Fbt.Core
 
         internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
         internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup;
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepHold(caster, dt);
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepOrders(sim, caster);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (!subTick && Stage == BoostDashStage.Hold && Hit) Cancel(caster);
+        }
+        internal override void CancelActive(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -190,11 +192,9 @@ namespace Fbt.Core
         {
             w.Write((byte)Stage); w.Write(HoldRemaining); w.Write(SequenceId); w.Write(StrikeEvent);
             w.Write(Direction.X); w.Write(Direction.Y); w.Write(StrikeOrigin.X); w.Write(StrikeOrigin.Y); w.Write(StrikeClockScale);
-            // Created by ChatGPT/Codex: each contact carries its victim through snapshots, even after the dash ends.
-            w.Write(hitTargetIds.Count);
-            foreach (int id in hitTargetIds) w.Write(id);
+            Simulation.WriteTargetIds(w, hitTargetIds);
             w.Write((byte)buffered.Count);
-            foreach (var o in buffered) { w.Write((byte)o.Kind); w.Write(o.AbilityIndex); w.Write(o.Point.X); w.Write(o.Point.Y); w.Write(o.TargetUnitId); w.Write(o.Angle); }
+            foreach (var o in buffered) Simulation.WriteBufferedOrder(w, o);
         }
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
@@ -207,32 +207,12 @@ namespace Fbt.Core
                 || !(Direction.LengthSquared() > 0.99f && Direction.LengthSquared() < 1.01f)
                 || float.IsNaN(StrikeOrigin.X) || float.IsInfinity(StrikeOrigin.X) || float.IsNaN(StrikeOrigin.Y) || float.IsInfinity(StrikeOrigin.Y)
                 || !(StrikeClockScale > 0f) || float.IsInfinity(StrikeClockScale)) throw new InvalidDataException("Bad boost dash sequence.");
-            // Created by ChatGPT/Codex: blocks are not hits and a contact can only occur once per victim.
-            hitTargetIds.Clear();
-            int hitCount = r.ReadInt32();
-            if (hitCount < 0 || hitCount >= sim.Units.Count || (StrikeEvent == 0 && hitCount != 0))
-                throw new InvalidDataException("Bad boost dash hit count.");
-            for (int i = 0; i < hitCount; i++)
-            {
-                int id = r.ReadInt32();
-                if (id == caster.Id || sim.GetUnit(id) == null || hitTargetIds.Contains(id))
-                    throw new InvalidDataException("Bad boost dash victim.");
-                hitTargetIds.Add(id);
-            }
+            Simulation.ReadTargetIds(r, sim, hitTargetIds, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad boost dash victim.");
+            if (StrikeEvent == 0 && hitTargetIds.Count != 0) throw new InvalidDataException("Bad boost dash hit count.");
             buffered.Clear(); int count = r.ReadByte();
             if (count > 2) throw new InvalidDataException("Bad boost dash order queue.");
             for (int i = 0; i < count; i++)
-            {
-                var kind = (OrderKind)r.ReadByte(); int ability = r.ReadInt32();
-                var point = new Vector2(r.ReadSingle(), r.ReadSingle()); int target = r.ReadInt32();
-                // Created by ChatGPT/Codex.
-                float angle = r.ReadSingle();
-                if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
-                    || float.IsNaN(point.X) || float.IsInfinity(point.X) || float.IsNaN(point.Y) || float.IsInfinity(point.Y)
-                    || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || caster.Abilities[ability].IsPassive))
-                    || !float.IsFinite(angle) || (target != -1 && sim.GetUnit(target) == null)) throw new InvalidDataException("Bad buffered boost dash order.");
-                buffered.Add(new Order(kind, point, ability, target, angle));
-            }
+                buffered.Add(Simulation.ReadBufferedOrder(r, sim, caster, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered boost dash order."));
         }
         internal void ValidateState(Unit caster)
         {

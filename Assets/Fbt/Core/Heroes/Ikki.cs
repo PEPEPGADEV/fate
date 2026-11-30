@@ -308,7 +308,6 @@ namespace Fbt.Core
         }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            // Created by ChatGPT/Codex: a hidden recast cannot bypass the open book through a raw order.
             Marker != null && IkkiR.Of(caster)?.Open != true && sim.ProjectileOf(caster, Marker) != null;
 
         public override float CastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedStrikeTime : CastTime;
@@ -352,8 +351,7 @@ namespace Fbt.Core
             int level = IkkiCommon.Level(caster, CombatLevel);
             foreach (var u in sim.Units)
             {
-                // Created by ChatGPT/Codex: book W ignores area strikes.
-                if (!u.IsTargetable || u.IsProtected || u.Team == caster.Team || u.IsDirectOnly) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                 // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
@@ -388,7 +386,6 @@ namespace Fbt.Core
         public float TeleportRange { get; set; }
         public float TeleportCooldown { get; set; }
         public bool Used { get; internal set; }
-        // Created by ChatGPT/Codex: F's second press uses its own cooldown while the buff lasts.
         public IkkiFF Dash { get; internal set; }
 
         public static IkkiF Of(Unit unit) =>
@@ -403,6 +400,7 @@ namespace Fbt.Core
         public bool IsAvailable(bool wtf) => !Used || wtf;
         protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(sim.Wtf);
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
+        internal override void ResetRoundUsage() => Used = false;
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             IkkiCommon.Boosted(caster) && Dash != null && (!sim.Rounds.Enabled || caster.HasItem(ItemId.IkkiRelic)) ? Dash : this;
 
@@ -446,6 +444,7 @@ namespace Fbt.Core
         IkkiF Boost => (IkkiF)Parent.Abilities[SourceAbility];
         public override float AgilityBonus => Boost.EffectiveBonusAgility(Parent);
         public override float MoveSpeedAbsolute => Boost.MoveSpeed;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
         public int LevelBonus => Boost.LevelBonus;
         public bool BlinkReady => Remaining <= BlinkReadyAt;
         public float TotalDuration => Boost.EffectiveDuration(Parent);
@@ -463,7 +462,6 @@ namespace Fbt.Core
         internal bool TryBlink(Simulation sim, Vector2 point)
         {
             if (!BlinkReady || !Simulation.TryDirection(Parent.Position, point, out var direction, out double distance)) return false;
-            // Created by ChatGPT/Codex.
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);
             var dest = Parent.Position + direction * (float)Math.Min(distance, Boost.TeleportRange);
@@ -503,7 +501,7 @@ namespace Fbt.Core
     /// <summary>ikki_common.lua: the Q/W strike sector and hit, and Combat Boost's LVL.</summary>
     static class IkkiCommon
     {
-        public static Vector2 Forward(Unit u) => u.Facing.LengthSquared() > 1e-12f ? Vector2.Normalize(u.Facing) : Vector2.UnitX;
+        public static Vector2 Forward(Unit u) => Simulation.SafeForward(u);
 
         public static bool Boosted(Unit u) => CombatBoostModifier.Of(u) != null;
 
@@ -514,19 +512,23 @@ namespace Fbt.Core
             return Simulation.BoostCombatLevel(caster, v);
         }
 
+        static readonly List<Unit> sharedStrikeTargets = new List<Unit>(8);
+
         /// <summary>
         /// ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary
         /// included), where the caster's player saw them (<see cref="Simulation.SeenPosition"/>).
         /// </summary>
         public static List<Unit> StrikeTargets(Simulation sim, Unit caster, float radius, float angle, bool bothTeams)
         {
-            var result = new List<Unit>();
+            var result = sharedStrikeTargets;
+            result.Clear();
             var forward = Forward(caster);
             float minDot = MathF.Cos(angle * MathF.PI / 360f);
             foreach (var u in sim.Units)
             {
-                // Created by ChatGPT/Codex: book W ignores area strikes.
-                if (u == caster || !u.IsTargetable || u.IsProtected || u.IsDirectOnly || u.IsComboProtected || (!bothTeams && u.Team == caster.Team)) continue;
+                if (bothTeams ? (u == caster || !u.IsTargetable || u.IsProtected || u.IsDirectOnly || u.IsComboProtected)
+                              : !sim.CanHitEnemy(caster, u, isDirect: false))
+                    continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
                 if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);

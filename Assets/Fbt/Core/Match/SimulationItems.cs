@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Numerics;
 
@@ -192,11 +191,7 @@ namespace Fbt.Core
             for (int i = 0; i < hero.abilities.Count; i++)
             {
                 var a = hero.abilities[i];
-                if (upgraded)
-                {
-                    if (a is IkkiF f) f.Used = false;
-                    else if (a is ZenitsuD d) d.Used = false;
-                }
+                if (upgraded) a.ResetRoundUsage();
                 if (!upgraded && a.IsCombo) continue;
                 if (a.CooldownRemaining > 0f)
                 {
@@ -235,11 +230,10 @@ namespace Fbt.Core
         bool ExecutePigBrick(Unit hero, int slot, int targetUnitId)
         {
             var target = GetUnit(targetUnitId);
-            if (target == null || !target.IsTargetable || target.Team == hero.Team
-                || target.IsComboProtected || target.IsProtected || !IsVisibleToTeam(target, hero.Team))
+            if (!CanHitEnemy(hero, target, isDirect: true) || !IsVisibleToTeam(target, hero.Team))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
-            if (Vector2.DistanceSquared(hero.Position, target.Position) > range * range)
+            if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, target)) > range * range)
                 return false;
 
             BreakInvisForItem(hero);
@@ -309,8 +303,9 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!u.IsTargetable || u.IsComboProtected) continue;
-                    float d2 = Vector2.DistanceSquared(u.Position, p.Position);
+                    if (!u.IsTargetable || u.IsComboProtected || u.IsDirectOnly) continue;
+                    var uPos = source != null && !p.Parried && u.Team != source.Team ? SeenPosition(source, u) : u.Position;
+                    float d2 = Vector2.DistanceSquared(uPos, p.Position);
                     if (d2 > r2) continue;
                     float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
                     if (falloff <= 0f) continue;
@@ -373,7 +368,7 @@ namespace Fbt.Core
             }
         }
 
-        void ActivateVanishHide(Unit hero, VanishStepModifier vanish)
+        internal void ActivateVanishHide(Unit hero, VanishStepModifier vanish)
         {
             vanish.Hidden = true;
             vanish.Remaining = vanish.HideDuration;
@@ -429,7 +424,7 @@ namespace Fbt.Core
             }
         }
 
-        void ExecuteReactionCharm(Unit parent, ReactionCharmModifier charm)
+        internal void ExecuteReactionCharm(Unit parent, ReactionCharmModifier charm)
         {
             if (!IsAuthority || !parent.IsAlive) return;
             Dispel(parent, strong: false, buffs: false, debuffs: true);
@@ -445,8 +440,8 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var enemy = units[i];
-                        if (!enemy.IsTargetable || enemy.Team == parent.Team || enemy.IsComboProtected || enemy.IsProtected) continue;
-                        if (Vector2.DistanceSquared(enemy.Position, parent.Position) <= r2)
+                        if (!CanHitEnemy(parent, enemy, isDirect: false)) continue;
+                        if (Vector2.DistanceSquared(SeenPosition(parent, enemy), parent.Position) <= r2)
                             ApplyModifier<StunModifier>(enemy, parent, stun);
                     }
                     break;
@@ -505,20 +500,7 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DanteClock);
         }
 
-        void StepDeadDanteClock(Unit unit)
-        {
-            var dante = DanteClockModifier.Of(unit);
-            if (dante == null) return;
-            float dt = TickDt * unit.TimeScale;
-            dante.Remaining -= dt;
-            if (dante.Remaining <= Epsilon)
-            {
-                unit.modifiers.Remove(dante);
-                FinishDanteClock(unit, dante);
-            }
-        }
-
-        void FinishDanteClock(Unit hero, DanteClockModifier dante)
+        internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
         {
             hero.RoundRevivePending = false;
             if (!IsAuthority) return;
@@ -581,8 +563,9 @@ namespace Fbt.Core
                     u.MaxHealth = maxHp;
                     u.Health = maxHp;
                     u.Position = pos;
-                    u.LastTeleportTick = Tick;
                     u.modifiers.Clear();
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.LastTeleportTick = Tick;
                     return u;
                 }
             }
@@ -605,8 +588,9 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!IsValidAttackTarget(hero, u) || !IsVisibleToTeam(u, hero.Team)) continue;
-                float dPoint = Vector2.DistanceSquared(u.Position, point);
-                float dSelf = Vector2.DistanceSquared(u.Position, hero.Position);
+                var seen = SeenPosition(hero, u);
+                float dPoint = Vector2.DistanceSquared(seen, point);
+                float dSelf = Vector2.DistanceSquared(seen, hero.Position);
                 if (dPoint > bestDistSq && dSelf > WardAttackRange * WardAttackRange) continue;
                 float score = Math.Min(dPoint, dSelf);
                 if (score < bestDistSq)
@@ -623,11 +607,11 @@ namespace Fbt.Core
             if (Paused || Rounds.InBuyPhase) return false;
             if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
                 return false;
-            CancelBookW(hero);
+            CancelDashOnOrder(hero);
             if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
                 CancelCast(hero, startCooldown: false);
-            else
-                ZenitsuF.Of(hero)?.CancelCharge(this, hero);
+            else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
+                CancelCast(hero, startCooldown: true);
             if (!CanAct(hero)) return false;
 
             if (hero.AttackWardId == target.Id && hero.AttackSwingRemaining > 0f)
@@ -635,10 +619,11 @@ namespace Fbt.Core
 
             hero.AttackWardId = target.Id;
             hero.AttackSwingRemaining = 0f;
-            if (Vector2.DistanceSquared(hero.Position, target.Position) <= WardAttackRange * WardAttackRange)
+            var seen = SeenPosition(hero, target);
+            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
             {
                 hero.MoveTarget = null;
-                Face(hero, target.Position - hero.Position, instant: false);
+                Face(hero, seen - hero.Position, instant: false);
                 TryBeginOrStrikeTarget(hero, target);
                 return true;
             }
@@ -659,24 +644,25 @@ namespace Fbt.Core
                 hero.AttackSwingRemaining = 0f;
                 return false;
             }
+            var seen = SeenPosition(hero, target);
             if (hero.AttackSwingRemaining > 0f)
             {
                 hero.MoveTarget = null;
-                Face(hero, target.Position - hero.Position, instant: false);
+                Face(hero, seen - hero.Position, instant: false);
                 hero.AttackSwingRemaining = Math.Max(0f, hero.AttackSwingRemaining - dt);
                 if (hero.AttackSwingRemaining <= Epsilon)
                 {
                     hero.AttackSwingRemaining = 0f;
                     float landRange = WardAttackRange + 60f;
-                    if (Vector2.DistanceSquared(hero.Position, target.Position) <= landRange * landRange)
+                    if (Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange)
                         LandHeroAttack(hero, target);
                 }
                 return true;
             }
-            if (Vector2.DistanceSquared(hero.Position, target.Position) <= WardAttackRange * WardAttackRange)
+            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
             {
                 hero.MoveTarget = null;
-                Face(hero, target.Position - hero.Position, instant: false);
+                Face(hero, seen - hero.Position, instant: false);
                 TryBeginOrStrikeTarget(hero, target);
                 return true;
             }
@@ -771,11 +757,12 @@ namespace Fbt.Core
                     u.MoveSpeed = 0f;
                     u.BaseTimeScale = 1f;
                     u.Position = pos;
-                    u.LastTeleportTick = Tick;
                     u.modifiers.Clear();
                     u.Dash = null;
                     u.Knockback = null;
                     u.MoveTarget = null;
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.LastTeleportTick = Tick;
                     for (int a = 0; a < u.abilities.Count; a++) u.abilities[a].ResetSnapshotState();
                     SyncTimeScales();
                     return u;

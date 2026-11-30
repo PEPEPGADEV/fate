@@ -49,6 +49,17 @@ namespace Fbt.View
 
         static Texture2D[] textures;
         static int appliedState = -1;
+#if UNITY_EDITOR
+        static bool reloadHooked;
+        static void DisposeEditorTextures()
+        {
+            appliedState = -1;
+            if (textures == null) return;
+            for (int i = 0; i < textures.Length; i++)
+                if (textures[i] != null) Object.DestroyImmediate(textures[i]);
+            textures = null;
+        }
+#endif
 
         internal static CursorState ResolveState(
             bool overWorld,
@@ -94,6 +105,13 @@ namespace Fbt.View
         static void EnsureTextures()
         {
             if (textures != null && textures[0] != null) return;
+#if UNITY_EDITOR
+            if (!reloadHooked)
+            {
+                reloadHooked = true;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeEditorTextures;
+            }
+#endif
             textures = new Texture2D[StateCount];
 
             // Default: Fate ivory-gold metallic gauntlet pointer.

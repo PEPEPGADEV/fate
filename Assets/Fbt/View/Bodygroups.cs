@@ -10,7 +10,7 @@ namespace Fbt.View
         static readonly Dictionary<AnimationClip, AnimationEvent[]> cachedEvents = new Dictionary<AnimationClip, AnimationEvent[]>();
 
         readonly HashSet<Renderer> hiddenNodes = new HashSet<Renderer>();
-        // Created by ChatGPT/Codex: FBX bodygroups may name either the GameObject or its sharedMesh (with or without ModelDoc's _meshXXXX suffix).
+        // FBX bodygroups may name either the GameObject or its sharedMesh (with or without ModelDoc's _meshXXXX suffix).
         readonly Dictionary<string, Renderer> byName = new Dictionary<string, Renderer>();
         bool meshHidden;
 
@@ -71,7 +71,8 @@ namespace Fbt.View
                 string stripped = VmdlModel.StripMeshSuffix(nodeName);
                 if (!byName.TryGetValue(stripped, out r) || r == null)
                 {
-                    var node = transform.Find(nodeName) ?? (stripped != nodeName ? transform.Find(stripped) : null);
+                    var node = transform.Find(nodeName);
+                    if (node == null && stripped != nodeName) node = transform.Find(stripped);
                     if (node == null || !node.TryGetComponent(out r)) return;
                 }
                 byName[nodeName] = r;

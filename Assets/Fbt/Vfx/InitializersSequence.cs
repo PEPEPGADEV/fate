@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 
 namespace Fbt.Vfx
@@ -36,39 +35,11 @@ namespace Fbt.Vfx
         public override ulong WrittenFields => Mask(attribute) | Mask(Field.LifeDuration)
             | (attribute == Field.Position ? Mask(Field.PositionPrevious) : 0) | (setNormal ? Mask(normalAttribute) : 0);
 
-        /// <summary>A ray against the ground heightfield (z = 0 fallback); lifts slightly-submerged slope points onto GroundHeight.</summary>
-        internal static bool TraceGround(Func<float, float, float> lookup, Vector3 start, Vector3 end, out float fraction)
-        {
-            fraction = 1f;
-            float gs = lookup != null ? lookup(start.X, start.Y) : 0f;
-            float ge = lookup != null ? lookup(end.X, end.Y) : 0f;
-            if (end.Z > ge) return false;
-            if (start.Z <= gs)
-            {
-                float span = start.Z - end.Z;
-                if (lookup == null || span <= 1e-6f || gs - start.Z > span) return false;
-                fraction = (start.Z - gs) / span;
-                return true;
-            }
-            float d0 = start.Z - gs;
-            float d1 = ge - end.Z;
-            fraction = d0 / MathF.Max(d0 + d1, 1e-6f);
-            return true;
-        }
-
-        internal static Vector3 GroundNormal(Func<float, float, float> lookup, float x, float y)
-        {
-            const float eps = 8f;
-            float hx = lookup(x + eps, y) - lookup(x - eps, y);
-            float hy = lookup(x, y + eps) - lookup(x, y - eps);
-            return Vector3.Normalize(new Vector3(-hx, -hy, 2f * eps));
-        }
-
         public override void Initialize(ParticleSystem s, int first)
         {
             var b = s.Particles;
             if (!Fields.IsVector(attribute)) return;
-            var direction = Init.SafeNormalize(traceDir.Eval(s, first));
+            var direction = PMath.SafeNormalize(traceDir.Eval(s, first));
             var lookup = s.GroundHeight;
             var life = b.Floats(Field.LifeDuration);
             var radius = b.Floats(Field.Radius);
@@ -83,7 +54,7 @@ namespace Fbt.Vfx
                 float length = maxTraceLength.Eval(s, i);
                 var start = value - direction * StartBackoff;
                 var end = start + direction * length;
-                bool hit = TraceGround(lookup, start, end, out float fraction);
+                bool hit = PMath.TraceGround(lookup, start, end, out float fraction, liftSubmerged: true);
                 var hitNormal = hit ? Vector3.UnitZ : Vector3.Zero;
                 if (!hit)
                 {
@@ -98,7 +69,7 @@ namespace Fbt.Vfx
                 else if (normals != null && lookup != null)
                 {
                     var hitPos = start + direction * (length * fraction);
-                    hitNormal = GroundNormal(lookup, hitPos.X, hitPos.Y);
+                    hitNormal = PMath.GroundNormal(lookup, hitPos.X, hitPos.Y);
                 }
                 if (offsetByRadius != 0f) pullBack += offsetByRadius * radius[i];
                 if (preserveOffsetCp > -1) pullBack += start.Z - preservedHeight;
@@ -146,7 +117,6 @@ namespace Fbt.Vfx
             bool anyInverted = absValInv != Vector3.Zero;
             for (int i = first; i < b.Count; i++)
             {
-                // The noise coordinate is spatial (creation position) plus a time term.
                 var sample = (pos[i] + offsetLoc.Eval(s, i)) * noiseScaleLoc.Eval(s, i) + new Vector3((created[i] + offset.Eval(s, i)) * noiseScale.Eval(s, i));
                 var noise = Noise.Value3DVector(sample);
                 Vector3 min = outputMin.Eval(s, i), max = outputMax.Eval(s, i);
@@ -159,7 +129,6 @@ namespace Fbt.Vfx
             }
         }
 
-        /// <summary>VRF MapComponent, the per-particle path.</summary>
         static float Map(float noise, bool absolute, bool inverted, bool anyInverted, float min, float max)
         {
             float value = absolute ? MathF.Abs(noise) : noise;
@@ -169,18 +138,104 @@ namespace Fbt.Vfx
         }
     }
 
+    sealed class CreationNoise : Initializer
+    {
+        readonly Field field;
+        readonly bool absolute, inverted;
+        readonly float offset, min, max, timeScale, spaceScale, worldScale;
+        readonly Vector3 spaceOffset;
+
+        public CreationNoise(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            absolute = kv.Bool("m_bAbsVal");
+            inverted = kv.Bool("m_bAbsValInv");
+            offset = kv.Float("m_flOffset");
+            min = kv.Float("m_flOutputMin");
+            max = kv.Float("m_flOutputMax", 1f);
+            timeScale = kv.Float("m_flNoiseScale", 0.1f);
+            spaceScale = kv.Float("m_flNoiseScaleLoc", 0.001f);
+            worldScale = kv.Float("m_flWorldTimeScale");
+            spaceOffset = kv.Vec("m_vecOffsetLoc");
+        }
+
+        public override ulong WrittenFields => Mask(field);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(field)) return;
+            var b = s.Particles;
+            var values = b.Floats(field);
+            var pos = b.Vectors(Field.Position);
+            var times = b.Floats(Field.CreationTime);
+            float a = Fields.IsAngle(field) ? PMath.Deg(min) : min;
+            float z = Fields.IsAngle(field) ? PMath.Deg(max) : max;
+            for (int i = first; i < b.Count; i++)
+            {
+                // shortcut: simulated collection time substitutes world time; upgrade with a shared VFX world clock.
+                float time = (times[i] + offset) * timeScale + s.Age * 1000f * worldScale;
+                float noise = Noise.Value3D((pos[i] + spaceOffset) * spaceScale + new Vector3(time));
+                float scale = absolute ? 1f : 0.5f, value = absolute ? MathF.Abs(noise) : noise;
+                if (inverted) value = 1f - value;
+                value = a + (1f - scale) * (z - a) + scale * (z - a) * value;
+                values[i] = Fields.IsAlpha(field) ? Math.Clamp(value, 0f, 1f) : value;
+            }
+        }
+    }
+
+    sealed class AgeNoise : Initializer
+    {
+        readonly bool absVal, absValInv;
+        readonly float offset, ageMin, ageMax, noiseScale, noiseScaleLoc;
+        readonly Vector3 offsetLoc;
+
+        public AgeNoise(Kv kv) : base(kv)
+        {
+            absVal = kv.Bool("m_bAbsVal");
+            absValInv = kv.Bool("m_bAbsValInv");
+            offset = kv.Float("m_flOffset");
+            ageMin = kv.Float("m_flAgeMin");
+            ageMax = kv.Float("m_flAgeMax", 1f);
+            noiseScale = kv.Float("m_flNoiseScale", 1f);
+            noiseScaleLoc = kv.Float("m_flNoiseScaleLoc", 1f);
+            offsetLoc = kv.Vec("m_vecOffsetLoc");
+        }
+
+        public override ulong WrittenFields => Mask(Field.CreationTime);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var created = b.Floats(Field.CreationTime);
+            var life = b.Floats(Field.LifeDuration);
+            float absScale = absVal ? 1f : 0.5f;
+            float span = ageMax - ageMin;
+            for (int i = first; i < b.Count; i++)
+            {
+                var sample = (pos[i] + offsetLoc) * noiseScaleLoc + new Vector3((created[i] + offset) * noiseScale);
+                float noise = Noise.Value3D(sample);
+                float norm = absVal ? MathF.Abs(noise) : noise;
+                if (absValInv) norm = 1f - norm;
+                float frac = PMath.ClampToUnit(ageMin + (1f - absScale) * span + absScale * span * norm);
+                created[i] -= frac * life[i];
+            }
+        }
+    }
+
     /// <summary>Remaps how many particles this initializer has seen (not the slot) to a scalar.</summary>
     sealed class InitRemapParticleCountToScalar : Initializer
     {
-        // Created by ChatGPT/Codex: per-burst count remaps restart with their emitter.
-        public override void Restart(ParticleSystem s) => s.ResetState(this);
         readonly Field output;
         readonly long inputMin, inputMax;
         readonly float outputMin, outputMax, bias;
         readonly bool activeRange, scaleInitial, invert, wrap;
         readonly int scaleCp, scaleCpField;
         readonly string method;
-        sealed class State { public int Count; }
+        sealed class State : IReusableState { public int Count; public void Reset() => Count = 0; }
+
+        internal override int ScaleControlPoint => scaleCp;
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public InitRemapParticleCountToScalar(Kv kv) : base(kv)
         {
@@ -199,8 +254,6 @@ namespace Fbt.Vfx
             scaleCpField = Math.Clamp(kv.Int("m_nScaleControlPointField"), -1, 2);
             method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
         }
-
-        internal int ScaleControlPoint => scaleCp;
 
         public override ulong WrittenFields => Mask(output);
 
@@ -224,12 +277,12 @@ namespace Fbt.Vfx
             {
                 if (!activeRange || (st.Count >= min && st.Count <= max))
                 {
-                    float v = Functions.RemapClamped(st.Count, min, max, outputMin, outputMax);
-                    if (bias != 0.5f) v = Functions.Bias(Math.Clamp(v, 0f, 1f), bias);
+                    float v = PMath.RemapValClamped(st.Count, min, max, outputMin, outputMax);
+                    if (bias != 0.5f) v = PMath.Bias(Math.Clamp(v, 0f, 1f), bias);
                     if (scalar)
                     {
                         float current = o[i];
-                        v = scaleInitial ? current * v : Init.Set(method, v, current, current, s.FrameTime);
+                        v = scaleInitial ? current * v : PMath.SetMethod(method, v, current, current, s.FrameTime);
                         o[i] = Fields.IsInteger(output) ? (int)v : v;
                     }
                 }
@@ -239,165 +292,12 @@ namespace Fbt.Vfx
         }
     }
 
-    /// <summary>
-    /// VRF RemapTransformOrientationToRotations: a transform's orientation (+ m_vecRotation degrees) into
-    /// pitch/yaw/roll, or its forward into the normal; evaluated once per call, as VRF.
-    /// </summary>
-    sealed class RemapTransformOrientationToRotations : Initializer
-    {
-        readonly TransformInput transform;
-        readonly Vector3 rotationOffset;
-        readonly bool useQuat, writeNormal;
-
-        public RemapTransformOrientationToRotations(Kv kv) : base(kv)
-        {
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
-            rotationOffset = kv.Vec("m_vecRotation");
-            useQuat = kv.Bool("m_bUseQuat");
-            writeNormal = kv.Bool("m_bWriteNormal");
-        }
-
-        public override ulong WrittenFields => writeNormal ? Mask(Field.Normal) : Mask(Field.Roll) | Mask(Field.Yaw) | Mask(Field.Pitch);
-
-        public override void Initialize(ParticleSystem s, int first)
-        {
-            var (angles, forward) = Init.Orientation(transform.Next(s), rotationOffset, useQuat);
-            var b = s.Particles;
-            if (writeNormal)
-            {
-                var n = b.Vectors(Field.Normal);
-                for (int i = first; i < b.Count; i++) n[i] = forward;
-                return;
-            }
-            var pitch = b.Floats(Field.Pitch);
-            var yaw = b.Floats(Field.Yaw);
-            var roll = b.Floats(Field.Roll);
-            for (int i = first; i < b.Count; i++) { pitch[i] = angles.X; yaw[i] = angles.Y; roll[i] = angles.Z; }
-        }
-    }
-
-    /// <summary>VRF RadiusFromCPObject: radius = scale of the control point's object (1 without one) × strength.</summary>
-    sealed class RadiusFromCPObject : Initializer
-    {
-        readonly int controlPoint;
-        public RadiusFromCPObject(Kv kv) : base(kv) { controlPoint = kv.Int("m_nControlPoint"); }
-        public override bool UsesControlPointModel => true;
-        public override ulong WrittenFields => Mask(Field.Radius);
-
-        public override void Initialize(ParticleSystem s, int first)
-        {
-            float radius = s.ControlPoint(controlPoint).ModelObjectScale * Strength(s);
-            var radii = s.Particles.Floats(Field.Radius);
-            for (int i = first; i < s.Particles.Count; i++)
-            {
-                radii[i] = radius;
-                s.Random.Next01(); // VRF draws one unused number per particle
-            }
-        }
-    }
-
-    /// <summary>
-    /// VRF InitialSequenceFromModel: remaps the sequence index the control point's object plays into a
-    /// field, and its playback rate into another; nothing when the point has no object.
-    /// </summary>
-    sealed class InitialSequenceFromModel : Initializer
-    {
-        readonly int controlPoint;
-        readonly Field output, outputAnim;
-        readonly float inputMin, inputMax, outputMin, outputMax;
-        readonly string method;
-
-        public InitialSequenceFromModel(Kv kv) : base(kv)
-        {
-            controlPoint = kv.Int("m_nControlPointNumber");
-            output = kv.Field("m_nFieldOutput", Field.Radius);
-            outputAnim = kv.Field("m_nFieldOutputAnim", Field.NoneDisabled);
-            inputMin = kv.Float("m_flInputMin");
-            inputMax = kv.Float("m_flInputMax", 1f);
-            outputMin = kv.Float("m_flOutputMin");
-            outputMax = kv.Float("m_flOutputMax", 1f);
-            if (Fields.IsAlpha(output)) { outputMin = PMath.Saturate(outputMin); outputMax = PMath.Saturate(outputMax); }
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
-        }
-
-        public override bool UsesControlPointModel => true;
-        public override ulong WrittenFields => Mask(output) | (outputAnim != Field.NoneDisabled ? Mask(outputAnim) : 0);
-
-        public override void Initialize(ParticleSystem s, int first)
-        {
-            var o = s.ControlPoint(controlPoint).ModelObject;
-            if (o == null) return;
-            int sequence = o.SequenceIndex;
-            float rate = sequence < 0 ? (outputAnim != Field.NoneDisabled ? 1f : 0f) : o.SequenceRate;
-            float value = PMath.RemapValClamped(sequence, inputMin, inputMax, outputMin, outputMax);
-            var b = s.Particles;
-            if (Fields.IsScalar(output))
-            {
-                var f = b.Floats(output);
-                for (int i = first; i < b.Count; i++)
-                {
-                    float v = Init.Set(method, value, f[i], f[i], s.FrameTime);
-                    f[i] = Fields.IsInteger(output) ? (int)v : v;
-                }
-            }
-            if (outputAnim != Field.NoneDisabled && Fields.IsScalar(outputAnim))
-            {
-                var f = b.Floats(outputAnim);
-                for (int i = first; i < b.Count; i++) f[i] = rate;
-            }
-        }
-    }
-
-    /// <summary>
-    /// VRF Orient2DRelToCP: an angle field = heading from the control point to the particle in the XY
-    /// plane + pi + offset; particles straight above or below the point keep theirs.
-    /// </summary>
-    sealed class Orient2DRelToCP : Initializer
-    {
-        readonly int cp;
-        readonly Field output;
-        readonly float offset;
-
-        public Orient2DRelToCP(Kv kv) : base(kv)
-        {
-            cp = kv.Int("m_nCP");
-            output = kv.Field("m_nFieldOutput", Field.Roll);
-            offset = Functions.Deg(kv.Float("m_flRotOffset"));
-        }
-
-        public override ulong WrittenFields => Mask(output);
-
-        public override void Initialize(ParticleSystem s, int first)
-        {
-            if (!Fields.IsScalar(output)) return;
-            var pos = s.Particles.Vectors(Field.Position);
-            var o = s.Particles.Floats(output);
-            var center = s.ControlPoint(cp).Position;
-            for (int i = first; i < s.Particles.Count; i++)
-                if (Angle(pos[i], center) is float a) o[i] = a + offset;
-        }
-
-        /// <summary>VRF ParticleMath.Heading of position - center, null when they share X and Y.</summary>
-        internal static float? Angle(Vector3 position, Vector3 center)
-        {
-            var d = position - center;
-            if (d.X == 0f && d.Y == 0f) return null;
-            return MathF.Atan2(d.Y, d.X) + MathF.PI;
-        }
-    }
-
-    /// <summary>
-    /// VRF CreateFromParentParticles: binds each new particle to a parent particle (walking the parent
-    /// list by m_flIncrement, or at random) and places it along that parent's step for this frame.
-    /// m_flVelocityScale pulls the previous position toward the parent's, so 1 keeps the parent's motion.
-    /// </summary>
     sealed class CreateFromParentParticles : Initializer
     {
         readonly float velocityScale, increment;
         readonly bool randomDistribution, subFrame, setRopeSegmentId, writeParentIndex, fractionalIncrement;
         readonly int randomSeed;
-
-        sealed class Walk { public float Index; public int RandomCounter; }
+        sealed class Walk : IReusableState { public float Index; public int RandomCounter; public void Reset() { Index = 0f; RandomCounter = 0; } }
 
         public CreateFromParentParticles(Kv kv, int behaviorVersion) : base(kv)
         {
@@ -461,7 +361,6 @@ namespace Fbt.Vfx
                     pp = Vector3.Lerp(pp, parentPrev[next], blend);
                 }
 
-                // VRF GetBirthFraction: where in this step the particle was born.
                 float birth = subFrame ? PMath.RemapValClamped(created[i], s.Age - s.FrameTime, s.Age, 0f, 1f) : 1f;
                 var position = Vector3.Lerp(pp, p, birth);
                 pos[i] = position;
@@ -469,7 +368,6 @@ namespace Fbt.Vfx
             }
         }
 
-        /// <summary>The walk restarts at the first parent once it passes the last (no modulo).</summary>
         float NextParentIndex(Walk walk, int last, ParticleSystem s)
         {
             if (randomDistribution)
@@ -484,7 +382,102 @@ namespace Fbt.Vfx
         }
     }
 
-    // Created by ChatGPT/Codex: VRF CreateSpiralSphere (used by stock refresher.vpcf / refresher_b.vpcf).
+    sealed class InheritParentInitializer : Initializer
+    {
+        readonly Field field;
+        readonly float scale;
+        readonly int increment, seed;
+        readonly bool random, writeParent;
+        sealed class State : IReusableState { public int Index, Counter; public void Reset() => Index = Counter = 0; }
+
+        public InheritParentInitializer(Kv kv, int version) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            scale = kv.Float("m_flScale", 1f);
+            increment = kv.Int("m_nIncrement", 1);
+            random = kv.Bool("m_bRandomDistribution");
+            seed = kv.Int("m_nRandomSeed");
+            writeParent = version >= 9;
+        }
+
+        public override ulong WrittenFields => Mask(field) | Mask(Field.ParentParticleIndex) | Mask(Field.ParentParticleId);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var parent = s.Parent?.Particles;
+            if (parent == null || parent.Count == 0) return;
+            var b = s.Particles;
+            var state = s.State<State>(this);
+            for (int i = first; i < b.Count; i++)
+            {
+                if (random) state.Index = (int)(parent.Count * s.Random.NextOrSeeded(seed, ref state.Counter));
+                else if (state.Index < 0 || state.Index >= parent.Count) state.Index = 0;
+                int index = state.Index;
+                Copy(parent, b, field, index, i, scale);
+                if (writeParent)
+                {
+                    b.Floats(Field.ParentParticleIndex)[i] = index;
+                    b.Floats(Field.ParentParticleId)[i] = parent.Floats(Field.ParticleId)[index];
+                }
+                state.Index += increment;
+            }
+        }
+
+        internal static void Copy(ParticleBuffer parent, ParticleBuffer child, Field field, int from, int to, float scale)
+        {
+            if (Fields.IsVector(field))
+            {
+                var value = parent.Vectors(field)[from] * scale;
+                child.Vectors(field)[to] = field == Field.Color || field == Field.GlowRgb ? Vector3.Clamp(value, Vector3.Zero, Vector3.One) : value;
+            }
+            else if (Fields.IsScalar(field))
+            {
+                float value = parent.Floats(field)[from] * (Fields.IsInteger(field) ? 1f : scale);
+                child.Floats(field)[to] = Fields.IsAlpha(field) ? Math.Clamp(value, 0f, 1f) : value;
+            }
+            else if (field == Field.BoneIndices)
+            {
+                child.BoneIndices[to] = parent.BoneIndices[from];
+            }
+        }
+    }
+
+    sealed class InitFromParentKilled : Initializer
+    {
+        readonly Field attribute;
+        readonly bool handlesKilledEvent;
+
+        public InitFromParentKilled(Kv kv) : base(kv)
+        {
+            attribute = kv.Field("m_nAttributeToCopy", Field.Position);
+            string eventType = kv.Str("m_nEventType", "PARTICLE_EVENT_TYPE_KILLED");
+            // shortcut: only PARTICLE_EVENT_TYPE_KILLED parent events are emitted by ParticleSystem; upgrade if collision events are added.
+            handlesKilledEvent = eventType == "PARTICLE_EVENT_TYPE_KILLED" || eventType == "PARTICLE_EVENT_TYPE_MASK_KILLED";
+        }
+
+        public override ulong WrittenFields => Mask(attribute) | (attribute == Field.Position ? Mask(Field.PositionPrevious) : 0UL);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!handlesKilledEvent) return;
+            var parent = s.Parent?.Particles;
+            var kills = s.ParentKillEvents;
+            if (parent == null || kills == null || kills.Count == 0) return;
+            var b = s.Particles;
+            int emitted = b.Count - first;
+            if (emitted <= 0) return;
+            for (int k = 0; k < emitted; k++)
+            {
+                int i = first + k;
+                int src = kills[(k * kills.Count) / emitted];
+                if (src < 0 || src >= parent.Count) continue;
+                InheritParentInitializer.Copy(parent, b, attribute, src, i, 1f);
+                if (attribute == Field.Position && s.IsUnwritten(Field.PositionPrevious))
+                    b.Vectors(Field.PositionPrevious)[i] = b.Vectors(Field.Position)[i];
+            }
+        }
+    }
+
     sealed class CreateSpiralSphere : Initializer
     {
         static readonly float GoldenAngle = (3f - MathF.Sqrt(5f)) * MathF.PI;
@@ -492,7 +485,14 @@ namespace Fbt.Vfx
         readonly FloatInput density, initialRadius, initialSpeedMin, initialSpeedMax;
         readonly int overrideCp;
         readonly bool useParticleCount;
-        sealed class SpiralState { public int Index; public float Azimuth; public float Height = 1f; }
+        sealed class SpiralState : IReusableState
+        {
+            public int Index;
+            public float Azimuth, Height = 1f;
+            public void Reset() { Index = 0; Azimuth = 0f; Height = 1f; }
+        }
+
+        internal override int ScaleControlPoint => overrideCp;
 
         public CreateSpiralSphere(Kv kv) : base(kv)
         {
@@ -503,9 +503,7 @@ namespace Fbt.Vfx
                 int cp = kv.Int("m_nControlPointNumber");
                 transform = (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, true) : TransformInput.Identity;
             }
-            density = kv.Has("m_flDensity")
-                ? kv.FloatInput("m_flDensity", 0f)
-                : kv.FloatInput("m_nDensity", 0f);
+            density = kv.Has("m_flDensity") ? kv.FloatInput("m_flDensity", 0f) : kv.FloatInput("m_nDensity", 0f);
             overrideCp = kv.Int("m_nOverrideCP", -1);
             initialRadius = kv.FloatInput("m_flInitialRadius", 0f);
             initialSpeedMin = kv.FloatInput("m_flInitialSpeedMin", 0f);
@@ -543,7 +541,7 @@ namespace Fbt.Vfx
                 var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * (initialRadius.Eval(s, i) * ov.X);
                 var position = Vector3.Transform(local, xform);
                 float speed = s.Random.Between(initialSpeedMin.Eval(s, i) * ov.Z, initialSpeedMax.Eval(s, i) * ov.Z);
-                var direction = Init.SafeNormalize(position - xform.Translation);
+                var direction = PMath.SafeNormalize(position - xform.Translation);
 
                 pos[i] = position;
                 if (prev != null) prev[i] = position - direction * (speed * s.PreviousStep);
@@ -552,6 +550,58 @@ namespace Fbt.Vfx
                 st.Azimuth += GoldenAngle;
                 st.Index++;
             }
+        }
+    }
+
+    sealed class CreateInEpitrochoid : Initializer
+    {
+        readonly int x, y;
+        readonly TransformInput transform;
+        readonly FloatInput density, offset, radius1, radius2;
+        readonly bool useCount, local, add;
+        sealed class State : IReusableState { public int Count; public void Reset() => Count = 0; }
+
+        public CreateInEpitrochoid(Kv kv) : base(kv)
+        {
+            x = Math.Clamp(kv.Int("m_nComponent1"), -1, 2);
+            y = Math.Clamp(kv.Int("m_nComponent2", 1), -1, 2);
+            int cp = kv.Int("m_nControlPointNumber");
+            transform = kv.TransformInput("m_TransformInput", (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, true) : TransformInput.Identity);
+            density = kv.FloatInput("m_flParticleDensity", 10f);
+            offset = kv.FloatInput("m_flOffset", 4f);
+            radius1 = kv.FloatInput("m_flRadius1", 40f);
+            radius2 = kv.FloatInput("m_flRadius2", 24f);
+            useCount = kv.Bool("m_bUseCount");
+            local = kv.Bool("m_bUseLocalCoords");
+            add = kv.Bool("m_bOffsetExistingPos");
+        }
+
+        public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var matrix = transform.Next(s);
+            var state = s.State<State>(this);
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var prev = b.Vectors(Field.PositionPrevious);
+            var times = b.Floats(Field.CreationTime);
+            for (int i = first; i < b.Count; i++)
+            {
+                float rolling = radius2.Eval(s, i) + PMath.FloatEpsilon, outer = radius1.Eval(s, i) + rolling;
+                float pen = offset.Eval(s, i), t = density.Eval(s, i) * (useCount ? state.Count++ : times[i]), angle = t / rolling * outer;
+                var curve = Vector3.Zero;
+                if (x >= 0) curve = Component(curve, x, MathF.Cos(t) * outer + MathF.Cos(angle) * pen);
+                if (y >= 0) curve = Component(curve, y, MathF.Sin(t) * outer + MathF.Sin(angle) * pen);
+                if (local) curve = Vector3.TransformNormal(curve, matrix);
+                if (add) { pos[i] += curve; prev[i] += curve; } else pos[i] = prev[i] = matrix.Translation + curve;
+            }
+        }
+
+        static Vector3 Component(Vector3 v, int c, float value)
+        {
+            if (c == 0) v.X = value; else if (c == 1) v.Y = value; else v.Z = value;
+            return v;
         }
     }
 }

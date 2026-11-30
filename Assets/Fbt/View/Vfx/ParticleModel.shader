@@ -15,7 +15,7 @@ Shader "Fbt/ParticleModel"
         _BaseMap ("Color", 2D) = "white" {}
         _MaskMap ("Translucency", 2D) = "white" {}
         _TexScaleOffset ("UV scale, offset", Vector) = (1, 1, 0, 0)
-        // Created by ChatGPT/Codex: stock model material transform and backface flag.
+        // Stock model material transform and backface flag.
         _TexRotation ("UV rotation", Float) = 0
         [HideInInspector] _Cull ("", Float) = 2
         _Scroll ("UV scroll per second", Vector) = (0, 0, 0, 0)

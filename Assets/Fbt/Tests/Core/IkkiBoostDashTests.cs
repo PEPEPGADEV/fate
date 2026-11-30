@@ -1,4 +1,3 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -70,7 +69,7 @@ namespace Fbt.Core.Tests
             EndStrike();
             Assert.AreEqual(1047.6f, ikki.Position.X, 0.05f);
             Assert.AreEqual(8525f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
-            // Created by ChatGPT/Codex: the first snapshot after the dash still carries both impact cues.
+            // The first snapshot after the dash still carries both impact cues.
             CollectionAssert.AreEqual(new[] { enemy.Id, second.Id }, FF.HitTargetIds);
             var mirror = new Simulation(false); Restore(mirror, Snapshot(sim));
             CollectionAssert.AreEqual(FF.HitTargetIds, IkkiFF.Of(mirror.GetUnit(ikki.Id)).HitTargetIds);
@@ -130,7 +129,7 @@ namespace Fbt.Core.Tests
             sim.ApplyDefense(enemy, enemy, 1, 3f, 360f, ParryKind.None);
             EndStrike(); Assert.AreEqual(DashEnd.Blocked, ikki.LastDashEnd);
             Assert.AreEqual(10000f, enemy.Health); Assert.AreEqual(6500f, ikki.Health); Assert.IsFalse(FF.Hit);
-            // Created by ChatGPT/Codex: a blocked contact produces no victim sound.
+            // A blocked contact produces no victim sound.
             Assert.IsEmpty(FF.HitTargetIds);
         }
 

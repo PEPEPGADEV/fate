@@ -248,7 +248,7 @@ namespace Fbt.Tools
             for (int k = 0; k < fromDota.Count; k += 40)
                 RunCli($"-i \"{DotaPak}\" -f \"{string.Join(",", fromDota.Skip(k).Take(40))}\" -d -o \"{texCache}\"");
 
-            // Created by ChatGPT/Codex: retry unresolved stock dependencies in the engine's shared package.
+            // Retry unresolved stock dependencies in the engine's shared package.
             var fromCore = fromDota.Where(t =>
             {
                 string stem = Path.Combine(texCache, t.Substring(0, t.Length - ".vtex_c".Length));
@@ -285,7 +285,7 @@ namespace Fbt.Tools
                 ? RunCliOutput($"-i \"{compiled}\" --block DATA")
                 : RunCliOutput($"-i \"{DotaPak}\" --vpk_filepath \"{vtexPath}_c\" --block DATA");
             var sheet = ParseSheetDump(dump, out int width, out int height);
-            // Created by ChatGPT/Codex: core can also supply animated sprite sheets.
+            // Core can also supply animated sprite sheets.
             if (sheet.Count == 0 && !File.Exists(compiled))
                 sheet = ParseSheetDump(RunCliOutput($"-i \"{CorePak}\" --vpk_filepath \"{vtexPath}_c\" --block DATA"), out width, out height);
             if (sheet.Count == 0) { Debug.LogWarning($"VFX: no sheet data in {vtexPath}"); return; }

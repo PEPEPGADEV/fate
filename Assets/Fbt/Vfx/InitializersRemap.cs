@@ -1,0 +1,349 @@
+using System;
+using System.Numerics;
+
+namespace Fbt.Vfx
+{
+    sealed class RemapTransformOrientationToRotations : Initializer
+    {
+        readonly TransformInput transform;
+        readonly Vector3 rotationOffset;
+        readonly bool useQuat, writeNormal;
+
+        public RemapTransformOrientationToRotations(Kv kv) : base(kv)
+        {
+            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            rotationOffset = kv.Vec("m_vecRotation");
+            useQuat = kv.Bool("m_bUseQuat");
+            writeNormal = kv.Bool("m_bWriteNormal");
+        }
+
+        public override ulong WrittenFields => writeNormal ? Mask(Field.Normal) : Mask(Field.Roll) | Mask(Field.Yaw) | Mask(Field.Pitch);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var (angles, forward) = PMath.Orientation(transform.Next(s), rotationOffset, useQuat);
+            var b = s.Particles;
+            if (writeNormal)
+            {
+                var n = b.Vectors(Field.Normal);
+                for (int i = first; i < b.Count; i++) n[i] = forward;
+                return;
+            }
+            var pitch = b.Floats(Field.Pitch);
+            var yaw = b.Floats(Field.Yaw);
+            var roll = b.Floats(Field.Roll);
+            for (int i = first; i < b.Count; i++) { pitch[i] = angles.X; yaw[i] = angles.Y; roll[i] = angles.Z; }
+        }
+    }
+
+    sealed class RemapInitialTransformDirectionToRotation : Initializer
+    {
+        readonly TransformInput transform;
+        readonly Field output;
+        readonly float offsetRot;
+        readonly int component;
+        readonly bool useEulerComponent, addPi;
+
+        public RemapInitialTransformDirectionToRotation(Kv kv, int behaviorVersion) : base(kv)
+        {
+            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            output = kv.Field("m_nFieldOutput", Field.Yaw);
+            offsetRot = kv.Float("m_flOffsetRot");
+            component = kv.Int("m_nComponent", 1);
+            useEulerComponent = behaviorVersion >= 7;
+            addPi = behaviorVersion < 4;
+        }
+
+        public override ulong WrittenFields => Mask(output);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            float offset = PMath.Deg(offsetRot);
+            var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(transform.Next(s)));
+            float value;
+            if (useEulerComponent)
+            {
+                var angles = PMath.ToEulerDegrees(rot);
+                float comp = component == 0 ? angles.X : component == 1 ? angles.Y : angles.Z;
+                value = offset - PMath.Deg(comp);
+            }
+            else
+            {
+                var forward = Vector3.Transform(Vector3.UnitX, rot);
+                value = offset + MathF.Atan2(forward.Y, forward.X) + (addPi ? MathF.PI : 0f);
+            }
+            if (!Fields.IsScalar(output)) return;
+            var o = s.Particles.Floats(output);
+            float stored = Fields.IsInteger(output) ? (int)value : value;
+            for (int i = first; i < s.Particles.Count; i++) o[i] = stored;
+        }
+    }
+
+    sealed class RemapInitialDirectionToTransformToVector : Initializer
+    {
+        readonly Field field;
+        readonly TransformInput transform;
+        readonly float scale, offsetRot;
+        readonly Vector3 offsetAxis;
+        readonly bool normalize;
+
+        public RemapInitialDirectionToTransformToVector(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Position);
+            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            scale = kv.Float("m_flScale", 1f);
+            offsetRot = kv.Float("m_flOffsetRot");
+            offsetAxis = kv.Vec("m_vecOffsetAxis", Vector3.Zero);
+            normalize = kv.Bool("m_bNormalize");
+        }
+
+        public override ulong WrittenFields => Mask(field);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsVector(field)) return;
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var outVec = b.Vectors(field);
+            var origin = transform.Next(s).Translation;
+            Quaternion rot = offsetRot != 0f && offsetAxis.LengthSquared() > 1e-6f
+                ? Quaternion.CreateFromAxisAngle(Vector3.Normalize(offsetAxis), PMath.Deg(offsetRot))
+                : Quaternion.Identity;
+            for (int i = first; i < b.Count; i++)
+            {
+                var dir = pos[i] - origin;
+                if (normalize) dir = PMath.SafeNormalize(dir, Vector3.UnitZ, 1e-10f);
+                if (offsetRot != 0f) dir = Vector3.Transform(dir, rot);
+                outVec[i] = dir * scale;
+            }
+        }
+    }
+
+    sealed class RemapTransformToVector : Initializer
+    {
+        readonly Field field;
+        readonly Vector3 min, max, outMin, outMax;
+        readonly TransformInput input, local;
+        readonly float start, end, bias;
+        readonly string method;
+        readonly bool offset, accelerate;
+
+        public RemapTransformToVector(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Position);
+            min = kv.Vec("m_vInputMin");
+            max = kv.Vec("m_vInputMax");
+            outMin = kv.Vec("m_vOutputMin");
+            outMax = kv.Vec("m_vOutputMax");
+            input = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            var localData = kv.SubOrNull("m_LocalSpaceTransform");
+            if (localData.HasValue && localData.Value.Str("m_nType", "PT_TYPE_INVALID") != "PT_TYPE_INVALID")
+                local = kv.TransformInput("m_LocalSpaceTransform", TransformInput.Cp0);
+            start = kv.Float("m_flStartTime", -1f);
+            end = kv.Float("m_flEndTime", -1f);
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            offset = kv.Bool("m_bOffset");
+            accelerate = kv.Bool("m_bAccelerate");
+            bias = kv.Float("m_flRemapBias", 0.5f);
+        }
+
+        public override ulong WrittenFields => Mask(field) | Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsVector(field) && !Fields.IsScalar(field)) return;
+            var a = outMin;
+            var z = outMax;
+            if (local != null)
+            {
+                var rotation = Quaternion.CreateFromRotationMatrix(local.Next(s));
+                a = Vector3.Transform(a, rotation);
+                z = Vector3.Transform(z, rotation);
+            }
+            var value = PMath.RemapVec(input.Next(s).Translation, min, max, a, z);
+            if (bias != 0.5f)
+                value = new Vector3(PMath.Bias(PMath.Saturate(value.X), bias), PMath.Bias(PMath.Saturate(value.Y), bias), PMath.Bias(PMath.Saturate(value.Z), bias));
+            var b = s.Particles;
+            var times = b.Floats(Field.CreationTime);
+            var prev = b.Vectors(Field.PositionPrevious);
+            bool scalar = Fields.IsScalar(field);
+            var floats = scalar ? b.Floats(field) : null;
+            var vectors = scalar ? null : b.Vectors(field);
+            for (int i = first; i < b.Count; i++)
+            {
+                if (start != -1f && end != -1f && (times[i] < start || times[i] >= end)) continue;
+                var current = scalar ? new Vector3(floats[i], 0f, 0f) : vectors[i];
+                var result = PMath.ApplyVec(method, value, current, current, s.FrameTime);
+                bool normalized = field == Field.Color || field == Field.GlowRgb || Fields.IsAlpha(field);
+                if (normalized) result = Vector3.Clamp(result, Vector3.Zero, Vector3.One);
+                else if (accelerate && !offset) result *= s.FrameTime;
+                else if (offset)
+                {
+                    var delta = result;
+                    result = current + delta;
+                    if (field == Field.Position) prev[i] += delta;
+                    if (accelerate) result *= 1f + s.FrameTime;
+                }
+                if (scalar) floats[i] = result.X;
+                else vectors[i] = result;
+            }
+        }
+    }
+
+    sealed class RemapScalarToVector : Initializer
+    {
+        readonly Field fieldIn, fieldOut;
+        readonly float inputMin, inputMax;
+        readonly Vector3 outputMin, outputMax;
+        readonly bool localCoords;
+        readonly string method;
+
+        public RemapScalarToVector(Kv kv) : base(kv)
+        {
+            fieldIn = kv.Field("m_nFieldInput", Field.Radius);
+            fieldOut = kv.Field("m_nFieldOutput", Field.Color);
+            inputMin = kv.Float("m_flInputMin");
+            inputMax = kv.Float("m_flInputMax", 1f);
+            outputMin = kv.Vec("m_vecOutputMin");
+            outputMax = kv.Vec("m_vecOutputMax", Vector3.One);
+            localCoords = kv.Bool("m_bLocalCoords");
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+        }
+
+        public override ulong WrittenFields => Mask(fieldOut);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(fieldIn) || !Fields.IsVector(fieldOut)) return;
+            var b = s.Particles;
+            var inp = b.Floats(fieldIn);
+            var outVec = b.Vectors(fieldOut);
+            var rot = localCoords ? s.ControlPoint(0).Rotation : Matrix4x4.Identity;
+            for (int i = first; i < b.Count; i++)
+            {
+                float t = inputMax == inputMin ? (inp[i] >= inputMax ? 1f : 0f)
+                    : Math.Clamp((inp[i] - inputMin) / (inputMax - inputMin), 0f, 1f);
+                var val = Vector3.Lerp(outputMin, outputMax, t);
+                if (localCoords) val = Vector3.TransformNormal(val, rot);
+                val = PMath.ApplyVec(method, val, outVec[i], outVec[i], s.FrameTime);
+                if (fieldOut == Field.Color || fieldOut == Field.GlowRgb)
+                    val = Vector3.Clamp(val, Vector3.Zero, Vector3.One);
+                outVec[i] = val;
+            }
+        }
+    }
+
+    sealed class DistanceToCPInit : Initializer
+    {
+        readonly Field field;
+        readonly FloatInput min, max, outMin, outMax, trace;
+        readonly Vector3 scale;
+        readonly int cp;
+        readonly string method;
+        readonly bool active, los;
+        readonly float bias, losScale;
+
+        public DistanceToCPInit(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            min = kv.FloatInput("m_flInputMin", 0f);
+            max = kv.FloatInput("m_flInputMax", 128f);
+            outMin = kv.FloatInput("m_flOutputMin", 0f);
+            outMax = kv.FloatInput("m_flOutputMax", 1f);
+            cp = kv.Int("m_nStartCP");
+            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            active = kv.Bool("m_bActiveRange");
+            scale = kv.Vec("m_vecDistanceScale", Vector3.One);
+            bias = kv.Float("m_flRemapBias", 0.5f);
+            los = kv.Bool("m_bLOS");
+            trace = kv.FloatInput("m_flMaxTraceLength", -1f);
+            losScale = kv.Float("m_flLOSScale");
+        }
+
+        public override ulong WrittenFields => Mask(field);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(field)) return;
+            var b = s.Particles;
+            var values = b.Floats(field);
+            var pos = b.Vectors(Field.Position);
+            var origin = s.ControlPoint(cp).Position;
+            for (int i = first; i < b.Count; i++)
+            {
+                float a = min.Eval(s, i), z = max.Eval(s, i), distance = ((origin - pos[i]) * scale).Length();
+                if (active && (distance < a || distance > z)) continue;
+                if (los) distance = PMath.TraceLosDistance(s, origin, pos[i], distance, trace.Eval(s, i), losScale);
+                float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
+                if (Fields.IsAlpha(field)) { x = PMath.Saturate(x); y = PMath.Saturate(y); }
+                float value = PMath.RemapValClamped(distance, a, z, x, y);
+                if (bias != 0.5f) value = PMath.Bias(PMath.Saturate(value), bias);
+                values[i] = PMath.SetMethod(method, value, values[i], values[i], s.FrameTime);
+            }
+        }
+    }
+
+    sealed class Orient2DRelToCP : Initializer
+    {
+        readonly int cp;
+        readonly Field output;
+        readonly float offset;
+
+        public Orient2DRelToCP(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nCP");
+            output = kv.Field("m_nFieldOutput", Field.Roll);
+            offset = PMath.Deg(kv.Float("m_flRotOffset"));
+        }
+
+        public override ulong WrittenFields => Mask(output);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var pos = s.Particles.Vectors(Field.Position);
+            var o = s.Particles.Floats(output);
+            var center = s.ControlPoint(cp).Position;
+            for (int i = first; i < s.Particles.Count; i++)
+                if (Angle(pos[i], center) is float a) o[i] = a + offset;
+        }
+
+        internal static float? Angle(Vector3 position, Vector3 center)
+        {
+            var d = position - center;
+            if (d.X == 0f && d.Y == 0f) return null;
+            return MathF.Atan2(d.Y, d.X) + MathF.PI;
+        }
+    }
+
+    sealed class NormalAlignToCP : Initializer
+    {
+        readonly TransformInput transform;
+        readonly Vector3 axis;
+
+        public NormalAlignToCP(Kv kv) : base(kv)
+        {
+            transform = kv.TransformInput("m_transformInput", TransformInput.Cp0);
+            axis = kv.Str("m_nControlPointAxis", "PARTICLE_CP_AXIS_X") switch
+            {
+                "PARTICLE_CP_AXIS_Y" => Vector3.UnitY,
+                "PARTICLE_CP_AXIS_Z" => Vector3.UnitZ,
+                "PARTICLE_CP_AXIS_NEGATIVE_X" => -Vector3.UnitX,
+                "PARTICLE_CP_AXIS_NEGATIVE_Y" => -Vector3.UnitY,
+                "PARTICLE_CP_AXIS_NEGATIVE_Z" => -Vector3.UnitZ,
+                _ => Vector3.UnitX,
+            };
+        }
+
+        public override ulong WrittenFields => Mask(Field.Normal);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            var normals = b.Vectors(Field.Normal);
+            var times = b.Floats(Field.CreationTime);
+            for (int i = first; i < b.Count; i++)
+                normals[i] = Vector3.TransformNormal(axis, transform.AtTime(s, times[i]));
+        }
+    }
+}

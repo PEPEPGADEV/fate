@@ -1,114 +1,13 @@
-// Created by ChatGPT/Codex.
 using System;
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine;
+using MeshGen = Fbt.Tools.FuyukiMeshGen;
+using MeshStamp = Fbt.Tools.FuyukiMeshStamp;
 
 namespace Fbt.Tools
 {
     public static partial class FuyukiSouthRiverBuilder
     {
-        struct MeshStamp
-        {
-            public Vector3[] Verts;
-            public Vector3[] Norms;
-            public Vector2[] UVs;
-            public int[] Tris;
-
-            public static MeshStamp ExtractSubmeshRegion(Mesh src, int subMesh, Vector3 pivot, Func<Vector3, Vector3, Vector3, bool> triFilter)
-            {
-                if (src == null || subMesh < 0 || subMesh >= src.subMeshCount)
-                    return default;
-                var sv = src.vertices;
-                var sn = src.normals;
-                var suv = src.uv;
-                var st = src.GetTriangles(subMesh);
-                bool hasNorm = sn != null && sn.Length == sv.Length;
-                bool hasUv = suv != null && suv.Length == sv.Length;
-
-                var vOut = new List<Vector3>();
-                var nOut = new List<Vector3>();
-                var uvOut = new List<Vector2>();
-                var tOut = new List<int>();
-                var map = new Dictionary<int, int>();
-
-                int MapVert(int idx)
-                {
-                    if (map.TryGetValue(idx, out int mapped)) return mapped;
-                    mapped = vOut.Count;
-                    map[idx] = mapped;
-                    vOut.Add(sv[idx] - pivot);
-                    nOut.Add(hasNorm ? sn[idx] : Vector3.up);
-                    uvOut.Add(hasUv ? suv[idx] : Vector2.zero);
-                    return mapped;
-                }
-
-                for (int t = 0; t + 2 < st.Length; t += 3)
-                {
-                    Vector3 a = sv[st[t]], b = sv[st[t + 1]], c = sv[st[t + 2]];
-                    if (!triFilter(a, b, c)) continue;
-                    tOut.Add(MapVert(st[t]));
-                    tOut.Add(MapVert(st[t + 1]));
-                    tOut.Add(MapVert(st[t + 2]));
-                }
-
-                return new MeshStamp
-                {
-                    Verts = vOut.ToArray(),
-                    Norms = nOut.ToArray(),
-                    UVs = uvOut.ToArray(),
-                    Tris = tOut.ToArray(),
-                };
-            }
-
-            public static MeshStamp ExtractNormalizedTriRegion(Mesh src, int subMesh, Vector2 pivotXZ, Func<Vector3, Vector3, Vector3, bool> triFilter)
-            {
-                if (src == null || subMesh < 0 || subMesh >= src.subMeshCount)
-                    return default;
-                var sv = src.vertices;
-                var st = src.GetTriangles(subMesh);
-                float minY = float.MaxValue;
-                int matched = 0;
-                for (int t = 0; t + 2 < st.Length; t += 3)
-                {
-                    Vector3 a = sv[st[t]], b = sv[st[t + 1]], c = sv[st[t + 2]];
-                    if (!triFilter(a, b, c)) continue;
-                    minY = Mathf.Min(minY, Mathf.Min(a.y, Mathf.Min(b.y, c.y)));
-                    matched++;
-                }
-                if (matched == 0) return default;
-                return ExtractSubmeshRegion(src, subMesh, new Vector3(pivotXZ.x, minY, pivotXZ.y), triFilter);
-            }
-
-            public bool IsValid => Tris != null && Tris.Length >= 3;
-
-            public void Stamp(MeshGen dst, Vector3 pos, float yawDeg, Vector3 scale, float tiltDegX = 0f)
-            {
-                if (!IsValid) return;
-                Quaternion rot = Quaternion.Euler(tiltDegX, yawDeg, 0f);
-                Vector3 invScale = new Vector3(
-                    Mathf.Abs(scale.x) > 1e-4f ? 1f / scale.x : 1f,
-                    Mathf.Abs(scale.y) > 1e-4f ? 1f / scale.y : 1f,
-                    Mathf.Abs(scale.z) > 1e-4f ? 1f / scale.z : 1f);
-                bool flipWinding = (scale.x * scale.y * scale.z) < 0f;
-
-                for (int t = 0; t + 2 < Tris.Length; t += 3)
-                {
-                    int i0 = Tris[t];
-                    int i1 = flipWinding ? Tris[t + 2] : Tris[t + 1];
-                    int i2 = flipWinding ? Tris[t + 1] : Tris[t + 2];
-
-                    Vector3 a = pos + rot * Vector3.Scale(Verts[i0], scale);
-                    Vector3 b = pos + rot * Vector3.Scale(Verts[i1], scale);
-                    Vector3 c = pos + rot * Vector3.Scale(Verts[i2], scale);
-                    Vector3 na = (rot * Vector3.Scale(Norms[i0], invScale)).normalized;
-                    Vector3 nb = (rot * Vector3.Scale(Norms[i1], invScale)).normalized;
-                    Vector3 nc = (rot * Vector3.Scale(Norms[i2], invScale)).normalized;
-                    dst.AddRawTri(a, b, c, na, nb, nc, UVs[i0], UVs[i1], UVs[i2]);
-                }
-            }
-        }
-
         struct LampTemplates
         {
             public MeshStamp Pole;
@@ -189,7 +88,7 @@ namespace Fbt.Tools
 
         static LampTemplates LoadNorthCanalLampTemplates()
         {
-            var riverLib = LoadAssetMeshLookup(RiverMeshesPath);
+            var riverLib = FuyukiDistrictUtils.LoadAssetMeshLookup(RiverMeshesPath);
             if (!riverLib.TryGetValue("River_m372", out var railMesh) || railMesh == null)
             {
                 Debug.LogError("FuyukiSouthRiverBuilder: missing River_m372 in River_meshes.asset.");
@@ -222,7 +121,7 @@ namespace Fbt.Tools
 
         static BotanicalTemplates LoadBotanicalTemplates()
         {
-            var arenaLib = LoadAssetMeshLookup(ArenaMeshesPath);
+            var arenaLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
 
             MeshStamp Extract(string meshName, Vector2 pivotXZ, Func<Vector3, Vector3, Vector3, bool> pred)
             {

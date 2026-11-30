@@ -3,6 +3,14 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum DashTerrainMode : byte
+    {
+        Stop = 0,
+        Slide = 1,
+        PassThrough = 2,
+        PassThroughAndSettle = 3,
+    }
+
     /// <summary>How a dash may hit, from Lua DashManager:Create params. Plain data.</summary>
     public struct DashParams
     {
@@ -20,11 +28,10 @@ namespace Fbt.Core
         public int Level;
         /// <summary>The first hit ends the dash at the contact point ("stop_on_hit").</summary>
         public bool StopOnHit;
-        // Created by ChatGPT/Codex: utility dashes and the book W's local speed ramp.
         public bool NoUnitHits, KeepFacing;
-        // Created by ChatGPT/Codex: T can hit each victim once per route leg.
         public bool HitPerPathSegment;
         public float AccelerationDuration, AccelerationStart;
+        public DashTerrainMode TerrainMode;
 
         public static DashParams Default(float hitRadius) => new DashParams
         {
@@ -48,16 +55,35 @@ namespace Fbt.Core
             Params = p;
         }
 
+        internal void ResetFromSnapshot(Vector2 destination, float speed, int abilityIndex, DashParams p, float elapsed, int hitSegment)
+        {
+            Destination = destination;
+            Speed = speed;
+            AbilityIndex = abilityIndex;
+            Params = p;
+            Elapsed = elapsed;
+            HitSegmentIndex = hitSegment;
+            Parried = false;
+            IgnoreId = -1;
+            From = default;
+            Moved = Arrived = false;
+            PendingEnd = null;
+            hitIds.Clear();
+            WaypointIndex = 0;
+            RouteEndFacing = default;
+            Segments?.Clear();
+        }
+
         public Vector2 Destination { get; internal set; }
         /// <summary>Distance per simulated second, on the unit's clock.</summary>
-        public float Speed { get; }
+        public float Speed { get; private set; }
         /// <summary>Index of the ability that receives hits, or -1.</summary>
-        public int AbilityIndex { get; }
-        public DashParams Params { get; }
+        public int AbilityIndex { get; private set; }
+        public DashParams Params { get; private set; }
         public float HitRadius => Params.HitRadius;
         /// <summary>Simulated seconds since the start, on the dasher's clock.</summary>
         public float Elapsed { get; internal set; }
-        // Created by ChatGPT/Codex: a slow belongs to this dash, not the whole hero.
+        // A slow belongs to this dash, not the whole hero.
         public AttackClock Clock { get; internal set; }
         /// <summary>A defense deflected it (Lua DashManager:Parry): it now hits both teams except IgnoreId.</summary>
         public bool Parried { get; internal set; }
@@ -70,7 +96,7 @@ namespace Fbt.Core
         internal bool Moved, Arrived;
         internal DashEnd? PendingEnd;
 
-        // Created by ChatGPT/Codex: only routed dashes allocate waypoints and per-tick segments.
+        // Only routed dashes allocate waypoints and per-tick segments.
         internal Vector2[] Waypoints;
         internal Vector2 RouteEndFacing;
         internal int WaypointIndex;
@@ -78,7 +104,7 @@ namespace Fbt.Core
         internal int HitSegmentIndex = -1;
     }
 
-    // Created by ChatGPT/Codex: start and end are fractions of the current simulation tick.
+    // Start and end are fractions of the current simulation tick.
     internal readonly struct DashSegment
     {
         internal readonly Vector2 From, To;

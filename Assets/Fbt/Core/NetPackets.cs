@@ -89,6 +89,14 @@ namespace Fbt.Core
         /// </summary>
         public const int TicksPerSnapshot = Simulation.TickRate / 30;
 
+        /// <summary>Reads the snapshot tick from a chunk header without allocating; false if malformed.</summary>
+        public static bool TryReadTick(byte[] chunk, out long tick)
+        {
+            if (chunk == null || chunk.Length < HeaderBytes) { tick = -1; return false; }
+            tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
+            return chunk[9] > 0 && chunk[8] < chunk[9];
+        }
+
         /// <param name="state">Simulation.WriteState bytes: they start with the tick.</param>
         /// <param name="maxChunk">Largest chunk, header included.</param>
         public static List<byte[]> Split(byte[] state, int maxChunk)
@@ -144,6 +152,15 @@ namespace Fbt.Core
 
         readonly SortedDictionary<long, Partial> partials = new SortedDictionary<long, Partial>();
         long completed = -1;
+
+        public long CompletedTick => completed;
+
+        /// <summary>Allows reassembling a same-tick snapshot when out-of-band control metadata (e.g. OwnUnit) changed.</summary>
+        public void AllowRetransmit(long tick)
+        {
+            if (tick >= 0 && completed == tick && !partials.ContainsKey(tick))
+                completed = tick - 1;
+        }
 
         /// <summary>The whole snapshot when this chunk completes it, else null.</summary>
         public byte[] Add(byte[] chunk)

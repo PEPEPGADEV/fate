@@ -6,7 +6,6 @@ numbers are older than the KV: the KV wins).
 
 ## Ikki
 
-<!-- Created by ChatGPT/Codex: cue timing from the Lua and ikki_sounds.vsndevts. -->
 The imported Dota clips play from the hero's world position. The T second hit and F-F
 also play YH-hit from each affected victim. Rebinding stops old sounds and marks existing
 events as seen; simulation slow motion scales cue timing while keeping recordings at
@@ -46,7 +45,6 @@ their original playback rate.
   the owner-only screen-space ikki_g_red_overlay starts directly instead. Relic/round
   gating awaits its systems.
 
-<!-- Created by ChatGPT/Codex: T mechanic, staging and effects from the current Dota sources. -->
 ### T — Heavy Slash (`IkkiT`, ikki_t.lua)
 
 - Cast 1.2 seconds, also under F; cooldown 50 seconds from completion (KV, overriding
@@ -84,7 +82,6 @@ their original playback rate.
   Not ported: charged-release notifications (no charged
   abilities), decoy takeover and invulnerability/untargetability filters (no such systems).
 
-<!-- Created by ChatGPT/Codex: Dota passive and effects, requested 2026-11-10. -->
 ### D — First Level (`IkkiD`, ikki_d_passive.lua)
 
 - Automatic, no cast order. First enemy dash or custom projectile within radius 750
@@ -206,7 +203,6 @@ their original playback rate.
   the speed limit 750, the blink's settle out of hulls.
   WC3's end-of-buff pause and cripple and its speed 950 / blink 600 are mechanics: Dota's kept.
 
-<!-- Created by ChatGPT/Codex: Dota F-F and its effects, requested 2026-11-10. -->
 ### F-F — boost dash (`IkkiFF`, ikki_f.lua)
 
 - During Combat Boost, F's slot swaps to F-F, including with the book open. Independent
@@ -239,7 +235,6 @@ their original playback rate.
   new native Dota textures; the existing missing-glow alias also serves F-F.
   Not ported: relic gating, ending the combo slow (combo is not implemented).
 
-<!-- Created by ChatGPT/Codex: Dota-only book port, requested 2026-11-10. -->
 ### R — book (`IkkiR`, `IkkiBookDash`, ikki_r.lua and ikki_common.lua)
 
 - Instant toggle, no cooldown. Q/W/E become book dashes; R and F stay available. Closing
@@ -274,7 +269,6 @@ their original playback rate.
   buffered-order system for Q/E (as with the existing skills). R's toggle queue and book W
   projectile deflection are implemented.
 
-<!-- Created by ChatGPT/Codex. -->
 ## Zenitsu
 
 ### Q — Thunderclap Dash (`ZenitsuQ`)
@@ -296,7 +290,6 @@ their original playback rate.
   full dash immediately. A smaller reserve shortens the remaining cast time, and an
   interrupted cast returns its accumulated charge to the reserve.
 
-<!-- Created by ChatGPT/Codex. -->
 ### W — Zig-Zag Thunder (`ZenitsuW`)
 
 - Hold W to aim and release the key to lock the cursor point and start charging.
@@ -315,7 +308,6 @@ their original playback rate.
 - W reuses the spell9/spell15 poses and existing Dota charge and lightning particles.
   The icon and Zenitsu.W release sound are original Dota assets.
 
-<!-- Created by ChatGPT/Codex. -->
 ### E — Thunderclap Lift (`ZenitsuE`)
 
 - First E locks direction and charges for up to 3 seconds, consuming D's reserve.
@@ -353,7 +345,6 @@ their original playback rate.
   unsupported. Its original flare textures load from core.
   Camera shake uses the existing view hook. These limits do not affect damage or timing.
 
-<!-- Created by ChatGPT/Codex. -->
 ### R — Thunder Launch (`ZenitsuR`)
 
 - Locks direction and charges for up to 6 seconds, spending up to 6 from D's reserve.
@@ -390,7 +381,6 @@ their original playback rate.
 - shortcut: C_OP_RenderDeferredLight on the three light children does not illuminate the
   arena/models (source data retained).
 
-<!-- Created by ChatGPT/Codex. -->
 ### T — Thunder Dance (`ZenitsuT`)
 
 - Unit-target charge up to 6 on the caster's clock, spending up to 6 from D's reserve.
@@ -438,7 +428,6 @@ their original playback rate.
   uses authored counts without particle snapshots (none bound here), and `PinParticleToCP`
   center-distance release uses live position bounds (seal uses no-break mode).
 
-<!-- Created by ChatGPT/Codex. -->
 ### F — Godspeed (`ZenitsuF`)
 
 - Current Dota Lua/KV only, explicitly requested by the user; no Warcraft staging.
@@ -474,7 +463,6 @@ their original playback rate.
   animated hero, including hidden meshes. All active textures
   exist, supported operators have no unread fields, and the 63-effect tree is tested.
 
-<!-- Created by ChatGPT/Codex. -->
 ### G — Thunder combo (`ZenitsuCombo`, `ZenitsuComboDash`)
 
 - Current Dota mechanics, staging, original effects, animations, icon and audio (index 9, hidden
@@ -511,7 +499,6 @@ their original playback rate.
   unsupported (source data retained; the Harpy strike cue plays explicitly without the source
   event's small pitch jitter).
 
-<!-- Created by ChatGPT/Codex. -->
 ### D — Thunderclap Finisher (`ZenitsuD`)
 
 - The active cast takes 0.4 seconds and adds 3 to the shared reserve, capped at 10.
@@ -533,7 +520,6 @@ their original playback rate.
   and Zenitsu.D. The finisher plays spell17 at 0.75× and either Zenitsu.D.Clear.
   Each burst uses the Dota particle at the victim and one Zenitsu.D.Mark sample.
 
-<!-- Created by ChatGPT/Codex. -->
 ## Masters and Command Seals
 
 Each hero spawns with a paired Master support unit (`UnitKind.Master`, `MasterCore`,
