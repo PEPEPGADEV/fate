@@ -68,16 +68,16 @@ namespace Fbt.Tools
                 upperCopeGen.AddMiteredCopingRun(seg, UpperTop, CopeH, CopeW);
             }
 
-            // --- 6. Central Red Bridge Masonry Abutment Piers & Sidewalk Ramp Retaining Walls (zero curved slopes) ---
-            var westPier = new[] { new Vector2(-4.56f, 16.24f), new Vector2(-0.32f, 16.24f), new Vector2(-0.32f, 25.92f), new Vector2(-4.56f, 25.92f) };
-            var eastPier = new[] { new Vector2(22.00f, 16.22f), new Vector2(17.52f, 16.22f), new Vector2(17.52f, 25.92f), new Vector2(22.00f, 25.92f) };
-            foreach (var pier in new[] { westPier, eastPier })
+            // --- 6. Central Red Bridge Masonry Abutment Piers & Sidewalk Ramp Retaining Walls (kept strictly under road asphalt) ---
+            upperWallGen.AddWallSegment(new Vector2(-0.32f, 16.24f), new Vector2(-0.32f, 25.92f), -0.45f, 3.52f, Thick);
+            upperWallGen.AddWallSegment(new Vector2(17.52f, 16.22f), new Vector2(17.52f, 25.92f), -0.45f, 3.52f, Thick);
+            foreach (float pz in new[] { 16.24f, 25.92f })
             {
-                upperWallGen.AddMiteredWallRun(pier, -0.45f, 3.60f, Thick);
-                upperCopeGen.AddMiteredCopingRun(pier, 3.60f, 0.08f, 0.58f);
+                upperWallGen.AddSlopedWingBlock(new Vector2(-4.56f, pz), new Vector2(-0.32f, pz), -0.45f, 3.32f, 3.56f, Thick, upperCopeGen);
+                upperWallGen.AddSlopedWingBlock(new Vector2(17.52f, pz), new Vector2(22.00f, pz), -0.45f, 3.56f, 3.36f, Thick, upperCopeGen);
             }
-            upperWallGen.AddBox(new Vector3(-2.44f, 3.50f, 21.08f), new Vector3(4.48f, 0.20f, 9.88f));
-            upperWallGen.AddBox(new Vector3(19.76f, 3.50f, 21.07f), new Vector3(4.68f, 0.20f, 9.90f));
+            upperWallGen.AddBox(new Vector3(-2.40f, 3.12f, 21.08f), new Vector3(4.00f, 0.20f, 9.88f));
+            upperWallGen.AddBox(new Vector3(19.72f, 3.12f, 21.07f), new Vector3(4.25f, 0.20f, 9.90f));
             railPostGen.AddBox(new Vector3(-4.48f, 1.80f, 16.16f), new Vector3(0.54f, 3.76f, 0.54f));
             railPostGen.AddBox(new Vector3(-0.24f, 1.60f, 16.16f), new Vector3(0.54f, 4.16f, 0.54f));
             railPostGen.AddBox(new Vector3(17.44f, 1.60f, 16.14f), new Vector3(0.54f, 4.16f, 0.54f));

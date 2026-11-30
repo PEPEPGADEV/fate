@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fbt.View;
 using UnityEditor;
@@ -29,11 +30,14 @@ namespace Fbt.Tools
             BuildRetainingWallsAndHandrails(wallGen, copingGen, midLandingGen, handrailGen);
             BuildKidanStepsAndSando(kidanSandoGen, kerbsIgnoreGen, stepsGen);
             BuildTsuijibeiWalls(tBaseGen, tPlasterGen, woodIgnoreGen, roofGen, kerbsIgnoreGen);
-            BuildKitamonGate(graniteObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen);
+            BuildTempleGate(graniteObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen, 33.84f);
+            BuildTempleGate(graniteObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen, 15.60f);
             BuildChozuya(stoneObsGen, graniteObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen, waterGen);
             BuildShoro(graniteObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen, ironGen);
             BuildSaisenbakoAndEma(stoneObsGen, woodObsGen, woodIgnoreGen, roofGen, kerbsIgnoreGen, ironGen);
             BuildCornerPlanters(stoneObsGen, soilGen, blossomGen);
+            BuildSouthForecourtAndAlleyProps(stoneObsGen, graniteObsGen, woodObsGen, kerbsIgnoreGen);
+            var lightPositions = BuildIshiDoroLanterns(stoneObsGen, glowGen);
             return new ArchMeshes
             {
                 RetainingWalls = wallGen.ToMesh("ryuudou_retaining_walls"), RetainingCoping = copingGen.ToMesh("ryuudou_retaining_coping"),
@@ -46,20 +50,28 @@ namespace Fbt.Tools
                 BronzeAndIron = ironGen.ToMesh("ryuudou_bronze_iron"), ChozuyaWater = waterGen.ToMesh("ryuudou_chozuya_water"),
                 CourtyardStoneObs = stoneObsGen.ToMesh("ryuudou_stone_obs"), LanternGlow = glowGen.ToMesh("ryuudou_lantern_glow"),
                 PlanterSoil = soilGen.ToMesh("ryuudou_planter_soil"), PlanterBlossom = blossomGen.ToMesh("ryuudou_planter_blossom"),
-                LightPositions = BuildIshiDoroLanterns(stoneObsGen, glowGen),
+                LightPositions = lightPositions,
             };
         }
 
         static void BuildRetainingWallsAndHandrails(MeshGen wallGen, MeshGen copingGen, MeshGen midLandingGen, MeshGen handrailGen)
         {
-            const float Thick = 0.52f, CopeW = 0.58f, CopeH = 0.065f;
-            const float HighBot = 4.75f, WestBot = 2.20f, BastionBot = 2.15f;
+            const float Thick = 0.52f, RearThick = 0.40f, CopeW = 0.58f, CopeH = 0.065f;
+            const float HighBot = 4.75f, WestBot = 2.20f, RearBot = 4.50f, BastionBot = 2.15f;
             const float HighTop = TempleY + 0.005f, MidTop = BastionY + 0.005f;
 
-            // Upper 7.68m Retaining Walls (west of -81.52 drops to 2.20m; east sits on 5.12m bastion)
+            // Upper 7.68m Retaining Walls (west of -88.30 closes behind Main Hall down to 4.50m; -88.30..-81.52 drops to 2.20m; east sits on 5.12m bastion; open at South Gate [-79.44, -75.28])
+            var rearLoop = new[]
+            {
+                new Vector2(-88.30f, 15.44f),
+                new Vector2(-94.36f, 15.44f),
+                new Vector2(-94.36f, 34.00f),
+                new Vector2(-88.30f, 34.00f),
+            };
+            wallGen.AddMiteredWallRun(rearLoop, RearBot, HighTop, RearThick);
             wallGen.AddMiteredWallRun(new[] { new Vector2(-88.30f, 15.44f), new Vector2(-81.52f, 15.44f) }, WestBot, HighTop, Thick);
-            copingGen.AddMiteredCopingRun(new[] { new Vector2(-88.30f, 15.44f), new Vector2(-81.52f, 15.44f) }, HighTop, CopeH, CopeW);
-            var upperSE = new[] { new Vector2(-81.52f, 15.44f), new Vector2(-73.24f, 15.44f), new Vector2(-73.24f, 21.56f) };
+            wallGen.AddMiteredWallRun(new[] { new Vector2(-81.52f, 15.44f), new Vector2(-79.44f, 15.44f) }, HighBot, HighTop, Thick);
+            var upperSE = new[] { new Vector2(-75.28f, 15.44f), new Vector2(-73.24f, 15.44f), new Vector2(-73.24f, 21.56f) };
             wallGen.AddMiteredWallRun(upperSE, HighBot, HighTop, Thick);
             copingGen.AddMiteredCopingRun(upperSE, HighTop, CopeH, CopeW);
             var upperNE = new[] { new Vector2(-73.24f, 26.60f), new Vector2(-73.24f, 34.00f), new Vector2(-75.28f, 34.00f) };
@@ -67,12 +79,21 @@ namespace Fbt.Tools
             copingGen.AddMiteredCopingRun(upperNE, HighTop, CopeH, CopeW);
             wallGen.AddMiteredWallRun(new[] { new Vector2(-79.44f, 34.00f), new Vector2(-81.52f, 34.00f) }, HighBot, HighTop, Thick);
             wallGen.AddMiteredWallRun(new[] { new Vector2(-81.52f, 34.00f), new Vector2(-88.30f, 34.00f) }, WestBot, HighTop, Thick);
-            copingGen.AddMiteredCopingRun(new[] { new Vector2(-79.44f, 34.00f), new Vector2(-88.30f, 34.00f) }, HighTop, CopeH, CopeW);
+            copingGen.AddMiteredCopingRun(
+                new[]
+                {
+                    new Vector2(-79.44f, 15.44f),
+                    new Vector2(-94.36f, 15.44f),
+                    new Vector2(-94.36f, 34.00f),
+                    new Vector2(-79.44f, 34.00f),
+                },
+                HighTop, CopeH, CopeW);
 
-            // Mid 5.12m Bastion Retaining Walls & Low Cliff-Edge Parapets
+            // Mid 5.12m Bastion Retaining Walls & Low Cliff-Edge Parapets (open at South Stair_17a [-79.44, -75.28])
             var bastionSegments = new[]
             {
-                new[] { new Vector2(-81.52f, 15.44f), new Vector2(-81.52f, 12.28f), new Vector2(-67.80f, 12.28f), new Vector2(-67.80f, 21.56f) },
+                new[] { new Vector2(-81.52f, 15.44f), new Vector2(-81.52f, 12.28f), new Vector2(-79.44f, 12.28f) },
+                new[] { new Vector2(-75.28f, 12.28f), new Vector2(-67.80f, 12.28f), new Vector2(-67.80f, 21.56f) },
                 new[] { new Vector2(-67.80f, 26.60f), new Vector2(-67.80f, 38.12f), new Vector2(-75.28f, 38.12f) },
                 new[] { new Vector2(-79.44f, 38.12f), new Vector2(-81.52f, 38.12f), new Vector2(-81.52f, 34.00f) },
             };
@@ -84,7 +105,7 @@ namespace Fbt.Tools
             }
             foreach (var px in new[]
             {
-                new Vector2(-81.52f, 12.28f), new Vector2(-74.66f, 12.28f), new Vector2(-67.80f, 12.28f),
+                new Vector2(-81.52f, 12.28f), new Vector2(-79.44f, 12.28f), new Vector2(-75.28f, 12.28f), new Vector2(-67.80f, 12.28f),
                 new Vector2(-67.80f, 21.56f), new Vector2(-67.80f, 26.60f), new Vector2(-67.80f, 38.12f),
                 new Vector2(-75.28f, 38.12f), new Vector2(-79.44f, 38.12f), new Vector2(-81.52f, 38.12f),
             }) wallGen.AddPier(px, BastionBot, MidTop + 0.68f, 0.56f, copingGen);
@@ -103,6 +124,11 @@ namespace Fbt.Tools
                 wallGen.AddMiteredWallRun(new[] { new Vector2(sx, 39.76f), new Vector2(sx, 38.12f) }, BastionBot, MidTop + 0.56f, 0.36f);
                 copingGen.AddMiteredCopingRun(new[] { new Vector2(sx, 39.76f), new Vector2(sx, 38.12f) }, MidTop + 0.56f, CopeH, 0.44f);
                 wallGen.AddSlopedWingBlock(new Vector2(sx, 38.12f), new Vector2(sx, 34.00f), HighBot, BastionY + 0.06f, HighTop, 0.36f, copingGen);
+
+                wallGen.AddSlopedWingBlock(new Vector2(sx, 5.52f), new Vector2(sx, 9.68f), BastionBot, ParkY + 0.06f, MidTop, 0.36f, copingGen);
+                wallGen.AddMiteredWallRun(new[] { new Vector2(sx, 9.68f), new Vector2(sx, 11.28f) }, BastionBot, MidTop + 0.56f, 0.36f);
+                copingGen.AddMiteredCopingRun(new[] { new Vector2(sx, 9.68f), new Vector2(sx, 11.28f) }, MidTop + 0.56f, CopeH, 0.44f);
+                wallGen.AddSlopedWingBlock(new Vector2(sx, 11.28f), new Vector2(sx, 15.44f), BastionBot, BastionY + 0.06f, HighTop, 0.36f, copingGen);
             }
 
             // Flat monolithic granite 5.12m mid-landing slabs & continuous side kerbs
@@ -113,6 +139,11 @@ namespace Fbt.Tools
             midLandingGen.AddBox(new Vector3(-77.36f, 4.92f, 38.95f), new Vector3(3.80f, 0.40f, 1.62f));
             copingGen.AddBox(new Vector3(-79.19f, 5.148f, 38.95f), new Vector3(0.14f, 0.056f, 1.64f));
             copingGen.AddBox(new Vector3(-75.53f, 5.148f, 38.95f), new Vector3(0.14f, 0.056f, 1.64f));
+
+            wallGen.AddBox(new Vector3(-77.36f, 3.45f, 10.48f), new Vector3(3.80f, 2.60f, 1.64f));
+            midLandingGen.AddBox(new Vector3(-77.36f, 4.92f, 10.48f), new Vector3(3.80f, 0.40f, 1.64f));
+            copingGen.AddBox(new Vector3(-79.19f, 5.148f, 10.48f), new Vector3(0.14f, 0.056f, 1.66f));
+            copingGen.AddBox(new Vector3(-75.53f, 5.148f, 10.48f), new Vector3(0.14f, 0.056f, 1.66f));
 
             // 5.12m West Emiya Grove Retaining Wall + Parapet & enclosed Stair_16_NWEmiyaGrove cheek walls
             var nwWest = new[] { new Vector2(-79.52f, 54.00f), new Vector2(-79.52f, 47.92f), new Vector2(-74.32f, 47.92f) };
@@ -127,12 +158,14 @@ namespace Fbt.Tools
                 copingGen.AddBox(new Vector3(sx, MidTop + 0.025f, 48.90f), new Vector3(0.30f, 0.05f, 1.58f));
             }
 
-            // Center Steel/Bronze Handrails on Stair_14a/b, Stair_15a/b and Stair_16_NWEmiyaGrove
+            // Center Steel/Bronze Handrails on Stair_14a/b, Stair_15a/b, Stair_16_NWEmiyaGrove and Stair_17a/b
             AddStairCenterHandrail(handrailGen, new Vector3(-63.28f, ParkY, 24.08f), new Vector3(-67.76f, BastionY, 24.08f));
             AddStairCenterHandrail(handrailGen, new Vector3(-69.04f, BastionY, 24.08f), new Vector3(-73.24f, TempleY, 24.08f));
             AddStairCenterHandrail(handrailGen, new Vector3(-77.36f, BastionY, 38.16f), new Vector3(-77.36f, TempleY, 34.00f));
             AddStairCenterHandrail(handrailGen, new Vector3(-77.36f, ParkY, 43.92f), new Vector3(-77.36f, BastionY, 39.76f));
             AddStairCenterHandrail(handrailGen, new Vector3(-73.20f, ParkY, 45.52f), new Vector3(-73.20f, BastionY, 49.68f));
+            AddStairCenterHandrail(handrailGen, new Vector3(-77.36f, BastionY, 11.28f), new Vector3(-77.36f, TempleY, 15.44f));
+            AddStairCenterHandrail(handrailGen, new Vector3(-77.36f, ParkY, 5.52f), new Vector3(-77.36f, BastionY, 9.68f));
         }
 
         static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top)
@@ -148,6 +181,9 @@ namespace Fbt.Tools
 
         static void BuildKidanStepsAndSando(MeshGen graniteGen, MeshGen kerbGen, MeshGen stepGen)
         {
+            // Rear granite deck paving the extended western hall precinct (X in [-94.36, -88.00], Z in [15.44, 34.00], Y = 7.20..7.68m)
+            graniteGen.AddBox(new Vector3(-91.18f, 7.44f, 24.72f), new Vector3(6.36f, 0.48f, 18.56f));
+
             // Main Hall Kidan stone plinth (X in [-93.65, -85.56], Z in [16.15, 33.80], Y = 7.60..7.86m) & front steps
             graniteGen.AddBox(new Vector3(-89.605f, 7.73f, 24.975f), new Vector3(8.09f, 0.26f, 17.65f));
             kerbGen.AddBox(new Vector3(-85.54f, 7.835f, 24.975f), new Vector3(0.14f, 0.07f, 17.72f));
@@ -162,14 +198,15 @@ namespace Fbt.Tools
             foreach (float cz in new[] { 23.12f, 27.04f })
                 kerbGen.AddBox(new Vector3(-84.86f, 7.87f, cz), new Vector3(1.42f, 0.38f, 0.16f));
 
-            // Ceremonial Sando Ishidatami granite flagstones (E-W + North branch)
+            // Ceremonial Sando Ishidatami granite flagstones (E-W + North & South branches)
             for (int ix = 0; ix < 10; ix++)
             {
                 float x = -84.16f + (ix + 0.5f) * 1.078f;
                 for (int iz = 0; iz < 3; iz++)
                     stepGen.AddBox(new Vector3(x, 7.692f, 22.87f + (iz + 0.5f) * 1.153f), new Vector3(1.038f, 0.024f, 1.113f));
             }
-            kerbGen.AddBox(new Vector3(-78.77f, 7.698f, 22.69f), new Vector3(10.78f, 0.028f, 0.18f));
+            kerbGen.AddBox(new Vector3(-81.37f, 7.698f, 22.69f), new Vector3(5.58f, 0.028f, 0.18f));
+            kerbGen.AddBox(new Vector3(-74.76f, 7.698f, 22.69f), new Vector3(2.76f, 0.028f, 0.18f));
             kerbGen.AddBox(new Vector3(-81.41f, 7.698f, 26.51f), new Vector3(5.50f, 0.028f, 0.18f));
             kerbGen.AddBox(new Vector3(-74.72f, 7.698f, 26.51f), new Vector3(2.68f, 0.028f, 0.18f));
 
@@ -181,15 +218,28 @@ namespace Fbt.Tools
             }
             kerbGen.AddBox(new Vector3(-78.58f, 7.698f, 30.30f), new Vector3(0.16f, 0.028f, 7.40f));
             kerbGen.AddBox(new Vector3(-76.14f, 7.698f, 30.30f), new Vector3(0.16f, 0.028f, 7.40f));
+
+            for (int iz = 0; iz < 7; iz++)
+            {
+                float z = 15.44f + (iz + 0.5f) * 1.047f;
+                for (int ix = 0; ix < 2; ix++)
+                    stepGen.AddBox(new Vector3(-78.42f + (ix + 0.5f) * 1.06f, 7.692f, z), new Vector3(1.02f, 0.024f, 1.007f));
+            }
+            kerbGen.AddBox(new Vector3(-78.58f, 7.698f, 19.12f), new Vector3(0.16f, 0.028f, 7.16f));
+            kerbGen.AddBox(new Vector3(-76.14f, 7.698f, 19.12f), new Vector3(0.16f, 0.028f, 7.16f));
         }
 
         static void BuildTsuijibeiWalls(MeshGen baseGen, MeshGen plasterGen, MeshGen woodGen, MeshGen roofGen, MeshGen ridgeGen)
         {
             var runs = new (Vector2 a, Vector2 b)[]
             {
-                (new Vector2(-85.56f, 15.44f), new Vector2(-73.24f, 15.44f)), (new Vector2(-73.24f, 15.44f), new Vector2(-73.24f, 21.40f)),
-                (new Vector2(-73.24f, 26.76f), new Vector2(-73.24f, 34.00f)), (new Vector2(-73.24f, 34.00f), new Vector2(-75.40f, 34.00f)),
-                (new Vector2(-79.32f, 34.00f), new Vector2(-85.56f, 34.00f)),
+                (new Vector2(-94.36f, 15.44f), new Vector2(-79.32f, 15.44f)),
+                (new Vector2(-75.40f, 15.44f), new Vector2(-73.24f, 15.44f)),
+                (new Vector2(-73.24f, 15.44f), new Vector2(-73.24f, 21.40f)),
+                (new Vector2(-73.24f, 26.76f), new Vector2(-73.24f, 34.00f)),
+                (new Vector2(-73.24f, 34.00f), new Vector2(-75.40f, 34.00f)),
+                (new Vector2(-79.32f, 34.00f), new Vector2(-94.36f, 34.00f)),
+                (new Vector2(-94.36f, 15.44f), new Vector2(-94.36f, 34.00f)),
             };
             foreach (var (a, b) in runs)
             {
@@ -210,9 +260,10 @@ namespace Fbt.Tools
             }
         }
 
-        static void BuildKitamonGate(MeshGen graniteObsGen, MeshGen woodObsGen, MeshGen woodHighGen, MeshGen roofGen, MeshGen ridgeGen)
+        static void BuildTempleGate(MeshGen graniteObsGen, MeshGen woodObsGen, MeshGen woodHighGen, MeshGen roofGen, MeshGen ridgeGen, float gateZ)
         {
-            const float Z = 33.84f, LeftX = -79.24f, RightX = -75.48f, MidX = -77.36f;
+            float Z = gateZ;
+            const float LeftX = -79.24f, RightX = -75.48f, MidX = -77.36f;
             foreach (float px in new[] { LeftX, RightX })
             {
                 graniteObsGen.AddBox(new Vector3(px, TempleY + 0.21f, Z), new Vector3(0.54f, 0.42f, 0.54f));
@@ -244,7 +295,7 @@ namespace Fbt.Tools
             MeshGen stoneObsGen, MeshGen graniteObsGen, MeshGen woodObsGen,
             MeshGen woodHighGen, MeshGen roofGen, MeshGen ridgeGen, MeshGen waterGen)
         {
-            Vector3 c = new Vector3(-78.40f, TempleY, 17.80f);
+            Vector3 c = new Vector3(-81.80f, TempleY, 18.20f);
             stoneObsGen.AddBox(c + Vector3.up * 0.07f, new Vector3(3.00f, 0.14f, 2.40f));
             foreach (float sx in new[] { -1.15f, 1.15f })
             foreach (float sz in new[] { -0.85f, 0.85f })
@@ -306,7 +357,7 @@ namespace Fbt.Tools
 
         static void BuildCornerPlanters(MeshGen stoneObsGen, MeshGen soilGen, MeshGen blossomGen)
         {
-            foreach (var p in new[] { new Vector3(-83.60f, TempleY, 17.50f), new Vector3(-75.00f, TempleY, 17.50f) })
+            foreach (var p in new[] { new Vector3(-74.65f, TempleY, 19.60f), new Vector3(-74.65f, TempleY, 29.20f) })
             {
                 AddRectRing(stoneObsGen, p, 0.13f, 1.80f, 1.80f, 0.18f, 0.26f);
                 soilGen.AddBox(p + Vector3.up * 0.09f, new Vector3(1.44f, 0.18f, 1.44f));
@@ -317,16 +368,21 @@ namespace Fbt.Tools
 
         static Vector3[] BuildIshiDoroLanterns(MeshGen stoneGen, MeshGen glowGen)
         {
-            var spots = new[]
+            var baseSpots = new[]
             {
                 new Vector3(-63.10f, ParkY,    21.40f), new Vector3(-63.10f, ParkY,    26.76f),
                 new Vector3(-68.60f, BastionY, 20.80f), new Vector3(-68.60f, BastionY, 27.36f),
                 new Vector3(-74.00f, TempleY,  22.15f), new Vector3(-74.00f, TempleY,  27.05f),
                 new Vector3(-83.40f, TempleY,  22.15f), new Vector3(-83.40f, TempleY,  27.05f),
                 new Vector3(-79.45f, TempleY,  28.60f), new Vector3(-75.35f, TempleY,  30.20f),
+                new Vector3(-79.45f, TempleY,  20.60f), new Vector3(-75.35f, TempleY,  17.40f),
                 new Vector3(-80.05f, ParkY,    44.10f), new Vector3(-75.40f, ParkY,    47.20f),
                 new Vector3(-74.65f, BastionY, 53.60f), new Vector3(-69.20f, BastionY, 58.85f),
             };
+            var groveSpots = SouthGroveLanternSpots();
+            var spots = new Vector3[baseSpots.Length + groveSpots.Length];
+            baseSpots.CopyTo(spots, 0);
+            groveSpots.CopyTo(spots, baseSpots.Length);
             var lights = new Vector3[spots.Length];
             for (int i = 0; i < spots.Length; i++)
             {
@@ -411,12 +467,33 @@ namespace Fbt.Tools
 
         static void WireOutskirtsPrefab(Mesh outGround)
         {
-            if (outGround == null) return;
             var root = PrefabUtility.LoadPrefabContents(OutskirtsPrefabPath);
             try
             {
-                var gt = root.transform.Find("FuyukiOutskirts/outskirts_ground");
-                if (gt != null && gt.TryGetComponent<MeshFilter>(out var mf)) { mf.sharedMesh = outGround; PrefabUtility.SaveAsPrefabAsset(root, OutskirtsPrefabPath); }
+                bool dirty = false;
+                if (outGround != null)
+                {
+                    var gt = root.transform.Find("FuyukiOutskirts/outskirts_ground");
+                    if (gt != null && gt.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != outGround)
+                    {
+                        mf.sharedMesh = outGround;
+                        dirty = true;
+                    }
+                }
+
+                // Suppress OutskirtsPort inst_* trees overlapping the Ryuudou West hall perimeter without touching other regions.
+                foreach (var tf in root.GetComponentsInChildren<Transform>(true))
+                {
+                    if (!tf.gameObject.name.StartsWith("inst_", StringComparison.Ordinal)) continue;
+                    Vector3 p = tf.position;
+                    if (p.x >= -96.5f && p.x <= -84.2f && p.z >= 13.8f && p.z <= 36.2f && tf.gameObject.activeSelf)
+                    {
+                        tf.gameObject.SetActive(false);
+                        dirty = true;
+                    }
+                }
+
+                if (dirty) PrefabUtility.SaveAsPrefabAsset(root, OutskirtsPrefabPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
@@ -434,6 +511,7 @@ namespace Fbt.Tools
                     Vector3 p = tr.transform.position;
                     bool inBlocked = (p.x >= -74.0f && p.x <= -62.5f && p.z >= 21.2f && p.z <= 27.0f)
                         || (p.x >= -80.0f && p.x <= -74.7f && p.z >= 33.5f && p.z <= 46.2f)
+                        || (p.x >= -80.0f && p.x <= -74.7f && p.z >= 5.0f && p.z <= 15.6f)
                         || (p.x >= -88.0f && p.x <= -73.0f && p.z >= 15.4f && p.z <= 34.1f)
                         || (p.x >= -74.7f && p.x <= -71.7f && p.z >= 42.4f && p.z <= 61.2f)
                         || (p.x >= -74.5f && p.x <= -64.5f && p.z >= 56.2f && p.z <= 58.6f);
@@ -453,7 +531,7 @@ namespace Fbt.Tools
                     var group = new GameObject("RyuudouTempleTrees");
                     group.transform.SetParent(root.transform, false);
                     Color sakuraTint = new Color(1f, 0.69f, 0.78f, 0f);
-                    var spots = new[] { (new Vector3(-83.60f, TempleY, 17.50f), 35f), (new Vector3(-75.00f, TempleY, 17.50f), 145f) };
+                    var spots = new[] { (new Vector3(-74.65f, TempleY, 19.60f), 35f), (new Vector3(-74.65f, TempleY, 29.20f), 145f) };
                     for (int i = 0; i < spots.Length; i++)
                     {
                         var inst = (GameObject)PrefabUtility.InstantiatePrefab(sakuraPrefab, group.transform);
@@ -463,6 +541,7 @@ namespace Fbt.Tools
                         if (inst.TryGetComponent<FuyukiTreeInstance>(out var tree)) tree.Tint = sakuraTint;
                     }
                 }
+                CurateSouthGroveTrees(root.transform);
                 PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }

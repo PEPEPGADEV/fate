@@ -17,11 +17,19 @@ Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`), lobby & two-s
 
 ## Last session (2026-11-30)
 
-- Overhauled Fuyuki South River, SW Miyama / School Campus, and Ryuudou Temple Precinct
-  (`FuyukiSouthRiverBuilder`, `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`, `FuyukiStairsBuilder`,
-  `FuyukiGroundBaker`, `Assets/Scenes/Fuyuki.unity`, `Assets/Data/Resources/Maps/fuyuki.nav.bytes`,
-  `MapNavigationTests`): triple-arch canal footbridge & railings/lamps, smoothed SW road/wires & walled
-  School athletic court, and `2.56 / 5.12 / 7.68 m` Ryuudou bastions, enclosed stairs, & temple courtyard.
+- Overhauled Fuyuki districts, bridges, lighting, and decals across `Assets/Scenes/Fuyuki.unity`,
+  `Assets/Data/Resources/Maps/fuyuki.nav.bytes`, `Assets/Fbt/View/Map/Shaders/FuyukiDecal.shader`,
+  and `FuyukiSouthRiverBuilder` / `FuyukiSWParkBuilder` / `FuyukiRyuudouBuilder` / `FuyukiEmiyaBuilder` /
+  `FuyukiCastleRoadBuilder` / `FuyukiNorthParkBuilder` / `FuyukiNortheastBuilder` / `FuyukiStairsBuilder` /
+  `FuyukiWorldPolishBuilder` / `FuyukiGroundBaker` / `MapNavigationTests`: Ryuudou South Gate & stairs +
+  SW sakura alleys, legacy clutter cleanup, rebuilt East-facing Emiya Residence & Castle Approach road,
+  calibrated URP Forward+ night lights, alpha ground decal shader, North Central Park with tea pavilion,
+  pipe bridge & flush coastal road bridge, NE Shinto/houses terraces (staircases 4–5, 18–22),
+  industrial port corner apron, and crane z-fighting fix.
+- Implemented VFX renderers (`VfxSoundPlayer`, `VfxLightPlayer`, `RenderProjected`,
+  `Assets/Fbt/View/Vfx/ParticleProjected.shader`) and core combat/economy systems
+  (`OrderKind.Stop`, `Unit.BufferedOrders`, `Simulation.FindClearSpace`, `Simulation.CanAffect`,
+  `TimeChannel`, `Simulation.SellItem`, `Simulation.DiscardItem`, `CombatSystemsTests`).
 - Completed 20-point codebase audit & cleanup across `Fbt.Core`, `Fbt.Net`, `Fbt.Vfx`, `Fbt.View`,
   `Fbt.Tools`, and `Packages/manifest.json`: polymorphic `Ability`/`Modifier` hooks & `DashTerrainMode`,
   monotonic `Unit.CastSeq`/`SimEventKind.CastCancel` & `Unit.ExecuteSeq`/`Unit.DashEndSeq`,

@@ -64,12 +64,18 @@ namespace Fbt.Tools
 
         public static void BuildBench(FuyukiMeshGen stoneGen, FuyukiMeshGen woodGen, Vector3 pos, float yawDeg)
         {
-            stoneGen.AddBox(pos + new Vector3(-0.75f, 0.20f, 0f), new Vector3(0.18f, 0.40f, 0.52f), yawDeg);
-            stoneGen.AddBox(pos + new Vector3(0.75f, 0.20f, 0f), new Vector3(0.18f, 0.40f, 0.52f), yawDeg);
-            woodGen.AddBox(pos + new Vector3(0f, 0.43f, 0.04f), new Vector3(1.95f, 0.07f, 0.52f), yawDeg);
-            woodGen.AddBox(pos + new Vector3(0f, 0.74f, -0.22f), new Vector3(1.95f, 0.34f, 0.07f), yawDeg);
-            stoneGen.AddBox(pos + new Vector3(-0.78f, 0.58f, -0.22f), new Vector3(0.08f, 0.38f, 0.08f), yawDeg);
-            stoneGen.AddBox(pos + new Vector3(0.78f, 0.58f, -0.22f), new Vector3(0.08f, 0.38f, 0.08f), yawDeg);
+            Quaternion rot = Quaternion.Euler(0f, yawDeg, 0f);
+            Vector3 At(float lx, float ly, float lz) => pos + rot * new Vector3(lx, ly, lz);
+
+            stoneGen.AddBox(At(-0.56f, 0.18f, 0f), new Vector3(0.12f, 0.36f, 0.42f), yawDeg);
+            stoneGen.AddBox(At( 0.56f, 0.18f, 0f), new Vector3(0.12f, 0.36f, 0.42f), yawDeg);
+            stoneGen.AddBox(At(-0.56f, 0.54f, -0.18f), new Vector3(0.06f, 0.34f, 0.06f), yawDeg);
+            stoneGen.AddBox(At( 0.56f, 0.54f, -0.18f), new Vector3(0.06f, 0.34f, 0.06f), yawDeg);
+
+            foreach (float sz in new[] { 0.13f, 0.02f, -0.09f })
+                woodGen.AddBox(At(0f, 0.385f, sz), new Vector3(1.48f, 0.045f, 0.09f), yawDeg);
+            foreach (float by in new[] { 0.54f, 0.67f })
+                woodGen.AddBox(At(0f, by, -0.18f), new Vector3(1.48f, 0.10f, 0.045f), yawDeg);
         }
 
         public static void UpdateNightLights(

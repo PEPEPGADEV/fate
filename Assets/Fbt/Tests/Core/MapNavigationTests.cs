@@ -9,7 +9,7 @@ using Vec2 = System.Numerics.Vector2;
 
 namespace Fbt.Core.Tests
 {
-    public class MapNavigationTests
+    public partial class MapNavigationTests
     {
         MapNavGrid fuyukiNav;
 
@@ -456,7 +456,7 @@ namespace Fbt.Core.Tests
             Assert.Less(MathF.Abs(h1.Position.Y - rightSpawn.Y), 80f);
 
             // 2. NW recessed edge clicking North off-map: stays near edge instead of detouring 1500u east.
-            var nwEdge = nav.NearestFree(new Vec2(-7968f, 6112f), MapNavGrid.ZoneArena);
+            var nwEdge = nav.NearestFree(new Vec2(-7968f, 7216f), MapNavGrid.ZoneArena);
             var h2 = sim.Spawn(0, nwEdge, 1000f, 650f);
             sim.Apply(h2, Order.Move(new Vec2(-7968f, 7612f)));
             for (int i = 0; i < 120 && h2.MoveTarget.HasValue; i++) sim.Step();
@@ -551,6 +551,40 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(crossedStair16, "Route from Ryuudou North Exit must climb Stair_16_NWEmiyaGrove.");
             Assert.LessOrEqual(Vec2.Distance(hero2.Position, goal2), 8f, "Must reach NW Mansion Forecourt from Ryuudou North Exit via Stair_16.");
+
+            // Ryuudou South Exit Staircase (Stair_17a/b), South Forecourt & Sakura Castle Alley
+            Assert.IsTrue(nav.LineFree(new Vec2(-7736f, 1620f), new Vec2(-7736f, 460f)), "Ryuudou South Exit Staircase must be passable.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-8050f, 1400f), new Vec2(-8050f, 1050f)), "Ryuudou South Bastion west cliff must block.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-7350f, 1400f), new Vec2(-7350f, 1050f)), "Ryuudou South Bastion east cliff must block.");
+
+            var castleGoal = new Vec2(-8060f, -660f);
+            Assert.IsTrue(nav.LineFree(new Vec2(-6520f, -720f), castleGoal), "Main Sakura Castle Alley must be unobstructed to the castle road threshold.");
+            var alleyHero = sim.Spawn(0, new Vec2(-6520f, -720f), 1000f, 650f);
+            Assert.IsTrue(sim.Apply(alleyHero, Order.Move(castleGoal)));
+            for (int i = 0; i < 600 && alleyHero.MoveTarget.HasValue; i++)
+            {
+                sim.Step();
+                Assert.IsTrue(nav.IsTraversable(alleyHero.Position.X, alleyHero.Position.Y));
+            }
+            Assert.LessOrEqual(Vec2.Distance(alleyHero.Position, castleGoal), 8f, "Must walk smoothly down Main Sakura Castle Alley.");
+
+            var southSim = new Simulation(isAuthority: true, nav: nav);
+            var templeSouthHero = southSim.Spawn(0, new Vec2(-7736f, 1750f), 1000f, 650f);
+            Assert.IsTrue(southSim.Apply(templeSouthHero, Order.Move(castleGoal)));
+            float prevSouthH = nav.GroundHeight(templeSouthHero.Position.X, templeSouthHero.Position.Y);
+            bool crossedSouthStair = false;
+            for (int i = 0; i < 900 && templeSouthHero.MoveTarget.HasValue; i++)
+            {
+                southSim.Step();
+                Assert.IsTrue(nav.IsTraversable(templeSouthHero.Position.X, templeSouthHero.Position.Y));
+                float h = nav.GroundHeight(templeSouthHero.Position.X, templeSouthHero.Position.Y);
+                Assert.LessOrEqual(MathF.Abs(h - prevSouthH), MapNavGrid.MaxStepHeight + 1f);
+                if (templeSouthHero.Position.X >= -7920f && templeSouthHero.Position.X <= -7550f && h > 300f && h < 740f)
+                    crossedSouthStair = true;
+                prevSouthH = h;
+            }
+            Assert.IsTrue(crossedSouthStair, "Route from Ryuudou South Gate to Castle Road must descend Stair_17a/b.");
+            Assert.LessOrEqual(Vec2.Distance(templeSouthHero.Position, castleGoal), 8f, "Must reach Castle Road Threshold from Ryuudou South Gate.");
         }
 
         [Test]
@@ -698,6 +732,28 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(activeTicksW, 35, "Book W must not end early on wall contact.");
             Assert.Greater(ikkiW.Position.Y, startW.Y + 250f, "Book W must slide backward along the wall.");
             Assert.Less(Vec2.Distance(ikkiW.Facing, facingW), 1e-3f, "Book W must preserve facing while sliding.");
+        }
+
+        [Test]
+        public void FuyukiEmiyaGatesAndRyuudouWestWallMatchBakedNav()
+        {
+            var nav = fuyukiNav;
+            var leftSpawn = new Vec2(-5357.255f, 504.23538f);
+            ushort mainComp = nav.ComponentId(leftSpawn.X, leftSpawn.Y);
+            Assert.AreNotEqual(0, mainComp);
+
+            var eastOutside = new Vec2(-6620f, 6518f);
+            var courtyardCenter = new Vec2(-6950f, 6518f);
+            var southOutside = new Vec2(-7320f, 5840f);
+            var southInside = new Vec2(-7320f, 6220f);
+
+            Assert.IsTrue(nav.LineFree(eastOutside, courtyardCenter), "Emiya East Nagayamon Gate must be passable.");
+            Assert.IsTrue(nav.LineFree(southOutside, southInside), "Emiya South Garden Gate must be passable.");
+            Assert.AreEqual(mainComp, nav.ComponentId(courtyardCenter.X, courtyardCenter.Y), "Emiya courtyard must connect to main arena.");
+            Assert.That(nav.GroundHeight(courtyardCenter.X, courtyardCenter.Y), Is.InRange(485f, 540f));
+
+            Assert.IsFalse(nav.IsTraversable(-9436f, 2450f), "Ryuudou West perimeter wall must block traversal.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-9150f, 2450f), new Vec2(-9650f, 2450f)), "Ryuudou West perimeter wall must block paths across X=-94.36m.");
         }
     }
 }

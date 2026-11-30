@@ -190,6 +190,32 @@ namespace Fbt.Tools
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.renderQueue = (int)RenderQueue.Transparent;
                 mat.SetOverrideTag("RenderType", "Transparent");
+
+                if (transparency == 1)
+                {
+                    mat.SetFloat("_BlendModePreserveSpecular", 0f);
+                    mat.SetFloat("_EnvironmentReflections", 0f);
+                    mat.SetFloat("_SpecularHighlights", 0f);
+                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                    mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+
+                    if (!unshaded)
+                    {
+                        Shader decalShader = Shader.Find("Fbt/Map/FuyukiDecal");
+                        if (decalShader != null)
+                        {
+                            mat.shader = decalShader;
+                            mat.SetColor("_BaseColor", albedo);
+                            if (albedoTex != null) mat.SetTexture("_BaseMap", albedoTex);
+                            mat.SetTextureScale("_BaseMap", new Vector2(uvScale.x, uvScale.y));
+                            mat.SetTextureOffset("_BaseMap", new Vector2(uvOffset.x, uvOffset.y));
+                            mat.SetFloat("_Cull", unityCull);
+                            mat.renderQueue = (int)RenderQueue.Transparent;
+                            return;
+                        }
+                    }
+                }
             }
 
             if (unshaded) return;

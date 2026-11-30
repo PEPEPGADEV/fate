@@ -618,6 +618,70 @@ entry. Read before re-opening a settled question.
     gate, *chozuya*, *shoro* bell tower, *saisenbako*, *ema* rack, 14 `_EMISSION` *ishi-doro*
     lanterns, and enclosed staircase 16 connecting the North Exit forecourt to Emiya
     Residence and the `5.12 m` NW Mansion terrace.
+  - **Ryuudou South Exit, Forecourt & SW Sakura Castle Alleys**: add matching South Gate
+    (*minamimon*), South *sando* flagstones, and enclosed two-tier South staircases
+    17a/17b (`FuyukiStairsBuilder.Flights`, relocating *chozuya* and courtyard sakuras);
+    pave the `2.56 m` South Forecourt Plaza and School-West connector to staircase 13 with
+    rotated cedar benches, *ishi-doro* lanterns, and a sheltered sakura nook; thin the
+    dense SW grove into 24 curated sakura/green trees framing 4 dirt-and-pebble woodland
+    trails (`FuyukiGroundBaker`, `FuyukiRyuudouBuilder`) to the Einzbern Castle road
+    threshold with granite bollards.
+- 2026-11-30 — Map-wide clutter removal, Emiya Residence rebuild, Ryuudou West enclosure,
+  Castle Approach road, and URP Forward+ night lighting overhaul (`FuyukiEmiyaBuilder`,
+  `FuyukiCastleRoadBuilder`, `FuyukiWorldPolishBuilder`, `FuyukiRyuudouBuilder`,
+  `FuyukiNWTerracesBuilder`, `FuyukiGroundBaker`, `MapNavigationTests`):
+  - **Legacy Clutter Cleanup**: disable legacy Dota logs, rock clusters, camp debris, and
+    wild foliage prefixes (`ArenaBase.prefab`) via `FuyukiWorldPolishBuilder.RebuildAll`,
+    keeping roads, water, blossom petals (`m_petals_plumblossom_*`), and curated district greenery.
+  - **Emiya Residence Rebuild (`Assets/Art/Maps/Fuyuki/Meshes/FuyukiEmiyaMeshes.asset`)**:
+    disable tilted `o_jp_emiya` (`CityDress.prefab`), extend the `5.12 m` NW plateau and
+    `FuyukiGroundBaker.StyleWhite` courtyard paving (`FuyukiNWTerracesBuilder`, `FuyukiGroundBaker`),
+    and build an East-facing compound enclosed by *tsuijibei* walls with an East Nagayamon
+    gatehouse, South Garden gate aligned to staircase 16, L-shaped *Omo-ya* with *engawa*
+    and night-glowing *shoji*, North *Kura* storehouse, courtyard stones/*tsukubai*/lanterns,
+    3 courtyard/gate night lights (`StreetLamps.prefab`), and curated framing trees (`Trees.prefab`).
+  - **Ryuudou West Perimeter & Castle Approach Road**: extend Ryuudou `7.68 m` retaining walls,
+    rear granite deck, and *tsuijibei* walls west to `X = -94.36 m` while disabling overlapping
+    `OutskirtsPort.prefab` trees; trim rough `outskirts_roads` on the SW castle slope, conform
+    `outskirts_ground` (`-0.22 m` clearance under `2.60 m` skirts), and build a `3.40 m`
+    cambered `fuyuki_gothic_stone.mat` causeway (`Assets/Art/Maps/Fuyuki/Meshes/FuyukiCastleRoadMeshes.asset`)
+    with 6 pairs of stone lanterns and 3 near-arena road night lights.
+  - **Night Lighting Calibration (`FuyukiMap.prefab`)**: enable `_EMISSION` and
+    `MaterialGlobalIlluminationFlags.RealtimeEmissive` on `fuyuki_lantern_glow.mat` and
+    `lit_124.mat` and register both in `MapSky` night glow entries, add `o_light_pole_*`
+    head glow (`Assets/Art/Maps/Fuyuki/Meshes/FuyukiStreetLampGlow.asset`) and the cloned SW
+    utility-pole light, boost dim street/river/district `MapNightLight` ranges and intensities
+    against URP inverse-square falloff, and prune overlapping micro-porch lights to keep
+    active lights safely under URP Forward+'s `256`-light cap (`<= 248` active).
+- 2026-11-30 — Ground decal shader, North Central Park & Bridges overhaul, and NE Shinto /
+  Industrial Port Approach rebuild (`FuyukiDecal.shader`, `FuyukiImporter.Assets.cs`,
+  `FuyukiWorldPolishBuilder`, `FuyukiNorthParkBuilder`, `FuyukiNortheastBuilder`,
+  `FuyukiSouthRiverBuilder`, `FuyukiDistrictUtils.BuildBench`, `FuyukiStairsBuilder.Flights`,
+  `FuyukiGroundBaker`, `MapNavigationTests`):
+  - **Transparent Ground Decals (`Assets/Fbt/View/Map/Shaders/FuyukiDecal.shader`)**: replace
+    URP Lit premultiplied specular blending across the 11 overlay ground materials and
+    configure `lit_118.mat` without specular preservation so ground petals and puddles no
+    longer render milky quads in scene fog or ignore `FogOfWarView`; update
+    `Assets/Fbt/Tools/Editor/Map/FuyukiImporter.Assets.cs` to preserve the rule on re-import.
+  - **North Central Park & River Mouth Bridges (`Assets/Art/Maps/Fuyuki/Meshes/FuyukiNorthPark_meshes.asset`,
+    `Assets/Art/Maps/Fuyuki/Meshes/FuyukiNorthBridges_meshes.asset`)**: trim unused North Park
+    & East bank `jp_river_banks` steps, disable standalone `o_jp_house_33`, strip all 4 legacy
+    mini-benches from o_jp_fountain_0 across submeshes, level the `2.56 m` plateau with
+    bayfront/east granite retaining walls and balustrades, add staircases 20 and 21,
+    fountain flowerbeds, NW pergola, waterfront tea pavilion, rotated `1.48 m` cedar benches
+    (`FuyukiDistrictUtils.BuildBench`), `FuyukiGroundBaker` formal alleys, and 18 park/bridge
+    night lights; rebuild the broken pipe bridge with clipped railings and a solid arched
+    deck/soffit, strip 4 legacy mini-bridge obstructions and 6 coplanar grey deck triangles
+    from OutskirtsPort_m554 plus Red Bridge abutment backing slabs (`FuyukiSouthRiverBuilder`)
+    so the coastal road bridge frames the continuous single-line asphalt road flush at
+    `Y = 0.410 m`, and relocate bayfront trees cleanly onto lawn borders.
+  - **NE Shinto Terraces, Industrial Port Corner & Crane Fix (`Assets/Art/Maps/Fuyuki/Meshes/FuyukiNortheast_meshes.asset`)**:
+    duplicate and inset submesh 35 (`y <= 12.17 m`, `z >= 79.46 m`) on OutskirtsPort_m554 to
+    eliminate Port Gantry Crane z-fighting; trim legacy corner/wall/kerb/loop stair stubs,
+    enclose East Canal / Shinto / NE Fountain / chamfered houses terraces in masonry walls with
+    staircases 4, 5, 18, 19, and 22 (`FuyukiStairsBuilder.Flights`), and build a walled `2.56 m`
+    industrial port logistics apron (hazard curb, safety rail, 3 containers, dispatch kiosk,
+    floodlight masts, and 4 night lights).
 - 2026-11-30 — Core combat & economy systems (`OrderKind.Stop`, `Unit.BufferedOrders`,
   `Simulation.FindClearSpace`, `Simulation.CanAffect`, `TimeChannel`, `Simulation.SellItem`,
   `Simulation.DiscardItem`, `CombatSystemsTests`):

@@ -289,7 +289,9 @@ namespace Fbt.Tools
 
         public static void ApplyReliefHeightShaping(float wx, float wz, ref float y)
         {
-            if (wx > -27.5f || wx < -73.0f || wz < 44.0f || wz > 73.5f)
+            if (wx > -27.5f || wx < -82.0f || wz < 44.0f || wz > 73.5f)
+                return;
+            if (wx < -73.0f && wz < 58.0f)
                 return;
 
             const float InvSqrt2 = 0.70710678f;
@@ -388,6 +390,16 @@ namespace Fbt.Tools
             {
                 float stY = Mathf.Lerp(2.56f, 5.12f, Mathf.InverseLerp(76.02f, 79.85f, diagS)) - 0.24f;
                 if (stY < y) y = stY;
+            }
+
+            // 6. Emiya Residence 5.12m plateau (X in [-81.00, -65.00], Z in [59.80, 71.60]) with smooth west/south transition
+            if (wx >= -82.00f && wx <= -65.00f && wz >= 58.50f && wz <= 71.60f)
+            {
+                float wxWeight = wx >= -81.00f ? 1f : Mathf.SmoothStep(0f, 1f, (wx + 82.00f) / 1.00f);
+                float wzWeight = wz >= 59.80f ? 1f : Mathf.SmoothStep(0f, 1f, (wz - 58.50f) / 1.30f);
+                float w = wxWeight * wzWeight;
+                if (w >= 0.999f) y = 5.12f;
+                else if (w > 0.001f) y = Mathf.Lerp(y, 5.12f, w);
             }
         }
 

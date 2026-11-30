@@ -55,7 +55,9 @@ namespace Fbt.Tools
         static readonly Rect NWC01TrimXZ = Rect.MinMaxRect(-41.60f, 45.00f, -37.50f, 49.80f);
         static readonly Rect NWWallsTrimXZ = Rect.MinMaxRect(-50.00f, 44.50f, -29.50f, 67.00f);
         static readonly Rect RyuudouFoliageTrimXZ = Rect.MinMaxRect(-88.50f, -1.80f, -61.50f, 46.20f);
+        static readonly Rect RyuudouPetalTrimXZ = Rect.MinMaxRect(-88.50f, 1.20f, -61.50f, 46.20f);
         static readonly Rect EmiyaGroveFoliageTrimXZ = Rect.MinMaxRect(-80.20f, 45.80f, -63.00f, 61.40f);
+        static readonly Rect SWGroveClutterTrimXZ = Rect.MinMaxRect(-83.50f, -17.50f, -61.50f, 12.28f);
 
         static readonly string[] ArenaDisableProps =
         {
@@ -188,7 +190,9 @@ namespace Fbt.Tools
             bool inStair15a = wx >= -79.16f && wx <= -75.56f && wz > 34.02f && wz < 38.14f;
             bool inStair15b = wx >= -79.16f && wx <= -75.56f && wz > 39.78f && wz < 43.90f;
             bool inStair16  = wx >= -74.36f && wx <= -72.04f && wz > 45.54f && wz < 49.66f;
-            if (inStair14a || inStair14b || inStair15a || inStair15b || inStair16)
+            bool inStair17a = wx >= -79.16f && wx <= -75.56f && wz > 11.30f && wz < 15.42f;
+            bool inStair17b = wx >= -79.16f && wx <= -75.56f && wz > 5.54f && wz < 9.66f;
+            if (inStair14a || inStair14b || inStair15a || inStair15b || inStair16 || inStair17a || inStair17b)
                 return;
 
             if (TryEvaluateRyuudouY(wx, wz, out float clamped))
@@ -212,18 +216,21 @@ namespace Fbt.Tools
 
         static bool TryEvaluateRyuudouY(float wx, float wz, out float targetY)
         {
-            // 1. Upper Sacred Precinct (7.68m), including exact East & North stair crest boundaries
+            // 1. Upper Sacred Precinct (7.68m), including exact East, North & South stair crest boundaries
             bool inEastTop = wx >= -73.32f && wx <= -73.18f && wz >= 21.72f && wz <= 26.44f;
             bool inNorthTop = wx >= -79.28f && wx <= -75.44f && wz >= 33.88f && wz <= 34.02f;
-            if ((wx >= -88.30f && wx <= -73.32f && wz >= 15.56f && wz <= 33.88f) || inEastTop || inNorthTop) { targetY = TempleY; return true; }
+            bool inSouthTop = wx >= -79.28f && wx <= -75.44f && wz >= 15.42f && wz <= 15.56f;
+            if ((wx >= -88.30f && wx <= -73.32f && wz >= 15.56f && wz <= 33.88f) || inEastTop || inNorthTop || inSouthTop) { targetY = TempleY; return true; }
             // 2. Depress Relief under monolithic 5.12m granite mid-landings (eliminates cylinder bulge)
             if ((wx >= -69.08f && wx <= -67.72f && wz >= 21.72f && wz <= 26.44f)
-                || (wx >= -79.28f && wx <= -75.44f && wz >= 38.12f && wz <= 39.80f))
+                || (wx >= -79.28f && wx <= -75.44f && wz >= 38.12f && wz <= 39.80f)
+                || (wx >= -79.28f && wx <= -75.44f && wz >= 9.66f && wz <= 11.30f))
                 { targetY = BastionY - 0.38f; return true; }
             // 3. NW Emiya Grove 5.12m Plateau
             if (wx >= -79.44f && wx <= -71.88f && wz >= (wx >= -74.36f ? 49.64f : 48.04f) && wz <= 55.00f) { targetY = BastionY; return true; }
-            // 4. Mid Mountain Bastion (5.12m)
-            if (wx >= -81.40f && wx <= -67.88f && wz >= 12.36f && wz <= 38.04f) { targetY = BastionY; return true; }
+            // 4. Mid Mountain Bastion (5.12m), including Stair_17a southern protrusion inside cheek walls
+            if ((wx >= -81.40f && wx <= -67.88f && wz >= 12.36f && wz <= 38.04f)
+                || (wx >= -79.28f && wx <= -75.44f && wz >= 11.30f && wz <= 12.36f)) { targetY = BastionY; return true; }
             // 5. Flat Lower Park & Forecourts (2.56m)
             if (wx >= -81.60f && wz >= -1.60f && wz <= 47.80f && !(wx > -71.88f && wz > 46.00f)) { targetY = ParkY; return true; }
             targetY = 0f;
@@ -268,7 +275,8 @@ namespace Fbt.Tools
             var seLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ChurchMeshesPath);
 
             var trimmed = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            var foliageBoxes = new[] { RyuudouFoliageTrimXZ, EmiyaGroveFoliageTrimXZ };
+            var clutterBoxes = new[] { RyuudouFoliageTrimXZ, EmiyaGroveFoliageTrimXZ, SWGroveClutterTrimXZ };
+            var petalBoxes = new[] { RyuudouPetalTrimXZ, EmiyaGroveFoliageTrimXZ };
 
             var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
             try
@@ -298,10 +306,11 @@ namespace Fbt.Tools
 
                     Mesh src = ResolvePreRyuudouArenaMesh(n, mf.sharedMesh, swLib, nwLib, srLib, seLib, arenaLib);
                     if (src == null || !src.isReadable) continue;
-                    if (!FuyukiDistrictUtils.HasTrianglesInRects(src, mf.transform, foliageBoxes)) continue;
+                    var boxes = IsGroundPetalOrFlowerProp(n) ? petalBoxes : clutterBoxes;
+                    if (!FuyukiDistrictUtils.HasTrianglesInRects(src, mf.transform, boxes)) continue;
 
                     string outName = n + "__" + src.name + "_ryuudou_trimmed";
-                    var m = FuyukiDistrictUtils.TrimMeshOutsideRects(src, mf.transform, outName, foliageBoxes);
+                    var m = FuyukiDistrictUtils.TrimMeshOutsideRects(src, mf.transform, outName, boxes);
                     trimmed[n] = m;
                     allMeshes.Add(m);
                 }
@@ -350,6 +359,11 @@ namespace Fbt.Tools
             return false;
         }
 
+        static bool IsGroundPetalOrFlowerProp(string n) =>
+            n.StartsWith("m_petals_plumblossom_00_", StringComparison.Ordinal)
+            || n.StartsWith("m_flowers_00_", StringComparison.Ordinal)
+            || n.StartsWith("m_flowers_01_", StringComparison.Ordinal);
+
         static Mesh TrimCauldronRack(Mesh src, Transform xf, string newName)
         {
             var dst = UnityEngine.Object.Instantiate(src);
@@ -383,7 +397,6 @@ namespace Fbt.Tools
             var outLib = FuyukiDistrictUtils.LoadAssetMeshLookup(OutskirtsMeshesPath);
             Mesh src = srLib.TryGetValue("OutskirtsPort_m532_sr_shaped", out var srMesh)
                 ? srMesh : (outLib.TryGetValue("OutskirtsPort_m532", out var origMesh) ? origMesh : null);
-            if (src == null || !src.isReadable) return null;
 
             Mesh shaped = null;
             var root = PrefabUtility.LoadPrefabContents(OutskirtsPrefabPath);
@@ -391,13 +404,20 @@ namespace Fbt.Tools
             {
                 var gt = root.transform.Find("FuyukiOutskirts/outskirts_ground");
                 if (gt == null) return null;
+                if (gt.TryGetComponent<MeshFilter>(out var gmf)
+                    && gmf.sharedMesh != null
+                    && string.Equals(gmf.sharedMesh.name, "OutskirtsPort_m532_castle_shaped", StringComparison.Ordinal)
+                    && gmf.sharedMesh.isReadable)
+                    src = gmf.sharedMesh;
+                if (src == null || !src.isReadable) return null;
+
                 shaped = UnityEngine.Object.Instantiate(src);
                 shaped.name = "OutskirtsPort_m532_ryuudou_shaped";
                 var v = shaped.vertices;
                 for (int i = 0; i < v.Length; i++)
                 {
                     Vector3 wp = gt.TransformPoint(v[i]);
-                    if (wp.x >= -93.8f && wp.x <= -72.8f && wp.z >= 15.2f && wp.z <= 34.3f)
+                    if (wp.x >= -94.6f && wp.x <= -72.8f && wp.z >= 15.0f && wp.z <= 34.4f)
                     {
                         wp.y = Mathf.Min(wp.y, 7.00f);
                         v[i] = gt.InverseTransformPoint(wp);
