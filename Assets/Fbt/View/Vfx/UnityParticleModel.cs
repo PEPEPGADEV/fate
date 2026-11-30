@@ -64,6 +64,9 @@ namespace Fbt.View
         static bool cleanupHooked;
         GameObject sampler;
         Animation samplerAnimation;
+        AnimationState[] samplerStates;
+        int lastSamplerSeq = -2;
+        float lastSamplerTime = float.NaN;
         readonly Dictionary<(Transform, string), Transform> attachments = new Dictionary<(Transform, string), Transform>();
 
         static void EnsureCleanupHooks()
@@ -93,6 +96,9 @@ namespace Fbt.View
         {
             attachments.Clear();
             samplerAnimation = null;
+            samplerStates = null;
+            lastSamplerSeq = -2;
+            lastSamplerTime = float.NaN;
             if (sampler != null)
             {
                 Object.DestroyImmediate(sampler);
@@ -117,18 +123,34 @@ namespace Fbt.View
                     // Bodygroups toggles renderer.enabled, so hide through forceRenderingOff (shadows too).
                     foreach (var r in sampler.GetComponentsInChildren<UnityEngine.Renderer>(true)) r.forceRenderingOff = true;
                     samplerAnimation = sampler.GetComponent<Animation>();
-                    if (samplerAnimation != null) { samplerAnimation.playAutomatically = false; samplerAnimation.Stop(); }
+                    if (samplerAnimation != null)
+                    {
+                        samplerAnimation.playAutomatically = false;
+                        samplerAnimation.Stop();
+                        if (clips.Count > 0)
+                        {
+                            samplerStates = new AnimationState[clips.Count];
+                            for (int i = 0; i < clips.Count; i++) samplerStates[i] = samplerAnimation[clips[i].name];
+                        }
+                    }
                     // Clips carry bodygroup events; sampling fires none, but a receiver keeps a stray one quiet.
                     if (sampler.GetComponent<Bodygroups>() == null) sampler.AddComponent<Bodygroups>();
+                    lastSamplerSeq = -2;
+                    lastSamplerTime = float.NaN;
                 }
-                var state = samplerAnimation != null ? samplerAnimation[clips[sequence].name] : null;
+                var state = samplerStates != null ? samplerStates[sequence] : null;
                 if (state != null)
                 {
-                    state.enabled = true;
-                    state.weight = 1f;
-                    state.time = time;
-                    samplerAnimation.Sample();
-                    state.enabled = false;
+                    if (lastSamplerSeq != sequence || lastSamplerTime != time)
+                    {
+                        state.enabled = true;
+                        state.weight = 1f;
+                        state.time = time;
+                        samplerAnimation.Sample();
+                        state.enabled = false;
+                        lastSamplerSeq = sequence;
+                        lastSamplerTime = time;
+                    }
                     root = sampler.transform;
                 }
             }

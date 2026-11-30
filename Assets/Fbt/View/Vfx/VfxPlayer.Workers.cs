@@ -57,16 +57,18 @@ namespace Fbt.View
 
         enum ParallelJob : byte { Step = 1, Fill = 2 }
 
-        static readonly int MaxWorkerSlots = Mathf.Clamp(Environment.ProcessorCount, 1, 12);
+        static readonly int MaxWorkerSlots = Mathf.Clamp(Environment.ProcessorCount - 2, 1, 6);
 
         readonly object workerLock = new object();
         readonly ManualResetEventSlim workersDone = new ManualResetEventSlim(false, 64);
         Thread[] workerThreads;
         int bgWorkerCount;
         int workGeneration;
+        int wakeBudget;
         bool stopWorkers;
         ParallelJob currentJob;
-        int currentWorkCount, currentWorkBatch, nextWorkIndex, pendingWorkers;
+        int currentWorkCount, currentWorkBatch, nextWorkIndex, pendingWorkers, currentMaxRopeSubdivisions;
+        readonly List<int> fillOrder = new List<int>();
 
 #if UNITY_EDITOR
         bool reloadHooked;
@@ -119,7 +121,9 @@ namespace Fbt.View
         {
             if (count <= 0) return;
             EnsureWorkers();
-            if (bgWorkerCount == 0 || count <= batchSize)
+            int jobsNeeded = (count + batchSize - 1) / batchSize;
+            int neededBg = Mathf.Min(bgWorkerCount, jobsNeeded - 1);
+            if (neededBg <= 0)
             {
                 currentJob = job;
                 for (int i = 0; i < count; i++) ExecuteWorkItem(i, 0);
@@ -129,12 +133,13 @@ namespace Fbt.View
             currentWorkCount = count;
             currentWorkBatch = batchSize;
             nextWorkIndex = 0;
-            pendingWorkers = bgWorkerCount + 1;
+            pendingWorkers = neededBg + 1;
             workersDone.Reset();
             lock (workerLock)
             {
                 workGeneration++;
-                Monitor.PulseAll(workerLock);
+                wakeBudget = neededBg;
+                for (int i = 0; i < neededBg; i++) Monitor.Pulse(workerLock);
             }
             DrainWorkItems(0);
             if (Interlocked.Decrement(ref pendingWorkers) != 0)
@@ -149,10 +154,11 @@ namespace Fbt.View
             {
                 lock (workerLock)
                 {
-                    while (!stopWorkers && workGeneration == seenGen)
+                    while (!stopWorkers && (workGeneration == seenGen || wakeBudget <= 0))
                         Monitor.Wait(workerLock);
                     if (stopWorkers) return;
                     seenGen = workGeneration;
+                    wakeBudget--;
                 }
                 DrainWorkItems(workerId);
                 if (Interlocked.Decrement(ref pendingWorkers) == 0)
@@ -177,7 +183,7 @@ namespace Fbt.View
                 }
                 else
                 {
-                    for (int i = start; i < end; i++) FillNodeAt(i, workerId);
+                    for (int i = start; i < end; i++) FillNodeAt(fillOrder[i], workerId);
                 }
             }
         }
@@ -185,7 +191,7 @@ namespace Fbt.View
         void ExecuteWorkItem(int index, int workerId)
         {
             if (currentJob == ParallelJob.Step) StepParallelAt(index);
-            else FillNodeAt(index, workerId);
+            else FillNodeAt(fillOrder[index], workerId);
         }
 
         static void CollectFillNodes(int effectIndex, ParticleSystem s, float alpha, List<FillNode> into, ref int heavyCount, ref int ropeCount, ref int totalParticles)
@@ -229,6 +235,7 @@ namespace Fbt.View
             wf.Context.Camera = currentView;
             wf.Context.EffectAlpha = node.Alpha;
             wf.Context.ScreenSpaceView = screenSpace ? currentScreenView : (RenderView?)null;
+            wf.Context.MaxRopeSubdivisions = screenSpace ? 0 : currentMaxRopeSubdivisions;
             var renderers = s.Definition.Renderers;
             byte wByte = (byte)workerId;
             for (int i = 0; i < renderers.Count; i++)
@@ -239,7 +246,7 @@ namespace Fbt.View
                     case RenderSprites sprites:
                     {
                         int start = wf.Cards.Count;
-                        sprites.FillAppend(s, wf.Context, wf.Cards);
+                        sprites.FillRaw(s, wf.Context, ref wf.Cards.Items, ref wf.Cards.Count);
                         int count = wf.Cards.Count - start;
                         if (count > 0)
                             draws.Add(new FilledDraw { System = s, Card = card, Variant = 1, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
@@ -248,7 +255,7 @@ namespace Fbt.View
                     case RenderTrails trails:
                     {
                         int start = wf.Trails.Count;
-                        trails.FillAppend(s, wf.Context, wf.Trails);
+                        trails.FillRaw(s, wf.Context, ref wf.Trails.Items, ref wf.Trails.Count);
                         int count = wf.Trails.Count - start;
                         if (count > 0)
                             draws.Add(new FilledDraw { System = s, Card = card, Variant = 2, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
@@ -269,10 +276,10 @@ namespace Fbt.View
                         }
                         if (shared) break;
                         int start = wf.Ropes.Count;
-                        ropes.FillRaw(s, wf.Context, ref wf.Ropes.Items, ref wf.Ropes.Count);
+                        ropes.FillSamplesRaw(s, wf.Context, ref wf.Ropes.Items, ref wf.Ropes.Count);
                         int count = wf.Ropes.Count - start;
                         if (count > 0)
-                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = count, VertexCount = count / 4 * 6, Worker = wByte, ScreenSpace = screenSpace });
+                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = count, VertexCount = (count / 2) * 6, Worker = wByte, ScreenSpace = screenSpace });
                         break;
                     }
                 }
@@ -292,18 +299,50 @@ namespace Fbt.View
             if (!ef.System.IsFinished) UpdateBounds(ef);
         }
 
+        internal static void ClearBoundEffects()
+        {
+            if (instance == null) return;
+            for (int i = 0; i < instance.effects.Count; i++)
+                if (instance.effects[i].HasBoundClock) instance.effects[i].Destroyed = true;
+        }
+
+        internal static bool HasBoundModelEffect(IParticleModelObject modelObj)
+        {
+            if (modelObj == null || instance == null) return false;
+            var list = instance.effects;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var ef = list[i];
+                if (!ef.Destroyed && ef.System != null && UsesModelObject(ef.System, modelObj))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool UsesModelObject(ParticleSystem s, IParticleModelObject target)
+        {
+            if (s.Definition.UsesControlPointModel)
+            {
+                int maxCp = s.HighestControlPoint;
+                for (int c = 0; c <= maxCp; c++)
+                    if (ReferenceEquals(s.ControlPoint(c).ModelObject, target)) return true;
+            }
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++)
+                if (UsesModelObject(children[i], target)) return true;
+            return false;
+        }
+
         void SnapshotBoundModels(ParticleSystem s)
         {
+            bool needBones = s.Definition.NeedsBonePose;
             int maxCp = s.HighestControlPoint;
             for (int c = 0; c <= maxCp; c++)
             {
                 var cp = s.ControlPoint(c);
                 if (cp.Model is UnityParticleModel upm) _ = upm.Geometry;
-                if (cp.ModelObject is SceneModelObject smo)
-                {
-                    smo.BeginFrame(snapshotFrame);
+                if (cp.ModelObject is SceneModelObject smo && smo.BeginFrame(snapshotFrame, needBones))
                     snapshottedModels.Add(smo);
-                }
             }
             for (int i = 0; i < s.Children.Count; i++) SnapshotBoundModels(s.Children[i]);
         }
@@ -315,6 +354,14 @@ namespace Fbt.View
             bool within = true;
             if (cam != null)
             {
+                var def = effect.System.Definition;
+                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
+                {
+                    var minU = ToUnity(effect.BoundsMin);
+                    var maxU = ToUnity(effect.BoundsMax);
+                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
+                    if (!GeometryUtility.TestPlanesAABB(frustumPlanes, bounds)) return;
+                }
                 modelContext.Camera = CameraView(cam);
                 alpha = DrawAlpha(effect, modelContext.Camera, out within);
             }
@@ -322,16 +369,44 @@ namespace Fbt.View
             modelDrawer.Draw(effect.System, modelContext, within);
         }
 
+        void DrawLights(Effect effect, Camera cam)
+        {
+            float alpha = 1f;
+            bool within = true;
+            if (cam != null)
+            {
+                var def = effect.System.Definition;
+                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
+                {
+                    var minU = ToUnity(effect.BoundsMin);
+                    var maxU = ToUnity(effect.BoundsMax);
+                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
+                    if (!GeometryUtility.TestPlanesAABB(frustumPlanes, bounds)) return;
+                }
+                modelContext.Camera = CameraView(cam);
+                alpha = DrawAlpha(effect, modelContext.Camera, out within);
+            }
+            if (!within) return;
+            modelContext.EffectAlpha = alpha;
+            lightPlayer.Collect(effect.System, modelContext);
+        }
+
         static void Wants(ParticleSystem s, ref bool depth, ref bool color)
         {
             if (s.Disabled) return;
             var renderers = s.Definition.Renderers;
             for (int i = 0; i < renderers.Count; i++)
+            {
                 if (renderers[i] is SpriteCard card && (card.WantsSceneDepth || card.WantsSceneColor) && card.Draws(s))
                 {
                     depth |= card.WantsSceneDepth;
                     color |= card.WantsSceneColor;
                 }
+                else if (renderers[i] is RenderProjected rp && rp.Draws(s))
+                {
+                    depth = true;
+                }
+            }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++) Wants(children[i], ref depth, ref color);
         }
@@ -339,6 +414,7 @@ namespace Fbt.View
         /// <summary>Whole-tree particle bounds (positions grown by scaled radii and trail length) for distance fade and frustum culling.</summary>
         static void UpdateBounds(Effect effect)
         {
+            if (effect.Hidden) { effect.HasBounds = false; return; }
             if (effect.Mdx != null)
             {
                 effect.HasBounds = effect.Mdx.HasBounds;
@@ -349,6 +425,7 @@ namespace Fbt.View
                 }
                 return;
             }
+            if (effect.System.Definition.IsScreenSpaceEffect) { effect.HasBounds = false; return; }
             float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
             float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
             bool any = false;
@@ -367,28 +444,53 @@ namespace Fbt.View
             if (count > 0)
             {
                 any = true;
-                float rScale = 1f, trailPad = 0f;
+                float rScale = 1f, maxTrail = 0f;
+                bool hasTrail = false;
                 var renderers = s.Definition.Renderers;
                 for (int rIdx = 0; rIdx < renderers.Count; rIdx++)
                 {
                     if (renderers[rIdx] is FunctionRenderer fr)
                     {
-                        float rs = System.MathF.Abs(fr.RadiusScale.Eval(s));
+                        float rs = MathF.Abs(fr.RadiusScale.Eval(s));
                         if (rs > rScale) rScale = rs;
-                        if (fr is RenderTrails tr && tr.MaxLength > trailPad) trailPad = tr.MaxLength;
+                        if (fr is RenderTrails tr)
+                        {
+                            hasTrail = true;
+                            if (tr.MaxLength > maxTrail) maxTrail = tr.MaxLength;
+                        }
                     }
                 }
                 var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
+                var prev = hasTrail ? b.TryVectors(Field.PositionPrevious) : null;
                 var radius = b.TryFloats(Field.Radius); float cRadius = b.ConstantFloats[(int)Field.Radius];
+                float localMinX = float.MaxValue, localMinY = float.MaxValue, localMinZ = float.MaxValue;
+                float localMaxX = float.MinValue, localMaxY = float.MinValue, localMaxZ = float.MinValue;
+                float maxRadius = 0f, maxDeltaSq = 0f;
                 for (int i = 0; i < count; i++)
                 {
                     var p = pos != null ? pos[i] : cPos;
-                    float r = System.MathF.Abs(radius != null ? radius[i] : cRadius) * rScale + trailPad;
+                    float r = MathF.Abs(radius != null ? radius[i] : cRadius) * rScale;
+                    if (r > maxRadius) maxRadius = r;
+                    if (prev != null)
+                    {
+                        var pv = prev[i];
+                        float dx = p.X - pv.X, dy = p.Y - pv.Y, dz = p.Z - pv.Z;
+                        float dSq = dx * dx + dy * dy + dz * dz;
+                        if (dSq > maxDeltaSq) maxDeltaSq = dSq;
+                    }
                     float x0 = p.X - r, y0 = p.Y - r, z0 = p.Z - r;
                     float x1 = p.X + r, y1 = p.Y + r, z1 = p.Z + r;
-                    if (x0 < minX) minX = x0; if (y0 < minY) minY = y0; if (z0 < minZ) minZ = z0;
-                    if (x1 > maxX) maxX = x1; if (y1 > maxY) maxY = y1; if (z1 > maxZ) maxZ = z1;
+                    if (x0 < localMinX) localMinX = x0; if (y0 < localMinY) localMinY = y0; if (z0 < localMinZ) localMinZ = z0;
+                    if (x1 > localMaxX) localMaxX = x1; if (y1 > localMaxY) localMaxY = y1; if (z1 > localMaxZ) localMaxZ = z1;
                 }
+                if (hasTrail && maxTrail > 0f)
+                {
+                    float trailPad = MathF.Min(maxTrail, MathF.Max(MathF.Sqrt(maxDeltaSq) * 2f + maxRadius * 4f, 64f));
+                    localMinX -= trailPad; localMinY -= trailPad; localMinZ -= trailPad;
+                    localMaxX += trailPad; localMaxY += trailPad; localMaxZ += trailPad;
+                }
+                if (localMinX < minX) minX = localMinX; if (localMinY < minY) minY = localMinY; if (localMinZ < minZ) minZ = localMinZ;
+                if (localMaxX > maxX) maxX = localMaxX; if (localMaxY > maxY) maxY = localMaxY; if (localMaxZ > maxZ) maxZ = localMaxZ;
             }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++)

@@ -12,6 +12,73 @@ namespace Fbt.View
 {
     public sealed partial class VfxPlayer
     {
+        GraphicsBuffer quadIndexBuffer;
+
+        void EnsureQuadIndexBuffer(int maxQuads)
+        {
+            if (maxQuads <= 0) return;
+            int neededIndices = maxQuads * 6;
+            if (quadIndexBuffer != null && quadIndexBuffer.count >= neededIndices) return;
+            int capQuads = Mathf.NextPowerOfTwo(Mathf.Max(maxQuads, 256));
+            int indexCount = capQuads * 6;
+            quadIndexBuffer?.Release();
+            quadIndexBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Index, indexCount, 4);
+            var indices = new uint[indexCount];
+            for (int q = 0; q < capQuads; q++)
+            {
+                uint v = (uint)(q * 4);
+                int b = q * 6;
+                indices[b] = v;
+                indices[b + 1] = v + 1;
+                indices[b + 2] = v + 2;
+                indices[b + 3] = v + 2;
+                indices[b + 4] = v + 1;
+                indices[b + 5] = v + 3;
+            }
+            quadIndexBuffer.SetData(indices);
+        }
+
+        public static bool CameraWantsSceneColor(Camera camera)
+        {
+            if (!WantsSceneColor || instance == null || camera == null) return false;
+            bool planesReady = false, viewReady = false;
+            RenderView view = default;
+            var list = instance.effects;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var effect = list[i];
+                if (effect.Destroyed || effect.Hidden || effect.Mdx != null || effect.System.Disabled) continue;
+                var def = effect.System.Definition;
+                if (!def.TreeWantsSceneColor) continue;
+                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
+                {
+                    if (!planesReady) { GeometryUtility.CalculateFrustumPlanes(camera, instance.frustumPlanes); planesReady = true; }
+                    var minU = ToUnity(effect.BoundsMin);
+                    var maxU = ToUnity(effect.BoundsMax);
+                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
+                    if (!GeometryUtility.TestPlanesAABB(instance.frustumPlanes, bounds)) continue;
+                }
+                if (!viewReady) { view = CameraView(camera); viewReady = true; }
+                DrawAlpha(effect, in view, out bool within);
+                if (!within) continue;
+                if (HasDrawingRefractingCard(effect.System)) return true;
+            }
+            return false;
+        }
+
+        static bool HasDrawingRefractingCard(ParticleSystem s)
+        {
+            if (s.Disabled) return false;
+            var renderers = s.Definition.Renderers;
+            for (int i = 0; i < renderers.Count; i++)
+                if (renderers[i] is SpriteCard card && card.WantsSceneColor && card.Draws(s))
+                    return true;
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++)
+                if (HasDrawingRefractingCard(children[i])) return true;
+            return false;
+        }
+
         /// <summary>Uploads per-camera globals once before issuing this camera's draw calls.</summary>
         public static void BindGlobals(RasterCommandBuffer cmd, in CameraGlobals g)
         {
@@ -85,13 +152,14 @@ namespace Fbt.View
             order.Sort((a, b) => b.distance.CompareTo(a.distance));
 
             visibleEffects.Clear();
-            bool hasVisibleMdx = false;
+            bool hasVisibleMdx = false, hasVisibleProjected = false;
             for (int i = 0; i < order.Count; i++)
             {
                 var effect = order[i].effect;
                 float alpha = DrawAlpha(effect, view, out bool within);
                 if (!within) continue;
                 if (effect.Mdx != null) hasVisibleMdx = true;
+                else if (effect.System.Definition.HasProjectedRenderer) hasVisibleProjected = true;
                 visibleEffects.Add((effect, alpha));
             }
             if (visibleEffects.Count == 0 && !hasActiveRibbons) return batch.Draws;
@@ -110,7 +178,8 @@ namespace Fbt.View
             batch.Trails.Clear();
             batch.Ropes.Clear();
             batch.Wc3Vertices.Clear();
-            if (fillNodes.Count == 0 && !hasVisibleMdx && !hasActiveRibbons) return batch.Draws;
+            batch.Decals.Clear();
+            if (fillNodes.Count == 0 && !hasVisibleMdx && !hasActiveRibbons && !hasVisibleProjected) return batch.Draws;
 
             activeBatchMap.Clear();
             sharedRopeStarts.Clear();
@@ -128,14 +197,31 @@ namespace Fbt.View
                 while (nodeDraws.Count < fillNodes.Count) nodeDraws.Add(new List<FilledDraw>(4));
                 currentView = view;
                 currentScreenView = screenView;
+                currentMaxRopeSubdivisions = ropeNodeCount >= 48 ? 1 : ropeNodeCount >= 24 ? 2 : 0;
                 bool parallelFill = bgWorkerCount >= 0 && fillNodes.Count >= 2
                     && (heavyFillNodes >= 2 || ropeNodeCount >= 4 || totalParticles >= 256 || fillNodes.Count >= 12);
                 int usedWorkers = parallelFill ? MaxWorkerSlots : 1;
                 for (int w = 0; w < usedWorkers; w++) workerFills[w].Clear();
                 if (parallelFill)
-                    RunParallel(ParallelJob.Fill, fillNodes.Count, fillNodes.Count >= 64 ? 4 : 1);
+                {
+                    fillOrder.Clear();
+                    if (heavyFillNodes > 0)
+                    {
+                        for (int n = 0; n < fillNodes.Count; n++)
+                            if (fillNodes[n].Heavy) fillOrder.Add(n);
+                        for (int n = 0; n < fillNodes.Count; n++)
+                            if (!fillNodes[n].Heavy) fillOrder.Add(n);
+                    }
+                    else
+                    {
+                        for (int n = 0; n < fillNodes.Count; n++) fillOrder.Add(n);
+                    }
+                    RunParallel(ParallelJob.Fill, fillNodes.Count, heavyFillNodes > 0 || fillNodes.Count < 64 ? 1 : 4);
+                }
                 else
+                {
                     for (int n = 0; n < fillNodes.Count; n++) FillNodeAt(n, 0);
+                }
 
                 int totalCards = 0, totalTrails = 0, totalRopes = 0;
                 for (int w = 0; w < usedWorkers; w++)
@@ -149,6 +235,9 @@ namespace Fbt.View
                 batch.Trails.EnsureCapacity(totalTrails);
                 batch.Ropes.EnsureCapacity(totalRopes);
             }
+
+            // Phase 0: Projected decals draw onto opaque scene depth beneath world-space sprites/trails.
+            if (hasVisibleProjected) CollectProjectedDecals(batch);
 
             // Phase 1: Pack non-commutative world-space draws and WC3 MDX draws in exact back-to-front camera order;
             // collect commutative ADD/LIGHTEN static-uniform spritecard draws into Phase 2.
@@ -203,18 +292,29 @@ namespace Fbt.View
                         var wf = workerFills[fd.Worker];
                         int globalStart = UploadOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
                         bool opaqueDraw = fd.Card is RenderRopes ro && ro.DrawAsOpaque;
-                        if (fd.Card.HasStaticUniforms)
+                        var entry = fd.Card.HasStaticUniforms
+                            ? GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant)
+                            : AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visAlpha);
+                        if (entry == null) continue;
+                        var mat = visEffect.DisableDepthTest
+                            ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant, fd.Card.IsSimpleFastPath)
+                            : entry.Material;
+                        if (batch.Draws.Count > 0)
                         {
-                            var entry = GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant);
-                            if (entry == null) continue;
-                            var mat = visEffect.DisableDepthTest ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant) : entry.Material;
-                            batch.Draws.Add(new DrawCall { Material = mat, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
-                            continue;
+                            int last = batch.Draws.Count - 1;
+                            var prev = batch.Draws[last];
+                            int prevRecords = prev.Variant == 0 ? prev.VertexCount / 3 : prev.VertexCount / 6;
+                            if (prev.Indexed && prev.Variant == fd.Variant
+                                && ReferenceEquals(prev.Material, mat)
+                                && ReferenceEquals(prev.Properties, entry.Block)
+                                && prev.RecordBase + prevRecords == globalStart)
+                            {
+                                prev.VertexCount += fd.VertexCount;
+                                batch.Draws[last] = prev;
+                                continue;
+                            }
                         }
-                        var dynEntry = AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visAlpha);
-                        if (dynEntry == null) continue;
-                        var dynMat = visEffect.DisableDepthTest ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant) : dynEntry.Material;
-                        batch.Draws.Add(new DrawCall { Material = dynMat, Properties = dynEntry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true });
+                        batch.Draws.Add(new DrawCall { Material = mat, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true, Indexed = true });
                     }
                 }
             }
@@ -242,7 +342,7 @@ namespace Fbt.View
                 }
                 var entry = GetOrCreateStaticBlock(batch, group.Card, group.SampleSystem, group.Variant);
                 if (entry != null)
-                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true });
+                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true, Indexed = true });
             }
 
             var screenCamPos = new Vector4(screenView.Location.X, screenView.Location.Y, screenView.Location.Z, 0f);
@@ -278,7 +378,7 @@ namespace Fbt.View
                     p.SetVector(IdVfxCameraForward, screenCamFwd);
                     p.SetFloat(IdVfxScreenSpace, 1f);
                     p.SetMatrix(IdVfxScreenViewProj, screenViewProj);
-                    batch.Draws.Add(new DrawCall { Material = MaterialFor(u, fd.Variant), Properties = p, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant });
+                    batch.Draws.Add(new DrawCall { Material = MaterialFor(u, fd.Variant, fd.Card.IsSimpleFastPath), Properties = p, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Indexed = true });
                     screenDrawIdx++;
                 }
             }
@@ -287,10 +387,12 @@ namespace Fbt.View
             bool trailChanged = Upload(ref batch.TrailBuffer, batch.Trails, TrailStride);
             bool ropeChanged = Upload(ref batch.RopeBuffer, batch.Ropes, RopeStride);
             bool wc3Changed = Upload(ref batch.Wc3Buffer, batch.Wc3Vertices, Wc3Stride);
+            bool decalChanged = Upload(ref batch.DecalBuffer, batch.Decals, ProjectedStride);
             bool sheetChanged = UploadSheetCache();
             bool sheetRebind = sheetChanged || !ReferenceEquals(batch.BoundSheet, sheetTexture);
 
             if (wc3Changed) RebindWc3Entries(batch);
+            if (decalChanged) RebindProjectedEntries(batch);
 
             // Rebind cached static and pooled dynamic blocks when a GraphicsBuffer or sheetTexture was created or grew.
             if (cardChanged || trailChanged || ropeChanged || sheetRebind)
@@ -309,6 +411,18 @@ namespace Fbt.View
                 if (sheetTexture != null) d.Properties.SetTexture(IdSheetCache, sheetTexture);
             }
 
+            int maxQuadCount = 0;
+            for (int i = 0; i < batch.Draws.Count; i++)
+            {
+                var draw = batch.Draws[i];
+                if (draw.Indexed)
+                {
+                    int quads = draw.VertexCount / 6;
+                    if (quads > maxQuadCount) maxQuadCount = quads;
+                }
+            }
+            EnsureQuadIndexBuffer(maxQuadCount);
+
             globals = new CameraGlobals
             {
                 CameraPosition = new Vector4(view.Location.X, view.Location.Y, view.Location.Z, 0f),
@@ -316,6 +430,7 @@ namespace Fbt.View
                 MetersPerUnit = WorldScale.MetersPerUnit,
                 SheetCache = sheetTexture,
                 SheetCacheHeight = sheetTexture != null ? sheetTexture.height : 1f,
+                QuadIndexBuffer = quadIndexBuffer,
             };
             return batch.Draws;
         }
@@ -404,7 +519,7 @@ namespace Fbt.View
             SetUniforms(p, u);
             entry = new StaticBatchEntry
             {
-                Material = MaterialFor(u, variant),
+                Material = MaterialFor(u, variant, card.IsSimpleFastPath),
                 Block = p,
                 BaseTexture = pool.BaseTexture,
                 Variant = (byte)variant,
@@ -480,7 +595,7 @@ namespace Fbt.View
             if (!BindLayers(p, card)) return null;
             SetUniforms(p, u);
             if (entry == null) entry = new StaticBatchEntry { Block = p };
-            entry.Material = MaterialFor(u, variant);
+            entry.Material = MaterialFor(u, variant, card.IsSimpleFastPath);
             entry.BaseTexture = baseTex;
             entry.Variant = (byte)variant;
             var existingBuf = variant == 1 ? batch.CardBuffer : variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
@@ -641,10 +756,10 @@ namespace Fbt.View
         }
 
         /// <summary>VRF SpritecardStateScope: blend by output mode, depth by the z buffering settings, both faces.</summary>
-        Material MaterialFor(SpritecardUniforms u, int variant) =>
-            MaterialFor(u.BlendMode, u.Opaque, u.DepthTest, u.ReverseDepthTest, variant);
+        Material MaterialFor(SpritecardUniforms u, int variant, bool simple) =>
+            MaterialFor(u.BlendMode, u.Opaque, u.DepthTest, u.ReverseDepthTest, variant, simple);
 
-        Material MaterialFor(ParticleBlendMode blendMode, bool opaque, bool depthTest, bool reverseDepthTest, int variant)
+        Material MaterialFor(ParticleBlendMode blendMode, bool opaque, bool depthTest, bool reverseDepthTest, int variant, bool simple)
         {
             UnityEngine.Rendering.BlendMode src, dst;
             var op = UnityEngine.Rendering.BlendOp.Add;
@@ -655,7 +770,7 @@ namespace Fbt.View
             var ztest = !depthTest ? UnityEngine.Rendering.CompareFunction.Always
                 : reverseDepthTest ? UnityEngine.Rendering.CompareFunction.Greater : UnityEngine.Rendering.CompareFunction.LessEqual;
             int zwrite = opaque ? 1 : 0;
-            var key = ((int)src, (int)dst, (int)op, (int)ztest, zwrite, variant);
+            var key = ((int)src, (int)dst, (int)op, (int)ztest, zwrite, variant, simple);
             if (materials.TryGetValue(key, out var m)) return m;
             m = new Material(spritecardShader) { name = "VFX spritecard" };
             m.SetFloat("_SrcBlend", (float)src);
@@ -665,6 +780,7 @@ namespace Fbt.View
             m.SetFloat("_ZWrite", zwrite);
             if (variant == 1) m.EnableKeyword("INSTANCED_CARD");
             else if (variant == 2) m.EnableKeyword("INSTANCED_TRAIL");
+            if (simple) m.EnableKeyword("SIMPLE_CARD");
             return materials[key] = m;
         }
     }

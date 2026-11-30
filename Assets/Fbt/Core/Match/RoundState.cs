@@ -32,6 +32,8 @@ namespace Fbt.Core
         public const int GrailBoonCount = 4;
         public const float BaseShopRadius = 900f;
         public const float SecretShopRadius = 600f;
+        /// <summary>Full-refund undo window (seconds) after buying a Base Shop item.</summary>
+        public const float SellGraceDuration = 10f;
 
         public const int BoonStats = 1;
         public const int BoonAntiStun = 2;

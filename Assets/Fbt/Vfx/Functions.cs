@@ -143,6 +143,7 @@ namespace Fbt.Vfx
             ["C_OP_MoveToHitbox"] = (kv, v) => new MoveToHitbox(kv),
             ["C_OP_MovementSkinnedPositionFromCPSnapshot"] = (kv, v) => new MovementSkinnedPositionFromCPSnapshot(kv),
             ["C_OP_SnapshotRigidSkinToBones"] = (kv, v) => new SnapshotRigidSkinToBones(kv),
+            ["C_OP_ControlpointLight"] = (kv, v) => new ControlpointLight(kv),
 
             // Force generators
             ["C_OP_AttractToControlPoint"] = (kv, v) => new AttractToControlPoint(kv),
@@ -159,6 +160,9 @@ namespace Fbt.Vfx
             ["C_OP_RenderTrails"] = (kv, v) => new RenderTrails(kv, v),
             ["C_OP_RenderRopes"] = (kv, v) => new RenderRopes(kv, v),
             ["C_OP_RenderModels"] = (kv, v) => new RenderModels(kv),
+            ["C_OP_RenderSound"] = (kv, v) => new RenderSound(kv),
+            ["C_OP_RenderDeferredLight"] = (kv, v) => new RenderDeferredLight(kv),
+            ["C_OP_RenderProjected"] = (kv, v) => new RenderProjected(kv),
         };
 
         /// <param name="behaviorVersion">The system's m_nBehaviorVersion, for classes whose parsing depends on it.</param>

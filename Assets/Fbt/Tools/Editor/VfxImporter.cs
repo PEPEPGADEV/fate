@@ -151,13 +151,13 @@ namespace Fbt.Tools
         }
 
         /// <summary>
-        /// Copies each m_hOverrideMaterial .vmat the addon or Dota VPK has (as name.vmat.txt) with the textures it
-        /// names, for the model renderer; returns the ones neither has (drawn as the ghost stand-in).
+        /// Copies each m_hOverrideMaterial and m_hMaterial .vmat the addon or Dota VPK has (as name.vmat.txt) with the
+        /// textures it names, for model and projected decal renderers; returns the ones neither has.
         /// </summary>
         static List<string> CopyOverrideMaterials(List<string> effects)
         {
             var paths = effects
-                .SelectMany(p => Regex.Matches(File.ReadAllText(Path.Combine(Cache, p)), "m_hOverrideMaterial = resource:\"([^\"]+)\"").Cast<Match>())
+                .SelectMany(p => Regex.Matches(File.ReadAllText(Path.Combine(Cache, p)), "(?:m_hOverrideMaterial|m_hMaterial) = resource:\"([^\"]+\\.vmat)\"").Cast<Match>())
                 .Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().OrderBy(p => p).ToList();
             string vmatCache = Path.Combine(Cache, "override_vmats");
             if (Directory.Exists(vmatCache)) Directory.Delete(vmatCache, true);

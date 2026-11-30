@@ -16,18 +16,13 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
-            var life = b.Floats(Field.LifeDuration);
-            if (!ropeDecay)
-            {
-                for (int i = 0; i < b.Count; i++)
-                    if (life[i] <= 0f || life[i] <= s.ParticleAge(i)) b.Kill(i);
-                return;
-            }
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime); float age = s.Age;
+            if (!ropeDecay) { for (int i = 0; i < b.Count; i++) if (life[i] <= 0f || life[i] <= age - created[i]) b.Kill(i); return; }
             int last = b.Count - 1;
             for (int i = 0; i <= last; i++)
             {
                 int j = Math.Min(i + 1, last), k = Math.Min(i + 2, last);
-                if (s.ParticleAge(i) > life[i] && s.ParticleAge(j) > life[j] && s.ParticleAge(k) > life[k]) b.Kill(i);
+                if (age - created[i] > life[i] && age - created[j] > life[j] && age - created[k] > life[k]) b.Kill(i);
             }
         }
     }
@@ -53,10 +48,11 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
-            var alpha = b.Floats(Field.Alpha);
-            var alt = b.Floats(Field.AlphaAlternate);
+            var alpha = b.TryFloats(Field.Alpha);
+            var alt = b.TryFloats(Field.AlphaAlternate);
+            float cAlpha = b.ConstantFloats[(int)Field.Alpha], cAlt = b.ConstantFloats[(int)Field.AlphaAlternate];
             for (int i = 0; i < b.Count; i++)
-                if (alpha[i] * alt[i] <= threshold) b.Kill(i);
+                if ((alpha != null ? alpha[i] : cAlpha) * (alt != null ? alt[i] : cAlt) <= threshold) b.Kill(i);
         }
     }
 
@@ -119,8 +115,6 @@ namespace Fbt.Vfx
             kv.Ignore("m_bUseNewCode", "VRF does not read it; one integration path");
         }
 
-        [ThreadStatic] static Vector3[] forcesScratch;
-
         public override void Operate(ParticleSystem s, float strength)
         {
             var g = gravity.Eval(s);
@@ -137,9 +131,8 @@ namespace Fbt.Vfx
             float dt2 = dt * dt;
             if (s.Definition.ForceGenerators.Count > 0)
             {
-                if (forcesScratch == null || forcesScratch.Length < count) forcesScratch = new Vector3[Math.Max(count, 64)];
-                else Array.Clear(forcesScratch, 0, count);
-                var forces = forcesScratch;
+                var forces = PMath.VecScratch(count);
+                Array.Clear(forces, 0, count);
                 foreach (var fg in s.Definition.ForceGenerators)
                 {
                     s.BeginFunctionCall();
@@ -190,21 +183,11 @@ namespace Fbt.Vfx
                     s.BeginFunctionCall();
                     float k = c.Strength(s);
                     if (k <= 0f) continue;
-                    if (c.Apply(s, k))
-                    {
-                        changed = true;
-                        for (int j = 0; j < cCount; j++) if (j != i) settled[j] = false;
-                    }
+                    if (c.Apply(s, k)) { changed = true; for (int j = 0; j < cCount; j++) if (j != i) settled[j] = false; }
                 }
                 if (!changed) break;
             }
-            foreach (var c in constraints)
-            {
-                if (!c.IsFinal) continue;
-                s.BeginFunctionCall();
-                float k = c.Strength(s);
-                if (k > 0f) c.Apply(s, k);
-            }
+            foreach (var c in constraints) { if (!c.IsFinal) continue; s.BeginFunctionCall(); float k = c.Strength(s); if (k > 0f) c.Apply(s, k); }
         }
     }
 
@@ -225,17 +208,18 @@ namespace Fbt.Vfx
             bias = b == 0f ? 0.5f : b;
         }
 
+        public override ulong RequiredInitialFields => end > start ? Mask(Field.Radius) : 0UL;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             if (end <= start) return;
             var b = s.Particles;
-            var radius = b.Floats(Field.Radius);
-            var initial = b.InitialFloats(Field.Radius);
-            var life = b.Floats(Field.LifeDuration);
-            float dt = s.FrameTime;
+            var radius = b.Floats(Field.Radius); var initial = b.InitialFloats(Field.Radius);
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
+            float dt = s.FrameTime, age = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float t = PMath.NormalizedAge(s.ParticleAge(i), life[i]);
+                float t = PMath.NormalizedAge(age - created[i], life[i]);
                 float frameFraction = dt / life[i];
                 bool shortWindow = life[i] * (end - start) <= dt;
                 float windowEnd = shortWindow ? start + frameFraction : end;
@@ -254,18 +238,19 @@ namespace Fbt.Vfx
         readonly float time;
         readonly Field output;
         public FadeInSimple(Kv kv) : base(kv) { time = kv.Float("m_flFadeInTime", 0.25f); output = kv.Field("m_nFieldOutput", Field.Alpha); }
+        public override ulong RequiredInitialFields => Fields.IsScalar(output) ? Mask(output) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
-            var o = b.Floats(output);
-            var initial = b.InitialFloats(output);
-            var life = b.Floats(Field.LifeDuration);
+            var o = b.Floats(output); var initial = b.InitialFloats(output);
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age, dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
-                float age = s.ParticleAge(i), len = time * life[i];
-                if (Math.Max(0f, age - s.FrameTime) < len) o[i] = PMath.Smoothstep(0f, len, age) * initial[i];
+                float age = sysAge - created[i], len = time * life[i];
+                if (Math.Max(0f, age - dt) < len) o[i] = PMath.Smoothstep(0f, len, age) * initial[i];
             }
         }
     }
@@ -275,18 +260,19 @@ namespace Fbt.Vfx
         readonly float time;
         readonly Field output;
         public FadeOutSimple(Kv kv) : base(kv) { time = kv.Float("m_flFadeOutTime", 0.25f); output = kv.Field("m_nFieldOutput", Field.Alpha); }
+        public override ulong RequiredInitialFields => Fields.IsScalar(output) ? Mask(output) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             float fadeStart = 1f - time;
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
-            var o = b.Floats(output);
-            var initial = b.InitialFloats(output);
-            var life = b.Floats(Field.LifeDuration);
+            var o = b.Floats(output); var initial = b.InitialFloats(output);
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float t = s.ParticleAge(i) / life[i];
+                float t = (sysAge - created[i]) / life[i];
                 if (fadeStart < t) o[i] = Math.Min((1f - PMath.Smoothstep(fadeStart, 1f, t)) * initial[i], o[i]);
             }
         }
@@ -308,19 +294,20 @@ namespace Fbt.Vfx
             ease = kv.Bool("m_bEaseInOut", true);
         }
 
+        public override ulong RequiredInitialFields => end != start && Fields.IsVector(output) ? Mask(output) : 0UL;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             if (end == start || !Fields.IsVector(output)) return;
             var b = s.Particles;
-            var c = b.Vectors(output);
-            var initial = b.InitialVectors(output);
-            var life = b.Floats(Field.LifeDuration);
+            var c = b.Vectors(output); var initial = b.InitialVectors(output);
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float t = Math.Clamp((s.ParticleAge(i) / life[i] - start) / (end - start), 0f, 1f);
+                float t = Math.Clamp(((sysAge - created[i]) / life[i] - start) / (end - start), 0f, 1f);
                 if (ease) t = (3f - 2f * t) * t * t;
-                var color = c[i];
-                if (life[i] > 0f) color = Vector3.Lerp(initial[i], fade, t);
+                var color = life[i] > 0f ? Vector3.Lerp(initial[i], fade, t) : c[i];
                 c[i] = BlendByStrength(initial[i], color, strength);
             }
         }
@@ -387,9 +374,11 @@ namespace Fbt.Vfx
 
             var b = s.Particles;
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
             var pos = b.Vectors(output);
             bool movesPrevious = prevPosScale != 0f && Fields.IsVector(outputPrev);
             var prev = movesPrevious ? b.Vectors(outputPrev) : null;
+            float sysAge = s.Age, dt = s.FrameTime;
             float[] windows = null;
             if (!alwaysLocked)
             {
@@ -402,31 +391,26 @@ namespace Fbt.Vfx
                 windows = st.Windows;
                 for (int i = 0; i < b.Count; i++)
                 {
-                    float st0 = PMath.Lerp(startMin, startMax, MathF.Pow(s.Random.Next01(), startExp));
-                    float et = PMath.Lerp(endMin, endMax, MathF.Pow(s.Random.Next01(), endExp));
-                    float lifeFraction = PMath.ClampToUnit(s.ParticleAge(i) / life[i]);
+                    float r0 = s.Random.Next01(), r1 = s.Random.Next01();
+                    float st0 = PMath.Lerp(startMin, startMax, startExp != 1f ? MathF.Pow(r0, startExp) : r0);
+                    float et = PMath.Lerp(endMin, endMax, endExp != 1f ? MathF.Pow(r1, endExp) : r1);
+                    float lifeFraction = PMath.ClampToUnit((sysAge - created[i]) / life[i]);
                     windows[i] = instantJump ? 1f : 1f - PMath.ClampToUnit((lifeFraction - st0) / (et - st0));
                 }
             }
             bool rotatesWholeBlocks = fadeRange != 0f && lockRotation;
-            float dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
                 float window = 1f;
-                if (!alwaysLocked)
-                {
-                    window = windows[i];
-                    if (IsUnlocked(windows, i, b.Count, rotatesWholeBlocks)) continue;
-                }
+                if (!alwaysLocked) { window = windows[i]; if (IsUnlocked(windows, i, b.Count, rotatesWholeBlocks)) continue; }
                 var current = pos[i];
-                float creationFraction = Math.Min(s.ParticleAge(i), dt) / dt;
+                float creationFraction = Math.Min(sysAge - created[i], dt) / dt;
                 var move = delta * (strength * creationFraction * window);
                 float rotationWeight = alwaysLocked ? strength : window;
                 if (fadeRange != 0f)
                 {
                     var probe = alwaysLocked ? move : move * scale;
-                    float distance = Vector3.Distance(tp, current + probe);
-                    float fade = PMath.Bias(Math.Min(1f, distance / fadeRange), bias);
+                    float fade = PMath.Bias(Math.Min(1f, Vector3.Distance(tp, current + probe) / fadeRange), bias);
                     move *= 1f - fade;
                     rotationWeight = 1f - fade * rotationWeight;
                 }
@@ -434,14 +418,9 @@ namespace Fbt.Vfx
                 {
                     var weight = scale * (rotationWeight * creationFraction);
                     pos[i] = current + (Vector3.Transform(current, rotationLock) - current) * weight;
-                    if (movesPrevious) prev[i] = prev[i] + (Vector3.Transform(prev[i], rotationLock) - prev[i]) * weight * prevPosScale;
+                    if (movesPrevious) prev[i] += (Vector3.Transform(prev[i], rotationLock) - prev[i]) * weight * prevPosScale;
                 }
-                else
-                {
-                    var scaledMove = move * scale;
-                    pos[i] = current + scaledMove;
-                    if (movesPrevious) prev[i] += scaledMove * prevPosScale;
-                }
+                else { var sm = move * scale; pos[i] = current + sm; if (movesPrevious) prev[i] += sm * prevPosScale; }
             }
         }
 
@@ -464,7 +443,9 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var roll = b.Floats(Field.Roll);
             var speed = b.Floats(Field.RollSpeed);
-            for (int i = 0; i < b.Count; i++) roll[i] += speed[i] * (Math.Min(s.ParticleAge(i), s.FrameTime) * strength);
+            var created = b.Floats(Field.CreationTime);
+            float age = s.Age, dt = s.FrameTime;
+            for (int i = 0; i < b.Count; i++) roll[i] += speed[i] * (Math.Min(age - created[i], dt) * strength);
         }
     }
 
@@ -486,7 +467,7 @@ namespace Fbt.Vfx
         {
             float rate = strength * PMath.Deg(rateDegrees);
             if (rate == 0f) return;
-            float dt = s.FrameTime;
+            float dt = s.FrameTime, age = s.Age;
             float step = MathF.Abs(rate * PMath.Tau) * dt;
             if (stopTime == 0f) step %= PMath.Tau;
             if (rate < 0f) step = -step;
@@ -494,6 +475,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var angles = b.Floats(field);
             var life = b.Floats(Field.LifeDuration);
+            var created = stopTime != 0f ? b.Floats(Field.CreationTime) : null;
             for (int i = 0; i < b.Count; i++)
             {
                 float d;
@@ -501,7 +483,7 @@ namespace Fbt.Vfx
                 else
                 {
                     float stopAge = life[i] * stopTime;
-                    d = stopAge == 0f ? 0f : Math.Max(1f - s.ParticleAge(i) / stopAge, 0f) * step;
+                    d = stopAge == 0f ? 0f : Math.Max(1f - (age - created[i]) / stopAge, 0f) * step;
                     d = rate >= 0f ? Math.Max(d, minimumStep) : Math.Min(d, minimumStep);
                 }
                 angles[i] = (angles[i] + d) % PMath.Tau;
@@ -513,37 +495,36 @@ namespace Fbt.Vfx
     {
         readonly Field output;
         readonly FloatInput value, lerp;
-        readonly string method;
+        readonly SetMethodKind method;
 
         public SetFloat(Kv kv) : base(kv)
         {
             output = kv.Field("m_nOutputField", Field.Radius);
             value = kv.FloatInput("m_InputValue", 0f);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             lerp = kv.FloatInput("m_Lerp", 1f);
         }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(output) ? PMath.InitialFieldMask(method, output) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
             var o = b.Floats(output);
-            var initial = b.InitialFloats(output);
-            bool toRadians = Fields.IsAngle(output) && method != "PARTICLE_SET_SCALE_INITIAL_VALUE" && method != "PARTICLE_SET_SCALE_CURRENT_VALUE";
             bool readsInitial = PMath.ReadsInitial(method);
+            var initial = readsInitial ? b.InitialFloats(output) : null;
+            bool toRadians = Fields.IsAngle(output) && method != SetMethodKind.ScaleInitial && method != SetMethodKind.ScaleCurrent;
             for (int i = 0; i < b.Count; i++)
             {
                 float l = Math.Clamp(lerp.Eval(s, i), 0f, 1f);
                 float v = value.Eval(s, i);
                 if (toRadians) v = PMath.Deg(v);
-                if (method == "PARTICLE_SET_RAMP_CURRENT_VALUE")
-                {
-                    o[i] = Fields.ClampSet(output, o[i] + l * (strength * s.FrameTime) * v);
-                    continue;
-                }
-                float target = PMath.SetMethod(method, v, initial[i], o[i], s.FrameTime);
+                if (method == SetMethodKind.RampCurrent) { o[i] = Fields.ClampSet(output, o[i] + l * (strength * s.FrameTime) * v); continue; }
+                float initVal = initial != null ? initial[i] : 0f;
+                float target = PMath.Apply(method, v, initVal, o[i], s.FrameTime);
                 float result = Fields.ClampSet(output, PMath.Lerp(o[i], target, l));
-                o[i] = strength >= 1f ? result : PMath.Lerp(readsInitial ? initial[i] : o[i], result, strength);
+                o[i] = strength >= 1f ? result : PMath.Lerp(readsInitial ? initVal : o[i], result, strength);
             }
         }
     }
@@ -563,14 +544,15 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            float step = rate * (strength * s.FrameTime);
+            float step = rate * (strength * s.FrameTime), age = s.Age;
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
             var o = b.Floats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
             for (int i = 0; i < b.Count; i++)
             {
-                float t = s.ParticleAge(i) / life[i];
+                float t = (age - created[i]) / life[i];
                 if (life[i] > 0f && start <= t && t < end) o[i] = Fields.ClampSet(output, o[i] + step);
             }
         }
@@ -602,13 +584,16 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var o = b.Floats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = hasWindow ? b.Floats(Field.CreationTime) : null;
+            var ids = b.Floats(Field.ParticleId);
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
                 if (life[i] <= 0f) continue;
-                int id = s.ParticleId(i);
+                int id = (int)ids[i];
                 if (hasWindow)
                 {
-                    float age = s.ParticleAge(i);
+                    float age = sysAge - created[i];
                     float t = proportional ? PMath.NormalizedAge(age, life[i]) : age;
                     float st = s.Random.ForParticleBetween(id, StartTimeOffset, startMin, startMax);
                     float et = s.Random.ForParticleBetween(id, EndTimeOffset, endMin, endMax);
@@ -644,15 +629,17 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             if (bias <= 0f || !Fields.IsScalar(output)) return;
-            float step = strength * s.FrameTime;
+            float step = strength * s.FrameTime, sysAge = s.Age;
             var b = s.Particles;
             var o = b.Floats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            var ids = b.Floats(Field.ParticleId);
             for (int i = 0; i < b.Count; i++)
             {
                 if (life[i] <= 0f) continue;
-                int id = s.ParticleId(i);
-                float age = s.ParticleAge(i);
+                int id = (int)ids[i];
+                float age = sysAge - created[i];
                 float t = proportional ? age / life[i] : age;
                 float st = s.Random.ForParticleBetween(id, StartTimeOffset, startMin, startMax);
                 float et = s.Random.ForParticleBetween(id, EndTimeOffset, endMin, endMax);
@@ -683,15 +670,15 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(output)) return;
-            float step = strength * s.FrameTime * rate;
-            float invWindow = 1f / (end - start + PMath.FloatEpsilon);
+            float step = strength * s.FrameTime * rate, invWindow = 1f / (end - start + PMath.FloatEpsilon), sysAge = s.Age;
             var b = s.Particles;
             var o = b.Floats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
             for (int i = 0; i < b.Count; i++)
             {
                 if (life[i] <= 0f) continue;
-                float normAge = s.ParticleAge(i) / life[i];
+                float normAge = (sysAge - created[i]) / life[i];
                 if (normAge < start || normAge >= end) continue;
                 float frac = PMath.Saturate((normAge - start) * invWindow);
                 if (easeOut) frac = (frac > 0.5f ? 1f - frac : frac) * 2f;
@@ -709,13 +696,20 @@ namespace Fbt.Vfx
         {
             min = kv.Float(prefix + "Min", 0.25f);
             max = kv.Float(prefix + "Max", 0.25f);
-            exponent = kv.Float(prefix + "Exp", 1f);
+            exponent = PMath.TruncateToQuarterSteps(kv.Float(prefix + "Exp", 1f));
             Proportional = kv.Bool("m_bProportional", true);
             if (randomFromZeroIsInstant && min != max && min == 0f) min = max = PMath.FloatEpsilon;
         }
 
-        protected float FadeTime(ParticleSystem s, int i) =>
-            min == max ? min : PMath.PowQuarterSteps(s.Random.ForParticle(s.ParticleId(i)), exponent) * (max - min) + min;
+        public override ulong RequiredInitialFields => Mask(Field.Alpha);
+
+        protected float FadeTime(ParticleSystem s, int id)
+        {
+            if (min == max) return min;
+            float draw = s.Random.ForParticle(id);
+            if (exponent != 1f) draw = MathF.Pow(draw, exponent);
+            return draw * (max - min) + min;
+        }
     }
 
     sealed class FadeOutRandom : RandomFade
@@ -731,9 +725,11 @@ namespace Fbt.Vfx
         {
             var b = s.Particles;
             float[] alpha = b.Floats(Field.Alpha), initial = b.InitialFloats(Field.Alpha), life = b.Floats(Field.LifeDuration);
+            float[] created = b.Floats(Field.CreationTime), ids = b.Floats(Field.ParticleId);
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float fade = FadeTime(s, i), age = s.ParticleAge(i);
+                float fade = FadeTime(s, (int)ids[i]), age = sysAge - created[i];
                 float left = Proportional ? 1f - PMath.NormalizedAge(age, life[i]) : life[i] - age;
                 if (!(left < fade)) continue;
                 float elapsed = PMath.Saturate(1f - left / fade);
@@ -750,10 +746,12 @@ namespace Fbt.Vfx
         {
             var b = s.Particles;
             float[] alpha = b.Floats(Field.Alpha), initial = b.InitialFloats(Field.Alpha), life = b.Floats(Field.LifeDuration);
+            float[] created = b.Floats(Field.CreationTime), ids = b.Floats(Field.ParticleId);
+            float sysAge = s.Age, dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
-                float age = s.ParticleAge(i), fade = FadeTime(s, i);
-                if (!(Math.Max(0f, age - s.FrameTime) < fade)) continue;
+                float age = sysAge - created[i], fade = FadeTime(s, (int)ids[i]);
+                if (!(Math.Max(0f, age - dt) < fade)) continue;
                 float t = Proportional ? PMath.Saturate(PMath.NormalizedAge(age, life[i])) : age;
                 alpha[i] = PMath.Smoothstep(0f, fade, t) * initial[i];
             }
@@ -768,8 +766,7 @@ namespace Fbt.Vfx
         {
             float si = kv.Float("m_flStartFadeInTime"), ei = kv.Float("m_flEndFadeInTime", 0.5f);
             float so = kv.Float("m_flStartFadeOutTime", 0.5f), eo = kv.Float("m_flEndFadeOutTime", 1f);
-            ei = Math.Max(ei, si);
-            eo = Math.Max(eo, so);
+            ei = Math.Max(ei, si); eo = Math.Max(eo, so);
             if (si > so) (si, so) = (so, si);
             if (ei > eo) (ei, eo) = (eo, ei);
             (startIn, endIn, startOut, endOut) = (si, ei, so, eo);
@@ -778,15 +775,19 @@ namespace Fbt.Vfx
             kv.Ignore("m_bForcePreserveParticleOrder", "the buffer always keeps particle order on kill");
         }
 
+        public override ulong RequiredInitialFields => Mask(Field.Alpha);
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
             var alpha = b.Floats(Field.Alpha);
             var initial = b.InitialFloats(Field.Alpha);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float age = s.ParticleAge(i);
+                float age = sysAge - created[i];
                 if (life[i] < age) { b.Kill(i); continue; }
                 float t = PMath.NormalizedAge(age, life[i]), a = alpha[i];
                 if (t >= startOut && t < endOut) a = initial[i] * (PMath.Smoothstep(startOut, endOut, t) * (endAlpha - 1f) + 1f);

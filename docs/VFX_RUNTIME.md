@@ -146,8 +146,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 
 ## Known Limits
 
-- Projected decals (C_OP_RenderProjected), deferred/control-point particle lights,
-  screen-shake operators, particle snapshots, skeletal bone-index particle streams, motion-vector
+- Screen-shake operators, particle snapshots, skeletal bone-index particle streams, motion-vector
   sprite sheets, general hero skin/bodygroup remaps (outside `ParticleModelSkins` stock
   single-material skins), and WC3 classic model-spawning emitters / Reforged PopcornFX are not
   implemented.

@@ -61,13 +61,16 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Dash_BlocksOrders()
+        public void Dash_BuffersOrdersUntilDashCompletes()
         {
             var u = Hero();
             sim.Apply(u, Order.Cast(0, new Vector2(600f, 0f)));
 
-            Assert.IsFalse(sim.Apply(u, Order.Move(new Vector2(-300f, 0f))));
-            Assert.IsFalse(sim.Apply(u, Order.Cast(0, new Vector2(600f, 0f))));
+            Assert.IsTrue(sim.Apply(u, Order.Move(new Vector2(-300f, 0f))));
+            Assert.IsNull(u.MoveTarget, "dash must not move immediately while active");
+            Assert.AreEqual(1, u.BufferedOrderCount);
+            Assert.IsTrue(sim.Apply(u, Order.Cast(0, new Vector2(600f, 0f))));
+            Assert.AreEqual(2, u.BufferedOrderCount);
         }
 
         [Test]

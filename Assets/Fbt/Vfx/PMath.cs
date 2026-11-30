@@ -3,6 +3,8 @@ using System.Numerics;
 
 namespace Fbt.Vfx
 {
+    public enum SetMethodKind : byte { Replace, ScaleInitial, AddInitial, ScaleCurrent, AddCurrent, RampCurrent }
+
     /// <summary>Shared Source 2 / VRF particle math, QAngle/Euler conversions, ground traces, CPU skinning, and thread-local scratch buffers.</summary>
     internal static class PMath
     {
@@ -99,6 +101,42 @@ namespace Fbt.Vfx
 
         public static bool ReadsInitial(string method) =>
             method == "PARTICLE_SET_SCALE_INITIAL_VALUE" || method == "PARTICLE_SET_ADD_TO_INITIAL_VALUE";
+
+        public static SetMethodKind ParseSetMethod(string method) => method switch
+        {
+            "PARTICLE_SET_SCALE_INITIAL_VALUE" => SetMethodKind.ScaleInitial,
+            "PARTICLE_SET_ADD_TO_INITIAL_VALUE" => SetMethodKind.AddInitial,
+            "PARTICLE_SET_SCALE_CURRENT_VALUE" => SetMethodKind.ScaleCurrent,
+            "PARTICLE_SET_ADD_TO_CURRENT_VALUE" => SetMethodKind.AddCurrent,
+            "PARTICLE_SET_RAMP_CURRENT_VALUE" => SetMethodKind.RampCurrent,
+            _ => SetMethodKind.Replace,
+        };
+
+        public static float Apply(SetMethodKind method, float value, float initial, float current, float dt) => method switch
+        {
+            SetMethodKind.ScaleInitial => initial * value,
+            SetMethodKind.AddInitial => initial + value,
+            SetMethodKind.ScaleCurrent => current * value,
+            SetMethodKind.AddCurrent => current + value,
+            SetMethodKind.RampCurrent => current + value * dt,
+            _ => value,
+        };
+
+        public static Vector3 Apply(SetMethodKind method, Vector3 value, Vector3 initial, Vector3 current, float dt) => method switch
+        {
+            SetMethodKind.ScaleInitial => initial * value,
+            SetMethodKind.AddInitial => initial + value,
+            SetMethodKind.ScaleCurrent => current * value,
+            SetMethodKind.AddCurrent => current + value,
+            SetMethodKind.RampCurrent => current + value * dt,
+            _ => value,
+        };
+
+        public static bool ReadsInitial(SetMethodKind method) =>
+            method == SetMethodKind.ScaleInitial || method == SetMethodKind.AddInitial;
+
+        public static ulong InitialFieldMask(SetMethodKind method, Field field) =>
+            ReadsInitial(method) && (uint)field < Fields.Count ? 1UL << (int)field : 0UL;
 
         /// <summary>VRF EntityTransformHelper.EulerAnglesToRotationMatrix (pitch, yaw, roll in degrees).</summary>
         public static Matrix4x4 EulerMatrix(Vector3 pitchYawRollDegrees)
@@ -216,13 +254,56 @@ namespace Fbt.Vfx
             }
             var weights = mesh.Weights[vertex];
             ulong packed = mesh.Bones[vertex];
+            var v = mesh.Positions[vertex];
+            var sum = Vector3.Zero;
             for (int k = 0; k < 4; k++)
             {
                 int bone = PackedBones.Get(packed, k);
                 float weight = k == 0 ? weights.X : k == 1 ? weights.Y : k == 2 ? weights.Z : weights.W;
                 if (weight > 0f && (uint)bone < (uint)pose.Length && (uint)bone < (uint)mesh.InverseBindPose.Length)
-                    point += Vector3.Transform(mesh.Positions[vertex], mesh.InverseBindPose[bone] * pose[bone] * transform) * weight;
+                    sum += Vector3.Transform(v, mesh.InverseBindPose[bone] * pose[bone]) * weight;
             }
+            point = Vector3.Transform(sum, transform);
+            return true;
+        }
+
+        public static void PrepareSkinPalette(ParticleMesh mesh, Matrix4x4[] pose, Matrix4x4[] palette)
+        {
+            int count = Math.Min(mesh.InverseBindPose.Length, Math.Min(pose.Length, palette.Length));
+            for (int b = 0; b < count; b++)
+                palette[b] = mesh.InverseBindPose[b] * pose[b];
+        }
+
+        public static bool SkinVertexPalette(ParticleMesh mesh, int vertex, Matrix4x4[] pose, Matrix4x4[] palette, int paletteCount,
+            Matrix4x4 transform, out Vector3 point, bool rigid = false)
+        {
+            point = Vector3.Zero;
+            if (mesh == null || (uint)vertex >= (uint)mesh.Positions.Length) return false;
+            if (vertex >= mesh.Weights.Length || mesh.Weights[vertex].X <= 0f)
+            {
+                point = Vector3.Transform(mesh.Positions[vertex], pose.Length > 0 ? pose[0] * transform : transform);
+                return true;
+            }
+            if (vertex >= mesh.Bones.Length || mesh.InverseBindPose.Length == 0) return false;
+            if (rigid)
+            {
+                int bone0 = PackedBones.Get(mesh.Bones[vertex], 0);
+                var m0 = (uint)bone0 < (uint)paletteCount ? palette[bone0] * transform : transform;
+                point = Vector3.Transform(mesh.Positions[vertex], m0);
+                return true;
+            }
+            var weights = mesh.Weights[vertex];
+            ulong packed = mesh.Bones[vertex];
+            var v = mesh.Positions[vertex];
+            var sum = Vector3.Zero;
+            for (int k = 0; k < 4; k++)
+            {
+                int bone = PackedBones.Get(packed, k);
+                float weight = k == 0 ? weights.X : k == 1 ? weights.Y : k == 2 ? weights.Z : weights.W;
+                if (weight > 0f && (uint)bone < (uint)paletteCount)
+                    sum += Vector3.Transform(v, palette[bone]) * weight;
+            }
+            point = Vector3.Transform(sum, transform);
             return true;
         }
 

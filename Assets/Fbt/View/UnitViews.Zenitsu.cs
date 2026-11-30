@@ -95,7 +95,8 @@ namespace Fbt.View
             return zk;
         }
 
-        const int MaxLightningVoices = 20;
+        const int MaxLightningVoices = 12;
+        const float ComboLightningVisualDuration = 0.9f;
         readonly List<AudioSource> lightningPool = new List<AudioSource>();
         readonly List<AudioLowPassFilter> lightningLowPassPool = new List<AudioLowPassFilter>();
         readonly List<int> lightningOwners = new List<int>();
@@ -185,8 +186,10 @@ namespace Fbt.View
                 PlaySound(e, Random.Range(0, 2) == 0 ? "Zenitsu/zenitsu_d_clear" : "Zenitsu/zenitsu_d_clear2");
             if (NewZenitsuEvent(d.LastBurstTick, usePredicted, ref zk.SeenZenitsuBurst))
             {
-                foreach (int id in d.BurstTargets)
+                var burstTargets = d.BurstTargets;
+                for (int i = 0; i < burstTargets.Count; i++)
                 {
+                    int id = burstTargets[i];
                     if (id < 0 || id >= entries.Count) continue;
                     var target = entries[id];
                     if (target.HiddenByFog || !target.Transform.gameObject.activeSelf) continue;
@@ -328,14 +331,17 @@ namespace Fbt.View
                     var strike = SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 3f, origin, Quaternion.identity);
                     strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
                     PlayPositionalSound("Zenitsu/zenitsu_F_vfx", origin, unit.TimeScale, unit.Id);
-                    PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), origin, unit.TimeScale, unit.Id);
                     if (own || viewer != null && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f)
                         FollowCamera.Shake(12f, 1f);
                 }
             }
-            foreach (int id in f.HitTargets)
+            var hitTargets = f.HitTargets;
+            for (int i = 0; i < hitTargets.Count; i++)
+            {
+                int id = hitTargets[i];
                 if (zk.HeardGodspeedVictims.Add(id) && id >= 0 && id < entries.Count && !entries[id].HiddenByFog)
                     PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+            }
             if (!f.Releasing || !unit.IsAlive) return false;
             const string clip = "spell8";
             var fState = e.Animation != null ? e.Animation[clip] : null;
@@ -435,14 +441,23 @@ namespace Fbt.View
             }
             if (NewZenitsuEvent(g.LastLightningTick, usePredicted, ref zk.SeenComboLightning))
             {
-                foreach (var position in g.LightningPositions)
+                Vector3 soundAt = default;
+                float bestDistSq = float.PositiveInfinity;
+                bool hasSound = false;
+                var cam = Camera.main;
+                var camPos = cam != null ? cam.transform.position : Vector3.zero;
+                var lightningPositions = g.LightningPositions;
+                for (int i = 0; i < lightningPositions.Count; i++)
                 {
+                    var position = lightningPositions[i];
                     if (!IsPointVisible(position)) continue;
                     var at = WorldScale.ToWorld(position);
-                    var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, 0.9f, at, Quaternion.identity, destroyImmediate: true);
+                    var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
                     fx?.SetControlPoint(2, at, Quaternion.identity);
-                    PlayLightningSound(at, unit.TimeScale, unit.Id);
+                    float distSq = cam != null ? (at - camPos).sqrMagnitude : 0f;
+                    if (!hasSound || distSq < bestDistSq) { bestDistSq = distSq; soundAt = at; hasSound = true; }
                 }
+                if (hasSound) PlayLightningSound(soundAt, unit.TimeScale, unit.Id);
             }
             bool music = GameSettings.Current.MusicEnabled && own && unit.IsAlive && g.Stage >= ThunderComboStage.Cinematic;
             if (e.ComboMusic == null && music)
@@ -482,9 +497,15 @@ namespace Fbt.View
                 }
             }
             if ((g.InFlight || zk.ComboStage >= ThunderComboStage.Flight) && ZenitsuD.Of(unit) is ZenitsuD zd)
-                foreach (int id in zd.MarkedTargets)
+            {
+                var markedTargets = zd.MarkedTargets;
+                for (int i = 0; i < markedTargets.Count; i++)
+                {
+                    int id = markedTargets[i];
                     if (zk.HeardComboVictims.Add(id) && id >= 0 && id < entries.Count && !entries[id].HiddenByFog)
                         PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+                }
+            }
             string pose = g.Stage == ThunderComboStage.Overcharge ? "spell8"
                 : g.Stage == ThunderComboStage.DashPrecast ? "spell8_reserve"
                 : g.Stage == ThunderComboStage.Flight || g.Stage == ThunderComboStage.Blink ? "spell9_reserve" : null;

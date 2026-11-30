@@ -1,0 +1,19 @@
+"Layer0"
+{
+	"shader"	"projected_dota.vfx"
+	"F_USE_SHEETS"	"0"
+	"F_MOD_2X"	"1"
+	"F_ADDITIVE_BLENDING"	"0"
+	"F_SLOPED"	"0"
+	"F_FALLOFF"	"0"
+	"g_flSolidRange"	"0"
+	"g_flAlphaRange"	"0"
+	"g_flFalloffRange"	"0"
+	"g_flFalloffFinal"	"0"
+	"TextureColor"	"materials/particle/particle_modulate_01_color.png"
+	"TextureTranslucency"	"materials/particle/particle_modulate_01_c6b6697e_trans.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/particle/particle_modulate_01_color_tga_c6b6697e.vtex"
+	}
+}

@@ -28,26 +28,35 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
-  `Simulation.GlobalTimeScale`, clamped `>= 0.0001`). Dashes and projectiles step on independent
-  `AttackClock` timelines (global creation ids, slow expiry on caster clock).
+  `Simulation.GlobalTimeScale`, clamped `>= 0.0001`), with independent `TimeChannel`
+  multipliers (`Unit.TimeScaleFor` for `TimeChannel.Cast`, `TimeChannel.Dash`,
+  `TimeChannel.Cooldown`, `TimeChannel.Projectile`, `TimeChannel.Animation`).
+  Dashes and projectiles step on independent `AttackClock` timelines (global creation ids,
+  slow expiry on caster clock).
 - **Orders, Sight & Combat**: `Order` enters through `Simulation.Apply` (validating NaN/∞, indexes,
   `RoundState.InBuyPhase`, fog-of-war unit targeting via `Simulation.IsVisibleToTeam` /
-  `Simulation.HasTeamSight`, and routing `Order.ForMaster` bits); `Ability.ActiveForm` resolves
-  swapped Q/W/E/F forms. Casts precede completion hooks (`Ability.OnCastStart` → cooldown →
-  `Ability.Execute`); dashes (`DashState`) and projectiles (`Projectile`) sweep terrain
-  (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
-  (`Simulation.ResolveDefense` block/parry/pierce), `Modifier` effects (`Simulation.ApplyDamage`,
-  `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry (`SimEventKind.HeroKilled`,
-  `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`, `Unit.TotalDamageDealt`, `Unit.LastDamagedTick`),
-  and `Simulation.Dummy` (`TrainingDummyState`: auto-face, configurable `DummyDefenseMode` block/parry,
-  2.0 s unstunned auto-heal, and combo DPS tracking).
+  `Simulation.HasTeamSight`, `OrderKind.Stop` via `Simulation.IssueStop`, unified 2-slot FIFO
+  `Unit.BufferedOrders` across casts/dashes/soft locks, and routing `Order.ForMaster` bits);
+  `Ability.ActiveForm` resolves swapped Q/W/E/F forms. Casts precede completion hooks
+  (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState`),
+  knockbacks, and teleports settle hulls via `Simulation.FindClearSpace`; dashes and projectiles
+  (`Projectile`) sweep terrain (`MapNavGrid.TraceSegment`), clash by LVL, and resolve
+  `DefenseModifier` (`Simulation.ResolveDefense` block/parry/pierce), unified
+  `Simulation.CanAffect` targeting filters (`Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
+  `Simulation.ApplyKnockback`, `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry
+  (`SimEventKind.HeroKilled`, `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`,
+  `Unit.TotalDamageDealt`, `Unit.LastDamagedTick`), and `Simulation.Dummy` (`TrainingDummyState`:
+  auto-face, configurable `DummyDefenseMode` block/parry, 2.0 s unstunned auto-heal, and combo
+  DPS tracking).
 - **Masters & Match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each hero pairs with
   a `UnitKind.Master` (`MasterCore`, `MasterState.Parked`, `MasterState.Active`, `MasterState.Downed`, `MasterState.LenLastStand`)
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
   `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
-  `RoundEndReason`, `Simulation.Rematch`, center capture zone, base/secret shops, Grail shards, relic locks via
-  `Ability.IsLocked`), `ItemCatalog` / `Unit.Inventory` handle 6+6 item slots and
-  `OrderKind.UseItem`, and `BlackMarketState` runs Kiritsugu's auction and exclusives.
+  `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
+  center capture zone, base/secret shops, Grail shards, relic locks via `Ability.IsLocked`),
+  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`) / `Unit.Inventory` handle
+  6+6 item slots, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`, and
+  `BlackMarketState` runs Kiritsugu's auction and exclusives.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.

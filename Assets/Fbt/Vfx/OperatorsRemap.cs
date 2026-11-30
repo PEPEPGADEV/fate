@@ -7,7 +7,7 @@ namespace Fbt.Vfx
     {
         readonly FloatInput inputMin, inputMax, outputMin, outputMax;
         readonly Field output;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool activeRange;
 
         public RemapParticleCountToScalar(Kv kv) : base(kv)
@@ -18,8 +18,10 @@ namespace Fbt.Vfx
             outputMin = kv.FloatInput("m_flOutputMin", 0f);
             outputMax = kv.FloatInput("m_flOutputMax", 1f);
             activeRange = kv.Bool("m_bActiveRange");
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(output) ? PMath.InitialFieldMask(method, output) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -29,11 +31,11 @@ namespace Fbt.Vfx
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
             var o = b.Floats(output);
-            var initial = b.InitialFloats(output);
+            var initial = PMath.ReadsInitial(method) ? b.InitialFloats(output) : null;
             for (int i = 0; i < b.Count; i++)
             {
                 if (activeRange && (i < min || i >= max)) continue;
-                float v = PMath.SetMethod(method, PMath.RemapValClamped(i, min, max, outMin, outMax), initial[i], o[i], s.FrameTime);
+                float v = PMath.Apply(method, PMath.RemapValClamped(i, min, max, outMin, outMax), initial != null ? initial[i] : 0f, o[i], s.FrameTime);
                 o[i] = PMath.Lerp(o[i], v, strength);
             }
         }
@@ -139,30 +141,32 @@ namespace Fbt.Vfx
         readonly Field output;
         readonly VectorInput value;
         readonly FloatInput lerp;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool normalize;
 
         public SetVec(Kv kv) : base(kv)
         {
             output = kv.Field("m_nOutputField", Field.Color);
             value = kv.VectorInput("m_InputValue", Vector3.Zero);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             lerp = kv.FloatInput("m_Lerp", 1f);
             normalize = kv.Bool("m_bNormalizedOutput");
         }
+
+        public override ulong RequiredInitialFields => Fields.IsVector(output) ? PMath.InitialFieldMask(method, output) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsVector(output)) return;
             var b = s.Particles;
             var o = b.Vectors(output);
-            var initial = b.InitialVectors(output);
+            var initial = PMath.ReadsInitial(method) ? b.InitialVectors(output) : null;
             bool unit = output == Field.Color || output == Field.GlowRgb;
             for (int i = 0; i < b.Count; i++)
             {
                 var v = value.Eval(s, i);
                 float l = PMath.Saturate(lerp.Eval(s, i) * strength);
-                var target = PMath.ApplyVec(method, v, initial[i], o[i], s.FrameTime);
+                var target = PMath.Apply(method, v, initial != null ? initial[i] : Vector3.Zero, o[i], s.FrameTime);
                 if (unit) target = Vector3.Clamp(target, Vector3.Zero, Vector3.One);
                 var r = Vector3.Lerp(o[i], target, l);
                 if (normalize && r != Vector3.Zero) r = PMath.SafeNormalize(r);
@@ -173,7 +177,10 @@ namespace Fbt.Vfx
 
     sealed class SetVectorAttributeToVectorExpression : Operator
     {
-        readonly string expression, method;
+        enum Expression : byte { Add, Subtract, Mul, Divide, Input1, Min, Max, CrossProduct, Lerp, Invalid }
+
+        readonly Expression expression;
+        readonly SetMethodKind method;
         readonly VectorInput input1, input2;
         readonly FloatInput lerp;
         readonly Field outputField;
@@ -181,21 +188,35 @@ namespace Fbt.Vfx
 
         public SetVectorAttributeToVectorExpression(Kv kv) : base(kv)
         {
-            expression = kv.Str("m_nExpression", "VECTOR_EXPRESSION_ADD");
+            expression = kv.Str("m_nExpression", "VECTOR_EXPRESSION_ADD") switch
+            {
+                "VECTOR_EXPRESSION_ADD" => Expression.Add,
+                "VECTOR_EXPRESSION_SUBTRACT" => Expression.Subtract,
+                "VECTOR_EXPRESSION_MUL" => Expression.Mul,
+                "VECTOR_EXPRESSION_DIVIDE" => Expression.Divide,
+                "VECTOR_EXPRESSION_INPUT_1" => Expression.Input1,
+                "VECTOR_EXPRESSION_MIN" => Expression.Min,
+                "VECTOR_EXPRESSION_MAX" => Expression.Max,
+                "VECTOR_EXPRESSION_CROSSPRODUCT" => Expression.CrossProduct,
+                "VECTOR_EXPRESSION_LERP" => Expression.Lerp,
+                _ => Expression.Invalid,
+            };
             input1 = kv.VectorInput("m_vInput1", Vector3.Zero);
             input2 = kv.VectorInput("m_vInput2", Vector3.Zero);
             lerp = kv.FloatInput("m_flLerp", 0f);
             outputField = kv.Field("m_nOutputField", Field.Normal);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             normalizedOutput = kv.Bool("m_bNormalizedOutput", false);
         }
+
+        public override ulong RequiredInitialFields => Fields.IsVector(outputField) ? PMath.InitialFieldMask(method, outputField) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsVector(outputField)) return;
             var b = s.Particles;
             var outputs = b.Vectors(outputField);
-            var initial = b.InitialVectors(outputField);
+            var initial = PMath.ReadsInitial(method) ? b.InitialVectors(outputField) : null;
             float dt = s.FrameTime;
             bool clampUnit = outputField == Field.Color;
             for (int i = 0; i < b.Count; i++)
@@ -205,7 +226,7 @@ namespace Fbt.Vfx
                 float t = lerp.Eval(s, i);
                 var evaluated = Evaluate(a, c, t);
                 var result = evaluated.HasValue ? evaluated.Value * strength : (i >= 4 ? outputs[i - 4] : Vector3.Zero);
-                var value = PMath.ApplyVec(method, result, initial[i], outputs[i], dt);
+                var value = PMath.Apply(method, result, initial != null ? initial[i] : Vector3.Zero, outputs[i], dt);
                 if (clampUnit) value = Vector3.Clamp(value, Vector3.Zero, Vector3.One);
                 if (normalizedOutput) value = PMath.SafeNormalize(value, Vector3.Zero, PMath.FloatEpsilon * PMath.FloatEpsilon);
                 outputs[i] = value;
@@ -214,15 +235,15 @@ namespace Fbt.Vfx
 
         Vector3? Evaluate(Vector3 a, Vector3 b, float t) => expression switch
         {
-            "VECTOR_EXPRESSION_ADD" => a + b,
-            "VECTOR_EXPRESSION_SUBTRACT" => a - b,
-            "VECTOR_EXPRESSION_MUL" => a * b,
-            "VECTOR_EXPRESSION_DIVIDE" => a / new Vector3(NonZero(b.X), NonZero(b.Y), NonZero(b.Z)),
-            "VECTOR_EXPRESSION_INPUT_1" => a,
-            "VECTOR_EXPRESSION_MIN" => Vector3.Min(a, b),
-            "VECTOR_EXPRESSION_MAX" => Vector3.Max(a, b),
-            "VECTOR_EXPRESSION_CROSSPRODUCT" => Vector3.Cross(a, b),
-            "VECTOR_EXPRESSION_LERP" => Vector3.Lerp(a, b, Math.Clamp(t, 0f, 1f)),
+            Expression.Add => a + b,
+            Expression.Subtract => a - b,
+            Expression.Mul => a * b,
+            Expression.Divide => a / new Vector3(NonZero(b.X), NonZero(b.Y), NonZero(b.Z)),
+            Expression.Input1 => a,
+            Expression.Min => Vector3.Min(a, b),
+            Expression.Max => Vector3.Max(a, b),
+            Expression.CrossProduct => Vector3.Cross(a, b),
+            Expression.Lerp => Vector3.Lerp(a, b, Math.Clamp(t, 0f, 1f)),
             _ => null,
         };
 
@@ -278,18 +299,20 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            float systemPhase = mult * s.Age + add, step = strength * s.FrameTime;
+            float sysAge = s.Age, systemPhase = mult * sysAge + add, step = strength * s.FrameTime;
             if (!Fields.IsScalar(output)) return;
             var b = s.Particles;
             var o = b.Floats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            var ids = b.Floats(Field.ParticleId);
             for (int i = 0; i < b.Count; i++)
             {
                 if (life[i] <= 0f) continue;
-                int id = s.ParticleId(i);
+                int id = (int)ids[i];
                 float st = s.Random.ForParticleBetween(id, StartTimeOffset, startMin, startMax);
                 float et = s.Random.ForParticleBetween(id, EndTimeOffset, endMin, endMax);
-                float age = s.ParticleAge(i), normalized = PMath.NormalizedAge(age, life[i]);
+                float age = sysAge - created[i], normalized = PMath.NormalizedAge(age, life[i]);
                 float windowTime = proportionalWindow ? normalized : age;
                 if (windowTime < st || windowTime >= et) continue;
                 float frequency = s.Random.ForParticleBetween(id, FrequencyOffset, freqMin, freqMax);
@@ -329,13 +352,17 @@ namespace Fbt.Vfx
             var values = b.Vectors(output);
             var previous = offsetsPosition ? b.Vectors(Field.PositionPrevious) : null;
             var lives = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            var ids = b.Floats(Field.ParticleId);
+            float sysAge = s.Age, dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
                 float life = lives[i];
                 if (life <= 0f) continue;
-                int id = s.ParticleId(i);
-                float normalized = PMath.NormalizedAge(s.ParticleAge(i), life);
-                float time = proportionalWindow ? normalized : s.ParticleAge(i);
+                int id = (int)ids[i];
+                float age = sysAge - created[i];
+                float normalized = PMath.NormalizedAge(age, life);
+                float time = proportionalWindow ? normalized : age;
                 if (time < s.Random.ForParticleBetween(id, 11, startMin, startMax)
                     || time >= s.Random.ForParticleBetween(id, 12, endMin, endMax)) continue;
                 var rate = new Vector3(s.Random.ForParticleBetween(id, 3, rateMin.X, rateMax.X),
@@ -343,8 +370,8 @@ namespace Fbt.Vfx
                 var frequency = new Vector3(s.Random.ForParticleBetween(id, 8, frequencyMin.X, frequencyMax.X),
                     s.Random.ForParticleBetween(id, 12, frequencyMin.Y, frequencyMax.Y), s.Random.ForParticleBetween(id, 15, frequencyMin.Z, frequencyMax.Z));
                 float mult = multiplier.Eval(s, i), add = offset.Eval(s, i);
-                var phase = proportional ? normalized * frequency * mult + new Vector3(add) : frequency * (mult * s.Age + add);
-                var delta = rate * (strength * s.FrameTime * rateScale.Eval(s, i))
+                var phase = proportional ? normalized * frequency * mult + new Vector3(add) : frequency * (mult * sysAge + add);
+                var delta = rate * (strength * dt * rateScale.Eval(s, i))
                     * new Vector3(PMath.SinPi(phase.X), PMath.SinPi(phase.Y), PMath.SinPi(phase.Z));
                 var value = values[i] + delta;
                 values[i] = output == Field.Color || output == Field.GlowRgb ? Vector3.Clamp(value, Vector3.Zero, Vector3.One) : value;
@@ -367,6 +394,8 @@ namespace Fbt.Vfx
             end = kv.Float("m_flEndTime", 1f);
         }
 
+        public override ulong RequiredInitialFields => Fields.IsScalar(output) ? Mask(output) : 0UL;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(output)) return;
@@ -374,12 +403,14 @@ namespace Fbt.Vfx
             var o = b.Floats(output);
             var initial = b.InitialFloats(output);
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age;
             var targets = PMath.FloatScratch(b.Count);
             for (int i = 0; i < b.Count; i++) targets[i] = target.Eval(s, i);
             int inWindow = 0;
             for (int i = 0; i < b.Count; i++)
             {
-                float t = s.ParticleAge(i) / (life[i] + PMath.FloatEpsilon);
+                float t = (sysAge - created[i]) / (life[i] + PMath.FloatEpsilon);
                 if (!(t >= start && t <= end)) continue;
                 float goal = targets[inWindow++];
                 float v = start == end ? (t - end < 0f ? initial[i] : goal) : PMath.Lerp(initial[i], goal, PMath.Saturate((t - start) / (end - start)));
@@ -450,7 +481,7 @@ namespace Fbt.Vfx
         readonly float startValue, endValue, cycleTime;
         readonly bool doNotRepeat, synchronize;
         readonly int cpScale, cpFieldMin, cpFieldMax;
-        readonly string method;
+        readonly SetMethodKind method;
         internal override int ScaleControlPoint => cpScale;
 
         public CycleScalar(Kv kv) : base(kv)
@@ -464,8 +495,10 @@ namespace Fbt.Vfx
             cpScale = Math.Clamp(kv.Int("m_nCPScale", -1), -1, ParticleSystem.MaxControlPoints - 1);
             cpFieldMin = Math.Clamp(kv.Int("m_nCPFieldMin"), -1, 2);
             cpFieldMax = Math.Clamp(kv.Int("m_nCPFieldMax"), -1, 2);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(dest) ? PMath.InitialFieldMask(method, dest) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -483,15 +516,17 @@ namespace Fbt.Vfx
 
             var b = s.Particles;
             var o = b.Floats(dest);
-            var init = b.InitialFloats(dest);
+            var init = PMath.ReadsInitial(method) ? b.InitialFloats(dest) : null;
+            var created = !synchronize ? b.Floats(Field.CreationTime) : null;
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
-                float t = synchronize ? s.Age : s.ParticleAge(i);
+                float t = synchronize ? sysAge : sysAge - created[i];
                 float phase = MathF.Min(t, clamp) * rate;
                 phase -= MathF.Truncate(phase);
                 float triangle = 2f * MathF.Min(phase, 1f - phase);
                 float value = PMath.Lerp(start, end, triangle);
-                o[i] = PMath.SetMethod(method, value, init[i], o[i], s.FrameTime);
+                o[i] = PMath.Apply(method, value, init != null ? init[i] : 0f, o[i], s.FrameTime);
             }
         }
     }
@@ -502,7 +537,7 @@ namespace Fbt.Vfx
         readonly float inputMin, inputMax, outputMin, outputMax;
         readonly float startTime, endTime;
         readonly bool activeRange, oldCode;
-        readonly string method;
+        readonly SetMethodKind method;
 
         public RemapScalar(Kv kv) : base(kv)
         {
@@ -517,8 +552,10 @@ namespace Fbt.Vfx
             startTime = kv.Float("m_flStartTime", -1f);
             endTime = kv.Float("m_flEndTime", -1f);
             activeRange = kv.Bool("m_bActiveRange");
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(fieldIn) && Fields.IsScalar(fieldOut) ? PMath.InitialFieldMask(method, fieldOut) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -526,15 +563,17 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var inp = b.Floats(fieldIn);
             var outVals = b.Floats(fieldOut);
-            var initVals = b.InitialFloats(fieldOut);
-            var life = b.Floats(Field.LifeDuration);
-            var created = b.Floats(Field.CreationTime);
+            var initVals = PMath.ReadsInitial(method) ? b.InitialFloats(fieldOut) : null;
+            bool hasWindow = startTime >= 0f && endTime >= startTime;
+            var life = hasWindow ? b.Floats(Field.LifeDuration) : null;
+            var created = hasWindow ? b.Floats(Field.CreationTime) : null;
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
                 float v = inp[i];
-                if (startTime >= 0f && endTime >= startTime && life[i] > 0f)
+                if (hasWindow && life[i] > 0f)
                 {
-                    float ageFrac = (s.Age - created[i]) / life[i];
+                    float ageFrac = (sysAge - created[i]) / life[i];
                     if (ageFrac < startTime || ageFrac > endTime) continue;
                 }
                 if (activeRange && (v < Math.Min(inputMin, inputMax) || v > Math.Max(inputMin, inputMax))) continue;
@@ -554,7 +593,7 @@ namespace Fbt.Vfx
                         remapped = outputMax;
                 }
                 if (Fields.IsAlpha(fieldOut)) remapped = PMath.Saturate(remapped);
-                float next = PMath.SetMethod(method, remapped, initVals[i], outVals[i], s.FrameTime);
+                float next = PMath.Apply(method, remapped, initVals != null ? initVals[i] : 0f, outVals[i], s.FrameTime);
                 outVals[i] = oldCode ? PMath.Lerp(outVals[i], next, strength) : BlendByStrength(outVals[i], next, strength);
             }
         }
@@ -598,11 +637,13 @@ namespace Fbt.Vfx
                 return;
             }
             var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age, dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
                 float lifetime = life[i] + PMath.FloatEpsilon;
-                float normAge = s.ParticleAge(i) / lifetime;
-                if (normAge > remapTime && s.FrameTime / lifetime + remapTime > normAge)
+                float normAge = (sysAge - created[i]) / lifetime;
+                if (normAge > remapTime && dt / lifetime + remapTime > normAge)
                     outVals[i] = PMath.Lerp(outVals[i], PMath.RemapValClamped(inp[i], inputMin, inputMax, outputMin, outputMax), strength);
             }
         }
@@ -612,7 +653,7 @@ namespace Fbt.Vfx
     {
         readonly Field field;
         readonly float min, max, outMin, outMax;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool ignoreDelta;
 
         public RemapSpeed(Kv kv) : base(kv)
@@ -623,22 +664,24 @@ namespace Fbt.Vfx
             max = Math.Max(0.001f, kv.Float("m_flInputMax", 1f));
             outMin = kv.Float("m_flOutputMin");
             outMax = kv.Float("m_flOutputMax", 1f);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             if (Fields.IsAlpha(field)) { outMin = PMath.Saturate(outMin); outMax = PMath.Saturate(outMax); }
         }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(field) ? PMath.InitialFieldMask(method, field) : 0UL;
 
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(field) || !ignoreDelta && s.FrameTime <= 0f) return;
             var b = s.Particles;
             var values = b.Floats(field);
-            var initial = b.InitialFloats(field);
+            var initial = PMath.ReadsInitial(method) ? b.InitialFloats(field) : null;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             for (int i = 0; i < b.Count; i++)
             {
                 float value = PMath.RemapValClamped(Vector3.Distance(pos[i], prev[i]) / (ignoreDelta ? 1f : s.FrameTime), min, max, outMin, outMax);
-                values[i] = PMath.Lerp(values[i], PMath.SetMethod(method, value, initial[i], values[i], s.FrameTime), strength);
+                values[i] = PMath.Lerp(values[i], PMath.Apply(method, value, initial != null ? initial[i] : 0f, values[i], s.FrameTime), strength);
             }
         }
     }

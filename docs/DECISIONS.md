@@ -618,3 +618,32 @@ entry. Read before re-opening a settled question.
     gate, *chozuya*, *shoro* bell tower, *saisenbako*, *ema* rack, 14 `_EMISSION` *ishi-doro*
     lanterns, and enclosed staircase 16 connecting the North Exit forecourt to Emiya
     Residence and the `5.12 m` NW Mansion terrace.
+- 2026-11-30 — Core combat & economy systems (`OrderKind.Stop`, `Unit.BufferedOrders`,
+  `Simulation.FindClearSpace`, `Simulation.CanAffect`, `TimeChannel`, `Simulation.SellItem`,
+  `Simulation.DiscardItem`, `CombatSystemsTests`):
+  - **Stop order**: `OrderKind.Stop` (`Simulation.IssueStop`, `ActionBinding.Stop` bound to S
+    in `GameSettings` / `PlayerInput`) halts movement, cancels melee swing windups, clears
+    buffered orders, and cancels cancel-mode / Len-cancelable casts and cancelable dashes
+    without cancelling block-mode casts (matching Lua CustomCast.FilterOrder).
+  - **Unified 2-slot order buffer**: replace ad-hoc buffers in `IkkiT`, `IkkiFF`, and `ZenitsuD`
+    with `Unit.BufferedOrders` (FIFO max 2, serialized in snapshots, counted by
+    `Simulation.QueuedCountForSlot`, cleared on Stop/stun/death/cast-cancel, bypassed by
+    cast-intercepting abilities, `IkkiR` toggle, master busy-bypass abilities, and hard order
+    blocks).
+  - **Hull separation**: `Simulation.FindClearSpace` / `Simulation.HasUnitCollision` settle
+    dash ends, knockback ends, blinks, and teleports out of solid `UnitKind.Hero` /
+    `UnitKind.Master` hulls while leaving unoccupied spots untouched; walking resolves hull
+    overlap smoothly during movement without drifting idle spawns.
+  - **TargetingPolicy & per-channel clocks**: unify `Simulation.CanAffect` across
+    `Simulation.ApplyDamage`, `Simulation.ApplyMagicalDamage`, `Simulation.ApplyModifier`, and
+    `Simulation.ApplyKnockback` (defaulting low-level authority calls to `isDirect: true` while
+    `Simulation.CanHitEnemy` / AoE checks enforce `isDirect: false`), and add `TimeChannel`
+    (`TimeChannel.Cast`, `TimeChannel.Dash`, `TimeChannel.Cooldown`, `TimeChannel.Projectile`,
+    `TimeChannel.Animation`) multipliers on `Unit` with 1-byte snapshot masks and `UnitViews`
+    animation scaling.
+  - **Item refund & discard**: read KV ItemSellable (0) and ItemDroppable into `ItemCatalog`
+    (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`); grant a
+    `RoundState.SellGraceDuration` (`10 s`) 100% refund window on unused Base Shop purchases
+    (`Simulation.SellItem`, `MatchActionKind.SellItem`), and allow `Simulation.DiscardItem`
+    (`MatchActionKind.DiscardItem`, Shift+RMB / drag-to-shop in `HeroPanel`) to free droppable
+    slots while protecting soulbound items.

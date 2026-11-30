@@ -6,10 +6,11 @@ namespace Fbt.Vfx
     /// <summary>VRF PositionPlaceOnGround, tracing against <see cref="ParticleSystem.GroundHeight"/> (z = 0 fallback).</summary>
     sealed class PositionPlaceOnGround : Initializer
     {
+        enum MissBehavior : byte { TraceEnd, None, Kill }
         const float StartBackoff = 0.1f;
         readonly FloatInput offset, maxTraceLength;
         readonly VectorInput traceDir;
-        readonly string missBehavior;
+        readonly MissBehavior missBehavior;
         readonly Field attribute, normalAttribute;
         readonly bool setPreviousOnly, setNormal;
         readonly float offsetByRadius;
@@ -20,7 +21,12 @@ namespace Fbt.Vfx
             offset = kv.FloatInput("m_flOffset", 0f);
             maxTraceLength = kv.FloatInput("m_flMaxTraceLength", 128f);
             traceDir = kv.VectorInput("m_vecTraceDir", -Vector3.UnitZ);
-            missBehavior = kv.Str("m_nTraceMissBehavior", "PARTICLE_TRACE_MISS_BEHAVIOR_TRACE_END");
+            missBehavior = kv.Str("m_nTraceMissBehavior", "PARTICLE_TRACE_MISS_BEHAVIOR_TRACE_END") switch
+            {
+                "PARTICLE_TRACE_MISS_BEHAVIOR_NONE" => MissBehavior.None,
+                "PARTICLE_TRACE_MISS_BEHAVIOR_KILL" => MissBehavior.Kill,
+                _ => MissBehavior.TraceEnd,
+            };
             attribute = kv.Field("m_nAttribute", Field.Position);
             setPreviousOnly = kv.Bool("m_bSetPXYZOnly");
             setNormal = kv.Bool("m_bSetNormal");
@@ -41,8 +47,8 @@ namespace Fbt.Vfx
             if (!Fields.IsVector(attribute)) return;
             var direction = PMath.SafeNormalize(traceDir.Eval(s, first));
             var lookup = s.GroundHeight;
-            var life = b.Floats(Field.LifeDuration);
-            var radius = b.Floats(Field.Radius);
+            var life = missBehavior == MissBehavior.Kill ? b.Floats(Field.LifeDuration) : null;
+            var radius = offsetByRadius != 0f ? b.Floats(Field.Radius) : null;
             var values = b.Vectors(attribute);
             var prev = attribute == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
             var normals = setNormal && Fields.IsVector(normalAttribute) ? b.Vectors(normalAttribute) : null;
@@ -58,8 +64,8 @@ namespace Fbt.Vfx
                 var hitNormal = hit ? Vector3.UnitZ : Vector3.Zero;
                 if (!hit)
                 {
-                    if (missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_NONE") continue;
-                    if (missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_KILL")
+                    if (missBehavior == MissBehavior.None) continue;
+                    if (missBehavior == MissBehavior.Kill)
                     {
                         life[i] = -1f;
                         if (normals != null) normals[i] = hitNormal;
@@ -231,7 +237,7 @@ namespace Fbt.Vfx
         readonly float outputMin, outputMax, bias;
         readonly bool activeRange, scaleInitial, invert, wrap;
         readonly int scaleCp, scaleCpField;
-        readonly string method;
+        readonly SetMethodKind method;
         sealed class State : IReusableState { public int Count; public void Reset() => Count = 0; }
 
         internal override int ScaleControlPoint => scaleCp;
@@ -252,7 +258,7 @@ namespace Fbt.Vfx
             bias = kv.Float("m_flRemapBias", 0.5f);
             scaleCp = Math.Clamp(kv.Int("m_nScaleControlPoint", -1), -1, ParticleSystem.MaxControlPoints - 1);
             scaleCpField = Math.Clamp(kv.Int("m_nScaleControlPointField"), -1, 2);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
 
         public override ulong WrittenFields => Mask(output);
@@ -282,7 +288,7 @@ namespace Fbt.Vfx
                     if (scalar)
                     {
                         float current = o[i];
-                        v = scaleInitial ? current * v : PMath.SetMethod(method, v, current, current, s.FrameTime);
+                        v = scaleInitial ? current * v : PMath.Apply(method, v, current, current, s.FrameTime);
                         o[i] = Fields.IsInteger(output) ? (int)v : v;
                     }
                 }
@@ -322,19 +328,20 @@ namespace Fbt.Vfx
             var parent = s.Parent;
             if (parent == null || parent.Particles.Count == 0)
             {
+                var life = parent != null ? b.Floats(Field.LifeDuration) : null;
                 for (int i = first; i < b.Count; i++)
                 {
                     pos[i] = prev[i] = Vector3.Zero;
-                    if (parent != null) b.Floats(Field.LifeDuration)[i] = 0f;
+                    if (life != null) life[i] = 0f;
                 }
                 return;
             }
 
             var walk = s.State<Walk>(this);
-            var created = b.Floats(Field.CreationTime);
-            var parentIndices = b.Floats(Field.ParentParticleIndex);
-            var parentIds = b.Floats(Field.ParentParticleId);
-            var ropeIds = b.Floats(Field.RopeSegmentId);
+            var created = subFrame ? b.Floats(Field.CreationTime) : null;
+            var parentIndices = writeParentIndex ? b.Floats(Field.ParentParticleIndex) : null;
+            var parentIds = writeParentIndex ? b.Floats(Field.ParentParticleId) : null;
+            var ropeIds = writeParentIndex && setRopeSegmentId ? b.Floats(Field.RopeSegmentId) : null;
             var pb = parent.Particles;
             var parentPos = pb.Vectors(Field.Position);
             var parentPrev = pb.Vectors(Field.PositionPrevious);
@@ -346,9 +353,10 @@ namespace Fbt.Vfx
                 int index = Math.Clamp((int)MathF.Floor(at), 0, last);
                 if (writeParentIndex)
                 {
+                    int pid = parent.ParticleId(index);
                     parentIndices[i] = index;
-                    parentIds[i] = parent.ParticleId(index);
-                    if (setRopeSegmentId) ropeIds[i] = parent.ParticleId(index);
+                    parentIds[i] = pid;
+                    if (ropeIds != null) ropeIds[i] = pid;
                 }
 
                 var p = parentPos[index];

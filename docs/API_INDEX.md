@@ -152,8 +152,10 @@ static int Cost(ItemId id)
 static byte InitialCharges(ItemId id)
 static bool IsActive(ItemId id)
 static bool IsBaseShopItem(ItemId id)
+static bool IsDroppable(ItemId id)
 static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
 static bool IsRelic(ItemId id)
+static bool IsSellable(ItemId id)
 static bool IsStackable(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
@@ -270,6 +272,7 @@ static Order Cast(int abilityIndex, Vector2 point)
 static Order CastLine(int abilityIndex, Vector2 point, float angle)
 static Order CastOn(int abilityIndex, int unitId, Vector2 point)
 static Order Move(Vector2 point)
+static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
 Order WithMaster(bool forMaster = true)
 ```
@@ -291,6 +294,7 @@ const float RoundDuration = 120f
 const int RoundGold = 2500
 const int RoundWinTarget = 12
 const float SecretShopRadius = 600f
+const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 15f
 bool InBuyPhase { get; }
 bool MatchEnded { get; }
@@ -332,29 +336,34 @@ void AddHolyGrailShards(Unit hero, int amount)
 bool AddRoundWin(int team)
 bool Apply(Unit unit, InputFrame frame)
 bool Apply(Unit unit, Order order)
-float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f)
+float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
 DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false)
-void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f)
-float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false)
-T ApplyModifier<T>(Unit target, Unit caster, float duration)
+void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true)
+float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true)
+T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true)
 bool BuyHeroRelic(Unit hero)
 bool BuyShopItem(Unit hero, ItemId id)
-bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false)
+bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
+bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
 void CancelCast(Unit unit, bool startCooldown)
 void CompleteCast(Unit unit)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
+bool DiscardItem(Unit hero, int slot)
 void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
 void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
+Vector2 FindClearSpace(Unit unit, Vector2 desired)
 void ForceEndHeroCombos(Unit hero)
 void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
 Unit GetHero(Unit unit)
 Unit GetMaster(Unit unit)
+int GetSellRefund(Unit hero, int slot)
 Unit GetUnit(int id)
 bool GiveBlackMarketLot(Unit hero, ItemId item)
 bool GiveHeroRelic(Unit hero)
 bool HasLenOrderCancel(Unit unit)
 bool HasTeamSight(Vector2 point, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
+bool HasUnitCollision(Unit unit)
 float Heal(Unit target, float amount)
 bool IsInBaseShop(Unit hero)
 bool IsInSecretShop(Unit hero)
@@ -363,6 +372,7 @@ bool IsVisibleToTeam(Unit target, int viewerTeam)
 bool IssueAttackMove(Unit unit, Vector2 point)
 bool IssueCast(Unit unit, Ability ability, CastTarget target)
 bool IssueMove(Unit unit, Vector2 point)
+bool IssueStop(Unit unit)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
 Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, float speed, float duration, ProjectileParams p, float distance = 1000000000f, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
@@ -380,6 +390,8 @@ DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vecto
 void RestartRound()
 void RestoreTrainingUnits()
 Vector2 SeenPosition(Unit attacker, Unit target)
+bool SellItem(Unit hero, int slot)
+void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
 void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
 Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
 Unit SpawnMaster(Unit hero, string masterLoadout)
@@ -410,16 +422,21 @@ void ResetCombo()
 
 ### Unit
 ```csharp
+const int MaxBufferedOrders = 2
+const int TimeChannelCount = 5
 IReadOnlyList<Ability> Abilities { get; }
 float Agility { get; }
 bool AreMasterAbilitiesRevoked { get; }
 bool ArePassivesDisabled { get; }
 bool AreSealsRevoked { get; }
 float BaseTimeScale { get; set; }
+int BufferedOrderCount { get; }
+IReadOnlyList<Order> BufferedOrders { get; }
 int CombatLevelBonus { get; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
 bool HasBlackMarketGuard { get; }
+bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float Intelligence { get; }
 ReadOnlySpan<ItemSlot> Inventory { get; }
@@ -444,12 +461,17 @@ float ResourceGainMultiplier { get; }
 float Strength { get; }
 float TimeScale { get; set; }
 T AddAbility<T>(T ability)
+void ClearAllChannelMultipliers()
+void ClearChannelMultiplier(TimeChannel channel)
 int FindItemSlot(ItemId id)
 int FindOpenSlot(bool includeStash)
 int FindOpenStashSlot()
+float GetChannelMultiplier(TimeChannel channel)
 bool HasAbility(Ability ability)
 bool HasGrailBoon(int boon)
 bool HasItem(ItemId id)
+void SetChannelMultiplier(TimeChannel channel, float multiplier)
+float TimeScaleFor(TimeChannel channel)
 ```
 
 ## Fbt.Net
@@ -476,10 +498,12 @@ void QueueOrder(Order order, bool continuous = false)
 void RequestBlackMarketBid(int lotIndex, int amount)
 void RequestBuyRelic()
 void RequestBuyShopItem(ItemId item)
+void RequestDiscardItem(int slot)
 void RequestPickHero(string heroLoadout, bool lockIn)
 void RequestPickMaster(string masterLoadout, bool lockIn)
 void RequestRematch()
 void RequestReturnToDraft()
+void RequestSellItem(int slot)
 void RequestSetReady(bool ready)
 void RequestSetTeam(byte team)
 void RequestSpendGrailBoon(int boon)
@@ -596,6 +620,7 @@ static readonly InputBind DefaultSelectHeroBind
 static readonly InputBind DefaultSelectMasterBind
 static readonly InputBind[] DefaultSlotBinds
 static readonly Key[] DefaultSlotKeys
+static readonly InputBind DefaultStopBind
 static readonly InputBind DefaultSwitchControlBind
 static readonly int[] FpsLimitChoices
 const int ItemSlotCount = 6
@@ -818,7 +843,9 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 ### VfxPlayer
 ```csharp
 const float Wc3UnitScale = 0.65f
+static bool HasActiveEffects { get; }
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
+static bool CameraWantsSceneColor(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
 static VfxPlayer.BladeRibbon CreateBladeRibbon(Transform bladeBase, Transform bladeTip, string texturePath = "textures/ribbonblur1", float lifeSpan = 0.25f, float emissionRate = 50f, float alpha = 0.6f, float baseLerp = 0.08f, float tipLerp = 1f)
 static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)

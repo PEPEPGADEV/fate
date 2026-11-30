@@ -12,8 +12,8 @@ namespace Fbt.Vfx
         const float SineSteep = 1.60305f, SineShallow = 0.0413377f;
         enum Tangent { Linear, Spline, Free, Mirror, Sine, Flat }
 
-        readonly float[] x, y, slopeIn, slopeOut;
-        readonly float domainMinY, domainMaxX, domainMaxY;
+        readonly float[] x, y, slopeIn, slopeOut, invDx;
+        readonly float domainMinY, domainMaxX, domainMaxY, invDomainMaxX;
         readonly bool looped;
 
         /// <summary>VRF TryGetEnd: the domain end and the last key's value, for curves with two keys or more.</summary>
@@ -34,11 +34,13 @@ namespace Fbt.Vfx
             domainMinY = min.Count > 1 && min[1] is double a ? (float)a : 0f;
             domainMaxX = max.Count > 0 && max[0] is double b ? (float)b : 0f;
             domainMaxY = max.Count > 1 && max[1] is double c ? (float)c : 0f;
+            invDomainMaxX = domainMaxX != 0f ? 1f / domainMaxX : 0f;
 
             var keys = kv.List("m_spline");
             var tangents = kv.List("m_tangents");
             int n = Math.Min(keys.Count, tangents.Count);
             x = new float[n]; y = new float[n]; slopeIn = new float[n]; slopeOut = new float[n];
+            invDx = n >= 2 ? new float[n - 1] : Array.Empty<float>();
             var tin = new Tangent[n];
             var tout = new Tangent[n];
             for (int i = 0; i < n; i++)
@@ -54,6 +56,13 @@ namespace Fbt.Vfx
                 if (i > 0) x[i] = Math.Max(x[i], x[i - 1] + 0.0001f);
             }
             ComputeSlopes(tin, tout);
+            for (int i = 0; i < invDx.Length; i++)
+            {
+                float segDx = x[i + 1] - x[i];
+                invDx[i] = segDx != 0f ? 1f / segDx : 1f;
+                slopeOut[i] *= segDx;
+                slopeIn[i + 1] *= segDx;
+            }
         }
 
         static Tangent Parse(string s) => s switch
@@ -105,14 +114,12 @@ namespace Fbt.Vfx
         public float Evaluate(float v)
         {
             if (x.Length < 2) return 0f;
-            if (looped && domainMaxX != 0f) v = (v / domainMaxX - MathF.Floor(v / domainMaxX)) * domainMaxX;
+            if (looped && invDomainMaxX != 0f) v = (v * invDomainMaxX - MathF.Floor(v * invDomainMaxX)) * domainMaxX;
             int end = 1;
             while (end < x.Length - 1 && x[end] < v) end++;
             int start = end - 1;
-            float dx = x[end] - x[start];
-            float t = dx != 0f ? (v - x[start]) / dx : v - x[start];
-            t = Math.Clamp(t, 0f, 1f);
-            float r = PMath.Hermite(y[start], slopeOut[start] * dx, slopeIn[end] * dx, y[end], t);
+            float t = Math.Clamp((v - x[start]) * invDx[start], 0f, 1f);
+            float r = PMath.Hermite(y[start], slopeOut[start], slopeIn[end], y[end], t);
             return Math.Min(Math.Max(r, domainMinY), domainMaxY);
         }
     }

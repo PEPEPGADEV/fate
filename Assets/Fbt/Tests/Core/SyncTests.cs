@@ -28,9 +28,11 @@ namespace Fbt.Core.Tests
             var a = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
             var b = server.Spawn(1, new Vector2(300f, 0f), 800f, 250f, Loadouts.Proto);
             server.Apply(a, Order.Cast(0, new Vector2(600f, 0f)));
+            server.Apply(a, Order.Move(new Vector2(0f, 400f)));
             server.Apply(b, Order.Move(new Vector2(300f, 500f)));
             server.ApplyModifier<StunModifier>(b, a, 2f);
             b.TimeScale = 0.5f;
+            b.SetChannelMultiplier(TimeChannel.Cooldown, 1.5f);
             for (int i = 0; i < 9; i++) server.Step();
 
             var mirror = new Simulation(isAuthority: false);

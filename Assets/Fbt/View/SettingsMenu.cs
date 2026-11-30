@@ -53,6 +53,7 @@ namespace Fbt.View
 
         static readonly ActionBinding[] ActionOrder =
         {
+            ActionBinding.Stop,
             ActionBinding.SwitchControl,
             ActionBinding.SelectHero,
             ActionBinding.SelectMaster,

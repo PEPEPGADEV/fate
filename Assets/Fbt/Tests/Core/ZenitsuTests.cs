@@ -303,7 +303,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(11, zenitsu.Abilities.Count);
             Assert.AreEqual(72f, zenitsu.Agility);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
-            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(-East)));
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
+            Assert.IsNull(zenitsu.MoveTarget, "charging Q buffers move instead of moving");
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Stop()));
+            Assert.AreEqual(0, zenitsu.BufferedOrderCount);
             Run(1.5);
             Assert.AreSame(Q, zenitsu.Casting);
             Assert.AreEqual(0f, Q.CooldownRemaining);
@@ -623,6 +626,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(East)));
             Assert.IsNull(zenitsu.MoveTarget);
+            Assert.AreEqual(2, zenitsu.BufferedOrderCount);
             zenitsu.BaseAgility = 100f;
             Run(ZenitsuD.FinisherDelay - Simulation.TickDt);
             Assert.AreEqual(1748f, first.Health, 0.001f);
@@ -632,7 +636,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.IsFalse(d.Finishing || d.HasMark(first.Id) || d.HasMark(second.Id));
             CollectionAssert.AreEqual(new[] { first.Id, second.Id }, d.BurstTargets);
-            Assert.AreEqual(East, zenitsu.MoveTarget);
+            Assert.AreEqual(-East, zenitsu.MoveTarget, "first buffered order replays on release tick");
+            sim.Step();
+            Assert.AreEqual(East, zenitsu.MoveTarget, "second buffered order replays next tick");
             Assert.AreEqual(0f, d.StoredCharge, "the base finisher adds no reserve without the relic");
         }
 

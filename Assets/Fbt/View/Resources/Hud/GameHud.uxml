@@ -367,6 +367,10 @@
                         <ui:ScrollView name="test-heroes" class="test-heroes" mode="Vertical" horizontal-scroller-visibility="Hidden" />
                     </ui:VisualElement>
                     <ui:VisualElement class="drawer-section">
+                        <ui:Label text="СМЕНА ГЕРОЯ" class="drawer-title" />
+                        <ui:DropdownField name="test-hero" tooltip="Сменить выбранного героя" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="drawer-section">
                         <ui:Label text="МАСТЕР И ПЕЧАТИ" class="drawer-title" />
                         <ui:DropdownField name="test-master" tooltip="Мастер выбранного героя" />
                         <ui:Toggle name="master-upgraded" class="settings-toggle drawer-toggle" label="Улучшение мастера" />

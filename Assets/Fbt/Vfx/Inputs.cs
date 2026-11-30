@@ -20,7 +20,12 @@ namespace Fbt.Vfx
         public int Int(string key, int def = 0) => Raw(key) is double d ? (int)d : def;
         public bool Bool(string key, bool def = false) => Raw(key) is bool b ? b : def;
         public string Str(string key, string def = null) => Raw(key) as string ?? def;
-        public Vfx.Field Field(string key, Vfx.Field def) => Raw(key) is double d ? (Vfx.Field)(int)d : def;
+        public Vfx.Field Field(string key, Vfx.Field def)
+        {
+            var f = Raw(key) is double d ? (Vfx.Field)(int)d : def;
+            ParticleSystemDefinition.RecordField(f);
+            return f;
+        }
         /// <summary>An enum stored by its Source name ("PARTICLE_...") or by number; the C# enum spells the Source names.</summary>
         public T Enum<T>(string key, T def) where T : struct, System.Enum => Raw(key) switch
         {
@@ -72,10 +77,14 @@ namespace Fbt.Vfx
     /// <summary>VRF AttributeMapping: what an input does to its raw value (m_nMapType, m_nInputMode).</summary>
     public sealed class AttributeMapping
     {
-        enum Map { Direct, Mult, Remap, RemapBiased, Curve, Notched, Round, Min, Max, Mod }
+        enum Map : byte { Direct, Mult, Remap, RemapBiased, Curve, Notched, Round, Min, Max, Mod }
+        enum RoundType : byte { Nearest, Floor, Ceil, Invalid }
+        internal enum BiasType : byte { Standard, Exponential, Gain, Invalid }
+
         readonly Map map;
         readonly bool looped;
-        readonly string round = "PF_ROUND_TYPE_NEAREST", biasType = "PF_BIAS_TYPE_STANDARD";
+        readonly RoundType round = RoundType.Nearest;
+        readonly BiasType biasType = BiasType.Standard;
         readonly float mult = 1f, in0, in1 = 1f, out0, out1 = 1f, notchMin, notchMax = 1f, notchOut, notchIn = 1f, biasParameter, compare;
         readonly Curve curve;
         public static readonly AttributeMapping Identity = new AttributeMapping();
@@ -93,7 +102,7 @@ namespace Fbt.Vfx
                     map = kv.Str("m_nMapType") == "PF_MAP_TYPE_REMAP" ? Map.Remap : Map.RemapBiased;
                     in0 = kv.Float("m_flInput0"); in1 = kv.Float("m_flInput1", 1f);
                     out0 = kv.Float("m_flOutput0"); out1 = kv.Float("m_flOutput1", 1f);
-                    biasType = kv.Str("m_nBiasType", biasType);
+                    biasType = ParseBiasType(kv.Str("m_nBiasType", "PF_BIAS_TYPE_STANDARD"));
                     biasParameter = kv.Float("m_flBiasParameter");
                     break;
                 case "PF_MAP_TYPE_CURVE": map = Map.Curve; curve = new Curve(kv.Sub("m_Curve"), looped); break;
@@ -103,7 +112,17 @@ namespace Fbt.Vfx
                     notchMin = Math.Min(a, b); notchMax = Math.Max(a, b);
                     notchOut = kv.Float("m_flNotchedOutputOutside"); notchIn = kv.Float("m_flNotchedOutputInside", 1f);
                     break;
-                case "PF_MAP_TYPE_ROUND": map = Map.Round; if (kv.Has("m_nRoundType")) round = kv.Str("m_nRoundType", "PF_ROUND_TYPE_INVALID"); break;
+                case "PF_MAP_TYPE_ROUND":
+                    map = Map.Round;
+                    if (kv.Has("m_nRoundType"))
+                        round = kv.Str("m_nRoundType", "PF_ROUND_TYPE_INVALID") switch
+                        {
+                            "PF_ROUND_TYPE_NEAREST" => RoundType.Nearest,
+                            "PF_ROUND_TYPE_FLOOR" => RoundType.Floor,
+                            "PF_ROUND_TYPE_CEIL" => RoundType.Ceil,
+                            _ => RoundType.Invalid,
+                        };
+                    break;
                 case "PF_MAP_TYPE_MIN": map = Map.Min; compare = kv.Float("m_flCompareValue"); break;
                 case "PF_MAP_TYPE_MAX": map = Map.Max; compare = kv.Float("m_flCompareValue"); break;
                 case "PF_MAP_TYPE_MOD": map = Map.Mod; compare = kv.Float("m_flCompareValue"); break;
@@ -121,8 +140,13 @@ namespace Fbt.Vfx
                 case Map.Curve: return curve.Evaluate(value);
                 case Map.Notched: return value >= notchMin && value <= notchMax ? notchIn : notchOut;
                 case Map.Round:
-                    return round == "PF_ROUND_TYPE_NEAREST" ? MathF.Round(value) : round == "PF_ROUND_TYPE_FLOOR" ? MathF.Floor(value)
-                        : round == "PF_ROUND_TYPE_CEIL" ? MathF.Ceiling(value) : value;
+                    return round switch
+                    {
+                        RoundType.Nearest => MathF.Round(value),
+                        RoundType.Floor => MathF.Floor(value),
+                        RoundType.Ceil => MathF.Ceiling(value),
+                        _ => value,
+                    };
                 case Map.Min: return Math.Min(value, compare);
                 case Map.Max: return Math.Max(value, compare);
                 case Map.Mod: return compare == 0f ? value : value - MathF.Truncate(value / compare) * compare;
@@ -154,10 +178,21 @@ namespace Fbt.Vfx
             }
         }
 
-        /// <summary>VRF ParticleMath.BiasFromParameter.</summary>
-        public static float BiasFromParameter(float x, float parameter, string type)
+        internal static BiasType ParseBiasType(string type) => type switch
         {
-            if (type == "PF_BIAS_TYPE_EXPONENTIAL")
+            "PF_BIAS_TYPE_STANDARD" => BiasType.Standard,
+            "PF_BIAS_TYPE_EXPONENTIAL" => BiasType.Exponential,
+            "PF_BIAS_TYPE_GAIN" => BiasType.Gain,
+            _ => BiasType.Invalid,
+        };
+
+        /// <summary>VRF ParticleMath.BiasFromParameter.</summary>
+        public static float BiasFromParameter(float x, float parameter, string type) =>
+            BiasFromParameter(x, parameter, ParseBiasType(type));
+
+        internal static float BiasFromParameter(float x, float parameter, BiasType type)
+        {
+            if (type == BiasType.Exponential)
             {
                 float exponent = parameter >= 0f ? 1f - PMath.Saturate(parameter) : 20f - PMath.Saturate(parameter + 1f) * 19f;
                 if (exponent <= 0f) return 1f;
@@ -165,11 +200,11 @@ namespace Fbt.Vfx
                 if (x >= 1f) return 1f;
                 return MathF.Pow(x, Math.Min(exponent, 20f));
             }
-            if (type != "PF_BIAS_TYPE_STANDARD" && type != "PF_BIAS_TYPE_GAIN") return 0f;
+            if (type != BiasType.Standard && type != BiasType.Gain) return 0f;
             float bias = PMath.Saturate((parameter + 1f) * 0.5f);
             if (bias <= 0f) return 0f;
             if (bias >= 1f) return 1f;
-            if (type == "PF_BIAS_TYPE_GAIN")
+            if (type == BiasType.Gain)
                 return x < 0.5f ? PMath.Bias(x + x, bias) * 0.5f : 1f - PMath.Bias(2f - x - x, bias) * 0.5f;
             return PMath.Bias(x, bias);
         }
@@ -189,7 +224,7 @@ namespace Fbt.Vfx
         readonly Kind kind;
         readonly float literal, randomMin, randomMax, biasParameter;
         readonly bool varying, signFlip, biased, reverseOrder;
-        readonly string biasType = "PF_BIAS_TYPE_STANDARD";
+        readonly AttributeMapping.BiasType biasType = AttributeMapping.BiasType.Standard;
         readonly int controlPoint, component;
         readonly Field attribute;
         readonly float[] lods;
@@ -225,7 +260,7 @@ namespace Fbt.Vfx
                     signFlip = kv.Bool("m_bHasRandomSignFlip");
                     varying = kv.Str("m_nRandomMode", "PF_RANDOM_MODE_CONSTANT") == "PF_RANDOM_MODE_VARYING";
                     biased = Type == "PF_TYPE_RANDOM_BIASED";
-                    if (biased) { biasParameter = kv.Float("m_flBiasParameter"); biasType = kv.Str("m_nBiasType", biasType); }
+                    if (biased) { biasParameter = kv.Float("m_flBiasParameter"); biasType = AttributeMapping.ParseBiasType(kv.Str("m_nBiasType", "PF_BIAS_TYPE_STANDARD")); }
                     return;
                 case "PF_TYPE_PARTICLE_DETAIL_LEVEL":
                     kind = Kind.DetailLevel;
@@ -256,6 +291,8 @@ namespace Fbt.Vfx
             component = kv.Int("m_nVectorComponent");
             attribute = kind == Kind.ParticleVectorComponent || kind == Kind.ParticleInitialVectorComponent
                 ? kv.Field("m_nVectorAttribute", Field.Color) : kv.Field("m_nScalarAttribute", Field.Radius);
+            if (kind == Kind.ParticleInitialFloat || kind == Kind.ParticleInitialVectorComponent)
+                ParticleSystemDefinition.RecordInitialField(attribute);
             reverseOrder = kv.Bool("m_bReverseOrder");
         }
 
@@ -447,13 +484,31 @@ namespace Fbt.Vfx
             if (identity) return Matrix4x4.Identity;
             int c = Pick(s);
             float k = s.StepFraction(time);
-            var prev = s.PreviousControlPoint(c);
             var cur = s.ControlPoint(c);
-            var m = useOrientation
-                ? Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(Quaternion.CreateFromRotationMatrix(prev.Rotation), Quaternion.CreateFromRotationMatrix(cur.Rotation), k))
-                : Matrix4x4.Identity;
-            m.Translation = Vector3.Lerp(prev.Position, cur.Position, k);
-            return m;
+            if (k >= 1f)
+            {
+                var m = useOrientation ? cur.Rotation : Matrix4x4.Identity;
+                m.Translation = cur.Position;
+                return m;
+            }
+            var prev = s.PreviousControlPoint(c);
+            Matrix4x4 mat;
+            if (!useOrientation) mat = Matrix4x4.Identity;
+            else if (prev.Forward == cur.Forward && prev.Left == cur.Left && prev.Up == cur.Up) mat = cur.Rotation;
+            else mat = Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(
+                Quaternion.CreateFromRotationMatrix(prev.Rotation),
+                Quaternion.CreateFromRotationMatrix(cur.Rotation), k));
+            mat.Translation = Vector3.Lerp(prev.Position, cur.Position, k);
+            return mat;
+        }
+
+        public Vector3 PositionAtTime(ParticleSystem s, float time)
+        {
+            if (identity) return Vector3.Zero;
+            int c = Pick(s);
+            float k = s.StepFraction(time);
+            var cur = s.ControlPoint(c);
+            return k >= 1f ? cur.Position : Vector3.Lerp(s.PreviousControlPoint(c).Position, cur.Position, k);
         }
     }
 
@@ -495,6 +550,7 @@ namespace Fbt.Vfx
                 case "PVEC_TYPE_PARTICLE_INITIAL_VECTOR":
                     kind = type == "PVEC_TYPE_PARTICLE_VECTOR" ? Kind.ParticleVector : Kind.ParticleInitialVector;
                     attribute = kv.Field("m_nVectorAttribute", Field.Color);
+                    if (kind == Kind.ParticleInitialVector) ParticleSystemDefinition.RecordInitialField(attribute);
                     attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One);
                     break;
                 case "PVEC_TYPE_PARTICLE_VELOCITY": kind = Kind.ParticleVelocity; attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One); break;

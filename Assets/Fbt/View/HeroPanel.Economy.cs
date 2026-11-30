@@ -228,6 +228,22 @@ namespace Fbt.View
                 {
                     e.StopPropagation();
                     CancelItemDrag(slotRoot, e.pointerId);
+                    if (e.shiftKey && ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    {
+                        selectedSwapSlot = -1;
+                        if (world != null && world.GetSellRefund(ownHero, slotIndex) > 0)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            net?.RequestSellItem(slotIndex);
+                        }
+                        else if (ItemCatalog.IsDroppable(ownHero.Inventory[slotIndex].Id)
+                            && (!isStash || (world != null && world.IsInBaseShop(ownHero))))
+                        {
+                            GameAudioManager.PlayUiClick();
+                            net?.RequestDiscardItem(slotIndex);
+                        }
+                        return;
+                    }
                     if (selectedSwapSlot < 0)
                     {
                         if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
@@ -280,6 +296,12 @@ namespace Fbt.View
                 {
                     if (target >= 0 && target != slotIndex && net != null)
                         net.RequestSwapItemSlots(slotIndex, target);
+                    else if (target < 0 && shopOpen && relicShopPanel != null && relicShopPanel.worldBound.Contains(e.position)
+                        && world != null && ownHero != null && world.GetSellRefund(ownHero, slotIndex) > 0)
+                    {
+                        GameAudioManager.PlayUiClick();
+                        net?.RequestSellItem(slotIndex);
+                    }
                 }
                 else if (!isStash && playerInput != null)
                 {

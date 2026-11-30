@@ -313,7 +313,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(650f, ikki.Position.X, 0.01f);
             Assert.AreEqual(Ticks(650.0 / 2551.5) + 1, ticks, "650 / 2551.5 s, the last tick clipped");
             Assert.AreEqual(IkkiW.PostCastLock, ikki.LockRemaining, 1e-6f);
-            Assert.IsFalse(sim.Apply(ikki, Order.Move(Vector2.Zero)), "recovery lock");
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(Vector2.Zero)), "recovery soft lock buffers order");
+            Assert.IsNull(ikki.MoveTarget, "still locked during recovery");
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
         }
 
         [Test]

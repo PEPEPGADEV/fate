@@ -1,0 +1,7 @@
+"Layer0"
+{
+	"shader"	"projected_dota.vfx"
+	"F_MOD_2X"	"1"
+	"F_SLOPED"	"1"
+	"TextureColor"	"particles/main/heroes/ikki/ikki_g/ikki_g_red_world.png"
+}

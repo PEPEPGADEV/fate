@@ -271,12 +271,18 @@ namespace Fbt.View
                 }
             }
             if (ff.SequenceId == ik.SeenFFSequence)
-                foreach (int id in ff.HitTargetIds)
+            {
+                var hitIds = ff.HitTargetIds;
+                for (int i = 0; i < hitIds.Count; i++)
+                {
+                    int id = hitIds[i];
                     if (ik.HeardFFVictims.Add(id))
                     {
                         PlayImpact(id);
                         SpawnIkkiFFHit(unit, id, ff.Direction);
                     }
+                }
+            }
             ik.FFStage = stage;
         }
 
@@ -410,7 +416,8 @@ namespace Fbt.View
                 if (!hidden)
                 {
                     PlaySound(e, "YY-R2TR");
-                    foreach (int id in t.SecondHitIds) PlayImpact(id);
+                    var secondIds = t.SecondHitIds;
+                    for (int i = 0; i < secondIds.Count; i++) PlayImpact(secondIds[i]);
                     ShowHeavySlashHits(unit, t.SecondHitIds, firstHit: false);
                 }
             }
@@ -450,8 +457,9 @@ namespace Fbt.View
 
         void ShowHeavySlashHits(Unit caster, IReadOnlyList<int> ids, bool firstHit)
         {
-            foreach (int id in ids)
+            for (int i = 0; i < ids.Count; i++)
             {
+                int id = ids[i];
                 if ((uint)id >= (uint)entries.Count) continue;
                 var victim = entries[id];
                 if (victim.HiddenByFog || !victim.Transform.gameObject.activeSelf) continue;
@@ -481,12 +489,12 @@ namespace Fbt.View
                 ik.SeenPassiveProc = passive.LastProcTick;
                 return;
             }
-            SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id,
-                e.Transform.position, e.Transform.rotation, onSpawn: fx =>
-                {
-                    fx.DisableDepthTest = true;
-                    VfxPlayer.SetControlPointValue(fx, 1, new Vector3(passive.Radius, 0f, 0f));
-                });
+            if (SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id,
+                e.Transform.position, e.Transform.rotation))
+            {
+                ik.PassiveRing.DisableDepthTest = true;
+                VfxPlayer.SetControlPointValue(ik.PassiveRing, 1, new Vector3(passive.Radius, 0f, 0f));
+            }
             if (passive.LastProcTick < ik.SeenPassiveProc) ik.SeenPassiveProc = passive.LastProcTick;
             if (passive.LastProcTick > ik.SeenPassiveProc)
             {

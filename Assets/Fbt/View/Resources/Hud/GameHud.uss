@@ -434,12 +434,12 @@ Button:active { background-color: rgb(26, 30, 44); }
 .drawer-create { flex-direction: row; align-items: center; }
 #enemy-hero, #bm-lot-picker { margin: 0; min-width: 0; height: 28px; flex-basis: 0; flex-grow: 1; flex-shrink: 1; }
 #bm-lot-picker { margin-top: 4px; }
-#test-master { margin: 0 0 4px 0; min-width: 0; width: 100%; height: 28px; }
+#test-hero, #test-master { margin: 0 0 4px 0; min-width: 0; width: 100%; height: 28px; }
 #menu-panel #spawn-test-enemy { width: 68px; margin: 0 0 0 5px; flex-shrink: 0; }
 #menu-panel #bm-give-lot-btn { width: 64px; margin: 4px 0 0 5px; flex-shrink: 0; }
-#enemy-hero .unity-base-popup-field__input, #test-master .unity-base-popup-field__input, #bm-lot-picker .unity-base-popup-field__input { background-color: rgb(11, 13, 18); border-width: 1px; border-color: rgb(58, 65, 82); border-radius: 4px; padding: 0 8px; min-width: 0; flex-grow: 1; flex-shrink: 1; overflow: hidden; }
-#enemy-hero .unity-base-popup-field__text, #test-master .unity-base-popup-field__text, #bm-lot-picker .unity-base-popup-field__text { color: rgb(244, 241, 234); font-size: 11px; -unity-font-style: bold; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
-#enemy-hero .unity-base-popup-field__arrow, #test-master .unity-base-popup-field__arrow, #bm-lot-picker .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(245, 201, 92); flex-shrink: 0; }
+#enemy-hero .unity-base-popup-field__input, #test-hero .unity-base-popup-field__input, #test-master .unity-base-popup-field__input, #bm-lot-picker .unity-base-popup-field__input { background-color: rgb(11, 13, 18); border-width: 1px; border-color: rgb(58, 65, 82); border-radius: 4px; padding: 0 8px; min-width: 0; flex-grow: 1; flex-shrink: 1; overflow: hidden; }
+#enemy-hero .unity-base-popup-field__text, #test-hero .unity-base-popup-field__text, #test-master .unity-base-popup-field__text, #bm-lot-picker .unity-base-popup-field__text { color: rgb(244, 241, 234); font-size: 11px; -unity-font-style: bold; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+#enemy-hero .unity-base-popup-field__arrow, #test-hero .unity-base-popup-field__arrow, #test-master .unity-base-popup-field__arrow, #bm-lot-picker .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(245, 201, 92); flex-shrink: 0; }
 .test-heroes { max-height: 116px; }
 #menu-panel .test-heroes Button { margin-bottom: 3px; -unity-text-align: middle-left; }
 #menu-panel .test-heroes Button.selected { background-color: rgb(29, 42, 34); border-color: rgb(95, 220, 112); color: rgb(185, 227, 188); }

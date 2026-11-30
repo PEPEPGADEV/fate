@@ -334,5 +334,327 @@ namespace Fbt.Core.Tests
             Assert.That(incR.uRopeVMapping, Is.EqualTo(fullR.uRopeVMapping));
             Assert.That(incR.uFrameZoom, Is.EqualTo(Vector2.One), "rope keeps uFrameZoom=1 even after partial update");
         }
+
+        [Test]
+        public void RenderRopes_DistanceAndBurstLod_ReducesDenseRopeSubdivisions()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 60 } ]
+                m_Renderers = [ { _class = ""C_OP_RenderRopes"" m_nMinTesselation = 3 m_nMaxTesselation = 3
+                    m_vecTexturesInput = [ { m_hTexture = ""materials/t.vtex"" } ] } ]");
+            s.Step(1f / 60f);
+            var pos = s.Particles.Vectors(Field.Position);
+            for (int i = 0; i < 60; i++) pos[i] = new Vector3(0f, 0f, i * 33f);
+            var rope = (RenderRopes)s.Definition.Renderers[0];
+            var verts = new List<RopeVertex>();
+
+            // Close camera (normal gameplay distance) honours authored minTessellation=3 (4 subdivisions/segment).
+            var closeCtx = Context(new Vector3(0f, -1200f, 1500f));
+            rope.Fill(s, closeCtx, verts);
+            Assert.That(verts.Count / 4, Is.EqualTo(59 * 4));
+
+            // Distant top-down camera (e.g. Zenitsu G flight) relaxes minTessellation on dense ropes to 1.
+            var farCtx = Context(new Vector3(0f, 0f, 4500f));
+            rope.Fill(s, farCtx, verts);
+            Assert.That(verts.Count / 4, Is.EqualTo(59));
+
+            // Heavy-burst cap forces 1 subdivision even at close range.
+            closeCtx.MaxRopeSubdivisions = 1;
+            rope.Fill(s, closeCtx, verts);
+            Assert.That(verts.Count / 4, Is.EqualTo(59));
+        }
+
+        [Test]
+        public void RenderRopes_FillRaw_PreservesVerticesOnGrow_AndFillSamplesRawMatchesCorners()
+        {
+            var s = Make(@"m_flConstantLifespan = 10 m_flConstantRadius = 8
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 10 } ]
+                m_Renderers = [ { _class = ""C_OP_RenderRopes"" m_nMinTesselation = 4 m_nMaxTesselation = 4 m_flTextureVWorldSize = 50
+                    m_vecTexturesInput = [ { m_hTexture = ""materials/t.vtex"" } ] } ]");
+            s.Step(1f / 60f);
+            var pos = s.Particles.Vectors(Field.Position);
+            for (int i = 0; i < 10; i++) pos[i] = new Vector3(i * 40f, System.MathF.Sin(i) * 20f, 0f);
+            var rope = (RenderRopes)s.Definition.Renderers[0];
+            var ctx = Context(new Vector3(180f, -200f, 500f));
+
+            var full = new List<RopeVertex>();
+            rope.Fill(s, ctx, full);
+            Assert.That(full.Count, Is.EqualTo(9 * 4 * 4));
+
+            // Small initial buffer forces multiple grows inside FillRaw across segments.
+            var grown = new RopeVertex[4];
+            int grownCount = 0;
+            rope.FillRaw(s, ctx, ref grown, ref grownCount);
+            Assert.That(grownCount, Is.EqualTo(full.Count));
+            for (int i = 0; i < grownCount; i++)
+                Assert.That(grown[i].Position, Is.EqualTo(full[i].Position), $"vertex {i} lost on array grow");
+
+            // 2-sample centerline output reconstructs the exact 4 corner positions via WidthAxis * Radius.
+            var samples = new RopeVertex[4];
+            int sampleCount = 0;
+            rope.FillSamplesRaw(s, ctx, ref samples, ref sampleCount);
+            Assert.That(sampleCount, Is.EqualTo(full.Count / 2));
+            for (int q = 0; q < full.Count / 4; q++)
+            {
+                var s0 = samples[q * 2];
+                var s1 = samples[q * 2 + 1];
+                var c0 = s0.Position - s0.WidthAxis * s0.RotationRadius.W;
+                var c1 = s1.Position - s1.WidthAxis * s1.RotationRadius.W;
+                var c2 = s1.Position + s1.WidthAxis * s1.RotationRadius.W;
+                var c3 = s0.Position + s0.WidthAxis * s0.RotationRadius.W;
+                Assert.That(Vector3.Distance(c0, full[q * 4 + 0].Position), Is.LessThan(1e-3f));
+                Assert.That(Vector3.Distance(c1, full[q * 4 + 1].Position), Is.LessThan(1e-3f));
+                Assert.That(Vector3.Distance(c2, full[q * 4 + 2].Position), Is.LessThan(1e-3f));
+                Assert.That(Vector3.Distance(c3, full[q * 4 + 3].Position), Is.LessThan(1e-3f));
+            }
+        }
+
+        [Test]
+        public void RenderRopes_Simulate_SkipsRopeSegmentDataWhenUnused()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 4 } ]
+                m_Renderers = [ { _class = ""C_OP_RenderRopes"" m_vecTexturesInput = [ { m_hTexture = ""materials/t.vtex"" } ] } ]");
+            s.Step(1f / 60f);
+            Assert.That(s.Particles.HasField(Field.RopeSegmentData), Is.False);
+        }
+
+        [Test]
+        public void ParticleBuffer_TracksOnlyRequiredInitialFields()
+        {
+            var s = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Operators = [
+                    { _class = ""C_OP_BasicMovement"" },
+                    { _class = ""C_OP_FadeOutSimple"" },
+                    { _class = ""C_OP_SetFloat"" m_nOutputField = 3 m_flInputValue = 12 m_nSetMethod = ""PARTICLE_SET_REPLACE_VALUE"" }
+                ]");
+            s.Step(1f / 60f);
+            var b = s.Particles;
+            // BasicMovement + Replace SetFloat must NOT allocate initial arrays for Position or Radius; FadeOutSimple allocates initial Alpha.
+            Assert.That(b.HasInitialField(Field.Alpha), Is.True);
+            Assert.That(b.HasInitialField(Field.Position), Is.False);
+            Assert.That(b.HasInitialField(Field.Radius), Is.False);
+
+            var scaled = Make(@"m_flConstantLifespan = 10
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 2 } ]
+                m_Operators = [
+                    { _class = ""C_OP_SetFloat"" m_nOutputField = 3 m_flInputValue = 2 m_nSetMethod = ""PARTICLE_SET_SCALE_INITIAL_VALUE"" }
+                ]");
+            scaled.Step(1f / 60f);
+            Assert.That(scaled.Particles.HasInitialField(Field.Radius), Is.True);
+        }
+
+        [Test]
+        public void ParticleSystemDefinition_SourceNullWithoutAudit_AndSplitsModelFlags()
+        {
+            bool prev = KvAudit.Enabled;
+            KvAudit.Enabled = false;
+            try
+            {
+                var modelDef = new ParticleSystemDefinition("m", @"{
+                    m_Renderers = [ { _class = ""C_OP_RenderModels"" } ]
+                }", null);
+                Assert.That(modelDef.Source, Is.Null);
+                Assert.That(modelDef.HasModelRenderer, Is.True);
+                Assert.That(modelDef.NeedsMainThreadStep, Is.False);
+
+                var attachedDef = new ParticleSystemDefinition("a", @"{
+                    m_Operators = [ { _class = ""C_OP_SetControlPointsToModelParticles"" m_bAttachment = true m_AttachmentName = ""attach_sword1"" } ]
+                }", null);
+                Assert.That(attachedDef.NeedsMainThreadStep, Is.True);
+
+                var boneDef = new ParticleSystemDefinition("b", @"{
+                    m_Initializers = [ { _class = ""C_INIT_CreateOnModel"" } ]
+                }", null);
+                Assert.That(boneDef.NeedsBonePose, Is.True);
+                Assert.That(modelDef.NeedsBonePose, Is.False);
+            }
+            finally { KvAudit.Enabled = prev; }
+        }
+
+        [Test]
+        public void SpriteCard_IsSimpleFastPath_ClassifiesRenderers()
+        {
+            var simple = Make(@"m_Renderers = [ { _class = ""C_OP_RenderSprites"" m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex"" } ] } ]");
+            Assert.That(((SpriteCard)simple.Definition.Renderers[0]).IsSimpleFastPath, Is.True);
+
+            var multi = Make(@"m_Renderers = [ { _class = ""C_OP_RenderSprites"" m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex"" }, { m_hTexture = ""materials/b.vtex"" } ] } ]");
+            Assert.That(((SpriteCard)multi.Definition.Renderers[0]).IsSimpleFastPath, Is.False);
+
+            var refract = Make(@"m_Renderers = [ { _class = ""C_OP_RenderSprites"" m_bRefract = true m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex"" } ] } ]");
+            Assert.That(((SpriteCard)refract.Definition.Renderers[0]).IsSimpleFastPath, Is.False);
+
+            var outline = Make(@"m_Renderers = [ { _class = ""C_OP_RenderSprites"" m_bOutline = true m_vecTexturesInput = [ { m_hTexture = ""materials/a.vtex"" } ] } ]");
+            Assert.That(((SpriteCard)outline.Definition.Renderers[0]).IsSimpleFastPath, Is.False);
+        }
+
+        [Test]
+        public void RenderSound_CapsAtSixteenSlots_TracksByParticleId_AndAuditsAllRealEffects()
+        {
+            var sys = Make(@"
+                m_nMaxParticles = 24
+                m_flConstantLifespan = 1.0
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 20 } ]
+                m_Operators = [ { _class = ""C_OP_Decay"" } ]
+                m_Renderers = [ {
+                    _class = ""C_OP_RenderSound""
+                    m_pszSoundName = ""DanteClock.Tok""
+                    m_flVolumeScale = 0.75
+                    m_nVolumeField = 7
+                    m_bSuppressStopSoundEvent = true
+                } ]");
+            Assert.That(sys.Definition.HasSoundRenderer, Is.True);
+            Assert.That(sys.Definition.Unsupported, Is.Empty);
+            var renderer = (RenderSound)sys.Definition.Renderers[0];
+            var active = new List<SoundInstance>();
+
+            sys.Step(1f / 60f);
+            renderer.Fill(sys, active);
+            Assert.That(active.Count, Is.EqualTo(RenderSound.MaxSounds));
+            Assert.That(active[0].SoundName, Is.EqualTo("DanteClock.Tok"));
+            Assert.That(active[0].Volume, Is.EqualTo(0.75f).Within(1e-4f));
+            Assert.That(active[0].SuppressStop, Is.True);
+
+            // ParticleSystem.Reset clears per-system sound slots cleanly.
+            sys.Reset(42);
+            renderer.Fill(sys, active);
+            Assert.That(active, Is.Empty);
+
+            // All three real .vpcf effects using C_OP_RenderSound parse with zero unread KvAudit fields and HasSoundRenderer = true.
+            string[] realPaths =
+            {
+                "particles/main/vfx/parry/parry_ember.vpcf",
+                "particles/main/items/dante_clock/dante_tick_timer.vpcf",
+                "particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike.vpcf",
+            };
+            foreach (string path in realPaths)
+            {
+                VfxClosureAuditHelper.AssertClosureTexturesAndFields(path);
+                var def = VfxClosureAuditHelper.GetDefinition(path);
+                Assert.That(def.HasSoundRenderer, Is.True, path);
+                Assert.That(def.Unsupported, Does.Not.Contain("C_OP_RenderSound"), path);
+            }
+        }
+
+        [Test]
+        public void ParticleLights_DeferredLightSlotsAndControlpointLightFalloff_AuditRealEffects()
+        {
+            var deferredSys = Make(@"
+                m_nMaxParticles = 70
+                m_flConstantLifespan = 1.0
+                m_flConstantRadius = 200.0
+                m_ConstantColor = [ 255, 128, 64, 255 ]
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 68 } ]
+                m_Operators = [ { _class = ""C_OP_Decay"" } ]
+                m_Renderers = [ {
+                    _class = ""C_OP_RenderDeferredLight""
+                    m_flRadiusScale = 2.0
+                    m_flAlphaScale = 3.0
+                    m_flStartFalloff = 0.25
+                    m_hTexture = ""materials/particle/warp_ripple2_normal.vtex""
+                } ]");
+            Assert.That(deferredSys.Definition.HasLightRenderer, Is.True);
+            Assert.That(deferredSys.Definition.Unsupported, Is.Empty);
+            var lightRenderer = (RenderDeferredLight)deferredSys.Definition.Renderers[0];
+            var lights = new List<LightInstance>();
+            deferredSys.Step(1f / 60f);
+            lightRenderer.Fill(deferredSys, new RenderContext(), lights);
+            Assert.That(lights.Count, Is.EqualTo(RenderDeferredLight.MaxLights));
+            Assert.That(lights[0].Range, Is.EqualTo(400f).Within(1e-3f));
+            Assert.That(lights[0].Intensity, Is.EqualTo(3f).Within(1e-3f));
+            Assert.That(lights[0].Color.X, Is.EqualTo(1f).Within(1e-2f));
+            Assert.That(lights[0].Color.Y, Is.EqualTo(128f / 255f).Within(1e-2f));
+
+            deferredSys.Reset(7);
+            lights.Clear();
+            lightRenderer.Fill(deferredSys, new RenderContext(), lights);
+            Assert.That(lights, Is.Empty);
+
+            // C_OP_ControlpointLight colors particles by distance to CP0 + offset.
+            var cpLightSys = Make(@"
+                m_nMaxParticles = 4
+                m_ConstantColor = [ 0, 0, 0, 255 ]
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Operators = [ {
+                    _class = ""C_OP_ControlpointLight""
+                    m_LightColor1 = [ 255, 255, 0, 255 ]
+                    m_LightFiftyDist1 = 100.0
+                    m_LightZeroDist1 = 200.0
+                    m_vecCPOffset1 = [ 0.0, 0.0, 100.0 ]
+                } ]");
+            Assert.That(cpLightSys.Definition.Unsupported, Is.Empty);
+            cpLightSys.Step(1f / 60f);
+            var lit = cpLightSys.Particles.Vectors(Field.Color)[0];
+            Assert.That(lit.X, Is.EqualTo(0.5f).Within(0.02f));
+            Assert.That(lit.Y, Is.EqualTo(0.5f).Within(0.02f));
+            Assert.That(lit.Z, Is.EqualTo(0f).Within(1e-4f));
+
+            // Real effects using C_OP_RenderDeferredLight & C_OP_ControlpointLight audit cleanly.
+            string[] realPaths =
+            {
+                "particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike.vpcf",
+                "particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_highlight.vpcf",
+                "particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_light.vpcf",
+                "particles/valve/antimage/antimage_blink_end_b.vpcf",
+            };
+            foreach (string path in realPaths)
+            {
+                VfxClosureAuditHelper.AssertClosureTexturesAndFields(path);
+                var def = VfxClosureAuditHelper.GetDefinition(path);
+                Assert.That(def.Unsupported, Does.Not.Contain("C_OP_RenderDeferredLight"), path);
+                Assert.That(def.Unsupported, Does.Not.Contain("C_OP_ControlpointLight"), path);
+            }
+        }
+
+        [Test]
+        public void RenderProjected_BuildsDecalBoxesAndAuditsAllRealEffects()
+        {
+            var sys = Make(@"
+                m_nMaxParticles = 4
+                m_flConstantLifespan = 1.0
+                m_flConstantRadius = 150.0
+                m_ConstantColor = [ 255, 200, 100, 255 ]
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Operators = [ { _class = ""C_OP_Decay"" } ]
+                m_Renderers = [ {
+                    _class = ""C_OP_RenderProjected""
+                    m_bFlipHorizontal = true
+                    m_bEnableProjectedDepthControls = true
+                    m_flMinProjectionDepth = -50.0
+                    m_flMaxProjectionDepth = 150.0
+                    m_vecProjectedMaterials = [ { m_hMaterial = ""materials/particle/particle_ring_aoe_default_add_projected.vmat"" } ]
+                } ]");
+            Assert.That(sys.Definition.HasProjectedRenderer, Is.True);
+            Assert.That(sys.Definition.TreeWantsSceneDepth, Is.True);
+            Assert.That(sys.Definition.Unsupported, Is.Empty);
+
+            var renderer = (RenderProjected)sys.Definition.Renderers[0];
+            var decals = new List<ProjectedDecalInstance>();
+            sys.Step(1f / 60f);
+            renderer.Fill(sys, new RenderContext(), decals);
+            Assert.That(decals.Count, Is.EqualTo(1));
+            Assert.That(decals[0].FlipHorizontal, Is.True);
+            Assert.That(decals[0].AxisX.Length(), Is.EqualTo(300f).Within(1e-3f));
+            Assert.That(decals[0].AxisY.Length(), Is.EqualTo(300f).Within(1e-3f));
+            Assert.That(decals[0].AxisZ.Length(), Is.EqualTo(200f).Within(1e-3f));
+            Assert.That(decals[0].Center.Z, Is.EqualTo(50f).Within(1e-3f));
+
+            string[] realPaths =
+            {
+                "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_hit_impact_lv.vpcf",
+                "particles/valve/earthshaker/earthshaker_arcana/earthshaker_arcana_aftershock_v2_ground_proj.vpcf",
+                "particles/main/heroes/ikki/ikki_g/ikki_g_blue_projected_yellow.vpcf",
+                "particles/main/heroes/ikki/ikki_g/ikki_g_red_wave.vpcf",
+            };
+            foreach (string path in realPaths)
+            {
+                VfxClosureAuditHelper.AssertClosureTexturesAndFields(path);
+                var def = VfxClosureAuditHelper.GetDefinition(path);
+                Assert.That(def.HasProjectedRenderer, Is.True, path);
+                Assert.That(def.TreeWantsSceneDepth, Is.True, path);
+                Assert.That(def.Unsupported, Does.Not.Contain("C_OP_RenderProjected"), path);
+            }
+        }
     }
 }

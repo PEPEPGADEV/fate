@@ -4,12 +4,27 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    /// <summary>Independent per-unit time channels matching Lua SimulationClock TIME_CHANNELS.</summary>
+    public enum TimeChannel : byte
+    {
+        Cast = 0,
+        Dash = 1,
+        Cooldown = 2,
+        Projectile = 3,
+        Animation = 4,
+    }
+
     public sealed class Unit
     {
+        public const int TimeChannelCount = 5;
+        public const int MaxBufferedOrders = 2;
+
         internal readonly List<Modifier> modifiers = new List<Modifier>();
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
+        internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
+        internal readonly List<Order> bufferedOrders = new List<Order>(MaxBufferedOrders);
         internal bool hasHeightAbility;
         Vector2? moveTarget;
         float baseTimeScale = 1f;
@@ -105,6 +120,9 @@ namespace Fbt.Core
         public bool IsTargetable =>
             IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenByItem
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
+        public bool HasUnitCollision =>
+            IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
+            && !IsHiddenByItem && !IsComboProtected;
         public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
         public bool IsAnchored => IsComboAnchored || (Kind == UnitKind.Master && MasterState != MasterState.Active);
         public bool IsDirectOnly
@@ -185,7 +203,6 @@ namespace Fbt.Core
         }
 
         /// <summary>Effective speed of this unit's clock; scales movement, casts, cooldowns and modifier lifetimes.</summary>
-        // shortcut: one clock per unit; add the source's per-channel scales (cast, dash, cooldown) when a hero needs them.
         public float TimeScale
         {
             get => effectiveTimeScale;
@@ -197,6 +214,43 @@ namespace Fbt.Core
         }
 
         internal void SetEffectiveTimeScale(float value) => effectiveTimeScale = Math.Max(value, 0.0001f);
+
+        /// <summary>Per-channel clock multiplier on top of <see cref="TimeScale"/> (Lua SimulationClock:SetUnitMultiplier).</summary>
+        public float GetChannelMultiplier(TimeChannel channel) =>
+            (uint)channel < TimeChannelCount ? channelScales[(int)channel] : 1f;
+
+        public void SetChannelMultiplier(TimeChannel channel, float multiplier)
+        {
+            if ((uint)channel >= TimeChannelCount) return;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier))
+                throw new ArgumentOutOfRangeException(nameof(multiplier), multiplier, "Channel multiplier must be finite.");
+            channelScales[(int)channel] = Math.Max(multiplier, 0.0001f);
+        }
+
+        public void ClearChannelMultiplier(TimeChannel channel)
+        {
+            if ((uint)channel < TimeChannelCount) channelScales[(int)channel] = 1f;
+        }
+
+        public void ClearAllChannelMultipliers()
+        {
+            for (int i = 0; i < TimeChannelCount; i++) channelScales[i] = 1f;
+        }
+
+        public float TimeScaleFor(TimeChannel channel) =>
+            Math.Max(0.0001f, effectiveTimeScale * GetChannelMultiplier(channel));
+
+        /// <summary>Two-slot FIFO order buffer (Lua AbilityOrderBuffer) replayed when casts, dashes, or soft locks finish.</summary>
+        public IReadOnlyList<Order> BufferedOrders => bufferedOrders;
+        public int BufferedOrderCount => bufferedOrders.Count;
+
+        internal void BufferOrder(Order order)
+        {
+            if (bufferedOrders.Count >= MaxBufferedOrders) bufferedOrders.RemoveAt(0);
+            bufferedOrders.Add(order);
+        }
+
+        internal void ClearBufferedOrders() => bufferedOrders.Clear();
 
         /// <summary>Unit vector the unit faces; turns toward <see cref="FacingGoal"/> at <see cref="TurnRate"/>.</summary>
         public Vector2 Facing { get; internal set; } = Vector2.UnitX;

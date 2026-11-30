@@ -40,6 +40,8 @@ namespace Fbt.Net
         SwapItemSlots = 4,
         BuyShopItem = 5,
         BlackMarketBid = 6,
+        SellItem = 7,
+        DiscardItem = 8,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -303,8 +305,11 @@ namespace Fbt.Net
             if (!CanRunSoloTest() || action == null) return false;
             SyncDummyControlledUnit();
             if (!action(server, players[0].Unit)) return false;
-            if (players[0].Unit == players[0].HomeUnit && server.GetMaster(players[0].Unit) is Unit m)
-                players[0].MasterLoadout = m.Loadout;
+            if (players[0].Unit == players[0].HomeUnit)
+            {
+                if (players[0].Unit != null) players[0].HeroLoadout = players[0].Unit.Loadout;
+                if (server.GetMaster(players[0].Unit) is Unit m) players[0].MasterLoadout = m.Loadout;
+            }
             RefreshTestControl(players[0]);
             return true;
         }
@@ -381,6 +386,8 @@ namespace Fbt.Net
         public void RequestSpendGrailBoon(int boon) => SendMatchAction(MatchActionKind.SpendGrailBoon, boon, 0);
         public void RequestTransferStash() => SendMatchAction(MatchActionKind.TransferStash, 0, 0);
         public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
+        public void RequestSellItem(int slot) => SendMatchAction(MatchActionKind.SellItem, slot, 0);
+        public void RequestDiscardItem(int slot) => SendMatchAction(MatchActionKind.DiscardItem, slot, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -513,6 +520,8 @@ namespace Fbt.Net
                 MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(player.Unit, msg.Arg0),
                 MatchActionKind.TransferStash => server.TransferStashToInventory(player.Unit),
                 MatchActionKind.SwapItemSlots => server.SwapItemSlots(player.Unit, msg.Arg0, msg.Arg1),
+                MatchActionKind.SellItem => server.SellItem(player.Unit, msg.Arg0),
+                MatchActionKind.DiscardItem => server.DiscardItem(player.Unit, msg.Arg0),
                 _ => false,
             };
             if (changed && CanRunSoloTest()) RefreshTestControl(player);

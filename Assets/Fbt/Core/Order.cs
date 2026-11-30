@@ -9,6 +9,7 @@ namespace Fbt.Core
         Cast,
         AttackMove,
         UseItem,
+        Stop,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -44,6 +45,7 @@ namespace Fbt.Core
         // Active inventory slot use (0..5) through the 60 Hz input stream.
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
+        public static Order Stop() => new Order(OrderKind.Stop, default, -1);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster);
     }

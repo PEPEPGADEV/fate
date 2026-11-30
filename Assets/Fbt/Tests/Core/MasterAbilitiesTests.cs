@@ -404,5 +404,48 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, ZenitsuD.Of(zen).MarkedTargets.Count, "Downing a low-HP Master must not mark SurvivedHit Thunderclap.");
             Assert.AreEqual(0, ZenitsuD.Of(mZen).MarkedTargets.Count, "Client mirror must match server SurvivedHit on low-HP Master.");
         }
+
+        [Test]
+        public void SetHeroLoadout_SwitchesKitStatsRelicAndRoundTripsSnapshot()
+        {
+            var (hero, _) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            sim.AddHolyGrailShards(hero, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonStats));
+            Assert.IsTrue(sim.GiveHeroRelic(hero));
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.BlackMarketGuard));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(600f, 0f))));
+            sim.Step();
+
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
+                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
+                    mirror.ReadState(r);
+            }
+
+            sim.SetHeroLoadout(hero, Loadouts.Zenitsu);
+            Assert.AreEqual(Loadouts.Zenitsu, hero.Loadout);
+            Assert.IsNull(hero.Casting);
+            Assert.IsNull(hero.Dash);
+            Assert.IsTrue(hero.HasBlackMarketGuard);
+            Assert.IsTrue(hero.HasItem(ItemId.ZenitsuRelic));
+            Assert.IsFalse(hero.HasItem(ItemId.IkkiRelic));
+            Assert.IsNotNull(ZenitsuD.Of(hero));
+
+            float expectedAgi = Kv1.Float(HeroData.Hero(Loadouts.ZenitsuHero), "AttributeBaseAgility") + RoundState.GrailStatBonus;
+            Assert.AreEqual(expectedAgi, hero.BaseAgility, 0.01f);
+
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
+                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
+                    Assert.DoesNotThrow(() => mirror.ReadState(r));
+            }
+            var mHero = mirror.GetUnit(hero.Id);
+            Assert.AreEqual(Loadouts.Zenitsu, mHero.Loadout);
+            Assert.IsNotNull(ZenitsuD.Of(mHero));
+            Assert.IsTrue(mHero.HasItem(ItemId.ZenitsuRelic));
+        }
     }
 }

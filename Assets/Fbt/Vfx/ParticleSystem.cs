@@ -123,6 +123,7 @@ namespace Fbt.Vfx
         readonly Dictionary<object, object> state = new Dictionary<object, object>();
         readonly float startDelay;
         readonly int childSlot;
+        int maxTouchedCp = -1;
         bool firstFramePending = true;
         bool previousControlPointsValid;
         int particleIdCounter, preSimFrames;
@@ -171,8 +172,9 @@ namespace Fbt.Vfx
             this.childSlot = childSlot;
             Random = new ParticleRandom(seed);
             Particles = new ParticleBuffer(definition.MaxParticles);
+            Particles.SetTrackedInitialMask(definition.InitialFieldsMask);
             definition.ApplyConstants(Particles);
-            InitControlPoints();
+            InitControlPoints(fullInit: true);
             InitRendererStates();
             for (int slot = 0; slot < definition.Children.Count; slot++)
             {
@@ -184,33 +186,25 @@ namespace Fbt.Vfx
             }
         }
 
-        void InitScalePoints<T>(List<T> list) where T : Function
+        void InitControlPoints(bool fullInit)
         {
-            for (int i = 0; i < list.Count; i++)
-            {
-                int cp = list[i].ScaleControlPoint;
-                if ((uint)cp < MaxControlPoints)
-                    previousPoints[cp] = controlPoints[cp] = Vfx.ControlPoint.At(Vector3.One);
-            }
-        }
-
-        void InitControlPoints()
-        {
-            for (int i = 0; i < MaxControlPoints; i++)
+            int limit = fullInit ? MaxControlPoints - 1 : maxTouchedCp;
+            for (int i = 0; i <= limit; i++)
             {
                 previousPoints[i] = controlPoints[i] = Vfx.ControlPoint.At(Vector3.Zero);
                 controlPointSet[i] = false;
                 controlPointChangeTime[i] = -1f;
                 changePending[i] = false;
             }
+            maxTouchedCp = -1;
             // VRF's default scale CP is identity until the caller writes it.
-            InitScalePoints(Definition.PreEmissionOperators);
-            InitScalePoints(Definition.Emitters);
-            InitScalePoints(Definition.Initializers);
-            InitScalePoints(Definition.Operators);
-            InitScalePoints(Definition.ForceGenerators);
-            InitScalePoints(Definition.Constraints);
-            InitScalePoints(Definition.Renderers);
+            var scaleCps = Definition.ScaleControlPoints;
+            for (int i = 0; i < scaleCps.Length; i++)
+            {
+                int cp = scaleCps[i];
+                previousPoints[cp] = controlPoints[cp] = Vfx.ControlPoint.At(Vector3.One);
+                if (cp > maxTouchedCp) maxTouchedCp = cp;
+            }
         }
 
         void InitRendererStates()
@@ -219,13 +213,12 @@ namespace Fbt.Vfx
                 Definition.Renderers[i].InitState(this);
         }
 
-        readonly List<object> dropKeys = new List<object>();
         void ResetStates()
         {
             if (state.Count == 0) return;
-            dropKeys.Clear();
-            foreach (var kv in state) { if (kv.Value is IReusableState r) r.Reset(); else dropKeys.Add(kv.Key); }
-            for (int i = 0; i < dropKeys.Count; i++) state.Remove(dropKeys[i]);
+            List<object> dropKeys = null;
+            foreach (var kv in state) { if (kv.Value is IReusableState r) r.Reset(); else (dropKeys ??= new List<object>()).Add(kv.Key); }
+            if (dropKeys != null) for (int i = 0; i < dropKeys.Count; i++) state.Remove(dropKeys[i]);
         }
 
         /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
@@ -242,7 +235,7 @@ namespace Fbt.Vfx
             SimulationRate = 1f; GroundHeight = null;
             InitializedFields = 0; CallStamp = 0; InitializingFirst = -1;
             particleNumberBase = particlesCreated = particlesCreatedThisFrame = particlesCreatedThisStep = spawnIndexBase = HighestControlPoint = 0;
-            InitControlPoints();
+            InitControlPoints(fullInit: false);
             InitRendererStates();
             for (int i = 0; i < Children.Count; i++) { var c = Children[i]; c.Reset(seed + 129 * (c.childSlot + 1)); }
         }
@@ -276,40 +269,44 @@ namespace Fbt.Vfx
         public void SetControlPoint(int index, ControlPoint cp)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (index > maxTouchedCp) maxTouchedCp = index;
             ref var cur = ref controlPoints[index];
             if (cur.Position != cp.Position || cur.Forward != cp.Forward || cur.Left != cp.Left || cur.Up != cp.Up || !controlPointSet[index])
                 StampChange(index);
             cur = cp;
             HighestControlPoint = Math.Max(HighestControlPoint, index);
             controlPointSet[index] = true;
-            foreach (var child in Children) child.SetControlPoint(index, cp);
+            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPoint(index, cp);
         }
 
         /// <summary>Binds model/object references without stamping a control point move/orientation change (VRF SetControlPointModel).</summary>
         public void SetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (index > maxTouchedCp) maxTouchedCp = index;
             HighestControlPoint = Math.Max(HighestControlPoint, index);
             controlPoints[index].Model = model;
             controlPoints[index].ModelObject = modelObject;
-            foreach (var child in Children) child.SetControlPointModel(index, model, modelObject);
+            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointModel(index, model, modelObject);
         }
 
         /// <summary>VRF ControlPoint.Position setter: writes the position only, here and in every child.</summary>
         public void SetControlPointPosition(int index, Vector3 position)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (index > maxTouchedCp) maxTouchedCp = index;
             if (controlPoints[index].Position != position || !controlPointSet[index]) StampChange(index);
             controlPoints[index].Position = position;
             HighestControlPoint = Math.Max(HighestControlPoint, index);
             controlPointSet[index] = true;
-            foreach (var child in Children) child.SetControlPointPosition(index, position);
+            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointPosition(index, position);
         }
 
         /// <summary>VRF ControlPoint.SetOrientation: writes the axes only, here and in every child.</summary>
         public void SetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (index > maxTouchedCp) maxTouchedCp = index;
             ref var cp = ref controlPoints[index];
             if (cp.Forward != forward || cp.Left != left || cp.Up != up || !controlPointSet[index]) StampChange(index);
             cp.Forward = forward;
@@ -317,7 +314,7 @@ namespace Fbt.Vfx
             cp.Up = up;
             HighestControlPoint = Math.Max(HighestControlPoint, index);
             controlPointSet[index] = true;
-            foreach (var child in Children) child.SetControlPointOrientation(index, forward, left, up);
+            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointOrientation(index, forward, left, up);
         }
 
         /// <summary>VRF ControlPoint.Orientation setter: forward along <paramref name="direction"/> (zero: the default axes), left and up from VectorVectors.</summary>
@@ -365,7 +362,8 @@ namespace Fbt.Vfx
         void UpdatePreviousControlPoints(float elapsed)
         {
             PreviousStep = elapsed;
-            Array.Copy(controlPoints, previousPoints, MaxControlPoints);
+            int count = maxTouchedCp + 1;
+            if (count > 0) Array.Copy(controlPoints, previousPoints, count);
             previousControlPointsValid = true;
         }
 
@@ -378,11 +376,7 @@ namespace Fbt.Vfx
 
         internal bool TryState<T>(object owner, out T value) where T : class
         {
-            if (state.TryGetValue(owner, out var raw) && raw is T typed)
-            {
-                value = typed;
-                return true;
-            }
+            if (state.TryGetValue(owner, out var raw) && raw is T typed) { value = typed; return true; }
             value = null;
             return false;
         }
@@ -421,8 +415,7 @@ namespace Fbt.Vfx
         /// <summary>VRF ParticleNumber: the particle's ordinal among those created, during initialization.</summary>
         public int ParticleNumber(int index) => particleNumberBase + index;
 
-        readonly float[] controlPointChangeTime = CreateChangeTimes();
-        static float[] CreateChangeTimes() { var t = new float[MaxControlPoints]; for (int i = 0; i < t.Length; i++) t[i] = -1f; return t; }
+        readonly float[] controlPointChangeTime = new float[MaxControlPoints];
         /// <summary>VRF ControlPoint.ChangeTime: the age the point's position last changed, -1 if never written.</summary>
         public float ControlPointChangeTime(int index) => (uint)index < MaxControlPoints ? controlPointChangeTime[index] : -1f;
 
@@ -438,6 +431,7 @@ namespace Fbt.Vfx
         /// </summary>
         void StampChange(int c)
         {
+            if (c > maxTouchedCp) maxTouchedCp = c;
             controlPointChangeTime[c] = Age;
             if (!stepping) changePending[c] = true;
         }
@@ -513,22 +507,17 @@ namespace Fbt.Vfx
             {
                 if (Disabled) return true;
                 if (firstFramePending || Age <= 0f) return false;
-                if (HasParticlesInTree()) return false;
-                foreach (var e in Definition.Emitters) if (e.MayCreateMoreParticles(this)) return false;
-                foreach (var child in Children)
+                if (Particles.Count > 0) return false;
+                var emitters = Definition.Emitters;
+                for (int i = 0; i < emitters.Count; i++) if (emitters[i].MayCreateMoreParticles(this)) return false;
+                for (int i = 0; i < Children.Count; i++)
                 {
+                    var child = Children[i];
                     if (child.IsEndCapChild && !child.InEndCap) continue;
                     if (!child.IsFinished) return false;
                 }
                 return true;
             }
-        }
-
-        bool HasParticlesInTree()
-        {
-            if (Particles.Count > 0) return true;
-            foreach (var c in Children) if (!c.Disabled && c.HasParticlesInTree()) return true;
-            return false;
         }
 
         /// <summary>
@@ -746,16 +735,26 @@ namespace Fbt.Vfx
         void ApplyKills()
         {
             if (!Particles.HasKills) return;
-            killEvents.Clear();
-            Particles.SortedKills(killEvents);
-            foreach (var child in Children)
-                if (child.ListensForKills && !child.Disabled)
+            if (!Definition.HasKillListeningChildren)
+            {
+                Particles.PruneKilled(false);
+            }
+            else
+            {
+                killEvents.Clear();
+                Particles.SortedKills(killEvents);
+                for (int i = 0; i < Children.Count; i++)
                 {
-                    child.EmitterEventCount = killEvents.Count;
-                    child.Emit(forKillEvent: true);
-                    child.EmitterEventCount = 0;
+                    var child = Children[i];
+                    if (!child.Disabled && child.Definition.EmitsOnParentKill)
+                    {
+                        child.EmitterEventCount = killEvents.Count;
+                        child.Emit(forKillEvent: true);
+                        child.EmitterEventCount = 0;
+                    }
                 }
-            Particles.PruneKilled();
+                Particles.PruneKilled(true);
+            }
             RebindChildParents();
         }
 
@@ -767,9 +766,11 @@ namespace Fbt.Vfx
         /// </summary>
         void RebindChildParents()
         {
+            if (Children.Count == 0) return;
             bool built = false;
-            foreach (var child in Children)
+            for (int c = 0; c < Children.Count; c++)
             {
+                var child = Children[c];
                 if (child.Particles.Count == 0 || !child.Particles.HasField(Field.ParentParticleId)) continue;
                 var ids = child.Particles.Floats(Field.ParentParticleId);
                 var indices = child.Particles.Floats(Field.ParentParticleIndex);
@@ -786,11 +787,6 @@ namespace Fbt.Vfx
                     else ids[i] = int.MinValue;
                 }
             }
-        }
-
-        bool ListensForKills
-        {
-            get { foreach (var e in Definition.Emitters) if (e.EmitsOnParentKill) return true; return false; }
         }
     }
 }

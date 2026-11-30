@@ -16,6 +16,7 @@ namespace Fbt.View
         FollowCamera followCam;
         int aimingW = -1;
         int lastOwnId = -1;
+        string lastOwnLoadout;
         float comboAngle;
         int armedSlot = -1;
         int armedItemSlot = -1;
@@ -51,6 +52,11 @@ namespace Fbt.View
             if (own != null && unitId == own.Id) SetControllingMaster(false);
             else if (master != null && unitId == master.Id) SetControllingMaster(true);
             else inspectedUnitId = unitId;
+            if (views != null && unitId >= 0)
+            {
+                var target = world?.GetUnit(unitId);
+                views.FlashOrderRing(unitId, isEnemy: target != null && own != null && target.Team != own.Team);
+            }
         }
 
         public bool TryClearInspect()
@@ -108,9 +114,11 @@ namespace Fbt.View
             var world = net != null ? net.Client?.World : null;
             var own = net != null ? net.Client?.OwnUnit : null;
             int ownId = own?.Id ?? -1;
-            if (ownId != lastOwnId)
+            string ownLoadout = own?.Loadout;
+            if (ownId != lastOwnId || ownLoadout != lastOwnLoadout)
             {
                 lastOwnId = ownId;
+                lastOwnLoadout = ownLoadout;
                 controllingMaster = false;
                 inspectedUnitId = -1;
                 attackArmed = false;
@@ -134,6 +142,7 @@ namespace Fbt.View
                         SetControllingMaster(false);
                     else if (views != null && followCam != null && views.Drawn(own.Id, out _) is Transform heroTr && heroTr != null)
                         followCam.CenterOn(heroTr.position);
+                    if (views != null) views.FlashOrderRing(own.Id, isEnemy: false);
                 }
 
                 if (master != null)
@@ -147,6 +156,7 @@ namespace Fbt.View
                         else if (master.MasterState == MasterState.Active && views != null && followCam != null
                             && views.Drawn(master.Id, out _) is Transform masterTr && masterTr != null)
                             followCam.CenterOn(masterTr.position);
+                        if (views != null && master.MasterState != MasterState.Parked) views.FlashOrderRing(master.Id, isEnemy: false);
                     }
 
                     var switchBind = settings.GetActionBind(ActionBinding.SwitchControl);
@@ -224,6 +234,19 @@ namespace Fbt.View
 
             if (combatActive)
             {
+                var stopBind = settings.GetActionBind(ActionBinding.Stop);
+                if (stopBind.WasPressedThisFrame(keyboard, mouse))
+                {
+                    if (stopBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    TryCancelArmedOrder();
+                    aimingW = -1;
+                    if (hudAlive && !comboFlight) hud.ClearDashRoute();
+                    releaseW = false;
+                    if (mouse != null && mouse.rightButton.isPressed)
+                        suppressRmbMoveUntilRelease = true;
+                    net.QueueOrder(Order.Stop().WithMaster(forMaster));
+                }
+
                 if (attackReleaseArmed)
                 {
                     var heldAtk = settings.GetActionBind(ActionBinding.AttackMove);
@@ -385,14 +408,18 @@ namespace Fbt.View
                 if (picked >= 0 && own != null && picked == own.Id)
                 {
                     SetControllingMaster(false);
+                    if (views != null) views.FlashOrderRing(picked, isEnemy: false);
                 }
                 else if (picked >= 0 && master != null && picked == master.Id)
                 {
                     SetControllingMaster(true);
+                    if (views != null) views.FlashOrderRing(picked, isEnemy: false);
                 }
                 else if (picked >= 0)
                 {
                     inspectedUnitId = picked;
+                    var pickedUnit = world.GetUnit(picked);
+                    if (views != null) views.FlashOrderRing(picked, isEnemy: pickedUnit != null && own != null && pickedUnit.Team != own.Team);
                 }
                 else if (inspectedUnitId >= 0)
                 {
@@ -429,10 +456,19 @@ namespace Fbt.View
                         if (attackTargetId >= 0)
                         {
                             net.QueueOrder(Order.AttackUnit(attackTargetId, point));
+                            if (views != null) views.FlashOrderRing(attackTargetId, isEnemy: true);
                             suppressRmbMoveUntilRelease = true;
                         }
                         else
                         {
+                            int allyClickId = -1;
+                            if (rmbDown && own != null)
+                            {
+                                int hoveredRmb = HoverUnitUnderCursor(world, own, mousePos);
+                                if (hoveredRmb >= 0 && (controlled == null || hoveredRmb != controlled.Id)
+                                    && world.GetUnit(hoveredRmb) is Unit rmbUnit && rmbUnit.Team == own.Team)
+                                    allyClickId = hoveredRmb;
+                            }
                             if (rmbDown
                                 || (point - lastHeldMovePoint).LengthSquared() >= 16f
                                 || Time.unscaledTime >= nextHeldMoveSendTime)
@@ -443,7 +479,10 @@ namespace Fbt.View
                             }
                             if (rmbDown)
                             {
-                                if (hudAlive) hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
+                                if (allyClickId >= 0 && views != null)
+                                    views.FlashOrderRing(allyClickId, isEnemy: false);
+                                else if (hudAlive)
+                                    hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
                                 nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
                             }
                             else if (Time.unscaledTime >= nextHeldMovePulseTime)
@@ -469,6 +508,7 @@ namespace Fbt.View
             if (targetId >= 0)
             {
                 net.QueueOrder(Order.AttackUnit(targetId, point));
+                if (views != null) views.FlashOrderRing(targetId, isEnemy: true);
                 return;
             }
             net.QueueOrder(Order.AttackMove(point).WithMaster(forMaster));
@@ -546,6 +586,7 @@ namespace Fbt.View
                     return;
                 }
                 net.QueueOrder(Order.UseItem(slot, point, target));
+                if (views != null) views.FlashOrderRing(target, isEnemy: true);
                 return;
             }
             net.QueueOrder(Order.UseItem(slot, point));
@@ -626,6 +667,7 @@ namespace Fbt.View
                     return;
                 }
                 net.QueueOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
+                if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget != null && own != null && unitTarget.Team != own.Team);
                 return;
             }
 

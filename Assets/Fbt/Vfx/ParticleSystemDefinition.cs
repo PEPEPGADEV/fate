@@ -15,8 +15,11 @@ namespace Fbt.Vfx
     {
         public readonly string ClassName;
         public virtual bool UsesControlPointModel => false;
+        public virtual bool NeedsBonePose => false;
+        public virtual ulong RequiredInitialFields => 0UL;
         internal virtual int ScaleControlPoint => -1;
         internal virtual void InitState(ParticleSystem s) { }
+        protected static ulong Mask(Field f) => (uint)f < Fields.Count ? 1UL << (int)f : 0UL;
         readonly string endCapState;
         protected readonly float FadeInStart, FadeInEnd, FadeOutStart, FadeOutEnd, FadeOscillatePeriod;
         readonly FloatInput opStrength;
@@ -135,8 +138,6 @@ namespace Fbt.Vfx
         public abstract ulong WrittenFields { get; }
         /// <summary>Initializes particles [first, Count).</summary>
         public abstract void Initialize(ParticleSystem s, int first);
-
-        protected static ulong Mask(Field f) => 1UL << (int)f;
     }
 
     public abstract class Operator : Function
@@ -228,13 +229,29 @@ namespace Fbt.Vfx
         readonly float[] constantFloats = new float[Fields.Count];
         readonly Vector3[] constantVectors = new Vector3[Fields.Count];
 
+        [ThreadStatic] static ulong parseReferencedFieldsMask, parseInputInitialFieldsMask;
+        [ThreadStatic] static bool parseCollecting;
+
+        internal static void RecordField(Field f)
+        {
+            if (parseCollecting && (uint)f < Fields.Count)
+                parseReferencedFieldsMask |= 1UL << (int)f;
+        }
+
+        internal static void RecordInitialField(Field f)
+        {
+            if (parseCollecting && (uint)f < Fields.Count)
+                parseInputInitialFieldsMask |= 1UL << (int)f;
+        }
+
         /// <param name="loadChild">Resolves a child path ("particles/x.vpcf") to its definition, or null.</param>
         public ParticleSystemDefinition(string path, string text, Func<string, ParticleSystemDefinition> loadChild)
         {
             Path = path;
             FormatVersion = ParseFormatVersion(text);
-            Source = Kv3.Parse(text);
-            var kv = new Kv(Source);
+            var parsed = Kv3.Parse(text);
+            Source = KvAudit.Enabled ? parsed : null;
+            var kv = new Kv(parsed);
             HitboxesFallBackToRenderBounds = kv.Bool("m_bShouldHitboxesFallbackToRenderBounds", true);
             BehaviorVersion = kv.Int("m_nBehaviorVersion");
             FirstMultipleOverride = kv.Int("m_nFirstMultipleOverride_BackwardCompat", -1);
@@ -248,18 +265,36 @@ namespace Fbt.Vfx
             MinimumFrames = kv.Int("m_nMinimumFrames");
             PreSimulationTime = kv.Float("m_flPreSimulationTime");
             StopSimulationAfterTime = kv.Float("m_flStopSimulationAfterTime", 1e9f);
-            ReadConstants(kv);
-            IgnoreSystemFields(kv);
             GroupId = kv.Int("m_nGroupID");
-            ReadDrawFields(kv);
 
-            Read(kv, "m_PreEmissionOperators", PreEmissionOperators);
-            Read(kv, "m_Emitters", Emitters);
-            Read(kv, "m_Initializers", Initializers);
-            Read(kv, "m_Operators", Operators);
-            Read(kv, "m_ForceGenerators", ForceGenerators);
-            Read(kv, "m_Constraints", Constraints);
-            Read(kv, "m_Renderers", Renderers);
+            ulong prevRef = parseReferencedFieldsMask, prevInit = parseInputInitialFieldsMask;
+            bool prevCollecting = parseCollecting;
+            parseReferencedFieldsMask = 0UL;
+            parseInputInitialFieldsMask = 0UL;
+            parseCollecting = true;
+            ulong referencedFieldsMask = 0UL, inputInitialFieldsMask = 0UL;
+            try
+            {
+                ReadConstants(kv);
+                IgnoreSystemFields(kv);
+                ReadDrawFields(kv);
+
+                Read(kv, "m_PreEmissionOperators", PreEmissionOperators);
+                Read(kv, "m_Emitters", Emitters);
+                Read(kv, "m_Initializers", Initializers);
+                Read(kv, "m_Operators", Operators);
+                Read(kv, "m_ForceGenerators", ForceGenerators);
+                Read(kv, "m_Constraints", Constraints);
+                Read(kv, "m_Renderers", Renderers);
+                referencedFieldsMask = parseReferencedFieldsMask;
+                inputInitialFieldsMask = parseInputInitialFieldsMask;
+            }
+            finally
+            {
+                parseReferencedFieldsMask = prevRef;
+                parseInputInitialFieldsMask = prevInit;
+                parseCollecting = prevCollecting;
+            }
             foreach (var r in Renderers) if (r is FunctionRenderer fr) fr.SystemSorts = ShouldSort;
 
             foreach (var o in kv.List("m_Children"))
@@ -275,51 +310,118 @@ namespace Fbt.Vfx
                 if (child.Path != null && !child.Disabled) child.Definition = loadChild?.Invoke(child.Path);
                 Children.Add(child);
             }
-            NeedsMainThreadStep = ComputeNeedsMainThreadStep();
-            UsesControlPointModel = ComputeUsesControlPointModel();
-            ComputeSceneInputs(out TreeWantsSceneDepth, out TreeWantsSceneColor);
+
+            ulong scaleCpMask = 0UL, initialFieldsMask = inputInitialFieldsMask;
+            bool usesCpModel = false, needsBonePose = false;
+            ScanFunctions(PreEmissionOperators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(Emitters, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(Initializers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(Operators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(ForceGenerators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(Constraints, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            ScanFunctions(Renderers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+
+            bool emitsOnParentKill = false;
+            for (int i = 0; i < Emitters.Count; i++)
+                if (Emitters[i].EmitsOnParentKill) { emitsOnParentKill = true; break; }
+            EmitsOnParentKill = emitsOnParentKill;
+            ScaleControlPoints = BuildControlPointList(scaleCpMask);
+            ReadsRopeSegmentData = (referencedFieldsMask & (1UL << (int)Field.RopeSegmentData)) != 0;
+            InitialFieldsMask = initialFieldsMask;
+
+            bool needsMainThread = false, hasModelRenderer = false, hasSoundRenderer = false, hasLightRenderer = false, hasProjectedRenderer = false, depth = false, color = false, hasKillChildren = false;
+            int treeNodes = 1;
+            for (int i = 0; i < Operators.Count; i++)
+                if (Operators[i] is SetControlPointsToModelParticles m && m.FollowAttachment && !string.IsNullOrEmpty(m.Attachment))
+                { needsMainThread = true; break; }
+            for (int i = 0; i < Renderers.Count; i++)
+            {
+                var r = Renderers[i];
+                if (r is RenderModels) hasModelRenderer = true;
+                else if (r is RenderSound) hasSoundRenderer = true;
+                else if (r is RenderDeferredLight) hasLightRenderer = true;
+                else if (r is RenderProjected) { hasProjectedRenderer = true; depth = true; }
+                else if (r is SpriteCard sc) { depth |= sc.WantsSceneDepth; color |= sc.WantsSceneColor; }
+            }
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                if (c.Disabled || c.Definition == null) continue;
+                var d = c.Definition;
+                treeNodes += d.TreeNodeCount;
+                needsMainThread |= d.NeedsMainThreadStep;
+                hasModelRenderer |= d.HasModelRenderer;
+                hasSoundRenderer |= d.HasSoundRenderer;
+                hasLightRenderer |= d.HasLightRenderer;
+                hasProjectedRenderer |= d.HasProjectedRenderer;
+                usesCpModel |= d.UsesControlPointModel;
+                needsBonePose |= d.NeedsBonePose;
+                depth |= d.TreeWantsSceneDepth;
+                color |= d.TreeWantsSceneColor;
+                hasKillChildren |= d.EmitsOnParentKill;
+            }
+            TreeNodeCount = treeNodes;
+            NeedsMainThreadStep = needsMainThread;
+            HasModelRenderer = hasModelRenderer;
+            HasSoundRenderer = hasSoundRenderer;
+            HasLightRenderer = hasLightRenderer;
+            HasProjectedRenderer = hasProjectedRenderer;
+            UsesControlPointModel = usesCpModel;
+            NeedsBonePose = needsBonePose;
+            TreeWantsSceneDepth = depth;
+            TreeWantsSceneColor = color;
+            HasKillListeningChildren = hasKillChildren;
         }
 
-        /// <summary>True when stepping this tree may call Unity-bound model attachment/renderer hooks.</summary>
+        /// <summary>True when stepping this tree must run on the main thread (model attachment CP bindings).</summary>
         public readonly bool NeedsMainThreadStep;
+        /// <summary>True when any enabled node in this tree has a C_OP_RenderModels renderer.</summary>
+        public readonly bool HasModelRenderer;
+        /// <summary>True when any enabled node in this tree has a C_OP_RenderSound renderer.</summary>
+        public readonly bool HasSoundRenderer;
+        /// <summary>True when any enabled node in this tree has a C_OP_RenderDeferredLight renderer.</summary>
+        public readonly bool HasLightRenderer;
+        /// <summary>True when any enabled node in this tree has a C_OP_RenderProjected renderer.</summary>
+        public readonly bool HasProjectedRenderer;
         /// <summary>True when any function in this tree reads a control point's bound model or live model object.</summary>
         public readonly bool UsesControlPointModel;
+        /// <summary>True when any function in this tree reads live bone poses.</summary>
+        public readonly bool NeedsBonePose;
+        /// <summary>Total enabled nodes in this definition tree including self.</summary>
+        public readonly int TreeNodeCount;
         /// <summary>True when any spritecard renderer in this tree uses scene depth feathering.</summary>
         public readonly bool TreeWantsSceneDepth;
         /// <summary>True when any spritecard renderer in this tree refracts the scene opaque texture.</summary>
         public readonly bool TreeWantsSceneColor;
+        internal readonly int[] ScaleControlPoints;
+        internal readonly bool EmitsOnParentKill;
+        internal readonly bool HasKillListeningChildren;
+        internal readonly bool ReadsRopeSegmentData;
+        internal readonly ulong InitialFieldsMask;
 
-        bool ComputeNeedsMainThreadStep()
+        static void ScanFunctions<T>(List<T> list, ref ulong scaleCpMask, ref ulong initialMask, ref bool usesCpModel, ref bool needsBonePose) where T : Function
         {
-            foreach (var op in Operators) if (op is SetControlPointsToModelParticles) return true;
-            foreach (var r in Renderers) if (r is RenderModels) return true;
-            foreach (var c in Children) if (!c.Disabled && c.Definition != null && c.Definition.NeedsMainThreadStep) return true;
-            return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var fn = list[i];
+                usesCpModel |= fn.UsesControlPointModel;
+                needsBonePose |= fn.NeedsBonePose;
+                initialMask |= fn.RequiredInitialFields;
+                int cp = fn.ScaleControlPoint;
+                if ((uint)cp < ParticleSystem.MaxControlPoints) scaleCpMask |= 1UL << cp;
+            }
         }
 
-        bool ComputeUsesControlPointModel()
+        static int[] BuildControlPointList(ulong mask)
         {
-            static bool Any<T>(List<T> list) where T : Function { for (int i = 0; i < list.Count; i++) if (list[i].UsesControlPointModel) return true; return false; }
-            if (Any(PreEmissionOperators) || Any(Emitters) || Any(Initializers) || Any(Operators) || Any(ForceGenerators) || Any(Constraints) || Any(Renderers))
-                return true;
-            for (int i = 0; i < Children.Count; i++)
-            {
-                var c = Children[i];
-                if (!c.Disabled && c.Definition != null && c.Definition.UsesControlPointModel) return true;
-            }
-            return false;
-        }
-
-        void ComputeSceneInputs(out bool depth, out bool color)
-        {
-            depth = color = false;
-            for (int i = 0; i < Renderers.Count; i++)
-                if (Renderers[i] is SpriteCard sc) { depth |= sc.WantsSceneDepth; color |= sc.WantsSceneColor; }
-            for (int i = 0; i < Children.Count; i++)
-            {
-                var c = Children[i];
-                if (!c.Disabled && c.Definition != null) { depth |= c.Definition.TreeWantsSceneDepth; color |= c.Definition.TreeWantsSceneColor; }
-            }
+            if (mask == 0UL) return Array.Empty<int>();
+            int count = 0;
+            for (ulong m = mask; m != 0; m &= m - 1) count++;
+            var cps = new int[count];
+            int idx = 0;
+            for (int cp = 0; cp < ParticleSystem.MaxControlPoints; cp++)
+                if ((mask & (1UL << cp)) != 0) cps[idx++] = cp;
+            return cps;
         }
 
         /// <summary>Pre-resolves sprite sheets on every renderer layer in this tree so parallel fills never load assets.</summary>

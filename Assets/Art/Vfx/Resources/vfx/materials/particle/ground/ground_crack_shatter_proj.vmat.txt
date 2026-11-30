@@ -1,0 +1,13 @@
+"Layer0"
+{
+	"shader"	"projected_dota.vfx"
+	"F_SLOPED"	"1"
+	"g_flAlphaRange"	"0.8"
+	"g_flSolidRange"	"0.9"
+	"TextureColor"	"materials/particle/ground/ground_crack_shatter_color.png"
+	"TextureTranslucency"	"materials/particle/ground/ground_crack_shatter_94afba18_trans.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/particle/ground/ground_crack_shatter_color_tga_94afba18.vtex"
+	}
+}

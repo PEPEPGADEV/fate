@@ -13,6 +13,13 @@ namespace Fbt.Core
             w.Write(u.Health);
             w.Write(u.MoveSpeed);
             w.Write(u.BaseTimeScale);
+            byte channelMask = 0;
+            for (int c = 0; c < Unit.TimeChannelCount; c++)
+                if (u.channelScales[c] != 1f) channelMask |= (byte)(1 << c);
+            w.Write(channelMask);
+            if (channelMask != 0)
+                for (int c = 0; c < Unit.TimeChannelCount; c++)
+                    if ((channelMask & (1 << c)) != 0) w.Write(u.channelScales[c]);
             Write(w, u.Facing);
             Write(w, u.FacingGoal);
             w.Write(u.TurnRate);
@@ -24,8 +31,15 @@ namespace Fbt.Core
             if (u.Kind == UnitKind.Hero)
             {
                 ushort itemMask = 0;
+                ushort refundMask = 0;
                 for (int s = 0; s < u.inventory.Length; s++)
-                    if (!u.inventory[s].IsEmpty) itemMask |= (ushort)(1 << s);
+                {
+                    if (!u.inventory[s].IsEmpty)
+                    {
+                        itemMask |= (ushort)(1 << s);
+                        if (u.inventory[s].RefundRemaining > 0f) refundMask |= (ushort)(1 << s);
+                    }
+                }
                 bool hasStats = u.Kills != 0 || u.Deaths != 0 || u.RoundDamageDealt != 0f || u.TotalDamageDealt != 0f;
                 byte ecoFlags = 0;
                 if (u.Gold != 0) ecoFlags |= 1 << 0;
@@ -35,6 +49,7 @@ namespace Fbt.Core
                 if (itemMask != 0) ecoFlags |= 1 << 4;
                 if (u.AttackWardId >= 0 || u.WardAttackCooldown > 0f || u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0) ecoFlags |= 1 << 5;
                 if (hasStats) ecoFlags |= 1 << 6;
+                if (refundMask != 0) ecoFlags |= 1 << 7;
                 w.Write(ecoFlags);
                 if (u.Gold != 0) w.Write(u.Gold);
                 if (u.GrailShards != 0) w.Write((ushort)Math.Clamp(u.GrailShards, 0, ushort.MaxValue));
@@ -50,6 +65,12 @@ namespace Fbt.Core
                         w.Write(slot.Charges);
                         w.Write(slot.CooldownRemaining);
                     }
+                }
+                if (refundMask != 0)
+                {
+                    w.Write(refundMask);
+                    for (int s = 0; s < u.inventory.Length; s++)
+                        if ((refundMask & (1 << s)) != 0) w.Write(u.inventory[s].RefundRemaining);
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
                 {
@@ -149,6 +170,10 @@ namespace Fbt.Core
             for (int i = 0; i < u.abilities.Count; i++)
                 if ((stateMask & (1u << i)) != 0) u.abilities[i].WriteState(w);
 
+            w.Write((byte)u.bufferedOrders.Count);
+            for (int i = 0; i < u.bufferedOrders.Count; i++)
+                WriteBufferedOrder(w, u.bufferedOrders[i]);
+
             w.Write(u.Dash != null);
             if (u.Dash != null)
             {
@@ -205,6 +230,15 @@ namespace Fbt.Core
             float ts = r.ReadSingle();
             if (!(ts > 0f) || float.IsInfinity(ts)) throw new InvalidDataException("Bad time scale.");
             u.BaseTimeScale = ts;
+            byte channelMask = r.ReadByte();
+            if ((channelMask & ~((1 << Unit.TimeChannelCount) - 1)) != 0) throw new InvalidDataException("Bad channel mask.");
+            for (int c = 0; c < Unit.TimeChannelCount; c++)
+            {
+                if ((channelMask & (1 << c)) == 0) { u.channelScales[c] = 1f; continue; }
+                float cs = r.ReadSingle();
+                if (!(cs > 0f) || float.IsInfinity(cs)) throw new InvalidDataException("Bad channel time scale.");
+                u.channelScales[c] = Math.Max(cs, 0.0001f);
+            }
             u.Facing = ReadDirection(r);
             u.FacingGoal = ReadDirection(r);
             u.TurnRate = ReadFiniteNonNegative(r, "turn rate");
@@ -238,6 +272,14 @@ namespace Fbt.Core
                     if (idByte == 0 || idByte > (byte)ItemCatalog.MaxItemId)
                         throw new InvalidDataException("Bad item id.");
                     u.inventory[s] = new ItemSlot { Id = (ItemId)idByte, Charges = charges, CooldownRemaining = cd };
+                }
+                if ((ecoFlags & (1 << 7)) != 0)
+                {
+                    ushort refundMask = r.ReadUInt16();
+                    if ((refundMask & ~itemMask) != 0) throw new InvalidDataException("Bad item refund mask.");
+                    for (int s = 0; s < u.inventory.Length; s++)
+                        if ((refundMask & (1 << s)) != 0)
+                            u.inventory[s].RefundRemaining = ReadFiniteNonNegative(r, "item refund");
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
                 {
@@ -408,6 +450,13 @@ namespace Fbt.Core
                 if ((stateMask & (1u << i)) != 0) u.abilities[i].ReadState(r, this, u);
                 else u.abilities[i].ResetSnapshotState();
             }
+
+            int bufferedCount = r.ReadByte();
+            if (bufferedCount > Unit.MaxBufferedOrders || (!u.IsAlive && bufferedCount != 0))
+                throw new InvalidDataException("Bad buffered order count.");
+            u.bufferedOrders.Clear();
+            for (int i = 0; i < bufferedCount; i++)
+                u.bufferedOrders.Add(ReadBufferedOrder(r, this, u, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered unit order."));
 
             if (r.ReadBoolean())
             {

@@ -38,6 +38,8 @@ namespace Fbt.Core
                 unit = master;
                 order = order.WithMaster(false);
             }
+            if (order.Kind == OrderKind.Stop)
+                return IssueStop(unit);
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
                 && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
             {
@@ -50,30 +52,89 @@ namespace Fbt.Core
             switch (order.Kind)
             {
                 case OrderKind.Move:
-                    return TryBufferOrder(unit, order) || IssueMove(unit, order.Point);
+                    if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
+                    {
+                        unit.BufferOrder(order);
+                        return true;
+                    }
+                    return IssueMove(unit, order.Point);
                 case OrderKind.AttackMove:
+                    if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
+                    {
+                        unit.BufferOrder(order);
+                        return true;
+                    }
                     if (unit.Kind == UnitKind.Hero && order.TargetUnitId >= 0
                         && GetUnit(order.TargetUnitId) is Unit attackTarget
                         && IsValidAttackTarget(unit, attackTarget))
                         return IssueAttackTarget(unit, attackTarget);
-                    return TryBufferOrder(unit, order) || IssueAttackMove(unit, order.Point);
+                    return IssueAttackMove(unit, order.Point);
                 case OrderKind.Cast:
                     if (Rounds.InBuyPhase) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
-                    if (!slotAbility.IsPassive && !slotAbility.BypassesOrderBuffer && TryBufferOrder(unit, order)) return true;
-                    return IssueCast(unit, ActiveForm(unit, order.AbilityIndex), new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle));
+                    if (slotAbility.IsPassive) return false;
+                    return IssueCastInternal(unit, ActiveForm(unit, order.AbilityIndex),
+                        new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle),
+                        bufferOnBusy: !slotAbility.BypassesOrderBuffer, rawOrder: order);
                 default:
                     return false;
             }
         }
 
-        static bool TryBufferOrder(Unit unit, Order order)
+        public bool IssueStop(Unit unit)
         {
+            if (Paused || unit == null || !unit.IsAlive) return false;
+            bool hadBuffered = unit.bufferedOrders.Count > 0;
+            unit.ClearBufferedOrders();
+            if (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active) return hadBuffered;
+            var stop = Order.Stop();
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i].TryBufferOrder(unit, order)) return true;
+                if (unit.abilities[i].BlocksOrder(unit, stop)) return hadBuffered;
+            unit.MoveTarget = null;
+            unit.AttackWardId = -1;
+            unit.AttackSwingRemaining = 0f;
+            if (!unit.MasterCastFacingLocked) unit.FacingGoal = unit.Facing;
+            CancelDashOnOrder(unit);
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                CancelCast(unit, startCooldown: false);
+            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+                CancelCast(unit, startCooldown: true);
+            return true;
+        }
+
+        internal static bool CanBufferOrder(Unit unit)
+        {
+            if (unit == null || !unit.IsAlive || unit.IsStunned || unit.HasActionBlocker) return false;
+            if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked)) return false;
+            if (unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (!unit.abilities[i].AllowsOrderBuffering(unit)) return false;
+            return true;
+        }
+
+        bool OrderCancelsCurrentAction(Unit unit, Ability incomingCast)
+        {
+            if (unit.Dash is DashState d && d.AbilityIndex >= 0 && unit.abilities[d.AbilityIndex].CancelsDashOnOrder(unit))
+                return true;
+            if (unit.Casting != null && unit.Casting != incomingCast)
+            {
+                if (unit.Casting.CancelsOnMoveOrOtherCast) return true;
+                if (HasLenOrderCancel(unit) && !unit.Casting.IsCombo && !unit.IsStunned
+                    && (incomingCast == null || (incomingCast.IsReady && incomingCast.CanCast(this, unit))))
+                    return true;
+            }
             return false;
+        }
+
+        bool ReplayBufferedOrder(Unit unit)
+        {
+            if (unit.bufferedOrders.Count == 0 || !CanAct(unit)) return false;
+            var order = unit.bufferedOrders[0];
+            unit.bufferedOrders.RemoveAt(0);
+            Apply(unit, order);
+            return true;
         }
 
         /// <summary>Height in game units of <paramref name="unit"/> from whichever ability or modifier currently owns its vertical motion.</summary>
@@ -133,11 +194,16 @@ namespace Fbt.Core
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+            {
+                unit.ClearBufferedOrders();
                 CancelCast(unit, startCooldown: false);
+            }
             else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+            {
+                unit.ClearBufferedOrders();
                 CancelCast(unit, startCooldown: true);
+            }
             CancelDashOnOrder(unit);
-            // shortcut: orders during a cast or dash are dropped; add the source's two-slot order buffer when a hero needs it.
             if (!CanAct(unit)) return false;
             if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
             {
@@ -208,7 +274,10 @@ namespace Fbt.Core
             return true;
         }
 
-        public bool IssueCast(Unit unit, Ability ability, CastTarget target)
+        public bool IssueCast(Unit unit, Ability ability, CastTarget target) =>
+            IssueCastInternal(unit, ability, target, bufferOnBusy: false, rawOrder: Order.None);
+
+        bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder)
         {
             if (Paused || Rounds.InBuyPhase) return false;
             if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
@@ -232,10 +301,25 @@ namespace Fbt.Core
             CancelDashOnOrder(unit);
             if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.IsStunned
                 && ability.IsReady && ability.CanCast(this, unit))
+            {
+                unit.ClearBufferedOrders();
                 CancelCast(unit, startCooldown: false);
+            }
             else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
+            {
+                unit.ClearBufferedOrders();
                 CancelCast(unit, startCooldown: true);
-            if (!CanAct(unit) || !ability.IsReady || !ability.CanCast(this, unit)) return false;
+            }
+            if (!CanAct(unit))
+            {
+                if (bufferOnBusy && CanBufferOrder(unit))
+                {
+                    unit.BufferOrder(rawOrder);
+                    return true;
+                }
+                return false;
+            }
+            if (!ability.IsReady || !ability.CanCast(this, unit)) return false;
 
             if (ability is MasterAbilityBase masterAbility && !Wtf)
                 unit.MasterMana = Math.Max(0, unit.MasterMana - masterAbility.ManaCost(unit));

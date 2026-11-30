@@ -81,6 +81,42 @@ namespace Fbt.Core
             SyncZelretchSword(master);
         }
 
+        public void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || Loadouts.HeroKey(heroLoadout) == null) return;
+            if (hero.Casting != null) CancelCast(hero, startCooldown: false);
+            CancelHeroActiveState(hero, cancelCastWithCooldown: false);
+            ResetUnitTransientEventsAndProjectiles(hero);
+            hero.modifiers.RemoveAll(m => !(m is BlackMarketGuardModifier));
+            hero.BaseTimeScale = 1f;
+            hero.RoundRevivePending = false;
+            hero.WardAttackCooldown = 0f;
+
+            var oldRelic = ItemCatalog.RelicForHero(hero.Loadout);
+            int oldRelicSlot = oldRelic != ItemId.None ? hero.FindItemSlot(oldRelic) : -1;
+
+            var kv = HeroData.Hero(Loadouts.HeroKey(heroLoadout));
+            hero.MaxHealth = Kv1.Float(kv, "StatusHealth");
+            hero.MoveSpeed = Kv1.Float(kv, "MovementSpeed", 300f);
+            hero.ClearAbilities();
+            hero.SetLoadout(heroLoadout);
+            Loadouts.Apply(hero);
+            if (hero.HasGrailBoon(RoundState.BoonStats))
+            {
+                hero.BaseStrength += RoundState.GrailStatBonus;
+                hero.BaseAgility += RoundState.GrailStatBonus;
+                hero.BaseIntelligence += RoundState.GrailStatBonus;
+            }
+            if (oldRelicSlot >= 0)
+            {
+                var newRelic = ItemCatalog.RelicForHero(heroLoadout);
+                if (newRelic != ItemId.None) hero.inventory[oldRelicSlot].Id = newRelic;
+                else hero.inventory[oldRelicSlot].Clear();
+            }
+            hero.Health = refill ? hero.MaxHealth : Math.Min(hero.Health, hero.MaxHealth);
+            SyncTimeScales();
+        }
+
         internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
         {
             for (int i = 0; i < units.Count; i++)

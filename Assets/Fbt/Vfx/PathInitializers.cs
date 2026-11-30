@@ -92,7 +92,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var saved = b.Vectors(Field.HitboxOffsetPosition);
+            var saved = save ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
             for (int i = first; i < b.Count; i++)
             {
@@ -170,7 +170,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var offsets = b.Vectors(Field.HitboxOffsetPosition);
+            var offsets = saveOffset ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
             int cachedStart = -1, cachedEnd = -1;
             (Vector3 start, Vector3 mid, Vector3 end) points = default;
@@ -244,8 +244,8 @@ namespace Fbt.Vfx
         {
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
-            var prev = b.Vectors(Field.PositionPrevious);
-            var saved = b.Vectors(Field.HitboxOffsetPosition);
+            var prev = s.IsUnwritten(Field.PositionPrevious) ? b.Vectors(Field.PositionPrevious) : null;
+            var saved = save ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
             for (int i = first; i < b.Count; i++)
             {
@@ -255,7 +255,7 @@ namespace Fbt.Vfx
                 var p = ParticlePath.Evaluate(path.Points(s, from, to, times[i]), t);
                 p += new Vector3(s.Random.Between(-distance, distance), s.Random.Between(-distance, distance), s.Random.Between(-distance, distance));
                 pos[i] = p;
-                if (s.IsUnwritten(Field.PositionPrevious)) prev[i] = p;
+                if (prev != null) prev[i] = p;
                 if (save) saved[i] = new Vector3(t, from, to);
             }
         }
@@ -363,7 +363,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var positions = b.Vectors(Field.Position);
             var previous = b.Vectors(Field.PositionPrevious);
-            var radii = b.Floats(Field.Radius);
+            var radii = radiusComponent >= 0 ? b.Floats(Field.Radius) : null;
             var times = b.Floats(Field.CreationTime);
             for (int i = first; i < b.Count; i++)
             {

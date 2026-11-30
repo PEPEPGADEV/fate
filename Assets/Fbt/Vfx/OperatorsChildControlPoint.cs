@@ -29,8 +29,10 @@ namespace Fbt.Vfx
             int first = (int)firstSourcePoint.Eval(s);
             int count = Math.Min(b.Count - first, numControlPoints);
             var pos = b.Vectors(Field.Position);
-            foreach (var child in s.ChildrenInGroup(childGroupId))
+            for (int c = 0; c < s.Children.Count; c++)
             {
+                var child = s.Children[c];
+                if (child.Definition.GroupId != childGroupId) continue;
                 for (int i = 0; i < count; i++)
                 {
                     int index = first + i;
@@ -113,9 +115,13 @@ namespace Fbt.Vfx
 
     sealed class SetControlPointsToParticle : Operator
     {
+        enum OrientationMode : byte { Velocity, Normal, Rotations, None }
+        enum ParentMode : byte { None, Root, Immediate }
+
         readonly int firstCp, firstSource, numCps;
         readonly bool reverse, setOrientation;
-        readonly string orientationMode, setParent;
+        readonly OrientationMode orientationMode;
+        readonly ParentMode setParent;
 
         public SetControlPointsToParticle(Kv kv) : base(kv)
         {
@@ -124,8 +130,19 @@ namespace Fbt.Vfx
             numCps = Math.Min(kv.Int("m_nNumControlPoints", 1), ParticleSystem.MaxControlPoints - firstCp);
             reverse = kv.Bool("m_bReverse");
             setOrientation = kv.Bool("m_bSetOrientation");
-            orientationMode = kv.Str("m_nOrientationMode", "PARTICLE_ORIENTATION_SET_FROM_VELOCITY");
-            setParent = kv.Str("m_nSetParent", "PARTICLE_SET_PARENT_NO");
+            orientationMode = kv.Str("m_nOrientationMode", "PARTICLE_ORIENTATION_SET_FROM_VELOCITY") switch
+            {
+                "PARTICLE_ORIENTATION_SET_FROM_VELOCITY" => OrientationMode.Velocity,
+                "PARTICLE_ORIENTATION_SET_FROM_NORMAL" => OrientationMode.Normal,
+                "PARTICLE_ORIENTATION_SET_FROM_ROTATIONS" => OrientationMode.Rotations,
+                _ => OrientationMode.None,
+            };
+            setParent = kv.Str("m_nSetParent", "PARTICLE_SET_PARENT_NO") switch
+            {
+                "PARTICLE_SET_PARENT_ROOT" => ParentMode.Root,
+                "PARTICLE_SET_PARENT_IMMEDIATE" => ParentMode.Immediate,
+                _ => ParentMode.None,
+            };
         }
 
         public override void Operate(ParticleSystem s, float strength)
@@ -133,17 +150,17 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int live = b.Count;
             if (live <= 0) return;
-            var target = setParent == "PARTICLE_SET_PARENT_ROOT" ? s.Root
-                : setParent == "PARTICLE_SET_PARENT_IMMEDIATE" ? (s.Parent ?? s) : s;
+            var target = setParent == ParentMode.Root ? s.Root
+                : setParent == ParentMode.Immediate ? (s.Parent ?? s) : s;
             int count = Math.Min(Math.Min(live - firstSource, numCps), ParticleSystem.MaxControlPoints - firstCp);
             if (count <= 0) return;
 
             var pos = b.Vectors(Field.Position);
-            var prev = setOrientation && orientationMode == "PARTICLE_ORIENTATION_SET_FROM_VELOCITY" ? b.Vectors(Field.PositionPrevious) : null;
-            var norm = setOrientation && orientationMode == "PARTICLE_ORIENTATION_SET_FROM_NORMAL" ? b.Vectors(Field.Normal) : null;
-            var pitch = setOrientation && orientationMode == "PARTICLE_ORIENTATION_SET_FROM_ROTATIONS" ? b.Floats(Field.Pitch) : null;
-            var yaw = setOrientation && orientationMode == "PARTICLE_ORIENTATION_SET_FROM_ROTATIONS" ? b.Floats(Field.Yaw) : null;
-            var roll = setOrientation && orientationMode == "PARTICLE_ORIENTATION_SET_FROM_ROTATIONS" ? b.Floats(Field.Roll) : null;
+            var prev = setOrientation && orientationMode == OrientationMode.Velocity ? b.Vectors(Field.PositionPrevious) : null;
+            var norm = setOrientation && orientationMode == OrientationMode.Normal ? b.Vectors(Field.Normal) : null;
+            var pitch = setOrientation && orientationMode == OrientationMode.Rotations ? b.Floats(Field.Pitch) : null;
+            var yaw = setOrientation && orientationMode == OrientationMode.Rotations ? b.Floats(Field.Yaw) : null;
+            var roll = setOrientation && orientationMode == OrientationMode.Rotations ? b.Floats(Field.Roll) : null;
 
             for (int i = 0; i < count; i++)
             {
@@ -153,17 +170,17 @@ namespace Fbt.Vfx
                 target.SetControlPointPosition(cp, pos[index]);
                 if (!setOrientation) continue;
 
-                if (orientationMode == "PARTICLE_ORIENTATION_SET_FROM_VELOCITY")
+                if (orientationMode == OrientationMode.Velocity)
                 {
                     var dir = pos[index] - prev[index];
                     if (dir != Vector3.Zero) target.SetControlPointDirection(cp, dir);
                 }
-                else if (orientationMode == "PARTICLE_ORIENTATION_SET_FROM_NORMAL")
+                else if (orientationMode == OrientationMode.Normal)
                 {
                     var dir = norm[index];
                     if (dir != Vector3.Zero) target.SetControlPointDirection(cp, dir);
                 }
-                else if (orientationMode == "PARTICLE_ORIENTATION_SET_FROM_ROTATIONS")
+                else if (orientationMode == OrientationMode.Rotations)
                 {
                     const float Rad2Deg = 180f / MathF.PI;
                     var m = PMath.EulerMatrix(new Vector3(pitch[index] * Rad2Deg, yaw[index] * Rad2Deg, roll[index] * Rad2Deg));

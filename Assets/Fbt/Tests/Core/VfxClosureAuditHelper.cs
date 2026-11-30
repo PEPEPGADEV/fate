@@ -20,8 +20,7 @@ namespace Fbt.Core.Tests
 
         public static readonly string[] DefaultAllowedUnsupported =
         {
-            "C_OP_RenderSound", "C_OP_RenderDeferredLight", "C_OP_ControlpointLight",
-            "C_OP_RenderProjected", "C_OP_RenderScreenShake",
+            "C_OP_RenderScreenShake",
         };
 
         public sealed class CachedEffect

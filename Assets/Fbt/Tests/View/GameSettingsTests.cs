@@ -111,6 +111,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("F2", s.GetActionBind(ActionBinding.SelectMaster).ToString());
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
+            Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
 
             Assert.AreEqual("`", s.GetActionBind(ActionBinding.Scoreboard).FormatDisplay());
             Assert.AreEqual(6, GameSettings.ItemSlotCount);
@@ -228,6 +229,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("F2", s.GetActionBind(ActionBinding.SelectMaster).ToString());
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
+            Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
             Assert.AreEqual("Space", s.GetActionBind(ActionBinding.CameraCenter).ToString());
             Assert.AreEqual(CastMode.Normal, s.AttackMoveCastMode);
             Assert.AreEqual(35, s.MasterVolumePercent);

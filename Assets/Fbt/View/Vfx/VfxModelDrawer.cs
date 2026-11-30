@@ -27,10 +27,16 @@ namespace Fbt.View
         {
             public GameObject Root;
             public Animation Animation;
+            public AnimationState[] States;
             public Bodygroups Bodygroups;
             public Renderer[] Renderers;
             public int Skin = -1;
             public Material[][] DefaultMaterials;
+            public Dictionary<int, Material[][]> SkinMaterials;
+            public int LastSequence = -2;
+            public float LastTime = float.NaN;
+            public Num.Matrix4x4 LastTransform;
+            public bool HasLastTransform;
             public readonly Dictionary<int, SceneModelObject> Objects = new Dictionary<int, SceneModelObject>();
         }
 
@@ -54,6 +60,7 @@ namespace Fbt.View
         readonly Dictionary<RenderModels, Pool> pools = new Dictionary<RenderModels, Pool>();
         readonly Dictionary<string, OverrideMaterial> overrides = new Dictionary<string, OverrideMaterial>();
         readonly Dictionary<Material, Material> own = new Dictionary<Material, Material>();
+        readonly Dictionary<ParticleSystemDefinition, bool> hasBindings = new Dictionary<ParticleSystemDefinition, bool>();
         readonly List<ModelInstance> instances = new List<ModelInstance>();
         readonly List<float> materialVarValues = new List<float>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
@@ -126,8 +133,19 @@ namespace Fbt.View
             for (int i = 0; i < children.Count; i++) Draw(children[i], context, visible);
         }
 
-        static void ClearBoundControlPoints(ParticleSystem s)
+        bool HasBindings(ParticleSystemDefinition def)
         {
+            if (hasBindings.TryGetValue(def, out bool has)) return has;
+            var ops = def.Operators;
+            for (int i = 0; i < ops.Count; i++)
+                if (ops[i] is SetControlPointsToModelParticles)
+                    return hasBindings[def] = true;
+            return hasBindings[def] = false;
+        }
+
+        void ClearBoundControlPoints(ParticleSystem s)
+        {
+            if (!HasBindings(s.Definition)) return;
             var ops = s.Definition.Operators;
             for (int i = 0; i < ops.Count; i++)
             {
@@ -146,10 +164,11 @@ namespace Fbt.View
         // shortcut: the bound object reports the pose's sequence at rate 1 (VRF: the node's playback rate).
         void BindControlPoints(ParticleSystem s, in ModelInstance instance, Copy copy)
         {
-            if (copy == null || !(instance.Model is UnityParticleModel upm)) return;
-            foreach (var op in s.Definition.Operators)
+            if (copy == null || !HasBindings(s.Definition) || !(instance.Model is UnityParticleModel upm)) return;
+            var ops = s.Definition.Operators;
+            for (int i = 0; i < ops.Count; i++)
             {
-                if (!(op is SetControlPointsToModelParticles binding)) continue;
+                if (!(ops[i] is SetControlPointsToModelParticles binding)) continue;
                 int offset = instance.ParticleIndex - binding.FirstSourcePoint;
                 if (offset < 0 || offset >= binding.ActiveCount(s.Particles.Count)) continue;
                 int index = binding.FirstControlPoint + offset;
@@ -167,38 +186,59 @@ namespace Fbt.View
             if (used == copies.Count) copies.Add(Create(model, renderer));
             pool.Used[model] = used + 1;
             var copy = copies[used];
-            copy.Root.SetActive(true);
-            SetTransform(copy.Root.transform, instance.Transform);
+            if (!copy.Root.activeSelf) copy.Root.SetActive(true);
+            if (!copy.HasLastTransform || copy.LastTransform != instance.Transform)
+            {
+                SetTransform(copy.Root.transform, instance.Transform);
+                copy.LastTransform = instance.Transform;
+                copy.HasLastTransform = true;
+            }
             string skinPath = renderer.OverrideMaterial == null ? model.MaterialForSkin(instance.Skin) : null;
             if (renderer.OverrideMaterial == null && copy.Skin != instance.Skin)
             {
                 copy.Skin = instance.Skin;
-                var skinMat = skinPath != null ? Override(skinPath).Material : null;
-                for (int i = 0; i < copy.Renderers.Length; i++)
+                if (skinPath != null)
                 {
-                    if (skinMat != null)
+                    if (copy.SkinMaterials == null) copy.SkinMaterials = new Dictionary<int, Material[][]>();
+                    if (!copy.SkinMaterials.TryGetValue(instance.Skin, out var skinMats))
                     {
-                        var mats = copy.Renderers[i].sharedMaterials;
-                        for (int m = 0; m < mats.Length; m++) mats[m] = skinMat;
-                        copy.Renderers[i].sharedMaterials = mats;
+                        var skinMat = Override(skinPath).Material;
+                        skinMats = new Material[copy.Renderers.Length][];
+                        for (int i = 0; i < copy.Renderers.Length; i++)
+                        {
+                            int count = copy.DefaultMaterials[i].Length;
+                            var arr = new Material[count];
+                            for (int m = 0; m < count; m++) arr[m] = skinMat;
+                            skinMats[i] = arr;
+                        }
+                        copy.SkinMaterials[instance.Skin] = skinMats;
                     }
-                    else copy.Renderers[i].sharedMaterials = copy.DefaultMaterials[i];
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                        copy.Renderers[i].sharedMaterials = skinMats[i];
+                }
+                else
+                {
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                        copy.Renderers[i].sharedMaterials = copy.DefaultMaterials[i];
                 }
             }
 
-            if (instance.Sequence >= 0 && copy.Animation != null)
+            if (instance.Sequence >= 0 && copy.Animation != null && copy.States != null
+                && (uint)instance.Sequence < (uint)copy.States.Length
+                && (copy.LastSequence != instance.Sequence || copy.LastTime != instance.Time))
             {
-                var clip = model.Clip(instance.Sequence);
-                var state = copy.Animation[clip.name];
+                var state = copy.States[instance.Sequence];
                 if (state != null)
                 {
-                    if (copy.Bodygroups != null) copy.Bodygroups.ApplyAt(clip, instance.Time);
+                    if (copy.Bodygroups != null) copy.Bodygroups.ApplyAt(model.Clip(instance.Sequence), instance.Time);
                     state.enabled = true;
                     state.weight = 1f;
                     state.time = instance.Time;
                     copy.Animation.Sample();
                     state.enabled = false;
                 }
+                copy.LastSequence = instance.Sequence;
+                copy.LastTime = instance.Time;
             }
 
             bool draw = instance.Visible && instance.Alpha > 0.001f;
@@ -224,7 +264,7 @@ namespace Fbt.View
                         }
                 block.SetFloat(AlphaTestRefId, threshold);
             }
-            foreach (var r in copy.Renderers) r.SetPropertyBlock(block);
+            for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].SetPropertyBlock(block);
             return copy;
         }
 
@@ -233,27 +273,39 @@ namespace Fbt.View
             var root = Object.Instantiate(model.Prefab, parent);
             root.name = "VFX model " + model.Prefab.name;
             var anim = root.GetComponent<Animation>();
-            if (anim != null) { anim.playAutomatically = false; anim.Stop(); }
+            AnimationState[] states = null;
+            if (anim != null)
+            {
+                anim.playAutomatically = false;
+                anim.Stop();
+                var seqs = model.Sequences;
+                if (seqs.Count > 0)
+                {
+                    states = new AnimationState[seqs.Count];
+                    for (int i = 0; i < seqs.Count; i++) states[i] = anim[seqs[i]];
+                }
+            }
             // Clips carry bodygroup events; ApplyAt drives visibility while keeping stray animation events quiet.
             var bg = root.GetComponent<Bodygroups>();
             if (bg == null) bg = root.AddComponent<Bodygroups>();
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
             var material = renderer.OverrideMaterial != null ? Override(renderer.OverrideMaterial) : null;
-            foreach (var r in renderers)
+            var defaults = new Material[renderers.Length][];
+            for (int i = 0; i < renderers.Length; i++)
             {
+                var r = renderers[i];
                 // The imported materials are never translucent, so an override replaces them all
                 // whatever m_bOverrideTranslucentMaterials says. Without one, each own material gets
                 // a copy that fades with the particle alpha (VRF keeps them opaque; Dota fades them).
                 var mats = r.sharedMaterials;
                 for (int m = 0; m < mats.Length; m++) mats[m] = material != null ? material.Material : Own(mats[m]);
                 r.sharedMaterials = mats;
+                defaults[i] = mats;
                 if (renderer.DisableShadows) r.shadowCastingMode = ShadowCastingMode.Off;
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            var defaults = new Material[renderers.Length][];
-            for (int i = 0; i < renderers.Length; i++) defaults[i] = renderers[i].sharedMaterials;
-            return new Copy { Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, DefaultMaterials = defaults };
+            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultMaterials = defaults };
         }
 
         /// <summary>
@@ -270,10 +322,15 @@ namespace Fbt.View
             var right = new Vector3(m.M11, m.M12, m.M13);
             var up = new Vector3(m.M21, m.M22, m.M23);
             var forward = new Vector3(m.M31, m.M32, m.M33);
-            t.position = new Vector3(m.M41, m.M42, m.M43);
-            if (forward.sqrMagnitude < 1e-12f || up.sqrMagnitude < 1e-12f) { t.localScale = Vector3.zero; return; }
+            var pos = new Vector3(m.M41, m.M42, m.M43);
+            if (forward.sqrMagnitude < 1e-12f || up.sqrMagnitude < 1e-12f)
+            {
+                t.position = pos;
+                t.localScale = Vector3.zero;
+                return;
+            }
             float signX = Vector3.Dot(Vector3.Cross(up, forward), right) < 0f ? -1f : 1f;
-            t.rotation = Quaternion.LookRotation(forward, up);
+            t.SetPositionAndRotation(pos, Quaternion.LookRotation(forward, up));
             t.localScale = new Vector3(signX * right.magnitude, up.magnitude, forward.magnitude);
         }
 
@@ -396,6 +453,7 @@ namespace Fbt.View
             overrides.Clear();
             foreach (var m in own.Values) if (m != null) Object.Destroy(m);
             own.Clear();
+            hasBindings.Clear();
         }
     }
 }

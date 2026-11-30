@@ -506,8 +506,9 @@ namespace Fbt.View
 
             if (hc.Stage == HeraclesStage.Appear)
             {
-                SyncLoopEffect(ref mv.HeraclesAppearFx, !hidden, AbilityVisual.HeraclesAppearEffect, heracles.Id,
-                    e.Transform.position, e.Transform.rotation, onSpawn: fx => BindParticleModel(fx, e));
+                if (SyncLoopEffect(ref mv.HeraclesAppearFx, !hidden, AbilityVisual.HeraclesAppearEffect, heracles.Id,
+                    e.Transform.position, e.Transform.rotation))
+                    BindParticleModel(mv.HeraclesAppearFx, e);
                 Play(e, "stand", heracles.TimeScale, heracles.TimeScale);
                 mv.SeenHeraclesStage = hc.Stage;
                 return true;

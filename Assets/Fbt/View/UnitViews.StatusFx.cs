@@ -9,17 +9,8 @@ namespace Fbt.View
         const float HitFlashDuration = 0.12f;
         static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
 
-        sealed class RingColorComparer : IEqualityComparer<Color32>
-        {
-            public static readonly RingColorComparer Instance = new RingColorComparer();
-            public bool Equals(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-            public int GetHashCode(Color32 c) => (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
-        }
-
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
-        readonly Dictionary<Color32, Material> ringMaterials =
-            new Dictionary<Color32, Material>(RingColorComparer.Instance);
         Mesh selectionRingMesh;
         Material selectionRingMaterial;
 
@@ -57,34 +48,48 @@ namespace Fbt.View
             return selectionRingMaterial;
         }
 
-        Material GetRingMaterial(Color32 color)
+        internal static float EvaluateOrderFlash(float elapsed, float duration, out float scaleBoost)
         {
-            if (ringMaterials.TryGetValue(color, out var mat) && mat != null) return mat;
-            mat = new Material(GetSelectionRingMaterial())
+            if (elapsed < 0f || duration <= 0f || elapsed >= duration)
             {
-                name = $"SelectionRing_{color.r:X2}{color.g:X2}{color.b:X2}{color.a:X2}",
-            };
-            mat.SetColor(IdRingBaseColor, color);
-            ringMaterials[color] = mat;
-            return mat;
+                scaleBoost = 1f;
+                return 0f;
+            }
+            float p = elapsed / duration;
+            float settle = 1f - (1f - p) * (1f - p);
+            scaleBoost = Mathf.Lerp(1.24f, 1.0f, settle);
+            if (p < 0.30f) return Mathf.Lerp(1f, 0.85f, p / 0.30f);
+            if (p < 0.46f) return Mathf.Lerp(0.85f, 0.08f, (p - 0.30f) / 0.16f);
+            if (p < 0.56f) return Mathf.Lerp(0.08f, 0.92f, (p - 0.46f) / 0.10f);
+            return Mathf.Lerp(0.92f, 0f, (p - 0.56f) / 0.44f);
+        }
+
+        void ApplyRingColor(Entry e, Color ringColor)
+        {
+            Color32 c32 = ringColor;
+            if (e.HasRingColor && e.ShownRingColor.r == c32.r && e.ShownRingColor.g == c32.g
+                && e.ShownRingColor.b == c32.b && e.ShownRingColor.a == c32.a) return;
+            e.ShownRingColor = c32;
+            e.HasRingColor = true;
+            block ??= new MaterialPropertyBlock();
+            block.Clear();
+            block.SetColor(IdRingBaseColor, ringColor);
+            e.Ring.SetPropertyBlock(block);
         }
 
         void DisposeSelectionRing()
         {
-            foreach (var mat in ringMaterials.Values)
-                if (mat != null) Destroy(mat);
-            ringMaterials.Clear();
             if (selectionRingMaterial != null) { Destroy(selectionRingMaterial); selectionRingMaterial = null; }
             if (selectionRingMesh != null) { Destroy(selectionRingMesh); selectionRingMesh = null; }
         }
 
-        static void PlaceSelectionRing(Entry e, Unit unit, Vector3 groundPos, bool parentChanged = false)
+        static void PlaceSelectionRing(Entry e, Unit unit, Vector3 groundPos, bool parentChanged = false, float scaleMultiplier = 1f)
         {
-            float diameter = unit.Kind == UnitKind.Ward
+            float diameter = (unit.Kind == UnitKind.Ward
                 || unit.Loadout == Loadouts.StrashilkaMine
                 || (unit.Kind == UnitKind.Master && unit.MasterIsLenCat) ? 0.88f
                 : unit.Kind == UnitKind.Master ? 1.12f
-                : RingDiameter;
+                : RingDiameter) * scaleMultiplier;
             bool sameGround = (groundPos - e.LastRingGroundPos).sqrMagnitude < 1e-6f && diameter == e.LastRingDiameter;
             if (sameGround && !parentChanged) return;
 
@@ -238,8 +243,6 @@ namespace Fbt.View
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
-            e.DanteClockActive = false;
-            e.DanteTickCount = 0;
             if ((e.StealthDimmed || e.VanishFadeAlpha < 0.999f) && e.Renderers != null && block != null)
             {
                 for (int i = 0; i < e.Renderers.Length; i++)
@@ -254,6 +257,8 @@ namespace Fbt.View
             e.VanishFadeAlpha = 1f;
             e.StealthDimmed = false;
             e.HitFlashRemaining = 0f;
+            e.OrderFlashElapsed = -1f;
+            e.HasRingColor = false;
             e.ActionRemaining = 0f;
             e.ActionBaseRate = 1f;
             e.PlayOutRate = -1f;

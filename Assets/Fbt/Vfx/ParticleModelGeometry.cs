@@ -10,19 +10,82 @@ namespace Fbt.Vfx
         public Matrix4x4[] BindPose = Array.Empty<Matrix4x4>();
         public readonly Dictionary<string, ModelHitbox[]> HitboxSets = new Dictionary<string, ModelHitbox[]>(StringComparer.OrdinalIgnoreCase);
         public ParticleMesh[] Meshes = Array.Empty<ParticleMesh>();
+        ParticleMesh[] cachedMeshes;
+        int cachedTriangleCount = -1;
         public int TriangleCount
         {
-            get { int count = 0; foreach (var mesh in Meshes) count += mesh.Triangles.Length / 3; return count; }
-        }
-        public void Triangle(int index, out ParticleMesh mesh, out int first)
-        {
-            foreach (var candidate in Meshes)
+            get
             {
+                if (cachedTriangleCount >= 0 && ReferenceEquals(cachedMeshes, Meshes)) return cachedTriangleCount;
+                int count = 0;
+                var m = Meshes;
+                for (int i = 0; i < m.Length; i++) count += m[i].Triangles.Length / 3;
+                cachedMeshes = m;
+                return cachedTriangleCount = count;
+            }
+        }
+        public void Triangle(int index, out ParticleMesh mesh, out int first) =>
+            TriangleWithMeshIndex(index, out mesh, out first);
+
+        internal int TriangleWithMeshIndex(int index, out ParticleMesh mesh, out int first)
+        {
+            var m = Meshes;
+            for (int i = 0; i < m.Length; i++)
+            {
+                var candidate = m[i];
                 int count = candidate.Triangles.Length / 3;
-                if (index < count) { mesh = candidate; first = index * 3; return; }
+                if (index < count) { mesh = candidate; first = index * 3; return i; }
                 index -= count;
             }
             throw new ArgumentOutOfRangeException(nameof(index));
+        }
+    }
+
+    internal sealed class SkinPoseCache
+    {
+        public float PoseTime = float.NaN;
+        public IParticleModelObject Object;
+        public IParticleModel Model;
+        public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
+        Matrix4x4[][] palettes = Array.Empty<Matrix4x4[]>();
+        int[] paletteCounts = Array.Empty<int>();
+
+        public void Reset()
+        {
+            PoseTime = float.NaN;
+            Object = null;
+            Model = null;
+            Array.Clear(paletteCounts, 0, paletteCounts.Length);
+        }
+
+        public void Refresh(float age, IParticleModelObject obj, IParticleModel model, ParticleModelGeometry geom)
+        {
+            if (PoseTime == age && Object == obj && Model == model) return;
+            PoseTime = age;
+            Object = obj;
+            Model = model;
+            if (Pose.Length != geom.BindPose.Length) Pose = new Matrix4x4[geom.BindPose.Length];
+            if (obj != null) obj.GetBonePose(Pose);
+            else Array.Copy(geom.BindPose, Pose, Pose.Length);
+            Array.Clear(paletteCounts, 0, paletteCounts.Length);
+        }
+
+        public Matrix4x4[] GetPalette(int meshIndex, ParticleMesh mesh, out int count)
+        {
+            if (paletteCounts.Length <= meshIndex)
+            {
+                int n = meshIndex + 1;
+                Array.Resize(ref palettes, n);
+                Array.Resize(ref paletteCounts, n);
+            }
+            count = paletteCounts[meshIndex] - 1;
+            if (count >= 0) return palettes[meshIndex];
+            count = Math.Min(mesh.InverseBindPose.Length, Pose.Length);
+            var p = palettes[meshIndex];
+            if (p == null || p.Length < count) palettes[meshIndex] = p = new Matrix4x4[count];
+            PMath.PrepareSkinPalette(mesh, Pose, p);
+            paletteCounts[meshIndex] = count + 1;
+            return p;
         }
     }
 

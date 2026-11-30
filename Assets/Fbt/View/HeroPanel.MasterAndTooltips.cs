@@ -442,7 +442,24 @@ namespace Fbt.View
             tooltipCd.text = cdText;
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
 
-            tooltipBody.text = ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero);
+            string body = ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
+            if (!isInspecting && economyHero != null && world != null)
+            {
+                string hint = null;
+                if (world.GetSellRefund(economyHero, slotIndex) is int refund && refund > 0)
+                {
+                    hint = item.RefundRemaining > 0f
+                        ? $"Shift+ПКМ: продать (+{refund:N0} зол., {Mathf.CeilToInt(item.RefundRemaining)} с)"
+                        : $"Shift+ПКМ: продать (+{refund:N0} зол.)";
+                }
+                else if (ItemCatalog.IsDroppable(item.Id) && (!isStash || world.IsInBaseShop(economyHero)))
+                {
+                    hint = "Shift+ПКМ: выбросить предмет";
+                }
+                if (hint != null)
+                    body = string.IsNullOrEmpty(body) ? hint : $"{body}\n{hint}";
+            }
+            tooltipBody.text = body;
         }
 
         void OpenGrailTooltip(int boon, VisualElement anchor)

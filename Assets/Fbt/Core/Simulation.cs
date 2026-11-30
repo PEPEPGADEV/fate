@@ -230,13 +230,18 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u.Kind != UnitKind.Hero) continue;
-                float dt = TickDt * u.TimeScale;
+                float dt = TickDt * u.TimeScaleFor(TimeChannel.Cooldown);
                 for (int s = 0; s < u.inventory.Length; s++)
                 {
-                    if (u.inventory[s].IsEmpty || u.inventory[s].CooldownRemaining <= 0f) continue;
-                    u.inventory[s].CooldownRemaining = u.inventory[s].CooldownRemaining - dt <= Epsilon
-                        ? 0f
-                        : u.inventory[s].CooldownRemaining - dt;
+                    if (u.inventory[s].IsEmpty) continue;
+                    if (u.inventory[s].CooldownRemaining > 0f)
+                        u.inventory[s].CooldownRemaining = u.inventory[s].CooldownRemaining - dt <= Epsilon
+                            ? 0f
+                            : u.inventory[s].CooldownRemaining - dt;
+                    if (u.inventory[s].RefundRemaining > 0f)
+                        u.inventory[s].RefundRemaining = u.inventory[s].RefundRemaining - TickDt <= Epsilon
+                            ? 0f
+                            : u.inventory[s].RefundRemaining - TickDt;
                 }
             }
         }
@@ -261,8 +266,8 @@ namespace Fbt.Core
             if (syncTime) SyncTimeScales();
             if (!unit.IsAlive) return;
             float cdDt = unit.Kind == UnitKind.Master
-                ? TickDt * (GetHero(unit)?.TimeScale ?? unit.TimeScale)
-                : dt;
+                ? TickDt * (GetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
+                : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
             foreach (var a in unit.abilities)
                 if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f)
                     a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
@@ -282,6 +287,7 @@ namespace Fbt.Core
             {
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
                 if (unit.Casting != null) CancelCast(unit, startCooldown: true);
+                unit.ClearBufferedOrders();
                 unit.MoveTarget = null;
                 unit.AttackWardId = -1;
                 unit.AttackSwingRemaining = 0f;
@@ -297,15 +303,17 @@ namespace Fbt.Core
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].StepPostTurn(this, unit, dt)) return;
 
+            if (ReplayBufferedOrder(unit)) return;
+
             if (unit.Dash != null)
             {
-                MoveDash(unit, unit.Dash, dt * unit.Dash.Clock.Advance(this));
+                MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.Dash.Clock.Advance(this));
                 return;
             }
 
             if (unit.Casting != null)
             {
-                float castDt = dt * unit.Casting.CastRateMultiplier(unit);
+                float castDt = TickDt * unit.TimeScaleFor(TimeChannel.Cast) * unit.Casting.CastRateMultiplier(unit);
                 unit.CastRemaining -= castDt;
                 if (unit.CastRemaining <= Epsilon)
                 {
@@ -330,8 +338,17 @@ namespace Fbt.Core
             if (Nav == null || !Nav.IsLoaded)
             {
                 var goal = unit.MoveTarget.Value;
-                if (TryDirection(unit.Position, goal, out var dir, out _)) Face(unit, dir, instant: false);
-                if (MoveToward(unit, goal, budget)) unit.MoveTarget = null;
+                if (!TryDirection(unit.Position, goal, out var dir, out double dist))
+                {
+                    unit.MoveTarget = null;
+                    return;
+                }
+                Face(unit, dir, instant: false);
+                bool arrived = dist <= budget;
+                var desired = arrived ? goal : unit.Position + dir * budget;
+                var resolved = ResolveWalkHullStep(unit, unit.Position, desired, out bool blockedByHull);
+                unit.Position = resolved;
+                if (arrived && !blockedByHull) unit.MoveTarget = null;
                 return;
             }
 
@@ -347,17 +364,21 @@ namespace Fbt.Core
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 if (Nav.TraceSegment(unit.Position, desired, out var safe))
                 {
-                    unit.Position = desired;
+                    var from = unit.Position;
+                    var resolved = ResolveWalkHullStep(unit, from, desired, out bool blockedByHull);
+                    unit.Position = resolved;
+                    float moved = Vector2.Distance(from, resolved);
                     budget -= (float)Math.Min(dist, budget);
-                    if (arrived) AdvanceMoveWaypoint(unit);
+                    if (arrived && !blockedByHull) AdvanceMoveWaypoint(unit);
+                    else if (blockedByHull && moved <= 1e-4f) break;
                 }
                 else
                 {
                     float moved = Vector2.Distance(unit.Position, safe);
-                    unit.Position = safe;
+                    unit.Position = ResolveWalkHullStep(unit, unit.Position, safe, out _);
                     if (unit.moveWaypoints.Count == 0 && TrySlideMove(unit, goal - unit.Position, budget - moved, out var slid))
                     {
-                        unit.Position = slid;
+                        unit.Position = ResolveWalkHullStep(unit, unit.Position, slid, out _);
                         break;
                     }
                     if (unit.moveWaypoints.Count > 0)
@@ -424,22 +445,15 @@ namespace Fbt.Core
             {
                 unit.Position = safe;
                 unit.Knockback = null;
+                SettleUnit(unit);
                 return;
             }
             unit.Position = desired;
-            if (progress >= 1f - Epsilon) unit.Knockback = null;
-        }
-
-        // Returns true when the unit arrived.
-        static bool MoveToward(Unit unit, Vector2 goal, float step)
-        {
-            if (!TryDirection(unit.Position, goal, out var dir, out double dist) || dist <= step)
+            if (progress >= 1f - Epsilon)
             {
-                unit.Position = goal;
-                return true;
+                unit.Knockback = null;
+                SettleUnit(unit);
             }
-            unit.Position += dir * step;
-            return false;
         }
 
         internal static bool CanAct(Unit unit) =>
@@ -460,6 +474,8 @@ namespace Fbt.Core
         {
             if (unit == null || abilityIndex < 0) return 0;
             int total = 0;
+            for (int i = 0; i < unit.bufferedOrders.Count; i++)
+                if (unit.bufferedOrders[i].Kind == OrderKind.Cast && unit.bufferedOrders[i].AbilityIndex == abilityIndex) total++;
             for (int i = 0; i < unit.abilities.Count; i++)
                 total += unit.abilities[i].QueuedOrderCount(unit, abilityIndex);
             return total;
@@ -490,6 +506,8 @@ namespace Fbt.Core
                 u.Knockback = null;
                 u.LockRemaining = 0f;
                 u.BaseTimeScale = 1f;
+                u.ClearAllChannelMultipliers();
+                u.ClearBufferedOrders();
                 u.LastDamagedTick = -1;
                 if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward)
                 {
@@ -573,6 +591,7 @@ namespace Fbt.Core
             unit.Dash = null;
             unit.Knockback = null;
             unit.LockRemaining = 0f;
+            unit.ClearBufferedOrders();
             SyncTimeScales();
             if (IsRoundHero(unit))
             {

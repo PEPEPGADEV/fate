@@ -29,9 +29,20 @@ namespace Fbt.Core
             }
         }
 
-        public bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false) =>
-            target != null && target != caster && target.IsTargetable && target.Team != caster?.Team
-            && !target.IsProtected && !target.IsComboProtected && (isDirect || !target.IsDirectOnly);
+        /// <summary>Lua TargetingPolicy:CanAffect — unified filter across combo protection, invulnerability, and direct-only protection.</summary>
+        public bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
+        {
+            if (target == null || !target.IsTargetable) return false;
+            bool friendly = caster != null && caster.Team == target.Team;
+            if (!friendly && target.IsComboProtected) return false;
+            if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
+            if (caster != target && target.IsDirectOnly && !isDirect) return false;
+            return true;
+        }
+
+        public bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false) =>
+            caster != null && target != null && target != caster && target.Team != caster.Team
+            && CanAffect(caster, target, isDirect, bypassInvulnerability);
 
         public float Heal(Unit target, float amount)
         {
@@ -42,10 +53,9 @@ namespace Fbt.Core
             return target.Health - before;
         }
 
-        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f)
+        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true)
         {
-            if (!IsAuthority || !target.IsAlive || duration <= 0f) return;
-            if (target != caster && (!target.IsTargetable || (target.IsProtected && caster?.Team != target.Team))) return;
+            if (!IsAuthority || !CanAffect(caster, target, isDirect) || duration <= 0f) return;
             if (target.IsAnchored || IsKnockbackBlocked(target)) return;
             DisplaceUnit(target);
             direction = SafeForwardOr(direction, target.Facing);
@@ -236,11 +246,11 @@ namespace Fbt.Core
         }
 
         /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
-        internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f)
+        internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f, bool isDirect = true)
         {
             float scaled = amount * (caster?.OutgoingDamageMultiplier ?? 1f);
-            if (IsAuthority) return ApplyDamage(caster, target, amount, preResistanceAmount: preResistanceAmount) > 0f;
-            return target.IsTargetable && scaled > 0f && !((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team);
+            if (IsAuthority) return ApplyDamage(caster, target, amount, preResistanceAmount: preResistanceAmount, isDirect: isDirect) > 0f;
+            return scaled > 0f && CanAffect(caster, target, isDirect);
         }
 
         /// <summary>Sets where the unit turns to; a dash or a scripted turn faces at once.</summary>
@@ -267,10 +277,9 @@ namespace Fbt.Core
         }
 
         // Refreshing the same modifier type from the same caster keeps the later deadline.
-        public T ApplyModifier<T>(Unit target, Unit caster, float duration) where T : Modifier, new()
+        public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true) where T : Modifier, new()
         {
-            if (!IsAuthority || !target.IsTargetable || duration <= 0f) return null;
-            if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return null;
+            if (!IsAuthority || duration <= 0f || !CanAffect(caster, target, isDirect)) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
             if (modifier.Stuns && (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))) return null;
@@ -293,16 +302,13 @@ namespace Fbt.Core
         }
 
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
-        public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false) =>
-            ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount);
+        public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true) =>
+            ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect);
 
         // Returns the damage actually dealt.
-        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f)
+        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
         {
-            if (!IsAuthority || target == null || !target.IsTargetable || amount <= 0f) return 0f;
-            if (target.IsComboProtected && source?.Team != target.Team) return 0f;
-            if (target.IsProtected && source?.Team != target.Team && !(bypassInvulnerability && target.Kind == UnitKind.Hero))
-                return 0f;
+            if (!IsAuthority || amount <= 0f || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             float mult = source != null ? source.OutgoingDamageMultiplier : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;

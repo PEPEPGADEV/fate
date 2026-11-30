@@ -16,26 +16,13 @@ namespace Fbt.View
             var dante = !hidden ? DanteClockModifier.Of(unit) : null;
             if (dante != null)
             {
-                if (!e.DanteClockActive)
-                {
-                    e.DanteClockActive = true;
-                    e.DanteTickCount = 0;
-                }
                 SyncLoopEffect(ref e.DanteClockFx, true, "particles/main/items/dante_clock/shrine_recharge_timer.vpcf",
                     unit.Id, e.Transform.position, e.Transform.rotation,
                     onSpawn: fx => VfxPlayer.SetControlPointValue(fx, 24, new Vector3(202f, 150f, 61f)));
-                int elapsedSec = Mathf.FloorToInt(Mathf.Max(0f, dante.TotalDuration - dante.Remaining));
-                if (elapsedSec > e.DanteTickCount)
-                {
-                    e.DanteTickCount = elapsedSec;
-                    PlaySound(e, elapsedSec % 2 == 1 ? "Items/D_Tick" : "Items/D_Tok");
-                }
             }
-            else if (e.DanteClockFx != null || e.DanteClockActive)
+            else if (e.DanteClockFx != null)
             {
-                e.DanteClockActive = false;
-                e.DanteTickCount = 0;
-                e.DanteClockFx?.Destroy();
+                e.DanteClockFx.Destroy();
                 e.DanteClockFx = null;
             }
 
@@ -83,6 +70,17 @@ namespace Fbt.View
             return false;
         }
 
+        // attach_chest in neutral_stash.vmdl (chest_root → chest_cog → attach_chest): local +X points up so rays rise from the lid.
+        static readonly Vector3 StrashilkaAttachChestLocalPos = new Vector3(0.1236f, 1.694f, 0.053f);
+        static readonly Quaternion StrashilkaAttachChestLocalRot =
+            Quaternion.LookRotation(new Vector3(0f, 0.9997875f, 0.02061423f), Vector3.left);
+
+        internal static void ComputeStrashilkaBaitPose(Transform mineTransform, out Vector3 position, out Quaternion rotation)
+        {
+            position = mineTransform.TransformPoint(StrashilkaAttachChestLocalPos);
+            rotation = mineTransform.rotation * StrashilkaAttachChestLocalRot;
+        }
+
         bool ShowStrashilka(Entry e, Simulation world, Unit unit, bool hidden)
         {
             if (unit.Loadout == Loadouts.StrashilkaMine)
@@ -93,8 +91,9 @@ namespace Fbt.View
 
                 e.Transform.localScale = Vector3.one * (1f / 1.5f);
                 bool showBait = !hidden && unit.IsAlive && mine.Stage != StrashilkaMineStage.Idle;
+                ComputeStrashilkaBaitPose(e.Transform, out var baitPos, out var baitRot);
                 SyncLoopEffect(ref e.StrashilkaBaitFx, showBait, "particles/main/items/strashilka/strashilka_bait.vpcf",
-                    unit.Id, e.Transform.position + Vector3.up * 0.45f, e.Transform.rotation, destroyOnEnd: true);
+                    unit.Id, baitPos, baitRot, destroyOnEnd: true);
 
                 if (mine.OpenEvent > e.SeenStrashilkaOpen)
                 {
@@ -195,7 +194,5 @@ namespace Fbt.View
 
             return false;
         }
-
-        // shortcut: ikki_g_red_wave uses C_OP_RenderProjected (projected decals unsupported); start screen-space ikki_g_red_overlay directly.
     }
 }

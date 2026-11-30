@@ -134,7 +134,7 @@ namespace Fbt.Core
         internal virtual bool BlocksOrder(Unit caster, Order order) => false;
         internal virtual bool BlocksActions(Unit caster) => false;
         internal virtual bool BypassesOrderBuffer => false;
-        internal virtual bool TryBufferOrder(Unit caster, Order order) => false;
+        internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
         internal virtual bool NotifiesReactionOnComplete => false;

@@ -31,10 +31,12 @@ Shader "Fbt/ParticleSpritecard"
             #pragma fragment frag
             // S_PARTICLE_INSTANCED: none = rope vertices (0), card (1), trail (2)
             #pragma multi_compile _ INSTANCED_CARD INSTANCED_TRAIL
-            #pragma multi_compile_fog
+            #pragma shader_feature_local _ SIMPLE_CARD
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+            #if !defined(SIMPLE_CARD)
+                #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+                #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+            #endif
 
             #if defined(INSTANCED_CARD)
                 #define S_PARTICLE_INSTANCED 1
@@ -93,10 +95,13 @@ Shader "Fbt/ParticleSpritecard"
             float uLayerCount;
             float uLayerChannels[MAX_LAYERS], uLayerBlendMode[MAX_LAYERS], uLayerBlend[MAX_LAYERS], uLayerEffectMode[MAX_LAYERS];
             float uLayerDistortion[MAX_LAYERS], uLayerZoomScale[MAX_LAYERS], uLayerRaw[MAX_LAYERS], uLayerClamp[MAX_LAYERS];
-            TEXTURE2D(uTexture); TEXTURE2D(uTextureLayer1); TEXTURE2D(uTextureLayer2); TEXTURE2D(uTextureLayer3); TEXTURE2D(uTextureLayer4);
-            // Anisotropic filtering matches VRF's GetOrCreateSampler so tapered/oblique clamped ribbons stay out of high mips where border alpha bleeds.
-            SamplerState sampler_trilinear_repeat_aniso16;
-            SamplerState sampler_trilinear_clamp_aniso16;
+            TEXTURE2D(uTexture);
+            #if !defined(SIMPLE_CARD)
+                TEXTURE2D(uTextureLayer1); TEXTURE2D(uTextureLayer2); TEXTURE2D(uTextureLayer3); TEXTURE2D(uTextureLayer4);
+            #endif
+            // Anisotropic filtering keeps tapered/oblique clamped ribbons out of high mips where border alpha bleeds.
+            SamplerState sampler_trilinear_repeat_aniso4;
+            SamplerState sampler_trilinear_clamp_aniso4;
 
             static const float3 LumaWeights = float3(0.2125, 0.7154, 0.0721);
             static const float3 LUMA_601 = float3(0.299, 0.587, 0.114);
@@ -154,17 +159,29 @@ Shader "Fbt/ParticleSpritecard"
             #define ALPHA_REFERENCE_KEY 238.84
             #define ALPHA_REF_WINDOW_KEY 84.7456
 
-            struct Varyings
-            {
-                float4 positionCS : SV_POSITION;
-                float4 texCoords : TEXCOORD0;          // vTexCoordOut, vTexCoordNextFrameOut
-                float4 layerUv[4] : TEXCOORD1;         // vLayerUvOut
-                nointerpolation float4 layerControls[5] : TEXCOORD5; // vLayerControlsOut
-                float4 frameBlendAlphaRef : TEXCOORD10; // vFrameBlendOut, vAlphaReferenceOut (flat in VRF; constant per particle)
-                float4 cardUvWeight : TEXCOORD11;      // vCardUvOut, vUvWeightOut
-                float4 color : TEXCOORD12;             // vColor
-                float4 fragPositionFog : TEXCOORD13;   // vFragPosition (Source), fog factor
-            };
+            #if defined(SIMPLE_CARD)
+                struct Varyings
+                {
+                    float4 positionCS : SV_POSITION;
+                    float4 texCoords : TEXCOORD0;
+                    nointerpolation float4 layerControls0 : TEXCOORD1;
+                    nointerpolation float frameBlend : TEXCOORD2;
+                    float uvWeight : TEXCOORD3;
+                    float4 color : TEXCOORD4;
+                };
+            #else
+                struct Varyings
+                {
+                    float4 positionCS : SV_POSITION;
+                    float4 texCoords : TEXCOORD0;          // vTexCoordOut, vTexCoordNextFrameOut
+                    float4 layerUv[4] : TEXCOORD1;         // vLayerUvOut
+                    nointerpolation float4 layerControls[5] : TEXCOORD5; // vLayerControlsOut
+                    nointerpolation float4 frameBlendAlphaRef : TEXCOORD10; // vFrameBlendOut, vAlphaReferenceOut (flat in VRF; constant per particle)
+                    float4 cardUvWeight : TEXCOORD11;      // vCardUvOut, vUvWeightOut
+                    float4 color : TEXCOORD12;             // vColor
+                    float3 fragPosition : TEXCOORD13;      // vFragPosition (Source)
+                };
+            #endif
 
             // The record values every function below reads, as VRF's vertex attributes.
             struct Inputs
@@ -288,8 +305,12 @@ Shader "Fbt/ParticleSpritecard"
                 float4 so = uLayerUvScaleOffset[layer];
                 float2 c = cardUv - 0.5;
                 float rotation = uLayerUvRotation[layer] * LayerValue(layer, PP_ROTATION, inputs);
-                float s = sin(rotation), co = cos(rotation);
-                float2 rotated = float2(c.x * co - c.y * s, c.x * s + c.y * co);
+                float2 rotated = c;
+                if (rotation != 0.0)
+                {
+                    float s = sin(rotation), co = cos(rotation);
+                    rotated = float2(c.x * co - c.y * s, c.x * s + c.y * co);
+                }
                 float2 offset = so.zw * float2(LayerValue(layer, PP_OFFSET_U, inputs), LayerValue(layer, PP_OFFSET_V, inputs));
                 float2 origin = offset + 0.5;
                 float2 wrapped = origin - floor(origin);
@@ -404,28 +425,30 @@ Shader "Fbt/ParticleSpritecard"
                 return first;
             }
 
-            float WriteLaterLayerUvs(inout Varyings o, float2 layerUv, float2 cardUv, float laterSequence, float2 cropPull, ParticleInputs inputs)
-            {
-                float secondBlend = NO_FRAME_BLEND;
-                [unroll] for (int layer = 1; layer < MAX_LAYERS; ++layer)
+            #if !defined(SIMPLE_CARD)
+                float WriteLaterLayerUvs(inout Varyings o, float2 layerUv, float2 cardUv, float laterSequence, float2 cropPull, ParticleInputs inputs)
                 {
-                    float4 uvs = 0.0;
-                    if (layer < (int)uLayerCount)
+                    float secondBlend = NO_FRAME_BLEND;
+                    [unroll] for (int layer = 1; layer < MAX_LAYERS; ++layer)
                     {
-                        uvs = PlaceOffSheet(layerUv, layer, inputs).xyxy;
-                        if (LayerHasSheet(layer))
+                        float4 uvs = 0.0;
+                        if (layer < (int)uLayerCount)
                         {
-                            SheetFrame frame = FetchSheetFrame(uLayerSheet[layer].xy, laterSequence, LayerSheetRate(layer, inputs));
-                            float4 placed = PlaceInSheet(cardUv, frame.Blend, LayerFrameZoom(layer), uLayerUvScaleOffset[layer]);
-                            placed += CropPullDirection(placed) * cropPull.xyxy;
-                            uvs = ResolveInTiles(frame, placed);
-                            if (layer == 1) secondBlend = frame.Blend;
+                            uvs = PlaceOffSheet(layerUv, layer, inputs).xyxy;
+                            if (LayerHasSheet(layer))
+                            {
+                                SheetFrame frame = FetchSheetFrame(uLayerSheet[layer].xy, laterSequence, LayerSheetRate(layer, inputs));
+                                float4 placed = PlaceInSheet(cardUv, frame.Blend, LayerFrameZoom(layer), uLayerUvScaleOffset[layer]);
+                                placed += CropPullDirection(placed) * cropPull.xyxy;
+                                uvs = ResolveInTiles(frame, placed);
+                                if (layer == 1) secondBlend = frame.Blend;
+                            }
                         }
+                        o.layerUv[layer - 1] = uvs;
                     }
-                    o.layerUv[layer - 1] = uvs;
+                    return secondBlend;
                 }
-                return secondBlend;
-            }
+            #endif
 
             float4 CardColor(float2 corner)
             {
@@ -450,7 +473,7 @@ Shader "Fbt/ParticleSpritecard"
                 center = IN.positionW.xyz + IN.axisV.xyz * corner.y;
                 radius = isHead ? IN.axisU.w : IN.axisV.w;
             #else
-                center = IN.position - IN.axisU.xyz * IN.texcoord3.w;
+                center = IN.position;
                 radius = IN.texcoord3.w;
             #endif
             }
@@ -462,7 +485,9 @@ Shader "Fbt/ParticleSpritecard"
             #else
                 float weight = uAlphaReference > 0.5 ? 1.0 : radius;
                 o.texCoords.xz *= weight;
-                [unroll] for (int layer = 0; layer < MAX_LAYERS - 1; ++layer) o.layerUv[layer].xz *= weight;
+                #if !defined(SIMPLE_CARD)
+                    [unroll] for (int layer = 0; layer < MAX_LAYERS - 1; ++layer) o.layerUv[layer].xz *= weight;
+                #endif
                 return weight;
             #endif
             }
@@ -493,15 +518,17 @@ Shader "Fbt/ParticleSpritecard"
             #endif
             }
 
-            float2 CroppedCardUv(float2 corner, float2 cardUv, float2 cropPull)
-            {
-            #if S_PARTICLE_INSTANCED == 1
-                float2 c = corner * (1.0 - cropPull * 2.0);
-                return float2((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
-            #else
-                return cardUv;
+            #if !defined(SIMPLE_CARD)
+                float2 CroppedCardUv(float2 corner, float2 cardUv, float2 cropPull)
+                {
+                #if S_PARTICLE_INSTANCED == 1
+                    float2 c = corner * (1.0 - cropPull * 2.0);
+                    return float2((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
+                #else
+                    return cardUv;
+                #endif
+                }
             #endif
-            }
 
             float4 ProjectCard(float3 positionWs)
             {
@@ -525,27 +552,28 @@ Shader "Fbt/ParticleSpritecard"
             void LoadRecord(uint vertexId)
             {
                 uint recordBase = (uint)_RecordBase;
+                uint corner = vertexId & 3u;
+                uint quadIdx = vertexId >> 2;
             #if S_PARTICLE_INSTANCED
-                // Six vertices per instance over VRF's four-vertex strip: (0,1,2) (2,1,3).
-                static const uint strip[6] = { 0, 1, 2, 2, 1, 3 };
-                uint corner = strip[vertexId % 6];
-                IN.corner = float2(float(corner / 2) * 2.0 - 1.0, 1.0 - float(corner % 2) * 2.0);
+                IN.corner = float2(float(corner >> 1) * 2.0 - 1.0, 1.0 - float(corner & 1u) * 2.0);
                 #if S_PARTICLE_INSTANCED == 1
-                    CardInstance r = _Records[recordBase + vertexId / 6];
+                    CardInstance r = _Records[recordBase + quadIdx];
                     IN.position = r.Position; IN.axisU = float4(r.AxisU, 0); IN.axisV = float4(r.AxisV, 0); IN.color = r.Color;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.texcoord3 = r.RotationRadius; IN.normal = r.FacingAxis;
                 #else
-                    TrailInstance r = _Records[recordBase + vertexId / 6];
+                    TrailInstance r = _Records[recordBase + quadIdx];
                     IN.positionW = r.CenterTailAlpha; IN.color = r.ColorHead; IN.trailUvCrop = r.UvCrop; IN.axisU = r.AxisU; IN.axisV = r.AxisV;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.normal = r.FacingAxis;
                 #endif
             #else
-                // VRF's shared quad indices: (0,1,2) (0,2,3).
-                static const uint quad[6] = { 0, 1, 2, 0, 2, 3 };
-                RopeVertex r = _Records[recordBase + (vertexId / 6) * 4 + quad[vertexId % 6]];
-                IN.position = r.Position; IN.color = r.Color; IN.sheetInputs = r.SheetInputs; IN.texcoord1 = r.CornerV;
-                IN.texcoord3 = r.RotationRadius; IN.axisU = float4(r.WidthAxis, 0); IN.normal = r.FacingAxis; IN.segmentAlphaRadius = r.SegmentAlphaRadius;
-                IN.corner = r.CornerV.xy;
+                // 2 centerline samples per quad: sample 0 = start (corner 0, 2), sample 1 = end (corner 1, 3); side = -1 (0,1) or +1 (2,3).
+                RopeVertex r = _Records[recordBase + quadIdx * 2u + (corner & 1u)];
+                float side = corner >= 2u ? 1.0 : -1.0;
+                IN.position = r.Position; IN.color = r.Color; IN.sheetInputs = r.SheetInputs;
+                IN.texcoord1 = float3(side, r.CornerV.y, r.CornerV.z);
+                IN.texcoord3 = r.RotationRadius; IN.axisU = float4(r.WidthAxis * side, 0);
+                IN.normal = r.FacingAxis; IN.segmentAlphaRadius = r.SegmentAlphaRadius;
+                IN.corner = float2(side, r.CornerV.y);
             #endif
             }
 
@@ -559,6 +587,22 @@ Shader "Fbt/ParticleSpritecard"
                 float2 sequences = PlayedSequences();
                 float2 layerUv = SheetlessCardUv(cardUv);
                 ParticleInputs inputs = GetParticleInputs();
+            #if defined(SIMPLE_CARD)
+                o.layerControls0 = LayerControls(0, inputs);
+                float firstSheetRate = LayerSheetRate(0, inputs);
+                FirstLayer first = PlaceFirstLayer(layerUv, cardUv, sequences.x, firstSheetRate, inputs);
+                o.texCoords = first.Uvs;
+                o.frameBlend = first.Blend;
+                float4 color = CardColor(corner);
+                float3 center; float radius;
+                CardCenterAndRadius(corner, center, radius);
+                o.uvWeight = WeightRibbonUvs(o, radius);
+                color = FadeCard(color, center, radius);
+                float3 positionWs = CardWorldPosition(corner, center, radius, color.a, first.CropPull);
+                o.color = color;
+                o.positionCS = ProjectCard(positionWs);
+                return o;
+            #else
                 [unroll] for (int layer = 0; layer < MAX_LAYERS; ++layer)
                     o.layerControls[layer] = layer < (int)uLayerCount ? LayerControls(layer, inputs) : 0.0;
                 float firstSheetRate = LayerSheetRate(0, inputs);
@@ -577,10 +621,11 @@ Shader "Fbt/ParticleSpritecard"
                 o.cardUvWeight.xy = CroppedCardUv(corner, cardUv, first.CropPull);
                 o.color = color;
                 o.positionCS = ProjectCard(positionWs);
-                o.fragPositionFog = float4(positionWs, ComputeFogFactor(o.positionCS.z));
+                o.fragPosition = positionWs;
                 // Lighting: VRF lights each vertex with the scene; here every particle takes VRF's light without
                 // a map (ambient 1, no sun), so the diffuse amount scales the colour as a plain factor.
                 return o;
+            #endif
             }
 
             // ======================= Fragment stage =======================
@@ -602,18 +647,18 @@ Shader "Fbt/ParticleSpritecard"
                     // Source 2 sprite sheets cap NumMipLevels at 1-3 so tile interiors/neighbours never bleed across mip levels.
                     if (uLayerClamp[layer] > 0.5)
                     {
-                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_clamp_aniso16, unityUv), 2.0);
-                        c = t.SampleLevel(sampler_trilinear_clamp_aniso16, unityUv, lod);
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_clamp_aniso4, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_clamp_aniso4, unityUv, lod);
                     }
                     else
                     {
-                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_repeat_aniso16, unityUv), 2.0);
-                        c = t.SampleLevel(sampler_trilinear_repeat_aniso16, unityUv, lod);
+                        float lod = min(t.CalculateLevelOfDetail(sampler_trilinear_repeat_aniso4, unityUv), 2.0);
+                        c = t.SampleLevel(sampler_trilinear_repeat_aniso4, unityUv, lod);
                     }
                 }
                 else
                 {
-                    c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp_aniso16, unityUv) : t.Sample(sampler_trilinear_repeat_aniso16, unityUv);
+                    c = uLayerClamp[layer] > 0.5 ? t.Sample(sampler_trilinear_clamp_aniso4, unityUv) : t.Sample(sampler_trilinear_repeat_aniso4, unityUv);
                 }
                 // Textures are imported sRGB; a layer VRF reads as stored is re-encoded.
                 if (uLayerRaw[layer] > 0.5) c.rgb = SrgbLinearToGamma(c.rgb);
@@ -622,11 +667,15 @@ Shader "Fbt/ParticleSpritecard"
 
             float4 SampleLayer(int layer, float2 uv)
             {
+            #if defined(SIMPLE_CARD)
+                return SampleTexture(uTexture, 0, uv);
+            #else
                 if (layer == 1) return SampleTexture(uTextureLayer1, 1, uv);
                 if (layer == 2) return SampleTexture(uTextureLayer2, 2, uv);
                 if (layer == 3) return SampleTexture(uTextureLayer3, 3, uv);
                 if (layer == 4) return SampleTexture(uTextureLayer4, 4, uv);
                 return SampleTexture(uTexture, 0, uv);
+            #endif
             }
 
             float4 ApplyChannelMask(float4 accum, float4 layer, int maskMode, float sub)
@@ -665,82 +714,84 @@ Shader "Fbt/ParticleSpritecard"
                 return accum * masked;
             }
 
-            float4 ZoomSample(int layer, float2 uv, float rate)
-            {
-                float phase = frac(rate);
-                float eased = phase / (-0.4 * (1.0 - phase) + 1.0);
-                float2 c = uv - 0.5;
-                float4 wide = SampleLayer(layer, c * lerp(4.0, 1.0, eased) + 0.5);
-                float4 tight = SampleLayer(layer, c * lerp(1.0, 0.0625, eased) + 0.5);
-                return lerp(tight, wide, eased * eased);
-            }
-
-            float4 DistortPrevious(int previousLayer, float4 source, float2 previousUv, float strength)
-            {
-                float2 offset = (SrgbLinearToGamma(source.rgb).xy - 0.5) * 2.0;
-                return SampleLayer(previousLayer, previousUv - offset * (strength * 0.125 * source.a));
-            }
-
-            float4 SampleGradientRamp(int layer, float4 previous, int maskMode, float4 controls)
-            {
-                float2 flags = MASK_RAMP_FLAGS[maskMode];
-                float4 source = lerp(lerp(float4(previous.rgb * previous.aaa, 1.0), previous, flags.x), previous.aaaa, flags.y);
-                float luma = GetLuma(SrgbLinearToGamma(source.rgb));
-                float4 ramp = SampleLayer(layer, float2((luma + controls.x) * controls.z, controls.y));
-                return lerp(float4(ramp.rgb, previous.a), float4(ramp.rgb, dot(ramp.rgb, LUMA_601)), flags.y);
-            }
-
-            float3 ApplyHsvShift(float3 sourceColor)
-            {
-                float overbright = max(Max3(sourceColor), 1.0);
-                float3 rgb = saturate(sourceColor / overbright);
-                float valueMax = Max3(rgb);
-                float chroma = valueMax - Min3(rgb);
-                float3 hsv = float3(0.0, 0.0, valueMax);
-                if (chroma != 0.0)
+            #if !defined(SIMPLE_CARD)
+                float4 ZoomSample(int layer, float2 uv, float rate)
                 {
-                    float3 distance = (valueMax - rgb) / chroma;
-                    float3 delta = distance - distance.zxy;
-                    if (rgb.r >= valueMax) hsv = float3(delta.z, chroma / valueMax, valueMax);
-                    else if (rgb.g >= valueMax) hsv = float3(delta.x + 2.0, chroma / valueMax, valueMax);
-                    else hsv = float3(delta.y + 4.0, chroma / valueMax, valueMax);
-                    hsv.x = frac(hsv.x * (1.0 / 6.0));
+                    float phase = frac(rate);
+                    float eased = phase / (-0.4 * (1.0 - phase) + 1.0);
+                    float2 c = uv - 0.5;
+                    float4 wide = SampleLayer(layer, c * lerp(4.0, 1.0, eased) + 0.5);
+                    float4 tight = SampleLayer(layer, c * lerp(1.0, 0.0625, eased) + 0.5);
+                    return lerp(tight, wide, eased * eased);
                 }
-                float hue = frac(hsv.x + uHsvShift.x);
-                float2 satVal = saturate(hsv.yz * uHsvShift.yz);
-                if (satVal.x == 0.0) return satVal.y * overbright;
-                float sector = hue * 6.0;
-                float index = floor(sector);
-                float f = sector - index;
-                float p = satVal.y * (1.0 - satVal.x);
-                float q = satVal.y * (1.0 - satVal.x * f);
-                float t = satVal.y * (1.0 - satVal.x * (1.0 - f));
-                if (index == 0.0) return float3(satVal.y, t, p) * overbright;
-                if (index == 1.0) return float3(q, satVal.y, p) * overbright;
-                if (index == 2.0) return float3(p, satVal.y, t) * overbright;
-                if (index == 3.0) return float3(p, q, satVal.y) * overbright;
-                if (index == 4.0) return float3(t, p, satVal.y) * overbright;
-                return float3(satVal.y, p, q) * overbright;
-            }
 
-            float4 LayerUvs(Varyings i, int layer)
-            {
-                float4 uvs = layer == 0 ? i.texCoords : i.layerUv[clamp(layer - 1, 0, 3)];
-                uvs.xz /= i.cardUvWeight.z;
-                return uvs;
-            }
+                float4 DistortPrevious(int previousLayer, float4 source, float2 previousUv, float strength)
+                {
+                    float2 offset = (SrgbLinearToGamma(source.rgb).xy - 0.5) * 2.0;
+                    return SampleLayer(previousLayer, previousUv - offset * (strength * 0.125 * source.a));
+                }
 
-            float LayerFrameBlend(Varyings i, int layer) { return layer == 0 ? i.frameBlendAlphaRef.x : layer == 1 ? i.frameBlendAlphaRef.y : NO_FRAME_BLEND; }
+                float4 SampleGradientRamp(int layer, float4 previous, int maskMode, float4 controls)
+                {
+                    float2 flags = MASK_RAMP_FLAGS[maskMode];
+                    float4 source = lerp(lerp(float4(previous.rgb * previous.aaa, 1.0), previous, flags.x), previous.aaaa, flags.y);
+                    float luma = GetLuma(SrgbLinearToGamma(source.rgb));
+                    float4 ramp = SampleLayer(layer, float2((luma + controls.x) * controls.z, controls.y));
+                    return lerp(float4(ramp.rgb, previous.a), float4(ramp.rgb, dot(ramp.rgb, LUMA_601)), flags.y);
+                }
 
-            float RampAcross(float distance, float width) { return width > 0.0 ? saturate(distance / width) : float(distance > 0.0); }
+                float3 ApplyHsvShift(float3 sourceColor)
+                {
+                    float overbright = max(Max3(sourceColor), 1.0);
+                    float3 rgb = saturate(sourceColor / overbright);
+                    float valueMax = Max3(rgb);
+                    float chroma = valueMax - Min3(rgb);
+                    float3 hsv = float3(0.0, 0.0, valueMax);
+                    if (chroma != 0.0)
+                    {
+                        float3 distance = (valueMax - rgb) / chroma;
+                        float3 delta = distance - distance.zxy;
+                        if (rgb.r >= valueMax) hsv = float3(delta.z, chroma / valueMax, valueMax);
+                        else if (rgb.g >= valueMax) hsv = float3(delta.x + 2.0, chroma / valueMax, valueMax);
+                        else hsv = float3(delta.y + 4.0, chroma / valueMax, valueMax);
+                        hsv.x = frac(hsv.x * (1.0 / 6.0));
+                    }
+                    float hue = frac(hsv.x + uHsvShift.x);
+                    float2 satVal = saturate(hsv.yz * uHsvShift.yz);
+                    if (satVal.x == 0.0) return satVal.y * overbright;
+                    float sector = hue * 6.0;
+                    float index = floor(sector);
+                    float f = sector - index;
+                    float p = satVal.y * (1.0 - satVal.x);
+                    float q = satVal.y * (1.0 - satVal.x * f);
+                    float t = satVal.y * (1.0 - satVal.x * (1.0 - f));
+                    if (index == 0.0) return float3(satVal.y, t, p) * overbright;
+                    if (index == 1.0) return float3(q, satVal.y, p) * overbright;
+                    if (index == 2.0) return float3(p, satVal.y, t) * overbright;
+                    if (index == 3.0) return float3(p, q, satVal.y) * overbright;
+                    if (index == 4.0) return float3(t, p, satVal.y) * overbright;
+                    return float3(satVal.y, p, q) * overbright;
+                }
 
-            float AlphaReference(Varyings i, float textureAlpha, float vertexAlpha)
-            {
-                float threshold = i.frameBlendAlphaRef.z, window = i.frameBlendAlphaRef.w;
-                float band = min(RampAcross(textureAlpha - threshold, uAlphaReferenceSoftness.y),
-                                 RampAcross(threshold + window - textureAlpha, uAlphaReferenceSoftness.x));
-                return max(uAlphaReferenceOpaque.x, textureAlpha) * band * max(uAlphaReferenceOpaque.y, vertexAlpha);
-            }
+                float4 LayerUvs(Varyings i, int layer)
+                {
+                    float4 uvs = layer == 0 ? i.texCoords : i.layerUv[clamp(layer - 1, 0, 3)];
+                    uvs.xz /= i.cardUvWeight.z;
+                    return uvs;
+                }
+
+                float LayerFrameBlend(Varyings i, int layer) { return layer == 0 ? i.frameBlendAlphaRef.x : layer == 1 ? i.frameBlendAlphaRef.y : NO_FRAME_BLEND; }
+
+                float RampAcross(float distance, float width) { return width > 0.0 ? saturate(distance / width) : float(distance > 0.0); }
+
+                float AlphaReference(Varyings i, float textureAlpha, float vertexAlpha)
+                {
+                    float threshold = i.frameBlendAlphaRef.z, window = i.frameBlendAlphaRef.w;
+                    float band = min(RampAcross(textureAlpha - threshold, uAlphaReferenceSoftness.y),
+                                     RampAcross(threshold + window - textureAlpha, uAlphaReferenceSoftness.x));
+                    return max(uAlphaReferenceOpaque.x, textureAlpha) * band * max(uAlphaReferenceOpaque.y, vertexAlpha);
+                }
+            #endif
 
             float4 SampleFrames(int layer, float2 uv, float2 uvNext, float frameBlend)
             {
@@ -770,97 +821,104 @@ Shader "Fbt/ParticleSpritecard"
                 return uClampLayers > 0.5 ? saturate(faded) : max(faded, 0.0);
             }
 
-            float4 CompositeLayers(Varyings i)
-            {
-                float4 accum = 1.0;
-                float2 previousUv = LayerUvs(i, 0).xy;
-                int previousLayer = 0;
-                // shortcut: no motion vector sheets (MotionFlows is zero), as no effect here has one.
-                [unroll] for (int l = 0; l < MAX_LAYERS; ++l)
+            #if !defined(SIMPLE_CARD)
+                float4 CompositeLayers(Varyings i)
                 {
-                    if (l >= (int)uLayerCount) break;
-                    int effectMode = I(uLayerEffectMode[l]);
-                    float4 uvs = LayerUvs(i, l);
-                    float2 layerUv = uvs.xy, layerUvNext = uvs.zw;
-                    float frameBlend = max(LayerFrameBlend(i, l), 0.0);
-                    float4 layer = SampleFrames(l, layerUv, layerUvNext, frameBlend);
-                    float4 controls = i.layerControls[l];
-                    bool distorts = effectMode == 3 || effectMode == 4;
-                    if (effectMode == 1 || effectMode == 4) layer = ZoomSample(l, layerUv, uLayerZoomScale[l] * controls.x);
-                    if (distorts) layer = DistortPrevious(previousLayer, layer, previousUv, uLayerDistortion[l] * controls.y);
-                    previousUv = layerUv;
-                    previousLayer = l;
-                    int maskMode = I(uLayerChannels[l]);
-                    float blendWeight = distorts ? 1.0 : controls.y;
-                    if (effectMode == 2)
+                    float4 accum = 1.0;
+                    float2 previousUv = LayerUvs(i, 0).xy;
+                    int previousLayer = 0;
+                    // shortcut: no motion vector sheets (MotionFlows is zero), as no effect here has one.
+                    [unroll] for (int l = 0; l < MAX_LAYERS; ++l)
                     {
-                        layer = SampleGradientRamp(l, l == 0 ? layer : accum, maskMode, controls);
-                        blendWeight = controls.w;
+                        if (l >= (int)uLayerCount) break;
+                        int effectMode = I(uLayerEffectMode[l]);
+                        float4 uvs = LayerUvs(i, l);
+                        float2 layerUv = uvs.xy, layerUvNext = uvs.zw;
+                        float frameBlend = max(LayerFrameBlend(i, l), 0.0);
+                        float4 layer = 0.0;
+                        if (effectMode != 1 && effectMode != 4 && !(effectMode == 2 && l > 0))
+                            layer = SampleFrames(l, layerUv, layerUvNext, frameBlend);
+                        float4 controls = i.layerControls[l];
+                        bool distorts = effectMode == 3 || effectMode == 4;
+                        if (effectMode == 1 || effectMode == 4) layer = ZoomSample(l, layerUv, uLayerZoomScale[l] * controls.x);
+                        if (distorts) layer = DistortPrevious(previousLayer, layer, previousUv, uLayerDistortion[l] * controls.y);
+                        previousUv = layerUv;
+                        previousLayer = l;
+                        int maskMode = I(uLayerChannels[l]);
+                        float blendWeight = distorts ? 1.0 : controls.y;
+                        if (effectMode == 2)
+                        {
+                            layer = SampleGradientRamp(l, l == 0 ? layer : accum, maskMode, controls);
+                            blendWeight = controls.w;
+                        }
+                        accum = FoldLayer(accum, layer, l, blendWeight);
                     }
-                    accum = FoldLayer(accum, layer, l, blendWeight);
+                    return accum;
                 }
-                return accum;
-            }
 
-            float2 ScreenUv(float4 positionCS) { return positionCS.xy / _ScaledScreenParams.xy; }
+                float2 ScreenUv(float4 positionCS) { return positionCS.xy / _ScaledScreenParams.xy; }
 
-            float3 SampleRefraction(float4 positionCS, float4 texel)
-            {
-                float2 pixelSize = _CameraOpaqueTexture_TexelSize.xy;
-                float2 offset = (texel.xy - 0.5) * 2.0 * (uRefractAmount * texel.a);
-                // VRF's offset is in GL screen space (v up); screen uv runs down on D3D unless the target is flipped.
-                #if UNITY_UV_STARTS_AT_TOP
-                    if (_ProjectionParams.x > 0.0) offset.y = -offset.y;
+                float3 SampleRefraction(float4 positionCS, float4 texel)
+                {
+                    float2 pixelSize = _CameraOpaqueTexture_TexelSize.xy;
+                    float2 offset = (texel.xy - 0.5) * 2.0 * (uRefractAmount * texel.a);
+                    // VRF's offset is in GL screen space (v up); screen uv runs down on D3D unless the target is flipped.
+                    #if UNITY_UV_STARTS_AT_TOP
+                        if (_ProjectionParams.x > 0.0) offset.y = -offset.y;
+                    #endif
+                    float2 uv = ScreenUv(positionCS) - offset;
+                    int radius = I(uRefractBlurRadius);
+                    if (radius <= 0) return SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv, 0).rgb;
+                    float2 stepUv = pixelSize * max(1.0, uRefractBlurRadius * 0.75);
+                    bool isBox = uRefractBlurBox > 0.5;
+                    float wCorner = isBox ? (1.0 / 9.0) : (1.0 / 16.0);
+                    float wEdge   = isBox ? (1.0 / 9.0) : (2.0 / 16.0);
+                    float wCenter = isBox ? (1.0 / 9.0) : (4.0 / 16.0);
+                    float3 sum = SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv, 0).rgb * wCenter;
+                    sum += (SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2(-stepUv.x, 0.0), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2( stepUv.x, 0.0), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2(0.0, -stepUv.y), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2(0.0,  stepUv.y), 0).rgb) * wEdge;
+                    sum += (SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2(-stepUv.x, -stepUv.y), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2( stepUv.x, -stepUv.y), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2(-stepUv.x,  stepUv.y), 0).rgb
+                          + SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + float2( stepUv.x,  stepUv.y), 0).rgb) * wCorner;
+                    return sum;
+                }
+
+                void ApplyOutline(float rawAlpha, inout float3 color, inout float alpha)
+                {
+                    if (uAlphaReference > 0.5 || uOutline < 0.5 || rawAlpha < uOutlineRanges.x || rawAlpha > uOutlineRanges.w) return;
+                    float ramp = rawAlpha <= uOutlineRanges.z ? smoothstep(uOutlineRanges.x, uOutlineRanges.z, rawAlpha)
+                        : 1.0 - smoothstep(uOutlineRanges.y, uOutlineRanges.w, rawAlpha);
+                    color = lerp(color, uOutlineColor.rgb, ramp);
+                    alpha = lerp(alpha, uOutlineColor.a, ramp);
+                }
+
+                float ApplyAlphaRemap(Varyings i, float alpha)
+                {
+                    alpha = alpha * uAlphaRemap.x + uAlphaRemap.y;
+                    if (uBlendFrames > 0.5) alpha = saturate(alpha);
+                    return uAlphaReference > 0.5 ? AlphaReference(i, alpha, i.color.a) : alpha * i.color.a;
+                }
+
+                float ApplyFeathering(Varyings i, float alpha)
+                {
+                    if (uFeathering < 0.5) return alpha;
+                    float2 uv = ScreenUv(i.positionCS);
+                    float depth = SampleSceneDepth(uv);
+                #if !defined(UNITY_REVERSED_Z)
+                    depth = depth * 2.0 - 1.0;
                 #endif
-                float2 uv = ScreenUv(positionCS) - offset;
-                int radius = I(uRefractBlurRadius);
-                if (radius <= 0) return SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv, 0).rgb;
-                float sigma = radius * 0.5;
-                float3 sum = 0.0; float weights = 0.0;
-                for (int y = -radius; y <= radius; ++y)
-                    for (int x = -radius; x <= radius; ++x)
-                    {
-                        float2 o = float2(x, y);
-                        float2 n = o / radius;
-                        float weight = uRefractBlurBox > 0.5 ? 1.0 : exp(-dot(n, n) / (2.0 * sigma * sigma));
-                        sum += SAMPLE_TEXTURE2D_X_LOD(_CameraOpaqueTexture, sampler_CameraOpaqueTexture, uv + o * pixelSize, 0).rgb * weight;
-                        weights += weight;
-                    }
-                return sum / weights;
-            }
-
-            void ApplyOutline(float rawAlpha, inout float3 color, inout float alpha)
-            {
-                if (uAlphaReference > 0.5 || uOutline < 0.5 || rawAlpha < uOutlineRanges.x || rawAlpha > uOutlineRanges.w) return;
-                float ramp = rawAlpha <= uOutlineRanges.z ? smoothstep(uOutlineRanges.x, uOutlineRanges.z, rawAlpha)
-                    : 1.0 - smoothstep(uOutlineRanges.y, uOutlineRanges.w, rawAlpha);
-                color = lerp(color, uOutlineColor.rgb, ramp);
-                alpha = lerp(alpha, uOutlineColor.a, ramp);
-            }
-
-            float ApplyAlphaRemap(Varyings i, float alpha)
-            {
-                alpha = alpha * uAlphaRemap.x + uAlphaRemap.y;
-                if (uBlendFrames > 0.5) alpha = saturate(alpha);
-                return uAlphaReference > 0.5 ? AlphaReference(i, alpha, i.color.a) : alpha * i.color.a;
-            }
-
-            float ApplyFeathering(Varyings i, float alpha)
-            {
-                if (uFeathering < 0.5) return alpha;
-                float2 uv = ScreenUv(i.positionCS);
-                float depth = SampleSceneDepth(uv);
-            #if !defined(UNITY_REVERSED_Z)
-                depth = depth * 2.0 - 1.0;
+                    float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, depth, UNITY_MATRIX_I_VP));
+                    float spread = 1.0 - alpha, halfWidening = 1.0;
+                    if (uBlendFrames < 0.5) { spread += length(i.cardUvWeight.xy * 2.0 - 1.0); halfWidening = 0.5; }
+                    float offset = spread * (uFeatheringRange.y * uFeatheringFilter * halfWidening);
+                    float pastMin = distance(i.fragPosition, scenePosition) - offset - uFeatheringRange.x;
+                    float range = uFeatheringRange.y - uFeatheringRange.x;
+                    return alpha * (range != 0.0 ? saturate(pastMin / range) : float(pastMin > 0.0));
+                }
             #endif
-                float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, depth, UNITY_MATRIX_I_VP));
-                float spread = 1.0 - alpha, halfWidening = 1.0;
-                if (uBlendFrames < 0.5) { spread += length(i.cardUvWeight.xy * 2.0 - 1.0); halfWidening = 0.5; }
-                float offset = spread * (uFeatheringRange.y * uFeatheringFilter * halfWidening);
-                float pastMin = distance(i.fragPositionFog.xyz, scenePosition) - offset - uFeatheringRange.x;
-                float range = uFeatheringRange.y - uFeatheringRange.x;
-                return alpha * (range != 0.0 ? saturate(pastMin / range) : float(pastMin > 0.0));
-            }
 
             float4 Modulate2xOutput(Varyings i, float3 color, float alpha)
             {
@@ -868,7 +926,7 @@ Shader "Fbt/ParticleSpritecard"
                 return float4(saturate(c), alpha);
             }
 
-            float3 ShadeColor(Varyings i, float3 color, float blendAlphaFactor)
+            float3 ShadeColor(float3 color)
             {
                 float3 litColor = color * uSelfIllumAmount;
                 // VRF's light without a map: ambient 1, no sun, per particle or per pixel alike.
@@ -876,13 +934,6 @@ Shader "Fbt/ParticleSpritecard"
                 float3 shaded = uOverbrightFactor * litColor;
                 shaded *= uAddSelfAmount;
                 if (uSaturateColor > 0.5) shaded = saturate(shaded);
-                if (uFogParticles > 0.5)
-                {
-                    // ApplyFog is affine in the colour: fogging black gives the fog term, white minus black the scale.
-                    float3 fogBlack = MixFog(0.0, i.fragPositionFog.w);
-                    float3 fogWhite = MixFog(1.0, i.fragPositionFog.w);
-                    shaded = shaded * saturate(fogWhite.g - fogBlack.g) + fogBlack * blendAlphaFactor;
-                }
                 return shaded;
             }
 
@@ -892,26 +943,60 @@ Shader "Fbt/ParticleSpritecard"
                 return float4(color * alpha, alpha * blendAlphaFactor);
             }
 
-            float4 frag(Varyings i) : SV_Target
-            {
-                float4 composite = CompositeLayers(i);
-                float3 cardColor = uRefract > 0.5 ? SampleRefraction(i.positionCS, composite) : composite.rgb;
-                float3 finalColor = i.color.rgb * cardColor;
-                if (any(uHsvShift.xyz != float3(0.0, 1.0, 1.0))) finalColor = ApplyHsvShift(finalColor);
-                float rawAlpha = composite.a;
-                float alpha = rawAlpha;
-                if (uAlphaReference < 0.5 && uEdgeSoftness.x < uEdgeSoftness.y) alpha = smoothstep(uEdgeSoftness.x, uEdgeSoftness.y, rawAlpha);
-                ApplyOutline(rawAlpha, finalColor, alpha);
-                finalColor = lerp(finalColor, GetLuma(finalColor), uDesaturation);
-                alpha = ApplyAlphaRemap(i, alpha);
-                alpha = ApplyFeathering(i, alpha);
-                if (uRefract > 0.5 && uRefractSolid > 0.5) alpha = saturate(alpha * 128.0);
-                int mode = clamp(I(uBlendMode), 0, 6);
-                float blendAlphaFactor = OUTPUT_BLEND_MODE_ALPHA_FACTOR[mode];
-                if (mode == BLEND_MODE_MOD2X) return Modulate2xOutput(i, finalColor, alpha);
-                finalColor = ShadeColor(i, finalColor, blendAlphaFactor);
-                return BlendedOutput(finalColor, alpha, blendAlphaFactor);
-            }
+            #if defined(SIMPLE_CARD)
+                float4 frag(Varyings i) : SV_Target
+                {
+                    float4 uvs = i.texCoords;
+                    uvs.xz /= i.uvWeight;
+                    float4 layer0 = SampleFrames(0, uvs.xy, uvs.zw, max(i.frameBlend, 0.0));
+                    float4 composite = FoldLayer(1.0, layer0, 0, i.layerControls0.y);
+                    float alpha = composite.a * uAlphaRemap.x + uAlphaRemap.y;
+                    if (uBlendFrames > 0.5) alpha = saturate(alpha);
+                    alpha *= i.color.a;
+                    int mode = clamp(I(uBlendMode), 0, 6);
+                    float blendAlphaFactor = OUTPUT_BLEND_MODE_ALPHA_FACTOR[mode];
+                    if ((blendAlphaFactor >= 0.0 || uUnsignedBlendAlpha < 0.5) && alpha <= 0.001) discard;
+                    float3 finalColor = i.color.rgb * composite.rgb;
+                    finalColor = lerp(finalColor, GetLuma(finalColor), uDesaturation);
+                    if (mode == BLEND_MODE_MOD2X) return Modulate2xOutput(i, finalColor, alpha);
+                    finalColor = ShadeColor(finalColor);
+                    return BlendedOutput(finalColor, alpha, blendAlphaFactor);
+                }
+            #else
+                float4 frag(Varyings i) : SV_Target
+                {
+                    float4 composite = CompositeLayers(i);
+                    float rawAlpha = composite.a;
+                    float alpha = rawAlpha;
+                    if (uAlphaReference < 0.5 && uEdgeSoftness.x < uEdgeSoftness.y) alpha = smoothstep(uEdgeSoftness.x, uEdgeSoftness.y, rawAlpha);
+                    int mode = clamp(I(uBlendMode), 0, 6);
+                    float blendAlphaFactor = OUTPUT_BLEND_MODE_ALPHA_FACTOR[mode];
+                    float3 finalColor;
+                    if (uOutline < 0.5)
+                    {
+                        alpha = ApplyAlphaRemap(i, alpha);
+                        if ((blendAlphaFactor >= 0.0 || uUnsignedBlendAlpha < 0.5) && alpha <= ((uRefract > 0.5 && uRefractSolid > 0.5) ? 1e-5 : 0.001)) discard;
+                        float3 cardColor = uRefract > 0.5 ? SampleRefraction(i.positionCS, composite) : composite.rgb;
+                        finalColor = i.color.rgb * cardColor;
+                        if (any(uHsvShift.xyz != float3(0.0, 1.0, 1.0))) finalColor = ApplyHsvShift(finalColor);
+                        finalColor = lerp(finalColor, GetLuma(finalColor), uDesaturation);
+                    }
+                    else
+                    {
+                        float3 cardColor = uRefract > 0.5 ? SampleRefraction(i.positionCS, composite) : composite.rgb;
+                        finalColor = i.color.rgb * cardColor;
+                        if (any(uHsvShift.xyz != float3(0.0, 1.0, 1.0))) finalColor = ApplyHsvShift(finalColor);
+                        ApplyOutline(rawAlpha, finalColor, alpha);
+                        finalColor = lerp(finalColor, GetLuma(finalColor), uDesaturation);
+                        alpha = ApplyAlphaRemap(i, alpha);
+                    }
+                    alpha = ApplyFeathering(i, alpha);
+                    if (uRefract > 0.5 && uRefractSolid > 0.5) alpha = saturate(alpha * 128.0);
+                    if (mode == BLEND_MODE_MOD2X) return Modulate2xOutput(i, finalColor, alpha);
+                    finalColor = ShadeColor(finalColor);
+                    return BlendedOutput(finalColor, alpha, blendAlphaFactor);
+                }
+            #endif
             ENDHLSL
         }
     }

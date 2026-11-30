@@ -59,6 +59,7 @@ namespace Fbt.View
         };
 
         public static readonly InputBind DefaultAttackMoveBind = InputBind.FromKey(Key.A);
+        public static readonly InputBind DefaultStopBind = InputBind.FromKey(Key.S);
         public static readonly InputBind DefaultCameraCenterBind = InputBind.FromKey(Key.Space);
         public static readonly InputBind DefaultCameraToggleBind = InputBind.FromKey(Key.Y);
         public static readonly InputBind DefaultMatchMenuBind = InputBind.FromKey(Key.F10);
@@ -82,6 +83,7 @@ namespace Fbt.View
         const string KeySlotBindStrPrefix = "Fbt.BindStr.Slot";
         const string KeySlotCastPrefix = "Fbt.CastMode.Slot";
         const string KeyAttackMoveStr = "Fbt.BindStr.AttackMove";
+        const string KeyStopStr = "Fbt.Bind.Stop";
         const string KeyCameraCenterStr = "Fbt.BindStr.CameraCenter";
         const string KeyCameraToggleStr = "Fbt.BindStr.CameraToggle";
         const string KeyMatchMenuStr = "Fbt.BindStr.MatchMenu";
@@ -506,7 +508,7 @@ namespace Fbt.View
             set => SetBool(ref postProcessing, value, KeyPostProcessing);
         }
 
-        InputBind attackMoveBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind;
         CastMode attackMoveCastMode;
         bool lastFocused = true;
 

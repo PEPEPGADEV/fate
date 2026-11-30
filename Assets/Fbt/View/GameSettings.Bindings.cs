@@ -32,6 +32,7 @@ namespace Fbt.View
         public InputBind GetActionBind(ActionBinding action) => action switch
         {
             ActionBinding.AttackMove => attackMoveBind,
+            ActionBinding.Stop => stopBind,
             ActionBinding.CameraCenter => cameraCenterBind,
             ActionBinding.CameraToggle => cameraToggleBind,
             ActionBinding.MatchMenu => matchMenuBind,
@@ -118,6 +119,7 @@ namespace Fbt.View
         public static string GetActionLabel(ActionBinding action) => action switch
         {
             ActionBinding.AttackMove => "Атака-движение / Блинк",
+            ActionBinding.Stop => "Остановка (Stop)",
             ActionBinding.CameraCenter => "Камера на героя",
             ActionBinding.CameraToggle => "Привязка камеры",
             ActionBinding.MatchMenu => "Меню матча",
@@ -217,6 +219,10 @@ namespace Fbt.View
                     attackMoveBind = bind;
                     setString(KeyAttackMoveStr, bind.ToString());
                     setInt(KeyAttackMove, (int)ToLegacyKey(bind));
+                    break;
+                case ActionBinding.Stop:
+                    stopBind = bind;
+                    setString(KeyStopStr, bind.ToString());
                     break;
                 case ActionBinding.CameraCenter:
                     cameraCenterBind = bind;

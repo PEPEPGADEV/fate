@@ -73,7 +73,11 @@ namespace Fbt.Vfx
         readonly Vector3[][] initialVectors = new Vector3[Fields.Count][];
         readonly int[] activeFloats = new int[Fields.Count];
         readonly int[] activeVectors = new int[Fields.Count];
-        int activeFloatCount, activeVectorCount;
+        readonly int[] activeInitialFloats = new int[Fields.Count];
+        readonly int[] activeInitialVectors = new int[Fields.Count];
+        int activeFloatCount, activeVectorCount, activeInitialFloatCount, activeInitialVectorCount;
+        ulong trackedInitialMask = ~0UL;
+        internal void SetTrackedInitialMask(ulong mask) => trackedInitialMask = mask;
         readonly List<int> kills = new List<int>();
         // Four 16-bit bone indices cannot be stored losslessly in a 32-bit float.
         ulong[] boneIndices, initialBoneIndices;
@@ -104,17 +108,29 @@ namespace Fbt.Vfx
             {
                 int f = activeFloats[a];
                 Array.Resize(ref floats[f], next);
+                float c = ConstantFloats[f];
+                if (c != 0f) Array.Fill(floats[f], c, old, next - old);
+            }
+            for (int a = 0; a < activeInitialFloatCount; a++)
+            {
+                int f = activeInitialFloats[a];
                 Array.Resize(ref initialFloats[f], next);
                 float c = ConstantFloats[f];
-                if (c != 0f) { Array.Fill(floats[f], c, old, next - old); Array.Fill(initialFloats[f], c, old, next - old); }
+                if (c != 0f) Array.Fill(initialFloats[f], c, old, next - old);
             }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
                 Array.Resize(ref vectors[f], next);
+                var c = ConstantVectors[f];
+                if (c != Vector3.Zero) Array.Fill(vectors[f], c, old, next - old);
+            }
+            for (int a = 0; a < activeInitialVectorCount; a++)
+            {
+                int f = activeInitialVectors[a];
                 Array.Resize(ref initialVectors[f], next);
                 var c = ConstantVectors[f];
-                if (c != Vector3.Zero) { Array.Fill(vectors[f], c, old, next - old); Array.Fill(initialVectors[f], c, old, next - old); }
+                if (c != Vector3.Zero) Array.Fill(initialVectors[f], c, old, next - old);
             }
             if (boneIndices != null) { Array.Resize(ref boneIndices, next); Array.Fill(boneIndices, ulong.MaxValue, old, next - old); }
             if (initialBoneIndices != null) { Array.Resize(ref initialBoneIndices, next); Array.Fill(initialBoneIndices, ulong.MaxValue, old, next - old); }
@@ -158,6 +174,7 @@ namespace Fbt.Vfx
         public float[] Column(int index) => columns[index].values;
 
         public bool HasField(Field f) => floats[(int)f] != null || vectors[(int)f] != null;
+        public bool HasInitialField(Field f) => initialFloats[(int)f] != null || initialVectors[(int)f] != null;
         public float[] TryFloats(Field f) => floats[(int)f];
         public Vector3[] TryVectors(Field f) => vectors[(int)f];
 
@@ -169,12 +186,17 @@ namespace Fbt.Vfx
             if (Fields.IsVector(f)) throw new ArgumentException($"{f} is a vector field");
             EnsureAllocated();
             arr = new float[allocated];
-            var init = new float[allocated];
             float c = ConstantFloats[idx];
-            if (c != 0f) { Array.Fill(arr, c); Array.Fill(init, c); }
+            if (c != 0f) Array.Fill(arr, c);
             floats[idx] = arr;
-            initialFloats[idx] = init;
             activeFloats[activeFloatCount++] = idx;
+            if ((trackedInitialMask & (1UL << idx)) != 0)
+            {
+                var init = new float[allocated];
+                if (c != 0f) Array.Fill(init, c);
+                initialFloats[idx] = init;
+                activeInitialFloats[activeInitialFloatCount++] = idx;
+            }
             return arr;
         }
 
@@ -186,19 +208,52 @@ namespace Fbt.Vfx
             if (!Fields.IsVector(f)) throw new ArgumentException($"{f} is a scalar field");
             EnsureAllocated();
             arr = new Vector3[allocated];
-            var init = new Vector3[allocated];
             var c = ConstantVectors[idx];
-            if (c != Vector3.Zero) { Array.Fill(arr, c); Array.Fill(init, c); }
+            if (c != Vector3.Zero) Array.Fill(arr, c);
             vectors[idx] = arr;
-            initialVectors[idx] = init;
             activeVectors[activeVectorCount++] = idx;
+            if ((trackedInitialMask & (1UL << idx)) != 0)
+            {
+                var init = new Vector3[allocated];
+                if (c != Vector3.Zero) Array.Fill(init, c);
+                initialVectors[idx] = init;
+                activeInitialVectors[activeInitialVectorCount++] = idx;
+            }
             return arr;
+        }
+
+        float[] EnsureInitialFloat(Field f)
+        {
+            int idx = (int)f;
+            var cur = Floats(f);
+            var init = initialFloats[idx];
+            if (init != null) return init;
+            init = new float[allocated];
+            Array.Copy(cur, init, allocated);
+            initialFloats[idx] = init;
+            trackedInitialMask |= 1UL << idx;
+            activeInitialFloats[activeInitialFloatCount++] = idx;
+            return init;
+        }
+
+        Vector3[] EnsureInitialVector(Field f)
+        {
+            int idx = (int)f;
+            var cur = Vectors(f);
+            var init = initialVectors[idx];
+            if (init != null) return init;
+            init = new Vector3[allocated];
+            Array.Copy(cur, init, allocated);
+            initialVectors[idx] = init;
+            trackedInitialMask |= 1UL << idx;
+            activeInitialVectors[activeInitialVectorCount++] = idx;
+            return init;
         }
 
         public float[] Floats(Field f) => floats[(int)f] ?? EnsureFloat(f);
         public Vector3[] Vectors(Field f) => vectors[(int)f] ?? EnsureVector(f);
-        public float[] InitialFloats(Field f) { int idx = (int)f; if (initialFloats[idx] == null) EnsureFloat(f); return initialFloats[idx]; }
-        public Vector3[] InitialVectors(Field f) { int idx = (int)f; if (initialVectors[idx] == null) EnsureVector(f); return initialVectors[idx]; }
+        public float[] InitialFloats(Field f) => initialFloats[(int)f] ?? EnsureInitialFloat(f);
+        public Vector3[] InitialVectors(Field f) => initialVectors[(int)f] ?? EnsureInitialVector(f);
 
         /// <summary>Adds a particle holding the constants; returns its index or -1 when full.</summary>
         public int Add()
@@ -211,12 +266,22 @@ namespace Fbt.Vfx
             for (int a = 0; a < activeFloatCount; a++)
             {
                 int f = activeFloats[a];
-                floats[f][i] = initialFloats[f][i] = ConstantFloats[f];
+                floats[f][i] = ConstantFloats[f];
+            }
+            for (int a = 0; a < activeInitialFloatCount; a++)
+            {
+                int f = activeInitialFloats[a];
+                initialFloats[f][i] = ConstantFloats[f];
             }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
-                vectors[f][i] = initialVectors[f][i] = ConstantVectors[f];
+                vectors[f][i] = ConstantVectors[f];
+            }
+            for (int a = 0; a < activeInitialVectorCount; a++)
+            {
+                int f = activeInitialVectors[a];
+                initialVectors[f][i] = ConstantVectors[f];
             }
             for (int c = 0; c < columns.Count; c++) columns[c].values[i] = columns[c].initial;
             return i;
@@ -228,14 +293,14 @@ namespace Fbt.Vfx
             int len = Count - first;
             if (len <= 0) return;
             if (boneIndices != null) Array.Copy(boneIndices, first, InitialBoneIndices, first, len);
-            for (int a = 0; a < activeFloatCount; a++)
+            for (int a = 0; a < activeInitialFloatCount; a++)
             {
-                int f = activeFloats[a];
+                int f = activeInitialFloats[a];
                 Array.Copy(floats[f], first, initialFloats[f], first, len);
             }
-            for (int a = 0; a < activeVectorCount; a++)
+            for (int a = 0; a < activeInitialVectorCount; a++)
             {
-                int f = activeVectors[a];
+                int f = activeInitialVectors[a];
                 Array.Copy(vectors[f], first, initialVectors[f], first, len);
             }
         }
@@ -253,10 +318,13 @@ namespace Fbt.Vfx
         }
 
         /// <summary>Removes killed particles, keeping the survivors in order (ropes and trails need it).</summary>
-        public void PruneKilled()
+        public void PruneKilled() => PruneKilled(false);
+
+        /// <summary>Removes killed particles, keeping the survivors in order (ropes and trails need it).</summary>
+        public void PruneKilled(bool alreadySorted)
         {
             if (kills.Count == 0) return;
-            kills.Sort();
+            if (!alreadySorted) kills.Sort();
             int write = 0, read = 0, k = 0;
             while (read < Count)
             {
@@ -301,12 +369,20 @@ namespace Fbt.Vfx
             {
                 int f = activeFloats[a];
                 Array.Copy(floats[f], from, floats[f], to, len);
+            }
+            for (int a = 0; a < activeInitialFloatCount; a++)
+            {
+                int f = activeInitialFloats[a];
                 Array.Copy(initialFloats[f], from, initialFloats[f], to, len);
             }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
                 Array.Copy(vectors[f], from, vectors[f], to, len);
+            }
+            for (int a = 0; a < activeInitialVectorCount; a++)
+            {
+                int f = activeInitialVectors[a];
                 Array.Copy(initialVectors[f], from, initialVectors[f], to, len);
             }
             for (int c = 0; c < columns.Count; c++) Array.Copy(columns[c].values, from, columns[c].values, to, len);
@@ -320,12 +396,20 @@ namespace Fbt.Vfx
             {
                 int f = activeFloats[a];
                 floats[f][to] = floats[f][from];
+            }
+            for (int a = 0; a < activeInitialFloatCount; a++)
+            {
+                int f = activeInitialFloats[a];
                 initialFloats[f][to] = initialFloats[f][from];
             }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
                 vectors[f][to] = vectors[f][from];
+            }
+            for (int a = 0; a < activeInitialVectorCount; a++)
+            {
+                int f = activeInitialVectors[a];
                 initialVectors[f][to] = initialVectors[f][from];
             }
             for (int c = 0; c < columns.Count; c++) columns[c].values[to] = columns[c].values[from];

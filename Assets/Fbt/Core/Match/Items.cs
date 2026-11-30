@@ -37,6 +37,7 @@ namespace Fbt.Core
         public ItemId Id;
         public byte Charges;
         public float CooldownRemaining;
+        public float RefundRemaining;
 
         public bool IsEmpty => Id == ItemId.None;
         public bool IsReady => CooldownRemaining <= 0f;
@@ -46,6 +47,7 @@ namespace Fbt.Core
             Id = ItemId.None;
             Charges = 0;
             CooldownRemaining = 0f;
+            RefundRemaining = 0f;
         }
     }
 
@@ -102,6 +104,8 @@ namespace Fbt.Core
         static readonly int[] costs = new int[(int)MaxItemId + 1];
         static readonly float[] castRanges = new float[(int)MaxItemId + 1];
         static readonly int[] combatLevels = new int[(int)MaxItemId + 1];
+        static readonly bool[] sellable = new bool[(int)MaxItemId + 1];
+        static readonly bool[] droppable = new bool[(int)MaxItemId + 1];
 
         static int relicCost;
         static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
@@ -225,6 +229,32 @@ namespace Fbt.Core
             combatLevels[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "CombatLevel", 3f);
+
+            Array.Clear(sellable, 0, sellable.Length);
+            Array.Clear(droppable, 0, droppable.Length);
+            CacheItemFlags(ItemId.PigBrick, PigBrickKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.PigBrickPoint, PigBrickPointKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.GuardCharm, GuardCharmKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.VanishStep, VanishStepKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.TohsakaTokiomi, TohsakaTokiomiKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.Bat, BatKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.Kawarimi, KawarimiKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.WardObserver, WardObserverKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.FatePig, FatePigKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.DanteClock, DanteClockKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.HolyGrailAntiStun, HolyGrailAntiStunKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
+        }
+
+        static void CacheItemFlags(ItemId id, string key, bool defaultDroppable)
+        {
+            sellable[(int)id] = KvFloat(key, "ItemSellable", 0f) > 0f;
+            droppable[(int)id] = KvFloat(key, "ItemDroppable", defaultDroppable ? 1f : 0f) > 0f;
         }
 
         public static ItemTargetKind TargetKindOf(ItemId id) => id switch
@@ -293,6 +323,8 @@ namespace Fbt.Core
         public static int Cost(ItemId id) { EnsureCache(); return (uint)id < (uint)costs.Length ? costs[(int)id] : 0; }
         public static float CastRange(ItemId id) { EnsureCache(); return (uint)id < (uint)castRanges.Length ? castRanges[(int)id] : 0f; }
         public static int CombatLevelOf(ItemId id) { EnsureCache(); return (uint)id < (uint)combatLevels.Length ? combatLevels[(int)id] : 0; }
+        public static bool IsSellable(ItemId id) { EnsureCache(); return (uint)id < (uint)sellable.Length && sellable[(int)id]; }
+        public static bool IsDroppable(ItemId id) { EnsureCache(); return (uint)id < (uint)droppable.Length && droppable[(int)id]; }
 
         public static float AreaHint(ItemId id) => id switch
         {

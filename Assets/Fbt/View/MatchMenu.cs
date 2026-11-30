@@ -36,7 +36,7 @@ namespace Fbt.View
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Label diagnostics, speedLabel, drawerKey, lobbySummary, lobbyStatus;
         readonly Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
-        readonly DropdownField testMaster;
+        readonly DropdownField testHero, testMaster;
         readonly TextField address;
         readonly VisualElement testHeroes, testHeroesSection;
         readonly List<Button> heroButtons = new List<Button>();
@@ -108,6 +108,21 @@ namespace Fbt.View
             InitDummyDrawerSection();
 
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
+            testHero = HeroPicker(root, "test-hero", playable);
+            testHero?.RegisterValueChangedCallback(_ =>
+            {
+                if (testHero.index >= 0 && testHero.index < playable.Count)
+                {
+                    GameAudioManager.PlayUiClick();
+                    string hl = playable[testHero.index];
+                    net.RunSoloTest((sim, u) =>
+                    {
+                        if (u == null || u.Kind != UnitKind.Hero || u.Loadout == hl) return false;
+                        sim.SetHeroLoadout(u, hl);
+                        return true;
+                    });
+                }
+            });
             testMaster = HeroPicker(root, "test-master", masters);
             testMaster?.RegisterValueChangedCallback(_ =>
             {
@@ -413,6 +428,15 @@ namespace Fbt.View
             if (net.Client == null) return;
             var world = net.Client.World;
             var ownHero = world.GetUnit(net.Client.OwnUnitId);
+            if (ownHero != null && testHero != null)
+            {
+                var heroes = Loadouts.PlayableHeroes;
+                int hIdx = -1;
+                for (int i = 0; i < heroes.Count; i++)
+                    if (heroes[i] == ownHero.Loadout) { hIdx = i; break; }
+                if (hIdx >= 0 && hIdx < testHero.choices.Count)
+                    testHero.SetValueWithoutNotify(testHero.choices[hIdx]);
+            }
             var ownMaster = world.GetMaster(ownHero);
             if (ownMaster != null)
             {

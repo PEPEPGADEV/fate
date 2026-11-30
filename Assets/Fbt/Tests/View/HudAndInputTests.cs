@@ -739,5 +739,21 @@ namespace Fbt.View.Tests
 
             Assert.AreEqual(0, ConsumeEvents(shiftedSim, shiftedIkki), "Reconciliation +2 tick shift must not double-play the active cast.");
         }
+
+        [Test]
+        public void SelectionRing_OrderFlashPulsesTwice()
+        {
+            float peak1 = UnitViews.EvaluateOrderFlash(0f, 0.6f, out float scaleStart);
+            float dip = UnitViews.EvaluateOrderFlash(0.6f * 0.46f, 0.6f, out _);
+            float peak2 = UnitViews.EvaluateOrderFlash(0.6f * 0.56f, 0.6f, out _);
+            float end = UnitViews.EvaluateOrderFlash(0.6f, 0.6f, out float scaleEnd);
+
+            Assert.Greater(peak1, 0.9f);
+            Assert.Less(dip, 0.15f);
+            Assert.Greater(peak2, 0.85f);
+            Assert.AreEqual(0f, end, 0.001f);
+            Assert.Greater(scaleStart, 1.2f);
+            Assert.AreEqual(1f, scaleEnd, 0.001f);
+        }
     }
 }

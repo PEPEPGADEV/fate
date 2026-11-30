@@ -18,7 +18,7 @@ namespace Fbt.View
         readonly float prefabScale;
         // Per-frame snapshot captured on the main thread so parallel particle stepping reads pure C# data.
         int snapshotFrame = -1;
-        bool useSnapshot;
+        bool useSnapshot, cachedBonesValid;
         System.Numerics.Matrix4x4 cachedTransform;
         System.Numerics.Matrix4x4[] cachedBonePose;
         float cachedScale, cachedSequenceRate;
@@ -32,7 +32,7 @@ namespace Fbt.View
         {
             if (useSnapshot)
             {
-                if (cachedBonePose != null && cachedBonePose.Length == pose.Length)
+                if (cachedBonesValid && cachedBonePose != null && cachedBonePose.Length == pose.Length)
                     System.Array.Copy(cachedBonePose, pose, pose.Length);
                 else
                     for (int i = 0; i < pose.Length; i++) pose[i] = System.Numerics.Matrix4x4.Identity;
@@ -69,21 +69,37 @@ namespace Fbt.View
         }
 
         /// <summary>Captures transform, pose and animation state once per frame on the main thread for worker-thread reads.</summary>
-        internal void BeginFrame(int frame)
+        internal bool BeginFrame(int frame, bool needBones = true)
         {
-            if (snapshotFrame == frame) return;
+            if (snapshotFrame == frame)
+            {
+                if (needBones && !cachedBonesValid)
+                {
+                    int boneCount = model.Geometry.BindPose.Length;
+                    if (cachedBonePose == null || cachedBonePose.Length != boneCount) cachedBonePose = new System.Numerics.Matrix4x4[boneCount];
+                    if (instance != null) model.GetPose(instance, bones, cachedBonePose);
+                    else System.Array.Copy(model.Geometry.BindPose, cachedBonePose, boneCount);
+                    cachedBonesValid = true;
+                }
+                return false;
+            }
             snapshotFrame = frame;
             useSnapshot = true;
+            cachedBonesValid = false;
             if (instance == null)
             {
                 cachedTransform = System.Numerics.Matrix4x4.Identity;
                 cachedScale = 1f;
                 cachedSequenceIndex = fixedSequence >= -1 ? fixedSequence : -1;
                 cachedSequenceRate = 1f;
-                int bc = model.Geometry.BindPose.Length;
-                if (cachedBonePose == null || cachedBonePose.Length != bc) cachedBonePose = new System.Numerics.Matrix4x4[bc];
-                System.Array.Copy(model.Geometry.BindPose, cachedBonePose, bc);
-                return;
+                if (needBones)
+                {
+                    int bc = model.Geometry.BindPose.Length;
+                    if (cachedBonePose == null || cachedBonePose.Length != bc) cachedBonePose = new System.Numerics.Matrix4x4[bc];
+                    System.Array.Copy(model.Geometry.BindPose, cachedBonePose, bc);
+                    cachedBonesValid = true;
+                }
+                return true;
             }
             cachedTransform = UnityParticleModel.SourceTransform(instance);
             cachedScale = ReadScale();
@@ -102,12 +118,21 @@ namespace Fbt.View
                 cachedSequenceIndex = -1;
                 cachedSequenceRate = 1f;
             }
-            int boneCount = model.Geometry.BindPose.Length;
-            if (cachedBonePose == null || cachedBonePose.Length != boneCount) cachedBonePose = new System.Numerics.Matrix4x4[boneCount];
-            model.GetPose(instance, bones, cachedBonePose);
+            if (needBones)
+            {
+                int boneCount = model.Geometry.BindPose.Length;
+                if (cachedBonePose == null || cachedBonePose.Length != boneCount) cachedBonePose = new System.Numerics.Matrix4x4[boneCount];
+                model.GetPose(instance, bones, cachedBonePose);
+                cachedBonesValid = true;
+            }
+            return true;
         }
 
-        internal void EndFrame() => useSnapshot = false;
+        internal void EndFrame()
+        {
+            useSnapshot = false;
+            cachedBonesValid = false;
+        }
 
         public float Scale => useSnapshot ? cachedScale : ReadScale();
 

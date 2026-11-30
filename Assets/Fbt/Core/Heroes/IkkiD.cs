@@ -81,7 +81,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                float dt = TickDt * u.TimeScale;
+                float dt = TickDt * u.TimeScaleFor(TimeChannel.Cooldown);
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
                     var ab = u.abilities[a];

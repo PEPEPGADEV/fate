@@ -59,7 +59,7 @@ namespace Fbt.Core
                 byte rawKind = span[at++];
                 bool forMaster = (rawKind & MasterFlag) != 0;
                 var kind = (OrderKind)(rawKind & ~MasterFlag);
-                if (kind > OrderKind.UseItem || (kind == OrderKind.None && forMaster))
+                if (kind > OrderKind.Stop || (kind == OrderKind.None && forMaster))
                 {
                     into.Clear();
                     return false;

@@ -120,12 +120,14 @@ namespace Fbt.Vfx
 
         bool animated, drawInterleaved, posedWhenNotAnimated;
         public bool DrawInterleaved => drawInterleaved;
+        (int SeqIndex, int StandFallback)[] authoredSequences = Array.Empty<(int, int)>();
 
         sealed class SystemState : IReusableState
         {
             public int Column = -1;
             public bool PosedForAlpha;
             public readonly List<IParticleModel> InputModels = new List<IParticleModel>();
+            public readonly List<(int SeqIndex, int StandFallback)> InputModelSequences = new List<(int, int)>();
             public readonly Dictionary<IParticleModel, int> InputModelMap = new Dictionary<IParticleModel, int>();
             public readonly List<float> MaterialVarValues = new List<float>();
             public void Reset()
@@ -133,6 +135,7 @@ namespace Fbt.Vfx
                 Column = -1;
                 PosedForAlpha = false;
                 InputModels.Clear();
+                InputModelSequences.Clear();
                 InputModelMap.Clear();
                 MaterialVarValues.Clear();
             }
@@ -239,6 +242,8 @@ namespace Fbt.Vfx
                 if (model != null && weight > 0f) totalWeight += weight;
             }
             authoredModelCount = models.Count;
+            authoredSequences = new (int, int)[authoredModelCount];
+            for (int i = 0; i < authoredModelCount; i++) authoredSequences[i] = CacheSequences(models[i]);
 
             animated = animatedAuthored;
             drawInterleaved = drawInterleavedAuthored;
@@ -310,6 +315,22 @@ namespace Fbt.Vfx
             return picked;
         }
 
+        static int IndexOfSequence(IReadOnlyList<string> names, string target)
+        {
+            for (int n = 0; n < names.Count; n++) if (names[n] == target) return n;
+            return -1;
+        }
+
+        (int SeqIndex, int StandFallback) CacheSequences(IParticleModel model)
+        {
+            if (model == null) return (-1, -1);
+            var names = model.Sequences;
+            if (names.Count == 0) return (-1, -1);
+            int seqIdx = sequenceName.Length > 0 ? IndexOfSequence(names, sequenceName) : -1;
+            int stand = activityName == "ACT_DOTA_IDLE" ? IndexOfSequence(names, "stand") : -1;
+            return (seqIdx, stand >= 0 ? stand : 0);
+        }
+
         int InputModelIndex(SystemState st, IParticleModel model)
         {
             if (!st.InputModelMap.TryGetValue(model, out int index))
@@ -317,15 +338,18 @@ namespace Fbt.Vfx
                 index = st.InputModels.Count;
                 st.InputModelMap.Add(model, index);
                 st.InputModels.Add(model);
+                st.InputModelSequences.Add(CacheSequences(model));
             }
             return authoredModelCount + index;
         }
 
-        IParticleModel ResolveModel(SystemState st, int index)
+        IParticleModel ResolveModel(SystemState st, int index, out (int SeqIndex, int StandFallback) seqCache)
         {
-            if ((uint)index < (uint)authoredModelCount) return models[index];
+            if ((uint)index < (uint)authoredModelCount) { seqCache = authoredSequences[index]; return models[index]; }
             int inputIndex = index - authoredModelCount;
-            return (uint)inputIndex < (uint)st.InputModels.Count ? st.InputModels[inputIndex] : null;
+            if ((uint)inputIndex < (uint)st.InputModels.Count) { seqCache = st.InputModelSequences[inputIndex]; return st.InputModels[inputIndex]; }
+            seqCache = (-1, -1);
+            return null;
         }
 
         /// <summary>VRF Act: one instance per particle that has a model, in particle order.</summary>
@@ -340,48 +364,77 @@ namespace Fbt.Vfx
             var st = s.State<SystemState>(this);
             if ((authoredModelCount == 0 && st.InputModels.Count == 0) || st.Column < 0) return;
             var b = s.Particles;
+            int count = b.Count;
+            if (count == 0) return;
             var column = b.Column(st.Column);
             var scales = EvaluateScales(s, ctx, false);
             var cpScale = modelScaleControlPoint >= 0 ? s.ControlPoint(modelScaleControlPoint).Position : Vector3.One;
-            var colors = b.Vectors(Field.Color);
-            var radii = b.Floats(Field.Radius);
-            var alphas = b.Floats(Field.Alpha);
-            var pos = b.Vectors(Field.Position);
-            var normals = b.Vectors(Field.Normal);
-            var yaws = b.Floats(Field.Yaw);
-            var pitches = b.Floats(Field.Pitch);
-            var rolls = b.Floats(Field.Roll);
+            var colors = b.TryVectors(Field.Color); var cColor = b.ConstantVectors[(int)Field.Color];
+            var radii = b.TryFloats(Field.Radius); float cRadius = b.ConstantFloats[(int)Field.Radius];
+            var alphas = b.TryFloats(Field.Alpha); float cAlpha = b.ConstantFloats[(int)Field.Alpha];
+            var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
+            var normals = b.TryVectors(Field.Normal); var cNormal = b.ConstantVectors[(int)Field.Normal];
+            var yaws = b.TryFloats(Field.Yaw); float cYaw = b.ConstantFloats[(int)Field.Yaw];
+            var pitches = b.TryFloats(Field.Pitch); float cPitch = b.ConstantFloats[(int)Field.Pitch];
+            var rolls = b.TryFloats(Field.Roll); float cRoll = b.ConstantFloats[(int)Field.Roll];
+            bool hasAlpha2 = Alpha2Field != Field.NoneDisabled && (int)Alpha2Field >= 0 && Fields.IsScalar(Alpha2Field);
+            var alpha2Arr = hasAlpha2 ? b.TryFloats(Alpha2Field) : null;
+            float cAlpha2 = hasAlpha2 ? b.ConstantFloats[(int)Alpha2Field] : 1f;
+            var created = b.TryFloats(Field.CreationTime); float cCreated = b.ConstantFloats[(int)Field.CreationTime];
+            bool hasAnimField = IsReadable(animationField);
+            var animArr = hasAnimField ? b.TryFloats(animationField) : null;
+            float cAnim = hasAnimField ? b.ConstantFloats[(int)animationField] : -1f;
+            bool hasManualFrame = manualAnimationFrame && IsReadable(manualFrameField);
+            var manualFrameArr = hasManualFrame ? b.TryFloats(manualFrameField) : null;
+            float cManualFrame = hasManualFrame ? b.ConstantFloats[(int)manualFrameField] : 0f;
+            bool hasAnimScale = scaleAnimationRate && IsReadable(animationScaleField);
+            var animScaleArr = hasAnimScale ? b.TryFloats(animationScaleField) : null;
+            float cAnimScale = hasAnimScale ? b.ConstantFloats[(int)animationScaleField] : 1f;
+            bool hasSubModel = IsReadable(subModelField);
+            var subModelArr = hasSubModel ? b.TryFloats(subModelField) : null;
+            float cSubModel = hasSubModel ? b.ConstantFloats[(int)subModelField] : 1f;
+            bool hasBodyGroup = IsReadable(bodyGroupField);
+            var bodyGroupArr = hasBodyGroup ? b.TryFloats(bodyGroupField) : null;
+            float cBodyGroup = hasBodyGroup ? b.ConstantFloats[(int)bodyGroupField] : 0f;
 
             bool posed = animated || posedWhenNotAnimated || st.PosedForAlpha;
             // A particle below full alpha poses the models from the next frame on (only the first four are tested).
             if (!st.PosedForAlpha)
-                for (int i = 0; i < Math.Min(b.Count, 4); i++)
-                    if (alphas[i] * Alpha2(s, i) * scales.Alpha < 1f) { st.PosedForAlpha = true; break; }
+                for (int i = 0; i < Math.Min(count, 4); i++)
+                    if ((alphas != null ? alphas[i] : cAlpha) * (alpha2Arr != null ? alpha2Arr[i] : cAlpha2) * scales.Alpha < 1f) { st.PosedForAlpha = true; break; }
 
-            for (int i = 0; i < b.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var model = ResolveModel(st, (int)column[i]);
+                var model = ResolveModel(st, (int)column[i], out var seqCache);
                 if (model == null) continue;
 
                 int skinIndex = skinCp >= 0 ? (int)s.ControlPoint(skinCp).Position.X : (int)skin.Eval(s, i);
                 var rotation = localRotation.Eval(s, i);
+                float radius = radii != null ? radii[i] : cRadius;
                 var scale = componentScale.Eval(s, i) * cpScale
-                    * (ignoreRadius ? 1f : Math.Max(PMath.FloatEpsilon, radii[i] * scales.Radius));
+                    * (ignoreRadius ? 1f : Math.Max(PMath.FloatEpsilon, radius * scales.Radius));
                 var offset = localOffset.Eval(s, i);
+                var pColor = colors != null ? colors[i] : cColor;
+                float pAlpha = alphas != null ? alphas[i] : cAlpha;
+                float pAlpha2 = alpha2Arr != null ? alpha2Arr[i] : cAlpha2;
                 // The alpha scale applies twice: once with the particle's alpha and again in the blend.
-                float alpha = BlendColor(colors[i], alphas[i], Alpha2(s, i), scales, scales.Alpha).W;
+                float alpha = BlendColor(pColor, pAlpha, pAlpha2, scales, scales.Alpha).W;
                 // The tint is truncated to bytes without a clamp, so a channel past 1 wraps around.
-                var tint = ColorBlend.Apply(ColorBlendType, ColorBlend.ToWrappedBytes(colors[i], 0f), scales.Color);
+                var tint = ColorBlend.Apply(ColorBlendType, ColorBlend.ToWrappedBytes(pColor, 0f), scales.Color);
                 tint = new Vector4(MathF.Round(tint.X), MathF.Round(tint.Y), MathF.Round(tint.Z), 0f);
+                float subModel = subModelArr != null ? subModelArr[i] : cSubModel;
+                int bodyGroup = bodyGroupArr != null ? (int)bodyGroupArr[i] : (int)cBodyGroup;
 
                 var instance = new ModelInstance
                 {
                     Model = model,
-                    Transform = ParticleTransform(model, pos[i], normals[i], pitches[i], yaws[i], rolls[i] * scales.Roll, rotation, scale, offset),
+                    Transform = ParticleTransform(model, pos != null ? pos[i] : cPos, normals != null ? normals[i] : cNormal,
+                        pitches != null ? pitches[i] : cPitch, yaws != null ? yaws[i] : cYaw, (rolls != null ? rolls[i] : cRoll) * scales.Roll,
+                        rotation, scale, offset),
                     Tint = suppressTint ? Vector3.One : new Vector3(tint.X, tint.Y, tint.Z) / 255f,
                     Alpha = alpha,
                     Skin = (uint)skinIndex < (uint)model.MaterialGroups.Count ? skinIndex : 0,
-                    MeshGroupMask = SelectMeshGroups(model, b, i),
+                    MeshGroupMask = SelectMeshGroups(model, subModel, bodyGroup, hasBodyGroup),
                     Sequence = -1,
                     MaterialVarStart = materialVars?.Count ?? 0,
                     ParticleIndex = i,
@@ -389,12 +442,23 @@ namespace Fbt.Vfx
                 };
                 if (posed)
                 {
-                    instance.Sequence = FindSequence(model, b, i);
-                    if (instance.Sequence >= 0) instance.Time = PoseTime(s, model, instance.Sequence, i);
+                    instance.Sequence = FindSequence(model, seqCache, hasAnimField, animArr, cAnim, i);
+                    if (instance.Sequence >= 0)
+                    {
+                        float pAge = s.Age - (created != null ? created[i] : cCreated);
+                        float rawTime = hasManualFrame ? (manualFrameArr != null ? manualFrameArr[i] : cManualFrame)
+                            : resetAnimationOnStop && s.InEndCap ? s.Age - s.EndCapStart : pAge;
+                        float animScale = hasAnimScale ? (animScaleArr != null ? animScaleArr[i] : cAnimScale) : 1f;
+                        instance.Time = PoseTime(s, model, instance.Sequence, i, rawTime, hasManualFrame, animScale);
+                    }
                 }
                 if (materialVars != null)
                     foreach (var (_, field) in MaterialVars)
-                        materialVars.Add(Fields.IsScalar(field) ? b.Floats(field)[i] : 0f);
+                    {
+                        if (!Fields.IsScalar(field)) { materialVars.Add(0f); continue; }
+                        var arr = b.TryFloats(field);
+                        materialVars.Add(arr != null ? arr[i] : b.ConstantFloats[(int)field]);
+                    }
                 into.Add(instance);
             }
         }
@@ -404,16 +468,11 @@ namespace Fbt.Vfx
         /// animation rate (scaled by the rate scale field), from the end cap start when resetting on stop;
         /// a looping (or force-looped) sequence keeps the fraction of its cycle, others hold the ends.
         /// </summary>
-        float PoseTime(ParticleSystem s, IParticleModel model, int sequence, int i)
+        float PoseTime(ParticleSystem s, IParticleModel model, int sequence, int i, float time, bool isManualFrame, float animScale)
         {
-            var b = s.Particles;
-            float time, rate = animationRate.Eval(s, i);
-            if (manualAnimationFrame && IsReadable(manualFrameField)) { time = b.Floats(manualFrameField)[i]; rate = 1f; }
-            else
-            {
-                if (scaleAnimationRate && IsReadable(animationScaleField)) rate *= b.Floats(animationScaleField)[i];
-                time = resetAnimationOnStop && s.InEndCap ? s.Age - s.EndCapStart : s.ParticleAge(i);
-            }
+            float rate = animationRate.Eval(s, i);
+            if (isManualFrame) rate = 1f;
+            else if (scaleAnimationRate) rate *= animScale;
             float intervals = model.CycleFrames(sequence);
             float cycle = intervals > 0f ? time * rate / intervals : 0f;
             if (forceLoopingAnimation || model.IsLooping(sequence))
@@ -426,30 +485,27 @@ namespace Fbt.Vfx
         }
 
         /// <summary>VRF FindSequence: the named one, else the one the animation field numbers (first when out of range).</summary>
-        int FindSequence(IParticleModel model, ParticleBuffer b, int i)
+        static int FindSequence(IParticleModel model, (int SeqIndex, int StandFallback) seqCache,
+            bool hasAnimField, float[] animArr, float cAnim, int i)
         {
-            var names = model.Sequences;
-            if (sequenceName.Length > 0)
-                for (int n = 0; n < names.Count; n++) if (names[n] == sequenceName) return n;
-            if (names.Count == 0) return -1;
-            int sequence = IsReadable(animationField) ? (int)b.Floats(animationField)[i] : -1;
-            if ((uint)sequence < (uint)names.Count) return sequence;
-            if (activityName == "ACT_DOTA_IDLE")
-                for (int n = 0; n < names.Count; n++) if (names[n] == "stand") return n;
-            return 0;
+            if (seqCache.SeqIndex >= 0) return seqCache.SeqIndex;
+            int seqCount = model.Sequences.Count;
+            if (seqCount == 0) return -1;
+            int sequence = hasAnimField ? (int)(animArr != null ? animArr[i] : cAnim) : -1;
+            if ((uint)sequence < (uint)seqCount) return sequence;
+            return seqCache.StandFallback;
         }
 
         static bool IsReadable(Field f) => f != Field.NoneDisabled && Fields.IsScalar(f);
 
         /// <summary>VRF SelectMeshGroups.</summary>
-        ulong SelectMeshGroups(IParticleModel model, ParticleBuffer b, int i)
+        ulong SelectMeshGroups(IParticleModel model, float subModel, int bodyGroup, bool hasBodyGroup)
         {
-            float subModel = IsReadable(subModelField) ? b.Floats(subModelField)[i] : 1f;
             ulong mask = model.DefaultMeshGroupMask;
             switch (subModelFieldType)
             {
                 case RenderModelSubModelFieldType.SUBMODEL_AS_BODYGROUP_SUBMODEL:
-                    if (IsReadable(bodyGroupField)) mask = WithBodyGroupChoice(mask, model, (int)b.Floats(bodyGroupField)[i], (int)subModel);
+                    if (hasBodyGroup) mask = WithBodyGroupChoice(mask, model, bodyGroup, (int)subModel);
                     break;
                 case RenderModelSubModelFieldType.SUBMODEL_AS_MESHGROUP_INDEX:
                     mask = WithMeshGroup(mask, model, (int)subModel);
@@ -493,16 +549,44 @@ namespace Fbt.Vfx
         Matrix4x4 ParticleTransform(IParticleModel model, Vector3 position, Vector3 normal, float pitch, float yaw, float roll,
             Vector3 rotation, Vector3 scale, Vector3 offset)
         {
-            var turn = PMath.EulerMatrix(rotation) * EulerRadians(new Vector3(pitch, yaw, roll));
-            var scaling = Matrix4x4.CreateScale(scale);
-            var basis = ignoreNormal ? Matrix4x4.Identity : NormalBasis(normal, orientZ);
-            var m = localScale ? scaling * turn * basis : turn * scaling * basis;
+            bool hasRot = rotation != Vector3.Zero;
+            bool hasEuler = pitch != 0f || yaw != 0f || roll != 0f;
+            bool hasScale = scale != Vector3.One;
+            Matrix4x4 m;
+            if (hasRot || hasEuler)
+            {
+                m = hasRot && hasEuler ? PMath.EulerMatrix(rotation) * EulerRadians(pitch, yaw, roll)
+                    : hasRot ? PMath.EulerMatrix(rotation)
+                    : EulerRadians(pitch, yaw, roll);
+                if (hasScale)
+                {
+                    var scaling = Matrix4x4.CreateScale(scale);
+                    m = localScale ? scaling * m : m * scaling;
+                }
+            }
+            else
+            {
+                m = hasScale ? Matrix4x4.CreateScale(scale) : Matrix4x4.Identity;
+            }
+            if (!ignoreNormal)
+            {
+                var basis = NormalBasis(normal, orientZ);
+                m = (hasRot || hasEuler || hasScale) ? m * basis : basis;
+            }
             if (centerOffset) offset -= model.BoundsCenter;
-            return Matrix4x4.CreateTranslation(offset) * m * Matrix4x4.CreateTranslation(position);
+            if (offset != Vector3.Zero) m.Translation = Vector3.TransformNormal(offset, m);
+            m.Translation += position;
+            return m;
         }
 
-        static Matrix4x4 EulerRadians(Vector3 pitchYawRoll) =>
-            Matrix4x4.CreateRotationX(pitchYawRoll.Z) * Matrix4x4.CreateRotationY(pitchYawRoll.X) * Matrix4x4.CreateRotationZ(pitchYawRoll.Y);
+        static Matrix4x4 EulerRadians(float pitch, float yaw, float roll)
+        {
+            bool hasR = roll != 0f, hasP = pitch != 0f, hasY = yaw != 0f;
+            var m = hasR ? Matrix4x4.CreateRotationX(roll) : Matrix4x4.Identity;
+            if (hasP) m = hasR ? m * Matrix4x4.CreateRotationY(pitch) : Matrix4x4.CreateRotationY(pitch);
+            if (hasY) m = (hasR || hasP) ? m * Matrix4x4.CreateRotationZ(yaw) : Matrix4x4.CreateRotationZ(yaw);
+            return m;
+        }
 
         /// <summary>VRF NormalBasis: the normal becomes forward, or up when oriented on Z.</summary>
         static Matrix4x4 NormalBasis(Vector3 normal, bool orientZ)

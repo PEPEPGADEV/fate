@@ -228,7 +228,7 @@ namespace Fbt.Core
                 var p = projectiles[i];
                 if (p.PendingEnd != null) continue;
                 var source = GetUnit(p.SourceId);
-                float dt = Math.Min(TickDt * (source?.TimeScale ?? 1f) * p.Clock.Advance(this), Math.Max(0f, p.Duration - p.Elapsed));
+                float dt = Math.Min(TickDt * (source?.TimeScaleFor(TimeChannel.Projectile) ?? 1f) * p.Clock.Advance(this), Math.Max(0f, p.Duration - p.Elapsed));
                 p.Elapsed += dt;
                 if (p.TargetUnitId < 0 && p.TurnRemaining > 0f && dt > 0f)
                 {

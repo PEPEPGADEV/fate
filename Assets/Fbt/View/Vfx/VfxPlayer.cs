@@ -137,6 +137,7 @@ namespace Fbt.View
             public float MetersPerUnit;
             public Texture2D SheetCache;
             public float SheetCacheHeight;
+            public GraphicsBuffer QuadIndexBuffer;
         }
 
         /// <summary>One draw of one renderer, issued by the render feature in this order.</summary>
@@ -148,6 +149,7 @@ namespace Fbt.View
             public int RecordBase;
             internal byte Variant;
             internal bool Static;
+            internal bool Indexed;
         }
 
         struct FilledDraw
@@ -174,8 +176,8 @@ namespace Fbt.View
         sealed class WorkerFill
         {
             public readonly RenderContext Context = new RenderContext { SheetOf = VfxLibrary.SheetFunc };
-            public readonly List<CardInstance> Cards = new List<CardInstance>();
-            public readonly List<TrailInstance> Trails = new List<TrailInstance>();
+            public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
+            public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
 
             public void Clear()
@@ -223,16 +225,18 @@ namespace Fbt.View
         /// <summary>Per-camera shared streaming buffers (4 buffers total instead of one per renderer).</summary>
         sealed class CameraBatch
         {
-            public GraphicsBuffer CardBuffer, TrailBuffer, RopeBuffer, Wc3Buffer;
+            public GraphicsBuffer CardBuffer, TrailBuffer, RopeBuffer, Wc3Buffer, DecalBuffer;
             public Texture2D BoundSheet;
             public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
             public readonly FastList<Wc3Vertex> Wc3Vertices = new FastList<Wc3Vertex>();
+            public readonly FastList<ProjectedDecalRecord> Decals = new FastList<ProjectedDecalRecord>();
             public readonly List<MaterialPropertyBlock> ScreenBlocks = new List<MaterialPropertyBlock>();
             public readonly Dictionary<SpriteCard, StaticBatchEntry> StaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
             public readonly Dictionary<SpriteCard, DynamicBlockPool> DynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
             public readonly Dictionary<(Texture2D, byte), Wc3BlockEntry> Wc3Blocks = new Dictionary<(Texture2D, byte), Wc3BlockEntry>();
+            public readonly Dictionary<string, ProjectedBlockEntry> ProjectedBlocks = new Dictionary<string, ProjectedBlockEntry>();
             public readonly List<DrawCall> Draws = new List<DrawCall>();
 
             public MaterialPropertyBlock ScreenBlock(int index)
@@ -247,10 +251,12 @@ namespace Fbt.View
                 TrailBuffer?.Release(); TrailBuffer = null;
                 RopeBuffer?.Release(); RopeBuffer = null;
                 Wc3Buffer?.Release(); Wc3Buffer = null;
+                DecalBuffer?.Release(); DecalBuffer = null;
                 BoundSheet = null;
                 StaticBlocks.Clear();
                 DynamicBlocks.Clear();
                 Wc3Blocks.Clear();
+                ProjectedBlocks.Clear();
             }
         }
 
@@ -343,6 +349,8 @@ namespace Fbt.View
 
         static VfxPlayer instance;
         VfxModelDrawer modelDrawer;
+        VfxSoundPlayer soundPlayer;
+        VfxLightPlayer lightPlayer;
         readonly RenderContext modelContext = new RenderContext();
         readonly List<Effect> effects = new List<Effect>();
         readonly List<Effect> parallelStep = new List<Effect>();
@@ -351,7 +359,7 @@ namespace Fbt.View
         readonly RenderContext context = new RenderContext();
         readonly Dictionary<Camera, CameraBatch> batches = new Dictionary<Camera, CameraBatch>();
         readonly List<Camera> deadCameras = new List<Camera>();
-        readonly Dictionary<(int, int, int, int, int, int), Material> materials = new Dictionary<(int, int, int, int, int, int), Material>();
+        readonly Dictionary<(int, int, int, int, int, int, bool), Material> materials = new Dictionary<(int, int, int, int, int, int, bool), Material>();
         readonly List<(float distance, Effect effect)> order = new List<(float, Effect)>();
         readonly List<(Effect effect, float alpha)> visibleEffects = new List<(Effect, float)>();
         readonly List<FillNode> fillNodes = new List<FillNode>();
@@ -386,42 +394,10 @@ namespace Fbt.View
         internal static Func<int, float> UnitClockResolver;
         static bool stepOnce;
 
-        internal static void ClearBoundEffects()
-        {
-            if (instance == null) return;
-            for (int i = 0; i < instance.effects.Count; i++)
-                if (instance.effects[i].HasBoundClock) instance.effects[i].Destroyed = true;
-        }
-
-        internal static bool HasBoundModelEffect(IParticleModelObject modelObj)
-        {
-            if (modelObj == null || instance == null) return false;
-            var list = instance.effects;
-            for (int i = 0; i < list.Count; i++)
-            {
-                var ef = list[i];
-                if (!ef.Destroyed && ef.System != null && UsesModelObject(ef.System, modelObj))
-                    return true;
-            }
-            return false;
-        }
-
-        static bool UsesModelObject(ParticleSystem s, IParticleModelObject target)
-        {
-            if (s.Definition.UsesControlPointModel)
-            {
-                int maxCp = s.HighestControlPoint;
-                for (int c = 0; c <= maxCp; c++)
-                    if (ReferenceEquals(s.ControlPoint(c).ModelObject, target)) return true;
-            }
-            var children = s.Children;
-            for (int i = 0; i < children.Count; i++)
-                if (UsesModelObject(children[i], target)) return true;
-            return false;
-        }
-
         /// <summary>While paused, advances every effect by one 60 Hz frame.</summary>
         public static void StepFrame() => stepOnce = true;
+
+        public static bool HasActiveEffects => instance != null && (instance.effects.Count > 0 || instance.HasActiveWc3Ribbons());
 
         /// <summary>Whether a live effect feathers against the scene depth or refracts the scene colour (the feature then asks URP for them).</summary>
         public static bool WantsSceneDepth { get; private set; }
@@ -436,15 +412,23 @@ namespace Fbt.View
             if (spritecardShader == null) spritecardShader = Shader.Find("Fbt/ParticleSpritecard");
             if (modelShader == null) modelShader = Shader.Find("Fbt/ParticleModel");
             if (wc3Shader == null) wc3Shader = Shader.Find("Fbt/Wc3Mdx");
+            EnsureProjectedInitialized();
             context.SheetOf = VfxLibrary.SheetFunc;
             if (modelDrawer == null) modelDrawer = new VfxModelDrawer(transform, modelShader);
+            if (soundPlayer == null) soundPlayer = new VfxSoundPlayer(transform);
+            if (lightPlayer == null) lightPlayer = new VfxLightPlayer(transform);
         }
 
         void OnDestroy()
         {
             DisposeWorkers();
             DisposeWc3();
+            DisposeProjected();
             modelDrawer?.Dispose();
+            soundPlayer?.Dispose();
+            lightPlayer?.Dispose();
+            quadIndexBuffer?.Release();
+            quadIndexBuffer = null;
             foreach (var batch in batches.Values) batch.Release();
             batches.Clear();
             foreach (var mat in materials.Values) if (mat != null) Destroy(mat);
@@ -493,11 +477,11 @@ namespace Fbt.View
         {
             EnsureWorkers();
             while (workerFills.Count < MaxWorkerSlots) workerFills.Add(new WorkerFill());
-            int workerRopeCap = heavyBurst ? 32768 : 4096;
+            int workerRopeCap = heavyBurst ? 8192 : 2048;
             for (int w = 0; w < workerFills.Count; w++)
             {
-                if (workerFills[w].Cards.Capacity < 512) workerFills[w].Cards.Capacity = 512;
-                if (workerFills[w].Trails.Capacity < 128) workerFills[w].Trails.Capacity = 128;
+                workerFills[w].Cards.EnsureCapacity(512);
+                workerFills[w].Trails.EnsureCapacity(128);
                 workerFills[w].Ropes.EnsureCapacity(workerRopeCap);
             }
             int targetNodes = heavyBurst ? 1024 : 128;
@@ -507,7 +491,7 @@ namespace Fbt.View
             if (cam == null) return;
             if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
             int cardCap = heavyBurst ? 16384 : 2048;
-            int ropeCap = heavyBurst ? 262144 : 16384;
+            int ropeCap = heavyBurst ? 131072 : 8192;
             batch.Cards.EnsureCapacity(cardCap);
             batch.Trails.EnsureCapacity(1024);
             batch.Ropes.EnsureCapacity(ropeCap);
@@ -522,6 +506,7 @@ namespace Fbt.View
                 batch.RopeBuffer?.Release();
                 batch.RopeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, ropeCap, RopeStride);
             }
+            EnsureQuadIndexBuffer(Mathf.Max(cardCap, ropeCap / 2));
             PrewarmWc3Batch(batch);
         }
 
@@ -569,12 +554,20 @@ namespace Fbt.View
                     {
                         int variant = card is RenderSprites ? 1 : card is RenderTrails ? 2 : 0;
                         bool opaque = card is RenderRopes rope && rope.DrawAsOpaque;
-                        MaterialFor(card.BlendMode, opaque, !card.DisableZBuffering, card.ReverseZBuffering, variant);
+                        MaterialFor(card.BlendMode, opaque, !card.DisableZBuffering, card.ReverseZBuffering, variant, card.IsSimpleFastPath);
                     }
                 }
                 else if (renderers[i] is RenderModels rm)
                 {
                     modelDrawer?.Prewarm(rm);
+                }
+                else if (renderers[i] is RenderSound rs)
+                {
+                    soundPlayer?.Prewarm(rs);
+                }
+                else if (renderers[i] is RenderProjected rp)
+                {
+                    PrewarmProjected(rp);
                 }
             }
             for (int i = 0; i < def.Children.Count; i++)
@@ -746,20 +739,18 @@ namespace Fbt.View
             {
                 StepWc3Ribbons(dt);
                 currentStepDt = dt;
-                int parallelParticles = 0;
-                for (int i = 0; i < parallelStep.Count && parallelParticles < 96; i++)
+                int parallelParticles = 0, parallelNodes = 0;
+                for (int i = 0; i < parallelStep.Count && parallelParticles < 96 && parallelNodes < 16; i++)
                 {
                     var pe = parallelStep[i];
-                    if (pe.Mdx != null)
-                    {
-                        parallelParticles += pe.Mdx.LiveParticleCount + pe.Mdx.Definition.GeosetCount * 8;
-                        continue;
-                    }
+                    if (pe.Mdx != null) { parallelParticles += pe.Mdx.LiveParticleCount + pe.Mdx.Definition.GeosetCount * 8; parallelNodes++; continue; }
                     var sys = pe.System;
+                    parallelNodes += sys.Definition.TreeNodeCount;
                     parallelParticles += sys.Particles.Count;
                     for (int c = 0; c < sys.Children.Count; c++) parallelParticles += sys.Children[c].Particles.Count;
                 }
-                if (parallelStep.Count >= 4 && parallelParticles >= 96) RunParallel(ParallelJob.Step, parallelStep.Count, 1);
+                if ((parallelStep.Count >= 2 && (parallelParticles >= 96 || parallelNodes >= 16)) || parallelStep.Count >= 4)
+                    RunParallel(ParallelJob.Step, parallelStep.Count, 1);
                 else for (int i = 0; i < parallelStep.Count; i++) StepParallelAt(i);
 
                 for (int i = 0; i < snapshottedModels.Count; i++) snapshottedModels[i].EndFrame();
@@ -774,25 +765,37 @@ namespace Fbt.View
             bool depth = false, color = false;
             Camera mainCam = null;
             bool fetchedCam = false;
-            if (modelDrawer == null) EnsureInitialized();
+            if (modelDrawer == null || soundPlayer == null || lightPlayer == null) EnsureInitialized();
             modelDrawer.BeginFrame();
+            soundPlayer.BeginFrame();
+            lightPlayer.BeginFrame();
             for (int e = effects.Count - 1; e >= 0; e--)
             {
                 var effect = effects[e];
                 bool finished = effect.Mdx != null ? effect.Mdx.IsFinished : effect.System.IsFinished;
                 if (dt > 0f && finished) effect.Destroyed = true;
                 if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
-                if (dt == 0f) UpdateBounds(effect);
+                if (dt == 0f && !effect.HasBounds) UpdateBounds(effect);
                 if (effect.Mdx != null || effect.Hidden) continue;
                 var def = effect.System.Definition;
                 if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
-                if (def.NeedsMainThreadStep)
+                if (def.HasModelRenderer || def.HasLightRenderer)
                 {
-                    if (!fetchedCam) { mainCam = Camera.main; fetchedCam = true; }
-                    DrawModels(effect, mainCam);
+                    if (!fetchedCam)
+                    {
+                        mainCam = Camera.main;
+                        fetchedCam = true;
+                        if (mainCam != null) GeometryUtility.CalculateFrustumPlanes(mainCam, frustumPlanes);
+                    }
+                    if (def.HasModelRenderer) DrawModels(effect, mainCam);
+                    if (def.HasLightRenderer) DrawLights(effect, mainCam);
                 }
+                if (def.HasSoundRenderer)
+                    soundPlayer.Update(effect, Paused);
             }
             modelDrawer.EndFrame();
+            soundPlayer.EndFrame(Paused);
+            lightPlayer.EndFrame();
             WantsSceneDepth = depth;
             WantsSceneColor = color;
         }

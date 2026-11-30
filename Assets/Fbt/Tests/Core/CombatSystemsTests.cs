@@ -1,0 +1,317 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    [TestFixture]
+    public sealed class CombatSystemsTests
+    {
+        Simulation sim;
+
+        [OneTimeSetUp]
+        public void LoadData()
+        {
+            MatchEconomyTests.LoadAllMatchData();
+            foreach (string path in Directory.GetFiles("Assets/Data/Resources/npc/items", "*.kv.txt"))
+                HeroData.Load(File.ReadAllText(path));
+        }
+
+        [SetUp]
+        public void SetUp() => sim = new Simulation();
+
+        void Run(double seconds)
+        {
+            for (int i = 0; i < Ticks(seconds); i++) sim.Step();
+        }
+
+        static byte[] Snapshot(Simulation world)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) world.WriteState(w);
+            return ms.ToArray();
+        }
+
+        static Simulation MirrorOf(Simulation world)
+        {
+            var m = new Simulation(isAuthority: false);
+            using var ms = new MemoryStream(Snapshot(world));
+            using var r = new BinaryReader(ms);
+            m.ReadState(r);
+            return m;
+        }
+
+        // ── 1. Stop Order ────────────────────────────────────────────────────
+
+        [Test]
+        public void Stop_HaltsMovement_CancelsMeleeSwing_AndClearsBufferedOrders()
+        {
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(120f, 0f), 2000f, 350f, Loadouts.Ikki);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Move(new Vector2(800f, 0f))));
+            Run(0.1);
+            Assert.IsTrue(hero.MoveTarget.HasValue);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Stop()));
+            Assert.IsFalse(hero.MoveTarget.HasValue);
+            var stoppedAt = hero.Position;
+            Run(0.2);
+            Assert.AreEqual(stoppedAt, hero.Position, "unit stays still after Stop");
+
+            // Melee swing cancelled before landing.
+            Assert.IsTrue(sim.Apply(hero, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(0.1);
+            Assert.Greater(hero.AttackSwingRemaining, 0f);
+            Assert.IsTrue(sim.Apply(hero, Order.Stop()));
+            Assert.AreEqual(0f, hero.AttackSwingRemaining);
+            Assert.AreEqual(-1, hero.AttackWardId);
+            Run(0.5);
+            Assert.AreEqual(2000f, enemy.Health, "cancelled melee swing deals no damage");
+        }
+
+        [Test]
+        public void Stop_CancelsCancelableCast_ButKeepsBlockModeCastAndClearsBuffer()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Stop()));
+            Assert.IsNotNull(ikki.Casting, "block-mode Ikki Q cast is not cancelled by Stop");
+            Assert.AreEqual(0, ikki.BufferedOrderCount, "Stop clears buffered orders");
+
+            // Cancelable cast (Zenitsu F) is cancelled by Stop.
+            var zen = sim.Spawn(1, new Vector2(800f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, new Vector2(900f, 0f))));
+            Assert.IsInstanceOf<ZenitsuF>(zen.Casting);
+            Assert.IsTrue(sim.Apply(zen, Order.Stop()));
+            Assert.IsNull(zen.Casting, "cancel-mode cast cancels on Stop");
+        }
+
+        [Test]
+        public void Stop_RoundTripsThroughInputPacket()
+        {
+            var frames = new List<InputFrame>
+            {
+                new InputFrame(1, Order.Stop(), 10.0),
+                new InputFrame(2, Order.Stop().WithMaster(), 11.0),
+            };
+            var bytes = InputPacket.Write(frames);
+            var decoded = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(bytes, decoded));
+            Assert.AreEqual(2, decoded.Count);
+            Assert.AreEqual(OrderKind.Stop, decoded[0].Order.Kind);
+            Assert.IsFalse(decoded[0].Order.ForMaster);
+            Assert.AreEqual(OrderKind.Stop, decoded[1].Order.Kind);
+            Assert.IsTrue(decoded[1].Order.ForMaster);
+        }
+
+        // ── 2. Unified 2-Slot Order Buffer ───────────────────────────────────
+
+        [Test]
+        public void OrderBuffer_BuffersTwoNewestOrdersDuringCast_ReplaysFifo_AndRoundTripsSnapshot()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            Assert.IsNotNull(ikki.Casting);
+
+            // Queue 3 orders: oldest dropped, newest 2 kept (Cast E, then Move North).
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(-500f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(300f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
+            Assert.AreEqual(2, ikki.BufferedOrderCount);
+            Assert.AreEqual(1, sim.QueuedCountForSlot(ikki, 2));
+
+            var mirror = MirrorOf(sim);
+            var mIkki = mirror.GetUnit(ikki.Id);
+            Assert.AreEqual(2, mIkki.BufferedOrderCount);
+            Assert.AreEqual(1, mirror.QueuedCountForSlot(mIkki, 2));
+
+            // Wait through Q cast + post-cast lock; E fires immediately, then Move replays next tick.
+            Run(0.8);
+            Assert.AreEqual(0, ikki.BufferedOrderCount);
+            Assert.IsNotNull(sim.ProjectileOf(ikki, ikki.Abilities[2]), "first buffered cast (E) replayed");
+            Assert.Greater(ikki.Position.Y, 10f, "second buffered order (Move North) replayed after E");
+        }
+
+        [Test]
+        public void OrderBuffer_ClearsOnStun()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
+
+            sim.ApplyModifier<StunModifier>(ikki, null, 0.5f, isDirect: true);
+            Run(0.05);
+            Assert.AreEqual(0, ikki.BufferedOrderCount);
+        }
+
+        // ── 3. Hull Separation & FindClearSpace ──────────────────────────────
+
+        [Test]
+        public void HullCollision_WalkingHeroDoesNotOverlapAnotherHero()
+        {
+            var a = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var b = sim.Spawn(1, new Vector2(120f, 0f), 2000f, 350f, Loadouts.Ikki);
+
+            Assert.IsTrue(sim.Apply(a, Order.Move(new Vector2(300f, 0f))));
+            Run(0.6);
+
+            float dist = Vector2.Distance(a.Position, b.Position);
+            Assert.GreaterOrEqual(dist, Simulation.HullRadius * 2f - 0.5f,
+                "walking hero must not penetrate stationary hero's hull");
+        }
+
+        [Test]
+        public void FindClearSpace_SettlesTeleportAndDashEndOutOfUnitHull_ButKeepsFreeSpots()
+        {
+            var a = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var b = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 350f, Loadouts.Ikki);
+
+            var free = sim.FindClearSpace(a, new Vector2(100f, 0f));
+            Assert.AreEqual(new Vector2(100f, 0f), free, "unoccupied spot stays exact");
+
+            Assert.IsTrue(MasterCore.TryTeleportHero(sim, a, b.Position));
+            Assert.GreaterOrEqual(Vector2.Distance(a.Position, b.Position), Simulation.HullRadius * 2f - 0.5f,
+                "teleport onto an occupied spot settles outside the other unit's hull");
+        }
+
+        // ── 4. TargetingPolicy (CanAffect) ───────────────────────────────────
+
+        [Test]
+        public void TargetingPolicy_EnforcesDirectOnlyAndComboProtectionAcrossDamageModifiersAndKnockback()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(150f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+
+            // Full-charge Zenitsu Q dash sets IsDirectOnly.
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, new Vector2(800f, 0f))));
+            Run(3.05);
+            Assert.IsTrue(enemy.IsDirectOnly);
+
+            Assert.IsFalse(sim.CanAffect(ikki, enemy, isDirect: false));
+            Assert.IsTrue(sim.CanAffect(ikki, enemy, isDirect: true));
+
+            Assert.AreEqual(0f, sim.ApplyDamage(ikki, enemy, 100f, isDirect: false));
+            Assert.IsNull(sim.ApplyModifier<StunModifier>(enemy, ikki, 1f, isDirect: false));
+            sim.ApplyKnockback(enemy, ikki, Vector2.UnitX, 200f, 0.2f, isDirect: false);
+            Assert.IsNull(enemy.Knockback, "non-direct knockback is blocked by IsDirectOnly");
+
+            // Direct hit lands.
+            Assert.AreEqual(100f, sim.ApplyDamage(ikki, enemy, 100f, isDirect: true), 0.01f);
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(enemy, ikki, 0.5f, isDirect: true));
+        }
+
+        // ── 5. Per-Channel Clocks (TimeChannel) ──────────────────────────────
+
+        [Test]
+        public void TimeChannels_ScaleCastCooldownAndProjectileIndependently_AndRoundTripSnapshot()
+        {
+            var a = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var b = sim.Spawn(0, new Vector2(0f, 200f), 2000f, 350f, Loadouts.Ikki);
+
+            a.SetChannelMultiplier(TimeChannel.Cast, 0.5f);
+            a.SetChannelMultiplier(TimeChannel.Cooldown, 2f);
+            a.SetChannelMultiplier(TimeChannel.Projectile, 0.5f);
+
+            var mirror = MirrorOf(sim);
+            var mA = mirror.GetUnit(a.Id);
+            Assert.AreEqual(0.5f, mA.GetChannelMultiplier(TimeChannel.Cast), 1e-5f);
+            Assert.AreEqual(2f, mA.GetChannelMultiplier(TimeChannel.Cooldown), 1e-5f);
+            Assert.AreEqual(0.5f, mA.GetChannelMultiplier(TimeChannel.Projectile), 1e-5f);
+            Assert.AreEqual(1f, mA.GetChannelMultiplier(TimeChannel.Dash), 1e-5f);
+
+            // Cast channel 0.5x slows Ikki Q cast to 2x duration.
+            Assert.IsTrue(sim.Apply(a, Order.Cast(0, Vector2.UnitX)));
+            Assert.IsTrue(sim.Apply(b, Order.Cast(0, Vector2.UnitX)));
+            Run(a.Abilities[0].CastTime + 0.05);
+            Assert.IsNull(b.Casting, "normal-speed cast finished");
+            Assert.IsNotNull(a.Casting, "0.5x Cast channel is still casting");
+
+            // Cooldown channel 2x ticks cooldown twice as fast.
+            a.Abilities[1].CooldownRemaining = 4f;
+            b.Abilities[1].CooldownRemaining = 4f;
+            Run(1.0);
+            Assert.AreEqual(2f, a.Abilities[1].CooldownRemaining, 0.05f);
+            Assert.AreEqual(3f, b.Abilities[1].CooldownRemaining, 0.05f);
+
+            // Projectile channel 0.5x halves projectile travel distance.
+            var pa = sim.LaunchProjectile(a, a.Abilities[2], Vector2.UnitX, 600f, 1200f, 2f);
+            var pb = sim.LaunchProjectile(b, b.Abilities[2], Vector2.UnitX, 600f, 1200f, 2f);
+            Run(0.5);
+            Assert.AreEqual(pb.Traveled * 0.5f, pa.Traveled, 1f);
+
+            a.ClearAllChannelMultipliers();
+            Assert.AreEqual(1f, a.GetChannelMultiplier(TimeChannel.Cast));
+        }
+
+        // ── 6. Item Sell (10 s Grace) & Discard ──────────────────────────────
+
+        [Test]
+        public void Items_RefundFullPriceWithinGraceWindow_ExpireAfter10s_AndDiscardDroppableOnly()
+        {
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            sim.StartMatch(Vector2.Zero, new Vector2(1000f, 0f), buyTime: 5f);
+            hero.Gold = 5000;
+
+            int brickCost = ItemCatalog.Cost(ItemId.PigBrickPoint);
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrickPoint));
+            Assert.AreEqual(5000 - brickCost, hero.Gold);
+            Assert.AreEqual(brickCost, sim.GetSellRefund(hero, 0));
+            Assert.AreEqual(RoundState.SellGraceDuration, hero.Inventory[0].RefundRemaining, 0.01f);
+
+            // Snapshot preserves RefundRemaining.
+            var mirror = MirrorOf(sim);
+            Assert.AreEqual(RoundState.SellGraceDuration, mirror.GetUnit(hero.Id).Inventory[0].RefundRemaining, 0.01f);
+
+            // Sell within grace -> 100% gold returned.
+            Assert.IsTrue(sim.SellItem(hero, 0));
+            Assert.AreEqual(5000, hero.Gold);
+            Assert.IsTrue(hero.Inventory[0].IsEmpty);
+
+            // Buy again, wait > 10 s -> grace expires, ItemSellable=0 blocks selling, DiscardItem still frees slot.
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrickPoint));
+            Run(RoundState.SellGraceDuration + 0.5);
+            Assert.AreEqual(0, sim.GetSellRefund(hero, 0));
+            Assert.IsFalse(sim.SellItem(hero, 0));
+            Assert.IsTrue(sim.DiscardItem(hero, 0));
+            Assert.IsTrue(hero.Inventory[0].IsEmpty);
+
+            // Soulbound relic cannot be sold or discarded.
+            Assert.IsTrue(sim.GiveHeroRelic(hero));
+            int relicSlot = hero.FindItemSlot(ItemId.IkkiRelic);
+            Assert.GreaterOrEqual(relicSlot, 0);
+            Assert.AreEqual(0, sim.GetSellRefund(hero, relicSlot));
+            Assert.IsFalse(sim.SellItem(hero, relicSlot));
+            Assert.IsFalse(sim.DiscardItem(hero, relicSlot));
+        }
+
+        [Test]
+        public void Items_StackableWardsRefundOneChargeAtATime_AndUsingItemClearsGrace()
+        {
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            sim.StartMatch(Vector2.Zero, new Vector2(1000f, 0f), buyTime: 0f);
+            hero.Gold = 10000;
+
+            int wardCost = ItemCatalog.Cost(ItemId.WardObserver);
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
+            Assert.AreEqual(2, hero.Inventory[0].Charges);
+            Assert.IsTrue(sim.SellItem(hero, 0));
+            Assert.AreEqual(1, hero.Inventory[0].Charges, "selling stacked ward refunds 1 charge");
+            Assert.AreEqual(10000 - wardCost, hero.Gold);
+
+            // Using Guard Charm clears refund grace immediately.
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.GuardCharm));
+            int charmSlot = hero.FindItemSlot(ItemId.GuardCharm);
+            Assert.Greater(sim.GetSellRefund(hero, charmSlot), 0);
+            Assert.IsTrue(sim.Apply(hero, Order.UseItem(charmSlot)));
+            Assert.AreEqual(0, sim.GetSellRefund(hero, charmSlot), "used item can no longer be refunded");
+        }
+    }
+}

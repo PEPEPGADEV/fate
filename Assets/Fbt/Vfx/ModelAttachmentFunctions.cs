@@ -65,11 +65,8 @@ namespace Fbt.Vfx
         sealed class State : IReusableState
         {
             public int RandomCounter;
-            public float PoseTime = float.NaN;
-            public IParticleModelObject Object;
-            public IParticleModel Model;
-            public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
-            public void Reset() { RandomCounter = 0; PoseTime = float.NaN; Object = null; Model = null; }
+            public readonly SkinPoseCache Skin = new SkinPoseCache();
+            public void Reset() { RandomCounter = 0; Skin.Reset(); }
         }
 
         public CreateOnModel(Kv kv) : base(kv)
@@ -93,6 +90,7 @@ namespace Fbt.Vfx
         }
 
         public override bool UsesControlPointModel => true;
+        public override bool NeedsBonePose => true;
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious) | Mask(Field.CreationTime)
             | Mask(Field.HitboxIndex) | Mask(Field.HitboxOffsetPosition)
             | (mesh ? Mask(Field.Normal) | Mask(Field.BoneIndices) | Mask(Field.BoneWeights) : 0UL);
@@ -159,34 +157,31 @@ namespace Fbt.Vfx
             if (count == 0) return false;
             var state = s.State<State>(this);
             Span<int> candidates = stackalloc int[16];
+            Span<float> areas = stackalloc float[16];
             float total = 0f;
             for (int i = 0; i < candidates.Length; i++)
             {
-                candidates[i] = Math.Min((int)(Random(s, state) * count), count - 1);
-                total += Area(geometry, candidates[i]);
+                int cand = Math.Min((int)(Random(s, state) * count), count - 1);
+                candidates[i] = cand;
+                float a0 = Area(geometry, cand);
+                areas[i] = a0;
+                total += a0;
             }
             float pick = Math.Min(Random(s, state) * total, total);
             int triangle = candidates[0];
-            foreach (int candidate in candidates)
+            for (int i = 0; i < candidates.Length; i++)
             {
-                float area = Area(geometry, candidate);
-                if (pick <= area) { triangle = candidate; break; }
+                float area = areas[i];
+                if (pick <= area) { triangle = candidates[i]; break; }
                 pick -= area;
             }
-            if (state.PoseTime != s.Age || state.Object != obj || state.Model != model)
-            {
-                state.PoseTime = s.Age;
-                state.Object = obj;
-                state.Model = model;
-                if (state.Pose.Length != geometry.BindPose.Length) state.Pose = new Matrix4x4[geometry.BindPose.Length];
-                if (obj != null) obj.GetBonePose(state.Pose);
-                else Array.Copy(geometry.BindPose, state.Pose, state.Pose.Length);
-            }
-            geometry.Triangle(triangle, out var data, out int first);
+            state.Skin.Refresh(s.Age, obj, model, geometry);
+            int meshIndex = geometry.TriangleWithMeshIndex(triangle, out var data, out int first);
+            var pal = state.Skin.GetPalette(meshIndex, data, out int palCount);
             var placement = obj?.Transform ?? control.Transform;
-            if (!PMath.SkinVertex(data, data.Triangles[first], state.Pose, placement, out var a)
-                || !PMath.SkinVertex(data, data.Triangles[first + 1], state.Pose, placement, out var b)
-                || !PMath.SkinVertex(data, data.Triangles[first + 2], state.Pose, placement, out var c)) return false;
+            if (!PMath.SkinVertexPalette(data, data.Triangles[first], state.Skin.Pose, pal, palCount, placement, out var a)
+                || !PMath.SkinVertexPalette(data, data.Triangles[first + 1], state.Skin.Pose, pal, palCount, placement, out var b)
+                || !PMath.SkinVertexPalette(data, data.Triangles[first + 2], state.Skin.Pose, pal, palCount, placement, out var c)) return false;
             float u = Random(s, state), v = Random(s, state);
             if (u + v > 1f) { u = 1f - u; v = 1f - v; }
             var cross = Vector3.Cross(b - a, c - a);
@@ -231,7 +226,7 @@ namespace Fbt.Vfx
         readonly int controlPoint;
         readonly Field output, outputAnim;
         readonly float inputMin, inputMax, outputMin, outputMax;
-        readonly string method;
+        readonly SetMethodKind method;
 
         public InitialSequenceFromModel(Kv kv) : base(kv)
         {
@@ -243,7 +238,7 @@ namespace Fbt.Vfx
             outputMin = kv.Float("m_flOutputMin");
             outputMax = kv.Float("m_flOutputMax", 1f);
             if (Fields.IsAlpha(output)) { outputMin = PMath.Saturate(outputMin); outputMax = PMath.Saturate(outputMax); }
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
 
         public override bool UsesControlPointModel => true;
@@ -262,7 +257,7 @@ namespace Fbt.Vfx
                 var f = b.Floats(output);
                 for (int i = first; i < b.Count; i++)
                 {
-                    float v = PMath.SetMethod(method, value, f[i], f[i], s.FrameTime);
+                    float v = PMath.Apply(method, value, f[i], f[i], s.FrameTime);
                     f[i] = Fields.IsInteger(output) ? (int)v : v;
                 }
             }
@@ -360,7 +355,8 @@ namespace Fbt.Vfx
         readonly float outputMin, outputMax, bias;
         readonly bool activeRange, scaleInitial, invert, wrap, modelFromRenderer;
         readonly int scaleCp, scaleCpField, modelCp;
-        readonly string method, minName, maxName;
+        readonly SetMethodKind method;
+        readonly string minName, maxName;
         sealed class State : IReusableState { public int Count; public void Reset() => Count = 0; }
 
         internal override int ScaleControlPoint => scaleCp;
@@ -381,7 +377,7 @@ namespace Fbt.Vfx
             bias = kv.Float("m_flRemapBias", 0.5f);
             scaleCp = Math.Clamp(kv.Int("m_nScaleControlPoint", -1), -1, ParticleSystem.MaxControlPoints - 1);
             scaleCpField = Math.Clamp(kv.Int("m_nScaleControlPointField"), -1, 2);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             modelFromRenderer = kv.Bool("m_bModelFromRenderer");
             modelCp = ModelInput.ControlPoint(kv);
             minName = kv.Str("m_outputMinName", "");
@@ -420,7 +416,7 @@ namespace Fbt.Vfx
                     float v = PMath.RemapValClamped(st.Count, min, max, outMin, outMax);
                     if (bias != 0.5f) v = PMath.Bias(PMath.Saturate(v), bias);
                     float current = vals[i];
-                    v = scaleInitial ? current * v : PMath.SetMethod(method, v, current, current, s.FrameTime);
+                    v = scaleInitial ? current * v : PMath.Apply(method, v, current, current, s.FrameTime);
                     vals[i] = Fields.IsInteger(field) ? (int)v : v;
                 }
                 st.Count++;
@@ -434,8 +430,8 @@ namespace Fbt.Vfx
         readonly int cp;
         readonly TransformInput transform;
         readonly float fadeStart, fadeEnd, jumpSquared, prevScale;
-        readonly string set, rotationType;
-        readonly bool rigid, bones, rigidRotation;
+        readonly string set;
+        readonly bool rigid, bones, rigidRotation, lockRotation, lockNormal;
         readonly Field output, outputPrev;
         readonly VectorInput rotation;
         readonly FloatInput rotationLerp;
@@ -454,13 +450,16 @@ namespace Fbt.Vfx
             bones = kv.Bool("m_bUseBones");
             output = kv.Field("m_nFieldOutput", Field.Position);
             outputPrev = kv.Field("m_nFieldOutputPrev", Field.PositionPrevious);
-            rotationType = kv.Str("m_nRotationSetType", "PARTICLE_ROTATION_LOCK_NONE");
+            string rotType = kv.Str("m_nRotationSetType", "PARTICLE_ROTATION_LOCK_NONE");
+            lockRotation = rotType != "PARTICLE_ROTATION_LOCK_NONE";
+            lockNormal = rotType == "PARTICLE_ROTATION_LOCK_NORMAL";
             rigidRotation = kv.Bool("m_bRigidRotationLock");
             rotation = kv.VectorInput("m_vecRotation", Vector3.Zero);
             rotationLerp = kv.FloatInput("m_flRotLerp", 1f);
         }
 
         public override bool UsesControlPointModel => true;
+        public override bool NeedsBonePose => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -468,8 +467,8 @@ namespace Fbt.Vfx
             if (dt <= 0f) return;
             var cache = ModelHitboxCache.Refresh(s, cp, set, bones);
             if (cache == null || !cache.Stable) return;
-            var position = transform.Next(s).Translation;
-            var previousPosition = transform.AtTime(s, s.StepStartAge).Translation;
+            var position = transform.PositionAtTime(s, s.Age);
+            var previousPosition = transform.PositionAtTime(s, s.StepStartAge);
             bool jumped = Vector3.DistanceSquared(position, previousPosition) > jumpSquared;
             float end = fadeEnd > 0f ? fadeEnd : 1e20f;
             float inverseFade = fadeEnd > fadeStart ? 1f / (fadeEnd - fadeStart) : 0f;
@@ -477,13 +476,18 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var ids = b.Floats(Field.HitboxIndex);
             var offsets = b.Vectors(Field.HitboxOffsetPosition);
+            var created = b.Floats(Field.CreationTime);
+            float sysAge = s.Age;
             var values = Fields.IsVector(output) ? b.Vectors(output) : null;
             var previous = previousScale != 0f && Fields.IsVector(outputPrev) ? b.Vectors(outputPrev) : null;
-            bool locking = rotationType != "PARTICLE_ROTATION_LOCK_NONE", normal = rotationType == "PARTICLE_ROTATION_LOCK_NORMAL";
+            var normals = lockRotation && lockNormal ? b.Vectors(Field.Normal) : null;
+            var yaw = lockRotation && !lockNormal ? b.Floats(Field.Yaw) : null;
+            var pitch = lockRotation && !lockNormal ? b.Floats(Field.Pitch) : null;
+            var roll = lockRotation && !lockNormal ? b.Floats(Field.Roll) : null;
             int nextRotationBlock = 0, lerpBlock = -4;
             for (int i = 0; i < b.Count; i++)
             {
-                float age = s.ParticleAge(i);
+                float age = sysAge - created[i];
                 int index = (int)ids[i];
                 if (age >= end && !jumped || (uint)index >= cache.Count) continue;
                 float step = MathF.Min(age, dt) / dt;
@@ -501,7 +505,7 @@ namespace Fbt.Vfx
                     if (values != null) values[i] += delta;
                     if (previous != null) previous[i] += delta * previousScale;
                 }
-                if (!locking) continue;
+                if (!lockRotation) continue;
                 var q = rigidRotation ? cache.Current[index].Rotation : cache.Current[index].Rotation * Quaternion.Inverse(cache.Previous[index].Rotation);
                 float blend = step * (rigid ? 1f : weight);
                 if (rigidRotation)
@@ -511,18 +515,14 @@ namespace Fbt.Vfx
                     q *= PMath.EulerQuaternion(new Vector3(angles.Y, angles.Z, angles.X));
                     blend = rotationLerp.Eval(s, Math.Min(lerpBlock + (i & 3), b.Count - 1));
                 }
-                if (normal)
+                if (normals != null)
                 {
-                    var normals = b.Vectors(Field.Normal);
                     var targetNormal = Vector3.Transform(rigidRotation ? Vector3.UnitX : normals[i], q);
                     normals[i] = Vector3.Lerp(normals[i], targetNormal, blend);
                 }
                 else
                 {
                     var a = PMath.ToEulerRadians(q);
-                    var yaw = b.Floats(Field.Yaw);
-                    var pitch = b.Floats(Field.Pitch);
-                    var roll = b.Floats(Field.Roll);
                     yaw[i] = PMath.Lerp(yaw[i], a.Y, blend);
                     pitch[i] = PMath.Lerp(pitch[i], a.X, blend);
                     roll[i] = PMath.Lerp(roll[i], a.Z, blend);
@@ -535,8 +535,8 @@ namespace Fbt.Vfx
     {
         readonly int cp;
         readonly float lifeStart, lifeEnd, prevPosScale;
-        readonly string hitboxSet, lerpType;
-        readonly bool useBones;
+        readonly string hitboxSet;
+        readonly bool useBones, constant;
         readonly FloatInput interpolation;
 
         public MoveToHitbox(Kv kv) : base(kv)
@@ -547,11 +547,12 @@ namespace Fbt.Vfx
             prevPosScale = kv.Float("m_flPrevPosScale", 1f);
             hitboxSet = kv.Str("m_HitboxSetName", "default");
             useBones = kv.Bool("m_bUseBones");
-            lerpType = kv.Str("m_nLerpType", "HITBOX_LERP_LIFETIME");
+            constant = kv.Str("m_nLerpType", "HITBOX_LERP_LIFETIME") == "HITBOX_LERP_CONSTANT";
             interpolation = kv.FloatInput("m_flInterpolation", 1f);
         }
 
         public override bool UsesControlPointModel => true;
+        public override bool NeedsBonePose => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -560,12 +561,13 @@ namespace Fbt.Vfx
             if (cache == null || !cache.Stable) return;
             float end = lifeEnd > 0f ? lifeEnd : 1e20f;
             float invWindow = lifeEnd > lifeStart ? 1f / (lifeEnd - lifeStart) : 0f;
-            bool constant = lerpType == "HITBOX_LERP_CONSTANT";
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             var ids = b.Floats(Field.HitboxIndex);
             var offsets = b.Vectors(Field.HitboxOffsetPosition);
+            var created = !constant ? b.Floats(Field.CreationTime) : null;
+            float sysAge = s.Age;
             for (int i = 0; i < b.Count; i++)
             {
                 int boxIdx = (int)ids[i];
@@ -577,7 +579,7 @@ namespace Fbt.Vfx
                 }
                 else
                 {
-                    float age = s.ParticleAge(i);
+                    float age = sysAge - created[i];
                     if (!(end > age && age > lifeStart)) continue;
                     fraction = (age - lifeStart) * invWindow * strength;
                 }

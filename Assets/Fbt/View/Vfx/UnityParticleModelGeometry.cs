@@ -97,10 +97,13 @@ namespace Fbt.View
         Num.Matrix4x4 BoneToRoot(Matrix4x4 m)
         {
             // FBX bone coordinates reflect Source X; root/model coordinates use (-Y, Z, X).
-            var f = ToSourceDirection(m.MultiplyVector(Vector3.left)) * (boneUnitScale / WorldScale.MetersPerUnit);
-            var l = ToSourceDirection(m.MultiplyVector(Vector3.up)) * (boneUnitScale / WorldScale.MetersPerUnit);
-            var u = ToSourceDirection(m.MultiplyVector(Vector3.forward)) * (boneUnitScale / WorldScale.MetersPerUnit);
-            return Matrix(f,l,u,ToSourceLocal(m.MultiplyPoint3x4(Vector3.zero)));
+            float invMeters = 1f / WorldScale.MetersPerUnit;
+            float boneScale = boneUnitScale * invMeters;
+            return new Num.Matrix4x4(
+                -m.m20 * boneScale,  m.m00 * boneScale, -m.m10 * boneScale, 0f,
+                 m.m21 * boneScale, -m.m01 * boneScale,  m.m11 * boneScale, 0f,
+                 m.m22 * boneScale, -m.m02 * boneScale,  m.m12 * boneScale, 0f,
+                 m.m23 * invMeters, -m.m03 * invMeters,  m.m13 * invMeters, 1f);
         }
         Num.Matrix4x4 RootToBone(Matrix4x4 m)
         {
@@ -109,10 +112,16 @@ namespace Fbt.View
                 Bone(m.MultiplyVector(Vector3.left * WorldScale.MetersPerUnit)),
                 Bone(m.MultiplyVector(Vector3.up * WorldScale.MetersPerUnit)), Bone(m.MultiplyPoint3x4(Vector3.zero)));
         }
-        internal static Num.Matrix4x4 SourceTransform(Transform root) => Matrix(
-            WorldDirection(root.TransformVector(Vector3.forward)), WorldDirection(root.TransformVector(Vector3.left)),
-            WorldDirection(root.TransformVector(Vector3.up)), VfxPlayer.ToSource(root.position));
-        static Num.Vector3 WorldDirection(Vector3 p) => new Num.Vector3(p.x,p.z,p.y);
+        internal static Num.Matrix4x4 SourceTransform(Transform root)
+        {
+            var m = root.localToWorldMatrix;
+            float invMeters = 1f / WorldScale.MetersPerUnit;
+            return new Num.Matrix4x4(
+                 m.m02,  m.m22,  m.m12, 0f,
+                -m.m00, -m.m20, -m.m10, 0f,
+                 m.m01,  m.m21,  m.m11, 0f,
+                 m.m03 * invMeters, m.m23 * invMeters, m.m13 * invMeters, 1f);
+        }
         static Num.Matrix4x4 Matrix(Num.Vector3 f, Num.Vector3 l, Num.Vector3 u, Num.Vector3 p) =>
             new Num.Matrix4x4(f.X,f.Y,f.Z,0, l.X,l.Y,l.Z,0, u.X,u.Y,u.Z,0, p.X,p.Y,p.Z,1);
         static string RelativePath(Transform bone, Transform root)

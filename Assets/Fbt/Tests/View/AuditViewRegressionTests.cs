@@ -540,5 +540,85 @@ namespace Fbt.View.Tests
                 UnityEngine.Object.DestroyImmediate(hostGo);
             }
         }
+
+        [Test]
+        public void StrashilkaBaitPose_OrientsAttachChestUpward_SoRaysRiseFromLid()
+        {
+            var mineGo = new GameObject("StrashilkaMinePoseTest");
+            try
+            {
+                mineGo.transform.position = Vector3.zero;
+                mineGo.transform.rotation = Quaternion.LookRotation(Vector3.back); // MINE_FACING = (0, -1, 0)
+                mineGo.transform.localScale = Vector3.one * (1f / 1.5f);
+                UnitViews.ComputeStrashilkaBaitPose(mineGo.transform, out var pos, out var rot);
+                var cp = VfxPlayer.ToControlPoint(pos, rot);
+
+                Assert.Greater(cp.Forward.Z, 0.99f, "attach_chest +X must point upward (+Z in Source).");
+                Assert.Greater(pos.y, 1.0f, "attach_chest sits near the chest lid seam, not below the mesh.");
+
+                var def = VfxLibrary.Definition("particles/main/items/strashilka/strashilka_bait.vpcf");
+                Assert.IsNotNull(def);
+                var sys = new Fbt.Vfx.ParticleSystem(def, 5);
+                sys.SetControlPoint(0, cp);
+                for (int f = 0; f < 10; f++) sys.Step(1f / 60f);
+
+                var rays = sys.Children[0];
+                Assert.Greater(rays.Particles.Count, 0);
+                var positions = rays.Particles.Vectors(Fbt.Vfx.Field.Position);
+                var previous = rays.Particles.Vectors(Fbt.Vfx.Field.PositionPrevious);
+                float avgDz = 0f;
+                for (int i = 0; i < rays.Particles.Count; i++) avgDz += positions[i].Z - previous[i].Z;
+                avgDz /= rays.Particles.Count;
+                Assert.Less(avgDz, -5f, "Negative Z velocity makes RenderTrails stretch bright spotlight beams upward out of the lid.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(mineGo);
+            }
+        }
+
+        [Test]
+        public void VfxSoundPlayer_ResolvesAllRenderSoundEventsToAudioClips()
+        {
+            string[] events =
+            {
+                "Waitingforplayers_Boost_Hit",
+                "DanteClock.Tok",
+                "DanteClock.Tick",
+                "n_creep_HarpyStorm.ChainLighting",
+            };
+            for (int i = 0; i < events.Length; i++)
+            {
+                var clip = VfxSoundPlayer.ResolveClip(events[i], out float vol);
+                Assert.IsNotNull(clip, $"Missing AudioClip for RenderSound event {events[i]}");
+                Assert.Greater(vol, 0f);
+            }
+        }
+
+        [Test]
+        public void VfxLibrary_ResolvesAllProjectedDecalMaterialsAndTextures()
+        {
+            Assert.IsNotNull(Shader.Find("Fbt/ParticleProjected"), "Missing Fbt/ParticleProjected shader");
+
+            var specs = new (string vmat, string colorTex, string maskTex)[]
+            {
+                ("materials/particle/groundcracks_light_2_add_projected.vmat", "materials/particle/groundcracks_light_2_color.png", "materials/particle/groundcracks_light_2_d70fc754_trans.png"),
+                ("materials/particle/particle_modulate_01_projected.vmat", "materials/particle/particle_modulate_01_color.png", "materials/particle/particle_modulate_01_c6b6697e_trans.png"),
+                ("materials/particle/particle_modulate_04_projected.vmat", "materials/particle/particle_modulate_04_color.png", "materials/particle/particle_modulate_04_5ee6316f_trans.png"),
+                ("materials/particle/particle_ring_aoe_default_add_projected.vmat", "materials/particle/particle_ring_aoe_default_color.png", "materials/particle/particle_ring_aoe_default_29ad9ecd_trans.png"),
+                ("materials/particle/blood_decal/blood_splatter2_projected.vmat", "materials/particle/blood_decal/blood_splatter2_color.png", "materials/particle/blood_decal/blood_splatter2_691d8528_trans.png"),
+                ("materials/particle/blood_decal/blood_splatter4_desat_projected.vmat", "materials/particle/blood_decal/blood_splatter4_desat_color.png", "materials/particle/blood_decal/blood_splatter4_desat_8a68ed98_trans.png"),
+                ("materials/particle/ground/ground_crack_shatter_proj.vmat", "materials/particle/ground/ground_crack_shatter_color.png", "materials/particle/ground/ground_crack_shatter_94afba18_trans.png"),
+                ("particles/main/heroes/ikki/ikki_g/ikki_g_red_world.vmat", "particles/main/heroes/ikki/ikki_g/ikki_g_red_world.png", null),
+            };
+            for (int i = 0; i < specs.Length; i++)
+            {
+                var (vmat, colorTex, maskTex) = specs[i];
+                Assert.IsNotNull(VfxLibrary.Vmat(vmat), $"Missing imported decal vmat {vmat}");
+                Assert.IsNotNull(VfxLibrary.MaterialTexture(colorTex), $"Missing decal color texture {colorTex}");
+                if (maskTex != null)
+                    Assert.IsNotNull(VfxLibrary.MaterialTexture(maskTex), $"Missing decal mask texture {maskTex}");
+            }
+        }
     }
 }

@@ -29,7 +29,6 @@ namespace Fbt.Core
         bool oncePerRound;
         readonly List<int> marks = new List<int>();
         readonly List<int> burstTargets = new List<int>();
-        Order buffered;
 
         public static ZenitsuD Of(Unit unit) =>
             unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuD)unit.Abilities[1] : null;
@@ -94,13 +93,6 @@ namespace Fbt.Core
             caster.LockRemaining = delay;
         }
 
-        internal bool Buffer(Order order)
-        {
-            if (!Finishing) return false;
-            buffered = order;
-            return true;
-        }
-
         internal bool StepFinisher(Simulation sim, Unit caster)
         {
             if (!Finishing || caster.LockRemaining > 0f) return false;
@@ -120,20 +112,17 @@ namespace Fbt.Core
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             }
             marks.Clear();
-            var order = buffered;
-            buffered = Order.None;
-            return sim.Apply(caster, order);
+            return false;
         }
 
         internal void CancelFinisher(Unit caster)
         {
             if (Finishing) caster.LockRemaining = 0f;
             Finishing = false;
-            buffered = Order.None;
+            caster.ClearBufferedOrders();
             marks.Clear();
         }
 
-        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepFinisher(sim, caster);
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
@@ -145,8 +134,6 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
-        public override int QueuedOrderCount(Unit caster, int abilityIndex) =>
-            Finishing && buffered.Kind == OrderKind.Cast && buffered.AbilityIndex == abilityIndex ? 1 : 0;
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             if (!HasMark(targetId)) { remainingSeconds = 0f; return false; }
@@ -176,13 +163,13 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState => StoredCharge != 0f || Used || Finishing
             || FinishDuration != FinisherDelay || LastFinisherTick != -1 || LastBurstTick != -1
-            || marks.Count != 0 || burstTargets.Count != 0 || buffered.Kind != OrderKind.None;
+            || marks.Count != 0 || burstTargets.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
             StoredCharge = 0f; Used = false; Finishing = false; FinishDuration = FinisherDelay;
-            LastFinisherTick = LastBurstTick = -1; marks.Clear(); burstTargets.Clear(); buffered = Order.None;
+            LastFinisherTick = LastBurstTick = -1; marks.Clear(); burstTargets.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateDash(caster);
 
@@ -192,7 +179,6 @@ namespace Fbt.Core
             w.Write(FinishDuration);
             w.Write(LastFinisherTick); w.Write(LastBurstTick);
             Simulation.WriteTargetIds(w, marks); Simulation.WriteTargetIds(w, burstTargets);
-            Simulation.WriteBufferedOrder(w, buffered);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -211,10 +197,6 @@ namespace Fbt.Core
             Simulation.ReadTargetIds(r, sim, burstTargets, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu mark target.");
             if ((Finishing && marks.Count == 0) || (burstTargets.Count > 0 && LastBurstTick < 0))
                 throw new InvalidDataException("Bad Zenitsu mark state.");
-
-            buffered = Simulation.ReadBufferedOrder(r, sim, caster, allowNone: true, allowPassiveCast: true, errMsg: "Bad Zenitsu buffered order.");
-            if (buffered.Kind != OrderKind.None && !Finishing)
-                throw new InvalidDataException("Bad Zenitsu buffered order.");
         }
 
         internal void ValidateDash(Unit caster)

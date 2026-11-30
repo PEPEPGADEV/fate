@@ -11,7 +11,7 @@ namespace Fbt.Vfx
         readonly Vector3 componentScale;
         readonly FloatInput forceAmount, minimumDistance, forceAmountMin;
         readonly bool applyMinForce;
-        readonly float falloff;
+        readonly float falloff, truncatedNegFalloff;
         readonly TransformInput transform;
 
         public AttractToControlPoint(Kv kv) : base(kv)
@@ -22,6 +22,7 @@ namespace Fbt.Vfx
             forceAmountMin = kv.FloatInput("m_fForceAmountMin", 0f);
             applyMinForce = kv.Bool("m_bApplyMinForce");
             falloff = kv.Float("m_fFalloffPower", 2f);
+            truncatedNegFalloff = PMath.TruncateToQuarterSteps(-falloff);
             int cp = kv.Int("m_nControlPointNumber");
             bool scaleLocal = kv.Bool("m_bScaleLocal");
             var defTransform = (uint)cp < ParticleSystem.MaxControlPoints ? TransformInput.ControlPoint(cp, scaleLocal) : TransformInput.Identity;
@@ -32,8 +33,16 @@ namespace Fbt.Vfx
         {
             var t = transform.Next(s);
             var target = t.Translation;
-            var scale = Vector3.TransformNormal(componentScale, t) * strength;
             var pos = s.Particles.Vectors(Field.Position);
+            // Scale force components along the CP's local axes: R * (S * (R^T * diff)) so uniform scale is rotation-invariant.
+            bool rotateScale = componentScale.X != componentScale.Y || componentScale.Y != componentScale.Z;
+            Matrix4x4 invRot = default;
+            if (rotateScale)
+            {
+                var rot = t;
+                rot.Translation = Vector3.Zero;
+                invRot = Matrix4x4.Transpose(rot);
+            }
             for (int i = 0; i < s.Particles.Count; i++)
             {
                 float amount = forceAmount.Eval(s, i);
@@ -42,8 +51,13 @@ namespace Fbt.Vfx
                 float distance = diff.Length();
                 if (distance < minimumDistance.Eval(s, i)) distance = 1f;
                 if (distance <= PMath.FloatEpsilon) continue;
-                float magnitude = amount / distance * PMath.PowQuarterSteps(distance, -falloff);
-                forces[i] -= diff * magnitude * scale;
+                float invDist = 1f / distance;
+                float decay = falloff == 2f ? invDist * invDist : falloff == 1f ? invDist : falloff == 0f ? 1f : MathF.Pow(distance, truncatedNegFalloff);
+                float magnitude = amount * invDist * decay * strength;
+                var scaled = rotateScale
+                    ? Vector3.TransformNormal(Vector3.TransformNormal(diff, invRot) * componentScale, t)
+                    : diff * componentScale;
+                forces[i] -= scaled * magnitude;
             }
         }
     }
@@ -103,13 +117,19 @@ namespace Fbt.Vfx
 
     sealed class CurlNoiseForce : ForceGenerator
     {
-        readonly string noiseType;
+        enum NoiseType : byte { Perlin, Curl, WorleyBasic }
+        readonly NoiseType noiseType;
         readonly VectorInput frequency, scale, offset, offsetRate;
         readonly FloatInput worleySeed, worleyJitter;
 
         public CurlNoiseForce(Kv kv) : base(kv)
         {
-            noiseType = kv.Str("m_nNoiseType", "PARTICLE_DIR_NOISE_PERLIN");
+            noiseType = kv.Str("m_nNoiseType", "PARTICLE_DIR_NOISE_PERLIN") switch
+            {
+                "PARTICLE_DIR_NOISE_CURL" => NoiseType.Curl,
+                "PARTICLE_DIR_NOISE_WORLEY_BASIC" => NoiseType.WorleyBasic,
+                _ => NoiseType.Perlin,
+            };
             frequency = kv.VectorInput("m_vecNoiseFreq", new Vector3(0.02f));
             scale = kv.VectorInput("m_vecNoiseScale", new Vector3(1000f));
             offset = kv.VectorInput("m_vecOffset", Vector3.Zero);
@@ -126,8 +146,8 @@ namespace Fbt.Vfx
                 var sample = offset.Eval(s, i) + s.Age * offsetRate.Eval(s, i) + pos[i] * frequency.Eval(s, i);
                 var noise = noiseType switch
                 {
-                    "PARTICLE_DIR_NOISE_CURL" => Noise.Curl3D(sample),
-                    "PARTICLE_DIR_NOISE_WORLEY_BASIC" => Noise.WorleyOffset3D(sample, worleyJitter.Eval(s, i), worleySeed.Eval(s, i)),
+                    NoiseType.Curl => Noise.Curl3D(sample),
+                    NoiseType.WorleyBasic => Noise.WorleyOffset3D(sample, worleyJitter.Eval(s, i), worleySeed.Eval(s, i)),
                     _ => Noise.ValueVector3(sample),
                 };
                 forces[i] += noise * scale.Eval(s, i) * strength;

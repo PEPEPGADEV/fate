@@ -34,7 +34,6 @@ namespace Fbt.Core
         public Vector2 Direction { get; private set; } = Vector2.UnitX;
         public Vector2 StrikeOrigin { get; private set; }
         public float StrikeClockScale { get; private set; } = 1f;
-        readonly List<Order> buffered = new List<Order>();
 
         public static IkkiFF FromData() => new IkkiFF
         {
@@ -131,30 +130,17 @@ namespace Fbt.Core
             HoldRemaining = Math.Max(0f, HoldRemaining - dt);
             if (HoldRemaining <= 0.0001f) Cancel(caster);
         }
-        internal bool Buffer(Order order)
-        {
-            if (Stage == BoostDashStage.None || (Stage == BoostDashStage.Hold && !Hit)) return false;
-            if (buffered.Count == 2) buffered.RemoveAt(0);
-            buffered.Add(order); return true;
-        }
-        internal bool StepOrders(Simulation sim, Unit caster)
-        {
-            if (buffered.Count == 0 || !Simulation.CanAct(caster)) return false;
-            var order = buffered[0]; buffered.RemoveAt(0);
-            sim.Apply(caster, order); return true;
-        }
         internal void Cancel(Unit caster, bool clearOrders = false)
         {
             if (Stage == BoostDashStage.Strike && caster.Dash != null) StrikeClockScale = caster.Dash.Clock.Multiplier;
             if (Stage != BoostDashStage.None) caster.LockRemaining = 0f;
             Stage = BoostDashStage.None; HoldRemaining = 0f;
-            if (clearOrders) buffered.Clear();
+            if (clearOrders) caster.ClearBufferedOrders();
         }
 
-        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
+        internal override bool AllowsOrderBuffering(Unit caster) => !(Stage == BoostDashStage.Hold && !Hit);
         internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup;
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepHold(caster, dt);
-        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepOrders(sim, caster);
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
             if (!subTick && Stage == BoostDashStage.Hold && Hit) Cancel(caster);
@@ -167,24 +153,17 @@ namespace Fbt.Core
         public override float RangeHint => Distance;
         public override float AreaHint => HitRadius;
         public override bool AimOnHudClick => true;
-        public override int QueuedOrderCount(Unit caster, int abilityIndex)
-        {
-            int c = 0;
-            for (int i = 0; i < buffered.Count; i++)
-                if (buffered[i].Kind == OrderKind.Cast && buffered[i].AbilityIndex == abilityIndex) c++;
-            return c;
-        }
 
         internal override bool HasSnapshotState => Stage != BoostDashStage.None || HoldRemaining != 0f
             || SequenceId != 0 || StrikeEvent != 0 || Direction != Vector2.UnitX || StrikeOrigin != Vector2.Zero
-            || StrikeClockScale != 1f || hitTargetIds.Count != 0 || buffered.Count != 0;
+            || StrikeClockScale != 1f || hitTargetIds.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
             Stage = BoostDashStage.None; HoldRemaining = 0f; SequenceId = StrikeEvent = 0;
             Direction = Vector2.UnitX; StrikeOrigin = Vector2.Zero; StrikeClockScale = 1f;
-            hitTargetIds.Clear(); buffered.Clear();
+            hitTargetIds.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
 
@@ -193,8 +172,6 @@ namespace Fbt.Core
             w.Write((byte)Stage); w.Write(HoldRemaining); w.Write(SequenceId); w.Write(StrikeEvent);
             w.Write(Direction.X); w.Write(Direction.Y); w.Write(StrikeOrigin.X); w.Write(StrikeOrigin.Y); w.Write(StrikeClockScale);
             Simulation.WriteTargetIds(w, hitTargetIds);
-            w.Write((byte)buffered.Count);
-            foreach (var o in buffered) Simulation.WriteBufferedOrder(w, o);
         }
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
@@ -209,16 +186,12 @@ namespace Fbt.Core
                 || !(StrikeClockScale > 0f) || float.IsInfinity(StrikeClockScale)) throw new InvalidDataException("Bad boost dash sequence.");
             Simulation.ReadTargetIds(r, sim, hitTargetIds, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad boost dash victim.");
             if (StrikeEvent == 0 && hitTargetIds.Count != 0) throw new InvalidDataException("Bad boost dash hit count.");
-            buffered.Clear(); int count = r.ReadByte();
-            if (count > 2) throw new InvalidDataException("Bad boost dash order queue.");
-            for (int i = 0; i < count; i++)
-                buffered.Add(Simulation.ReadBufferedOrder(r, sim, caster, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered boost dash order."));
         }
         internal void ValidateState(Unit caster)
         {
             bool moving = Stage == BoostDashStage.Windup || Stage == BoostDashStage.Strike;
             bool ownDash = caster.Dash != null && caster.Dash.AbilityIndex == caster.abilities.IndexOf(this);
-            if (moving != ownDash || (!caster.IsAlive && (Stage != BoostDashStage.None || buffered.Count != 0))
+            if (moving != ownDash || (!caster.IsAlive && Stage != BoostDashStage.None)
                 || (Stage != BoostDashStage.None && SequenceId == 0)
                 || (Stage == BoostDashStage.Hold && HoldRemaining <= 0f)
                 || (Stage == BoostDashStage.Windup && (Hit || !caster.Dash.Clock.SlowImmune || !caster.Dash.Params.NoUnitHits || caster.Dash.Params.Level != 0)))

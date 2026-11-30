@@ -636,6 +636,102 @@ namespace Fbt.Core
                 unit.Position = SettleOnNav(unit.Position);
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
+            if (unit.Dash == null) SettleUnit(unit);
+        }
+
+        public bool HasUnitCollision(Unit unit) =>
+            unit != null && unit.HasUnitCollision && UnitHeight(unit) <= 1f;
+
+        /// <summary>Lua DashManager:SettleUnit / FindClearSpaceForUnit: keeps free spots untouched, else settles to the nearest clear traversable spot.</summary>
+        public Vector2 FindClearSpace(Unit unit, Vector2 desired)
+        {
+            var pos = SettleOnNav(desired);
+            if (!HasUnitCollision(unit) || !HasHullOverlap(unit, pos)) return pos;
+
+            var push = Vector2.Zero;
+            float minDist = HullRadius * 2f;
+            float minDistSq = (minDist - 0.5f) * (minDist - 0.5f);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == unit || !HasUnitCollision(other)) continue;
+                var d = pos - other.Position;
+                if (d.LengthSquared() < minDistSq) push += d;
+            }
+            float baseAngle = push.LengthSquared() > 1e-4f
+                ? MathF.Atan2(push.Y, push.X)
+                : MathF.Atan2(-unit.Facing.Y, -unit.Facing.X) + (unit.Id % 7) * 0.01f;
+
+            byte zone = Nav != null && Nav.IsLoaded ? Nav.ZoneId(pos.X, pos.Y) : MapNavGrid.ZoneArena;
+            ReadOnlySpan<float> radii = stackalloc float[] { 49f, 68f, 96f, 128f, 192f };
+            for (int r = 0; r < radii.Length; r++)
+            {
+                float rad = radii[r];
+                for (int step = 0; step < 16; step++)
+                {
+                    int signed = step == 0 ? 0 : (step % 2 == 1 ? (step + 1) / 2 : -step / 2);
+                    float a = baseAngle + signed * (MathF.PI / 8f);
+                    var cand = pos + new Vector2(MathF.Cos(a) * rad, MathF.Sin(a) * rad);
+                    if (Nav != null && Nav.IsLoaded && (zone == MapNavGrid.ZoneOutside || !Nav.IsTraversableInZone(cand.X, cand.Y, zone)))
+                        continue;
+                    if (!HasHullOverlap(unit, cand)) return cand;
+                }
+            }
+            return pos;
+        }
+
+        internal void SettleUnit(Unit unit)
+        {
+            if (HasUnitCollision(unit))
+                unit.Position = FindClearSpace(unit, unit.Position);
+        }
+
+        bool HasHullOverlap(Unit unit, Vector2 pos)
+        {
+            float minDistSq = (HullRadius * 2f - 0.5f) * (HullRadius * 2f - 0.5f);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == unit || !HasUnitCollision(other)) continue;
+                if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
+            }
+            return false;
+        }
+
+        // Resolves walking hull overlap against other solid units so heroes slide around each other.
+        Vector2 ResolveWalkHullStep(Unit unit, Vector2 from, Vector2 desired, out bool blockedByHull)
+        {
+            blockedByHull = false;
+            if (!HasUnitCollision(unit)) return desired;
+            float minDist = HullRadius * 2f;
+            float minDistSq = minDist * minDist;
+            var pos = desired;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool pushed = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (other == unit || !HasUnitCollision(other)) continue;
+                    var d = pos - other.Position;
+                    float dSq = d.LengthSquared();
+                    if (dSq >= minDistSq) continue;
+                    // Only resist walking closer when already overlapping from spawn.
+                    float fromSq = Vector2.DistanceSquared(from, other.Position);
+                    if (fromSq < minDistSq && dSq > fromSq) continue;
+                    blockedByHull = true;
+                    pushed = true;
+                    Vector2 pushDir;
+                    if (dSq > 1e-4f) pushDir = d / MathF.Sqrt(dSq);
+                    else if (TryDirection(other.Position, from, out var fromDir, out _)) pushDir = fromDir;
+                    else pushDir = SafeForwardOr(-unit.Facing, Vector2.UnitX);
+                    pos = other.Position + pushDir * minDist;
+                }
+                if (!pushed) break;
+            }
+            if (blockedByHull && Nav != null && Nav.IsLoaded && !Nav.TraceSegment(from, pos, out var safe))
+                return safe;
+            return pos;
         }
 
         internal Vector2 SettleOnNav(Vector2 pos)

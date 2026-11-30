@@ -13,11 +13,8 @@ namespace Fbt.Vfx
         {
             public int NextIndex;
             public bool Initialized;
-            public float PoseTime = float.NaN;
-            public IParticleModelObject Object;
-            public IParticleModel Model;
-            public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
-            public void Reset() { NextIndex = 0; Initialized = false; PoseTime = float.NaN; Object = null; Model = null; }
+            public readonly SkinPoseCache Skin = new SkinPoseCache();
+            public void Reset() { NextIndex = 0; Initialized = false; Skin.Reset(); }
         }
 
         public InitSkinnedPositionFromCPSnapshot(Kv kv) : base(kv)
@@ -33,6 +30,7 @@ namespace Fbt.Vfx
 
         public override void Restart(ParticleSystem s) => s.ResetState(this);
         public override bool UsesControlPointModel => true;
+        public override bool NeedsBonePose => true;
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious)
             | (setNormal ? Mask(Field.Normal) : 0UL);
 
@@ -59,15 +57,7 @@ namespace Fbt.Vfx
                     var st = s.State<State>(this);
                     var skinModel = obj?.Model ?? model;
                     var skinGeom = skinModel?.Geometry ?? geom;
-                    if (st.PoseTime != s.Age || st.Object != obj || st.Model != skinModel)
-                    {
-                        st.PoseTime = s.Age;
-                        st.Object = obj;
-                        st.Model = skinModel;
-                        if (st.Pose.Length != skinGeom.BindPose.Length) st.Pose = new Matrix4x4[skinGeom.BindPose.Length];
-                        if (obj != null) obj.GetBonePose(st.Pose);
-                        else Array.Copy(skinGeom.BindPose, st.Pose, st.Pose.Length);
-                    }
+                    st.Skin.Refresh(s.Age, obj, skinModel, skinGeom);
                     for (int i = first; i < b.Count; i++)
                     {
                         int baseIdx = (int)readIndex.Eval(s, i);
@@ -83,7 +73,8 @@ namespace Fbt.Vfx
                             var mesh = geom.Meshes[m];
                             if (rem < mesh.Positions.Length)
                             {
-                                if (!PMath.SkinVertex(mesh, rem, st.Pose, placement, out var p, rigid))
+                                var pal = st.Skin.GetPalette(m, mesh, out int palCount);
+                                if (!PMath.SkinVertexPalette(mesh, rem, st.Skin.Pose, pal, palCount, placement, out var p, rigid))
                                     p = Vector3.Transform(mesh.Positions[rem], placement);
                                 pos[i] = p;
                                 if (writePrev) prev[i] = p;
@@ -112,18 +103,15 @@ namespace Fbt.Vfx
     sealed class MovementSkinnedPositionFromCPSnapshot : Operator
     {
         readonly int snapshotCp, cp, randomSeed;
-        readonly string snapshotSubset, indexType;
-        readonly bool random, setNormal;
+        readonly string snapshotSubset;
+        readonly bool random, setNormal, direct;
         readonly FloatInput readIndex, increment, fullLoopIncrement, startPoint, interpolation;
 
         sealed class State : IReusableState
         {
             public int RandomCounter;
-            public float PoseTime = float.NaN;
-            public IParticleModelObject Object;
-            public IParticleModel Model;
-            public Matrix4x4[] Pose = Array.Empty<Matrix4x4>();
-            public void Reset() { RandomCounter = 0; PoseTime = float.NaN; Object = null; Model = null; }
+            public readonly SkinPoseCache Skin = new SkinPoseCache();
+            public void Reset() { RandomCounter = 0; Skin.Reset(); }
         }
 
         public MovementSkinnedPositionFromCPSnapshot(Kv kv) : base(kv)
@@ -136,7 +124,7 @@ namespace Fbt.Vfx
             setNormal = kv.Bool("m_bSetNormal");
             // shortcut: .vsnap per-vertex radius column is absent on mesh geometry; upgrade if an effect binds a point-cloud .vsnap.
             kv.Ignore("m_bSetRadius", "mesh geometry carries no per-vertex snapshot radius column");
-            indexType = kv.Str("m_nIndexType", "SNAPSHOT_INDEX_INCREMENT");
+            direct = kv.Str("m_nIndexType", "SNAPSHOT_INDEX_INCREMENT") == "SNAPSHOT_INDEX_DIRECT";
             readIndex = kv.FloatInput("m_flReadIndex", 0f);
             increment = kv.FloatInput("m_flIncrement", 1f);
             fullLoopIncrement = kv.FloatInput("m_nFullLoopIncrement", 0f);
@@ -145,6 +133,7 @@ namespace Fbt.Vfx
         }
 
         public override bool UsesControlPointModel => true;
+        public override bool NeedsBonePose => true;
         public override void Restart(ParticleSystem s) => s.State<State>(this).Reset();
 
         public override void Operate(ParticleSystem s, float strength)
@@ -167,22 +156,13 @@ namespace Fbt.Vfx
             var skinModel = obj?.Model ?? skinControl.Model ?? snapModel;
             var skinGeom = skinModel?.Geometry ?? geom;
             var st = s.State<State>(this);
-            if (st.PoseTime != s.Age || st.Object != obj || st.Model != skinModel)
-            {
-                st.PoseTime = s.Age;
-                st.Object = obj;
-                st.Model = skinModel;
-                if (st.Pose.Length != skinGeom.BindPose.Length) st.Pose = new Matrix4x4[skinGeom.BindPose.Length];
-                if (obj != null) obj.GetBonePose(st.Pose);
-                else Array.Copy(skinGeom.BindPose, st.Pose, st.Pose.Length);
-            }
+            st.Skin.Refresh(s.Age, obj, skinModel, skinGeom);
             var placement = obj?.Transform ?? skinControl.Transform;
 
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             var normals = setNormal ? b.Vectors(Field.Normal) : null;
-            bool direct = indexType == "SNAPSHOT_INDEX_DIRECT";
 
             for (int i = 0; i < b.Count; i++)
             {
@@ -205,15 +185,17 @@ namespace Fbt.Vfx
                 }
                 if ((uint)row >= (uint)totalVerts) continue;
 
-                int local = row;
+                int local = row, meshIdx = -1;
                 ParticleMesh mesh = null;
                 for (int m = 0; m < geom.Meshes.Length; m++)
                 {
                     int len = geom.Meshes[m].Positions.Length;
-                    if (local < len) { mesh = geom.Meshes[m]; break; }
+                    if (local < len) { mesh = geom.Meshes[m]; meshIdx = m; break; }
                     local -= len;
                 }
-                if (mesh == null || !PMath.SkinVertex(mesh, local, st.Pose, placement, out var target)) continue;
+                if (mesh == null) continue;
+                var pal = st.Skin.GetPalette(meshIdx, mesh, out int palCount);
+                if (!PMath.SkinVertexPalette(mesh, local, st.Skin.Pose, pal, palCount, placement, out var target)) continue;
                 pos[i] = Vector3.Lerp(pos[i], target, weight);
                 prev[i] = Vector3.Lerp(prev[i], target, weight);
                 if (normals != null)

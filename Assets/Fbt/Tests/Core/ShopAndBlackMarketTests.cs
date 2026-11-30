@@ -475,7 +475,8 @@ namespace Fbt.Core.Tests
             VfxClosureAuditHelper.AssertClosureTexturesAndFields(pigPath);
             var fate = VfxClosureAuditHelper.GetDefinition(pigPath);
             Assert.IsEmpty(fate.Unsupported);
-            Assert.IsTrue(fate.NeedsMainThreadStep);
+            Assert.IsTrue(fate.HasModelRenderer);
+            Assert.IsFalse(fate.NeedsMainThreadStep);
             var sys = new ParticleSystem(fate, 7);
             var pos = new System.Numerics.Vector3(0f, 0f, 160f);
             var dir = System.Numerics.Vector3.UnitX;
@@ -499,6 +500,24 @@ namespace Fbt.Core.Tests
             Assert.Greater(sys.Children[0].Particles.Count, 0);
             Assert.AreEqual(3, sys.Children[1].Particles.Count);
             Assert.AreEqual(2100f, sys.Children[1].ControlPoint(0).Position.X, 5f);
+
+            // Diagonal NW flight with a rotated CP1 (regression: AttractToControlPoint must not invert pull on rotated CPs).
+            var nw = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3(-1f, 1f, 0f));
+            var nwLeft = new System.Numerics.Vector3(-nw.Y, nw.X, 0f);
+            var nwPos = new System.Numerics.Vector3(0f, 0f, 160f);
+            var nwSys = new ParticleSystem(fate, 11);
+            nwSys.SetControlPoint(0, ControlPoint.At(nwPos));
+            nwSys.SetControlPoint(2, ControlPoint.At(new System.Numerics.Vector3(600f, 0f, 0f)));
+            for (int f = 0; f < 60; f++)
+            {
+                nwPos += nw * (600f / 60f);
+                nwSys.SetControlPoint(1, new ControlPoint { Position = nwPos + nw * 160f, Forward = nw, Left = nwLeft, Up = System.Numerics.Vector3.UnitZ });
+                nwSys.SetControlPoint(3, ControlPoint.At(nwPos));
+                nwSys.Step(1f / 60f);
+            }
+            var actualNw = nwSys.Particles.Vectors(Field.Position)[0];
+            Assert.AreEqual(nwPos.X, actualNw.X, 15f);
+            Assert.AreEqual(nwPos.Y, actualNw.Y, 15f);
         }
     }
 }

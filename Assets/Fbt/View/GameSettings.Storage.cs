@@ -42,6 +42,7 @@ namespace Fbt.View
 
             attackMoveBind = LoadActionBind(KeyAttackMoveStr, KeyAttackMove, Key.A, DefaultAttackMoveBind);
             attackMoveCastMode = ClampRawCastMode((CastMode)getInt(KeyAttackMoveCastMode, (int)CastMode.Normal));
+            stopBind = LoadActionBind(KeyStopStr, null, Key.None, DefaultStopBind);
             cameraCenterBind = LoadActionBind(KeyCameraCenterStr, null, Key.None, DefaultCameraCenterBind);
             cameraToggleBind = LoadActionBind(KeyCameraToggleStr, null, Key.None, DefaultCameraToggleBind);
             matchMenuBind = LoadActionBind(KeyMatchMenuStr, KeyMatchMenu, Key.F10, DefaultMatchMenuBind);
@@ -172,6 +173,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.AttackMove, DefaultAttackMoveBind);
                     attackMoveCastMode = CastMode.Normal;
                     setInt(KeyAttackMoveCastMode, (int)CastMode.Normal);
+                    WriteActionBind(ActionBinding.Stop, DefaultStopBind);
                     WriteActionBind(ActionBinding.CameraCenter, DefaultCameraCenterBind);
                     WriteActionBind(ActionBinding.CameraToggle, DefaultCameraToggleBind);
                     WriteActionBind(ActionBinding.MatchMenu, DefaultMatchMenuBind);

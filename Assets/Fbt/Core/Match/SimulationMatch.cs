@@ -166,6 +166,8 @@ namespace Fbt.Core
             u.MoveTarget = null;
             u.LockRemaining = 0f;
             u.BaseTimeScale = 1f;
+            u.ClearAllChannelMultipliers();
+            u.ClearBufferedOrders();
             foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
             ResetOncePerRound(u);
             SnapHeroToTeamSpawn(u);
@@ -565,8 +567,57 @@ namespace Fbt.Core
             if (!ItemCatalog.IsBaseShopItem(id) || !IsInBaseShop(hero)) return false;
             int cost = ItemCatalog.Cost(id);
             if (cost <= 0 || hero.Gold < cost) return false;
-            if (!TryAddItem(hero, id, preferMain: true)) return false;
+            if (!TryAddItem(hero, id, preferMain: true, out int placedSlot)) return false;
+            hero.inventory[placedSlot].RefundRemaining = RoundState.SellGraceDuration;
             hero.Gold -= cost;
+            return true;
+        }
+
+        /// <summary>Gold returned if <paramref name="slot"/> is sold now (100% during 10 s grace for unused Base Shop items, 50% if ItemSellable, else 0).</summary>
+        public int GetSellRefund(Unit hero, int slot)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || slot < 0 || slot >= ItemCatalog.TotalSlotCount)
+                return 0;
+            var item = hero.inventory[slot];
+            if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id) || !IsInBaseShop(hero))
+                return 0;
+            int cost = ItemCatalog.Cost(item.Id);
+            if (cost <= 0) return 0;
+            if (item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
+                && (ItemCatalog.IsStackable(item.Id) || item.Charges == ItemCatalog.InitialCharges(item.Id)))
+                return cost;
+            return ItemCatalog.IsSellable(item.Id) ? cost / 2 : 0;
+        }
+
+        /// <summary>Sells a refundable item at the Base Shop, refunding gold and clearing the slot (or 1 ward from a stack).</summary>
+        public bool SellItem(Unit hero, int slot)
+        {
+            if (!IsAuthority) return false;
+            int refund = GetSellRefund(hero, slot);
+            if (refund <= 0) return false;
+            var item = hero.inventory[slot];
+            if (ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+            {
+                hero.inventory[slot].Charges--;
+                hero.inventory[slot].RefundRemaining = 0f;
+            }
+            else
+            {
+                hero.inventory[slot].Clear();
+            }
+            hero.Gold += refund;
+            return true;
+        }
+
+        /// <summary>Discards any droppable item (ItemDroppable=1) to free an inventory/stash slot without gold refund.</summary>
+        public bool DiscardItem(Unit hero, int slot)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (slot < 0 || slot >= ItemCatalog.TotalSlotCount) return false;
+            if (slot >= ItemCatalog.MainSlotCount && !IsInBaseShop(hero)) return false;
+            var item = hero.inventory[slot];
+            if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id)) return false;
+            hero.inventory[slot].Clear();
             return true;
         }
 
@@ -656,8 +707,12 @@ namespace Fbt.Core
                 prev.Gold += lot.Price;
         }
 
-        public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
+        public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true) =>
+            TryAddItem(hero, id, preferMain, out _);
+
+        bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot)
         {
+            placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             byte addCharges = ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
@@ -666,6 +721,7 @@ namespace Fbt.Core
                 if (existing >= 0 && hero.inventory[existing].Charges + addCharges <= 99)
                 {
                     hero.inventory[existing].Charges = (byte)(hero.inventory[existing].Charges + addCharges);
+                    placedSlot = existing;
                     return true;
                 }
             }
@@ -678,6 +734,7 @@ namespace Fbt.Core
                 Charges = addCharges,
                 CooldownRemaining = SharedCooldownRemaining(hero, id),
             };
+            placedSlot = slot;
             return true;
         }
 

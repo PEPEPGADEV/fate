@@ -213,30 +213,30 @@ namespace Fbt.Core
 
             if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
             {
-                sim.ApplyDamage(hero, target, target.MaxHealth, bypassInvulnerability: upgraded);
+                sim.ApplyDamage(hero, target, target.MaxHealth, bypassInvulnerability: upgraded, isDirect: true);
                 return;
             }
 
-            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded);
+            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded, isDirect: true);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             if (upgraded)
             {
                 float pureDamage = target.MaxHealth * (UpgradedMaxHealthPct / 100f);
-                sim.ApplyDamage(hero, target, pureDamage, bypassInvulnerability: true);
+                sim.ApplyDamage(hero, target, pureDamage, bypassInvulnerability: true, isDirect: true);
                 if (!target.IsAlive || !target.IsTargetable) return;
 
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, UpgradedRevokeDuration);
+                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, UpgradedRevokeDuration, isDirect: true);
                 if (bullet != null) bullet.TotalDuration = UpgradedRevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, UpgradedRevokeDuration);
+                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, UpgradedRevokeDuration, isDirect: true);
                 if (revoke != null) revoke.TotalDuration = UpgradedRevokeDuration;
             }
             else
             {
-                sim.ApplyModifier<StunModifier>(target, hero, StunDuration);
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, RevokeDuration);
+                sim.ApplyModifier<StunModifier>(target, hero, StunDuration, isDirect: true);
+                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, RevokeDuration, isDirect: true);
                 if (bullet != null) bullet.TotalDuration = RevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, RevokeDuration);
+                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, RevokeDuration, isDirect: true);
                 if (revoke != null) revoke.TotalDuration = RevokeDuration;
             }
         }

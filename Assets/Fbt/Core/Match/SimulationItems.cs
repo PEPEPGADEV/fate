@@ -84,7 +84,10 @@ namespace Fbt.Core
         {
             if (Wtf) cd = 0f;
             if (slot >= 0 && slot < hero.inventory.Length && hero.inventory[slot].Id == id)
+            {
                 hero.inventory[slot].CooldownRemaining = cd;
+                hero.inventory[slot].RefundRemaining = 0f;
+            }
 
             string group = ItemCatalog.SharedCooldownGroup(id);
             if (group == null || cd <= 0f) return;
@@ -107,6 +110,7 @@ namespace Fbt.Core
             else
             {
                 hero.inventory[slot].Charges = (byte)charges;
+                hero.inventory[slot].RefundRemaining = 0f;
                 StartItemCooldown(hero, slot, id, cd);
             }
         }
@@ -274,12 +278,13 @@ namespace Fbt.Core
         {
             if (p.SourceItem != ItemId.PigBrick && p.SourceItem != ItemId.PigBrickPoint) return;
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
+            bool direct = p.Params.DirectOnly;
             activeDamageAbilityCode = -(int)p.SourceItem - 2;
-            try { ApplyMagicalDamage(source, target, ItemCatalog.PigBrickDamage); }
+            try { ApplyMagicalDamage(source, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
             finally { activeDamageAbilityCode = int.MinValue; }
             if (!target.IsAlive || !target.IsTargetable) return;
-            ApplyModifier<StunModifier>(target, source, ItemCatalog.PigBrickStunDuration);
-            ApplyKnockback(target, source, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration);
+            ApplyModifier<StunModifier>(target, source, ItemCatalog.PigBrickStunDuration, isDirect: direct);
+            ApplyKnockback(target, source, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
         }
 
         bool OnItemProjectileParried(Unit source, Projectile p, Unit parrier) =>
@@ -508,13 +513,14 @@ namespace Fbt.Core
             {
                 var pos = hero.Position;
                 if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
-                hero.Position = pos;
+                hero.Position = FindClearSpace(hero, pos);
                 hero.LastTeleportTick = Tick;
                 hero.Casting = null;
                 hero.Dash = null;
                 hero.Knockback = null;
                 hero.MoveTarget = null;
                 hero.LockRemaining = 0f;
+                hero.ClearBufferedOrders();
             }
             hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
             if (dante.SavedZenitsuCharge >= 0f && ZenitsuD.Of(hero) is ZenitsuD zd)
@@ -697,7 +703,7 @@ namespace Fbt.Core
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
-            ApplyDamage(hero, target, hero.Agility);
+            ApplyDamage(hero, target, hero.Agility, isDirect: true);
             if (!target.IsAlive)
                 hero.AttackWardId = -1;
         }

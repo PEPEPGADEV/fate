@@ -10,7 +10,6 @@ namespace Fbt.Core
     /// and pushed along his facing. The caster gets a short frontal deflecting defense and a post-cast
     /// control lock. The hit ignores defenses (Lua: neither blocked nor breaking one).
     /// </summary>
-    // shortcut: TargetingPolicy filters (invulnerable, untargetable) are not ported; every live enemy is hit.
     public sealed class IkkiQ : Ability
     {
         public const string Name = "ikki_q";
@@ -101,8 +100,7 @@ namespace Fbt.Core
     /// and frontal defense, W's damage and stun), as the WC3 original strikes at the end of every dash;
     /// then a short pause.
     /// </summary>
-    // shortcut: TargetingPolicy filters are not ported; Len's CustomCastVisual takeover is not ported.
-    // shortcut: the dash end does not settle the unit out of others' hulls (Lua FindClearSpaceForUnit): units overlap freely here.
+    // shortcut: Len's CustomCastVisual takeover is not ported.
     public sealed class IkkiW : Ability
     {
         public const string Name = "ikki_w";
@@ -269,7 +267,6 @@ namespace Fbt.Core
     /// the cast; then an area strike around the blade: enemies within HitRadius take Agility *
     /// DamageMultiplier and a stun, unless their defense blocks it. Then a short pause.
     /// </summary>
-    // shortcut: the landing does not settle out of other hulls (Lua FindClearSpaceForUnit); TargetingPolicy filters are not ported.
     public sealed class IkkiEE : Ability
     {
         public const string Name = "ikki_e_e";
@@ -334,7 +331,7 @@ namespace Fbt.Core
         {
             var p = sim.ProjectileOf(caster, Marker);
             sim.DestroyProjectile(p);
-            caster.Position = sim.ClampBlink(caster.Position, p.Position);
+            caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, p.Position));
             caster.LastTeleportTick = sim.Tick;
             Simulation.Face(caster, p.Direction, instant: true);
             sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), CastTimeFor(caster), DefenseAngle, ParryKind.None, this);
@@ -465,7 +462,7 @@ namespace Fbt.Core
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);
             var dest = Parent.Position + direction * (float)Math.Min(distance, Boost.TeleportRange);
-            Parent.Position = sim.ClampBlink(Parent.Position, dest);
+            Parent.Position = sim.FindClearSpace(Parent, sim.ClampBlink(Parent.Position, dest));
             Parent.MoveTarget = null;
             Simulation.Face(Parent, direction, instant: true);
             BlinkReadyAt = Remaining - Boost.TeleportCooldown;

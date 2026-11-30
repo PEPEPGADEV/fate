@@ -536,11 +536,11 @@ namespace Fbt.Core
             }
 
             sim.InterruptHeroForSupportTeleport(hero);
+            MasterCore.ReturnToHolding(sim, caster);
             MasterCore.TryTeleportHero(sim, hero, catPos);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = caster, Remaining = InvisibilityDuration });
 
-            MasterCore.ReturnToHolding(sim, caster);
             SwapEvent++;
         }
 

@@ -34,18 +34,26 @@ namespace Fbt.View
                 builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
                 if (VfxPlayer.WantsSceneDepth && resources.cameraDepthTexture.IsValid())
                     builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
-                if (VfxPlayer.WantsSceneColor && resources.cameraOpaqueTexture.IsValid())
+                if (VfxPlayer.CameraWantsSceneColor(camera.camera) && resources.cameraOpaqueTexture.IsValid())
                     builder.UseTexture(resources.cameraOpaqueTexture, AccessFlags.Read);
                 builder.AllowGlobalStateModification(true);
                 builder.AllowPassCulling(false);
                 builder.SetRenderFunc((Data d, RasterGraphContext ctx) =>
                 {
                     VfxPlayer.BindGlobals(ctx.cmd, d.Globals);
+                    int lastBase = -1;
                     for (int i = 0; i < d.Draws.Count; i++)
                     {
                         var draw = d.Draws[i];
-                        ctx.cmd.SetGlobalFloat(VfxPlayer.IdRecordBase, draw.RecordBase);
-                        ctx.cmd.DrawProcedural(Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                        if (draw.RecordBase != lastBase)
+                        {
+                            ctx.cmd.SetGlobalFloat(VfxPlayer.IdRecordBase, draw.RecordBase);
+                            lastBase = draw.RecordBase;
+                        }
+                        if (draw.Indexed && d.Globals.QuadIndexBuffer != null)
+                            ctx.cmd.DrawProcedural(d.Globals.QuadIndexBuffer, Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                        else
+                            ctx.cmd.DrawProcedural(Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
                     }
                 });
             }
@@ -57,12 +65,13 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
+            if (!VfxPlayer.HasActiveEffects) return;
             var type = renderingData.cameraData.cameraType;
             if (type != CameraType.Game && type != CameraType.SceneView) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             var input = ScriptableRenderPassInput.None;
             if (VfxPlayer.WantsSceneDepth) input |= ScriptableRenderPassInput.Depth;
-            if (VfxPlayer.WantsSceneColor) input |= ScriptableRenderPassInput.Color;
+            if (VfxPlayer.CameraWantsSceneColor(renderingData.cameraData.camera)) input |= ScriptableRenderPassInput.Color;
             pass.ConfigureInput(input);
             renderer.EnqueuePass(pass);
         }

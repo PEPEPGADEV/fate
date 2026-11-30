@@ -36,7 +36,6 @@ namespace Fbt.Core
         public IReadOnlyList<int> SecondHitIds => secondHitIds;
         public bool Controls => Stage >= HeavySlashStage.Windup && Stage <= HeavySlashStage.Recovery;
         readonly List<int> firstHitIds = new List<int>(), secondHitIds = new List<int>();
-        readonly List<Order> buffered = new List<Order>();
         readonly List<PendingHit> pending = new List<PendingHit>();
         sealed class PendingHit { public float Remaining; public readonly List<int> Targets = new List<int>(); }
         // Transient only inside the reaction's synchronous CompleteCast callback.
@@ -100,14 +99,6 @@ namespace Fbt.Core
             else { StartSwing(); Strike(sim, caster); SetLock(caster); }
         }
 
-        internal bool Buffer(Order order)
-        {
-            if (!Controls) return false;
-            if (buffered.Count == 2) buffered.RemoveAt(0);
-            buffered.Add(order);
-            return true;
-        }
-
         internal bool StepSequence(Simulation sim, Unit caster, float dt)
         {
             if (Stage >= HeavySlashStage.Windup)
@@ -126,12 +117,6 @@ namespace Fbt.Core
                     if (Stage != HeavySlashStage.None) StageRemaining += carry;
                 }
                 SetLock(caster);
-            }
-            if (buffered.Count > 0 && Simulation.CanAct(caster))
-            {
-                var order = buffered[0]; buffered.RemoveAt(0);
-                sim.Apply(caster, order);
-                return true;
             }
             return false;
         }
@@ -186,18 +171,15 @@ namespace Fbt.Core
             }
         }
 
-        internal void ClearBufferedOrders() => buffered.Clear();
-
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => Cancel(sim, caster);
         internal void Cancel(Simulation sim, Unit caster)
         {
             if (Stage != HeavySlashStage.None && Stage <= HeavySlashStage.Swing) sim.RemoveHeavySlashSlows(caster, CastId);
             if (Controls) caster.LockRemaining = 0f;
             Stage = HeavySlashStage.None; StageRemaining = 0f;
-            buffered.Clear();
+            caster.ClearBufferedOrders();
         }
 
-        internal override bool TryBufferOrder(Unit caster, Order order) => Buffer(order);
         internal override void StepAlways(Simulation sim, Unit caster) => StepSecondHits(sim, caster);
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepSequence(sim, caster, dt);
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
@@ -215,13 +197,6 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
-        public override int QueuedOrderCount(Unit caster, int abilityIndex)
-        {
-            int c = 0;
-            for (int i = 0; i < buffered.Count; i++)
-                if (buffered[i].Kind == OrderKind.Cast && buffered[i].AbilityIndex == abilityIndex) c++;
-            return c;
-        }
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             for (int i = 0; i < pending.Count; i++)
@@ -236,14 +211,14 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState => Stage != HeavySlashStage.None || StageRemaining != 0f || CapturedRecovery != 0f
             || CastId != 0 || SwingEvent != 0 || StrikeEvent != 0 || SecondHitEvent != 0
-            || firstHitIds.Count != 0 || secondHitIds.Count != 0 || pending.Count != 0 || buffered.Count != 0;
+            || firstHitIds.Count != 0 || secondHitIds.Count != 0 || pending.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
             Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = 0f;
             CastId = SwingEvent = StrikeEvent = SecondHitEvent = 0;
-            firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear(); buffered.Clear();
+            firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear();
         }
 
         internal void Write(BinaryWriter w)
@@ -253,8 +228,6 @@ namespace Fbt.Core
             Simulation.WriteTargetIds(w, firstHitIds); Simulation.WriteTargetIds(w, secondHitIds);
             w.Write(pending.Count);
             foreach (var hit in pending) { w.Write(hit.Remaining); Simulation.WriteTargetIds(w, hit.Targets); }
-            w.Write((byte)buffered.Count);
-            foreach (var order in buffered) Simulation.WriteBufferedOrder(w, order);
         }
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -275,10 +248,6 @@ namespace Fbt.Core
                 Simulation.ReadTargetIds(r, sim, hit.Targets, errMsg: "Bad heavy slash targets.");
                 pending.Add(hit);
             }
-            buffered.Clear(); count = r.ReadByte();
-            if (count > 2) throw new InvalidDataException("Bad heavy slash order queue.");
-            for (int i = 0; i < count; i++)
-                buffered.Add(Simulation.ReadBufferedOrder(r, sim, caster, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered slash order."));
         }
 
         static float ReadTime(BinaryReader r)

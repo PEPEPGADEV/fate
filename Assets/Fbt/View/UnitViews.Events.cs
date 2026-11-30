@@ -18,11 +18,12 @@ namespace Fbt.View
         static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
             e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
 
-        static void SyncLoopEffect(
+        static bool SyncLoopEffect(
             ref VfxPlayer.Effect fx, bool active, string path, int clockUnitId,
             Vector3 pos, Quaternion rot, bool destroyOnEnd = false,
             System.Action<VfxPlayer.Effect> onSpawn = null)
         {
+            bool spawned = false;
             if (active)
             {
                 if (fx == null || !fx.IsAlive)
@@ -32,6 +33,7 @@ namespace Fbt.View
                     {
                         fx.BindClock(clockUnitId);
                         onSpawn?.Invoke(fx);
+                        spawned = true;
                     }
                 }
                 fx?.SetControlPoint(0, pos, rot);
@@ -42,6 +44,7 @@ namespace Fbt.View
                 else if (fx.IsAlive) fx.Stop();
                 fx = null;
             }
+            return spawned;
         }
 
         static AudioClip LoadClip(string name, bool defaultIkkiFolder = false)
@@ -566,8 +569,10 @@ namespace Fbt.View
             var visionWorld = boundClient?.World;
             int ownTeam = ownUnitId >= 0 && visionWorld != null ? (visionWorld.GetUnit(ownUnitId)?.Team ?? -1) : -1;
             foreach (var v in projectileViews.Values) v.Seen = false;
-            foreach (var p in world.Projectiles)
+            var projectiles = world.Projectiles;
+            for (int i = 0; i < projectiles.Count; i++)
             {
+                var p = projectiles[i];
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
@@ -630,7 +635,7 @@ namespace Fbt.View
                 view.LastRot = rot;
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
                 view.Effect.SetControlPoint(3, pos, rot);
-                view.Effect.SetControlPoint(1, cp1, rot);
+                view.Effect.SetControlPoint(1, cp1, Quaternion.identity);
                 VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
             }
             deadProjectiles.Clear();

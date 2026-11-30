@@ -26,6 +26,7 @@ namespace Fbt.View
     public enum ActionBinding
     {
         AttackMove,
+        Stop,
         CameraCenter,
         CameraToggle,
         MatchMenu,

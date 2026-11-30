@@ -13,7 +13,7 @@ namespace Fbt.Vfx
     sealed class WorldTraceConstraint : Constraint
     {
         const int BlockSize = 4;
-        readonly string collisionMode;
+        readonly bool disabled;
         readonly FloatInput radiusScale, bounceAmount, slideAmount, randomDirScale, stopSpeed;
         readonly bool decayBounce, killOnContact, bounceKilled, setNormal;
         readonly float minimumSpeed;
@@ -22,7 +22,7 @@ namespace Fbt.Vfx
 
         public WorldTraceConstraint(Kv kv) : base(kv)
         {
-            collisionMode = kv.Str("m_nCollisionMode", "COLLISION_MODE_PER_PARTICLE_TRACE");
+            disabled = kv.Str("m_nCollisionMode", "COLLISION_MODE_PER_PARTICLE_TRACE") == "COLLISION_MODE_DISABLED";
             kv.Ignore("m_nCollisionModeMin", "detail level is fixed to ULTRA (VRF default), so minimum collision mode never applies");
             kv.Ignore("m_nCP", "origin of the plane-set traces; the ground plane does not depend on it");
             kv.Ignore("m_vecCpOffset", "origin of the plane-set traces");
@@ -47,26 +47,17 @@ namespace Fbt.Vfx
 
         public override bool IsFinal => isFinal;
 
-        static int ModeIndex(string mode) => mode switch
-        {
-            "COLLISION_MODE_DISABLED" => -1,
-            "COLLISION_MODE_INITIAL_TRACE_DOWN" => 0,
-            "COLLISION_MODE_PER_FRAME_PLANESET" => 1,
-            "COLLISION_MODE_USE_NEAREST_TRACE" => 2,
-            _ => 3,
-        };
-
         public override bool Apply(ParticleSystem s, float strength)
         {
             // Detail level ULTRA (VRF's default): the effective mode is the authored one, never disabled by level.
-            int mode = Math.Min(ModeIndex(collisionMode), 3);
-            if (mode < 0) return false;
+            if (disabled) return false;
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var radius = b.Floats(Field.Radius);
-            var life = b.Floats(Field.LifeDuration);
-            var normals = b.Vectors(Field.Normal);
+            var radius = b.TryFloats(Field.Radius);
+            float cRadius = b.ConstantFloats[(int)Field.Radius];
+            var life = killOnContact || minimumSpeed >= 0f ? b.Floats(Field.LifeDuration) : null;
+            var normals = setNormal ? b.Vectors(Field.Normal) : null;
             var stick = stickField != Field.NoneDisabled && Fields.IsVector(stickField) ? b.Vectors(stickField) : null;
             var lookup = s.GroundHeight;
             float dt = s.FrameTime;
@@ -93,7 +84,7 @@ namespace Fbt.Vfx
                 if (stepLengthSq <= PMath.FloatEpsilon) continue;
                 float stepLength = MathF.Sqrt(stepLengthSq);
                 var direction = step / stepLength;
-                float halfRadius = radius[i] * radiusScale.Eval(s, i) * 0.5f;
+                float halfRadius = (radius != null ? radius[i] : cRadius) * radiusScale.Eval(s, i) * 0.5f;
                 if (!PMath.TraceGround(lookup, previous, pos[i] + direction * halfRadius, out float fraction)) continue;
                 hitAny = true;
                 float remaining = Math.Max(0f, 1f - fraction);

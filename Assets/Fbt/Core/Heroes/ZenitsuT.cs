@@ -159,11 +159,11 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
         }
 
-        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier)
+        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
         {
             float raw = caster.Agility * multiplier;
-            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, victim, raw);
-            else sim.ApplyMagicalDamage(caster, victim, raw);
+            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, victim, raw, isDirect: isDirect);
+            else sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -177,12 +177,13 @@ namespace Fbt.Core
             }
             if (Stage != ThunderDanceStage.Final) return;
             hits.Add(target.Id);
+            bool direct = target.Id == TargetId;
             float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
             float dmg = caster.Agility * mult * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
             float hpBefore = target.Health;
-            Damage(sim, caster, target, mult);
+            Damage(sim, caster, target, mult, isDirect: direct);
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
-            sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress);
+            sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress, isDirect: direct);
             ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
         }
 

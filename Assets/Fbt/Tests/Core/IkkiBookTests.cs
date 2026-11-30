@@ -106,7 +106,11 @@ namespace Fbt.Core.Tests
             Toggle();
             Cast(0);
             Assert.AreEqual(0, ikki.Dash.Params.Level);
-            Assert.IsFalse(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
+            Assert.IsNull(ikki.MoveTarget, "BookQ dash does not cancel on move");
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
+            Assert.IsTrue(sim.Apply(ikki, Order.Stop()), "Stop clears the buffered move");
+            Assert.AreEqual(0, ikki.BufferedOrderCount);
             Run(0.5);
             Assert.AreEqual(new Vector2(550f, 0f), ikki.Position);
             Assert.AreEqual(2000f, enemy.Health);

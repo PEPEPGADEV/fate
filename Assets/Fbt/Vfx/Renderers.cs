@@ -125,6 +125,8 @@ namespace Fbt.Vfx
         public RenderView? ScreenSpaceView;
         /// <summary>The effect's alpha from its root's draw distance fade (VRF ParticleSceneNode.DrawAlpha).</summary>
         public float EffectAlpha = 1f;
+        /// <summary>Optional cap on rope subdivisions per segment (0 = unlimited, used for heavy-burst LOD).</summary>
+        public int MaxRopeSubdivisions;
         public readonly SheetCache Sheets = new SheetCache();
         /// <summary>The sheet a texture path carries, or null.</summary>
         public Func<string, SpriteSheet> SheetOf = _ => null;
@@ -241,6 +243,122 @@ namespace Fbt.Vfx
         }
     }
 
+    /// <summary>VRF ParticleFunctionRenderer: the scales, colour blend, alpha 2, visibility and sort every renderer shares.</summary>
+    public abstract class FunctionRenderer : Renderer
+    {
+        public readonly FloatInput RadiusScale, AlphaScale, RollScale;
+        public readonly VectorInput ColorScale;
+        public readonly ParticleColorBlendType ColorBlendType;
+        public readonly Field Alpha2Field;
+        readonly VisibilityInputs visibility;
+        protected readonly int HsvShiftControlPoint;
+        readonly ParticleSortingChoiceList sortMethod;
+        public readonly bool OnlyRenderInEffectsWaterPass, OnlyRenderInEffectsBloomPass;
+        /// <summary>Whether particles are sorted by camera distance at all (the system's m_bShouldSort).</summary>
+        internal bool SystemSorts = true;
+
+        protected FunctionRenderer(Kv kv) : base(kv)
+        {
+            OnlyRenderInEffectsWaterPass = kv.Bool("m_bOnlyRenderInEffectsWaterPass");
+            OnlyRenderInEffectsBloomPass = kv.Bool("m_bOnlyRenderInEffectsBloomPass");
+            RadiusScale = kv.FloatInput("m_flRadiusScale", 1f);
+            AlphaScale = kv.FloatInput("m_flAlphaScale", 1f);
+            RollScale = kv.FloatInput("m_flRollScale", 1f);
+            ColorScale = kv.VectorInput("m_vecColorScale", Vector3.One);
+            ColorBlendType = kv.Enum("m_nColorBlendType", ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY);
+            Alpha2Field = kv.Field("m_nAlpha2Field", Field.AlphaAlternate);
+            visibility = kv.SubOrNull("VisibilityInputs") is Kv vis ? new VisibilityInputs(vis) : new VisibilityInputs();
+            sortMethod = kv.Enum("m_nSortMethod", ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST);
+            HsvShiftControlPoint = kv.Int("m_nHSVShiftControlPoint", -1);
+        }
+
+        /// <summary>Called once the initializers have run over particles [first, Count) (VRF InitializeParticles).</summary>
+        public virtual void InitializeParticles(ParticleSystem s, int first) { }
+
+        protected readonly struct Scales
+        {
+            public readonly float Radius, Alpha, Roll, VisibleAlpha;
+            public readonly Vector4 Color;
+            public Scales(float radius, float alpha, float roll, Vector4 color, float visibleAlpha)
+            { Radius = radius; Alpha = alpha; Roll = roll; Color = color; VisibleAlpha = visibleAlpha; }
+        }
+
+        protected Scales EvaluateScales(ParticleSystem s, RenderContext ctx, bool withVisibility)
+        {
+            float alpha = AlphaScale.Eval(s) * ctx.EffectAlpha;
+            float radius = RadiusScale.Eval(s), roll = RollScale.Eval(s);
+            var color = new Vector4(ColorBlend.ConvertScale(ColorBlendType, ColorScale.Eval(s)), alpha);
+            if (!withVisibility) return new Scales(radius, alpha, roll, color, 1f);
+            var (visibleAlpha, visibleRadius) = visibility.Evaluate(s, ctx.Camera);
+            return new Scales(radius * visibleRadius, alpha, roll, color, visibleAlpha);
+        }
+
+        /// <summary>Whether the visibility inputs scale by a control point or by the field of view.</summary>
+        protected bool VisibilityScalesWithView => visibility.ScalesWithView;
+
+        protected float CameraBias => visibility.CameraBias;
+
+        protected Vector3 BiasTowardCamera(Vector3 position, Vector3 camera) =>
+            CameraBias == 0f ? position : position + PMath.SafeNormalize(camera - position, Vector3.Zero, 0f) * CameraBias;
+
+        protected float Alpha2(ParticleSystem s, int i)
+        {
+            if (Alpha2Field == Field.NoneDisabled || (int)Alpha2Field < 0 || !Fields.IsScalar(Alpha2Field)) return 1f;
+            var arr = s.Particles.TryFloats(Alpha2Field);
+            return arr != null ? arr[i] : s.Particles.ConstantFloats[(int)Alpha2Field];
+        }
+
+        protected Vector4 BlendColor(Vector3 color, float alpha, float alpha2, in Scales scales, float alphaPrescale = 1f)
+        {
+            if (ColorBlendType == ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY)
+            {
+                float r = color.X <= 0f ? 0f : color.X >= 1f ? scales.Color.X : color.X * scales.Color.X;
+                float g = color.Y <= 0f ? 0f : color.Y >= 1f ? scales.Color.Y : color.Y * scales.Color.Y;
+                float b = color.Z <= 0f ? 0f : color.Z >= 1f ? scales.Color.Z : color.Z * scales.Color.Z;
+                float a = alphaPrescale * alpha * alpha2 * scales.VisibleAlpha;
+                a = a <= 0f ? 0f : a >= 1f ? scales.Color.W : a * scales.Color.W;
+                return new Vector4(r <= 0f ? 0f : r >= 1f ? 1f : r, g <= 0f ? 0f : g >= 1f ? 1f : g, b <= 0f ? 0f : b >= 1f ? 1f : b, a <= 0f ? 0f : a >= 1f ? 1f : a);
+            }
+            return ColorBlend.Apply(ColorBlendType, ColorBlend.ToBytes(color, alphaPrescale * alpha * alpha2 * scales.VisibleAlpha), scales.Color) / 255f;
+        }
+
+        protected virtual bool SortsByDistance => SystemSorts && sortMethod == ParticleSortingChoiceList.PARTICLE_SORTING_NEAREST;
+
+        [ThreadStatic] static ulong[] sortKeys;
+        [ThreadStatic] static int[] sortOrder;
+
+        /// <summary>Particle indices, farthest from the camera first, ties by index (VRF SortBackToFront).</summary>
+        protected static int[] SortBackToFront(ParticleSystem s, Vector3 camera)
+        {
+            var b = s.Particles;
+            int count = b.Count;
+            var pos = b.TryVectors(Field.Position);
+            if (sortKeys == null || sortKeys.Length < count)
+            {
+                int cap = Math.Max(count, 64);
+                sortKeys = new ulong[cap];
+                sortOrder = new int[cap];
+            }
+            var keys = sortKeys;
+            var order = sortOrder;
+            if (pos == null)
+            {
+                for (int i = 0; i < count; i++) order[i] = i;
+                return order;
+            }
+            float cx = camera.X, cy = camera.Y, cz = camera.Z;
+            for (int i = 0; i < count; i++)
+            {
+                float dx = pos[i].X - cx, dy = pos[i].Y - cy, dz = pos[i].Z - cz;
+                float d = dx * dx + dy * dy + dz * dz;
+                keys[i] = ((ulong)~(uint)BitConverter.SingleToInt32Bits(d) << 32) | (uint)i;
+            }
+            Array.Sort(keys, 0, count);
+            for (int i = 0; i < count; i++) order[i] = (int)(uint)keys[i];
+            return order;
+        }
+    }
+
     // ---------------- Sprites ----------------
 
     /// <summary>One sprite card (VRF RenderSprites.CardInstance); the shader expands it into four corners.</summary>
@@ -305,16 +423,39 @@ namespace Fbt.Vfx
 
         static float SrgbToLinear(float c) => c > 0.04045f ? MathF.Pow((c + 0.055f) / 1.055f, 2.4f) : c / 12.92f;
 
+        protected override bool UsesOutlineOrSoftEdges => outline || (distanceAlpha && softEdges);
+
         bool NormalAligned => Orientation is ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL
             or ParticleOrientation.PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL;
 
+        static (Vector3 right, Vector3 up) NormalAlignedBase(Vector3 normal)
+        {
+            var n = PMath.SafeNormalize(normal, Vector3.UnitZ, 1e-12f);
+            var reference = MathF.Abs(n.Z) > 0.1f ? new Vector3(0f, -1f, 0f) : Vector3.UnitZ;
+            var up = PMath.SafeNormalize(Vector3.Cross(n, reference), Vector3.UnitY, 1e-12f);
+            return (Vector3.Cross(up, n), up);
+        }
+
         static (Vector3, Vector3) QuadBasis(Vector3 baseRight, Vector3 baseUp, float roll, float yaw)
         {
-            float c = MathF.Cos(roll), s = MathF.Sin(roll);
-            var right = baseRight * c + baseUp * s;
-            var up = baseUp * c - baseRight * s;
+            Vector3 right, up;
+            if (roll == 0f)
+            {
+                right = baseRight;
+                up = baseUp;
+            }
+            else
+            {
+                float c = MathF.Cos(roll), s = MathF.Sin(roll);
+                right = baseRight * c + baseUp * s;
+                up = baseUp * c - baseRight * s;
+            }
             if (yaw != 0f && up.LengthSquared() > 1e-12f)
-                right = Vector3.Transform(right, Matrix4x4.CreateFromAxisAngle(Vector3.Normalize(up), yaw));
+            {
+                float cy = MathF.Cos(yaw), sy = MathF.Sin(yaw);
+                var u = Vector3.Normalize(up);
+                right = right * cy + Vector3.Cross(u, right) * sy + u * (Vector3.Dot(u, right) * (1f - cy));
+            }
             return (right, up);
         }
 
@@ -330,10 +471,8 @@ namespace Fbt.Vfx
                     return QuadBasis(new Vector3(0f, -1f, 0f), Vector3.UnitX, roll, yaw);
                 case ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL:
                 {
-                    var n = PMath.SafeNormalize(normal, Vector3.UnitZ, 1e-12f);
-                    var reference = MathF.Abs(n.Z) > 0.1f ? new Vector3(0f, -1f, 0f) : Vector3.UnitZ;
-                    var up = PMath.SafeNormalize(Vector3.Cross(n, reference), Vector3.UnitY, 1e-12f);
-                    return QuadBasis(Vector3.Cross(up, n), up, roll, yaw);
+                    var (baseRight, up) = NormalAlignedBase(normal);
+                    return QuadBasis(baseRight, up, roll, yaw);
                 }
                 case ParticleOrientation.PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL:
                 {
@@ -352,6 +491,16 @@ namespace Fbt.Vfx
             }
         }
 
+        [ThreadStatic] static CardInstance[] cardScratch;
+
+        static void GrowArrayPreserve<T>(ref T[] arr, int needed)
+        {
+            if (arr != null && arr.Length >= needed) return;
+            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
+            while (cap < needed) cap *= 2;
+            Array.Resize(ref arr, cap);
+        }
+
         /// <summary>VRF RenderSprites.UpdateVertices: one card per visible particle, in draw order.</summary>
         public void Fill(ParticleSystem s, RenderContext ctx, List<CardInstance> into)
         {
@@ -360,6 +509,21 @@ namespace Fbt.Vfx
         }
 
         public void FillAppend(ParticleSystem s, RenderContext ctx, List<CardInstance> into)
+        {
+            int n = 0;
+            FillRaw(s, ctx, ref cardScratch, ref n);
+            if (n == 0) return;
+            int needed = into.Count + n;
+            if (into.Capacity < needed)
+            {
+                int cap = Math.Max(into.Capacity, 64);
+                while (cap < needed) cap *= 2;
+                into.Capacity = cap;
+            }
+            for (int i = 0; i < n; i++) into.Add(cardScratch[i]);
+        }
+
+        public void FillRaw(ParticleSystem s, RenderContext ctx, ref CardInstance[] items, ref int outCount)
         {
             var view = ctx.ViewCamera;
             bool screenSpace = ctx.ScreenSpaceView.HasValue;
@@ -373,13 +537,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int count = b.Count;
             if (count == 0) return;
-            int needed = into.Count + count;
-            if (into.Capacity < needed)
-            {
-                int cap = Math.Max(into.Capacity, 64);
-                while (cap < needed) cap *= 2;
-                into.Capacity = cap;
-            }
+            GrowArrayPreserve(ref items, outCount + count);
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, ctx.Camera.Location) : null;
             var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];
@@ -404,9 +562,38 @@ namespace Fbt.Vfx
             var alpha2Arr = hasAlpha2 ? b.TryFloats(Alpha2Field) : null;
             float cAlpha2 = hasAlpha2 ? b.ConstantFloats[(int)Alpha2Field] : 1f;
             float sysAge = s.Age;
-            bool screenAligned = Orientation == ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED;
-            float vrX = view.Right.X, vrY = view.Right.Y, vrZ = view.Right.Z;
-            float vuX = view.Up.X, vuY = view.Up.Y, vuZ = view.Up.Z;
+            bool constQuadBasis = false;
+            float brX = 0f, brY = 0f, brZ = 0f, buX = 0f, buY = 0f, buZ = 0f;
+            switch (Orientation)
+            {
+                case ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED:
+                    constQuadBasis = true;
+                    brX = view.Right.X; brY = view.Right.Y; brZ = view.Right.Z;
+                    buX = view.Up.X; buY = view.Up.Y; buZ = view.Up.Z;
+                    break;
+                case ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_Z_ALIGNED:
+                {
+                    constQuadBasis = true;
+                    var r = Vector3.Cross(Vector3.UnitZ, view.Forward);
+                    brX = r.X; brY = r.Y; brZ = r.Z;
+                    buZ = 1f;
+                    break;
+                }
+                case ParticleOrientation.PARTICLE_ORIENTATION_WORLD_Z_ALIGNED:
+                    constQuadBasis = true;
+                    brY = -1f;
+                    buX = 1f;
+                    break;
+                case ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL:
+                    if (normals == null)
+                    {
+                        constQuadBasis = true;
+                        var (r, u) = NormalAlignedBase(cNormal);
+                        brX = r.X; brY = r.Y; brZ = r.Z;
+                        buX = u.X; buY = u.Y; buZ = u.Z;
+                    }
+                    break;
+            }
             float exX = extent.X, exY = extent.Y;
             float camBias = CameraBias;
             float camX = view.Location.X, camY = view.Location.Y, camZ = view.Location.Z;
@@ -425,19 +612,25 @@ namespace Fbt.Vfx
                 float pitch = pitches != null ? pitches[i] : cPitch;
                 var normal = normals != null ? normals[i] : cNormal;
                 Vector3 axisU, axisV;
-                if (screenAligned && yaw == 0f)
+                if (constQuadBasis && yaw == 0f)
                 {
                     if (roll == 0f)
                     {
-                        axisU = new Vector3(vrX * exX, vrY * exX, vrZ * exX);
-                        axisV = new Vector3(vuX * exY, vuY * exY, vuZ * exY);
+                        axisU = new Vector3(brX * exX, brY * exX, brZ * exX);
+                        axisV = new Vector3(buX * exY, buY * exY, buZ * exY);
                     }
                     else
                     {
                         float cs = MathF.Cos(roll), sn = MathF.Sin(roll);
-                        axisU = new Vector3((vrX * cs + vuX * sn) * exX, (vrY * cs + vuY * sn) * exX, (vrZ * cs + vuZ * sn) * exX);
-                        axisV = new Vector3((vuX * cs - vrX * sn) * exY, (vuY * cs - vrY * sn) * exY, (vuZ * cs - vrZ * sn) * exY);
+                        axisU = new Vector3((brX * cs + buX * sn) * exX, (brY * cs + buY * sn) * exX, (brZ * cs + buZ * sn) * exX);
+                        axisV = new Vector3((buX * cs - brX * sn) * exY, (buY * cs - brY * sn) * exY, (buZ * cs - brZ * sn) * exY);
                     }
+                }
+                else if (constQuadBasis)
+                {
+                    var (right, up) = QuadBasis(new Vector3(brX, brY, brZ), new Vector3(buX, buY, buZ), roll, yaw);
+                    axisU = new Vector3(right.X * exX, right.Y * exX, right.Z * exX);
+                    axisV = new Vector3(up.X * exY, up.Y * exY, up.Z * exY);
                 }
                 else
                 {
@@ -466,17 +659,15 @@ namespace Fbt.Vfx
                     sheetAge = manualFrame != null ? manualFrame[i] : cManual;
                 else sheetAge = pAge;
                 int pid = (int)(ids != null ? ids[i] : cId);
-                into.Add(new CardInstance
-                {
-                    Position = p,
-                    AxisU = axisU,
-                    AxisV = axisV,
-                    Color = color,
-                    SheetInputs = new Vector4(s.Random.ForParticle(pid, 235), extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2),
-                    Sequences = sequences,
-                    RotationRadius = new Vector4(roll, yaw, pitch, (radii != null ? radii[i] : cRadius) * scales.Radius),
-                    FacingAxis = normal,
-                });
+                ref var dst = ref items[outCount++];
+                dst.Position = p;
+                dst.AxisU = axisU;
+                dst.AxisV = axisV;
+                dst.Color = color;
+                dst.SheetInputs = new Vector4(s.Random.ForParticle(pid, 235), extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2);
+                dst.Sequences = sequences;
+                dst.RotationRadius = new Vector4(roll, yaw, pitch, (radii != null ? radii[i] : cRadius) * scales.Radius);
+                dst.FacingAxis = normal;
             }
         }
 

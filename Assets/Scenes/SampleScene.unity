@@ -15547,6 +15547,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxPlayer
   spritecardShader: {fileID: 4800000, guid: 27c87df3ab417124c9f95f2653160715, type: 3}
   modelShader: {fileID: 4800000, guid: b40998a177c3ee948b223e970b1a93cb, type: 3}
+  wc3Shader: {fileID: 4800000, guid: a46eced6a56efae41ada0473fa5aef99, type: 3}
+  projectedShader: {fileID: 4800000, guid: f8335c69eb363944e9f75fcb62669f7b, type: 3}
 --- !u!4 &1752352050
 Transform:
   m_ObjectHideFlags: 0

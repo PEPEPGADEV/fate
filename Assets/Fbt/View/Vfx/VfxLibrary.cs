@@ -106,6 +106,7 @@ namespace Fbt.View
         static VfxModelTable modelTable;
         static readonly Dictionary<GameObject, UnityParticleModel> models = new Dictionary<GameObject, UnityParticleModel>();
         static readonly Dictionary<string, string> vmats = new Dictionary<string, string>();
+        static readonly Dictionary<string, Texture2D> materialTextures = new Dictionary<string, Texture2D>();
 #if UNITY_EDITOR
         static bool reloadHooked;
         static void EnsureReloadHook()
@@ -153,9 +154,11 @@ namespace Fbt.View
         /// <summary>An imported texture by its Source path ("materials/x.png" or ".vtex"), or null.</summary>
         public static Texture2D MaterialTexture(string path)
         {
+            if (string.IsNullOrEmpty(path)) return null;
             string key = path.ToLowerInvariant();
+            if (materialTextures.TryGetValue(key, out var hit)) return hit;
             int dot = key.LastIndexOf('.');
-            return Resources.Load<Texture2D>("vfx/" + (dot > key.LastIndexOf('/') ? key.Substring(0, dot) : key));
+            return materialTextures[key] = Resources.Load<Texture2D>("vfx/" + (dot > key.LastIndexOf('/') ? key.Substring(0, dot) : key));
         }
 
         /// <summary>A gradient layer's ramp: 64x1 sRGB, bilinear, clamped or repeating as the layer says.</summary>

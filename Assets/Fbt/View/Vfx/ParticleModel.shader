@@ -43,10 +43,37 @@ Shader "Fbt/ParticleModel"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            float _Alpha;
-            float4 Vert(float4 positionOS : POSITION) : SV_POSITION { return TransformObjectToHClip(positionOS.xyz); }
-            half4 Frag() : SV_Target { clip(_Alpha - 0.001); return 0; }
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _TexScaleOffset;
+                float4 _Scroll;
+                float4 _ColorTint;
+                float _Opacity;
+                float _RimPower;
+                float _Inner;
+                float _TexAlpha;
+                float _TexRotation;
+                float _Cull;
+                float _SrcBlend;
+                float _DstBlend;
+                float _ZWrite;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            float4 Vert(Attributes v) : SV_POSITION
+            {
+                UNITY_SETUP_INSTANCE_ID(v);
+                return TransformObjectToHClip(v.positionOS.xyz);
+            }
+
+            half4 Frag() : SV_Target { return 0; }
             ENDHLSL
         }
         Pass
@@ -60,15 +87,34 @@ Shader "Fbt/ParticleModel"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_local _MODE_GHOST _MODE_DISSOLVE _MODE_TEXTURED
+            #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
-            float4 _TexScaleOffset, _Scroll, _ColorTint;
-            float _Opacity, _RimPower, _Inner, _TexAlpha, _TexRotation, _VfxTime;
-            float3 _Tint;
-            float _Alpha, _AlphaTestRef;
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _TexScaleOffset;
+                float4 _Scroll;
+                float4 _ColorTint;
+                float _Opacity;
+                float _RimPower;
+                float _Inner;
+                float _TexAlpha;
+                float _TexRotation;
+                float _Cull;
+                float _SrcBlend;
+                float _DstBlend;
+                float _ZWrite;
+            CBUFFER_END
+
+            UNITY_INSTANCING_BUFFER_START(Props)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _Tint)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Alpha)
+                UNITY_DEFINE_INSTANCED_PROP(float, _AlphaTestRef)
+                UNITY_DEFINE_INSTANCED_PROP(float, _VfxTime)
+            UNITY_INSTANCING_BUFFER_END(Props)
 
             // Textures import as sRGB once; undo sRGB decode for raw mask channels.
             float SrgbLinearToGammaChannel(float x)
@@ -77,25 +123,50 @@ Shader "Fbt/ParticleModel"
                 return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
             }
 
-            float2 TransformUv(float2 uv)
+            #if !defined(_MODE_GHOST)
+            float2 TransformUv(float2 uv, float vfxTime)
             {
                 // Rotate in Source UV orientation (V-down -> negate angle in Unity V-up) before offset/scroll.
-                float sn = sin(-_TexRotation), cs = cos(-_TexRotation);
-                float2 p = uv - 0.5;
-                uv = float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) + 0.5;
-                return uv * _TexScaleOffset.xy + _TexScaleOffset.zw + float2(_Scroll.x, -_Scroll.y) * _VfxTime;
+                if (_TexRotation != 0.0)
+                {
+                    float sn = sin(-_TexRotation), cs = cos(-_TexRotation);
+                    float2 p = uv - 0.5;
+                    uv = float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) + 0.5;
+                }
+                return uv * _TexScaleOffset.xy + _TexScaleOffset.zw + float2(_Scroll.x, -_Scroll.y) * vfxTime;
             }
+            #endif
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; float2 uv : TEXCOORD2; };
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 normalWS : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+            #if !defined(_MODE_GHOST)
+                float2 uv : TEXCOORD2;
+            #endif
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
 
             Varyings Vert(Attributes v)
             {
                 Varyings o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
-                o.uv = v.uv;
+            #if !defined(_MODE_GHOST)
+                o.uv = TransformUv(v.uv, UNITY_ACCESS_INSTANCED_PROP(Props, _VfxTime));
+            #endif
                 return o;
             }
 
@@ -108,25 +179,27 @@ Shader "Fbt/ParticleModel"
 
             half4 Frag(Varyings i) : SV_Target
             {
+                UNITY_SETUP_INSTANCE_ID(i);
+                float3 tint = UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
+                float alpha = UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha);
                 float3 n = normalize(i.normalWS);
-                float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
             #if defined(_MODE_GHOST)
+                float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 float rim = pow(1.0 - saturate(abs(dot(n, viewDir))), _RimPower);
-                float a = saturate(_Alpha * (_Inner + (1.0 - _Inner) * rim));
+                float a = saturate(alpha * (_Inner + (1.0 - _Inner) * rim));
                 // Premultiplied: the colour glows over the scene, stronger at the silhouette.
-                return half4(_Tint * (_Inner + 1.5 * rim) * a, a * 0.6);
+                return half4(tint * (_Inner + 1.5 * rim) * a, a * 0.6);
             #elif defined(_MODE_DISSOLVE)
-                float2 uv = TransformUv(i.uv);
-                float noise = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r);
-                clip(noise - _AlphaTestRef - 1e-4);
-                float3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).rgb;
-                return half4(c * _Tint * NeutralLight(n), 1.0);
+                float noise = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
+                float alphaTestRef = UNITY_ACCESS_INSTANCED_PROP(Props, _AlphaTestRef);
+                clip(noise - alphaTestRef - 1e-4);
+                float3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                return half4(c * tint * NeutralLight(n), 1.0);
             #else
-                float2 uv = TransformUv(i.uv);
-                float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv);
-                float mask = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, uv).r);
-                float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * _Alpha);
-                return half4(c.rgb * _ColorTint.rgb * _Tint * NeutralLight(n) * a, a);
+                float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
+                float mask = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
+                float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * alpha);
+                return half4(c.rgb * _ColorTint.rgb * tint * NeutralLight(n) * a, a);
             #endif
             }
             ENDHLSL

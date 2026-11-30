@@ -157,7 +157,8 @@ namespace Fbt.Core
             bool hit = landed && OwnTarget && !Interrupted;
             OwnCaster = OwnTarget = false;
             if (landed) { caster.LockRemaining = 0f; LastLandTick = sim.Tick; }
-            if (hit) sim.ApplyDamage(caster, target, caster.Agility * LandingDamageMultiplier);
+            if (hit) sim.ApplyDamage(caster, target, caster.Agility * LandingDamageMultiplier, isDirect: true);
+            if (landed) sim.SettleUnit(caster);
         }
 
         internal void Cancel(Unit caster)

@@ -11,11 +11,15 @@ namespace Fbt.Vfx
 
     sealed class PinParticleToCP : Operator
     {
+        enum Selection : byte { First, Last, Number }
+        enum BreakType : byte { None, Speed, CollectionAge, FloatValue, Neighbor, Farthest, First, Last, Center, Cp, CpPairEither, CpPairBoth }
+
         readonly int cp, breakCp, breakCp2;
         readonly VectorInput offset;
         readonly FloatInput number, stretch, speed, age, breakValue, interpolation;
         readonly bool local, retainVelocity;
-        readonly string selection, breakType;
+        readonly Selection selection;
+        readonly BreakType breakType;
         sealed class State : IReusableState
         {
             public bool Broken;
@@ -36,9 +40,28 @@ namespace Fbt.Vfx
             cp = kv.Int("m_nControlPointNumber");
             offset = kv.VectorInput("m_vecOffset", Vector3.Zero);
             local = kv.Bool("m_bOffsetLocal", true);
-            selection = kv.Str("m_nParticleSelection", "PARTICLE_SELECTION_FIRST");
+            selection = kv.Str("m_nParticleSelection", "PARTICLE_SELECTION_FIRST") switch
+            {
+                "PARTICLE_SELECTION_LAST" => Selection.Last,
+                "PARTICLE_SELECTION_NUMBER" => Selection.Number,
+                _ => Selection.First,
+            };
             number = kv.FloatInput("m_nParticleNumber", 0f);
-            breakType = kv.Str("m_nPinBreakType", "PARTICLE_PIN_DISTANCE_NONE");
+            breakType = kv.Str("m_nPinBreakType", "PARTICLE_PIN_DISTANCE_NONE") switch
+            {
+                "PARTICLE_PIN_SPEED" => BreakType.Speed,
+                "PARTICLE_PIN_COLLECTION_AGE" => BreakType.CollectionAge,
+                "PARTICLE_PIN_FLOAT_VALUE" => BreakType.FloatValue,
+                "PARTICLE_PIN_DISTANCE_NEIGHBOR" => BreakType.Neighbor,
+                "PARTICLE_PIN_DISTANCE_FARTHEST" => BreakType.Farthest,
+                "PARTICLE_PIN_DISTANCE_FIRST" => BreakType.First,
+                "PARTICLE_PIN_DISTANCE_LAST" => BreakType.Last,
+                "PARTICLE_PIN_DISTANCE_CENTER" => BreakType.Center,
+                "PARTICLE_PIN_DISTANCE_CP" => BreakType.Cp,
+                "PARTICLE_PIN_DISTANCE_CP_PAIR_EITHER" => BreakType.CpPairEither,
+                "PARTICLE_PIN_DISTANCE_CP_PAIR_BOTH" => BreakType.CpPairBoth,
+                _ => BreakType.None,
+            };
             stretch = kv.FloatInput("m_flBreakDistance", 1.75f);
             speed = kv.FloatInput("m_flBreakSpeed", 0f);
             age = kv.FloatInput("m_flAge", 0f);
@@ -49,6 +72,10 @@ namespace Fbt.Vfx
             retainVelocity = kv.Bool("m_bRetainInitialVelocity");
         }
 
+        public override ulong RequiredInitialFields =>
+            (selection == Selection.Last && retainVelocity ? Mask(Field.Position) | Mask(Field.PositionPrevious) : 0UL)
+            | (breakType >= BreakType.Neighbor ? Mask(Field.Position) : 0UL);
+
         public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
@@ -58,12 +85,12 @@ namespace Fbt.Vfx
             if (state.Broken || b.Count == 0) return;
             var point = s.ControlPoint(cp);
             int n = (int)number.Eval(s), previous = state.Pinned;
-            if (selection == "PARTICLE_SELECTION_NUMBER")
+            if (selection == Selection.Number)
             {
                 state.Pinned = Math.Clamp(n, -1, b.Count - 1);
                 if (previous >= 0 && previous != state.Pinned && previous < b.Count) b.Floats(Field.ForceScale)[previous] = 1f;
             }
-            else if (selection == "PARTICLE_SELECTION_LAST")
+            else if (selection == Selection.Last)
             {
                 state.Pinned = Math.Clamp(b.Count - n - 1, 0, b.Count - 1);
                 int id = s.ParticleId(state.Pinned);
@@ -89,10 +116,10 @@ namespace Fbt.Vfx
             if (state.Pinned < 0) return;
             state.Reference = breakType switch
             {
-                "PARTICLE_PIN_DISTANCE_NEIGHBOR" => selection == "PARTICLE_SELECTION_FIRST" ? state.Pinned + 1 : state.Pinned - 1,
-                "PARTICLE_PIN_DISTANCE_FARTHEST" => b.Count - state.Pinned <= b.Count / 2 ? 0 : b.Count - 1,
-                "PARTICLE_PIN_DISTANCE_FIRST" => 0,
-                "PARTICLE_PIN_DISTANCE_LAST" => b.Count - 1,
+                BreakType.Neighbor => selection == Selection.First ? state.Pinned + 1 : state.Pinned - 1,
+                BreakType.Farthest => b.Count - state.Pinned <= b.Count / 2 ? 0 : b.Count - 1,
+                BreakType.First => 0,
+                BreakType.Last => b.Count - 1,
                 _ => state.Reference,
             };
             state.Reference = Math.Clamp(state.Reference, 0, b.Count - 1);
@@ -121,11 +148,11 @@ namespace Fbt.Vfx
 
         bool Broken(ParticleSystem s, ControlPoint point, State state)
         {
-            if (breakType == "PARTICLE_PIN_DISTANCE_NONE") return false;
-            if (breakType == "PARTICLE_PIN_SPEED") return s.FrameTime > 0f
+            if (breakType == BreakType.None) return false;
+            if (breakType == BreakType.Speed) return s.FrameTime > 0f
                 && (point.Position - s.PreviousControlPoint(cp).Position).Length() / s.FrameTime > speed.Eval(s);
-            if (breakType == "PARTICLE_PIN_COLLECTION_AGE") return s.Age > age.Eval(s);
-            if (breakType == "PARTICLE_PIN_FLOAT_VALUE") return breakValue.Eval(s) >= 1f;
+            if (breakType == BreakType.CollectionAge) return s.Age > age.Eval(s);
+            if (breakType == BreakType.FloatValue) return breakValue.Eval(s) >= 1f;
             float maximum = stretch.Eval(s);
             if (maximum <= -1f) return false;
             if (state.Distance == -1f) state.Distance = Distance(s, point, state, true);
@@ -136,16 +163,16 @@ namespace Fbt.Vfx
         {
             var positions = initial ? s.Particles.InitialVectors(Field.Position) : s.Particles.Vectors(Field.Position);
             var pinned = positions[state.Pinned];
-            if (breakType == "PARTICLE_PIN_DISTANCE_CP")
+            if (breakType == BreakType.Cp)
                 return breakCp < 0 ? 0f : Vector3.Distance(point.Position, s.ControlPoint(breakCp).Position);
-            if (breakType == "PARTICLE_PIN_DISTANCE_CP_PAIR_EITHER" || breakType == "PARTICLE_PIN_DISTANCE_CP_PAIR_BOTH")
+            if (breakType == BreakType.CpPairEither || breakType == BreakType.CpPairBoth)
             {
                 if (breakCp < 0 || breakCp2 < 0) return 0f;
                 float a = Vector3.Distance(point.Position, s.ControlPoint(breakCp).Position);
                 float z = Vector3.Distance(point.Position, s.ControlPoint(breakCp2).Position);
-                return breakType == "PARTICLE_PIN_DISTANCE_CP_PAIR_EITHER" ? Math.Max(a, z) : Math.Min(a, z);
+                return breakType == BreakType.CpPairEither ? Math.Max(a, z) : Math.Min(a, z);
             }
-            if (breakType == "PARTICLE_PIN_DISTANCE_CENTER")
+            if (breakType == BreakType.Center)
             {
                 // shortcut: bounds use live particle positions; add renderer-expanded bounds if a pin needs that break mode.
                 var live = s.Particles.Vectors(Field.Position);
@@ -184,11 +211,13 @@ namespace Fbt.Vfx
 
     sealed class MovementPlaceOnGround : Operator
     {
+        enum MissBehavior : byte { TraceEnd, None, Kill }
+
         readonly FloatInput offset;
         readonly float maxTraceLength, tolerance, traceOffset, lerpRate;
         readonly VectorInput direction;
         readonly int ref1, ref2, lerpCp, preserveCp;
-        readonly string missBehavior;
+        readonly MissBehavior missBehavior;
         readonly bool setNormal, scaleOffset, retraceOnMove, interpolates;
         sealed class State : IReusableState
         {
@@ -209,7 +238,12 @@ namespace Fbt.Vfx
             ref2 = kv.Int("m_nRefCP2", -1);
             lerpCp = kv.Int("m_nLerpCP", -1);
             preserveCp = kv.Int("m_nPreserveOffsetCP", -1);
-            missBehavior = kv.Str("m_nTraceMissBehavior", "PARTICLE_TRACE_MISS_BEHAVIOR_TRACE_END");
+            missBehavior = kv.Str("m_nTraceMissBehavior", "PARTICLE_TRACE_MISS_BEHAVIOR_TRACE_END") switch
+            {
+                "PARTICLE_TRACE_MISS_BEHAVIOR_NONE" => MissBehavior.None,
+                "PARTICLE_TRACE_MISS_BEHAVIOR_KILL" => MissBehavior.Kill,
+                _ => MissBehavior.TraceEnd,
+            };
             setNormal = kv.Bool("m_bSetNormal");
             scaleOffset = kv.Bool("m_bScaleOffset");
             retraceOnMove = (ref1 >= 0 || ref2 >= 0 || lerpCp >= 0) && tolerance > 0f;
@@ -217,6 +251,10 @@ namespace Fbt.Vfx
             kv.Ignore("m_CollisionGroupName", "the ground plane is the only geometry");
             kv.Ignore("m_bIncludeWater", "no water in the arena");
         }
+
+        public override ulong RequiredInitialFields =>
+            (interpolates ? Mask(Field.PositionPrevious) : 0UL)
+            | (preserveCp >= 0 ? Mask(Field.HitboxOffsetPosition) | Mask(Field.Position) : 0UL);
 
         bool Moved(ParticleSystem s, int cp, ref Vector3 last)
         {
@@ -257,13 +295,13 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var positions = b.Vectors(Field.Position);
             var previous = b.Vectors(Field.PositionPrevious);
-            var targets = b.Vectors(Field.HitboxOffsetPosition);
-            var life = b.Floats(Field.LifeDuration);
-            var normals = b.Vectors(Field.Normal);
-            var radii = b.Floats(Field.Radius);
-            var initialPrevious = b.InitialVectors(Field.PositionPrevious);
-            var initialOffsets = b.InitialVectors(Field.HitboxOffsetPosition);
-            var initialPositions = b.InitialVectors(Field.Position);
+            var targets = interpolates ? b.Vectors(Field.HitboxOffsetPosition) : null;
+            var life = missBehavior == MissBehavior.Kill ? b.Floats(Field.LifeDuration) : null;
+            var normals = setNormal ? b.Vectors(Field.Normal) : null;
+            var radii = scaleOffset ? b.Floats(Field.Radius) : null;
+            var initialPrevious = interpolates ? b.InitialVectors(Field.PositionPrevious) : null;
+            var initialOffsets = preserveCp >= 0 ? b.InitialVectors(Field.HitboxOffsetPosition) : null;
+            var initialPositions = preserveCp >= 0 ? b.InitialVectors(Field.Position) : null;
             var lookup = s.GroundHeight;
             float preservedHeight = preserveCp >= 0 ? s.ControlPoint(preserveCp).Position.Z : 0f;
             for (int i = 0; i < b.Count; i++)
@@ -272,9 +310,9 @@ namespace Fbt.Vfx
                 var position = positions[i];
                 var velocity = position - previous[i];
                 var from = interpolates ? initialPrevious[i] : Vector3.Zero;
-                var to = targets[i];
+                var to = interpolates ? targets[i] : Vector3.Zero;
                 float lift = offset.Eval(s, i) * (scaleOffset ? radii[i] : 1f);
-                float length = missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_NONE" ? maxTraceLength : Math.Max(maxTraceLength, lift + traceOffset);
+                float length = missBehavior == MissBehavior.None ? maxTraceLength : Math.Max(maxTraceLength, lift + traceOffset);
                 if (preserveCp >= 0)
                 {
                     var preserved = initialOffsets[i];
@@ -292,8 +330,8 @@ namespace Fbt.Vfx
                     var normal = hit
                         ? (setNormal && lookup != null ? PMath.GroundNormal(lookup, hitPosition.X, hitPosition.Y) : Vector3.UnitZ)
                         : Vector3.Zero;
-                    if (!hit && missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_NONE") continue;
-                    if (!hit && missBehavior == "PARTICLE_TRACE_MISS_BEHAVIOR_KILL") life[i] = -1f;
+                    if (!hit && missBehavior == MissBehavior.None) continue;
+                    if (!hit && missBehavior == MissBehavior.Kill) life[i] = -1f;
                     else
                     {
                         var target = hitPosition + (setNormal ? normal * lift : -dir * lift);
@@ -727,7 +765,11 @@ namespace Fbt.Vfx
                 duration *= field == 0 ? p.X : field == 1 ? p.Y : p.Z;
             }
             if (s.Age <= state.Last + duration) return;
-            if (children) foreach (var child in s.ChildrenInGroup(group)) child.Restart();
+            if (children)
+            {
+                for (int i = 0; i < s.Children.Count; i++)
+                    if (s.Children[i].Definition.GroupId == group) s.Children[i].Restart();
+            }
             else s.Restart();
             state.Last = s.Age;
             state.Duration = s.Random.Between(min, max);

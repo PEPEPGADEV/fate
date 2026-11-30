@@ -48,6 +48,8 @@ namespace Fbt.View
             public Renderer Ring;
             public Color32 ShownRingColor;
             public bool HasRingColor;
+            public float OrderFlashElapsed = -1f;
+            public bool OrderFlashEnemy;
             public Vector3 LastRingGroundPos = new Vector3(float.NaN, 0f, 0f);
             public float LastRingDiameter;
             public float LastRingY;
@@ -71,6 +73,8 @@ namespace Fbt.View
             public float HeadHeight = 2.25f;
 
             public string Clip;
+            public string ScaledAnimClip;
+            public float UnscaledAnimSpeed, LastAppliedAnimSpeed, LastAppliedAnimMult = 1f;
             public float ActionRemaining, ActionBaseRate = 1f;
             public float PlayOutRate = -1f;
             public long SeenAttackTick = -1;
@@ -91,8 +95,6 @@ namespace Fbt.View
             public long SeenItemEffectTick = -1;
             public int SeenItemEffectId = -1;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
-            public int DanteTickCount;
-            public bool DanteClockActive;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
             public AudioSource StrashilkaWaitAudio;
             public float VanishFadeAlpha = 1f;
@@ -114,6 +116,7 @@ namespace Fbt.View
         // Blend for a model without ClipFades (not imported from a vmdl).
         const float CrossFade = 0.15f;
         const float RingDiameter = 1.28f;
+        const float OrderFlashDuration = 0.60f;
         const float ParryRepeatSeconds = 0.3f;
 
         static readonly Color OwnColor = new Color(0.28f, 0.96f, 0.48f, 0.95f);
@@ -181,6 +184,15 @@ namespace Fbt.View
             if (hoveredUnitId < 0) return;
             hoveredUnitId = -1;
             HoverOutlineRenderFeature.Clear();
+        }
+
+        internal void FlashOrderRing(int unitId, bool isEnemy)
+        {
+            if ((uint)unitId >= (uint)entries.Count) return;
+            var e = entries[unitId];
+            if (e == null) return;
+            e.OrderFlashElapsed = 0f;
+            e.OrderFlashEnemy = isEnemy;
         }
 
         void SyncHoverOutline()
@@ -516,7 +528,15 @@ namespace Fbt.View
                         rotChanged = true;
                     }
                 }
-                PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged);
+                float flashAlpha = 0f;
+                float flashScale = 1f;
+                if (e.OrderFlashElapsed >= 0f)
+                {
+                    flashAlpha = EvaluateOrderFlash(e.OrderFlashElapsed, OrderFlashDuration, out flashScale);
+                    e.OrderFlashElapsed += Time.unscaledDeltaTime;
+                    if (e.OrderFlashElapsed >= OrderFlashDuration) e.OrderFlashElapsed = -1f;
+                }
+                PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged, flashScale);
 
                 if (e.Resync || e.WasUsingPredicted != usePredicted)
                 {
@@ -534,6 +554,7 @@ namespace Fbt.View
                 e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
                 e.UntargetableForHud = hidden || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
 
+                if (!worldPaused) RestoreAnimationChannelScale(e);
                 ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
                 if (unit.LastAttackTick < e.SeenAttackTick) e.SeenAttackTick = unit.LastAttackTick;
                 if (unit.LastAttackTick > e.SeenAttackTick)
@@ -604,6 +625,7 @@ namespace Fbt.View
                         e.Clip = null;
                     }
                     FreezeDashClip(e, unit);
+                    ApplyAnimationChannelScale(e, unit, unit.IsAlive && !downedMaster);
                 }
 
                 if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
@@ -629,7 +651,10 @@ namespace Fbt.View
                     if (e.Bodygroups != null) e.Bodygroups.SetMeshHidden(meshHidden, e.Renderers);
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
-                e.Ring.enabled = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && GameSettings.Current.SelectionRings;
+                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster;
+                bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
+                bool flashingRing = canShowRing && flashAlpha > 0.01f;
+                e.Ring.enabled = steadyRing || flashingRing;
                 if ((e.ComboMusic != null && e.ComboMusic.isPlaying)
                     || (e.LoadoutView is ZenitsuLoadoutView zc && zc.ComboMusicStarted)
                     || (e.LoadoutView is IkkiLoadoutView ic && ic.IkkiComboMusicStarted))
@@ -642,14 +667,19 @@ namespace Fbt.View
                         : localOwned ? OwnColor : sameTeam ? AllyColor : EnemyColor;
                     if (playerInput != null && playerInput.InspectedUnitId == unit.Id)
                         ringColor = Color.Lerp(ringColor, Color.white, 0.45f);
-                    Color32 c32 = ringColor;
-                    if (!e.HasRingColor || e.ShownRingColor.r != c32.r || e.ShownRingColor.g != c32.g
-                        || e.ShownRingColor.b != c32.b || e.ShownRingColor.a != c32.a)
+                    if (flashingRing)
                     {
-                        e.ShownRingColor = c32;
-                        e.HasRingColor = true;
-                        e.Ring.sharedMaterial = GetRingMaterial(c32);
+                        var flashRgb = e.OrderFlashEnemy ? EnemyColor : OwnColor;
+                        var brightFlash = Color.Lerp(flashRgb, Color.white, (steadyRing ? 0.55f : 0.22f) * flashAlpha);
+                        ringColor = steadyRing
+                            ? new Color(
+                                Mathf.Lerp(ringColor.r, brightFlash.r, flashAlpha),
+                                Mathf.Lerp(ringColor.g, brightFlash.g, flashAlpha),
+                                Mathf.Lerp(ringColor.b, brightFlash.b, flashAlpha),
+                                Mathf.Max(ringColor.a, flashAlpha))
+                            : new Color(brightFlash.r, brightFlash.g, brightFlash.b, flashAlpha);
                     }
+                    ApplyRingColor(e, ringColor);
                 }
                 ShowPassive(e, unit, usePredicted, hidden);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
@@ -701,6 +731,31 @@ namespace Fbt.View
                 effect.ClockMultiplier = ResolveDrawnUnit(ownerId)?.Dash?.Clock.Scale ?? 1f;
                 effect.SetControlPoint(0, at.position, at.rotation);
             }
+        }
+
+        static void RestoreAnimationChannelScale(Entry e)
+        {
+            if (e.LastAppliedAnimMult == 1f) return;
+            if (e.Animation != null && !string.IsNullOrEmpty(e.ScaledAnimClip) && e.Animation[e.ScaledAnimClip] is AnimationState st
+                && st.speed == e.LastAppliedAnimSpeed)
+                st.speed = e.UnscaledAnimSpeed;
+            e.LastAppliedAnimMult = 1f;
+        }
+
+        static void ApplyAnimationChannelScale(Entry e, Unit unit, bool allowChannelScale)
+        {
+            float mult = allowChannelScale ? unit.GetChannelMultiplier(TimeChannel.Animation) : 1f;
+            if (mult == 1f || e.Animation == null || string.IsNullOrEmpty(e.Clip) || !(e.Animation[e.Clip] is AnimationState st))
+            {
+                e.ScaledAnimClip = null;
+                e.LastAppliedAnimMult = 1f;
+                return;
+            }
+            e.ScaledAnimClip = e.Clip;
+            e.UnscaledAnimSpeed = st.speed;
+            st.speed = e.UnscaledAnimSpeed * mult;
+            e.LastAppliedAnimSpeed = st.speed;
+            e.LastAppliedAnimMult = mult;
         }
 
         internal static bool TryConsumePredictedCastStart(IReadOnlyList<SimEvent> events, int index, int unitId, ref int seenCastSeq)
