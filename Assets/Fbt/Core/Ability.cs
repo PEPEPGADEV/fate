@@ -153,6 +153,7 @@ namespace Fbt.Core
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
+        internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
@@ -177,6 +178,7 @@ namespace Fbt.Core
         public virtual bool IsCombo => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
+        public virtual bool CanUseWhileStunned => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;
         public virtual bool AimOnHudClick => RequiresUnitTarget;
@@ -193,6 +195,7 @@ namespace Fbt.Core
             return -1f;
         }
         public virtual (int current, int max) SlotCounter(Unit caster) => (0, 0);
+        public virtual (float remaining, float total) ChargeCooldown => (0f, 0f);
         public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
         public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
         public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;

@@ -223,7 +223,7 @@
                             </ui:VisualElement>
                             <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
                             <ui:VisualElement class="popover-divider" picking-mode="Ignore" />
-                            <ui:Label text="ПОТАЙНАЯ ЛАВКА" class="shop-section-title" />
+                            <ui:Label text="РЕЛИКВИЯ ГЕРОЯ" class="shop-section-title" />
                             <ui:VisualElement name="relic-offer" class="relic-offer">
                                 <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
                                 <ui:VisualElement class="relic-offer-info" picking-mode="Ignore">
@@ -291,6 +291,7 @@
                 <ui:Label text="TENDENCY" class="lobby-brand-sub" />
                 <ui:VisualElement class="lobby-nav">
                     <ui:Button name="lobby-nav-play" text="Играть" class="lobby-nav-btn lobby-nav-primary" />
+                    <ui:Button name="lobby-nav-codex" text="Справочник" class="lobby-nav-btn" />
                     <ui:Button name="lobby-settings" text="Настройки" class="lobby-nav-btn" />
                     <ui:Button name="lobby-quit" text="Выход" class="lobby-nav-btn" />
                 </ui:VisualElement>

@@ -22,12 +22,15 @@ namespace Fbt.Core
             return null;
         }
 
+        public override bool CanUseWhileStunned => true;
+
         internal bool Toggle(Unit caster)
         {
-            if (!caster.IsAlive || caster.IsStunned) return false;
-            if (Open || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster))
+            if (!caster.IsAlive) return false;
+            if (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster))
             {
                 Open = !Open;
+                if (caster.IsStunned) QueuedToggles = 0;
                 caster.modifiers.RemoveAll(m => m is InvisibleModifier);
             }
             else QueuedToggles = (byte)Math.Min(2, QueuedToggles + 1);
@@ -61,7 +64,7 @@ namespace Fbt.Core
 
         public override bool IsToggleOn(Unit caster) => Open;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            caster.IsAlive && !caster.IsStunned && (Open || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
+            caster.IsAlive && (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
         public override int QueuedOrderCount(Unit caster, int abilityIndex) =>
             abilityIndex >= 0 && abilityIndex < caster.abilities.Count && caster.abilities[abilityIndex] == this ? QueuedToggles : 0;
 
@@ -163,9 +166,29 @@ namespace Fbt.Core
             {
                 if (target.Unit == null || !target.Unit.IsAlive) return;
                 caster.Abilities[0].CooldownRemaining = 0f;
-                direction = sim.SeenPosition(caster, target.Unit) - caster.Position;
-                distance = Math.Min(distance, Math.Max(0f, direction.Length() - 2f * Simulation.HullRadius - StopMargin));
                 IkkiR.Of(caster).Open = false;
+                float stopDist = 2f * Simulation.HullRadius + StopMargin;
+                direction = target.Unit.Position - caster.Position;
+                float initialGap = Math.Max(0f, direction.Length() - stopDist);
+                if (initialGap <= 0.001f) return;
+                var dest = caster.Position + Vector2.Normalize(direction) * initialGap;
+                var pe = new DashParams
+                {
+                    Duration = Math.Max(initialGap, Distance * 2f) / Speed,
+                    NoUnitHits = true,
+                    KeepFacing = false,
+                    CollisionRadius = 120f,
+                    Level = 0,
+                    TerrainMode = DashTerrainMode.Stop,
+                };
+                sim.StartDash(caster, this, dest, Speed, pe);
+                if (caster.Dash != null)
+                {
+                    caster.Dash.TargetUnitId = target.Unit.Id;
+                    caster.Dash.TargetStopDistance = stopDist;
+                    sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
+                }
+                return;
             }
             if (distance <= 0.001f) return;
             var p = new DashParams
@@ -177,10 +200,9 @@ namespace Fbt.Core
                 Level = Name == W ? IkkiCommon.Level(caster, CombatLevel) : 0,
                 AccelerationDuration = AccelerationDuration,
                 AccelerationStart = AccelerationStart,
-                TerrainMode = Name == Q || Name == W ? DashTerrainMode.Slide : DashTerrainMode.Stop,
+                TerrainMode = DashTerrainMode.Slide,
             };
             sim.StartDash(caster, this, caster.Position + Vector2.Normalize(direction) * distance, Speed, p);
-            if (Name == E && caster.Dash != null) sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)

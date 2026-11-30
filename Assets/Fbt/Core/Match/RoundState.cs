@@ -31,7 +31,6 @@ namespace Fbt.Core
         public const float GrailStatBonus = 25f;
         public const int GrailBoonCount = 4;
         public const float BaseShopRadius = 900f;
-        public const float SecretShopRadius = 600f;
         /// <summary>Full-refund undo window (seconds) after buying a Base Shop item.</summary>
         public const float SellGraceDuration = 10f;
 
@@ -68,9 +67,6 @@ namespace Fbt.Core
         public float ZoneProgress0 { get; internal set; }
         public float ZoneProgress1 { get; internal set; }
         public bool ZoneContested { get; internal set; }
-
-        public bool HasSecretShop { get; internal set; }
-        public Vector2 SecretShopPosition { get; internal set; }
 
         public bool Team0HadDeath { get; internal set; }
         public bool Team1HadDeath { get; internal set; }
@@ -129,8 +125,6 @@ namespace Fbt.Core
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
-            HasSecretShop = false;
-            SecretShopPosition = default;
             Team0HadDeath = false;
             Team1HadDeath = false;
             DefeatRemaining0 = -1f;
@@ -149,7 +143,6 @@ namespace Fbt.Core
             if (UniversalShop) flags |= 1 << 3;
             if (HasCaptureZone) flags |= 1 << 4;
             if (ZoneContested) flags |= 1 << 5;
-            if (HasSecretShop) flags |= 1 << 6;
             w.Write(flags);
             byte deathFlags = 0;
             if (Team0HadDeath) deathFlags |= 1 << 0;
@@ -170,10 +163,6 @@ namespace Fbt.Core
                 w.Write(ZoneRadius);
                 w.Write(ZoneProgress0);
                 w.Write(ZoneProgress1);
-            }
-            if (HasSecretShop)
-            {
-                w.Write(SecretShopPosition.X); w.Write(SecretShopPosition.Y);
             }
             if (DefeatRemaining0 >= 0f) w.Write(DefeatRemaining0);
             if (DefeatRemaining1 >= 0f) w.Write(DefeatRemaining1);
@@ -200,7 +189,6 @@ namespace Fbt.Core
             UniversalShop = (flags & (1 << 3)) != 0;
             HasCaptureZone = (flags & (1 << 4)) != 0;
             ZoneContested = (flags & (1 << 5)) != 0;
-            HasSecretShop = (flags & (1 << 6)) != 0;
 
             byte deathFlags = r.ReadByte();
             Team0HadDeath = (deathFlags & (1 << 0)) != 0;
@@ -232,17 +220,6 @@ namespace Fbt.Core
                 ZoneCenter = default;
                 ZoneRadius = DefaultZoneRadius;
                 ZoneProgress0 = ZoneProgress1 = 0f;
-            }
-
-            if (HasSecretShop)
-            {
-                SecretShopPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
-                if (!Simulation.IsFinite(SecretShopPosition))
-                    throw new InvalidDataException("Bad secret shop position.");
-            }
-            else
-            {
-                SecretShopPosition = default;
             }
 
             DefeatRemaining0 = hasDefeat0 ? r.ReadSingle() : -1f;

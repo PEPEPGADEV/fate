@@ -12,6 +12,22 @@ namespace Fbt.Core
         Red = 3,
     }
 
+    public readonly struct BlackMarketTierInfo
+    {
+        public readonly BlackMarketTier Tier;
+        public readonly int ChancePercent;
+        public readonly float PriceScale;
+        public readonly IReadOnlyList<ItemId> Items;
+
+        public BlackMarketTierInfo(BlackMarketTier tier, int chancePercent, float priceScale, ItemId[] items)
+        {
+            Tier = tier;
+            ChancePercent = chancePercent;
+            PriceScale = priceScale;
+            Items = Array.AsReadOnly(items);
+        }
+    }
+
     public struct BlackMarketLot
     {
         public ItemId Item;
@@ -33,21 +49,15 @@ namespace Fbt.Core
         public const int BidStep = 250;
         public const int MaxLots = 8;
 
-        struct TierSpec
+        static readonly BlackMarketTierInfo[] Tiers =
         {
-            public BlackMarketTier Tier;
-            public int Chance;
-            public float PriceScale;
-            public ItemId[] Items;
-        }
-
-        static readonly TierSpec[] Tiers =
-        {
-            new TierSpec { Tier = BlackMarketTier.Red, Chance = 10, PriceScale = 1f, Items = new[] { ItemId.Strashilka } },
-            new TierSpec { Tier = BlackMarketTier.Purple, Chance = 25, PriceScale = 1f, Items = new[] { ItemId.FatePig, ItemId.DanteClock, ItemId.BlackMarketGuard } },
-            new TierSpec { Tier = BlackMarketTier.Blue, Chance = 50, PriceScale = 0.75f, Items = new[] { ItemId.GuardCharm, ItemId.VanishStep, ItemId.TohsakaTokiomi, ItemId.Bat, ItemId.Kawarimi } },
-            new TierSpec { Tier = BlackMarketTier.Green, Chance = 100, PriceScale = 0.5f, Items = new[] { ItemId.PigBrick, ItemId.PigBrickPoint, ItemId.WardObserver, ItemId.WardSentry } },
+            new BlackMarketTierInfo(BlackMarketTier.Red, 10, 1f, new[] { ItemId.Strashilka }),
+            new BlackMarketTierInfo(BlackMarketTier.Purple, 25, 1f, new[] { ItemId.FatePig, ItemId.DanteClock, ItemId.BlackMarketGuard }),
+            new BlackMarketTierInfo(BlackMarketTier.Blue, 50, 0.75f, new[] { ItemId.GuardCharm, ItemId.VanishStep, ItemId.TohsakaTokiomi, ItemId.Bat, ItemId.Kawarimi }),
+            new BlackMarketTierInfo(BlackMarketTier.Green, 100, 0.5f, new[] { ItemId.PigBrick, ItemId.PigBrickPoint, ItemId.WardObserver, ItemId.WardSentry }),
         };
+
+        public static IReadOnlyList<BlackMarketTierInfo> TierDefinitions => Tiers;
 
         readonly List<BlackMarketLot> lots = new List<BlackMarketLot>(MaxLots);
         readonly List<ItemId> scratchPool = new List<ItemId>(8);
@@ -62,7 +72,7 @@ namespace Fbt.Core
         public static bool IsLotItem(ItemId item)
         {
             for (int t = 0; t < Tiers.Length; t++)
-                for (int i = 0; i < Tiers[t].Items.Length; i++)
+                for (int i = 0; i < Tiers[t].Items.Count; i++)
                     if (Tiers[t].Items[i] == item) return true;
             return false;
         }
@@ -95,8 +105,8 @@ namespace Fbt.Core
             {
                 var tier = Tiers[t];
                 scratchPool.Clear();
-                for (int i = 0; i < tier.Items.Length; i++)
-                    if (tier.Chance >= 100 || NextInt(1, 100) <= tier.Chance)
+                for (int i = 0; i < tier.Items.Count; i++)
+                    if (tier.ChancePercent >= 100 || NextInt(1, 100) <= tier.ChancePercent)
                         scratchPool.Add(tier.Items[i]);
 
                 while (scratchPool.Count > 0 && lots.Count < MaxLots)

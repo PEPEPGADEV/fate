@@ -90,12 +90,41 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void R_CannotOpenWhileStunned_OrCastHiddenBookAbilities()
+        public void R_OpensAndClosesWhileStunned_ButHiddenAndBookDashesStayBlocked()
         {
             Assert.IsFalse(sim.Apply(ikki, Order.Cast(6, Vector2.Zero)));
-            sim.ApplyModifier<StunModifier>(ikki, ikki, 1f);
-            Assert.IsFalse(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+
+            // Queuing a toggle during Q cast, then getting stunned and manually toggling, clears the queue cleanly.
+            Cast(0);
+            Toggle();
+            Assert.AreEqual(1, Book.QueuedToggles);
+            sim.ApplyModifier<StunModifier>(ikki, ikki, 2f);
+            sim.Step();
+            Assert.IsNull(ikki.Casting);
+
+            Assert.IsTrue(Book.CanUseWhileStunned);
+            Assert.IsTrue(Book.CanUseInCurrentState(sim, ikki));
+
+            // Open while stunned.
+            Toggle();
+            Assert.IsTrue(Book.Open);
             Assert.AreEqual(0, Book.QueuedToggles);
+            for (int i = 0; i < 3; i++) Assert.AreSame(Book.Dashes[i], sim.ActiveForm(ikki, i));
+
+            // Book dashes Q/W/E remain blocked while stunned.
+            var enemy = Target(1, 300f);
+            Assert.IsFalse(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
+            Assert.IsFalse(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Assert.IsFalse(sim.Apply(ikki, Order.CastOn(2, enemy.Id, enemy.Position)));
+            Assert.IsNull(ikki.Dash);
+
+            // Close while still stunned, and verify book stays closed after stun expires.
+            Toggle();
+            Assert.IsFalse(Book.Open);
+            for (int i = 0; i < 3; i++) Assert.AreSame(ikki.Abilities[i], sim.ActiveForm(ikki, i));
+            Run(2.1);
+            Assert.IsFalse(ikki.IsStunned);
+            Assert.IsFalse(Book.Open);
         }
 
         [Test]
@@ -233,7 +262,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BookE_TargetDashClosesBook_ResetsQ_StopsBeforeSnapshotOfTarget_AndTurnsInvisible()
+        public void BookE_TargetDashClosesBook_ResetsQ_TracksMovingTarget_AndTurnsInvisible()
         {
             var target = Target(1, 600f);
             PutQOnCooldown();
@@ -242,12 +271,104 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(Book.Open);
             Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining);
             Assert.IsTrue(ikki.IsInvisible);
+            Assert.AreEqual(target.Id, ikki.Dash.TargetUnitId);
             Assert.AreEqual(new Vector2(488f, 0f), ikki.Dash.Destination);
+
             sim.IssueMove(target, new Vector2(1000f, 0f));
-            Run(0.4);
-            Assert.AreEqual(new Vector2(488f, 0f), ikki.Position);
+            Vector2 targetAtArrival = target.Position;
+            for (int i = Ticks(0.5); i > 0; i--)
+            {
+                var beforeMove = target.Position;
+                bool wasDashing = ikki.Dash != null;
+                sim.Step();
+                if (wasDashing && ikki.Dash == null) targetAtArrival = beforeMove;
+            }
+
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.Greater(ikki.Position.X, 488f);
+            Assert.AreEqual(2f * Simulation.HullRadius + Book.Dashes[2].StopMargin, Vector2.Distance(ikki.Position, targetAtArrival), 2f);
             Assert.AreEqual(2000f, target.Health);
             Assert.Greater(Book.Dashes[2].CooldownRemaining, 9f);
+        }
+
+        [Test]
+        public void BookE_TracksPerpendicularTarget_AndFacesIt()
+        {
+            var target = Target(1, 600f, 0f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
+            sim.IssueMove(target, new Vector2(600f, 500f));
+            for (int i = Ticks(1.0); i > 0 && ikki.Dash != null; i--) sim.Step();
+
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.Greater(ikki.Position.Y, 50f);
+            Assert.AreEqual(112f, Vector2.Distance(ikki.Position, target.Position), 2f);
+            var toTarget = Vector2.Normalize(target.Position - ikki.Position);
+            Assert.Greater(Vector2.Dot(ikki.Facing, toTarget), 0.95f);
+        }
+
+        [Test]
+        public void BookE_TargetDeathOrVanishMidDash_StopsTrackingCleanly()
+        {
+            var target = Target(1, 700f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
+            Run(0.1);
+            Assert.IsNotNull(ikki.Dash);
+            sim.ApplyDamage(ikki, target, 5000f);
+            sim.Step();
+            Assert.IsTrue(ikki.Dash == null || ikki.Dash.TargetUnitId == -1);
+            Run(0.6);
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.IsTrue(float.IsFinite(ikki.Position.X) && float.IsFinite(ikki.Position.Y));
+            Assert.IsTrue(float.IsFinite(ikki.Facing.X) && float.IsFinite(ikki.Facing.Y));
+
+            SetUp();
+            var vanishTarget = Target(1, 700f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, vanishTarget.Id, vanishTarget.Position)));
+            Run(0.1);
+            Assert.IsNotNull(ikki.Dash);
+            vanishTarget.modifiers.Add(new VanishStepModifier { Parent = vanishTarget, Caster = vanishTarget, Hidden = true, Remaining = 2f, HideDuration = 2f });
+            sim.Step();
+            Assert.IsTrue(ikki.Dash == null || ikki.Dash.TargetUnitId == -1);
+            Run(0.6);
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.IsTrue(float.IsFinite(ikki.Position.X) && float.IsFinite(ikki.Position.Y));
+            Assert.IsTrue(float.IsFinite(ikki.Facing.X) && float.IsFinite(ikki.Facing.Y));
+        }
+
+        [Test]
+        public void BookE_TrackingDash_RoundTripsThroughSnapshot()
+        {
+            var target = Target(1, 600f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
+            sim.IssueMove(target, new Vector2(600f, 500f));
+            Run(0.1);
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(target.Id, ikki.Dash.TargetUnitId);
+
+            var mirror = new Simulation(false);
+            var bytes = Snapshot(sim);
+            using (var reader = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(reader);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+
+            var mirrorIkki = mirror.GetUnit(ikki.Id);
+            Assert.IsNotNull(mirrorIkki.Dash);
+            Assert.AreEqual(target.Id, mirrorIkki.Dash.TargetUnitId);
+            Assert.AreEqual(ikki.Dash.TargetStopDistance, mirrorIkki.Dash.TargetStopDistance);
+
+            for (int i = Ticks(0.5); i > 0; i--) { sim.Step(); mirror.Step(); }
+            Assert.IsNull(ikki.Dash);
+            Assert.IsNull(mirrorIkki.Dash);
+            Assert.AreEqual(ikki.Position, mirrorIkki.Position);
+            Assert.AreEqual(ikki.Facing, mirrorIkki.Facing);
+            CollectionAssert.AreEqual(Snapshot(sim), Snapshot(mirror));
         }
 
         [TestCase(-2)]

@@ -11,7 +11,7 @@ namespace Fbt.View
     /// <summary>
     /// Bottom-left framed minimap ported from fate-standalone HudMinimap:
     /// Arena/UBW/AOTK zone buttons, baked Fuyuki top-down map with MapNavGrid procedural fallback,
-    /// fog-safe unit markers, capture zone &amp; secret shop icons, camera viewport box,
+    /// fog-safe unit markers, capture zone ring, camera viewport box,
     /// LMB press/drag camera pan, and RMB move order.
     /// </summary>
     internal sealed class HudMinimap
@@ -81,8 +81,6 @@ namespace Fbt.View
         Num.Vector2 captureZoneCenter;
         float captureZoneRadius;
         Color captureZoneColor;
-        bool hasSecretShop;
-        Num.Vector2 secretShopPos;
         bool dragging;
         float nextRefreshTime;
 
@@ -251,9 +249,6 @@ namespace Fbt.View
                     : new Color(0.88f, 0.80f, 0.56f, 0.85f);
             }
 
-            hasSecretShop = world.Rounds.Enabled && world.Rounds.HasSecretShop;
-            if (hasSecretShop) secretShopPos = world.Rounds.SecretShopPosition;
-
             ulong overlayHash = ComputeOverlayHash();
             if (!hasOverlayHash || overlayHash != lastOverlayHash)
             {
@@ -287,10 +282,6 @@ namespace Fbt.View
                 hash = MixQ(MixQ(MixQ(hash, captureZoneCenter.X), captureZoneCenter.Y), captureZoneRadius);
                 hash = Mix(hash, c32.r | (c32.g << 8) | (c32.b << 16) | (c32.a << 24));
             }
-
-            hash = Mix(hash, hasSecretShop ? 1 : 0);
-            if (hasSecretShop)
-                hash = MixQ(MixQ(hash, secretShopPos.X), secretShopPos.Y);
 
             hash = Mix(hash, markers.Count);
             for (int i = 0; i < markers.Count; i++)
@@ -592,7 +583,7 @@ namespace Fbt.View
             if (rect.width <= 4f || rect.height <= 4f || bounds.width <= 0.001f) return;
             var p = ctx.painter2D;
 
-            // 1. Capture zone ring & Secret shop diamond.
+            // 1. Capture zone ring.
             if (hasCaptureZone)
             {
                 var c = ToView(captureZoneCenter, bounds, rect.size);
@@ -605,22 +596,6 @@ namespace Fbt.View
                     p.Arc(c, rx, Angle.Degrees(0f), Angle.Degrees(360f));
                     p.ClosePath();
                     p.Stroke();
-                }
-            }
-            if (hasSecretShop)
-            {
-                var s = ToView(secretShopPos, bounds, rect.size);
-                if (rect.Contains(s))
-                {
-                    const float d = 4.5f;
-                    p.fillColor = HudTheme.Gold;
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(s.x, s.y - d));
-                    p.LineTo(new Vector2(s.x + d, s.y));
-                    p.LineTo(new Vector2(s.x, s.y + d));
-                    p.LineTo(new Vector2(s.x - d, s.y));
-                    p.ClosePath();
-                    p.Fill();
                 }
             }
 

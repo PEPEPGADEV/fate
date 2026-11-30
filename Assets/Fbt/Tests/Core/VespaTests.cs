@@ -1,0 +1,536 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    public class VespaTests
+    {
+        const string VespaDataDir = "Assets/Data/Resources/npc/heroes/vespa/";
+
+        Simulation sim;
+
+        [OneTimeSetUp]
+        public void LoadData()
+        {
+            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa.kv.txt"));
+            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa_abilities.kv.txt"));
+        }
+
+        [SetUp]
+        public void SetUp() => sim = new Simulation();
+
+        void Run(double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        void RunCeil(double seconds)
+        {
+            int ticks = (int)Math.Ceiling(seconds * Simulation.TickRate - 1e-4);
+            for (int i = 0; i < ticks; i++) sim.Step();
+        }
+
+        Unit SpawnVespa(int team = 0, float x = 0f, float y = 0f)
+        {
+            var kv = HeroData.Hero(Loadouts.VespaHero);
+            return sim.Spawn(team, new Vector2(x, y), Kv1.Float(kv, "StatusHealth"), Kv1.Float(kv, "MovementSpeed"), Loadouts.Vespa);
+        }
+
+        Unit Dummy(int team = 1, float x = 0f, float y = 0f, float mr = 0f)
+        {
+            var u = sim.Spawn(team, new Vector2(x, y), 2000f, 300f);
+            u.MagicResistance = mr;
+            return u;
+        }
+
+        static byte[] Snapshot(Simulation s)
+        {
+            var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) s.WriteState(w);
+            return ms.ToArray();
+        }
+
+        static void Restore(Simulation s, byte[] bytes)
+        {
+            using var r = new BinaryReader(new MemoryStream(bytes));
+            s.ReadState(r);
+        }
+
+        [Test]
+        public void StatsAndSlots_MatchSpecAndKv()
+        {
+            var v = SpawnVespa();
+            Assert.AreEqual(50f, v.Strength, 1e-4f);
+            Assert.AreEqual(70f, v.Agility, 1e-4f);
+            Assert.AreEqual(50f, v.Intelligence, 1e-4f);
+            Assert.AreEqual(2000f, v.MaxHealth, 1e-4f);
+            Assert.AreEqual(320f, v.MoveSpeed, 1e-4f);
+            Assert.AreEqual(0.25f, v.MagicResistance, 1e-4f);
+
+            var slots = Loadouts.Slots(Loadouts.Vespa);
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, -1, 5, -1, 6, -1 }, slots.ToArray());
+            Assert.IsInstanceOf<VespaQ>(v.Abilities[0]);
+            Assert.IsInstanceOf<VespaQRecast>(v.Abilities[1]);
+            Assert.IsInstanceOf<VespaW>(v.Abilities[2]);
+            Assert.IsInstanceOf<VespaE>(v.Abilities[3]);
+            Assert.IsInstanceOf<VespaEStinger>(v.Abilities[4]);
+            Assert.IsInstanceOf<VespaD>(v.Abilities[5]);
+            Assert.IsInstanceOf<VespaT>(v.Abilities[6]);
+            Assert.IsInstanceOf<VespaTReturn>(v.Abilities[7]);
+        }
+
+        [Test]
+        public void Q_ChaincleaveAndRecast_PierceLineApplyTremorAndDashOpposite()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var e1 = Dummy(1, 200f, 0f);
+            var e2 = Dummy(1, 700f, 0f);
+            var q = (VespaQ)v.Abilities[0];
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            Run(0.05);
+            Assert.IsNull(v.Dash, "0.1s castpoint before Q1 dash launches");
+            RunCeil(0.06);
+
+            Assert.IsNotNull(v.Dash, "Q1 dash should launch after 0.1s castpoint");
+            Assert.AreEqual(6f, q.CooldownRemaining, 0.1f, "Q1 cooldown starts on Q1 execute");
+            Assert.IsTrue(q.RecastOpen);
+            Assert.AreSame(v.Abilities[1], sim.ActiveForm(v, 0));
+
+            Run(0.35);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(800f, v.Position.X, 1f);
+            float expectedQ1 = 70f * q.DamageMultiplier;
+            Assert.AreEqual(2000f - expectedQ1, e1.Health, 1e-2f);
+            Assert.AreEqual(2000f - expectedQ1, e2.Health, 1e-2f);
+            Assert.AreEqual(1, TremorModifier.Of(e1)?.Stacks);
+            Assert.AreEqual(1, TremorModifier.Of(e2)?.Stacks);
+
+            // Q2 ignores cursor direction and dashes opposite to Q1 (-X).
+            var eBack = Dummy(1, 350f, 0f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(1200f, 500f))));
+            Assert.IsNotNull(v.Dash, "Q2 recast is instant");
+            Run(0.35);
+            Assert.AreEqual(0f, v.Position.X, 2f);
+            Assert.IsFalse(q.RecastOpen);
+            Assert.AreSame(q, sim.ActiveForm(v, 0));
+            Assert.AreEqual(2000f - expectedQ1 * 2f, e1.Health, 1e-2f);
+            Assert.AreEqual(2000f - expectedQ1, eBack.Health, 1e-2f);
+            Assert.AreEqual(2, TremorModifier.Of(e1)?.Stacks);
+            Assert.AreEqual(1, TremorModifier.Of(eBack)?.Stacks);
+        }
+
+        [Test]
+        public void Q_StopsAtWalls_AndRecastExpiresAfterThreeSeconds()
+        {
+            var flags = new byte[12 * 4];
+            var zones = new byte[12 * 4];
+            var heights = new float[24 * 8];
+            for (int i = 0; i < flags.Length; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            for (int r = 0; r < 4; r++) flags[r * 12 + 6] = 0; // Wall at x = 384..448
+            sim.Nav = MapNavGrid.Create(12, 4, 64f, 0f, 0f, 24, 8, 32f, flags, zones, heights);
+
+            var v = SpawnVespa(0, 128f, 128f);
+            var q = (VespaQ)v.Abilities[0];
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 128f))));
+            RunCeil(0.5);
+            Assert.Less(v.Position.X, 386f, "Q1 must stop at wall, not pass through");
+            Assert.IsTrue(q.RecastOpen);
+
+            Run(3.1);
+            Assert.IsFalse(q.RecastOpen);
+            Assert.AreSame(q, sim.ActiveForm(v, 0));
+        }
+
+        [Test]
+        public void W_HasChargesShieldAndDelayedPoke_WithoutRootOrLock()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = Dummy(1, 450f, 0f);
+            var w = (VespaW)v.Abilities[2];
+            Assert.AreEqual((4, 4), w.SlotCounter(v));
+
+            // Cast W toward x=500 -> clamps to 375 over 0.3s, LVL 1 shield active during dash.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(500f, 0f))));
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual((3, 4), w.SlotCounter(v));
+            Assert.AreEqual(0.5f, w.CooldownRemaining, 1e-3f);
+            var shield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
+            Assert.IsNotNull(shield);
+            Assert.AreEqual(1, shield.Level);
+            Assert.AreEqual(ParryKind.None, shield.Parry);
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(v, 1, Vector2.UnitX, v.Position, false, out _));
+
+            // Dash finishes at 0.3s -> shield removed, closest enemy within 300 acquired for 0.1s poke.
+            RunCeil(0.3);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(375f, v.Position.X, 1f);
+            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "W shield ends when dash finishes");
+            Assert.AreEqual(0f, v.LockRemaining, 1e-5f, "W must not apply control lock");
+            Assert.AreEqual(enemy.Id, w.PendingStrikeTargetId);
+            Assert.AreEqual(2000f, enemy.Health, 1e-4f, "damage lands after 0.1s delay");
+
+            RunCeil(0.11);
+            float expectedW = 70f * w.DamageMultiplier;
+            Assert.AreEqual(2000f - expectedW, enemy.Health, 1e-2f);
+            Assert.AreEqual(1, TremorModifier.Of(enemy)?.Stacks);
+            Assert.IsFalse(enemy.IsStunned, "W does not stun/root");
+            Assert.AreEqual(0f, v.LockRemaining, 1e-5f);
+
+            // Drain remaining 3 charges respecting 0.5s cast cooldown and verify charge restore over 4s.
+            for (int c = 0; c < 3; c++)
+            {
+                Run(0.55);
+                Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(100f, 0f))));
+            }
+            Assert.AreEqual(0, w.Charges);
+            var (rem, total) = w.ChargeCooldown;
+            Assert.Greater(rem, 0f, "exhausted W should report remaining charge restore time");
+            Assert.AreEqual(w.ChargeRestoreTime, total, 1e-4f);
+            Run(0.6);
+            Assert.IsFalse(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(100f, 0f))), "cannot cast W at 0 charges");
+
+            Run(4.1);
+            Assert.GreaterOrEqual(w.Charges, 1, "at least 1 charge restored after 4s");
+        }
+
+        [Test]
+        public void W_StunCancelsPendingPoke()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = Dummy(1, 450f, 0f);
+            var w = (VespaW)v.Abilities[2];
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(500f, 0f))));
+            RunCeil(0.3);
+            Assert.AreEqual(enemy.Id, w.PendingStrikeTargetId);
+
+            sim.ApplyModifier<StunModifier>(v, enemy, 0.5f);
+            sim.Step();
+            Assert.AreEqual(-1, w.PendingStrikeTargetId);
+
+            Run(0.2);
+            Assert.AreEqual(2000f, enemy.Health, 1e-4f, "stunned Vespa must not land delayed W poke");
+        }
+
+        [Test]
+        public void W_RaisedSearchRadius_HitsWithin450AndSkipsBeyond()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var w = (VespaW)v.Abilities[2];
+            Assert.AreEqual(450f, w.StrikeSearchRadius, 1e-3f);
+
+            // Dash lands at x=375; enemy at x=790 is 415u away (within 450u) -> acquired & struck.
+            var midRange = Dummy(1, 790f, 0f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(500f, 0f))));
+            RunCeil(0.3);
+            Assert.AreEqual(midRange.Id, w.PendingStrikeTargetId);
+            RunCeil(0.11);
+            Assert.Less(midRange.Health, 2000f);
+
+            // Second dash from x=375 back to x=0; enemy at x=790 is now 790u away (>450u) -> not acquired.
+            Run(0.5);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(-500f, 0f))));
+            RunCeil(0.3);
+            Assert.AreEqual(-1, w.PendingStrikeTargetId);
+        }
+
+        [Test]
+        public void E_ArcHitsFrontOnly_ResetsOnOtherBasics_AndSwapsToStingerAtThreeStacks()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var front = Dummy(1, 330f, 0f);
+            var side = Dummy(1, -40f, 260f);
+            var behind = Dummy(1, -150f, 0f);
+            var e = (VespaE)v.Abilities[3];
+            var stinger = (VespaEStinger)v.Abilities[4];
+
+            // Cast 1: 0.1s castpoint -> strikes wide 220 deg / 360u arc in +X (including wide flank), nudges forward ~90u, skips behind.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, new Vector2(200f, 0f))));
+            Assert.AreSame(e, v.Casting, "E now has 0.1s castpoint");
+            Assert.AreEqual(2000f, front.Health, 1e-2f, "damage lands after 0.1s castpoint");
+            RunCeil(0.11);
+            float expectedE = 70f * e.DamageMultiplier;
+            Assert.AreEqual(2000f - expectedE, front.Health, 1e-2f);
+            Assert.AreEqual(2000f - expectedE, side.Health, 1e-2f);
+            Assert.AreEqual(2000f, behind.Health, 1e-2f);
+            Assert.Greater(e.CooldownRemaining, 3.8f);
+            Assert.AreEqual(1, e.HarpoonStacks);
+            Assert.AreEqual(1, YellowHarpoonModifier.Of(v)?.Stacks);
+            Assert.AreEqual(1, TremorModifier.Of(front)?.Stacks);
+            RunCeil(0.10);
+            Assert.AreEqual(90f, v.Position.X, 4f, "E nudges Vespa slightly forward");
+
+            // Pressing W resets E cooldown -> immediate E cast 2 refreshes stack duration to 3s.
+            Run(1.9);
+            Assert.AreEqual(1, e.HarpoonStacks);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(10f, 0f)))); // W resets E CD
+            Assert.AreEqual(0f, e.CooldownRemaining, 1e-5f);
+            RunCeil(0.32);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, new Vector2(300f, 0f))));
+            RunCeil(0.11);
+            Assert.AreEqual(2, e.HarpoonStacks);
+            Assert.AreEqual(3f, e.HarpoonStacksRemaining, 0.08f);
+
+            // Casting Q1 resets E CD too -> E cast 3 reaches 3 stacks and transforms E to Yellow Apic Stinger.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(200f, 0f))));
+            RunCeil(0.15);
+            Assert.AreEqual(0f, e.CooldownRemaining, 1e-5f);
+            Run(0.35);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, new Vector2(400f, 0f))));
+            RunCeil(0.11);
+            Assert.AreEqual(3, e.HarpoonStacks);
+            Assert.AreSame(stinger, sim.ActiveForm(v, 3));
+
+            // Wait 3.1s without casting E2 -> stacks expire and revert back to Flashburst Blade.
+            Run(3.1);
+            Assert.AreEqual(0, e.HarpoonStacks);
+            Assert.IsNull(YellowHarpoonModifier.Of(v));
+            Assert.AreSame(e, sim.ActiveForm(v, 3));
+        }
+
+        [Test]
+        public void E2_YellowApicStinger_HasLvl2ShieldInPrepAndLvl3DashWithBurst()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var e = (VespaE)v.Abilities[3];
+            var stinger = (VespaEStinger)v.Abilities[4];
+
+            // Build 3 E stacks via W resets before spawning the E2 test target.
+            for (int s = 0; s < 3; s++)
+            {
+                if (s > 0)
+                {
+                    Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(5f, 0f))));
+                    RunCeil(0.52);
+                }
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.11);
+            }
+            RunCeil(0.10);
+            Assert.AreSame(stinger, sim.ActiveForm(v, 3));
+
+            var target = Dummy(1, v.Position.X + 350f, 0f);
+
+            // Give target a LVL 2 shield facing Vespa; E2 (LVL 3) must pierce it!
+            sim.ApplyDefense(target, target, 2, 5f, 360f, ParryKind.None);
+            // Put 2 Tremor stacks manually before E2, so E2's +5 yields 7 stacks -> 1.4s stun.
+            VespaD.ApplyTremor(sim, v, target, 2);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
+            Assert.AreSame(stinger, v.Casting);
+            Assert.AreEqual(0, e.HarpoonStacks, "activating Stinger consumes Yellow Harpoon stacks");
+            Assert.IsNull(YellowHarpoonModifier.Of(v));
+            var prepShield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
+            Assert.IsNotNull(prepShield);
+            Assert.AreEqual(2, prepShield.Level, "E2 prep grants LVL 2 shield");
+
+            Run(0.45);
+            Assert.IsNull(v.Dash);
+            RunCeil(0.06);
+            Assert.IsNotNull(v.Dash, "E2 dash starts at 0.5s");
+            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "prep shield cleared on dash launch");
+            Assert.AreEqual(3, v.Dash.Params.Level);
+
+            for (int tick = 0; tick < 20 && TremorModifier.Of(target) != null; tick++) sim.Step();
+            Assert.IsNull(TremorModifier.Of(target), "immediate Tremor Burst consumes all Tremor stacks");
+            Assert.IsTrue(target.IsStunned);
+            Assert.AreEqual(1.4f, target.MaxStunRemaining, 0.05f, "7 stacks * 0.2s = 1.4s stun");
+            Run(0.2);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(2000f - 70f * stinger.DamageMultiplier, target.Health, 1e-2f);
+
+            // Also verify stun interrupts prep and removes LVL 2 shield.
+            Run(4.1);
+            for (int s = 0; s < 3; s++)
+            {
+                Run(0.55);
+                if (s > 0)
+                {
+                    Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(5f, 0f))));
+                    RunCeil(0.32);
+                }
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.11);
+            }
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(300f, 0f))));
+            Assert.IsNotNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault());
+            sim.ApplyModifier<StunModifier>(v, target, 0.2f);
+            sim.Step();
+            Assert.IsNull(v.Casting);
+            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault());
+        }
+
+        [Test]
+        public void D_Tremor_CapsAtTen_RefreshesDuration_DispelsAndCapsBurstStunAtTwoSeconds()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var target = Dummy(1, 200f, 0f);
+
+            VespaD.ApplyTremor(sim, v, target, 6);
+            Assert.AreEqual(6, TremorModifier.Of(target).Stacks);
+            Run(5.0);
+            Assert.AreEqual(4f, TremorModifier.Of(target).Remaining, 0.1f);
+
+            VespaD.ApplyTremor(sim, v, target, 8);
+            Assert.AreEqual(10, TremorModifier.Of(target).Stacks, "capped at 10 stacks");
+            Assert.AreEqual(9f, TremorModifier.Of(target).Remaining, 0.1f, "duration refreshed to 9s");
+
+            float stun = VespaD.TriggerTremorBurst(sim, v, target);
+            Assert.AreEqual(2.0f, stun, 1e-4f);
+            Assert.IsNull(TremorModifier.Of(target));
+            Assert.AreEqual(2.0f, target.MaxStunRemaining, 0.05f);
+
+            // Dispel removes Tremor; unbursted Tremor expires after 9s.
+            VespaD.ApplyTremor(sim, v, target, 3);
+            sim.Dispel(target, strong: false, buffs: false, debuffs: true);
+            Assert.IsNull(TremorModifier.Of(target));
+
+            VespaD.ApplyTremor(sim, v, target, 3);
+            Run(9.1);
+            Assert.IsNull(TremorModifier.Of(target));
+        }
+
+        [Test]
+        public void T_HarpoonImpalement_MissVanishes_HitImpalesAndRipReturnDamagesLineAndBursts()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var t = (VespaT)v.Abilities[6];
+            var tRet = (VespaTReturn)v.Abilities[7];
+
+            // 1. Miss -> projectile reaches 1000 and vanishes back to InHand.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1000f, 0f))));
+            RunCeil(0.31);
+            Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
+            Assert.AreEqual(20f, t.CooldownRemaining, 0.2f);
+            Run(0.5);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+
+            // Reset CD with WTF toggle for hit/return test.
+            sim.Wtf = true;
+            sim.Wtf = false;
+
+            // 2. Hit impaled victim + intermediate enemy on return line.
+            var impaled = Dummy(1, 700f, 0f);
+            var midEnemy = Dummy(1, 350f, 400f);
+            VespaD.ApplyTremor(sim, v, impaled, 4);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(700f, 0f))));
+            RunCeil(0.31);
+            for (int tick = 0; tick < 25 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State);
+            Assert.AreEqual(impaled.Id, t.ImpaledTargetId);
+            Assert.AreSame(tRet, sim.ActiveForm(v, 6));
+            Assert.IsTrue(t.HasTargetMark(v, impaled.Id, out _));
+            // Throw hit: 4 pre-existing + 1 applied = 5 stacks -> 1.0s stun consumed!
+            float expectedThrowDmg = 70f * t.ThrowDamageMultiplier;
+            Assert.AreEqual(2000f - expectedThrowDmg, impaled.Health, 1e-2f);
+            Assert.IsNull(TremorModifier.Of(impaled));
+            Assert.IsTrue(impaled.IsStunned);
+            Assert.AreEqual(1.0f, impaled.MaxStunRemaining, 0.05f);
+
+            //Wait out initial stun, stack 3 more Tremor on impaled, verify recast rejected > 2000.
+            Run(1.1);
+            Assert.IsFalse(impaled.IsStunned);
+            VespaD.ApplyTremor(sim, v, impaled, 3);
+            v.Position = new Vector2(-1500f, 0f); // distance = 2200 > 2000
+            Assert.IsFalse(sim.Apply(v, Order.Cast(6, Vector2.Zero)), "T2 rejected beyond 2000 range");
+            v.Position = new Vector2(0f, 0f);
+
+            // Move Vespa sideways slightly to verify return homes dynamically onto Vespa while hitting midEnemy.
+            midEnemy.Position = new Vector2(350f, 30f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, Vector2.Zero)));
+            Assert.AreEqual(VespaHarpoonState.ReturningWithDamage, t.State);
+            // Impaled victim got return damage + 1 Tremor + Tremor Burst (3 + 1 = 4 stacks -> 0.8s stun).
+            float expectedRetDmg = 70f * t.ReturnDamageMultiplier;
+            Assert.AreEqual(2000f - expectedThrowDmg - expectedRetDmg, impaled.Health, 1e-2f);
+            Assert.IsTrue(impaled.IsStunned);
+            Assert.AreEqual(0.8f, impaled.MaxStunRemaining, 0.05f);
+
+            Run(0.35);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.AreEqual(2000f - expectedRetDmg, midEnemy.Health, 1e-2f, "midEnemy on return line takes damage");
+            Assert.AreEqual(1, TremorModifier.Of(midEnemy)?.Stacks);
+        }
+
+        [Test]
+        public void T_ExpiryAfterFiveSeconds_ReturnsHarmlessly()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var impaled = Dummy(1, 600f, 0f);
+            var mid = Dummy(1, 300f, 400f);
+            var t = (VespaT)v.Abilities[6];
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(600f, 0f))));
+            RunCeil(0.31);
+            RunCeil(0.25);
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State);
+            Assert.AreEqual(impaled.Id, t.ImpaledTargetId);
+            float hpAfterHit = impaled.Health;
+
+            // Let 5s impalement expire without recasting; place mid on the harmless return path.
+            mid.Position = new Vector2(300f, 0f);
+            Run(5.05);
+            Assert.IsTrue(t.State == VespaHarpoonState.ReturningHarmless || t.State == VespaHarpoonState.InHand);
+            Run(0.4);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.AreEqual(hpAfterHit, impaled.Health, 1e-3f, "no return damage on expiry");
+            Assert.AreEqual(2000f, mid.Health, 1e-3f, "no return line damage on expiry");
+        }
+
+        [Test]
+        public void Snapshot_RoundTripsAllVespaState()
+        {
+            var server = new Simulation();
+            var v = server.Spawn(0, Vector2.Zero, 2000f, 320f, Loadouts.Vespa);
+            var enemy = server.Spawn(1, new Vector2(650f, 0f), 2000f, 300f);
+
+            // Trigger Q recast window, W charge spend, E stack, Tremor on enemy, and T impalement.
+            Assert.IsTrue(server.Apply(v, Order.Cast(0, new Vector2(300f, 0f))));
+            for (int i = 0; i < Ticks(0.4); i++) server.Step();
+
+            Assert.IsTrue(server.Apply(v, Order.Cast(3, new Vector2(600f, 0f))));
+            for (int i = 0; i < Ticks(0.11); i++) server.Step();
+            Assert.IsTrue(server.Apply(v, Order.Cast(2, new Vector2(300f, 0f))));
+            for (int i = 0; i < Ticks(0.32); i++) server.Step();
+
+            Assert.IsTrue(server.Apply(v, Order.Cast(6, enemy.Position)));
+            for (int i = 0; i < Ticks(0.6); i++) server.Step();
+
+            VespaD.ApplyTremor(server, v, enemy, 4);
+
+            var bytes = Snapshot(server);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            var mv = mirror.GetUnit(0);
+            var me = mirror.GetUnit(1);
+            Assert.IsTrue(((VespaQ)mv.Abilities[0]).RecastOpen);
+            Assert.AreEqual(3, VespaW.Of(mv).Charges);
+            Assert.AreEqual(1, VespaE.Of(mv).HarpoonStacks);
+            Assert.AreEqual(1, YellowHarpoonModifier.Of(mv)?.Stacks);
+            Assert.AreEqual(4, TremorModifier.Of(me)?.Stacks);
+            Assert.AreEqual(VespaHarpoonState.Impaled, VespaT.Of(mv).State);
+            Assert.AreEqual(me.Id, VespaT.Of(mv).ImpaledTargetId);
+
+            // Also round-trip ReturningWithDamage active projectile state.
+            Assert.IsTrue(server.Apply(v, Order.Cast(6, Vector2.Zero)));
+            server.Step();
+            var bytesRet = Snapshot(server);
+            Restore(mirror, bytesRet);
+            CollectionAssert.AreEqual(bytesRet, Snapshot(mirror));
+            Assert.AreEqual(VespaHarpoonState.ReturningWithDamage, VespaT.Of(mirror.GetUnit(0)).State);
+        }
+    }
+}

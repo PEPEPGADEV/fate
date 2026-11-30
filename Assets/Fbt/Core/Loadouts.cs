@@ -15,6 +15,9 @@ namespace Fbt.Core
         public const string Zenitsu = "zenitsu";
         public const string ZenitsuHero = "npc_dota_hero_zuus_template";
 
+        public const string Vespa = "vespa";
+        public const string VespaHero = "npc_dota_hero_vespa_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -26,7 +29,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len };
 
         public static bool IsMaster(string loadout) =>
@@ -42,6 +45,7 @@ namespace Fbt.Core
         {
             Ikki => IkkiHero,
             Zenitsu => ZenitsuHero,
+            Vespa => VespaHero,
             _ => null,
         };
 
@@ -51,6 +55,8 @@ namespace Fbt.Core
         static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
         // New skills are appended to preserve existing input indexes.
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
+        // Q(0), W(2), E(3), R(-1), D(5), F(-1), T(6), G(-1); hidden recasts at 1, 4, 7.
+        static readonly int[] VespaSlots = { 0, 2, 3, -1, 5, -1, 6, -1 };
         // Q W E [skip R] D F + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
@@ -60,6 +66,7 @@ namespace Fbt.Core
             Proto => ProtoSlots,
             Ikki => IkkiSlots,
             Zenitsu => ZenitsuSlots,
+            Vespa => VespaSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             _ => NoSlots,
         };
@@ -123,6 +130,22 @@ namespace Fbt.Core
                     var combo = unit.AddAbility(ZenitsuCombo.FromData());
                     combo.DashAbility = unit.AddAbility(new ZenitsuComboDash(combo));
                     combo.DashAbility.CastFrom = unit.Abilities[0];
+                    return;
+                case Vespa:
+                    var vq = unit.AddAbility(VespaQ.FromData());
+                    vq.Recast = unit.AddAbility(VespaQRecast.FromData());
+                    vq.Recast.Primary = vq;
+                    vq.Recast.CastFrom = vq;
+                    unit.AddAbility(VespaW.FromData());
+                    var ve = unit.AddAbility(VespaE.FromData());
+                    ve.Stinger = unit.AddAbility(VespaEStinger.FromData());
+                    ve.Stinger.Primary = ve;
+                    ve.Stinger.CastFrom = ve;
+                    unit.AddAbility(VespaD.FromData());
+                    var vt = unit.AddAbility(VespaT.FromData());
+                    vt.ReturnAbility = unit.AddAbility(VespaTReturn.FromData());
+                    vt.ReturnAbility.Primary = vt;
+                    vt.ReturnAbility.CastFrom = vt;
                     return;
                 case Kiritsugu:
                 case Rin:

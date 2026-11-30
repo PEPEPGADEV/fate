@@ -716,7 +716,7 @@ namespace Fbt.View
                 return true;
             }
 
-            if (own.IsStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (own.IsStunned && !active.CanUseWhileStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
             if (own.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
             if (active.IsLocked(world, own)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
             if (active.IsExhausted(world, own)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }

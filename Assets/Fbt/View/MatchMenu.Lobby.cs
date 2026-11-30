@@ -44,6 +44,10 @@ namespace Fbt.View
         Label[] teamColumnHeaders;
         VisualElement[] draftTeamLists;
         VisualElement draftHeroesGrid, draftMastersGrid;
+        KitInspectorView draftInspector;
+        Label draftInspectorHeading;
+        VisualElement draftInspectorToggleRow;
+        Button draftInspectMasterBtn, draftInspectOwnHeroBtn;
         readonly List<PreMatchRowView>[] preMatchRows = { new(), new(), new() };
         readonly List<DraftRosterRowView>[] draftRosterRows = { new(), new() };
         readonly List<DraftCardView> draftHeroCards = new List<DraftCardView>();
@@ -51,6 +55,11 @@ namespace Fbt.View
 
         string selectedDraftHero = "";
         string selectedDraftMaster = "";
+        string inspectedDraftHero = "";
+        string inspectedDraftMaster = "";
+        bool draftInspectingOwnHero;
+        string shownDraftInspectLoadout = "";
+        bool shownDraftInspectIsMaster;
         LobbyPhase lastShownRoomPhase = (LobbyPhase)255;
 
         bool IsLobbyTextFieldFocused()
@@ -117,14 +126,14 @@ namespace Fbt.View
             var lobbyMain = lobbyPlayPanel?.parent;
             if (lobbyMain == null) return;
 
-            lobbyRoomPanel = new VisualElement { name = "lobby-room-panel", style = { display = DisplayStyle.None, flexGrow = 1 } };
+            lobbyRoomPanel = new VisualElement { name = "lobby-room-panel", style = { display = DisplayStyle.None, flexGrow = 1, minHeight = 0 } };
             lobbyRoomPanel.AddToClassList("lobby-play-panel");
 
             var header = new VisualElement
             {
                 style =
                 {
-                    flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center,
+                    flexDirection = FlexDirection.Row, flexShrink = 0, justifyContent = Justify.SpaceBetween, alignItems = Align.Center,
                     paddingBottom = 10, borderBottomWidth = 1, borderBottomColor = C32(43, 48, 60, 255),
                 },
             };
@@ -229,8 +238,8 @@ namespace Fbt.View
 
         void BuildDraftSubView(IReadOnlyList<string> playable, IReadOnlyList<string> masters)
         {
-            draftView = new VisualElement { style = { flexGrow = 1, justifyContent = Justify.SpaceBetween, display = DisplayStyle.None } };
-            var rosterStrip = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 12, marginBottom = 12 } };
+            draftView = new VisualElement { style = { flexGrow = 1, minHeight = 0, justifyContent = Justify.SpaceBetween, display = DisplayStyle.None } };
+            var rosterStrip = new VisualElement { style = { flexDirection = FlexDirection.Row, flexShrink = 0, marginTop = 10, marginBottom = 10 } };
             draftTeamLists = new VisualElement[2];
             string[] tNames = { "СИНИЕ", "КРАСНЫЕ" };
             Color[] tColors = { C32(79, 163, 255, 255), C32(232, 64, 75, 255) };
@@ -247,23 +256,35 @@ namespace Fbt.View
                 rosterStrip.Add(box);
             }
 
-            var pickerWrap = new VisualElement { style = { flexGrow = 1 } };
+            var draftBodyRow = new VisualElement { name = "draft-body-row" };
+            draftBodyRow.AddToClassList("draft-body-row");
+
+            var pickerWrap = new VisualElement { name = "draft-picker-col" };
+            pickerWrap.AddToClassList("draft-picker-col");
             var secHead = new VisualElement();
             secHead.AddToClassList("lobby-section-head");
+            secHead.style.flexDirection = FlexDirection.Column;
+            secHead.style.alignItems = Align.FlexStart;
             draftSectionCaption = new Label("СЛУГА");
             draftSectionCaption.AddToClassList("lobby-caption");
-            draftSectionHint = new Label("");
+            draftSectionHint = new Label("") { style = { whiteSpace = WhiteSpace.Normal, marginBottom = 6 } };
             draftSectionHint.AddToClassList("lobby-section-hint");
             secHead.Add(draftSectionCaption);
             secHead.Add(draftSectionHint);
             pickerWrap.Add(secHead);
+
+            var gridScroll = new ScrollView(ScrollViewMode.Vertical)
+            {
+                horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+            };
+            gridScroll.AddToClassList("kit-scroll");
 
             draftHeroesGrid = new VisualElement();
             draftHeroesGrid.AddToClassList("lobby-cards-grid");
             for (int i = 0; i < playable.Count; i++)
             {
                 string loadout = playable[i];
-                var cv = CreateDraftCard(loadout, false, () => { selectedDraftHero = loadout; net.RequestPickHero(loadout, false); });
+                var cv = CreateDraftCard(loadout, false, () => OnDraftHeroCardClicked(loadout));
                 draftHeroCards.Add(cv);
                 draftHeroesGrid.Add(cv.Button);
             }
@@ -273,14 +294,41 @@ namespace Fbt.View
             for (int i = 0; i < masters.Count; i++)
             {
                 string loadout = masters[i];
-                var cv = CreateDraftCard(loadout, true, () => { selectedDraftMaster = loadout; net.RequestPickMaster(loadout, false); });
+                var cv = CreateDraftCard(loadout, true, () => OnDraftMasterCardClicked(loadout));
                 draftMasterCards.Add(cv);
                 draftMastersGrid.Add(cv.Button);
             }
-            pickerWrap.Add(draftHeroesGrid);
-            pickerWrap.Add(draftMastersGrid);
+            gridScroll.Add(draftHeroesGrid);
+            gridScroll.Add(draftMastersGrid);
+            pickerWrap.Add(gridScroll);
 
-            var footer = new VisualElement();
+            var inspectorCol = new VisualElement { name = "draft-inspector-col" };
+            inspectorCol.AddToClassList("draft-inspector-col");
+
+            var inspectorBar = new VisualElement();
+            inspectorBar.AddToClassList("draft-inspector-bar");
+            draftInspectorHeading = new Label("ОПИСАНИЕ СЛУГИ");
+            draftInspectorHeading.AddToClassList("lobby-caption");
+            draftInspectorHeading.style.marginBottom = 0;
+
+            draftInspectorToggleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, display = DisplayStyle.None } };
+            draftInspectMasterBtn = new Button(() => { GameAudioManager.PlayUiClick(); draftInspectingOwnHero = false; SyncDraftInspectorCurrent(); }) { text = "Мастер" };
+            draftInspectMasterBtn.AddToClassList("draft-inspect-tab-btn");
+            draftInspectOwnHeroBtn = new Button(() => { GameAudioManager.PlayUiClick(); draftInspectingOwnHero = true; SyncDraftInspectorCurrent(); }) { text = "Мой Слуга" };
+            draftInspectOwnHeroBtn.AddToClassList("draft-inspect-tab-btn");
+            draftInspectorToggleRow.Add(draftInspectMasterBtn);
+            draftInspectorToggleRow.Add(draftInspectOwnHeroBtn);
+
+            inspectorBar.Add(draftInspectorHeading);
+            inspectorBar.Add(draftInspectorToggleRow);
+            draftInspector = new KitInspectorView(compact: true);
+            inspectorCol.Add(inspectorBar);
+            inspectorCol.Add(draftInspector.Root);
+
+            draftBodyRow.Add(pickerWrap);
+            draftBodyRow.Add(inspectorCol);
+
+            var footer = new VisualElement { style = { flexShrink = 0 } };
             footer.AddToClassList("lobby-footer");
             draftSummary = new Label("") { style = { flexGrow = 1 } };
             draftSummary.AddToClassList("lobby-summary");
@@ -301,7 +349,7 @@ namespace Fbt.View
             footer.Add(actions);
 
             draftView.Add(rosterStrip);
-            draftView.Add(pickerWrap);
+            draftView.Add(draftBodyRow);
             draftView.Add(footer);
             lobbyRoomPanel.Add(draftView);
         }
@@ -349,9 +397,13 @@ namespace Fbt.View
         void UpdateLobbyOverlay(bool connectedOrStarting)
         {
             bool showRoom = connectedOrStarting && net.CurrentLobbyPhase != LobbyPhase.InMatch;
-            if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = showRoom ? DisplayStyle.None : DisplayStyle.Flex;
-            if (lobbyRoomPanel != null) lobbyRoomPanel.style.display = showRoom ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!showRoom || lobbyRoomPanel == null) return;
+            if (showRoom && !wasShowingRoom) SetCodexOpen(false);
+            wasShowingRoom = showRoom;
+
+            if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = (!showRoom && !codexOpen) ? DisplayStyle.Flex : DisplayStyle.None;
+            codexPanel?.Show(codexOpen);
+            if (lobbyRoomPanel != null) lobbyRoomPanel.style.display = (showRoom && !codexOpen) ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!showRoom || codexOpen || lobbyRoomPanel == null) return;
 
             bool isHost = net.Network.IsHostStarted;
             var phase = net.CurrentLobbyPhase;
@@ -374,6 +426,10 @@ namespace Fbt.View
                     if (!string.IsNullOrEmpty(ownSlot.HeroLoadout)) selectedDraftHero = ownSlot.HeroLoadout;
                     if (!string.IsNullOrEmpty(ownSlot.MasterLoadout)) selectedDraftMaster = ownSlot.MasterLoadout;
                 }
+                inspectedDraftHero = selectedDraftHero;
+                inspectedDraftMaster = selectedDraftMaster;
+                draftInspectingOwnHero = false;
+                shownDraftInspectLoadout = "";
             }
 
             bool inPreMatch = phase == LobbyPhase.PreMatch;
@@ -381,6 +437,102 @@ namespace Fbt.View
             draftView.style.display = inPreMatch ? DisplayStyle.None : DisplayStyle.Flex;
             if (inPreMatch) UpdatePreMatchRoom(isHost, hasOwn, ownSlot);
             else UpdateDraftRoom(phase, isHost, hasOwn, ownSlot);
+        }
+
+        void OnDraftHeroCardClicked(string loadout)
+        {
+            inspectedDraftHero = loadout;
+            if (net != null && net.CurrentLobbyPhase == LobbyPhase.DraftHero && TryGetOwnLobbySlot(out var ownSlot))
+            {
+                var slots = net.LobbySlots;
+                bool allTaken = AreAllHeroesTaken(slots);
+                bool taken = !allTaken && IsHeroLockedByAnyone(slots, loadout, ownSlot.SlotIndex);
+                if (ownSlot.Team != 2 && !ownSlot.HeroLocked && !taken)
+                {
+                    selectedDraftHero = loadout;
+                    net.RequestPickHero(loadout, false);
+                }
+            }
+            SyncDraftInspectorCurrent();
+        }
+
+        void OnDraftMasterCardClicked(string loadout)
+        {
+            inspectedDraftMaster = loadout;
+            draftInspectingOwnHero = false;
+            if (net != null && net.CurrentLobbyPhase == LobbyPhase.DraftMaster && TryGetOwnLobbySlot(out var ownSlot))
+            {
+                if (ownSlot.Team != 2 && !ownSlot.MasterLocked)
+                {
+                    selectedDraftMaster = loadout;
+                    net.RequestPickMaster(loadout, false);
+                }
+            }
+            SyncDraftInspectorCurrent();
+        }
+
+        void SyncDraftInspectorCurrent()
+        {
+            if (net == null) return;
+            bool hasOwn = TryGetOwnLobbySlot(out var ownSlot);
+            SyncDraftInspector(net.CurrentLobbyPhase, hasOwn, ownSlot);
+        }
+
+        void SyncDraftInspector(LobbyPhase phase, bool hasOwn, LobbySlotInfo ownSlot)
+        {
+            if (draftInspector == null) return;
+            bool isHeroPhase = phase == LobbyPhase.DraftHero;
+            bool canToggleOwnHero = !isHeroPhase && hasOwn && !string.IsNullOrEmpty(ownSlot.HeroLoadout);
+            if (draftInspectorToggleRow != null)
+                draftInspectorToggleRow.style.display = canToggleOwnHero ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!canToggleOwnHero) draftInspectingOwnHero = false;
+
+            draftInspectMasterBtn?.EnableInClassList("active", !draftInspectingOwnHero);
+            draftInspectOwnHeroBtn?.EnableInClassList("active", draftInspectingOwnHero);
+
+            string targetLoadout;
+            bool targetIsMaster;
+            if (isHeroPhase)
+            {
+                targetIsMaster = false;
+                targetLoadout = !string.IsNullOrEmpty(inspectedDraftHero) ? inspectedDraftHero
+                    : !string.IsNullOrEmpty(selectedDraftHero) ? selectedDraftHero
+                    : (draftHeroCards.Count > 0 ? draftHeroCards[0].Loadout : "");
+                if (draftInspectorHeading != null)
+                    draftInspectorHeading.text = "ОПИСАНИЕ СЛУГИ";
+            }
+            else if (draftInspectingOwnHero && canToggleOwnHero)
+            {
+                targetIsMaster = false;
+                targetLoadout = ownSlot.HeroLoadout;
+                if (draftInspectorHeading != null)
+                    draftInspectorHeading.text = "ВАШ ВЫБРАННЫЙ СЛУГА";
+            }
+            else
+            {
+                targetIsMaster = true;
+                targetLoadout = !string.IsNullOrEmpty(inspectedDraftMaster) ? inspectedDraftMaster
+                    : !string.IsNullOrEmpty(selectedDraftMaster) ? selectedDraftMaster
+                    : (draftMasterCards.Count > 0 ? draftMasterCards[0].Loadout : "");
+                if (draftInspectorHeading != null)
+                    draftInspectorHeading.text = "ОПИСАНИЕ МАСТЕРА";
+            }
+
+            if (targetLoadout != shownDraftInspectLoadout || targetIsMaster != shownDraftInspectIsMaster)
+            {
+                shownDraftInspectLoadout = targetLoadout;
+                shownDraftInspectIsMaster = targetIsMaster;
+                if (targetIsMaster) draftInspector.ShowMaster(targetLoadout);
+                else draftInspector.ShowHero(targetLoadout);
+            }
+        }
+
+        bool AreAllHeroesTaken(IReadOnlyList<LobbySlotInfo> slots)
+        {
+            for (int c = 0; c < draftHeroCards.Count; c++)
+                if (!IsHeroLockedByAnyone(slots, draftHeroCards[c].Loadout, -1))
+                    return false;
+            return true;
         }
 
         void UpdatePreMatchRoom(bool isHost, bool hasOwn, LobbySlotInfo ownSlot)
@@ -481,9 +633,7 @@ namespace Fbt.View
             draftMastersGrid.style.display = isHeroPhase ? DisplayStyle.None : DisplayStyle.Flex;
 
             bool isSpec = !hasOwn || ownSlot.Team == 2;
-            bool allHeroesTaken = true;
-            for (int c = 0; c < draftHeroCards.Count; c++)
-                if (!IsHeroLockedByAnyone(slots, draftHeroCards[c].Loadout, -1)) { allHeroesTaken = false; break; }
+            bool allHeroesTaken = AreAllHeroesTaken(slots);
 
             if (isHeroPhase)
             {
@@ -493,13 +643,15 @@ namespace Fbt.View
                     for (int c = 0; c < draftHeroCards.Count; c++)
                         if (!IsHeroLockedByAnyone(slots, draftHeroCards[c].Loadout, ownSlot.SlotIndex)) { selectedDraftHero = draftHeroCards[c].Loadout; break; }
 
+                string activeInspect = string.IsNullOrEmpty(inspectedDraftHero) ? selectedDraftHero : inspectedDraftHero;
                 for (int c = 0; c < draftHeroCards.Count; c++)
                 {
                     var card = draftHeroCards[c];
                     bool taken = IsHeroLockedByAnyone(slots, card.Loadout, hasOwn ? ownSlot.SlotIndex : -1) && !allHeroesTaken;
                     bool ownLocked = hasOwn && ownSlot.HeroLocked && ownSlot.HeroLoadout == card.Loadout;
                     card.Button.EnableInClassList("active", card.Loadout == selectedDraftHero || ownLocked);
-                    card.Button.SetEnabled(!isSpec && !ownSlot.HeroLocked && !taken);
+                    card.Button.EnableInClassList("inspecting", card.Loadout == activeInspect);
+                    card.Button.EnableInClassList("draft-taken", taken);
                     if (card.Art != null) card.Art.style.opacity = taken ? 0.35f : 1f;
                     card.Badge.style.display = (taken || ownLocked) ? DisplayStyle.Flex : DisplayStyle.None;
                     card.Badge.text = ownLocked ? "ВЫБРАН" : "ЗАНЯТ";
@@ -517,12 +669,15 @@ namespace Fbt.View
                 if (hasOwn && ownSlot.MasterLocked && !string.IsNullOrEmpty(ownSlot.MasterLoadout))
                     selectedDraftMaster = ownSlot.MasterLoadout;
 
+                string activeInspect = string.IsNullOrEmpty(inspectedDraftMaster) ? selectedDraftMaster : inspectedDraftMaster;
                 for (int c = 0; c < draftMasterCards.Count; c++)
                 {
                     var card = draftMasterCards[c];
                     bool ownLocked = hasOwn && ownSlot.MasterLocked && ownSlot.MasterLoadout == card.Loadout;
                     card.Button.EnableInClassList("active", card.Loadout == selectedDraftMaster || ownLocked);
-                    card.Button.SetEnabled(!isSpec && !ownSlot.MasterLocked);
+                    card.Button.EnableInClassList("inspecting", !draftInspectingOwnHero && card.Loadout == activeInspect);
+                    card.Button.EnableInClassList("draft-taken", false);
+                    if (card.Art != null) card.Art.style.opacity = 1f;
                     card.Badge.style.display = ownLocked ? DisplayStyle.Flex : DisplayStyle.None;
                     card.Badge.text = "ВЫБРАН";
                 }
@@ -534,6 +689,7 @@ namespace Fbt.View
                 draftSummary.text = isSpec ? "Наблюдатель — ожидание завершения драфта" : $"Слуга: {hName}  ·  Мастер: {mName}";
             }
             draftSkipBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+            SyncDraftInspector(phase, hasOwn, ownSlot);
         }
 
         static bool IsHeroLockedByAnyone(IReadOnlyList<LobbySlotInfo> slots, string loadout, int excludeSlotIndex)

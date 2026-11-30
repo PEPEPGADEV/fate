@@ -81,6 +81,39 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Parse_IgnoresHiddenNodesOnSecondaryExcludeByDefaultFalseMeshes()
+        {
+            const string vmdl = @"{ rootNode = { _class = ""RootNode"" children = [
+                { _class = ""RenderMeshList"" children = [
+                    { _class = ""RenderMeshFile"" name = ""lancer2"" filename = ""models/cu_chulain/vespa/vespa.fbx""
+                      import_filter = { exclude_by_default = false exception_list = [ ] } },
+                    { _class = ""RenderMeshFile"" name = ""lancer_no_gb"" filename = ""models/cu_chulain/vespa/vespa.fbx""
+                      import_filter = { exclude_by_default = false exception_list = [ ""Mesh_harpoon"", ] } },
+                ] },
+            ] } }";
+            var m = VmdlModel.Parse(vmdl);
+            Assert.That(m.PrimaryMeshSource, Is.EqualTo("vespa.fbx"));
+            Assert.That(m.HiddenNodes, Is.Empty);
+        }
+
+        [Test]
+        public void Parse_DetectsAnimSmoothLoopChildren()
+        {
+            const string vmdl = @"{ rootNode = { _class = ""RootNode"" children = [
+                { _class = ""AnimationList"" children = [
+                    { _class = ""AnimFile"" name = ""walk_smooth"" looping = true
+                      children = [ { _class = ""AnimSmoothLoop"" frames_from_start = 0 frames_from_end = 0 } ]
+                      start_frame = 278 end_frame = 302 framerate = 32.0 },
+                    { _class = ""AnimFile"" name = ""walk_plain"" looping = true start_frame = 243 end_frame = 269 framerate = 20.0 },
+                ] },
+            ] } }";
+            var m = VmdlModel.Parse(vmdl);
+            Assert.That(m.Clips, Has.Count.EqualTo(2));
+            Assert.That(m.Clips[0].SmoothLoop, Is.True);
+            Assert.That(m.Clips[1].SmoothLoop, Is.False);
+        }
+
+        [Test]
         public void Kv3_RejectsBrokenText()
         {
             Assert.Throws<System.FormatException>(() => Kv3.Parse("{ a = [ 1, 2 }"));

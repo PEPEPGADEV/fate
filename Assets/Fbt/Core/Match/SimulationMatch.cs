@@ -10,8 +10,8 @@ namespace Fbt.Core
         public static bool IsRoundHero(Unit u) =>
             u != null && u.Kind == UnitKind.Hero && !string.IsNullOrEmpty(u.Loadout) && (u.Team == 0 || u.Team == 1);
 
-        /// <summary>Starts the round system with team spawns, midpoint capture zone, and optional Secret Shop.</summary>
-        public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true, float buyTime = 0f)
+        /// <summary>Starts the round system with team spawns and midpoint capture zone.</summary>
+        public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f)
         {
             if (!IsAuthority) return;
             byte prevSeq = Rounds.FreshMatchSeq;
@@ -27,14 +27,6 @@ namespace Fbt.Core
             Rounds.HasCaptureZone = true;
             Rounds.ZoneCenter = zone;
             Rounds.ZoneRadius = RoundState.DefaultZoneRadius;
-
-            if (secretShopPos.HasValue)
-            {
-                var shop = secretShopPos.Value;
-                if (Nav != null && Nav.IsLoaded) shop = Nav.NearestFree(shop, MapNavGrid.ZoneArena);
-                Rounds.HasSecretShop = true;
-                Rounds.SecretShopPosition = shop;
-            }
 
             UpdateMasterHoldingOrigins();
             if (startRoundImmediately) StartRound();
@@ -168,6 +160,7 @@ namespace Fbt.Core
             u.BaseTimeScale = 1f;
             u.ClearAllChannelMultipliers();
             u.ClearBufferedOrders();
+            u.ClearPendingItem();
             foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
             ResetOncePerRound(u);
             SnapHeroToTeamSpawn(u);
@@ -299,6 +292,7 @@ namespace Fbt.Core
                 hero.BaseTimeScale = 1f;
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
+                hero.ClearPendingItem();
                 if (hero.Casting != null) CancelCast(hero, startCooldown: false);
                 if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
                 for (int a = 0; a < hero.abilities.Count; a++)
@@ -311,6 +305,7 @@ namespace Fbt.Core
                     hero.Knockback = null;
                     hero.MoveTarget = null;
                     hero.LockRemaining = 0f;
+                    hero.ClearPendingItem();
                     SnapHeroToTeamSpawn(hero);
                 }
             }
@@ -509,21 +504,13 @@ namespace Fbt.Core
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
         }
 
-        public bool IsInSecretShop(Unit hero)
-        {
-            if (hero == null || hero.Kind != UnitKind.Hero) return false;
-            if (!Rounds.Enabled || Rounds.UniversalShop) return true;
-            if (!Rounds.HasSecretShop) return IsInBaseShop(hero);
-            return Vector2.DistanceSquared(hero.Position, Rounds.SecretShopPosition) <= RoundState.SecretShopRadius * RoundState.SecretShopRadius;
-        }
-
-        /// <summary>Buys item_hero_relic (10000 gold) at the Secret Shop (or anywhere in solo training).</summary>
+        /// <summary>Buys item_hero_relic (10000 gold) at the Base Shop (or anywhere in solo training).</summary>
         public bool BuyHeroRelic(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             var relic = ItemCatalog.RelicForHero(hero.Loadout);
             if (relic == ItemId.None || hero.HasItem(relic)) return false;
-            if (!IsInSecretShop(hero)) return false;
+            if (!IsInBaseShop(hero)) return false;
             int cost = ItemCatalog.RelicCost;
             if (hero.Gold < cost) return false;
             if (!TryAddItem(hero, relic, preferMain: true)) return false;
@@ -621,92 +608,6 @@ namespace Fbt.Core
             return true;
         }
 
-        // ── Kiritsugu Black Market Auction (black_market.lua) ────────────────
-
-        bool IsUpgradedKiritsuguOwner(Unit hero) =>
-            hero != null && hero.Kind == UnitKind.Hero
-            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded;
-
-        public void StartBlackMarketAuction()
-        {
-            if (!IsAuthority || !Rounds.Enabled) return;
-            ResolveBlackMarketAuction();
-            Rounds.BlackMarket.RollNewAuction();
-        }
-
-        void StepBlackMarket(float globalDt)
-        {
-            var bm = Rounds.BlackMarket;
-            if (!bm.Open || bm.Frozen) return;
-            bm.Remaining = Math.Max(0f, bm.Remaining - globalDt);
-            if (bm.Remaining <= Epsilon)
-                ResolveBlackMarketAuction();
-        }
-
-        public bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
-        {
-            var bm = Rounds.BlackMarket;
-            if (!IsAuthority || !bm.Open || lotIndex < 0 || lotIndex >= bm.Lots.Count) return false;
-            if (!IsUpgradedKiritsuguOwner(hero)) return false;
-
-            var lot = bm.Lots[lotIndex];
-            int minimum = lot.LeaderUnitId < 0 ? lot.StartPrice : lot.Price + BlackMarketState.BidStep;
-            if (amount < minimum || (amount - lot.StartPrice) % BlackMarketState.BidStep != 0) return false;
-
-            int reserved = lot.LeaderUnitId == hero.Id ? lot.Price : 0;
-            if (hero.Gold < amount - reserved) return false;
-
-            RefundBlackMarketLot(lot);
-            hero.Gold -= amount;
-            lot.LeaderUnitId = hero.Id;
-            lot.Price = amount;
-            bm.SetLot(lotIndex, lot);
-            return true;
-        }
-
-        public void ResolveBlackMarketAuction()
-        {
-            var bm = Rounds.BlackMarket;
-            if (!IsAuthority || !bm.Open) return;
-            bm.Open = false;
-            bm.Remaining = 0f;
-            for (int i = 0; i < bm.Lots.Count; i++)
-            {
-                var lot = bm.Lots[i];
-                if (lot.LeaderUnitId < 0) continue;
-                var hero = GetUnit(lot.LeaderUnitId);
-                if (GiveBlackMarketLot(hero, lot.Item))
-                {
-                    lot.Sold = true;
-                }
-                else
-                {
-                    RefundBlackMarketLot(lot);
-                    lot.LeaderUnitId = -1;
-                }
-                bm.SetLot(i, lot);
-            }
-        }
-
-        public bool GiveBlackMarketLot(Unit hero, ItemId item)
-        {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !BlackMarketState.IsLotItem(item))
-                return false;
-            if (item == ItemId.BlackMarketGuard)
-            {
-                if (hero.HasBlackMarketGuard) return false;
-                hero.modifiers.Add(new BlackMarketGuardModifier { Parent = hero, Caster = hero, Remaining = 1f });
-                return true;
-            }
-            return TryAddItem(hero, item, preferMain: true);
-        }
-
-        void RefundBlackMarketLot(BlackMarketLot lot)
-        {
-            if (lot.LeaderUnitId >= 0 && GetUnit(lot.LeaderUnitId) is Unit prev && prev.Kind == UnitKind.Hero)
-                prev.Gold += lot.Price;
-        }
-
         public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true) =>
             TryAddItem(hero, id, preferMain, out _);
 
@@ -738,6 +639,27 @@ namespace Fbt.Core
             return true;
         }
 
+        static bool TryMergeItemStacks(ref ItemSlot source, ref ItemSlot destination)
+        {
+            if (source.IsEmpty || source.Id != destination.Id) return false;
+            byte maxStack = ItemCatalog.MaxStackCharges(source.Id);
+            if (maxStack <= 1 || source.Charges == 0 || destination.Charges == 0
+                || source.Charges >= maxStack || destination.Charges >= maxStack)
+                return false;
+            int transfer = Math.Min(source.Charges, maxStack - destination.Charges);
+            destination.Charges = (byte)(destination.Charges + transfer);
+            destination.CooldownRemaining = Math.Max(destination.CooldownRemaining, source.CooldownRemaining);
+            destination.RefundRemaining = 0f;
+            if (source.Charges == transfer)
+                source.Clear();
+            else
+            {
+                source.Charges = (byte)(source.Charges - transfer);
+                source.RefundRemaining = 0f;
+            }
+            return true;
+        }
+
         public bool TransferStashToInventory(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !IsInBaseShop(hero)) return false;
@@ -745,8 +667,18 @@ namespace Fbt.Core
             for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
             {
                 if (hero.inventory[s].IsEmpty) continue;
+                byte maxStack = ItemCatalog.MaxStackCharges(hero.inventory[s].Id);
+                if (maxStack > 1 && hero.inventory[s].Charges > 0 && hero.inventory[s].Charges < maxStack)
+                {
+                    for (int m = 0; m < ItemCatalog.MainSlotCount && !hero.inventory[s].IsEmpty; m++)
+                    {
+                        if (TryMergeItemStacks(ref hero.inventory[s], ref hero.inventory[m]))
+                            moved = true;
+                    }
+                    if (hero.inventory[s].IsEmpty) continue;
+                }
                 int open = hero.FindOpenSlot(includeStash: false);
-                if (open < 0) break;
+                if (open < 0) continue;
                 hero.inventory[open] = hero.inventory[s];
                 hero.inventory[s].Clear();
                 moved = true;
@@ -761,6 +693,8 @@ namespace Fbt.Core
                 return false;
             bool touchesStash = fromSlot >= ItemCatalog.MainSlotCount || toSlot >= ItemCatalog.MainSlotCount;
             if (touchesStash && !IsInBaseShop(hero)) return false;
+            if (TryMergeItemStacks(ref hero.inventory[fromSlot], ref hero.inventory[toSlot]))
+                return true;
             var tmp = hero.inventory[fromSlot];
             hero.inventory[fromSlot] = hero.inventory[toSlot];
             hero.inventory[toSlot] = tmp;

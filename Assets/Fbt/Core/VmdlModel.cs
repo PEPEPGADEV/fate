@@ -20,6 +20,7 @@ namespace Fbt.Core
             /// <summary>Explicit playback rate from the vmdl, or -1 to keep the FBX take's rate.</summary>
             public float Framerate = -1f;
             public bool Looping;
+            public bool SmoothLoop;
             /// <summary>Seconds of blend into and out of the clip (vmdl fade_in_time, fade_out_time; default 0.2).</summary>
             public float FadeIn, FadeOut;
             // Active AnimOffset turns/shifts clips authored in a different root orientation.
@@ -96,7 +97,8 @@ namespace Fbt.Core
             var meshNodes = new Dictionary<string, string[]>();
             foreach (var mesh in Kv3.FindClass(root, "RenderMeshFile"))
             {
-                if (string.IsNullOrEmpty(model.PrimaryMeshSource))
+                bool isPrimaryMesh = string.IsNullOrEmpty(model.PrimaryMeshSource);
+                if (isPrimaryMesh)
                     model.PrimaryMeshSource = FileName(Str(mesh, "filename") ?? "");
                 if (!(mesh.TryGetValue("import_filter", out var f) && f is Dictionary<string, object> filter)) continue;
                 var nodes = Strings(filter, "exception_list");
@@ -105,7 +107,7 @@ namespace Fbt.Core
                     meshNodes[Str(mesh, "name")] = nodes;
                     foreach (var n in nodes) model.BodygroupNodes.Add(n);
                 }
-                else
+                else if (isPrimaryMesh)
                     model.HiddenNodes.AddRange(nodes);
             }
 
@@ -130,6 +132,12 @@ namespace Fbt.Core
                     FadeIn = Float(anim, "fade_in_time", 0.2f),
                     FadeOut = Float(anim, "fade_out_time", 0.2f),
                 };
+                foreach (var sl in Kv3.FindClass(anim, "AnimSmoothLoop"))
+                {
+                    if (sl.TryGetValue("disabled", out var dis) && dis is true) continue;
+                    clip.SmoothLoop = true;
+                    break;
+                }
                 foreach (var ao in Kv3.FindClass(anim, "AnimOffset"))
                 {
                     if (ao.TryGetValue("disabled", out var dis) && dis is true) continue;

@@ -241,9 +241,12 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(100f, 0f))));
             Assert.IsTrue(sim.IsVisibleToTeam(enemy, 0), "Allied Sentry reveals invisible enemy within 1050u");
 
-            // Enemy plants Observer Ward (2 HP) near Ikki; Ikki kills it in 2 attacks.
+            // Enemy plants Observer Ward (2 HP) near Ikki; turning precedes planting.
             int obsSlot = enemy.FindItemSlot(ItemId.WardObserver);
             Assert.IsTrue(sim.Apply(enemy, Order.UseItem(obsSlot, new Vector2(150f, 0f))));
+            Assert.IsTrue(enemy.HasPendingItem, "Planting ward behind hero waits for turn");
+            Run(0.2);
+            Assert.IsFalse(enemy.HasPendingItem);
             Unit obsWard = null;
             for (int i = 0; i < sim.Units.Count; i++)
                 if (sim.Units[i].Kind == UnitKind.Ward && sim.Units[i].Team == 1) obsWard = sim.Units[i];
@@ -518,6 +521,178 @@ namespace Fbt.Core.Tests
             var actualNw = nwSys.Particles.Vectors(Field.Position)[0];
             Assert.AreEqual(nwPos.X, actualNw.X, 15f);
             Assert.AreEqual(nwPos.Y, actualNw.Y, 15f);
+        }
+
+        [Test]
+        public void TargetedItems_RequireTurningBeforeCast_CancelOnStunOrMove_AndRoundTripSnapshot()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(-400f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.PigBrick);
+            sim.TryAddItem(ikki, ItemId.GuardCharm);
+
+            // Unit-target PigBrick behind hero queues a pending turn without firing or breaking invisibility.
+            sim.ApplyModifier<InvisibleModifier>(ikki, ikki, 2f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, enemy.Position, enemy.Id)));
+            Assert.IsTrue(ikki.HasPendingItem);
+            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.AreEqual(0f, ikki.Inventory[0].CooldownRemaining);
+            Assert.AreEqual(0, sim.Projectiles.Count);
+            Assert.IsTrue(ikki.IsInvisible);
+
+            Run(0.05);
+            Assert.IsTrue(ikki.HasPendingItem, "Hero is still turning after 0.05s");
+            Assert.AreEqual(0, sim.Projectiles.Count);
+
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            var mIkki = mirror.GetUnit(ikki.Id);
+            Assert.IsTrue(mIkki.HasPendingItem);
+            Assert.AreEqual(0, mIkki.PendingItemSlot);
+            Assert.AreEqual(ItemId.PigBrick, mIkki.PendingItemId);
+            Assert.AreEqual(enemy.Id, mIkki.PendingItemTargetId);
+
+            // Once turned within tolerance, PigBrick fires, consumes charge, starts cooldown, and breaks invisibility.
+            Run(0.2);
+            Assert.IsFalse(ikki.HasPendingItem);
+            Assert.IsFalse(ikki.IsInvisible);
+            Assert.AreEqual(5, ikki.Inventory[0].Charges);
+            Assert.Greater(ikki.Inventory[0].CooldownRemaining, 14f);
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Run(0.6);
+            Assert.Less(enemy.Health, enemy.MaxHealth);
+            Assert.IsTrue(enemy.IsStunned);
+
+            // Immediate item (GuardCharm) still fires at once without clearing MoveTarget.
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(500f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(1)));
+            Assert.IsFalse(ikki.HasPendingItem);
+            Assert.IsNotNull(ikki.MoveTarget);
+            Assert.Greater(ikki.Inventory[1].CooldownRemaining, 19f);
+
+            // Point-target item turn cancels cleanly on Move, Stop, or Stun without spending charges or cooldown.
+            var sim2 = new Simulation();
+            var h = sim2.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var e2 = sim2.Spawn(1, new Vector2(-400f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            sim2.TryAddItem(h, ItemId.PigBrickPoint);
+
+            Assert.IsTrue(sim2.Apply(h, Order.UseItem(0, e2.Position)));
+            Assert.IsTrue(h.HasPendingItem);
+            Assert.IsTrue(sim2.Apply(h, Order.Move(new Vector2(300f, 0f))));
+            Assert.IsFalse(h.HasPendingItem);
+            Assert.AreEqual(6, h.Inventory[0].Charges);
+            Assert.AreEqual(0f, h.Inventory[0].CooldownRemaining);
+
+            Assert.IsTrue(sim2.Apply(h, Order.UseItem(0, e2.Position)));
+            Assert.IsTrue(h.HasPendingItem);
+            Assert.IsTrue(sim2.Apply(h, Order.Stop()));
+            Assert.IsFalse(h.HasPendingItem);
+            Assert.AreEqual(6, h.Inventory[0].Charges);
+
+            Assert.IsTrue(sim2.Apply(h, Order.UseItem(0, e2.Position)));
+            Assert.IsTrue(h.HasPendingItem);
+            sim2.ApplyModifier<StunModifier>(h, e2, 0.5f);
+            sim2.Step();
+            Assert.IsFalse(h.HasPendingItem);
+            Assert.AreEqual(6, h.Inventory[0].Charges);
+            Assert.AreEqual(0f, h.Inventory[0].CooldownRemaining);
+        }
+
+        [Test]
+        public void VanishStep_FadeDelayInterruptedByStun_PaysCooldownAndDoesNotBlinkOrHide()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Ilyasviel);
+            var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.VanishStep);
+
+            // Start 0.5s fade delay, then stun at 0.2s -> fade is cancelled, hero never hides or blinks.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
+            Assert.IsNotNull(VanishStepModifier.Of(ikki));
+            Run(0.2);
+            Assert.IsNotNull(VanishStepModifier.Of(ikki));
+            Assert.IsFalse(ikki.IsHiddenByItem);
+
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 0.4f));
+            Assert.IsNull(VanishStepModifier.Of(ikki), "Stun cancels VanishStep fade immediately");
+            Assert.Greater(ikki.Inventory[0].CooldownRemaining, 28f);
+
+            Run(0.6);
+            Assert.IsFalse(ikki.IsHiddenByItem);
+            Assert.AreEqual(0f, ikki.Position.X, 0.01f);
+
+            // AntiStun blocks the stun so VanishStep finishes fade normally.
+            Run(30.5);
+            sim.ApplyModifier<AntiStunModifier>(ikki, ikki, 5f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
+            Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 1f));
+            Run(0.6);
+            Assert.IsTrue(ikki.IsHiddenByItem);
+            Assert.AreEqual(500f, ikki.Position.X, 1f);
+        }
+
+        [Test]
+        public void Consumables_MergePartialStacksOnSwapAndStashTransfer_PreservingCooldownAndFullStackSwap()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
+            ikki.inventory[0].Charges = 4;
+            ikki.inventory[0].CooldownRemaining = 3f;
+            ikki.inventory[0].RefundRemaining = 5f;
+            ikki.inventory[1].Charges = 2;
+            ikki.inventory[1].CooldownRemaining = 8f;
+            ikki.inventory[1].RefundRemaining = 4f;
+
+            // Partial stacks merge cleanly: 4 + 2 -> 6 and clears source slot, keeping max cooldown and clearing refund grace.
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 0));
+            Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[0].Id);
+            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.AreEqual(8f, ikki.Inventory[0].CooldownRemaining, 0.01f);
+            Assert.AreEqual(0f, ikki.Inventory[0].RefundRemaining);
+            Assert.IsTrue(ikki.Inventory[1].IsEmpty);
+
+            // Overflow merge: 4 + 5 -> 6 + 3.
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
+            ikki.inventory[0].Charges = 4;
+            ikki.inventory[1].Charges = 5;
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 1));
+            Assert.AreEqual(6, ikki.Inventory[1].Charges);
+            Assert.AreEqual(3, ikki.Inventory[0].Charges);
+
+            // Full stack + partial stack swaps instead of merging and keeps refund grace on the full stack.
+            ikki.inventory[1].RefundRemaining = 9f;
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 0));
+            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.AreEqual(9f, ikki.Inventory[0].RefundRemaining, 0.01f);
+            Assert.AreEqual(3, ikki.Inventory[1].Charges);
+
+            // Point variant merges with itself (3 + 2 -> 5), not with unit-target PigBrick.
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // slot 2
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // slot 3
+            ikki.inventory[2].Charges = 3;
+            ikki.inventory[3].Charges = 2;
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 2, 3));
+            Assert.AreEqual(5, ikki.Inventory[3].Charges);
+            Assert.IsTrue(ikki.Inventory[2].IsEmpty);
+
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 3));
+            Assert.AreEqual(ItemId.PigBrickPoint, ikki.Inventory[1].Id);
+            Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[3].Id);
+
+            // Stash transfer merges partial stack into full main inventory.
+            ikki.inventory[2] = new ItemSlot { Id = ItemId.GuardCharm };
+            ikki.inventory[4] = new ItemSlot { Id = ItemId.GuardCharm };
+            ikki.inventory[5] = new ItemSlot { Id = ItemId.GuardCharm };
+            ikki.inventory[3].Charges = 2;
+            ikki.inventory[ItemCatalog.MainSlotCount] = new ItemSlot { Id = ItemId.PigBrick, Charges = 3 };
+            Assert.IsTrue(sim.TransferStashToInventory(ikki));
+            Assert.AreEqual(5, ikki.Inventory[3].Charges);
+            Assert.IsTrue(ikki.Inventory[ItemCatalog.MainSlotCount].IsEmpty);
         }
     }
 }

@@ -210,7 +210,7 @@ namespace Fbt.View
             Icon = "Hud/ikki_d",
             Title = "Первый уровень",
             Describe = a => a is Core.IkkiD d
-                ? $"Пассивно: первый вражеский рывок или снаряд в радиусе {d.Radius:0} замедляется на {d.SlowPercent:0}% на {d.SlowDuration:0.##} с. Все боевые способности Икки имеют базовый LVL 1; маркер E — LVL 0."
+                ? $"Пассивно: первый вражеский рывок или снаряд в радиусе {d.Radius:0} замедляется на {d.SlowPercent:0}% на {d.SlowDuration:0.##} с. Базовый LVL способностей Икки — 1 (F-F — LVL 3, маркер E — LVL 0)."
                 : null,
         };
         public const string IkkiDRingEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring_always.vpcf";
@@ -249,7 +249,7 @@ namespace Fbt.View
             DashClip = "walk",
             DashSound = "YH-R-Q",
             Describe = a => a is IkkiBookDash bd
-                ? $"Рывок к выбранному герою в радиусе {bd.CastRange:0}, без урона. Закрывает книгу, сбрасывает обычный Q и даёт невидимость на {bd.InvisibilityDuration:0.##} с."
+                ? $"Преследующий рывок к выбранному герою в радиусе {bd.CastRange:0}, без урона. Закрывает книгу, сбрасывает обычный Q и даёт невидимость на {bd.InvisibilityDuration:0.##} с."
                 : null,
         };
 

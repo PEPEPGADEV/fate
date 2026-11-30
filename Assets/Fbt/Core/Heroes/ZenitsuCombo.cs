@@ -117,6 +117,7 @@ namespace Fbt.Core
             Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
         internal override bool IsComboAnchoredActive(Unit caster) => Active;
+        internal override bool GrantsEnemyFogVisionActive(Unit caster) => Protected;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) => owner == unit && Active ? Height : 0f;
 

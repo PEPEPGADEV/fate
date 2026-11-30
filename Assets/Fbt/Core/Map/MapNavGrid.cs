@@ -219,7 +219,7 @@ namespace Fbt.Core
             float cy0 = OriginY + row * Cell;
             float cx1 = cx0 + Cell;
             float cy1 = cy0 + Cell;
-            float margin = WallMargin - 1e-3f;
+            float margin = WallMargin - 0.02f;
             byte mask = stepMask[idx];
 
             if ((mask & (1 << 1)) == 0 && x < cx0 + margin) return false;
@@ -244,6 +244,7 @@ namespace Fbt.Core
         public Vector2 ClampPointInCell(int col, int row, Vector2 pos)
         {
             if (!IsLoaded) return pos;
+            const float EdgeEps = 1e-3f;
             float cx0 = OriginX + col * Cell;
             float cy0 = OriginY + row * Cell;
             float cx1 = cx0 + Cell;
@@ -251,14 +252,14 @@ namespace Fbt.Core
             float m = WallMargin;
             byte mask = stepMask[row * Width + col];
 
-            float xMin = (mask & (1 << 1)) != 0 ? cx0 : cx0 + m;
-            float xMax = (mask & (1 << 0)) != 0 ? cx1 : cx1 - m;
-            float yMin = (mask & (1 << 3)) != 0 ? cy0 : cy0 + m;
-            float yMax = (mask & (1 << 2)) != 0 ? cy1 : cy1 - m;
+            float xMin = (mask & (1 << 1)) != 0 ? cx0 + EdgeEps : cx0 + m;
+            float xMax = (mask & (1 << 0)) != 0 ? cx1 - EdgeEps : cx1 - m;
+            float yMin = (mask & (1 << 3)) != 0 ? cy0 + EdgeEps : cy0 + m;
+            float yMax = (mask & (1 << 2)) != 0 ? cy1 - EdgeEps : cy1 - m;
 
             float x = Math.Clamp(pos.X, xMin, xMax);
             float y = Math.Clamp(pos.Y, yMin, yMax);
-            float pushRadius = m + 0.01f;
+            float pushRadius = m + 0.02f;
             float pushRadiusSq = pushRadius * pushRadius;
             var center = CellCenter(col, row);
 
@@ -495,85 +496,198 @@ namespace Fbt.Core
             }
         }
 
-        public bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
+        public bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree) =>
+            TraceSegmentCore(from, to, WallMargin - 0.02f, 0f, out lastFree);
+
+        internal bool LineFreeForPath(Vector2 from, Vector2 to) =>
+            TraceSegmentCore(from, to, WallMargin - 1e-3f, 0.35f, out _);
+
+        public bool LineFree(Vector2 from, Vector2 to) => TraceSegment(from, to, out _);
+
+        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, out Vector2 lastFree)
         {
-            if (!IsLoaded)
-            {
-                lastFree = to;
-                return true;
-            }
+            if (!IsLoaded) { lastFree = to; return true; }
             if (!IsWalkablePoint(from.X, from.Y))
             {
                 CellOf(from.X, from.Y, out int fc, out int fr);
                 if (IsCellTraversable(fc, fr) && zones[fr * Width + fc] != ZoneOutside)
                     from = ClampPointInCell(fc, fr, from);
+                else { lastFree = from; return false; }
+            }
+            if (!IsWalkablePoint(from.X, from.Y)) { lastFree = from; return false; }
+
+            CellOf(from.X, from.Y, out int col, out int row);
+            CellOf(to.X, to.Y, out int endCol, out int endRow);
+            Vector2 delta = to - from;
+            float distSq = delta.LengthSquared();
+            if (distSq <= 1e-8f)
+            {
+                bool ok = ((col == endCol && row == endRow) || CanStepCells(col, row, endCol, endRow)) && IsWalkablePoint(to.X, to.Y);
+                lastFree = ok ? to : from;
+                return ok;
+            }
+
+            float backoffT = MathF.Min(0.5f, 0.005f / MathF.Sqrt(distSq));
+            int stepX = delta.X > 1e-7f ? 1 : (delta.X < -1e-7f ? -1 : 0);
+            int stepY = delta.Y > 1e-7f ? 1 : (delta.Y < -1e-7f ? -1 : 0);
+
+            float tMaxX = stepX > 0 ? MathF.Max(0f, (OriginX + (col + 1) * Cell - from.X) / delta.X)
+                : (stepX < 0 ? MathF.Max(0f, (OriginX + col * Cell - from.X) / delta.X) : float.PositiveInfinity);
+            float tDeltaX = stepX != 0 ? MathF.Abs(Cell / delta.X) : float.PositiveInfinity;
+            float tMaxY = stepY > 0 ? MathF.Max(0f, (OriginY + (row + 1) * Cell - from.Y) / delta.Y)
+                : (stepY < 0 ? MathF.Max(0f, (OriginY + row * Cell - from.Y) / delta.Y) : float.PositiveInfinity);
+            float tDeltaY = stepY != 0 ? MathF.Abs(Cell / delta.Y) : float.PositiveInfinity;
+
+            float tEnter = 0f;
+            int maxIters = Math.Abs(endCol - col) + Math.Abs(endRow - row) + 8;
+            for (int iter = 0; iter < maxIters; iter++)
+            {
+                bool inEndCell = col == endCol && row == endRow;
+                float tNext = MathF.Min(tMaxX, tMaxY);
+                float tExit = inEndCell ? 1f : MathF.Min(1f, tNext);
+                byte mask = stepMask[row * Width + col];
+
+                if (mask != 0xFF && TryClipSegmentInCell(
+                    col, row, mask, from, to, delta, distSq, tEnter, tExit, inEndCell, wallMargin, cornerBuffer, out float hitT))
+                {
+                    lastFree = SafePointAlong(from, delta, tEnter, hitT, backoffT);
+                    return false;
+                }
+                if (inEndCell)
+                {
+                    if (IsWalkablePoint(to.X, to.Y)) { lastFree = to; return true; }
+                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT);
+                    return false;
+                }
+                if (tNext >= 1f)
+                {
+                    if (CanStepCells(col, row, endCol, endRow) && IsWalkablePoint(to.X, to.Y)) { lastFree = to; return true; }
+                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT);
+                    return false;
+                }
+
+                int nextCol = col, nextRow = row;
+                if (stepX != 0 && stepY != 0 && MathF.Abs(tMaxX - tMaxY) <= 1e-6f)
+                {
+                    nextCol += stepX; nextRow += stepY; tMaxX += tDeltaX; tMaxY += tDeltaY;
+                }
+                else if (stepX != 0 && (stepY == 0 || tMaxX <= tMaxY))
+                {
+                    nextCol += stepX; tMaxX += tDeltaX;
+                }
                 else
                 {
-                    lastFree = from;
+                    nextRow += stepY; tMaxY += tDeltaY;
+                }
+
+                if (!CanStepCells(col, row, nextCol, nextRow))
+                {
+                    lastFree = SafePointAlong(from, delta, tEnter, tNext, backoffT);
                     return false;
                 }
-            }
-            if (!IsWalkablePoint(from.X, from.Y))
-            {
-                lastFree = from;
-                return false;
+                col = nextCol; row = nextRow; tEnter = tNext;
             }
 
-            CellOf(from.X, from.Y, out int prevCol, out int prevRow);
-            Vector2 delta = to - from;
-            float dist = delta.Length();
-            if (dist <= 1e-4f)
-            {
-                if (IsValidStep(prevCol, prevRow, to, out _, out _))
-                {
-                    lastFree = to;
-                    return true;
-                }
-                lastFree = from;
-                return false;
-            }
-
-            float stepSize = Cell * 0.25f;
-            int steps = Math.Max(1, (int)MathF.Ceiling(dist / stepSize));
-            for (int i = 1; i <= steps; i++)
-            {
-                float t = (float)i / steps;
-                Vector2 cur = from + delta * t;
-                if (!IsValidStep(prevCol, prevRow, cur, out int curCol, out int curRow))
-                {
-                    float loT = (float)(i - 1) / steps;
-                    float hiT = t;
-                    for (int b = 0; b < 6; b++)
-                    {
-                        float midT = (loT + hiT) * 0.5f;
-                        if (IsValidStep(prevCol, prevRow, from + delta * midT, out _, out _))
-                            loT = midT;
-                        else
-                            hiT = midT;
-                    }
-                    lastFree = from + delta * loT;
-                    return false;
-                }
-                prevCol = curCol;
-                prevRow = curRow;
-            }
-
-            lastFree = to;
-            return true;
+            lastFree = SafePointAlong(from, delta, tEnter, tEnter, backoffT);
+            return false;
         }
 
-        bool IsValidStep(int prevCol, int prevRow, Vector2 p, out int curCol, out int curRow)
+        bool TryClipSegmentInCell(
+            int col, int row, byte mask, Vector2 from, Vector2 to, Vector2 delta, float distSq,
+            float tEnter, float tExit, bool inEndCell, float wallMargin, float cornerBuffer, out float hitT)
         {
-            CellOf(p.X, p.Y, out curCol, out curRow);
-            if (Math.Abs(curCol - prevCol) > 1 || Math.Abs(curRow - prevRow) > 1) return false;
-            if ((curCol != prevCol || curRow != prevRow) && !CanStepCells(prevCol, prevRow, curCol, curRow)) return false;
-            // Interior cell with all 8 neighbors open has zero wall or corner margins anywhere inside it.
-            if ((uint)curCol < (uint)Width && (uint)curRow < (uint)Height && stepMask[curRow * Width + curCol] == 0xFF)
-                return true;
-            return IsWalkablePoint(p.X, p.Y);
+            float cx0 = OriginX + col * Cell, cy0 = OriginY + row * Cell;
+            float cx1 = cx0 + Cell, cy1 = cy0 + Cell;
+            float xEnter = from.X + delta.X * tEnter, yEnter = from.Y + delta.Y * tEnter;
+            float xExit = from.X + delta.X * tExit, yExit = from.Y + delta.Y * tExit;
+            bool clipped = false;
+            float bestT = float.PositiveInfinity;
+
+            if ((mask & (1 << 1)) == 0)
+                ClipSlab(from.X, delta.X, xEnter, xExit, cx0 + SlabMargin(wallMargin, cornerBuffer, xEnter - cx0, inEndCell, to.X - cx0), true, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & (1 << 0)) == 0)
+                ClipSlab(from.X, delta.X, xEnter, xExit, cx1 - SlabMargin(wallMargin, cornerBuffer, cx1 - xEnter, inEndCell, cx1 - to.X), false, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & (1 << 3)) == 0)
+                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy0 + SlabMargin(wallMargin, cornerBuffer, yEnter - cy0, inEndCell, to.Y - cy0), true, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & (1 << 2)) == 0)
+                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy1 - SlabMargin(wallMargin, cornerBuffer, cy1 - yEnter, inEndCell, cy1 - to.Y), false, tEnter, tExit, ref clipped, ref bestT);
+
+            if ((mask & 0x8A) == 0x0A)
+                ClipCorner(cx0, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & 0x29) == 0x09)
+                ClipCorner(cx1, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & 0x46) == 0x06)
+                ClipCorner(cx0, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+            if ((mask & 0x15) == 0x05)
+                ClipCorner(cx1, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+
+            hitT = bestT;
+            return clipped;
         }
 
-        public bool LineFree(Vector2 from, Vector2 to) => TraceSegment(from, to, out _);
+        float SlabMargin(float wallMargin, float cornerBuffer, float enterClearance, bool inEndCell, float endClearance)
+        {
+            if (cornerBuffer <= 0f) return wallMargin;
+            float minBase = WallMargin - 0.02f;
+            float m = wallMargin;
+            if (enterClearance >= minBase && enterClearance < m) m = MathF.Max(minBase, enterClearance - 1e-4f);
+            if (inEndCell && endClearance >= minBase && endClearance < m) m = MathF.Max(minBase, endClearance - 1e-4f);
+            return m;
+        }
+
+        static void ClipSlab(float fromCoord, float deltaCoord, float enterCoord, float exitCoord,
+            float bound, bool isMin, float tEnter, float tExit, ref bool clipped, ref float bestT)
+        {
+            if (isMin ? enterCoord < bound : enterCoord > bound)
+            {
+                clipped = true;
+                if (tEnter < bestT) bestT = tEnter;
+                return;
+            }
+            bool crosses = isMin ? (deltaCoord < -1e-9f && exitCoord < bound) : (deltaCoord > 1e-9f && exitCoord > bound);
+            if (crosses)
+            {
+                float t = Math.Clamp((bound - fromCoord) / deltaCoord, tEnter, tExit);
+                clipped = true;
+                if (t < bestT) bestT = t;
+            }
+        }
+
+        void ClipCorner(float vx, float vy, float wallMargin, float cornerBuffer,
+            Vector2 from, Vector2 to, Vector2 delta, float distSq, float tEnter, float tExit,
+            ref bool clipped, ref float bestT)
+        {
+            float r = wallMargin;
+            if (cornerBuffer > 0f)
+            {
+                float minBase = WallMargin - 0.02f;
+                float dMin = MathF.Min(MathF.Sqrt(DistSq(from.X, from.Y, vx, vy)), MathF.Sqrt(DistSq(to.X, to.Y, vx, vy)));
+                r = MathF.Min(wallMargin + cornerBuffer, MathF.Max(minBase, dMin - 0.01f));
+            }
+            float rSq = r * r, fx = from.X - vx, fy = from.Y - vy;
+            float ex = fx + delta.X * tEnter, ey = fy + delta.Y * tEnter;
+            if (ex * ex + ey * ey < rSq) { clipped = true; if (tEnter < bestT) bestT = tEnter; return; }
+            float b = fx * delta.X + fy * delta.Y, c = fx * fx + fy * fy;
+            float disc = b * b - distSq * (c - rSq);
+            if (disc <= 0f) return;
+            float sqrtDisc = MathF.Sqrt(disc);
+            float lo = MathF.Max(tEnter, (-b - sqrtDisc) / distSq);
+            float hi = MathF.Min(tExit, (-b + sqrtDisc) / distSq);
+            if (lo < hi)
+            {
+                float mid = 0.5f * (lo + hi);
+                float mx = fx + delta.X * mid, my = fy + delta.Y * mid;
+                if (mx * mx + my * my < rSq) { clipped = true; if (lo < bestT) bestT = lo; }
+            }
+        }
+
+        Vector2 SafePointAlong(Vector2 from, Vector2 delta, float tEnter, float hitT, float backoffT)
+        {
+            var pt = from + delta * MathF.Max(0f, hitT - backoffT);
+            if (IsWalkablePoint(pt.X, pt.Y)) return pt;
+            var prev = from + delta * MathF.Max(0f, tEnter - backoffT);
+            return IsWalkablePoint(prev.X, prev.Y) ? prev : from;
+        }
 
         public Vector2 ClampBlink(Vector2 from, Vector2 desired)
         {

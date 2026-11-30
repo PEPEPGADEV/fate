@@ -20,8 +20,8 @@ namespace Fbt.View
         Vector2 cachedOverlaySize;
         int cachedScreenW, cachedScreenH;
         MapWorld cachedMapWorld;
-        bool cachedHasCap, cachedHasShop;
-        System.Numerics.Vector2 cachedCapCenter, cachedShopPos;
+        bool cachedHasCap;
+        System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
         Color32 cachedCapColor;
         VisualElement hashedOverlayElement;
@@ -171,27 +171,21 @@ namespace Fbt.View
         void AppendCachedStaticZones(Camera cam, Simulation world, Unit own)
         {
             bool hasCap = world.Rounds.HasCaptureZone;
-            var capCenter = hasCap ? world.Rounds.ZoneCenter : default;
-            float capRadius = hasCap ? world.Rounds.ZoneRadius : 0f;
-            Color zoneColor = default;
-            Color32 capColor32 = default;
-            if (hasCap)
-            {
-                int ownTeam = own?.Team ?? 0;
-                float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
-                float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
-                zoneColor = world.Rounds.ZoneContested
-                    ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
-                    : ownProg > enemyProg + 0.01f
-                        ? new Color(0.42f, 0.80f, 1f, 0.62f)
-                        : enemyProg > ownProg + 0.01f
-                            ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
-                            : new Color(0.86f, 0.82f, 0.68f, 0.44f);
-                capColor32 = zoneColor;
-            }
-            bool hasShop = world.Rounds.HasSecretShop;
-            var shopPos = hasShop ? world.Rounds.SecretShopPosition : default;
-            if (!hasCap && !hasShop) return;
+            if (!hasCap) return;
+
+            var capCenter = world.Rounds.ZoneCenter;
+            float capRadius = world.Rounds.ZoneRadius;
+            int ownTeam = own?.Team ?? 0;
+            float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
+            float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
+            Color zoneColor = world.Rounds.ZoneContested
+                ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
+                : ownProg > enemyProg + 0.01f
+                    ? new Color(0.42f, 0.80f, 1f, 0.62f)
+                    : enemyProg > ownProg + 0.01f
+                        ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
+                        : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+            Color32 capColor32 = zoneColor;
 
             var worldToCam = cam.worldToCameraMatrix;
             var proj = cam.projectionMatrix;
@@ -202,11 +196,10 @@ namespace Fbt.View
             if (!staticZonesValid
                 || cachedWorldToCam != worldToCam || cachedProj != proj
                 || cachedOverlaySize != overlaySize || cachedScreenW != sw || cachedScreenH != sh
-                || cachedMapWorld != mw || cachedHasCap != hasCap || cachedHasShop != hasShop
-                || (hasCap && (cachedCapCenter != capCenter || cachedCapRadius != capRadius
-                    || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
-                    || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a))
-                || (hasShop && cachedShopPos != shopPos))
+                || cachedMapWorld != mw || !cachedHasCap
+                || cachedCapCenter != capCenter || cachedCapRadius != capRadius
+                || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
+                || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a)
             {
                 staticZonesValid = true;
                 cachedWorldToCam = worldToCam;
@@ -215,20 +208,14 @@ namespace Fbt.View
                 cachedScreenW = sw;
                 cachedScreenH = sh;
                 cachedMapWorld = mw;
-                cachedHasCap = hasCap;
+                cachedHasCap = true;
                 cachedCapCenter = capCenter;
                 cachedCapRadius = capRadius;
                 cachedCapColor = capColor32;
-                cachedHasShop = hasShop;
-                cachedShopPos = shopPos;
 
                 cachedStaticZoneArcs.Clear();
                 cachedStaticZonePoints.Clear();
-                if (hasCap)
-                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
-                if (hasShop)
-                    ProjectClippedCircleInto(cam, shopPos, RoundState.SecretShopRadius, 48,
-                        new Color(0.98f, 0.80f, 0.30f, 0.50f), 2.0f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
             }
 
             for (int i = 0; i < cachedStaticZonePoints.Count; i++)

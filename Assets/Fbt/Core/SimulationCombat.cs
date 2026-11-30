@@ -289,12 +289,15 @@ namespace Fbt.Core
                 {
                     existing.Remaining = Math.Max(existing.Remaining, duration);
                     if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
+                    if (modifier.Stuns)
+                        target.modifiers.RemoveAll(mod => mod is VanishStepModifier v && !v.Hidden);
                     return existing;
                 }
             }
             target.modifiers.Add(modifier);
             if (modifier.Stuns)
             {
+                target.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
                 for (int i = 0; i < target.abilities.Count; i++)
                     target.abilities[i].OnOwnerStunned(this, target, subTick: true);
             }

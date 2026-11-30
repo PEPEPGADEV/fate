@@ -39,6 +39,8 @@ namespace Fbt.View
         static readonly string[] LvlBadges = { "ЩИТ", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "LVL 6" };
         static readonly string[] PlusBadges = BuildPlusBadges(256);
         static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
+        static readonly string[] TimesBadges = BuildTimesBadges(64);
+        static readonly string[,] StackRatioBadges = BuildStackRatioBadges(11, 11);
         static readonly string[] ReactionKeys = BuildReactionKeys();
         static readonly Dictionary<int, string> SlashSlowKeys = new Dictionary<int, string>(16);
         static readonly Dictionary<(int, int), string> MarkKeys = new Dictionary<(int, int), string>(32);
@@ -62,6 +64,22 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = "-" + i + "%";
+            return arr;
+        }
+
+        static string[] BuildTimesBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "×" + i;
+            return arr;
+        }
+
+        static string[,] BuildStackRatioBadges(int maxCurExclusive, int maxDenomExclusive)
+        {
+            var arr = new string[maxCurExclusive, maxDenomExclusive];
+            for (int c = 0; c < maxCurExclusive; c++)
+                for (int d = 0; d < maxDenomExclusive; d++)
+                    arr[c, d] = $"{c}/{d}";
             return arr;
         }
 
@@ -90,6 +108,30 @@ namespace Fbt.View
 
         static string FormatMinusPct(int pct) =>
             (uint)pct < (uint)MinusPctBadges.Length ? MinusPctBadges[pct] : $"-{pct}%";
+
+        static string FormatTimes(int count) =>
+            (uint)count < (uint)TimesBadges.Length ? TimesBadges[count] : $"×{count}";
+
+        static string FormatStackRatio(int cur, int max) =>
+            cur >= 0 && cur < StackRatioBadges.GetLength(0) && max >= 0 && max < StackRatioBadges.GetLength(1)
+                ? StackRatioBadges[cur, max]
+                : $"{cur}/{max}";
+
+        static HudBuffInfo MakeYellowHarpoonBuff(int stacks, int maxStacks, float remaining, float totalDuration, bool includeTooltipText) => new HudBuffInfo
+        {
+            Key = "vespa-yellow-harpoon",
+            Kind = stacks >= maxStacks ? HudBuffKind.Ready : HudBuffKind.Buff,
+            Icon = AbilityVisual.VespaYellowHarpoonIcon,
+            Glyph = AbilityVisual.VespaYellowHarpoonIcon == null ? "ГАРП" : null,
+            Badge = FormatStackRatio(stacks, maxStacks),
+            Remaining = remaining,
+            Fraction = totalDuration > 0f ? Mathf.Clamp01(remaining / totalDuration) : -1f,
+            Title = "The Yellow Harpoon",
+            Description = !includeTooltipText ? null
+                : stacks >= maxStacks
+                    ? $"Максимум стаков ({stacks}/{maxStacks}): навык E заменён на Yellow Apic Stinger."
+                    : $"Стаки: {stacks}/{maxStacks}. При {maxStacks} стаках Flashburst Blade заменяется на Yellow Apic Stinger.",
+        };
 
         static string FormatReactionKey(ItemId id)
         {
@@ -151,6 +193,7 @@ namespace Fbt.View
                 });
             }
 
+            bool addedYellowHarpoon = false;
             for (int i = 0; i < unit.Modifiers.Count; i++)
             {
                 var mod = unit.Modifiers[i];
@@ -451,7 +494,38 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case TremorModifier tremor when tremor.Stacks > 0:
+                    {
+                        float burstStun = Mathf.Min(tremor.Stacks, tremor.MaxStacks) * tremor.StunPerStack;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "vespa-tremor",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.VespaTremorIcon,
+                            Glyph = AbilityVisual.VespaTremorIcon == null ? "ТРЕМ" : null,
+                            Badge = FormatTimes(tremor.Stacks),
+                            Remaining = tremor.Remaining,
+                            Fraction = tremor.TotalDuration > 0f ? Mathf.Clamp01(tremor.Remaining / tremor.TotalDuration) : -1f,
+                            Title = "Тремор",
+                            Description = includeTooltipText
+                                ? $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Сам по себе не действует; при Tremor Burst поглощается и оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак)."
+                                : null,
+                        });
+                        break;
+                    }
+                    case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
+                    {
+                        addedYellowHarpoon = true;
+                        results.Add(MakeYellowHarpoonBuff(harpoon.Stacks, harpoon.MaxStacks, harpoon.Remaining, harpoon.TotalDuration, includeTooltipText));
+                        break;
+                    }
                 }
+            }
+
+            if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
+            {
+                results.Add(MakeYellowHarpoonBuff(vespaE.HarpoonStacks, vespaE.HarpoonMaxStacks,
+                    vespaE.HarpoonStacksRemaining, vespaE.HarpoonStackDuration, includeTooltipText));
             }
 
             if (unit.Kind == UnitKind.Master)

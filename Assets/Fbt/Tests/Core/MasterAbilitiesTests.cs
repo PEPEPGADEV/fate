@@ -184,13 +184,13 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zen.Casting, "3s full charge finished early at 1.35x gain rate");
             Assert.IsNotNull(zen.Dash);
 
-            // Also check Ikki W boosts 1 -> 2 -> 3, Ikki F-F (base LVL 1) boosts 1 -> 2, and LVL 5 caps at 5.
+            // Also check Ikki W boosts 1 -> 2 -> 3, Ikki F-F (base LVL 3) boosts 3 -> 4, and LVL 5 caps at 5.
             var (ikki, ilya2) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel, team: 0, x: -1000f);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
             Run(IkkiF.StanceTime + 0.05);
             sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya2, 20f);
             Assert.AreEqual(3, ikki.Abilities[1].EffectiveCombatLevel(ikki), "Ikki W boosted 1 + 1 (F) + 1 (Ilya) -> 3");
-            Assert.AreEqual(2, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F base LVL 1 boosted -> 2");
+            Assert.AreEqual(4, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F base LVL 3 boosted -> 4");
             Assert.AreEqual(5, Simulation.BoostCombatLevel(ikki, 5), "Capped at LVL 5");
             Assert.AreEqual(6, Simulation.BoostCombatLevel(ikki, 6), "LVL 6 untouched");
         }

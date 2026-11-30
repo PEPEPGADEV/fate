@@ -89,6 +89,7 @@ namespace Fbt.Core.Tests
         {
             sim.TryAddItem(hero, wardItem);
             int slot = hero.FindItemSlot(wardItem);
+            Simulation.Face(hero, targetPos - hero.Position, instant: true);
             Assert.IsTrue(sim.Apply(hero, Order.UseItem(slot, targetPos)));
             return sim.Units.Last(u => u.Kind == UnitKind.Ward && u.Team == hero.Team && u.IsAlive);
         }
@@ -108,7 +109,7 @@ namespace Fbt.Core.Tests
             Run(1.6);
 
             float baseAgi = ikki.BaseAgility;
-            sim.StartMatch(s0, s1, Vector2.Zero, new Vector2(0f, 1500f), buyTime: RoundState.DefaultBuyTime);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: RoundState.DefaultBuyTime);
             Assert.IsTrue(sim.Rounds.InBuyPhase);
             Assert.AreEqual(RoundState.DefaultBuyTime, sim.Rounds.BuyTimeRemaining, 0.01f);
 
@@ -290,7 +291,7 @@ namespace Fbt.Core.Tests
             sim.TryAddItem(zen, ItemId.PigBrick);
             int brickSlot = zen.FindItemSlot(ItemId.PigBrick);
             Assert.IsTrue(sim.Apply(zen, Order.UseItem(brickSlot, ikki.Position, ikki.Id)));
-            Run(1.2);
+            Run(1.4);
             Assert.IsFalse(ikki.IsAlive);
             var itemKill = sim.Events.Last(e => e.Kind == SimEventKind.HeroKilled);
             Assert.AreEqual(ikki.Id, itemKill.UnitId);

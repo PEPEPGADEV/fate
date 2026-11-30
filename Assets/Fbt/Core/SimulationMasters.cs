@@ -178,6 +178,7 @@ namespace Fbt.Core
             hero.LockRemaining = 0f;
             hero.Knockback = null;
             hero.MoveTarget = null;
+            hero.ClearPendingItem();
         }
 
         public void OnRoundStart()

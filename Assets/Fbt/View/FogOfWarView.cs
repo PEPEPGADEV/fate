@@ -16,6 +16,7 @@ namespace Fbt.View
     {
         const float StampInterval = 1f / 30f;
         const float FeatherUnits = 96f;
+        const float EnemyFogRevealRadius = 320f;
         const float RevealRate = 16f;
         const float CloseRate = 9f;
         const float Inv255 = 1f / 255f;
@@ -47,6 +48,7 @@ namespace Fbt.View
             public Num.Vector2 Pos;
             public float Radius;
             public int Qx, Qy, Qr;
+            public bool Unobstructed;
         }
 
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
@@ -375,20 +377,37 @@ namespace Fbt.View
                 SpawnY = hasSpawn ? Mathf.RoundToInt(spawnPos.Y * 0.5f) : 0,
             };
 
+            bool enemyFogVision = world.HasTeamEnemyFogVision(ownTeam);
             curSources.Clear();
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.Team != ownTeam || u.IsHiddenByItem) continue;
-                float radius = u.Kind switch
+                if (u == null || !u.IsAlive || u.IsHiddenByItem) continue;
+                float radius;
+                bool unobstructed;
+                if (u.Team == ownTeam)
                 {
-                    UnitKind.Hero or UnitKind.Decoy => Simulation.HeroVisionRange,
-                    UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => Simulation.MasterVisionRange,
-                    UnitKind.Summon => Simulation.MasterVisionRange,
-                    UnitKind.Ward when u.Loadout == Loadouts.WardObserver => Simulation.ObserverWardVisionRange,
-                    _ => 0f,
-                };
+                    radius = u.Kind switch
+                    {
+                        UnitKind.Hero or UnitKind.Decoy => Simulation.HeroVisionRange,
+                        UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => Simulation.MasterVisionRange,
+                        UnitKind.Summon => Simulation.MasterVisionRange,
+                        UnitKind.Ward when u.Loadout == Loadouts.WardObserver => Simulation.ObserverWardVisionRange,
+                        _ => 0f,
+                    };
+                    unobstructed = false;
+                }
+                else
+                {
+                    if (!enemyFogVision
+                        || u.Kind == UnitKind.Ward
+                        || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
+                        || (u.IsInvisible && !world.HasTrueSight(u, ownTeam)))
+                        continue;
+                    radius = EnemyFogRevealRadius;
+                    unobstructed = true;
+                }
                 if (radius <= 0f) continue;
                 var pos = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos) ? drawnPos : u.Position;
                 if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y)) continue;
@@ -400,6 +419,7 @@ namespace Fbt.View
                     Qx = Mathf.RoundToInt(pos.X * 0.5f),
                     Qy = Mathf.RoundToInt(pos.Y * 0.5f),
                     Qr = Mathf.RoundToInt(radius),
+                    Unobstructed = unobstructed,
                 });
             }
         }
@@ -412,7 +432,7 @@ namespace Fbt.View
             {
                 var a = curSources[i];
                 var b = prevSources[i];
-                if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr)
+                if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr || a.Unobstructed != b.Unobstructed)
                     return false;
             }
             return true;
@@ -461,7 +481,8 @@ namespace Fbt.View
             for (int i = 0; i < curSources.Count; i++)
             {
                 var src = curSources[i];
-                nav.StampSightMask(src.Pos, src.Radius, targetMask, FeatherUnits);
+                if (src.Unobstructed) nav.StampCircleMask(src.Pos, src.Radius, targetMask, FeatherUnits);
+                else nav.StampSightMask(src.Pos, src.Radius, targetMask, FeatherUnits);
                 ExpandStampBounds(nav, src.Pos, src.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
             }
 

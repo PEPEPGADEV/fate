@@ -139,6 +139,7 @@ namespace Fbt.View
             if (unit == null || e.LoadoutView != null) return;
             if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) e.LoadoutView = new IkkiLoadoutView();
             else if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) e.LoadoutView = new ZenitsuLoadoutView();
+            else if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) e.LoadoutView = new VespaLoadoutView();
             else if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) e.LoadoutView = new MasterLoadoutView();
         }
 
@@ -332,9 +333,8 @@ namespace Fbt.View
                             ShowIkkiFExecute(e, unit);
                     }
                     if (own && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
-                    if (visual?.DashClip != null && unit.Dash != null
-                        && PlayFromStart(e, visual.DashClip, visual.DashRate * unit.TimeScale * unit.Dash.Clock.Scale, unit.TimeScale))
-                        e.ActionRemaining = float.PositiveInfinity;
+                    if (visual?.DashClip != null && unit.Dash != null)
+                        StartDashClip(e, unit, visual);
                     break;
                 }
                 case SimEventKind.DashEnd:
@@ -723,14 +723,33 @@ namespace Fbt.View
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }
 
+        static string ResolveClip(Animation anim, string clip)
+        {
+            if (anim == null || string.IsNullOrEmpty(clip)) return null;
+            if (anim[clip] != null) return clip;
+            string mapped = clip switch
+            {
+                "stand" => "lancer2_idle",
+                "walk" => "lancer2_walk",
+                "death" => "lancer2_death",
+                "attack_1" => "lancer2_attack_poke",
+                "attack_2" => "lancer2_attack_thrash",
+                "spell_one" => "lancer2_rush_attack",
+                _ => null,
+            };
+            if (mapped != null && anim[mapped] != null) return mapped;
+            if (clip == "walk" && anim["lancer2_walk1"] != null) return "lancer2_walk1";
+            if (anim["stand"] != null) return "stand";
+            if (anim["lancer2_idle"] != null) return "lancer2_idle";
+            return null;
+        }
+
         static void Play(Entry e, string clip, float speed = 1f, float unitTimeScale = 1f)
         {
             if (e.Animation == null) return;
-            if (e.Animation[clip] == null)
-            {
-                if (clip != "stand" && e.Animation["stand"] != null) clip = "stand";
-                else return;
-            }
+            string resolved = ResolveClip(e.Animation, clip);
+            if (resolved == null) return;
+            clip = resolved;
             if (e.Clip != clip)
             {
                 float fade = ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);

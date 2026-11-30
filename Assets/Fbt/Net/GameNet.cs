@@ -96,8 +96,8 @@ namespace Fbt.Net
 
         /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
         public static Func<int, int, Vec2?> SpawnResolver;
-        /// <summary>Optional map geometry resolver (team0Spawn, team1Spawn, captureZoneCenter, secretShopPos); set by MapWorld.</summary>
-        public static Func<(Vec2 team0Spawn, Vec2 team1Spawn, Vec2? zoneCenter, Vec2? secretShop)?> MatchGeometryResolver;
+        /// <summary>Optional map geometry resolver (team0Spawn, team1Spawn, captureZoneCenter); set by MapWorld.</summary>
+        public static Func<(Vec2 team0Spawn, Vec2 team1Spawn, Vec2? zoneCenter)?> MatchGeometryResolver;
         /// <summary>Optional active map navigation grid shared by server and client prediction; set by MapWorld.</summary>
         public static MapNavGrid ActiveNav { get; private set; }
         static readonly List<GameNet> instances = new List<GameNet>();
@@ -541,7 +541,7 @@ namespace Fbt.Net
             var geom = MatchGeometryResolver?.Invoke();
             var s0 = geom?.team0Spawn ?? new Vec2(-300f, 0f);
             var s1 = geom?.team1Spawn ?? new Vec2(300f, 0f);
-            server.StartMatch(s0, s1, geom?.zoneCenter ?? (s0 + s1) * 0.5f, geom?.secretShop ?? new Vec2(0f, 500f),
+            server.StartMatch(s0, s1, geom?.zoneCenter ?? (s0 + s1) * 0.5f,
                 startRoundImmediately: false, buyTime: buyTime);
             server.Rounds.UniversalShop = CanPreview;
         }

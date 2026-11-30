@@ -288,9 +288,11 @@ namespace Fbt.Core
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
                 if (unit.Casting != null) CancelCast(unit, startCooldown: true);
                 unit.ClearBufferedOrders();
+                unit.ClearPendingItem();
                 unit.MoveTarget = null;
                 unit.AttackWardId = -1;
                 unit.AttackSwingRemaining = 0f;
+                unit.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
                 for (int i = 0; i < unit.abilities.Count; i++)
                     unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
                 EndDash(unit, DashEnd.Stunned);
@@ -324,6 +326,8 @@ namespace Fbt.Core
                 return;
             }
 
+            if (StepPendingItem(unit)) return;
+
             if (unit.Kind == UnitKind.Hero && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
                 return;
 
@@ -346,12 +350,15 @@ namespace Fbt.Core
                 Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
-                var resolved = ResolveWalkHullStep(unit, unit.Position, desired, out bool blockedByHull);
+                bool goalOccupied = IsGoalOccupiedByBlockingUnit(unit, desired, goal);
+                var resolved = ResolveWalkHullStep(unit, unit.Position, desired, out bool blockedByHull, !goalOccupied);
                 unit.Position = resolved;
-                if (arrived && !blockedByHull) unit.MoveTarget = null;
+                if ((arrived && !blockedByHull) || (blockedByHull && goalOccupied))
+                    unit.MoveTarget = null;
                 return;
             }
 
+            bool repathedThisTick = false;
             while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
             {
                 if (!TryDirection(unit.Position, goal, out var dir, out double dist))
@@ -365,28 +372,61 @@ namespace Fbt.Core
                 if (Nav.TraceSegment(unit.Position, desired, out var safe))
                 {
                     var from = unit.Position;
-                    var resolved = ResolveWalkHullStep(unit, from, desired, out bool blockedByHull);
+                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, desired, goal);
+                    var resolved = ResolveWalkHullStep(unit, from, desired, out bool blockedByHull, !goalOccupied);
                     unit.Position = resolved;
                     float moved = Vector2.Distance(from, resolved);
                     budget -= (float)Math.Min(dist, budget);
                     if (arrived && !blockedByHull) AdvanceMoveWaypoint(unit);
-                    else if (blockedByHull && moved <= 1e-4f) break;
+                    else if (blockedByHull)
+                    {
+                        if (goalOccupied) unit.MoveTarget = null;
+                        if (moved <= 1e-4f || unit.MoveTarget == null) break;
+                    }
                 }
                 else
                 {
-                    float moved = Vector2.Distance(unit.Position, safe);
-                    unit.Position = ResolveWalkHullStep(unit, unit.Position, safe, out _);
-                    if (unit.moveWaypoints.Count == 0 && TrySlideMove(unit, goal - unit.Position, budget - moved, out var slid))
-                    {
-                        unit.Position = ResolveWalkHullStep(unit, unit.Position, slid, out _);
-                        break;
-                    }
+                    var from = unit.Position;
+                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, safe, goal);
+                    var resolvedSafe = ResolveWalkHullStep(unit, from, safe, out bool blockedByHull, !goalOccupied);
+                    unit.Position = resolvedSafe;
+                    float moved = Vector2.Distance(from, resolvedSafe);
+                    budget = MathF.Max(0f, budget - moved);
+
                     if (unit.moveWaypoints.Count > 0)
                     {
-                        AdvanceMoveWaypoint(unit);
+                        if (Vector2.DistanceSquared(unit.Position, goal) <= 4f * 4f
+                            || Nav.LineFreeForPath(unit.Position, unit.moveWaypoints[0]))
+                        {
+                            AdvanceMoveWaypoint(unit);
+                            continue;
+                        }
+                        if (!repathedThisTick)
+                        {
+                            repathedThisTick = true;
+                            var finalGoal = unit.moveWaypoints[unit.moveWaypoints.Count - 1];
+                            unit.moveWaypoints.Clear();
+                            if (pathfinder.FindPath(Nav, unit.Position, finalGoal, unit.moveWaypoints, out var newFirst))
+                            {
+                                unit.MoveTarget = newFirst;
+                                continue;
+                            }
+                            unit.MoveTarget = null;
+                            break;
+                        }
+                    }
+
+                    if (TrySlideMove(unit, goal - unit.Position, budget, out var slid))
+                    {
+                        var beforeSlide = unit.Position;
+                        bool slideGoalOcc = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, slid, goal);
+                        unit.Position = ResolveWalkHullStep(unit, beforeSlide, slid, out _, !slideGoalOcc);
+                        moved += Vector2.Distance(beforeSlide, unit.Position);
+                        if (moved <= 1e-4f) unit.MoveTarget = null;
                         break;
                     }
-                    if (moved <= 1e-4f) unit.MoveTarget = null;
+                    if (moved <= 1e-4f && (!blockedByHull || goalOccupied))
+                        unit.MoveTarget = null;
                     break;
                 }
             }
@@ -413,26 +453,42 @@ namespace Fbt.Core
                 slid = unit.Position;
                 return false;
             }
+            Vector2 best = unit.Position;
+            float bestDistSq = 0f;
+
+            void ConsiderCandidate(Vector2 target)
+            {
+                var end = Nav.TraceSegment(unit.Position, target, out var safe) ? target : safe;
+                float d2 = Vector2.DistanceSquared(unit.Position, end);
+                if (d2 > bestDistSq)
+                {
+                    bestDistSq = d2;
+                    best = end;
+                }
+            }
+
             if (MathF.Abs(remainingDelta.X) > 1e-4f)
-            {
-                var stepX = new Vector2(unit.Position.X + MathF.Sign(remainingDelta.X) * Math.Min(MathF.Abs(remainingDelta.X), stepBudget), unit.Position.Y);
-                if (Nav.TraceSegment(unit.Position, stepX, out var safeX) || Vector2.DistanceSquared(unit.Position, safeX) > 1e-4f)
-                {
-                    slid = safeX;
-                    return true;
-                }
-            }
+                ConsiderCandidate(new Vector2(unit.Position.X + MathF.Sign(remainingDelta.X) * Math.Min(MathF.Abs(remainingDelta.X), stepBudget), unit.Position.Y));
             if (MathF.Abs(remainingDelta.Y) > 1e-4f)
+                ConsiderCandidate(new Vector2(unit.Position.X, unit.Position.Y + MathF.Sign(remainingDelta.Y) * Math.Min(MathF.Abs(remainingDelta.Y), stepBudget)));
+
+            if (bestDistSq <= 1e-4f && remainingDelta.LengthSquared() > 1e-6f)
             {
-                var stepY = new Vector2(unit.Position.X, unit.Position.Y + MathF.Sign(remainingDelta.Y) * Math.Min(MathF.Abs(remainingDelta.Y), stepBudget));
-                if (Nav.TraceSegment(unit.Position, stepY, out var safeY) || Vector2.DistanceSquared(unit.Position, safeY) > 1e-4f)
+                var dir = Vector2.Normalize(remainingDelta);
+                ReadOnlySpan<float> cosVals = stackalloc float[] { 0.8660254f, 0.70710678f, 0.5f, 0.25881905f };
+                ReadOnlySpan<float> sinVals = stackalloc float[] { 0.5f, 0.70710678f, 0.8660254f, 0.96592583f };
+                for (int i = 0; i < cosVals.Length; i++)
                 {
-                    slid = safeY;
-                    return true;
+                    float c = cosVals[i], s = sinVals[i];
+                    var left = new Vector2(dir.X * c - dir.Y * s, dir.X * s + dir.Y * c);
+                    var right = new Vector2(dir.X * c + dir.Y * s, -dir.X * s + dir.Y * c);
+                    ConsiderCandidate(unit.Position + left * (stepBudget * c));
+                    ConsiderCandidate(unit.Position + right * (stepBudget * c));
                 }
             }
-            slid = unit.Position;
-            return false;
+
+            slid = best;
+            return bestDistSq > 1e-4f;
         }
 
         void StepKnockback(Unit unit, KnockbackState k)
@@ -508,6 +564,7 @@ namespace Fbt.Core
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
                 u.ClearBufferedOrders();
+                u.ClearPendingItem();
                 u.LastDamagedTick = -1;
                 if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward)
                 {
@@ -592,6 +649,7 @@ namespace Fbt.Core
             unit.Knockback = null;
             unit.LockRemaining = 0f;
             unit.ClearBufferedOrders();
+            unit.ClearPendingItem();
             SyncTimeScales();
             if (IsRoundHero(unit))
             {

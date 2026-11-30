@@ -549,7 +549,7 @@ namespace Fbt.View
             tooltipMeta.style.display = DisplayStyle.None;
             tooltipBody.text = relicId != ItemId.None
                 ? ItemVisual.DescribeItem(relicId, world, ownHero)
-                : "Персональная реликвия героя (10 000 золота в Потайной лавке).";
+                : "Персональная реликвия героя (10 000 золота в лавке на базе).";
         }
 
         void RefreshBuffTooltipContent(HudBuffInfo info)

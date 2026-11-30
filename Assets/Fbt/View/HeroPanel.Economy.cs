@@ -427,18 +427,15 @@ namespace Fbt.View
                 }
             }
 
-            bool inSecret = !readOnly && world.IsInSecretShop(hero);
             bool inBase = !readOnly && world.IsInBaseShop(hero);
             if (!readOnly)
             {
                 string zoneTag = world.Rounds.UniversalShop ? "ВСЕ"
-                    : inSecret ? "ПОТАЙНАЯ"
                     : inBase ? "БАЗА" : "";
                 if (zoneTag != shownShopZone && shopZoneLabel != null)
                 {
                     shownShopZone = zoneTag;
                     shopZoneLabel.text = zoneTag;
-                    shopZoneLabel.EnableInClassList("secret", inSecret && !world.Rounds.UniversalShop);
                 }
             }
 
@@ -525,7 +522,7 @@ namespace Fbt.View
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             bool hasRelic = relicId != ItemId.None && hero.HasItem(relicId);
             int relicCost = ItemCatalog.RelicCost;
-            bool canBuyRelic = relicId != ItemId.None && !hasRelic && inSecret && hero.Gold >= relicCost
+            bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBase && hero.Gold >= relicCost
                 && hero.FindOpenSlot(includeStash: true) >= 0;
 
             if (shopToggleBtn != null)
@@ -605,7 +602,7 @@ namespace Fbt.View
                     {
                         string status = relicId == ItemId.None ? "Нет реликвии для этого героя"
                             : hasRelic ? "Уже куплена"
-                            : !inSecret ? "Подойдите к Потайной лавке"
+                            : !inBase ? "Подойдите к базе"
                             : hero.Gold < relicCost ? $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})"
                             : hero.FindOpenSlot(includeStash: true) < 0 ? "Инвентарь и тайник заполнены"
                             : "Готово к покупке";

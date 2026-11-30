@@ -21,6 +21,8 @@ namespace Fbt.View
             public VisualElement Root;
             public VisualElement BadgesRow;
             public Label MarkPill, StatusPill;
+            public VisualElement TremorPill, TremorIcon;
+            public Label TremorLabel;
             public VisualElement HeaderRow;
             public Label NameLabel, HpText;
             public VisualElement StunTrack, StunFill;
@@ -41,6 +43,8 @@ namespace Fbt.View
             public int ShownMarkTenths = -2;
             public int ShownStatusKind;
             public int ShownDefLevel = -1;
+            public int ShownTremorStacks = -1;
+            public Texture2D ShownTremorIcon;
             public int TeamStyle = -1;
             public int KindStyle = -1;
             public int StatusStyle;
@@ -171,6 +175,7 @@ namespace Fbt.View
         {
             bar.HasLastHp = false;
             bar.PeakStun = 0f;
+            bar.ShownTremorStacks = -1;
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             bar.Root.style.display = DisplayStyle.None;
         }
@@ -314,7 +319,33 @@ namespace Fbt.View
                 bar.StatusPill.style.display = DisplayStyle.None;
             }
 
-            bar.BadgesRow.style.display = hasMark || statusKind != 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            var tremor = TremorModifier.Of(unit);
+            int tremorStacks = tremor != null && tremor.Stacks > 0 ? tremor.Stacks : 0;
+            if (tremorStacks > 0)
+            {
+                var tremorIcon = AbilityVisual.VespaTremorIcon;
+                if (bar.ShownTremorIcon != tremorIcon)
+                {
+                    bar.ShownTremorIcon = tremorIcon;
+                    bar.TremorIcon.style.backgroundImage = tremorIcon != null
+                        ? new StyleBackground(tremorIcon)
+                        : new StyleBackground(StyleKeyword.None);
+                    bar.TremorIcon.style.display = tremorIcon != null ? DisplayStyle.Flex : DisplayStyle.None;
+                }
+                if (bar.ShownTremorStacks != tremorStacks)
+                {
+                    bar.ShownTremorStacks = tremorStacks;
+                    bar.TremorLabel.text = tremorStacks.ToString();
+                }
+                bar.TremorPill.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                bar.ShownTremorStacks = 0;
+                bar.TremorPill.style.display = DisplayStyle.None;
+            }
+
+            bar.BadgesRow.style.display = hasMark || statusKind != 0 || tremorStacks > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         static bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
@@ -522,6 +553,10 @@ namespace Fbt.View
                     lbl.text = "ПРОБИТИЕ!";
                     lbl.AddToClassList("pop-pierce");
                     break;
+                case CombatCalloutKind.TremorBurst:
+                    lbl.text = "TREMOR BURST!";
+                    lbl.AddToClassList("pop-tremor");
+                    break;
                 default:
                     lbl.text = "КЛЭШ!";
                     lbl.AddToClassList("pop-clash");
@@ -555,6 +590,7 @@ namespace Fbt.View
             lbl.RemoveFromClassList("pop-block");
             lbl.RemoveFromClassList("pop-pierce");
             lbl.RemoveFromClassList("pop-clash");
+            lbl.RemoveFromClassList("pop-tremor");
         }
 
         void UpdatePopups(IPanel panel, Camera cam, float dt)
@@ -617,8 +653,19 @@ namespace Fbt.View
             status.AddToClassList("world-pill");
             status.AddToClassList("world-status");
             status.style.display = DisplayStyle.None;
+            var tremorPill = new VisualElement { pickingMode = PickingMode.Ignore };
+            tremorPill.AddToClassList("world-pill");
+            tremorPill.AddToClassList("world-tremor");
+            tremorPill.style.display = DisplayStyle.None;
+            var tremorIcon = new VisualElement { pickingMode = PickingMode.Ignore };
+            tremorIcon.AddToClassList("world-tremor-icon");
+            var tremorLabel = new Label { pickingMode = PickingMode.Ignore };
+            tremorLabel.AddToClassList("world-tremor-count");
+            tremorPill.Add(tremorIcon);
+            tremorPill.Add(tremorLabel);
             badges.Add(mark);
             badges.Add(status);
+            badges.Add(tremorPill);
             badges.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -663,6 +710,9 @@ namespace Fbt.View
                 BadgesRow = badges,
                 MarkPill = mark,
                 StatusPill = status,
+                TremorPill = tremorPill,
+                TremorIcon = tremorIcon,
+                TremorLabel = tremorLabel,
                 HeaderRow = header,
                 NameLabel = nameLbl,
                 HpText = hpText,

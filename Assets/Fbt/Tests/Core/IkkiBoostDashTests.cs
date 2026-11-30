@@ -45,8 +45,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void KvAndSwap_UsesItsOwnCooldownInBothPanels_ExpiryRestoresF()
         {
-            Assert.AreEqual((5f, 900f, 4200f, 120f, 120f, 1), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
-            Assert.AreEqual((5f, 100f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
+            Assert.AreEqual((5f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
+            Assert.AreEqual((10f, 35f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
             Assert.IsFalse(sim.IssueCast(ikki, FF, CastTarget.None));
             Boost(); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
             sim.Apply(ikki, Order.Cast(5, Vector2.Zero)); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
@@ -65,10 +65,10 @@ namespace Fbt.Core.Tests
             Run(0.6); Assert.AreEqual(56.1f, ikki.Position.X, 0.05f);
             Run(0.6); Assert.AreEqual(147.6f, ikki.Position.X, 0.05f);
             Assert.AreEqual(BoostDashStage.Strike, FF.Stage); Assert.IsFalse(ikki.IsDirectOnly);
-            Assert.AreEqual(1, ikki.Dash.Params.Level, "F does not raise F-F's plain combat LVL");
+            Assert.AreEqual(3, ikki.Dash.Params.Level, "F does not raise F-F's plain combat LVL");
             EndStrike();
             Assert.AreEqual(1047.6f, ikki.Position.X, 0.05f);
-            Assert.AreEqual(8525f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
+            Assert.AreEqual(8700f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
             // The first snapshot after the dash still carries both impact cues.
             CollectionAssert.AreEqual(new[] { enemy.Id, second.Id }, FF.HitTargetIds);
             var mirror = new Simulation(false); Restore(mirror, Snapshot(sim));
@@ -117,7 +117,7 @@ namespace Fbt.Core.Tests
             Run(0.8); Assert.AreEqual(BoostDashStage.Strike, FF.Stage);
             Assert.AreEqual(opponent.Id, ikki.Dash.Clock.SlowOwnerId); Assert.AreEqual(0.15f, ikki.Dash.Clock.Scale, 0.001f);
             float before = ikki.Position.X; sim.Step(); Assert.AreEqual(4200f * Simulation.TickDt * 0.15f, ikki.Position.X - before, 0.01f);
-            sim.ApplyDefense(enemy, enemy, 1, 3f, 360f, ParryKind.None);
+            sim.ApplyDefense(enemy, enemy, 3, 3f, 360f, ParryKind.None);
             EndStrike(); Assert.AreEqual(DashEnd.Blocked, ikki.LastDashEnd);
             Assert.AreEqual(1f, FF.StrikeClockScale, "ending the strike releases D's factor on the rope");
         }
@@ -126,11 +126,26 @@ namespace Fbt.Core.Tests
         public void EqualDefenseBlocksAndCountsAsMiss_WithoutBoostedLevelBonus()
         {
             Boost(); Cast(); Run(1.2);
-            sim.ApplyDefense(enemy, enemy, 1, 3f, 360f, ParryKind.None);
+            sim.ApplyDefense(enemy, enemy, 3, 3f, 360f, ParryKind.None);
             EndStrike(); Assert.AreEqual(DashEnd.Blocked, ikki.LastDashEnd);
             Assert.AreEqual(10000f, enemy.Health); Assert.AreEqual(6500f, ikki.Health); Assert.IsFalse(FF.Hit);
             // A blocked contact produces no victim sound.
             Assert.IsEmpty(FF.HitTargetIds);
+        }
+
+        [Test]
+        public void PiercesLevel2Defense_WithBaseLevel3()
+        {
+            Boost(); Cast(); Run(1.2);
+            sim.ApplyDefense(enemy, enemy, 2, 3f, 360f, ParryKind.None);
+            EndStrike();
+            Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
+            Assert.IsTrue(FF.Hit);
+            CollectionAssert.AreEqual(new[] { enemy.Id }, FF.HitTargetIds);
+            Assert.AreEqual(10000f - 95f * 10f, enemy.Health, 0.01f);
+            Assert.AreEqual(10000f, ikki.Health, 0.01f);
+            Assert.IsFalse(enemy.Modifiers.Any(m => m is DefenseModifier));
+            Assert.IsTrue(sim.Events.Any(e => e.Kind == SimEventKind.DefensePierced && e.UnitId == enemy.Id));
         }
 
         [TestCase(false)]

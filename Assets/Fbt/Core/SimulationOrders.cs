@@ -92,6 +92,7 @@ namespace Fbt.Core
             var stop = Order.Stop();
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, stop)) return hadBuffered;
+            unit.ClearPendingItem();
             unit.MoveTarget = null;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
@@ -205,6 +206,7 @@ namespace Fbt.Core
             }
             CancelDashOnOrder(unit);
             if (!CanAct(unit)) return false;
+            unit.ClearPendingItem();
             if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
             {
                 var spawn = Rounds.SpawnOf(unit.Team);
@@ -233,11 +235,11 @@ namespace Fbt.Core
                         ? unit.moveWaypoints[unit.moveWaypoints.Count - 1]
                         : curTarget;
                     if (Vector2.DistanceSquared(currentFinalGoal, clampedGoal) <= 16f * 16f
-                        && Nav.LineFree(unit.Position, curTarget))
+                        && Nav.LineFreeForPath(unit.Position, curTarget))
                     {
                         if (unit.moveWaypoints.Count == 0)
                         {
-                            if (Nav.LineFree(unit.Position, clampedGoal))
+                            if (Nav.LineFreeForPath(unit.Position, clampedGoal))
                             {
                                 unit.MoveTarget = clampedGoal;
                                 Face(unit, clampedGoal - unit.Position, instant: false);
@@ -247,7 +249,7 @@ namespace Fbt.Core
                         else
                         {
                             var prev = unit.moveWaypoints.Count >= 2 ? unit.moveWaypoints[unit.moveWaypoints.Count - 2] : curTarget;
-                            if (Nav.LineFree(prev, clampedGoal))
+                            if (Nav.LineFreeForPath(prev, clampedGoal))
                             {
                                 unit.moveWaypoints[unit.moveWaypoints.Count - 1] = clampedGoal;
                                 Face(unit, curTarget - unit.Position, instant: false);
@@ -328,6 +330,7 @@ namespace Fbt.Core
             unit.modifiers.RemoveAll(m => m is InvisibleModifier);
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
+            unit.ClearPendingItem();
             unit.MoveTarget = null;
             // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
             // unfinished move turn going, an engine side effect the addon itself works around for book W.
@@ -366,7 +369,11 @@ namespace Fbt.Core
             CancelDashOnOrder(unit);
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
-            if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point)) return true;
+            if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point))
+            {
+                unit.ClearPendingItem();
+                return true;
+            }
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target);
@@ -380,6 +387,111 @@ namespace Fbt.Core
             if (ability == null) return;
             unit.Casting = null;
             Complete(unit, ability, unit.CastTarget);
+        }
+
+        bool IsGoalOccupiedByBlockingUnit(Unit unit, Vector2 desired, Vector2 goal)
+        {
+            if (!HasUnitCollision(unit)) return false;
+            float minDist = HullRadius * 2f;
+            float minDistSq = minDist * minDist;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == unit || !HasUnitCollision(other)) continue;
+                if (Vector2.DistanceSquared(goal, other.Position) < minDistSq
+                    && Vector2.DistanceSquared(desired, other.Position) < minDistSq)
+                    return true;
+            }
+            return false;
+        }
+
+        // Resolves walking hull overlap against other solid units so heroes slide around each other.
+        Vector2 ResolveWalkHullStep(Unit unit, Vector2 from, Vector2 desired, out bool blockedByHull, bool allowTangentSlide = true)
+        {
+            blockedByHull = false;
+            if (!HasUnitCollision(unit)) return desired;
+            float minDist = HullRadius * 2f;
+            float minDistSq = minDist * minDist;
+            var pos = desired;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool pushed = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (other == unit || !HasUnitCollision(other)) continue;
+                    var d = pos - other.Position;
+                    float dSq = d.LengthSquared();
+                    if (dSq >= minDistSq) continue;
+                    // Only resist walking closer when already overlapping from spawn.
+                    float fromSq = Vector2.DistanceSquared(from, other.Position);
+                    if (fromSq < minDistSq && dSq > fromSq) continue;
+                    blockedByHull = true;
+                    pushed = true;
+                    Vector2 pushDir;
+                    if (dSq > 1e-4f) pushDir = d / MathF.Sqrt(dSq);
+                    else if (TryDirection(other.Position, from, out var fromDir, out _)) pushDir = fromDir;
+                    else pushDir = SafeForwardOr(-unit.Facing, Vector2.UnitX);
+                    pos = other.Position + pushDir * minDist;
+                }
+                if (!pushed) break;
+            }
+            if (blockedByHull)
+            {
+                float stepLenSq = Vector2.DistanceSquared(from, desired);
+                if (allowTangentSlide && stepLenSq > 1e-8f && Vector2.DistanceSquared(from, pos) < 0.25f * stepLenSq
+                    && TryTangentHullSlide(unit, from, desired, MathF.Sqrt(stepLenSq), minDist, minDistSq, out var tangent))
+                    return tangent;
+                if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(from, pos, out var safe))
+                    return safe;
+            }
+            return pos;
+        }
+
+        bool TryTangentHullSlide(Unit unit, Vector2 from, Vector2 desired, float stepLen, float minDist, float minDistSq, out Vector2 slid)
+        {
+            Unit blocker = null;
+            float closestSq = minDistSq;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == unit || !HasUnitCollision(other)) continue;
+                float d2 = Vector2.DistanceSquared(desired, other.Position);
+                if (d2 < closestSq) { closestSq = d2; blocker = other; }
+            }
+            if (blocker == null) { slid = from; return false; }
+
+            var stepDir = (desired - from) / stepLen;
+            var perp = new Vector2(-stepDir.Y, stepDir.X);
+            var radial = from - blocker.Position;
+            float sideDot = Vector2.Dot(radial, perp);
+            float pref = MathF.Abs(sideDot) > 1e-3f ? MathF.Sign(sideDot) : ((unit.Id & 1) == 0 ? 1f : -1f);
+            for (int i = 0; i < 2; i++)
+            {
+                float s = i == 0 ? pref : -pref;
+                var dir = radial + perp * (s * stepLen);
+                if (dir.LengthSquared() <= 1e-6f) continue;
+                var cand = blocker.Position + Vector2.Normalize(dir) * minDist;
+                if (!HasHullOverlapExcept(unit, blocker, cand) && (Nav == null || !Nav.IsLoaded || Nav.TraceSegment(from, cand, out _)))
+                {
+                    slid = cand;
+                    return true;
+                }
+            }
+            slid = from;
+            return false;
+        }
+
+        bool HasHullOverlapExcept(Unit unit, Unit ignored, Vector2 pos)
+        {
+            float minDistSq = (HullRadius * 2f - 0.1f) * (HullRadius * 2f - 0.1f);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == unit || other == ignored || !HasUnitCollision(other)) continue;
+                if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
+            }
+            return false;
         }
     }
 }

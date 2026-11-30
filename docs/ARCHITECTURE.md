@@ -23,7 +23,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **Core files**: `Simulation` (`Simulation.cs`, SimulationOrders.cs, SimulationCombat.cs,
   SimulationMasters.cs, SimulationDash.cs, SimulationProjectile.cs, SimulationRewind.cs,
-  SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs), `Unit`, `Ability`, `Modifier`,
+  SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
+  SimulationItems.Deployables.cs), `Unit`, `Ability`, `Modifier`,
   `Loadouts`, `HeroData`, `TrainingDummyState`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
@@ -53,9 +54,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
   `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
-  center capture zone, base/secret shops, Grail shards, relic locks via `Ability.IsLocked`),
-  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`) / `Unit.Inventory` handle
-  6+6 item slots, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`, and
+  center capture zone, base shop, Grail shards, relic locks via `Ability.IsLocked`),
+  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
+  6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`, and
   `BlackMarketState` runs Kiritsugu's auction and exclusives.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
@@ -121,7 +122,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
   `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
   live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
-  pre-match room, draft, F10 smart dummy & hitbox toggles), `ScoreboardPanel` (buy/fight/round-end
+  pre-match room, draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles), `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
+  `CodexCatalog`: Main Menu encyclopedia for Servant/Master skill & recast trees, Base Shop, Black Market, and Relics/Grail),
+  `ScoreboardPanel` (buy/fight/round-end
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal, dummy DPS card, and
   victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:

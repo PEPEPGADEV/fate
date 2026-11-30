@@ -77,6 +77,19 @@ namespace Fbt.Core
         public float WardAttackCooldown { get; internal set; }
         public float AttackSwingRemaining { get; internal set; }
         public long LastAttackTick { get; internal set; } = -1;
+        public int PendingItemSlot { get; internal set; } = -1;
+        public ItemId PendingItemId { get; internal set; }
+        public Vector2 PendingItemPoint { get; internal set; }
+        public int PendingItemTargetId { get; internal set; } = -1;
+        public bool HasPendingItem => PendingItemSlot >= 0;
+
+        internal void ClearPendingItem()
+        {
+            PendingItemSlot = -1;
+            PendingItemId = ItemId.None;
+            PendingItemPoint = default;
+            PendingItemTargetId = -1;
+        }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
         public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
@@ -151,6 +164,15 @@ namespace Fbt.Core
             {
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsComboAnchoredActive(this)) return true;
+                return false;
+            }
+        }
+        public bool GrantsEnemyFogVision
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].GrantsEnemyFogVisionActive(this)) return true;
                 return false;
             }
         }

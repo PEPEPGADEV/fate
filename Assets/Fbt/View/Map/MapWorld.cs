@@ -448,17 +448,14 @@ namespace Fbt.View
             return false;
         }
 
-        (Num.Vector2 team0Spawn, Num.Vector2 team1Spawn, Num.Vector2? zoneCenter, Num.Vector2? secretShop)? ResolveMatchGeometry()
+        (Num.Vector2 team0Spawn, Num.Vector2 team1Spawn, Num.Vector2? zoneCenter)? ResolveMatchGeometry()
         {
             if (!TryGetTeamSpawnCenter(0, out var s0) || !TryGetTeamSpawnCenter(1, out var s1))
                 return null;
             Num.Vector2? zone = metadata != null && metadata.OverrideCaptureZone
                 ? new Num.Vector2(metadata.CaptureZoneCenter.x, metadata.CaptureZoneCenter.y)
                 : (s0 + s1) * 0.5f;
-            Num.Vector2? shop = metadata != null && metadata.HasSecretShop
-                ? new Num.Vector2(metadata.SecretShop.x, metadata.SecretShop.y)
-                : (Num.Vector2?)null;
-            return (s0, s1, zone, shop);
+            return (s0, s1, zone);
         }
 
         void CollectLayers()

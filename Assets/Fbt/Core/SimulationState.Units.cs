@@ -86,6 +86,13 @@ namespace Fbt.Core
                     w.Write(u.RoundDamageDealt);
                     w.Write(u.TotalDamageDealt);
                 }
+                w.Write((sbyte)u.PendingItemSlot);
+                if (u.PendingItemSlot >= 0)
+                {
+                    w.Write((byte)u.PendingItemId);
+                    Write(w, u.PendingItemPoint);
+                    w.Write(u.PendingItemTargetId);
+                }
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -200,6 +207,8 @@ namespace Fbt.Core
                 d.Clock.Write(w);
                 w.Write(d.Parried);
                 w.Write(d.IgnoreId);
+                w.Write(d.TargetUnitId);
+                if (d.TargetUnitId >= 0) w.Write(d.TargetStopDistance);
                 w.Write(u.Dash.hitIds.Count);
                 foreach (var id in u.Dash.hitIds) w.Write(id);
                 w.Write(d.Waypoints != null);
@@ -314,6 +323,27 @@ namespace Fbt.Core
                     u.Deaths = 0;
                     u.RoundDamageDealt = 0f;
                     u.TotalDamageDealt = 0f;
+                }
+                sbyte pendingSlot = r.ReadSByte();
+                if (pendingSlot == -1)
+                {
+                    u.ClearPendingItem();
+                }
+                else
+                {
+                    if (pendingSlot < 0 || pendingSlot >= ItemCatalog.MainSlotCount)
+                        throw new InvalidDataException("Bad pending item slot.");
+                    byte pId = r.ReadByte();
+                    if (pId == 0 || pId > (byte)ItemCatalog.MaxItemId)
+                        throw new InvalidDataException("Bad pending item id.");
+                    var pPoint = ReadFiniteVector(r, "pending item point");
+                    int pTarget = r.ReadInt32();
+                    if (pTarget < -1 || pTarget >= units.Count)
+                        throw new InvalidDataException("Bad pending item target.");
+                    u.PendingItemSlot = pendingSlot;
+                    u.PendingItemId = (ItemId)pId;
+                    u.PendingItemPoint = pPoint;
+                    u.PendingItemTargetId = pTarget;
                 }
             }
             else if (u.Kind == UnitKind.Master)
@@ -488,6 +518,9 @@ namespace Fbt.Core
                     bool parried = r.ReadBoolean();
                     int ignore = r.ReadInt32();
                     if (ignore != -1 && GetUnit(ignore) == null) throw new InvalidDataException("Bad dash ignore.");
+                    int targetId = r.ReadInt32();
+                    if (targetId != -1 && GetUnit(targetId) == null) throw new InvalidDataException("Bad dash target.");
+                    float targetStopDistance = targetId >= 0 ? ReadFiniteNonNegative(r, "dash target stop distance") : 0f;
 
                     var dash = u.Dash;
                     if (dash == null) dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
@@ -495,6 +528,8 @@ namespace Fbt.Core
                     dash.Clock = clock;
                     dash.Parried = parried;
                     dash.IgnoreId = ignore;
+                    dash.TargetUnitId = targetId;
+                    dash.TargetStopDistance = targetStopDistance;
                     ReadTargetIds(r, this, dash.hitIds, strictLessThanUnitCount: false, errMsg: "Bad dash hit target.");
                     if (r.ReadBoolean())
                     {

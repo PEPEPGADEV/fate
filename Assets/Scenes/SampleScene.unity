@@ -10601,6 +10601,8 @@ MonoBehaviour:
   net: {fileID: 0}
   unitModel: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
   zenitsuModel: {fileID: 919132149155446097, guid: 470d7f71567cc5e4780685d840582208, type: 3}
+  vespaModel: {fileID: 919132149155446097, guid: 32d1252e6ee032a4aa2a7d2624692b4c, type: 3}
+  vespaHarpoonModel: {fileID: 919132149155446097, guid: 4bb538ad4611a2245b06fe6eae025be5, type: 3}
   kiritsuguModel: {fileID: 919132149155446097, guid: 2736bee3e330036449293e4f33d5acc0, type: 3}
   rinModel: {fileID: 919132149155446097, guid: 9f6d01a86b81afe42877d4faa0fa08f0, type: 3}
   ilyasvielModel: {fileID: 919132149155446097, guid: bce29a1974347504993da585818e3ca7, type: 3}
@@ -15545,10 +15547,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 19f8da1f95f7a4b4badcc8f50518b078, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.VfxPlayer
+  projectedShader: {fileID: 4800000, guid: f8335c69eb363944e9f75fcb62669f7b, type: 3}
   spritecardShader: {fileID: 4800000, guid: 27c87df3ab417124c9f95f2653160715, type: 3}
   modelShader: {fileID: 4800000, guid: b40998a177c3ee948b223e970b1a93cb, type: 3}
   wc3Shader: {fileID: 4800000, guid: a46eced6a56efae41ada0473fa5aef99, type: 3}
-  projectedShader: {fileID: 4800000, guid: f8335c69eb363944e9f75fcb62669f7b, type: 3}
 --- !u!4 &1752352050
 Transform:
   m_ObjectHideFlags: 0

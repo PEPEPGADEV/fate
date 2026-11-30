@@ -74,7 +74,7 @@ namespace Fbt.Core.Tests
             var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
             var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
 
-            sim.StartMatch(s0, s1, Vector2.Zero, new Vector2(0f, 1500f));
+            sim.StartMatch(s0, s1, Vector2.Zero);
             Assert.IsTrue(sim.Rounds.Enabled);
             Assert.IsTrue(sim.Rounds.Active);
             Assert.AreEqual(1, sim.Rounds.RoundNumber);
@@ -322,14 +322,13 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void HeroRelic_RequiresSecretShopAndGold_UnlocksAbilitiesAndOverridesStats()
+        public void HeroRelic_RequiresBaseShopAndGold_UnlocksAbilitiesAndOverridesStats()
         {
             var s0 = new Vector2(-2000f, 0f);
             var s1 = new Vector2(2000f, 0f);
-            var secret = new Vector2(0f, 1500f);
             var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 4000f);
             var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f);
-            sim.StartMatch(s0, s1, Vector2.Zero, secret);
+            sim.StartMatch(s0, s1, Vector2.Zero);
 
             // Relic locks Ikki G / F-F and Zenitsu F / G during matches.
             Assert.IsTrue(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
@@ -345,14 +344,17 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseDur, ikkiF.EffectiveDuration(ikki), 0.01f);
             Assert.AreEqual(baseAgi, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
 
-            // Cannot buy outside Secret Shop or without 10000 gold.
+            // Cannot buy outside Base Shop or without 10000 gold.
+            WalkTo(ikki, Vector2.Zero);
+            Assert.IsFalse(sim.IsInBaseShop(ikki));
             ikki.Gold = 10000;
-            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Outside Secret Shop");
-            WalkTo(ikki, secret);
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Outside Base Shop");
+            WalkTo(ikki, s0);
+            Assert.IsTrue(sim.IsInBaseShop(ikki));
             ikki.Gold = 9999;
             Assert.IsFalse(sim.BuyHeroRelic(ikki), "Not enough gold");
 
-            // Buy relic at Secret Shop.
+            // Buy relic at Base Shop.
             ikki.Gold = 10000;
             Assert.IsTrue(sim.BuyHeroRelic(ikki));
             Assert.AreEqual(0, ikki.Gold);
@@ -367,9 +369,9 @@ namespace Fbt.Core.Tests
             Run(1.6);
             Assert.IsInstanceOf<IkkiFF>(sim.ActiveForm(ikki, 4));
 
-            // Zenitsu relic unlocks F/G and boosts mark charge gain from 0 to 1.5.
+            // Zenitsu relic unlocks F/G and boosts mark charge gain from 0 to 1.5 (bought at team 1 Base Shop).
             Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
-            WalkTo(zen, secret);
+            Assert.IsTrue(sim.IsInBaseShop(zen));
             zen.Gold = 10000;
             Assert.IsTrue(sim.BuyHeroRelic(zen));
             Assert.IsFalse(ZenitsuF.Of(zen).IsLocked(sim, zen));
@@ -488,10 +490,9 @@ namespace Fbt.Core.Tests
         {
             var s0 = new Vector2(-2000f, 0f);
             var s1 = new Vector2(2000f, 0f);
-            var secret = new Vector2(0f, 1500f);
             var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Rin);
             var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
-            sim.StartMatch(s0, s1, Vector2.Zero, secret);
+            sim.StartMatch(s0, s1, Vector2.Zero);
 
             sim.AddHolyGrailShards(ikki, 2);
             Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));

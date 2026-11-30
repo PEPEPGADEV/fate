@@ -65,6 +65,8 @@ namespace Fbt.Core
             HitSegmentIndex = hitSegment;
             Parried = false;
             IgnoreId = -1;
+            TargetUnitId = -1;
+            TargetStopDistance = 0f;
             From = default;
             Moved = Arrived = false;
             PendingEnd = null;
@@ -88,6 +90,8 @@ namespace Fbt.Core
         /// <summary>A defense deflected it (Lua DashManager:Parry): it now hits both teams except IgnoreId.</summary>
         public bool Parried { get; internal set; }
         public int IgnoreId { get; internal set; } = -1;
+        public int TargetUnitId { get; internal set; } = -1;
+        public float TargetStopDistance { get; internal set; }
         public IReadOnlyList<int> HitIds => hitIds;
 
         // Within one Step only (not snapshot state): where this tick's move started, whether it moved,

@@ -313,6 +313,7 @@ namespace Fbt.View
         {
             Loadouts.Ikki => new IkkiLoadoutView(),
             Loadouts.Zenitsu => new ZenitsuLoadoutView(),
+            Loadouts.Vespa => new VespaLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -412,6 +413,21 @@ namespace Fbt.View
                 }
             }
             return entry;
+        }
+
+        static float ResolveActionClipSpeed(Entry e, Unit unit)
+        {
+            if (unit.Casting != null)
+            {
+                var castVis = AbilityVisual.For(unit.Casting, CombatBoostModifier.Of(unit) != null);
+                if (castVis != null && castVis.CastFreezeAt >= 0f && castVis.CastFreezeDuration > 0f)
+                {
+                    float castElapsed = unit.Casting.CastTimeFor(unit) - unit.CastRemaining;
+                    if (castElapsed >= castVis.CastFreezeAt && castElapsed < castVis.CastFreezeAt + castVis.CastFreezeDuration)
+                        return 0f;
+                }
+            }
+            return e.ActionBaseRate * unit.TimeScale;
         }
     }
 }

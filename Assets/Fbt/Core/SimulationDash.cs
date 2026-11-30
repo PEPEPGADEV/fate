@@ -10,6 +10,7 @@ namespace Fbt.Core
     {
         /// <summary>Dota DOTA_HULL_SIZE_HERO: every unit here is a hero.</summary>
         public const float HullRadius = 24f;
+        const float MaxTrackDashDistanceSq = 2400f * 2400f;
 
         readonly List<(Unit unit, Vector2 at)> hitCandidates = new List<(Unit, Vector2)>();
         readonly List<MovingAttack> clashAttacks = new List<MovingAttack>();
@@ -170,6 +171,29 @@ namespace Fbt.Core
             {
                 MoveRoutedDash(unit, dash, step, dash.Speed * dt);
                 return;
+            }
+            if (dash.TargetUnitId >= 0)
+            {
+                var target = GetUnit(dash.TargetUnitId);
+                if (target != null && target.IsAlive && !target.IsHiddenByItem && !target.IsComboProtected
+                    && Vector2.DistanceSquared(unit.Position, target.Position) <= MaxTrackDashDistanceSq)
+                {
+                    var toTarget = target.Position - unit.Position;
+                    float distToTarget = toTarget.Length();
+                    if (distToTarget <= dash.TargetStopDistance + 1f)
+                    {
+                        dash.Destination = unit.Position;
+                        dash.Arrived = true;
+                        return;
+                    }
+                    var dirToTarget = toTarget / distToTarget;
+                    dash.Destination = target.Position - dirToTarget * dash.TargetStopDistance;
+                    if (!dash.Params.KeepFacing) Face(unit, dirToTarget, instant: true);
+                }
+                else
+                {
+                    dash.TargetUnitId = -1;
+                }
             }
             var to = dash.Destination - unit.Position;
             float distance = to.Length();
@@ -615,6 +639,7 @@ namespace Fbt.Core
             }
             dash.Parried = true;
             dash.IgnoreId = defender.Id;
+            dash.TargetUnitId = -1;
             Face(unit, dash.Destination - unit.Position, instant: true);
             RecordParry(unit);
             return true;
@@ -696,42 +721,6 @@ namespace Fbt.Core
                 if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
             }
             return false;
-        }
-
-        // Resolves walking hull overlap against other solid units so heroes slide around each other.
-        Vector2 ResolveWalkHullStep(Unit unit, Vector2 from, Vector2 desired, out bool blockedByHull)
-        {
-            blockedByHull = false;
-            if (!HasUnitCollision(unit)) return desired;
-            float minDist = HullRadius * 2f;
-            float minDistSq = minDist * minDist;
-            var pos = desired;
-            for (int pass = 0; pass < 2; pass++)
-            {
-                bool pushed = false;
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var other = units[i];
-                    if (other == unit || !HasUnitCollision(other)) continue;
-                    var d = pos - other.Position;
-                    float dSq = d.LengthSquared();
-                    if (dSq >= minDistSq) continue;
-                    // Only resist walking closer when already overlapping from spawn.
-                    float fromSq = Vector2.DistanceSquared(from, other.Position);
-                    if (fromSq < minDistSq && dSq > fromSq) continue;
-                    blockedByHull = true;
-                    pushed = true;
-                    Vector2 pushDir;
-                    if (dSq > 1e-4f) pushDir = d / MathF.Sqrt(dSq);
-                    else if (TryDirection(other.Position, from, out var fromDir, out _)) pushDir = fromDir;
-                    else pushDir = SafeForwardOr(-unit.Facing, Vector2.UnitX);
-                    pos = other.Position + pushDir * minDist;
-                }
-                if (!pushed) break;
-            }
-            if (blockedByHull && Nav != null && Nav.IsLoaded && !Nav.TraceSegment(from, pos, out var safe))
-                return safe;
-            return pos;
         }
 
         internal Vector2 SettleOnNav(Vector2 pos)

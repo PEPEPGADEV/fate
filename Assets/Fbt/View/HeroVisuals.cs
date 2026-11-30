@@ -9,6 +9,9 @@ namespace Fbt.View
     {
         public string Name;
         public string ShortName;
+        public string RoleSubtitle;
+        public string UpgradeSummary;
+        public Color AccentColor = Color.clear;
         public string Portrait;
         public string TopBanner;
         public string[] Effects = System.Array.Empty<string>();
@@ -46,6 +49,8 @@ namespace Fbt.View
         {
             Name = "КУРОГАНЭ ИККИ",
             ShortName = "ИККИ",
+            RoleSubtitle = "Мечник · Стойки, рекасты и контроль темпа",
+            AccentColor = HudTheme.Crimson,
             Portrait = "Hud/ikki_portrait",
             TopBanner = "Hud/ikki_top",
             Effects = new[]
@@ -84,6 +89,8 @@ namespace Fbt.View
         {
             Name = "АГАЦУМА ЗЕНИЦУ",
             ShortName = "ЗЕНИЦУ",
+            RoleSubtitle = "Мастер молний · Заряжаемые рывки и взрыв меток",
+            AccentColor = HudTheme.Gold,
             Portrait = "Hud/zenitsu_portrait",
             TopBanner = "Hud/zenitsu_top",
             Effects = new[]
@@ -118,6 +125,9 @@ namespace Fbt.View
         {
             Name = "ЭМИЯ КИРИЦУГУ",
             ShortName = "КИРИЦУГУ",
+            RoleSubtitle = "Убийца магов · Анти-бафф и Чёрный рынок",
+            UpgradeSummary = "Улучшение Мастера (Грааль): Выстрел Истока (F) пробивает защиту D, добавляет +25% макс. HP чистым уроном и засаду за спину вражеского Мастера (100% его HP). Открывает аукцион Чёрного рынка каждый раунд.",
+            AccentColor = HudTheme.Crimson,
             Portrait = "Hud/kiritsugu_portrait",
             Effects = new[]
             {
@@ -136,6 +146,9 @@ namespace Fbt.View
         {
             Name = "ТОСАКА РИН",
             ShortName = "РИН",
+            RoleSubtitle = "Маг самоцветов · Залпы Гандра и Меч Зельретча",
+            UpgradeSummary = "Улучшение Мастера (Грааль): Шквал Гандра (F) получает LVL 2 и ближний веер из 6 самоцветов (≤ 350 u). Меч Зельретча сбрасывает даже Комбо и умения «раз за раунд».",
+            AccentColor = HudTheme.CrimsonSoft,
             Portrait = "Hud/rin_portrait",
             Effects = new[]
             {
@@ -153,6 +166,9 @@ namespace Fbt.View
         {
             Name = "ИЛЛИЯСФИЛЬ",
             ShortName = "ИЛЛИЯ",
+            RoleSubtitle = "Сосуд Грааля · 10 печатей, усиление и Геракл",
+            UpgradeSummary = "Улучшение Мастера (Грааль): Благословение (F) усиливает бонусы урона/заряда и даёт сильный диспел. Печать Q заменяется на «Натиск Геракла». Предмет «Шаг в тень» срабатывает мгновенно.",
+            AccentColor = HudTheme.ComboFill,
             Portrait = "Hud/ilyasviel_portrait",
             Effects = new[]
             {
@@ -172,6 +188,9 @@ namespace Fbt.View
         {
             Name = "ЛЕН",
             ShortName = "ЛЕН",
+            RoleSubtitle = "Суккуб-фамильяр · Отмена кастов и обман",
+            UpgradeSummary = "Улучшение Мастера (Грааль): Сон Лен (F) длится дольше, атака кошки переходит в комбо-рывок LVL 2 с 3 клонами-ловушками, а повторная F открывает «Подмену Лен» (приманка + телепорт).",
+            AccentColor = HudTheme.Mana,
             Portrait = "Hud/len_portrait",
             Effects = new[]
             {
@@ -185,12 +204,45 @@ namespace Fbt.View
                 AbilityVisual.LenHitImpulseEffect,
             },
         };
+        static readonly HeroVisual Vespa = new HeroVisual
+        {
+            Name = "ВЕСПА КРАБРО",
+            ShortName = "ВЕСПА",
+            RoleSubtitle = "Гарпунщик · Тремор, заряды и каскадные рекасты",
+            AccentColor = HudTheme.Gold,
+            Portrait = "Hud/vespa_portrait",
+            TopBanner = "Hud/vespa_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                AbilityVisual.VespaCastRiftEffect,
+                AbilityVisual.VespaShieldEffect,
+                AbilityVisual.VespaDashSlashEffect,
+                AbilityVisual.VespaDashBlinkEffect,
+                AbilityVisual.VespaSpearOutlineEffect,
+                AbilityVisual.VespaSpearTrailEffect,
+                AbilityVisual.VespaSpearHitEffect,
+                AbilityVisual.VespaCracksEffect,
+                AbilityVisual.VespaImpactBurstEffect,
+                AbilityVisual.VespaPierceEffect,
+                AbilityVisual.VespaBloodBurstEffect,
+                AbilityVisual.VespaCircularSlashMdx,
+                AbilityVisual.VespaLinearSlashMdx,
+                AbilityVisual.VespaThrustImpactMdx,
+                AbilityVisual.VespaLightningDashMdx,
+                AbilityVisual.VespaWhiteDashSlashMdx,
+                AbilityVisual.VespaTremorBurstMdx,
+                AbilityVisual.VespaWDashMdx,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
         {
             Loadouts.Ikki => Ikki,
             Loadouts.Zenitsu => Zenitsu,
+            Loadouts.Vespa => Vespa,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

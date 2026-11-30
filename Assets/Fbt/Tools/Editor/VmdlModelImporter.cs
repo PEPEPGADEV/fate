@@ -135,6 +135,7 @@ namespace Fbt.Tools
                 clip.frameRate = c.Framerate;
             }
             if (c.HasAnimOffset) ApplyAnimOffset(root, clip, c, ((ModelImporter)assetImporter).globalScale);
+            if (c.Looping && c.SmoothLoop) MakePerfectLoop(clip);
             float eventFps = c.Framerate > 0f ? c.Framerate : clip.frameRate > 0f ? clip.frameRate : SourceFps;
             AnimationUtility.SetAnimationEvents(clip, c.Bodygroups.SelectMany(b => b.Nodes.Select(n => new AnimationEvent
             {
@@ -206,6 +207,123 @@ namespace Fbt.Tools
             }
         }
 
+        static void MakePerfectLoop(AnimationClip clip)
+        {
+            float dur = clip.length;
+            if (dur <= 0.05f) return;
+            float blendDur = Mathf.Min(dur * 0.18f, 0.14f);
+            float blendStart = dur - blendDur;
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            var rotPaths = bindings
+                .Where(b => b.type == typeof(Transform) && b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal))
+                .Select(b => b.path)
+                .Distinct()
+                .ToArray();
+
+            foreach (var path in rotPaths)
+            {
+                EditorCurveBinding B(string prop) => EditorCurveBinding.FloatCurve(path, typeof(Transform), prop);
+                var rx = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.x"));
+                var ry = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.y"));
+                var rz = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.z"));
+                var rw = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.w"));
+                if (rx == null || ry == null || rz == null || rw == null || rx.length < 2) continue;
+
+                var q0 = Quaternion.Normalize(new Quaternion(rx.Evaluate(0f), ry.Evaluate(0f), rz.Evaluate(0f), rw.Evaluate(0f)));
+                var qEndRaw = Quaternion.Normalize(new Quaternion(rx.Evaluate(dur), ry.Evaluate(dur), rz.Evaluate(dur), rw.Evaluate(dur)));
+                var qTarget = Quaternion.Dot(q0, qEndRaw) < 0f ? new Quaternion(-q0.x, -q0.y, -q0.z, -q0.w) : q0;
+
+                int n = rx.length;
+                bool hasEnd = Mathf.Abs(rx.keys[n - 1].time - dur) <= 1e-4f;
+                int outCount = hasEnd ? n : n + 1;
+                var kx = new Keyframe[outCount];
+                var ky = new Keyframe[outCount];
+                var kz = new Keyframe[outCount];
+                var kw = new Keyframe[outCount];
+
+                for (int i = 0; i < n; i++)
+                {
+                    float t = rx.keys[i].time;
+                    if (t >= blendStart)
+                    {
+                        float u = Mathf.Clamp01((t - blendStart) / Mathf.Max(1e-4f, blendDur));
+                        float s = u * u * (3f - 2f * u);
+                        var qCur = Quaternion.Normalize(new Quaternion(rx.Evaluate(t), ry.Evaluate(t), rz.Evaluate(t), rw.Evaluate(t)));
+                        var qBlended = Quaternion.Slerp(qCur, qTarget, s);
+                        if (Quaternion.Dot(qBlended, qTarget) < 0f)
+                            qBlended = new Quaternion(-qBlended.x, -qBlended.y, -qBlended.z, -qBlended.w);
+                        kx[i] = new Keyframe(t, qBlended.x);
+                        ky[i] = new Keyframe(t, qBlended.y);
+                        kz[i] = new Keyframe(t, qBlended.z);
+                        kw[i] = new Keyframe(t, qBlended.w);
+                    }
+                    else
+                    {
+                        kx[i] = rx.keys[i];
+                        ky[i] = ry.keys[i];
+                        kz[i] = rz.keys[i];
+                        kw[i] = rw.keys[i];
+                    }
+                }
+                kx[outCount - 1] = new Keyframe(dur, qTarget.x);
+                ky[outCount - 1] = new Keyframe(dur, qTarget.y);
+                kz[outCount - 1] = new Keyframe(dur, qTarget.z);
+                kw[outCount - 1] = new Keyframe(dur, qTarget.w);
+
+                var cx = new AnimationCurve(kx);
+                var cy = new AnimationCurve(ky);
+                var cz = new AnimationCurve(kz);
+                var cw = new AnimationCurve(kw);
+                for (int i = 0; i < outCount; i++)
+                {
+                    if (cx.keys[i].time < blendStart) continue;
+                    cx.SmoothTangents(i, 0f);
+                    cy.SmoothTangents(i, 0f);
+                    cz.SmoothTangents(i, 0f);
+                    cw.SmoothTangents(i, 0f);
+                }
+                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.x"), cx);
+                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.y"), cy);
+                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.z"), cz);
+                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.w"), cw);
+            }
+
+            foreach (var b in bindings)
+            {
+                if (b.type != typeof(Transform)) continue;
+                if (!b.propertyName.StartsWith("m_LocalPosition.", System.StringComparison.Ordinal)
+                    && !b.propertyName.StartsWith("m_LocalScale.", System.StringComparison.Ordinal))
+                    continue;
+                var curve = AnimationUtility.GetEditorCurve(clip, b);
+                if (curve == null || curve.length < 2) continue;
+
+                float v0 = curve.Evaluate(0f);
+                int n = curve.length;
+                bool hasEnd = Mathf.Abs(curve.keys[n - 1].time - dur) <= 1e-4f;
+                int outCount = hasEnd ? n : n + 1;
+                var keys = new Keyframe[outCount];
+                for (int i = 0; i < n; i++)
+                {
+                    float t = curve.keys[i].time;
+                    if (t >= blendStart)
+                    {
+                        float u = Mathf.Clamp01((t - blendStart) / Mathf.Max(1e-4f, blendDur));
+                        float s = u * u * (3f - 2f * u);
+                        keys[i] = new Keyframe(t, Mathf.Lerp(curve.Evaluate(t), v0, s));
+                    }
+                    else
+                    {
+                        keys[i] = curve.keys[i];
+                    }
+                }
+                keys[outCount - 1] = new Keyframe(dur, v0);
+                var next = new AnimationCurve(keys);
+                for (int i = 0; i < outCount; i++)
+                    if (next.keys[i].time >= blendStart) next.SmoothTangents(i, 0f);
+                AnimationUtility.SetEditorCurve(clip, b, next);
+            }
+        }
+
         static string MeshName(Renderer r) =>
             r is SkinnedMeshRenderer smr && smr.sharedMesh != null ? smr.sharedMesh.name
             : r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null ? mf.sharedMesh.name : null;
@@ -229,16 +347,19 @@ namespace Fbt.Tools
             if (model == null) return;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
-                if (!MatchesNode(model.HiddenNodes, r)) continue;
-                if (!MatchesNode(model.BodygroupNodes, r))
+                if (MatchesNode(model.HiddenNodes, r))
                 {
-                    if (r.TryGetComponent<MeshFilter>(out var mf)) Object.DestroyImmediate(mf);
-                    Object.DestroyImmediate(r);
-                }
-                else
-                {
+                    if (!MatchesNode(model.BodygroupNodes, r))
+                    {
+                        if (r.TryGetComponent<MeshFilter>(out var mf)) Object.DestroyImmediate(mf);
+                        Object.DestroyImmediate(r);
+                        continue;
+                    }
                     r.enabled = false;
                 }
+                foreach (var mat in r.sharedMaterials)
+                    if (mat != null && mat.GetTexture("_EmissionMap") == null)
+                        ClearEmission(mat);
             }
 
             bool primary = IsPrimaryMesh(model, assetPath);
@@ -337,6 +458,15 @@ namespace Fbt.Tools
             material.SetTexture("_BaseMap", tex);
             material.SetColor("_BaseColor", Color.white);
             material.SetFloat("_Smoothness", 0f);
+            ClearEmission(material);
+        }
+
+        static void ClearEmission(Material material)
+        {
+            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            material.DisableKeyword("_EMISSION");
+            material.SetColor("_EmissionColor", Color.black);
+            material.SetTexture("_EmissionMap", null);
         }
     }
 }

@@ -34,9 +34,6 @@ namespace Fbt.View
         public ZoneEntry[] Zones = Array.Empty<ZoneEntry>();
         public Vector3[] LeftSpawns = Array.Empty<Vector3>();
         public Vector3[] RightSpawns = Array.Empty<Vector3>();
-        [Tooltip("Optional Secret Shop location in Source units (fallback: midpoint + offset if disabled).")]
-        public bool HasSecretShop = true;
-        public Vector2 SecretShop = new Vector2(1800f, 1600f);
         [Tooltip("Optional custom capture zone center in Source units; default is midpoint between team spawns.")]
         public bool OverrideCaptureZone;
         public Vector2 CaptureZoneCenter;

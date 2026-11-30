@@ -33,6 +33,10 @@ namespace Fbt.View
         readonly VisualElement lobby, lobbyPlayPanel, menu, hostOptions, previewOptions, tooltip;
         readonly VisualElement menuPanel, previewSpeed;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
+        Button lobbyNavPlay, lobbyNavCodex;
+        CodexPanel codexPanel;
+        bool codexOpen;
+        bool wasShowingRoom;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Label diagnostics, speedLabel, drawerKey, lobbySummary, lobbyStatus;
         readonly Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
@@ -228,7 +232,12 @@ namespace Fbt.View
             if (mapPreview != null && Resources.Load<Texture2D>("Hud/minimap_arena") is Texture2D tex)
                 mapPreview.style.backgroundImage = new StyleBackground(tex);
 
-            BindClick(root, "lobby-nav-play", () => { });
+            lobbyNavPlay = root.Q<Button>("lobby-nav-play");
+            lobbyNavCodex = root.Q<Button>("lobby-nav-codex");
+            if (lobbyPlayPanel?.parent != null)
+                codexPanel = new CodexPanel(lobbyPlayPanel.parent);
+            if (lobbyNavPlay != null) lobbyNavPlay.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(false); };
+            if (lobbyNavCodex != null) lobbyNavCodex.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(true); };
             BindClick(root, "lobby-settings", () => openSettings?.Invoke());
             BindClick(root, "lobby-quit", () =>
             {
@@ -271,8 +280,18 @@ namespace Fbt.View
 
             if (lobbyStart != null) lobbyStart.clicked += OnStartClicked;
             SetStartMode(true);
+            SetCodexOpen(false);
             ChooseLobbyHero(selectedLobbyHero);
             ChooseLobbyMaster(selectedLobbyMaster);
+        }
+
+        void SetCodexOpen(bool open)
+        {
+            codexOpen = open;
+            if (open && codexPanel != null && codexPanel.ActiveTab == CodexTab.Heroes && !string.IsNullOrEmpty(selectedLobbyHero))
+                codexPanel.SelectHero(selectedLobbyHero);
+            lobbyNavPlay?.EnableInClassList("nav-active", !open);
+            lobbyNavCodex?.EnableInClassList("nav-active", open);
         }
 
         static Button CreatePickCard(string loadout, bool isMaster, Action onPick)
@@ -374,6 +393,8 @@ namespace Fbt.View
             var key = GameSettings.Current.GetActionBind(ActionBinding.MatchMenu).FormatDisplay();
             if (drawerKey != null) drawerKey.text = key;
             menuButton.tooltip = IsOpen ? $"Свернуть меню ({key})" : $"Открыть меню ({key})";
+            codexPanel?.RefreshKeyLabels();
+            draftInspector?.Refresh();
         }
 
         public void Show(bool show)
@@ -400,6 +421,8 @@ namespace Fbt.View
                 UpdateLobbyOverlay(connectedOrStarting);
                 return;
             }
+            wasShowingRoom = false;
+            if (codexOpen) SetCodexOpen(false);
             if (!IsOpen) return;
 
             hostOptions.style.display = nm.ServerManager.Started ? DisplayStyle.Flex : DisplayStyle.None;

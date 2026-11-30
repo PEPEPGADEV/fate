@@ -306,6 +306,8 @@ namespace Fbt.Core
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry;
 
+        public static byte MaxStackCharges(ItemId id) => IsStackable(id) ? (byte)99 : InitialCharges(id);
+
         public static string SharedCooldownGroup(ItemId id) => id switch
         {
             ItemId.PigBrick or ItemId.PigBrickPoint => "pig_brick",

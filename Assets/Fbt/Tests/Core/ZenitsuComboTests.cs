@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 using static Fbt.Core.Tests.TestTime;
@@ -15,11 +16,7 @@ namespace Fbt.Core.Tests
         static readonly Vector2 East = new Vector2(1000f, 0f);
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            foreach (var name in new[] { "zenitsu", "zenitsu_abilities" })
-                HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/" + name + ".kv.txt"));
-        }
+        public void LoadData() => MobaFightingSystemsTests.LoadAllData();
 
         [SetUp]
         public void SetUp()
@@ -383,6 +380,123 @@ namespace Fbt.Core.Tests
             }
             stream.Position = 0;
             Assert.Throws<InvalidDataException>(() => G.Read(new BinaryReader(stream), sim));
+        }
+
+        [Test]
+        public void Combo_RevealsEnemiesInFogOfWar_DuringOverchargeAndFlight_RespectsInvisibilityAndWards()
+        {
+            const int w = 60, h = 10;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[(w * 2) * (h * 2)];
+            for (int i = 0; i < w * h; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            for (int r = 0; r < h; r++)
+            {
+                flags[r * w + 45] = MapNavGrid.NavSightBlocked;
+                zones[r * w + 45] = MapNavGrid.ZoneOutside;
+            }
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, heights);
+            var navSim = new Simulation(isAuthority: true, nav: nav);
+
+            var zen = navSim.Spawn(0, nav.CellCenter(43, 5), 100000f, 350f, Loadouts.Zenitsu);
+            var ally = navSim.Spawn(0, nav.CellCenter(43, 7), 100000f, 350f, Loadouts.Ikki);
+            var enemy = navSim.Spawn(1, nav.CellCenter(51, 5), 100000f, 350f, Loadouts.Ikki);
+            var enemyMaster = navSim.SpawnMaster(enemy, Loadouts.Rin);
+            enemyMaster.MaxHealth = 100000f;
+            enemyMaster.Health = 100000f;
+            var parkedEnemy = navSim.Spawn(1, nav.CellCenter(53, 5), 100000f, 350f, Loadouts.Ikki);
+            var parkedMaster = navSim.SpawnMaster(parkedEnemy, Loadouts.Kiritsugu);
+
+            Assert.IsTrue(MasterCore.Activate(navSim, enemyMaster, 60f, nav.CellCenter(52, 5)));
+            Assert.AreEqual(MasterState.Active, enemyMaster.MasterState);
+
+            navSim.TryAddItem(enemy, ItemId.WardObserver);
+            int enemyWardSlot = enemy.FindItemSlot(ItemId.WardObserver);
+            var enemyWardPos = nav.CellCenter(51, 7);
+            Simulation.Face(enemy, enemyWardPos - enemy.Position, instant: true);
+            Assert.IsTrue(navSim.Apply(enemy, Order.UseItem(enemyWardSlot, enemyWardPos)));
+            var enemyWard = navSim.Units.Last(u => u.Kind == UnitKind.Ward && u.Team == 1 && u.IsAlive);
+
+            // Before combo: enemy hero, active enemy master, and enemy ward behind wall are hidden in fog.
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
+
+            // During Charging: still no fog vision.
+            var combo = ZenitsuCombo.Of(zen);
+            Assert.IsTrue(navSim.Apply(zen, Order.Cast(9, zen.Position + East)));
+            for (int i = Ticks(1.5); i > 0; i--) navSim.Step();
+            Assert.AreEqual(ThunderComboStage.Charging, combo.Stage);
+            Assert.IsFalse(zen.GrantsEnemyFogVision);
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
+
+            // Overcharge: reveals enemy hero and active master behind wall; parked master and ward stay hidden; team 1 gains no fog vision.
+            for (int i = Ticks(3.0); i > 0 && combo.Stage != ThunderComboStage.Overcharge; i--) navSim.Step();
+            Assert.AreEqual(ThunderComboStage.Overcharge, combo.Stage);
+            combo.nextLightning = 100f;
+
+            Assert.IsTrue(zen.GrantsEnemyFogVision);
+            Assert.IsTrue(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
+            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0));
+            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0));
+            Assert.IsTrue(navSim.IsVisibleToTeam(enemyMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
+
+            // Advance to Flight: fog vision stays active, respects invisibility without Sentry, and combines with allied Sentry.
+            for (int i = Ticks(6.0); i > 0 && combo.Stage != ThunderComboStage.Flight; i--)
+            {
+                combo.nextLightning = 100f;
+                navSim.Step();
+            }
+            Assert.AreEqual(ThunderComboStage.Flight, combo.Stage);
+            combo.nextLightning = 100f;
+
+            Assert.IsTrue(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
+            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0));
+            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0));
+            Assert.IsTrue(navSim.IsVisibleToTeam(enemyMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
+
+            navSim.ApplyModifier<InvisibleModifier>(enemy, enemy, 10f);
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0), "Invisible enemy stays hidden without Sentry true sight");
+
+            navSim.TryAddItem(ally, ItemId.WardSentry);
+            int sentrySlot = ally.FindItemSlot(ItemId.WardSentry);
+            var sentryPos = nav.CellCenter(46, 5);
+            Simulation.Face(ally, sentryPos - ally.Position, instant: true);
+            Assert.IsTrue(navSim.Apply(ally, Order.UseItem(sentrySlot, sentryPos)));
+            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0), "Sentry ward grants no base team sight");
+            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0), "Combo fog vision + allied Sentry reveals invisible enemy");
+            navSim.Dispel(enemy, strong: false, buffs: true, debuffs: false);
+
+            // Combo ends: fog vision clears and enemies behind wall are fogged again.
+            for (int i = Ticks(31.0); i > 0 && combo.Stage != ThunderComboStage.None; i--)
+            {
+                combo.nextLightning = 100f;
+                navSim.Step();
+            }
+            Assert.AreEqual(ThunderComboStage.None, combo.Stage);
+            Assert.IsFalse(zen.GrantsEnemyFogVision);
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
         }
     }
 }

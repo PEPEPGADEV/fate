@@ -16,6 +16,7 @@ namespace Fbt.View.Tests
     {
         const string HeroDataRoot = "Assets/Data/Resources/npc/heroes/";
         const string MasterDataRoot = "Assets/Data/Resources/npc/masters/";
+        const string ItemDataRoot = "Assets/Data/Resources/npc/items/";
         static readonly Regex CodeComments = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*", RegexOptions.Compiled);
 
         [OneTimeSetUp]
@@ -25,8 +26,17 @@ namespace Fbt.View.Tests
             HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki_abilities.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa_abilities.kv.txt"));
             foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
                 HeroData.Load(File.ReadAllText(MasterDataRoot + file + ".kv.txt"));
+            foreach (string file in new[]
+            {
+                "hero_relics", "holy_grail_anti_stun", "zelretch_sword", "pig_brick", "fate_pig",
+                "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
+                "dante_clock", "strashilka", "black_market_guard",
+            })
+                HeroData.Load(File.ReadAllText(ItemDataRoot + file + ".kv.txt"));
         }
 
         static int Ticks(double seconds) => (int)Math.Round(seconds * Simulation.TickRate);
@@ -191,7 +201,7 @@ namespace Fbt.View.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references in code).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Lobby.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Lobby.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = CodeComments.Replace(File.ReadAllText(Path.Combine(viewDir, file)), string.Empty);
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
@@ -234,7 +244,7 @@ namespace Fbt.View.Tests
                 "duel-frame", "alive-ally", "alive-enemy",
                 "minimap-panel", "minimap-zone-arena", "minimap-zone-ubw", "minimap-zone-aotk",
                 "bottom-dock", "master-seal-pips", "master-abilities-row", "item-drag-ghost",
-                "lobby-nav-play", "lobby-quit", "lobby-play-panel", "lobby-mode-host", "lobby-mode-join",
+                "lobby-nav-play", "lobby-nav-codex", "lobby-quit", "lobby-play-panel", "lobby-mode-host", "lobby-mode-join",
                 "lobby-heroes-grid", "lobby-masters-grid", "lobby-start",
             })
                 Assert.IsTrue(uxml.Contains($"name=\"{id}\""), $"Missing element '{id}' in GameHud.uxml");
@@ -754,6 +764,202 @@ namespace Fbt.View.Tests
             Assert.AreEqual(0f, end, 0.001f);
             Assert.Greater(scaleStart, 1.2f);
             Assert.AreEqual(1f, scaleEnd, 0.001f);
+        }
+
+        [Test]
+        public void PlayerInput_AllowsSpellbookWhileStunned_RejectsNormalAbilities()
+        {
+            var go = new GameObject("InputTest");
+            try
+            {
+                var input = go.AddComponent<PlayerInput>();
+                var validate = typeof(PlayerInput).GetMethod("ValidateSlotBeforeAim", BindingFlags.NonPublic | BindingFlags.Instance);
+                Assert.IsNotNull(validate);
+
+                var sim = new Simulation();
+                var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+                sim.ApplyModifier<StunModifier>(ikki, ikki, 1f);
+
+                Assert.IsFalse((bool)validate.Invoke(input, new object[] { sim, ikki, ikki, 0, ikki.Abilities[0], 0 }),
+                    "Normal ability Q must be rejected while stunned.");
+                Assert.IsTrue((bool)validate.Invoke(input, new object[] { sim, ikki, ikki, 5, ikki.Abilities[5], 5 }),
+                    "Spellbook R must remain usable while stunned.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void CodexCatalog_CoversAllHeroesMastersRelationsAndItems()
+        {
+            foreach (string hero in Loadouts.PlayableHeroes)
+            {
+                var baseKit = CodexCatalog.BuildHeroKit(hero, withRelic: false);
+                var relicKit = CodexCatalog.BuildHeroKit(hero, withRelic: true);
+                Assert.IsNotNull(baseKit, $"Null CodexUnitKit for hero {hero}");
+                Assert.IsNotNull(relicKit);
+                Assert.Greater(baseKit.PrimaryAbilities.Count, 0);
+                if (ItemCatalog.RelicForHero(hero) != ItemId.None)
+                {
+                    Assert.Greater(baseKit.SecondaryAbilities.Count, 0);
+                    Assert.AreNotEqual(ItemId.None, baseKit.PersonalRelic);
+                }
+            }
+
+            // Ikki recasts, book stances, F-F recast, and relic duration/agi preview.
+            var ikkiBase = CodexCatalog.BuildHeroKit(Loadouts.Ikki, withRelic: false);
+            var ikkiRelic = CodexCatalog.BuildHeroKit(Loadouts.Ikki, withRelic: true);
+            var ikkiE = ikkiBase.PrimaryAbilities.First(n => n.Ability is IkkiE);
+            Assert.AreEqual(1, ikkiE.Children.Count);
+            Assert.IsInstanceOf<IkkiEE>(ikkiE.Children[0].Ability);
+            Assert.AreEqual(CodexLinkKind.Recast, ikkiE.Children[0].LinkKind);
+
+            var ikkiR = ikkiBase.PrimaryAbilities.First(n => n.Ability is IkkiR);
+            Assert.AreEqual(3, ikkiR.Children.Count);
+            Assert.IsTrue(ikkiR.Children.All(c => c.LinkKind == CodexLinkKind.StanceForm && c.Ability is IkkiBookDash));
+
+            var ikkiF = ikkiBase.PrimaryAbilities.First(n => n.Ability is IkkiF);
+            var ikkiFRelic = ikkiRelic.PrimaryAbilities.First(n => n.Ability is IkkiF);
+            Assert.AreEqual(1, ikkiF.Children.Count);
+            Assert.IsInstanceOf<IkkiFF>(ikkiF.Children[0].Ability);
+            Assert.IsTrue(ikkiF.Children[0].RequiresRelic);
+            Assert.AreNotEqual(ikkiF.Description, ikkiFRelic.Description, "Relic preview should update Ikki F numbers.");
+
+            // Zenitsu route commands (F->Q/W) and combo flight dash (G->Q).
+            var zenBase = CodexCatalog.BuildHeroKit(Loadouts.Zenitsu, withRelic: false);
+            var zenRelic = CodexCatalog.BuildHeroKit(Loadouts.Zenitsu, withRelic: true);
+            var zenF = zenBase.PrimaryAbilities.First(n => n.Ability is ZenitsuF);
+            Assert.AreEqual(2, zenF.Children.Count);
+            Assert.IsTrue(zenF.Children.All(c => c.LinkKind == CodexLinkKind.RouteCommand));
+            var zenG = zenBase.SecondaryAbilities.First(n => n.Ability is ZenitsuCombo);
+            Assert.AreEqual(1, zenG.Children.Count);
+            Assert.AreEqual(CodexLinkKind.ComboForm, zenG.Children[0].LinkKind);
+            Assert.AreNotEqual(
+                zenBase.PrimaryAbilities.First(n => n.Ability is ZenitsuD).Description,
+                zenRelic.PrimaryAbilities.First(n => n.Ability is ZenitsuD).Description,
+                "Relic preview should update Zenitsu D mark gain.");
+
+            // Vespa recasts & stack replacement (Q->Q2, E->Stinger, T->Return).
+            var vespaBase = CodexCatalog.BuildHeroKit(Loadouts.Vespa, withRelic: false);
+            var vespaQ = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaQ);
+            Assert.AreEqual(1, vespaQ.Children.Count);
+            Assert.IsInstanceOf<VespaQRecast>(vespaQ.Children[0].Ability);
+            var vespaE = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaE);
+            Assert.AreEqual(1, vespaE.Children.Count);
+            Assert.IsInstanceOf<VespaEStinger>(vespaE.Children[0].Ability);
+            var vespaT = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaT);
+            Assert.AreEqual(1, vespaT.Children.Count);
+            Assert.IsInstanceOf<VespaTReturn>(vespaT.Children[0].Ability);
+
+            // Masters: seals, unique skills, Heracles Q upgrade (Ilya), Cat dash & Swap (Len), Zelretch (Rin).
+            foreach (string master in Loadouts.PlayableMasters)
+            {
+                var mBase = CodexCatalog.BuildMasterKit(master, withUpgrade: false, withEmpowered: false);
+                var mEmp = CodexCatalog.BuildMasterKit(master, withUpgrade: true, withEmpowered: true);
+                Assert.IsNotNull(mBase, $"Null CodexUnitKit for master {master}");
+                Assert.AreEqual(2, mBase.PrimaryAbilities.Count);
+                Assert.AreEqual(5, mBase.SecondaryAbilities.Count);
+                Assert.IsFalse(string.IsNullOrEmpty(mBase.Visual.UpgradeSummary));
+
+                var qSealBase = mBase.SecondaryAbilities.First(n => n.Ability is SealDelayedTeleport);
+                var qSealEmp = mEmp.SecondaryAbilities.First(n => n.Ability is SealDelayedTeleport);
+                Assert.AreEqual(qSealBase.SealCost - 1, qSealEmp.SealCost);
+            }
+
+            var ilyaKit = CodexCatalog.BuildMasterKit(Loadouts.Ilyasviel, withUpgrade: true, withEmpowered: false);
+            var ilyaQ = ilyaKit.SecondaryAbilities.First(n => n.Ability is SealDelayedTeleport);
+            Assert.AreEqual(1, ilyaQ.Children.Count);
+            Assert.IsInstanceOf<HeraclesCharge>(ilyaQ.Children[0].Ability);
+            Assert.AreEqual(CodexLinkKind.MasterUpgrade, ilyaQ.Children[0].LinkKind);
+
+            var lenKit = CodexCatalog.BuildMasterKit(Loadouts.Len, withUpgrade: true, withEmpowered: false);
+            var lenF = lenKit.PrimaryAbilities.First(n => n.Ability is LenDream);
+            Assert.AreEqual(2, lenF.Children.Count);
+            Assert.IsInstanceOf<LenCatDash>(lenF.Children[0].Ability);
+            Assert.IsInstanceOf<LenSwap>(lenF.Children[1].Ability);
+
+            var rinBase = CodexCatalog.BuildMasterKit(Loadouts.Rin, withUpgrade: false, withEmpowered: false);
+            var rinUpg = CodexCatalog.BuildMasterKit(Loadouts.Rin, withUpgrade: true, withEmpowered: false);
+            Assert.AreEqual(ItemId.ZelretchSword, rinBase.SpecialMasterItem);
+            Assert.AreNotEqual(rinBase.SpecialMasterItemDescription, rinUpg.SpecialMasterItemDescription);
+
+            // Items: all 9 base shop items, all 4 Black Market exclusives + Blue/Green tiers, relics & 4 Grail boons.
+            var shopGroups = CodexCatalog.GetBaseShopGroups();
+            var shopIds = shopGroups.SelectMany(g => g.Items).Select(i => i.Id).ToList();
+            Assert.AreEqual(ItemCatalog.BaseShopItems.Length, shopIds.Count);
+            foreach (var id in ItemCatalog.BaseShopItems)
+                Assert.Contains(id, shopIds);
+
+            var bmGroups = CodexCatalog.GetBlackMarketGroups();
+            var bmIds = bmGroups.SelectMany(g => g.Items).Select(i => i.Id).ToList();
+            foreach (var id in ItemCatalog.BlackMarketExclusives)
+                Assert.Contains(id, bmIds);
+            Assert.IsTrue(bmGroups.Any(g => g.Tier == BlackMarketTier.Blue && g.Items.All(i => i.AuctionStartPrice < i.Cost)));
+            Assert.IsTrue(bmGroups.Any(g => g.Tier == BlackMarketTier.Green && g.Items.All(i => i.AuctionStartPrice < i.Cost)));
+
+            int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
+            Assert.AreEqual(expectedRelicCount, CodexCatalog.GetRelicItems().Count);
+            Assert.AreEqual(2, CodexCatalog.GetSpecialItems().Count);
+            Assert.AreEqual(RoundState.GrailBoonCount, CodexCatalog.GetGrailBoons().Count);
+        }
+
+        [Test]
+        public void CodexAndDraftInspector_BuildAndSwitchCleanly()
+        {
+            var vta = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(vta);
+            var root = vta.Instantiate();
+            var lobbyMain = root.Q("lobby-play-panel")?.parent;
+            Assert.IsNotNull(lobbyMain);
+
+            var codex = new CodexPanel(lobbyMain);
+            codex.Show(true);
+            Assert.IsTrue(codex.IsShown);
+            Assert.Greater(codex.Root.Query(className: "kit-branch-row").ToList().Count, 0);
+
+            var heroesView = codex.Root.Q("codex-heroes-view");
+            var mastersView = codex.Root.Q("codex-masters-view");
+            var itemsView = codex.Root.Q("codex-items-view");
+            Assert.IsNotNull(heroesView);
+            Assert.IsNotNull(mastersView);
+            Assert.IsNotNull(itemsView);
+
+            foreach (string hero in Loadouts.PlayableHeroes)
+            {
+                codex.SelectHero(hero);
+                Assert.AreEqual(HeroVisual.For(hero).Name, heroesView.Q<Label>("kit-title")?.text);
+                Assert.Greater(heroesView.Query(className: "kit-branch-row").ToList().Count, 0);
+            }
+
+            codex.SelectTab(CodexTab.Masters);
+            foreach (string m in Loadouts.PlayableMasters)
+            {
+                codex.SelectMaster(m);
+                Assert.AreEqual(HeroVisual.For(m).Name, mastersView.Q<Label>("kit-title")?.text);
+            }
+
+            codex.SelectTab(CodexTab.Items);
+            codex.SelectItemsSubTab(CodexItemsSubTab.BaseShop);
+            Assert.AreEqual(ItemCatalog.BaseShopItems.Length, itemsView.Query(className: "codex-item-card").ToList().Count);
+
+            codex.SelectItemsSubTab(CodexItemsSubTab.BlackMarket);
+            Assert.Greater(itemsView.Query(className: "bm-banner").ToList().Count, 0);
+            Assert.Greater(itemsView.Query(className: "codex-item-card").ToList().Count, ItemCatalog.BlackMarketExclusives.Length);
+
+            int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
+            codex.SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail);
+            Assert.AreEqual(expectedRelicCount + 2 + RoundState.GrailBoonCount, itemsView.Query(className: "codex-item-card").ToList().Count);
+
+            var compactInspector = new KitInspectorView(compact: true);
+            compactInspector.ShowHero(Loadouts.Ikki);
+            Assert.IsTrue(compactInspector.Root.ClassListContains("compact"));
+            Assert.Greater(compactInspector.Root.Query(className: "kit-skill-card").ToList().Count, 0);
+            compactInspector.ShowHero(Loadouts.Vespa);
+            Assert.Greater(compactInspector.Root.Query(className: "kit-branch-row").ToList().Count, 0);
+            compactInspector.ShowMaster(Loadouts.Len);
+            Assert.Greater(compactInspector.Root.Query(className: "kit-branch-row").ToList().Count, 0);
         }
     }
 }

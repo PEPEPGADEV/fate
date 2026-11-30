@@ -351,6 +351,7 @@ namespace Fbt.Core
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
+            if (!Hidden && unit.IsStunned) return true;
             Remaining -= dt;
             if (Remaining > 1e-4f) return false;
             if (!Hidden)
@@ -557,6 +558,76 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Vespa D passive debuff stacks; detonated by Tremor Burst into a stack-scaled stun.</summary>
+    public sealed class TremorModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public int MaxStacks { get; internal set; } = 10;
+        public float TotalDuration { get; internal set; } = 9f;
+        public float StunPerStack { get; internal set; } = 0.2f;
+
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        public static TremorModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is TremorModifier t) return t;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(MaxStacks);
+            w.Write(TotalDuration);
+            w.Write(StunPerStack);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            MaxStacks = r.ReadInt32();
+            TotalDuration = r.ReadSingle();
+            StunPerStack = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 100 || MaxStacks <= 0 || MaxStacks > 100
+                || !(TotalDuration > 0f && TotalDuration <= 120f)
+                || !(StunPerStack >= 0f && StunPerStack <= 5f))
+                throw new InvalidDataException("Bad tremor modifier.");
+        }
+    }
+
+    /// <summary>Vespa E self-buff stacks; at MaxStacks (3) transforms Flashburst Blade into Yellow Apic Stinger.</summary>
+    public sealed class YellowHarpoonModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public int MaxStacks { get; internal set; } = 3;
+        public float TotalDuration { get; internal set; } = 3f;
+
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static YellowHarpoonModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is YellowHarpoonModifier h) return h;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(MaxStacks);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            MaxStacks = r.ReadInt32();
+            TotalDuration = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 20 || MaxStacks <= 0 || MaxStacks > 20
+                || !(TotalDuration > 0f && TotalDuration <= 60f))
+                throw new InvalidDataException("Bad yellow harpoon modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -585,6 +656,8 @@ namespace Fbt.Core
             Register<BlackMarketGuardModifier>();
             Register<DanteClockModifier>();
             Register<WardModifier>();
+            Register<TremorModifier>();
+            Register<YellowHarpoonModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

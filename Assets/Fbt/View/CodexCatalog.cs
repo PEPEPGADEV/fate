@@ -1,0 +1,676 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+using Vec2 = System.Numerics.Vector2;
+
+namespace Fbt.View
+{
+    internal enum CodexLinkKind : byte
+    {
+        None = 0,
+        Recast,
+        StanceForm,
+        RouteCommand,
+        ComboForm,
+        MasterUpgrade,
+        MasterAction,
+    }
+
+    internal enum CodexTagKind : byte
+    {
+        Neutral = 0,
+        Relic,
+        Combo,
+        Synergy,
+        OncePerRound,
+        Upgrade,
+        Passive,
+        SharedCooldown,
+    }
+
+    internal readonly struct CodexTag
+    {
+        public readonly string Text;
+        public readonly CodexTagKind Kind;
+
+        public CodexTag(string text, CodexTagKind kind = CodexTagKind.Neutral)
+        {
+            Text = text;
+            Kind = kind;
+        }
+    }
+
+    internal sealed class CodexAbilityNode
+    {
+        public Ability Ability;
+        public AbilityVisual Visual;
+        public int SlotIndex = -1;
+        public string KeyOverride;
+        public string BranchLabel;
+        public CodexLinkKind LinkKind;
+        public bool IsCombo;
+        public bool IsPassive;
+        public bool RequiresRelic;
+        public bool RequiresMasterUpgrade;
+        public bool IsOncePerRound;
+        public int CombatLevel;
+        public DamageKind DamageKind;
+        public float CastTime;
+        public bool CastCountsUp;
+        public float Cooldown;
+        public int SealCost;
+        public float RangeHint;
+        public string Title;
+        public string Description;
+        public readonly List<CodexTag> Tags = new List<CodexTag>(4);
+        public readonly List<CodexAbilityNode> Children = new List<CodexAbilityNode>(4);
+    }
+
+    internal sealed class CodexUnitKit
+    {
+        public string Loadout;
+        public bool IsMaster;
+        public HeroVisual Visual;
+        public Unit PreviewUnit;
+        public ItemId PersonalRelic;
+        public ItemId SpecialMasterItem;
+        public string SpecialMasterItemDescription;
+        public int MaxSeals;
+        public float SealRegenInterval;
+        public readonly List<CodexAbilityNode> PrimaryAbilities = new List<CodexAbilityNode>(8);
+        public readonly List<CodexAbilityNode> SecondaryAbilities = new List<CodexAbilityNode>(6);
+    }
+
+    internal sealed class CodexItemEntry
+    {
+        public ItemId Id;
+        public string Title;
+        public Texture2D Icon;
+        public int Cost;
+        public int AuctionStartPrice;
+        public int CombatLevel;
+        public byte InitialCharges;
+        public float Cooldown;
+        public float CastRange;
+        public bool IsActive;
+        public bool IsRelic;
+        public bool IsStackable;
+        public string SharedCooldownLabel;
+        public BlackMarketTier? Tier;
+        public int TierChancePercent;
+        public string Description;
+        public readonly List<CodexTag> Tags = new List<CodexTag>(4);
+    }
+
+    internal sealed class CodexItemGroup
+    {
+        public string Title;
+        public string Subtitle;
+        public BlackMarketTier? Tier;
+        public readonly List<CodexItemEntry> Items = new List<CodexItemEntry>(6);
+    }
+
+    internal sealed class CodexGrailBoonEntry
+    {
+        public int BoonId;
+        public string Title;
+        public Texture2D Icon;
+        public string Description;
+    }
+
+    /// <summary>
+    /// Builds structured skill trees (base abilities, recasts, stance/book/route sub-commands, combos,
+    /// and Master upgrades) and grouped Shop / Black Market / Relic / Grail item catalogs from live Core
+    /// and KV data so UI views remain hero-agnostic.
+    /// </summary>
+    internal static class CodexCatalog
+    {
+        public static CodexUnitKit BuildHeroKit(string loadout, bool withRelic)
+        {
+            string heroKey = Loadouts.HeroKey(loadout);
+            if (string.IsNullOrEmpty(heroKey) || !HeroData.HasHero(heroKey)) return null;
+
+            var heroKv = HeroData.Hero(heroKey);
+            var sim = new Simulation();
+            var unit = sim.Spawn(0, Vec2.Zero, Kv1.Float(heroKv, "StatusHealth", 2000f), Kv1.Float(heroKv, "MovementSpeed", 300f), loadout);
+            if (withRelic) sim.GiveHeroRelic(unit);
+
+            var kit = new CodexUnitKit
+            {
+                Loadout = loadout,
+                IsMaster = false,
+                Visual = HeroVisual.For(loadout),
+                PreviewUnit = unit,
+                PersonalRelic = ItemCatalog.RelicForHero(loadout),
+            };
+
+            var slotIndices = Loadouts.Slots(loadout);
+            for (int slot = 0; slot < slotIndices.Count; slot++)
+            {
+                int abIdx = slotIndices[slot];
+                if (abIdx < 0 || abIdx >= unit.Abilities.Count) continue;
+
+                var ability = unit.Abilities[abIdx];
+                var node = CreateNode(ability, unit, slot);
+                EnrichHeroNode(node, ability, unit, withRelic);
+
+                if (node.IsCombo) kit.SecondaryAbilities.Add(node);
+                else kit.PrimaryAbilities.Add(node);
+            }
+
+            return kit;
+        }
+
+        public static CodexUnitKit BuildMasterKit(string masterLoadout, bool withUpgrade, bool withEmpowered)
+        {
+            if (!Loadouts.IsMaster(masterLoadout) || !HeroData.HasAbility(SealDelayedTeleport.Name)) return null;
+
+            var sim = new Simulation();
+            string dummyHeroLoadout = Loadouts.PlayableHeroes.Count > 0 && HeroData.HasHero(Loadouts.HeroKey(Loadouts.PlayableHeroes[0]))
+                ? Loadouts.PlayableHeroes[0] : null;
+            var hero = sim.Spawn(0, Vec2.Zero, 2000f, 300f, dummyHeroLoadout);
+            var master = sim.SpawnMaster(hero, masterLoadout);
+            master.MasterUpgraded = withUpgrade;
+            master.MasterEmpowered = withEmpowered;
+
+            var kit = new CodexUnitKit
+            {
+                Loadout = masterLoadout,
+                IsMaster = true,
+                Visual = HeroVisual.For(masterLoadout),
+                PreviewUnit = master,
+                SpecialMasterItem = masterLoadout == Loadouts.Rin ? ItemId.ZelretchSword : ItemId.None,
+                SpecialMasterItemDescription = masterLoadout == Loadouts.Rin
+                    ? (withUpgrade
+                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                        : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.")
+                    : null,
+                MaxSeals = master.MasterMaxMana,
+                SealRegenInterval = MasterCore.ManaInterval(masterLoadout),
+            };
+
+            var slotIndices = Loadouts.Slots(masterLoadout);
+            for (int slot = 0; slot < slotIndices.Count; slot++)
+            {
+                int abIdx = slotIndices[slot];
+                if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
+                var ab = master.Abilities[abIdx];
+                if (ab is MasterProvisionPassive)
+                {
+                    var pNode = CreateNode(ab, master, slot);
+                    pNode.Tags.Add(new CodexTag($"Макс. печатей: {master.MasterMaxMana}", CodexTagKind.Passive));
+                    pNode.Tags.Add(new CodexTag($"Регенерация: 1 / {kit.SealRegenInterval:0} с", CodexTagKind.Passive));
+                    if (masterLoadout == Loadouts.Ilyasviel)
+                        pNode.Tags.Add(new CodexTag("−50% КД общих печатей", CodexTagKind.Synergy));
+                    else if (masterLoadout == Loadouts.Len)
+                        pNode.Tags.Add(new CodexTag("Сон Лен при 1 HP (1.5 с)", CodexTagKind.Synergy));
+                    kit.PrimaryAbilities.Add(pNode);
+                    break;
+                }
+            }
+
+            if (slotIndices.Count > 5 && slotIndices[5] >= 0 && slotIndices[5] < master.Abilities.Count)
+            {
+                var uniqueAb = master.Abilities[slotIndices[5]];
+                var uniqueNode = CreateNode(uniqueAb, master, 5);
+                EnrichMasterUniqueNode(uniqueNode, uniqueAb, master, withUpgrade);
+                kit.PrimaryAbilities.Add(uniqueNode);
+            }
+
+            for (int slot = 0; slot < slotIndices.Count; slot++)
+            {
+                int abIdx = slotIndices[slot];
+                if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
+                var ab = master.Abilities[abIdx];
+                if (ab is MasterProvisionPassive || slot == 5) continue;
+
+                var sealNode = CreateNode(ab, master, slot);
+                EnrichMasterSealNode(sealNode, ab, master, withUpgrade, withEmpowered);
+                kit.SecondaryAbilities.Add(sealNode);
+            }
+
+            return kit;
+        }
+
+        static CodexAbilityNode CreateNode(Ability ab, Unit unit, int slotIndex, string keyOverride = null, string branchLabel = null, CodexLinkKind linkKind = CodexLinkKind.None)
+        {
+            var vis = AbilityVisual.For(ab, boosted: false);
+            int sealCost = ab is MasterAbilityBase mb ? mb.ManaCost(unit) : 0;
+            float cd = ab is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(unit) : ab.Cooldown;
+            return new CodexAbilityNode
+            {
+                Ability = ab,
+                Visual = vis,
+                SlotIndex = slotIndex,
+                KeyOverride = keyOverride,
+                BranchLabel = branchLabel,
+                LinkKind = linkKind,
+                IsCombo = ab.IsCombo,
+                IsPassive = ab.IsPassive,
+                CombatLevel = ab.EffectiveCombatLevel(unit),
+                DamageKind = ab.DamageKind,
+                CastTime = ab.CastTimeFor(unit),
+                CastCountsUp = ab.CastCountsUp,
+                Cooldown = cd,
+                SealCost = sealCost,
+                RangeHint = ab.RangeHintFor(unit),
+                Title = vis?.Title ?? ab.GetType().Name,
+                Description = vis?.GetDescription(ab, unit) ?? "",
+            };
+        }
+
+        static void EnrichHeroNode(CodexAbilityNode node, Ability ability, Unit unit, bool withRelic)
+        {
+            switch (ability)
+            {
+                case IkkiQ:
+                    node.Tags.Add(new CodexTag("Под F: каст быстрее + сброс блинка", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Под G: −3 с КД умений", CodexTagKind.Combo));
+                    break;
+                case IkkiW:
+                    node.Tags.Add(new CodexTag("Парирование: +1 LVL и разворот", CodexTagKind.Synergy));
+                    break;
+                case IkkiE e when e.Recast != null:
+                {
+                    node.Tags.Add(new CodexTag("Есть рекаст (E → E)", CodexTagKind.Synergy));
+                    var recast = CreateNode(e.Recast, unit, -1, "E → E", "РЕКАСТ · пока метка летит", CodexLinkKind.Recast);
+                    node.Children.Add(recast);
+                    break;
+                }
+                case IkkiR r when r.Dashes != null:
+                {
+                    node.Tags.Add(new CodexTag("Стойка: меняет Q / W / E", CodexTagKind.Synergy));
+                    string[] keys = { "R → Q", "R → W", "R → E" };
+                    string[] labels = { "КНИГА · Q", "КНИГА · W", "КНИГА · E" };
+                    for (int i = 0; i < r.Dashes.Length && i < 3; i++)
+                    {
+                        var dashNode = CreateNode(r.Dashes[i], unit, -1, keys[i], labels[i], CodexLinkKind.StanceForm);
+                        if (i == 0 || i == 2) dashNode.Tags.Add(new CodexTag("Сбрасывает КД Q", CodexTagKind.Synergy));
+                        else dashNode.Tags.Add(new CodexTag("Отражает рывки/снаряды", CodexTagKind.Synergy));
+                        node.Children.Add(dashNode);
+                    }
+                    break;
+                }
+                case IkkiD:
+                    node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Замедляет 1-й вражеский рывок/снаряд", CodexTagKind.Neutral));
+                    break;
+                case IkkiF f:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("1× за раунд", CodexTagKind.OncePerRound));
+                    node.Tags.Add(new CodexTag($"{AttackMoveHint()} — блинк", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Открывает F-F и G", CodexTagKind.Combo));
+                    if (f.Dash != null)
+                    {
+                        var ffNode = CreateNode(f.Dash, unit, -1, "F → F", "РЕКАСТ · требует реликвию, расходует Шуру", CodexLinkKind.Recast);
+                        ffNode.RequiresRelic = true;
+                        ffNode.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                        ffNode.Tags.Add(new CodexTag("Расходует Шуру (F)", CodexTagKind.Synergy));
+                        node.Children.Add(ffNode);
+                    }
+                    break;
+                case IkkiT:
+                    node.Tags.Add(new CodexTag("Реакция на каст врага в радиусе 500", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Обходит защиту", CodexTagKind.Neutral));
+                    break;
+                case IkkiCombo:
+                    node.RequiresRelic = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Требует активную F (Шура)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Q сокращает КД −3 с", CodexTagKind.Synergy));
+                    break;
+                case ZenitsuQ:
+                case ZenitsuW:
+                    node.Tags.Add(new CodexTag("Повторное нажатие — досрочно", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Ставит метки D", CodexTagKind.Synergy));
+                    break;
+                case ZenitsuE:
+                    node.Tags.Add(new CodexTag("Повторное E — досрочно", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Полный заряд взрывает D", CodexTagKind.Synergy));
+                    break;
+                case ZenitsuR:
+                    node.Tags.Add(new CodexTag("Заряд из запаса D", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Повторное R — досрочно", CodexTagKind.Neutral));
+                    break;
+                case ZenitsuT:
+                    node.Tags.Add(new CodexTag("Выбор врага · повторная T — досрочно", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Разные комбо вблизи и издали", CodexTagKind.Synergy));
+                    break;
+                case ZenitsuD:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Активно: 1× за раунд", CodexTagKind.OncePerRound));
+                    node.Tags.Add(new CodexTag("Пассивно: взрыв меток Q/W/E/F/R", CodexTagKind.Synergy));
+                    if (withRelic) node.Tags.Add(new CodexTag("Усилено реликвией (+1.5 заряда)", CodexTagKind.Relic));
+                    break;
+                case ZenitsuF f:
+                    node.RequiresRelic = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Питается от запаса D", CodexTagKind.Synergy));
+                    if (f.RouteQ != null)
+                    {
+                        var rq = CreateNode(f.RouteQ, unit, -1, "F → Q", "МАРШРУТ · добавить точку", CodexLinkKind.RouteCommand);
+                        rq.RequiresRelic = true;
+                        node.Children.Add(rq);
+                    }
+                    if (f.RouteW != null)
+                    {
+                        var rw = CreateNode(f.RouteW, unit, -1, "F → W", "МАРШРУТ · запустить рывок", CodexLinkKind.RouteCommand);
+                        rw.RequiresRelic = true;
+                        node.Children.Add(rw);
+                    }
+                    break;
+                case ZenitsuCombo g:
+                    node.RequiresRelic = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Метки D продлевают полёт", CodexTagKind.Synergy));
+                    if (g.DashAbility != null)
+                    {
+                        var dash = CreateNode(g.DashAbility, unit, -1, "G → Q", "В ПОЛЁТЕ · рывок через арену (колесо — угол)", CodexLinkKind.ComboForm);
+                        dash.RequiresRelic = true;
+                        dash.Tags.Add(new CodexTag("Заменяет Q на время полёта", CodexTagKind.Combo));
+                        node.Children.Add(dash);
+                    }
+                    break;
+                case VespaQ vq:
+                    node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("+Тремор", CodexTagKind.Neutral));
+                    if (vq.Recast != null)
+                    {
+                        var recast = CreateNode(vq.Recast, unit, -1, "Q → Q", $"РЕКАСТ · обратный рывок ({vq.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
+                        node.Children.Add(recast);
+                    }
+                    break;
+                case VespaW vw:
+                    node.Tags.Add(new CodexTag($"До {vw.MaxCharges} зарядов", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Щит при рывке", CodexTagKind.Neutral));
+                    break;
+                case VespaE ve:
+                    node.Tags.Add(new CodexTag("КД сбрасывается после Q / W / T", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Копит стаки (до {ve.HarpoonMaxStacks})", CodexTagKind.Neutral));
+                    if (ve.Stinger != null)
+                    {
+                        var stinger = CreateNode(ve.Stinger, unit, -1, $"E (×{ve.HarpoonMaxStacks})", $"ЗАМЕНА E · при {ve.HarpoonMaxStacks} стаках The Yellow Harpoon", CodexLinkKind.Recast);
+                        stinger.Tags.Add(new CodexTag("Мгновенный Tremor Burst", CodexTagKind.Synergy));
+                        node.Children.Add(stinger);
+                    }
+                    break;
+                case VespaD:
+                    node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Тремор → стан при Tremor Burst", CodexTagKind.Synergy));
+                    break;
+                case VespaT vt:
+                    node.Tags.Add(new CodexTag("Tremor Burst", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
+                    if (vt.ReturnAbility != null)
+                    {
+                        var ret = CreateNode(vt.ReturnAbility, unit, -1, "T → T", "РЕКАСТ · вырвать гарпун", CodexLinkKind.Recast);
+                        ret.Tags.Add(new CodexTag("Tremor Burst + урон по линии", CodexTagKind.Synergy));
+                        node.Children.Add(ret);
+                    }
+                    break;
+            }
+        }
+
+        static void EnrichMasterUniqueNode(CodexAbilityNode node, Ability ability, Unit master, bool withUpgrade)
+        {
+            switch (ability)
+            {
+                case KiritsuguShot:
+                    node.Tags.Add(new CodexTag(withUpgrade ? "Улучшение: пробитие D + засада" : "С улучш.: пробитие D и засада", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Аукцион Чёрного рынка (улучш.)", CodexTagKind.Synergy));
+                    break;
+                case RinBarrage:
+                    node.Tags.Add(new CodexTag(withUpgrade ? "Улучшение: LVL 2 + самоцветы ≤ 350 u" : "С улучш.: LVL 2 + веер самоцветов", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Предмет: Меч Зельретча", CodexTagKind.Relic));
+                    break;
+                case IlyasvielBlessing:
+                    node.Tags.Add(new CodexTag("Работает в стане героя", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag(withUpgrade ? "Улучшение: +25% ур., +35% зар., диспел" : "С улучш.: +урон/заряд + диспел", CodexTagKind.Upgrade));
+                    break;
+                case LenDream dream:
+                {
+                    node.Tags.Add(new CodexTag("Призывает невидимую кошку", CodexTagKind.Neutral));
+                    var catDash = LenCatDash.Of(master);
+                    if (catDash != null)
+                    {
+                        var catNode = CreateNode(catDash, master, -1, AttackMoveHint(), "ПРИКАЗ КОШКЕ · атака кошки", CodexLinkKind.MasterAction);
+                        catNode.CombatLevel = withUpgrade ? dream.SecondDashCombatLevel : dream.CombatLevel;
+                        catNode.DamageKind = DamageKind.Magical;
+                        catNode.RangeHint = withUpgrade ? dream.DashDistance + dream.CarryDistance : dream.DashDistance;
+                        catNode.Description = withUpgrade
+                            ? $"Рывок кошки LVL {dream.CombatLevel} на {dream.DashDistance:0} ({dream.DashAgiMultiplier:0.#} × ЛОВ, стан {dream.DashStunDuration:0.##} с). При попадании — комбо-рывок LVL {dream.SecondDashCombatLevel} ({dream.CarryDistance:0} u) с 3 клонами-ловушками по {dream.CloneAgiMultiplier:0.#} × ЛОВ и подбросом."
+                            : $"Рывок кошки LVL {dream.CombatLevel} на {dream.DashDistance:0} к точке атаки: {dream.DashAgiMultiplier:0.#} × ЛОВ маг. урона и стан {dream.DashStunDuration:0.##} с.";
+                        catNode.Tags.Add(new CodexTag(withUpgrade ? "Улучш.: рывок LVL 2 + 3 ловушки" : "С улучш.: второй рывок + клоны", CodexTagKind.Upgrade));
+                        node.Children.Add(catNode);
+                    }
+                    if (dream.Swap != null)
+                    {
+                        var swapNode = CreateNode(dream.Swap, master, -1, "F → F", "РЕКАСТ F · Улучшение Мастера", CodexLinkKind.MasterUpgrade);
+                        swapNode.RequiresMasterUpgrade = true;
+                        swapNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
+                        swapNode.Tags.Add(new CodexTag("Приманка + телепорт героя", CodexTagKind.Synergy));
+                        node.Children.Add(swapNode);
+                    }
+                    break;
+                }
+            }
+        }
+
+        static void EnrichMasterSealNode(CodexAbilityNode node, Ability ability, Unit master, bool withUpgrade, bool withEmpowered)
+        {
+            if (withEmpowered && ability is MasterAbilityBase mb && mb.IsCommonSeal)
+                node.Tags.Add(new CodexTag("Усиленная печать (−1 стоимость)", CodexTagKind.Synergy));
+
+            switch (ability)
+            {
+                case SealDelayedTeleport q:
+                    if (q.UpgradedQ != null)
+                    {
+                        var heracles = CreateNode(q.UpgradedQ, master, -1, "УЛУЧШ. Q", "ЗАМЕНА Q · Улучшение Мастера", CodexLinkKind.MasterUpgrade);
+                        heracles.RequiresMasterUpgrade = true;
+                        heracles.Tags.Add(new CodexTag("Заменяет Q при Улучшении Мастера", CodexTagKind.Upgrade));
+                        node.Children.Add(heracles);
+                    }
+                    break;
+                case SealShortTeleport:
+                    node.Tags.Add(new CodexTag("Разрешено в стане", CodexTagKind.Synergy));
+                    break;
+                case SealProtection:
+                    node.Tags.Add(new CodexTag("Разрешено в стане", CodexTagKind.Synergy));
+                    break;
+                case ManaRestoreAbility:
+                    node.Tags.Add(new CodexTag("Не ускоряется режимом WTF", CodexTagKind.Passive));
+                    break;
+            }
+        }
+
+        public static List<CodexItemGroup> GetBaseShopGroups()
+        {
+            var groups = new List<CodexItemGroup>
+            {
+                new CodexItemGroup
+                {
+                    Title = "Атака и контроль",
+                    Subtitle = "Общая перезарядка 15 с · 6 зарядов",
+                    Items =
+                    {
+                        CreateItemEntry(ItemId.PigBrick, sharedCd: "Общий КД: 15 с (Кирпичи)"),
+                        CreateItemEntry(ItemId.PigBrickPoint, sharedCd: "Общий КД: 15 с (Кирпичи)"),
+                    },
+                },
+                new CodexItemGroup
+                {
+                    Title = "Защита и мобильность",
+                    Subtitle = "Безопасность в дуэлях и уход из фокуса",
+                    Items =
+                    {
+                        CreateItemEntry(ItemId.GuardCharm),
+                        CreateItemEntry(ItemId.VanishStep, extraTag: new CodexTag("Улучш. Иллия: мгновенный каст", CodexTagKind.Upgrade)),
+                    },
+                },
+                new CodexItemGroup
+                {
+                    Title = "Талисманы реакции",
+                    Subtitle = "Общая перезарядка 20 с · срабатывают при получении > 75 урона",
+                    Items =
+                    {
+                        CreateItemEntry(ItemId.TohsakaTokiomi, sharedCd: "Общий КД: 20 с (Реакция)", extraTag: new CodexTag("Усиливается Стражем реакции", CodexTagKind.Synergy)),
+                        CreateItemEntry(ItemId.Bat, sharedCd: "Общий КД: 20 с (Реакция)", extraTag: new CodexTag("Усиливается Стражем реакции", CodexTagKind.Synergy)),
+                        CreateItemEntry(ItemId.Kawarimi, sharedCd: "Общий КД: 20 с (Реакция)", extraTag: new CodexTag("Усиливается Стражем реакции", CodexTagKind.Synergy)),
+                    },
+                },
+                new CodexItemGroup
+                {
+                    Title = "Обзор и контроль карты",
+                    Subtitle = "Складываются в одну ячейку",
+                    Items =
+                    {
+                        CreateItemEntry(ItemId.WardObserver),
+                        CreateItemEntry(ItemId.WardSentry),
+                    },
+                },
+            };
+            return groups;
+        }
+
+        public static List<CodexItemGroup> GetBlackMarketGroups()
+        {
+            var groups = new List<CodexItemGroup>(3);
+            var tiers = BlackMarketState.TierDefinitions;
+
+            var exclusives = new CodexItemGroup
+            {
+                Title = "Эксклюзивы Чёрного рынка",
+                Subtitle = "Уникальные лоты аукциона Кирицугу (100% цены старта)",
+                Tier = BlackMarketTier.Red,
+            };
+
+            for (int t = 0; t < tiers.Count; t++)
+            {
+                var spec = tiers[t];
+                if (spec.Tier == BlackMarketTier.Red || spec.Tier == BlackMarketTier.Purple)
+                {
+                    for (int i = 0; i < spec.Items.Count; i++)
+                    {
+                        var entry = CreateItemEntry(spec.Items[i], tier: spec.Tier, chance: spec.ChancePercent, priceScale: spec.PriceScale);
+                        entry.Tags.Add(new CodexTag(spec.Tier == BlackMarketTier.Red ? $"Мифический · {spec.ChancePercent}%" : $"Эпический · {spec.ChancePercent}%", CodexTagKind.Combo));
+                        exclusives.Items.Add(entry);
+                    }
+                }
+                else
+                {
+                    int discountPct = Mathf.RoundToInt((1f - spec.PriceScale) * 100f);
+                    var grp = new CodexItemGroup
+                    {
+                        Title = spec.Tier == BlackMarketTier.Blue
+                            ? $"Редкий тир · стартовая скидка −{discountPct}%"
+                            : $"Обычный тир · стартовая скидка −{discountPct}%",
+                        Subtitle = $"Шанс появления лота в аукционе: {spec.ChancePercent}%",
+                        Tier = spec.Tier,
+                    };
+                    for (int i = 0; i < spec.Items.Count; i++)
+                    {
+                        var entry = CreateItemEntry(spec.Items[i], tier: spec.Tier, chance: spec.ChancePercent, priceScale: spec.PriceScale);
+                        entry.Tags.Add(new CodexTag($"Скидка старта −{discountPct}%", CodexTagKind.Synergy));
+                        grp.Items.Add(entry);
+                    }
+                    groups.Add(grp);
+                }
+            }
+
+            groups.Insert(0, exclusives);
+            return groups;
+        }
+
+        public static List<CodexItemEntry> GetRelicItems()
+        {
+            var list = new List<CodexItemEntry>(Loadouts.PlayableHeroes.Count);
+            for (int i = 0; i < Loadouts.PlayableHeroes.Count; i++)
+            {
+                string loadout = Loadouts.PlayableHeroes[i];
+                var id = ItemCatalog.RelicForHero(loadout);
+                if (id == ItemId.None) continue;
+                var heroVis = HeroVisual.For(loadout);
+                var entry = CreateItemEntry(id);
+                entry.Tags.Add(new CodexTag($"Слуга: {heroVis.ShortName}", CodexTagKind.Relic));
+                list.Add(entry);
+            }
+            return list;
+        }
+
+        public static List<CodexItemEntry> GetSpecialItems()
+        {
+            var zelretch = CreateItemEntry(ItemId.ZelretchSword);
+            zelretch.Description =
+                $"Базовый эффект: сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча (КД {ItemCatalog.ZelretchCooldown:0} с).\n" +
+                $"Улучшенная Рин: сбрасывает также Комбо и умения «раз за раунд»; свой КД становится равен сумме сброшенных КД (минимум {ItemCatalog.ZelretchEmptyCooldown:0} с).";
+            zelretch.Tags.Add(new CodexTag($"Мастер: {HeroVisual.For(Loadouts.Rin).ShortName}", CodexTagKind.Upgrade));
+
+            var antiStun = CreateItemEntry(ItemId.HolyGrailAntiStun);
+            antiStun.Tags.Add(new CodexTag("Дар Святого Грааля", CodexTagKind.Relic));
+
+            return new List<CodexItemEntry> { zelretch, antiStun };
+        }
+
+        public static List<CodexGrailBoonEntry> GetGrailBoons()
+        {
+            var list = new List<CodexGrailBoonEntry>(RoundState.GrailBoonCount);
+            for (int boon = 1; boon <= RoundState.GrailBoonCount; boon++)
+            {
+                list.Add(new CodexGrailBoonEntry
+                {
+                    BoonId = boon,
+                    Title = ItemVisual.GrailBoonTitle(boon),
+                    Icon = ItemVisual.GrailBoonIcon(boon),
+                    Description = ItemVisual.GrailBoonDescription(boon),
+                });
+            }
+            return list;
+        }
+
+        static CodexItemEntry CreateItemEntry(ItemId id, string sharedCd = null, BlackMarketTier? tier = null, int chance = 0, float priceScale = 1f, CodexTag? extraTag = null)
+        {
+            int cost = ItemCatalog.Cost(id);
+            int startPrice = tier.HasValue ? (int)MathF.Floor(cost * priceScale) : 0;
+            var entry = new CodexItemEntry
+            {
+                Id = id,
+                Title = ItemVisual.TitleOf(id),
+                Icon = ItemVisual.IconOf(id),
+                Cost = cost,
+                AuctionStartPrice = startPrice,
+                CombatLevel = ItemCatalog.CombatLevelOf(id),
+                InitialCharges = ItemCatalog.InitialCharges(id),
+                Cooldown = ItemCatalog.BaseCooldown(id),
+                CastRange = ItemCatalog.CastRange(id),
+                IsActive = ItemCatalog.IsActive(id),
+                IsRelic = ItemCatalog.IsRelic(id),
+                IsStackable = ItemCatalog.IsStackable(id),
+                SharedCooldownLabel = sharedCd,
+                Tier = tier,
+                TierChancePercent = chance,
+                Description = ItemVisual.DescribeItem(id, null, null) ?? "",
+            };
+
+            if (!string.IsNullOrEmpty(sharedCd))
+                entry.Tags.Add(new CodexTag(sharedCd, CodexTagKind.SharedCooldown));
+            if (entry.IsStackable)
+                entry.Tags.Add(new CodexTag("Складывается в стопку", CodexTagKind.Neutral));
+            if (!entry.IsActive && !entry.IsRelic)
+                entry.Tags.Add(new CodexTag("Пассивный эффект", CodexTagKind.Passive));
+            if (extraTag.HasValue)
+                entry.Tags.Add(extraTag.Value);
+            return entry;
+        }
+
+        static string AttackMoveHint()
+        {
+            string k = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
+            if (string.IsNullOrEmpty(k)) k = "A";
+            return GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal ? $"{k} + ЛКМ" : k;
+        }
+    }
+}

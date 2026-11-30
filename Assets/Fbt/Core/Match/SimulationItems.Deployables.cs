@@ -1,0 +1,262 @@
+using System;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed partial class Simulation
+    {
+        // ── Wards & Melee Ward Attacks (items/wards.lua) ─────────────────────
+
+        void ExecutePlantWard(Unit hero, int slot, ItemId id, Vector2 point)
+        {
+            bool isSentry = id == ItemId.WardSentry;
+            float range = ItemCatalog.CastRange(id);
+            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
+            if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
+
+            ConsumeItemCharge(hero, slot, id, 0f);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)id);
+            if (!IsAuthority) return;
+
+            string loadout = isSentry ? Loadouts.WardSentry : Loadouts.WardObserver;
+            float maxHp = isSentry ? 1f : 2f;
+            float lifetime = isSentry ? ItemCatalog.WardSentryLifetime : ItemCatalog.WardObserverLifetime;
+            float trueSight = isSentry ? ItemCatalog.WardSentryTrueSightRange : 0f;
+
+            var ward = SpawnOrReuseWard(hero, loadout, pos, maxHp);
+            ward.modifiers.Add(new WardModifier
+            {
+                Parent = ward,
+                Caster = hero,
+                Remaining = lifetime,
+                TotalDuration = lifetime,
+                TrueSightRadius = trueSight,
+            });
+        }
+
+        Unit SpawnOrReuseWard(Unit ownerHero, string loadout, Vector2 pos, float maxHp)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Ward && !u.IsAlive && u.Team == ownerHero.Team)
+                {
+                    u.OwnerUnitId = ownerHero.Id;
+                    u.SetLoadout(loadout);
+                    u.MaxHealth = maxHp;
+                    u.Health = maxHp;
+                    u.Position = pos;
+                    u.modifiers.Clear();
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.LastTeleportTick = Tick;
+                    return u;
+                }
+            }
+            var spawned = Spawn(ownerHero.Team, pos, maxHp, 0f, loadout);
+            spawned.Kind = UnitKind.Ward;
+            spawned.OwnerUnitId = ownerHero.Id;
+            spawned.LastTeleportTick = Tick;
+            return spawned;
+        }
+
+        internal bool IsValidAttackTarget(Unit hero, Unit target) =>
+            hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team
+            && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
+
+        Unit FindAttackMoveTarget(Unit hero, Vector2 point)
+        {
+            Unit best = null;
+            float bestDistSq = HeroAttackAcquireRange * HeroAttackAcquireRange;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsValidAttackTarget(hero, u) || !IsVisibleToTeam(u, hero.Team)) continue;
+                var seen = SeenPosition(hero, u);
+                float dPoint = Vector2.DistanceSquared(seen, point);
+                float dSelf = Vector2.DistanceSquared(seen, hero.Position);
+                if (dPoint > bestDistSq && dSelf > WardAttackRange * WardAttackRange) continue;
+                float score = Math.Min(dPoint, dSelf);
+                if (score < bestDistSq)
+                {
+                    bestDistSq = score;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
+        bool IssueAttackTarget(Unit hero, Unit target)
+        {
+            if (Paused || Rounds.InBuyPhase) return false;
+            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
+                return false;
+            CancelDashOnOrder(hero);
+            if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
+                CancelCast(hero, startCooldown: false);
+            else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
+                CancelCast(hero, startCooldown: true);
+            if (!CanAct(hero)) return false;
+            hero.ClearPendingItem();
+
+            if (hero.AttackWardId == target.Id && hero.AttackSwingRemaining > 0f)
+                return true;
+
+            hero.AttackWardId = target.Id;
+            hero.AttackSwingRemaining = 0f;
+            var seen = SeenPosition(hero, target);
+            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
+            {
+                hero.MoveTarget = null;
+                Face(hero, seen - hero.Position, instant: false);
+                TryBeginOrStrikeTarget(hero, target);
+                return true;
+            }
+            if (IssueMove(hero, target.Position))
+            {
+                hero.AttackWardId = target.Id;
+                return true;
+            }
+            return false;
+        }
+
+        bool StepWardAttack(Unit hero, float dt)
+        {
+            var target = GetUnit(hero.AttackWardId);
+            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
+            {
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                return false;
+            }
+            var seen = SeenPosition(hero, target);
+            if (hero.AttackSwingRemaining > 0f)
+            {
+                hero.MoveTarget = null;
+                Face(hero, seen - hero.Position, instant: false);
+                hero.AttackSwingRemaining = Math.Max(0f, hero.AttackSwingRemaining - dt);
+                if (hero.AttackSwingRemaining <= Epsilon)
+                {
+                    hero.AttackSwingRemaining = 0f;
+                    float landRange = WardAttackRange + 60f;
+                    if (Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange)
+                        LandHeroAttack(hero, target);
+                }
+                return true;
+            }
+            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
+            {
+                hero.MoveTarget = null;
+                Face(hero, seen - hero.Position, instant: false);
+                TryBeginOrStrikeTarget(hero, target);
+                return true;
+            }
+            var finalGoal = hero.moveWaypoints.Count > 0
+                ? hero.moveWaypoints[hero.moveWaypoints.Count - 1]
+                : (hero.MoveTarget ?? hero.Position);
+            if (!hero.MoveTarget.HasValue || Vector2.DistanceSquared(finalGoal, target.Position) > 48f * 48f)
+            {
+                if (IssueMove(hero, target.Position) && hero.MoveTarget.HasValue)
+                    hero.AttackWardId = target.Id;
+                else
+                    hero.AttackWardId = -1;
+            }
+            return false;
+        }
+
+        void TryBeginOrStrikeTarget(Unit hero, Unit target)
+        {
+            if (hero.WardAttackCooldown > 0f) return;
+            if (target.Kind == UnitKind.Ward)
+            {
+                TryStrikeWard(hero, target);
+                return;
+            }
+            hero.AttackSwingRemaining = HeroAttackPoint;
+            hero.LastAttackTick = Tick;
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+        }
+
+        void LandHeroAttack(Unit hero, Unit target)
+        {
+            hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (!IsAuthority) return;
+            ApplyDamage(hero, target, hero.Agility, isDirect: true);
+            if (!target.IsAlive)
+                hero.AttackWardId = -1;
+        }
+
+        void TryStrikeWard(Unit hero, Unit ward)
+        {
+            if (hero.WardAttackCooldown > 0f) return;
+            hero.WardAttackCooldown = WardAttackInterval;
+            hero.LastAttackTick = Tick;
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (!IsAuthority) return;
+            ward.Health = Math.Max(0f, ward.Health - 1f);
+            ItemId wardItem = ward.Loadout == Loadouts.WardSentry ? ItemId.WardSentry : ItemId.WardObserver;
+            EmitEvent(ward.Id, SimEventKind.ItemEffect, (int)wardItem, position: ward.Position);
+            if (!ward.IsAlive)
+            {
+                ward.modifiers.Clear();
+                hero.AttackWardId = -1;
+            }
+        }
+
+        // ── Strashilka (items/strashilka.lua) ────────────────────────────────
+
+        void ExecuteStrashilka(Unit hero, int slot, Vector2 point)
+        {
+            float range = ItemCatalog.CastRange(ItemId.Strashilka);
+            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
+            if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
+
+            ConsumeItemCharge(hero, slot, ItemId.Strashilka, 0f);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Strashilka);
+            if (!IsAuthority) return;
+
+            var mine = SpawnOrReuseStrashilkaUnit(hero, Loadouts.StrashilkaMine, pos);
+            Face(mine, new Vector2(0f, -1f), instant: true);
+            StrashilkaMineAbility.Of(mine)?.Arm();
+        }
+
+        internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
+        {
+            if (!IsAuthority || ownerHero == null || victim == null) return;
+            var spawnPos = victim.Position - MasterCore.SafeForward(victim) * StrashilkaHunterAbility.SpawnBehind;
+            var hunter = SpawnOrReuseStrashilkaUnit(ownerHero, Loadouts.StrashilkaHunter, spawnPos);
+            StrashilkaHunterAbility.Of(hunter)?.StartHunt(this, hunter, mine, victim);
+        }
+
+        Unit SpawnOrReuseStrashilkaUnit(Unit ownerHero, string loadout, Vector2 pos)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Summon && !u.IsAlive && u.Team == ownerHero.Team && u.Loadout == loadout)
+                {
+                    u.OwnerUnitId = ownerHero.Id;
+                    u.MaxHealth = 100f;
+                    u.Health = 100f;
+                    u.MoveSpeed = 0f;
+                    u.BaseTimeScale = 1f;
+                    u.Position = pos;
+                    u.modifiers.Clear();
+                    u.Dash = null;
+                    u.Knockback = null;
+                    u.MoveTarget = null;
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.LastTeleportTick = Tick;
+                    for (int a = 0; a < u.abilities.Count; a++) u.abilities[a].ResetSnapshotState();
+                    SyncTimeScales();
+                    return u;
+                }
+            }
+            var spawned = Spawn(ownerHero.Team, pos, 100f, 0f, loadout);
+            spawned.Kind = UnitKind.Summon;
+            spawned.OwnerUnitId = ownerHero.Id;
+            spawned.LastTeleportTick = Tick;
+            return spawned;
+        }
+    }
+}

@@ -12,8 +12,8 @@ namespace Fbt.Core
     {
         const float Sqrt2 = 1.4142135623730951f;
         const float HeuristicWeight = 1.002f;
-        const int SearchLimit = 20000;
-        const int SmoothAhead = 12;
+        const int SearchLimit = 65536;
+        const int SmoothAhead = 16;
 
         static readonly int[] StepDx = { 1, -1, 0, 0, 1, 1, -1, -1 };
         static readonly int[] StepDy = { 0, 0, 1, -1, 1, -1, 1, -1 };
@@ -110,7 +110,7 @@ namespace Fbt.Core
             ushort startComp = grid.ComponentId(clampedStart.X, clampedStart.Y);
             var clampedGoal = grid.ResolveMoveGoal(clampedStart, goalPos, startComp, zone, out bool isExterior);
 
-            if (grid.LineFree(startPos, clampedGoal))
+            if (grid.IsWalkablePoint(startPos.X, startPos.Y) && grid.LineFreeForPath(startPos, clampedGoal))
             {
                 firstTarget = clampedGoal;
                 return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
@@ -238,6 +238,11 @@ namespace Fbt.Core
             }
 
             rawPoints.Clear();
+            var startCenter = grid.CellCenter(startCol, startRow);
+            if (Vector2.DistanceSquared(clampedStart, startCenter) > 1e-4f)
+                rawPoints.Add(startCenter);
+
+            int runStartIndex = rawPoints.Count;
             int prevCol = startCol, prevRow = startRow;
             int lastDc = int.MinValue, lastDr = int.MinValue;
             for (int i = cells.Count - 1; i >= 0; i--)
@@ -247,7 +252,7 @@ namespace Fbt.Core
                 int row = c / width;
                 int dc = col - prevCol;
                 int dr = row - prevRow;
-                if (rawPoints.Count > 0 && dc == lastDc && dr == lastDr)
+                if (rawPoints.Count > runStartIndex && dc == lastDc && dr == lastDr)
                     rawPoints[rawPoints.Count - 1] = grid.CellCenter(col, row);
                 else
                 {
@@ -258,12 +263,12 @@ namespace Fbt.Core
                 prevCol = col;
                 prevRow = row;
             }
-            if (rawPoints.Count > 0)
-            {
-                rawPoints[rawPoints.Count - 1] = best == goal
-                    ? clampedGoal
-                    : grid.ClampPointInCell(best % width, best / width, goalPos);
-            }
+
+            var finalPoint = best == goal
+                ? clampedGoal
+                : grid.ClampPointInCell(best % width, best / width, goalPos);
+            if (rawPoints.Count == 0 || Vector2.DistanceSquared(rawPoints[rawPoints.Count - 1], finalPoint) > 1e-4f)
+                rawPoints.Add(finalPoint);
 
             // Smooth waypoints by line-of-sight lookahead
             smoothed.Clear();
@@ -276,7 +281,7 @@ namespace Fbt.Core
                 int maxProbe = Math.Min(rawPoints.Count - 1, at + SmoothAhead);
                 for (int probe = maxProbe; probe > at; probe--)
                 {
-                    if (grid.LineFree(from, rawPoints[probe]))
+                    if (grid.LineFreeForPath(from, rawPoints[probe]))
                     {
                         far = probe;
                         break;

@@ -111,7 +111,7 @@ their original playback rate.
 - On completion, along Ikki's facing at that moment (not the cursor): every live enemy whose
   origin is within `hit_radius` of his origin and inside `hit_angle` around the facing
   (boundary included) takes agility × `damage_multiplier`. Survivors get a `stun_duration`
-  stun on their own clock and a `knockback_distance` push along the facing over
+  (0.625 s) stun on their own clock and a `knockback_distance` push along the facing over
   `knockback_duration` of Ikki's clock, no lift. The hit ignores defenses.
 - Ikki gets a `duration` frontal defense, LVL = KV CombatLevel (1), arc `defense_angle`,
   deflecting (`ParryKind.Deflect`), and a 0.14 s control lock (WC3 staging: strike at 0.36,
@@ -121,9 +121,7 @@ their original playback rate.
   copy cut it at 0.46 s). ikki_slash at completion with CP0 at Ikki facing his way,
   CP2 = (facing angle in degrees, 0, 0). Camera shake for Ikki's player: WC3 magnitude 10.5
   for 0.3 s.
-- Not ported: Combat Boost (F: cast 0.24 s, rate 1.5, LVL bonus), the combo time slow's
-  cooldown reduction, Len's cast takeover (CustomCastVisual),
-  TargetingPolicy filters, buffered orders during the lock.
+- Not ported: Len's cast takeover (CustomCastVisual).
 
 ### W — guarded dash (`IkkiW`, ikki_w.lua)
 
@@ -137,7 +135,7 @@ their original playback rate.
   hit reach `dash_hit_radius` 150 sideways and `dash_hit_forward_radius` 90 ahead (plus the
   target's hull), front only, `collision_radius` 120 against other dashes, LVL as above.
   It stops on the first enemy touched, at the contact: agility × `damage_multiplier` (3.5),
-  `hit_stun_duration` 1 s stun, `knockback_distance` 75 along the dash over
+  `hit_stun_duration` 0.5 s stun, `knockback_distance` 75 along the dash over
   `knockback_duration`. A defense of its LVL blocks it (stops at contact) or deflects it 90°
   aside. An enemy dash touching it clashes by LVL.
 - Completed or hit (WC3: every dash ends in a strike): a Q-shaped strike at the stop point,
@@ -212,8 +210,9 @@ their original playback rate.
   harmless dash, accelerating from 64 to 182 (147.6 units). It ignores D and sets
   `Unit.IsDirectOnly` so only direct unit-target effects can affect Ikki.
 - Then an attacking dash travels 900 at 4200, with side/forward reach 120 plus hull,
-  front only, base LVL1 without F's bonus. Each enemy is hit once, without stopping,
-  for current AGI times 5 plus 100% of Ikki's current missing HP. No stun or knockback.
+  front only, base LVL 3 without F's bonus (`Simulation.BoostCombatLevel` still applies
+  `Unit.CombatLevelBonus`, e.g. `IlyasvielBlessingModifier`). Each enemy is hit once, without
+  stopping, for current AGI times 10 plus 35% of Ikki's current missing HP. No stun or knockback.
 - Equal/higher defenses block normally; dash clashes and parries use the common system.
   Completion, blocking or a clash freeze the pose for 0.2 seconds. A miss immediately
   costs 35% of current HP (minimum 1) and stuns for 2 seconds; the pose holds for 0.2.
@@ -239,7 +238,8 @@ their original playback rate.
 
 - Instant toggle, no cooldown. Q/W/E become book dashes; R and F stay available. Closing
   preserves movement, a cast or a dash. Opening waits for a cast, dash or recovery lock
-  (up to two queued R toggles); stun rejects either toggle. A manual toggle breaks
+  (up to two queued R toggles); stun still allows opening or closing the book immediately
+  (`Ability.CanUseWhileStunned`, clearing any queued toggles). A manual toggle breaks
   invisibility like any native Dota ability. Death closes the book and clears its queue.
 - E's flying marker survives opening; its recast is inactive while the book is open.
   Closing restores the recast if the marker still flies; expiry does not replace book E.
@@ -258,9 +258,13 @@ their original playback rate.
   spares Ikki. Equal LVL ends W at the end of the collision tick; lower LVL lets it
   continue. Dash collision radius is Dota DashManager's default 120. Throughout W,
   Q/W/E2 area strikes and dash hits skip Ikki; direct damage and stun can still land.
-- Book E: range 800, at 1500 toward the target position seen at cast start, up to 800;
-  stops 64 before the two hulls touch. Clears regular Q's cooldown and closes the
-  book even if already at contact. A successful dash gives 1 s invisibility. No tracking.
+- Book E: cast range 800 validated at `Simulation.SeenPosition`, closing the book and
+  clearing regular Q's cooldown on execution (even if already at contact). Tracks the
+  target's live position during the `1500`-speed dash (`DashState.TargetUnitId`,
+  `DashState.TargetStopDistance`), stopping 64 before contact
+  (`2` × `Simulation.HullRadius` + `IkkiBookDash.StopMargin`) and cancelling tracking on
+  target death, vanish (`Unit.IsHiddenByItem`), `Unit.IsComboProtected`, `800`-unit distance
+  limit, or parry/deflect. A successful dash gives 1 s invisibility.
   Target ids travel through input resend packets; invalid, self, dead, out-of-range
   and invisible enemy targets are rejected before spending cooldown.
 - View: Dota icons; dash clips spell_one / spell_ready / walk at rate 1, stopped at
@@ -480,6 +484,12 @@ their original playback rate.
   ground-cursor preview and `Order` angle by `5°`). From overcharge through flight, every `0.1` s
   spawns `3–4` lightning strikes at `25–100%` of arena radius (`r = 172`, `5 × AGI` magical damage,
   `0.7` s stun; seeded random stream and `ZenitsuCombo.LightningPositions` serialized).
+- From `ThunderComboStage.Overcharge` through combo end, `Ability.GrantsEnemyFogVisionActive` /
+  `Unit.GrantsEnemyFogVision` / `Simulation.HasTeamEnemyFogVision` reveals non-invisible (or
+  true-sighted via `Simulation.HasTrueSight`) enemy units—excluding `UnitKind.Ward` and
+  inactive masters—through fog of war (`Simulation.IsVisibleToTeam`), and `FogOfWarView`
+  stamps unobstructed `320`-unit reveal circles around visible enemies while `UnitViews` always
+  renders own combo lightning strikes even over fogged empty terrain.
 - Hidden Q spends `3` s flight charge once, holds `spell8_reserve` `0.25` s at `1.2×`, blinks
   `0.3` s, then crosses the clipped arena line in `0.75` s via `ZenitsuComboDash` (`LVL 3` with
   full-dash clash floor, `r = 250`, `6 × AGI` magical damage, `2` s stun, D marks) and holds its
@@ -519,6 +529,40 @@ their original playback rate.
   for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath
   and Zenitsu.D. The finisher plays spell17 at 0.75× and either Zenitsu.D.Clear.
   Each burst uses the Dota particle at the victim and one Zenitsu.D.Mark sample.
+
+## Vespa Crabro (`Loadouts.Vespa`, `Assets/Data/Resources/npc/heroes/vespa/vespa.kv.txt`, `vespa_abilities.kv.txt`)
+
+- Base stats from KV: STR `50`, AGI `70`, INT `50`, max HP `2000`, move speed `320`,
+  magical resistance `25%`. Ability damages scale with current AGI as magical damage
+  (`Simulation.ApplyMagicalDamage`). Presentation imports `vespa.vmdl`, `vespa_harpoon.vmdl`,
+  and audio under `Assets/Art/Audio/Resources/Audio/Vespa` with no `.vpcf` particles.
+- **D — The Yellow Harpoon** (`VespaD`): passive. Hitting an enemy with any Vespa ability
+  applies `TremorModifier` stacks (`1` on Q/Q2/W/E/T, `5` on E2) up to `10` stacks for
+  `9` s (refreshed on stack gain, basic-dispellable). `VespaD.TriggerTremorBurst` consumes
+  all active `TremorModifier` stacks on the target to stun for `0.2` s per stack (max `2.0` s).
+- **Q — Chaincleave / Double Chaincleave** (`VespaQ`, `VespaQRecast`): `0.1` s cast, `6` s
+  cooldown starting on Q1, LVL 1 `800`-unit `DashTerrainMode.Stop` dash (`3200` speed) damaging all enemies
+  in line (`2.5 × AGI`) and applying `+1` Tremor; opens a `3` s recast window. Q2 is instant
+  and dashes `800` in the exact opposite direction (`-VespaQ.SavedDirection`) regardless of cursor.
+- **W — High Speed Movement** (`VespaW`): instant (`0` s cast), `0.5` s cooldown, `4` charges
+  (`4` s recharge per charge, also ticks while dead). Dashes up to `375` over `0.3` s under a
+  `360°` LVL 1 `DefenseModifier` (`ParryKind.None`, removed when the dash finishes), then
+  `0.1` s later thrusts the closest enemy within `450` (LVL 1, `2.0 × AGI` + `1` Tremor;
+  no root or control lock; stun cancels the delayed strike).
+- **E — Flashburst Blade / Yellow Apic Stinger** (`VespaE`, `VespaEStinger`): `0.1` s castpoint,
+  `4` s cooldown (reset via `VespaE.ResetCooldown` whenever `VespaQ`, `VespaQRecast`,
+  `VespaW`, or `VespaT` executes). Strikes a `220°` wide frontal arc (`360` radius, LVL 1,
+  `2.2 × AGI` + `1` Tremor), nudges Vespa `90` forward, and grants `1` `YellowHarpoonModifier` stack (`3` s, refreshed).
+  At `3` stacks, `VespaE` swaps to `VespaEStinger` (`0.5` s prep consuming stacks and granting
+  a `360°` LVL 2 shield, followed by a `600`-unit LVL 3 piercing dash dealing `4.5 × AGI`,
+  applying `5` Tremor, and immediately calling `VespaD.TriggerTremorBurst`).
+- **T — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `20` s
+  cooldown, LVL 2 projectile up to `1000` (`3.0 × AGI` + `1` Tremor + immediate
+  `VespaD.TriggerTremorBurst`). Missing vanishes back to `VespaHarpoonState.InHand`; hitting
+  impales the target for `5` s (`VespaT.HasTargetMark`, swapping to `VespaTReturn`). Recasting
+  within `2000` rips the harpoon out (dealing `3.5 × AGI`, `+1` Tremor, and `VespaD.TriggerTremorBurst` on
+  the impaled victim) and homes back to Vespa damaging all enemies along the return line
+  (`3.5 × AGI` + `1` Tremor). Expiring after `5` s returns harmlessly with no damage or burst.
 
 ## Masters and Command Seals
 

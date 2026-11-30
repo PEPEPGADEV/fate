@@ -14,6 +14,7 @@ namespace Fbt.View
         Parry,
         Pierce,
         Clash,
+        TremorBurst,
     }
 
     public readonly struct CombatCallout
@@ -126,6 +127,8 @@ namespace Fbt.View
         [SerializeField] GameNet net;
         [SerializeField] GameObject unitModel;
         [SerializeField] GameObject zenitsuModel;
+        [SerializeField] GameObject vespaModel;
+        [SerializeField] GameObject vespaHarpoonModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -268,18 +271,26 @@ namespace Fbt.View
             return found != null ? found : unitModel;
         }
 
+        GameObject ResolveHeroPrefab(string loadout) => loadout switch
+        {
+            Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
+            Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
+            _ => unitModel,
+        };
+
         GameObject ResolveModelPrefab(Simulation world, Unit unit)
         {
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
+                Loadouts.Zenitsu => ResolveHeroPrefab(Loadouts.Zenitsu),
+                Loadouts.Vespa => ResolveHeroPrefab(Loadouts.Vespa),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
                 Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
-                Loadouts.HeroDecoy => world?.GetHero(unit)?.Loadout == Loadouts.Zenitsu && zenitsuModel != null ? zenitsuModel : unitModel,
+                Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
@@ -516,9 +527,7 @@ namespace Fbt.View
                 if (!worldPaused && unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
-                    bool snapTurn = unit.Kind != UnitKind.Hero
-                        || (unit.Dash is DashState route && route.AbilityIndex >= 0 && unit.Abilities[route.AbilityIndex] is ZenitsuW)
-                        || ZenitsuR.Of(unit)?.Sequencing == true || ZenitsuT.Of(unit)?.Sequencing == true;
+                    bool snapTurn = unit.Kind != UnitKind.Hero || NeedsHeroSnapTurn(unit);
                     var prevRot = e.Transform.rotation;
                     var nextRot = snapTurn ? rotation
                         : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * frameDt * unit.TimeScale);
@@ -564,9 +573,9 @@ namespace Fbt.View
                     if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null)
                     {
                         e.AttackAnimToggle = !e.AttackAnimToggle;
-                        string clip = e.AttackAnimToggle ? "attack_1" : "attack_2";
-                        if (e.Animation[clip] == null) clip = "attack_1";
-                        if (e.Animation[clip] != null)
+                        string rawAttackClip = e.AttackAnimToggle ? "attack_1" : "attack_2";
+                        string clip = ResolveClip(e.Animation, rawAttackClip) ?? ResolveClip(e.Animation, "attack_1");
+                        if (clip != null)
                         {
                             e.ActionBaseRate = 1.25f;
                             e.ActionRemaining = 0.65f;
@@ -576,7 +585,8 @@ namespace Fbt.View
                     }
                 }
                 if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
-                    && (e.Clip == "attack_1" || e.Clip == "attack_2"))
+                    && (e.Clip == "attack_1" || e.Clip == "attack_2"
+                        || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
                 ShowItemVisuals(e, drawnWorld, unit, hidden);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
@@ -592,6 +602,7 @@ namespace Fbt.View
                 ShowZenitsuR(e, unit, usePredicted, hidden);
                 ShowZenitsuT(e, unit, usePredicted, hidden);
                 zenitsuActing |= ShowZenitsuCombo(e, unit, usePredicted, hidden, ownHeroUnit);
+                ShowVespa(e, drawnWorld, unit, usePredicted, localOwned, hidden, ownUnit);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
@@ -602,7 +613,7 @@ namespace Fbt.View
                     && (e.ActionRemaining > 0f || PlayOut(e, unit));
                 if (clipActing && e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining)
                     && e.Clip != null && e.Animation != null && e.Animation[e.Clip] != null)
-                    e.Animation[e.Clip].speed = e.ActionBaseRate * unit.TimeScale;
+                    e.Animation[e.Clip].speed = ResolveActionClipSpeed(e, unit);
                 bool acting = (unit.IsAlive && !downedMaster && specialActing) || clipActing;
                 bool stopHiddenIdle = hidden
                     && (e.ParticleModel == null || !VfxPlayer.HasBoundModelEffect(e.ParticleModel))
@@ -614,10 +625,12 @@ namespace Fbt.View
                     else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
                     {
                         float idleRate = !unit.IsAlive || downedMaster ? drawnWorld.GlobalTimeScale : unit.TimeScale;
-                        Play(e, (!unit.IsAlive || downedMaster) ? "death"
+                        float walkMult = 1f;
+                        string clip = (!unit.IsAlive || downedMaster) ? "death"
                             : unit.Dash != null ? "spell_one"
-                            : !unit.IsStunned && unitSpeed > RunThreshold ? "walk"
-                            : "stand", idleRate, idleRate);
+                            : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(unit, e.Animation, out walkMult)
+                            : "stand";
+                        Play(e, clip, idleRate * walkMult, idleRate);
                     }
                     else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)
                     {

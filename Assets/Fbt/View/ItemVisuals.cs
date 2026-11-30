@@ -111,7 +111,7 @@ namespace Fbt.View
                     bool fast = world?.GetMaster(hero) is Unit m && m.Loadout == Loadouts.Ilyasviel && m.MasterUpgraded;
                     return fast
                         ? $"Улучшенная Илия: мгновенно скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с)."
-                        : $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с, затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
+                        : $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с (сбивается оглушением), затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
                 }
                 case ItemId.TohsakaTokiomi:
                     return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и оглушает врагов в радиусе {ItemCatalog.TohsakaRadius:0} u на {ItemCatalog.TohsakaStunDuration:0.#} с.";

@@ -711,3 +711,78 @@ entry. Read before re-opening a settled question.
     (`Simulation.SellItem`, `MatchActionKind.SellItem`), and allow `Simulation.DiscardItem`
     (`MatchActionKind.DiscardItem`, Shift+RMB / drag-to-shop in `HeroPanel`) to free droppable
     slots while protecting soulbound items.
+- 2026-11-30 — Item UX, stun interaction & shop consolidation (`SimulationItems.cs`,
+  `SimulationItems.Deployables.cs`, `SimulationMatch.cs`, `VanishStepModifier`, `IkkiR`,
+  `RoundState`):
+  - **Pre-cast item turn**: non-immediate targeted items (`!ItemCatalog.IsImmediate`) store a
+    snapshotted `Unit.PendingItemSlot` and turn toward the target (`Simulation.ItemCastTurnToleranceCos`,
+    `0.98f` ≈ 11.5°) before spending charges, starting cooldowns, or breaking invisibility;
+    move/stop/cast/attack/stun cancel the turn cleanly.
+  - **VanishStep stun cancel**: `VanishStepModifier` ends immediately without blink or hide if
+    stunned during its `0.5 s` fade delay (`AntiStunModifier` still prevents the stun).
+  - **Partial stack merging**: `Simulation.SwapItemSlots` and
+    `Simulation.TransferStashToInventory` combine matching partial consumable stacks up to
+    `ItemCatalog.MaxStackCharges` while preserving full-stack swaps/refund grace and max
+    cooldown.
+  - **Spellbooks usable while stunned & Base-shop Relics**: `Ability.CanUseWhileStunned` lets
+    `IkkiR` open/close during stun (book dashes stay blocked), and hero relics are purchased
+    at `Simulation.IsInBaseShop` after removing the separate Secret Shop zone (`MapMetadata`,
+    `HudMinimap`, `GameHud`).
+- 2026-11-30 — Hero balance & visibility updates (`IkkiBookDash`, `IkkiFF`, `IkkiQ`, `IkkiW`,
+  `ZenitsuCombo`, `FogOfWarView`, `UnitViews`):
+  - **Ikki R-E target tracking (`DashState.TargetUnitId`, `DashState.TargetStopDistance`)**:
+    validate target cast range at `Simulation.SeenPosition` and close the book / reset `IkkiQ`
+    cooldown on cast, then home onto the target's live position during the `800`-unit dash,
+    stopping `64` units before contact (`2` × `Simulation.HullRadius` + `IkkiBookDash.StopMargin`)
+    and cancelling tracking on target death, `Unit.IsHiddenByItem`, `Unit.IsComboProtected`,
+    distance limit, or parry/deflect. (Rejected: fixed-point dash toward cast-time
+    `Simulation.SeenPosition` without live tracking.)
+  - **Ikki F-F LVL 3 & damage rebalance (`IkkiFF`)**: raise base `IkkiFF.CombatLevel` to LVL 3
+    (still omitting `CombatBoostModifier`'s `+1` LVL bonus while retaining
+    `Simulation.BoostCombatLevel` / `Unit.CombatLevelBonus`) and rebalance strike damage to
+    `10 × AGI + 35%` missing HP (from LVL 1, `5 × AGI + 100%` missing HP). (Rejected: applying
+    F's `+1` LVL bonus to F-F.)
+  - **Ikki Q/W stun durations (`IkkiQ`, `IkkiW`)**: halve stuns to `0.625 s` on `IkkiQ`
+    (`stun_duration`, down from `1.25 s`) and `0.5 s` on `IkkiW` (`hit_stun_duration`, down from
+    `1 s`).
+  - **Zenitsu G enemy fog reveal (`Ability.GrantsEnemyFogVisionActive`,
+    `Unit.GrantsEnemyFogVision`, `Simulation.HasTeamEnemyFogVision`)**: from
+    `ThunderComboStage.Overcharge` through combo end, reveal living non-invisible (or
+    `Simulation.HasTrueSight`-revealed) enemy units excluding `UnitKind.Ward` and inactive
+    masters through `Simulation.IsVisibleToTeam`, stamp unobstructed `320`-unit circles in
+    `FogOfWarView` (`MapNavGrid.StampCircleMask`), and always draw own combo arena lightning
+    strikes in `UnitViews` even over fogged terrain. (Rejected: revealing wards, parked/downed
+    masters, or unrevealed invisible enemies; hiding own lightning strikes in fog.)
+- 2026-11-30 — Exact analytical DDA `MapNavGrid.TraceSegment`, guaranteed-walkable
+  `NavPathfinder` smoothing & `Simulation` move/hull recovery (`MapNavGrid`,
+  `NavPathfinder`, `Simulation`, `SimulationOrders.cs`, `MapNavigationTests`,
+  `CombatSystemsTests`):
+  - Replace `16`-unit discrete step sampling in `MapNavGrid.TraceSegment` (which tunneled
+    past `MapNavGrid.WallMargin` convex corner circles and disagreed with per-tick
+    movement) with exact 2D grid DDA + analytical slab/corner-circle clipping and a buffered
+    path-smoothing query, keeping `MapNavGrid.ClampPointInCell` strictly inside open cell
+    borders.
+  - Preserve start and goal cell centers during `NavPathfinder` collinear collapsing and
+    smoothing, raise the A* search node cap to `65536` (`> 24352` Fuyuki arena cells), and
+    replace destructive mid-path waypoint skipping in `Simulation` with automatic repathing,
+    best-axis plus angled corner sliding, and tangent sliding around stationary solid hulls
+    while stopping cleanly when clicking directly onto an occupied hull. (Rejected: shrinking
+    `MapNavGrid.WallMargin` or increasing discrete ray sample counts.)
+- 2026-11-30 — Vespa Crabro hero port (`Loadouts.Vespa`, `Vespa.cs`, `VespaET.cs`,
+  `UnitViews.Vespa.cs`, `AbilityVisuals.Vespa.cs`, `VmdlModel.cs`):
+  - **Agility-scaled magical damage & Tremor lifecycle**: scale all Vespa skill damages from
+    AGI (`70`) as magical damage (`Simulation.ApplyMagicalDamage`, mitigated by target
+    `Unit.MagicResistance`), cap `TremorModifier` at `10` stacks with `9` s refreshed
+    duration, and consume stacks on `VespaD.TriggerTremorBurst` (`0.2` s stun/stack, max `2` s).
+    (Rejected: fixed flat damages, unconsumed infinite stacks.)
+  - **Q2 opposite direction, E reset scope, E2 prep & T miss behavior**: `VespaQRecast` is
+    instant and dashes along `-VespaQ.SavedDirection` ignoring cursor aim while Q1's `6` s
+    cooldown ticks from Q1; `VespaE.ResetCooldown` triggers on `VespaQ`, `VespaQRecast`,
+    `VespaW`, and `VespaT` (not `VespaTReturn`); `VespaEStinger` uses a `0.5` s prep with LVL 2
+    `DefenseModifier` before its LVL 3 piercing `600`-unit dash; `VespaT` vanishes on miss,
+    impales on hit up to `5` s, and homes back harmlessly on expiry.
+  - **VmdlModel secondary mesh fix & Unity-authored VFX boundary**: update `VmdlModel.Parse`
+    so secondary `exclude_by_default = false` RenderMeshFile entries (`lancer_no_gb`) do not
+    populate `VmdlModel.HiddenNodes` and strip Mesh_harpoon; import only models/clips/audio
+    without `.vpcf` files (user authors VFX in Unity) and leave all HUD/UI files untouched for
+    parallel UI work.

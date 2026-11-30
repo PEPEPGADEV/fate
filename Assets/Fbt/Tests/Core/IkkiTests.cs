@@ -45,6 +45,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3.5f, q.Cooldown, 1e-6f);
             Assert.AreEqual(260f, q.HitRadius);
             Assert.AreEqual(230f, q.HitAngle);
+            Assert.AreEqual(0.625f, q.StunDuration, 1e-6f);
             Assert.AreEqual(65f, sim.GetUnit(0).Agility);
         }
 
@@ -68,6 +69,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, behind.Health);
             Assert.AreEqual(2000f, far.Health);
             Assert.IsTrue(front.IsStunned);
+            Assert.AreEqual(0.625f - Simulation.TickDt, front.MaxStunRemaining, 1e-4f);
             Assert.AreEqual(3.5f, q.CooldownRemaining, 1e-3f);
             Assert.AreEqual(0, ikki.LastExecuteAbility);
             Assert.AreEqual(sim.Tick, ikki.LastExecuteTick);
@@ -269,7 +271,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2551.5f, w.DashSpeed);
             Assert.AreEqual(650f, w.DashDistance);
             Assert.AreEqual((150f, 90f, 120f), (w.DashHitRadius, w.DashForwardRadius, w.CollisionRadius));
-            Assert.AreEqual((260f, 230f, 3.5f, 1f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
+            Assert.AreEqual((260f, 230f, 3.5f, 0.5f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
         }
 
         [Test]
@@ -355,6 +357,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd, "200 ahead of the end: beyond the dash's reach");
             Assert.AreEqual(2000f - WDamage, ahead.Health, 1e-3f, "Q's 260 sector at the stop point");
             Assert.IsTrue(ahead.IsStunned);
+            Assert.AreEqual(0.5f, ahead.MaxStunRemaining, 1e-4f);
             var defense = (DefenseModifier)ikki.Modifiers.Single(m => m is DefenseModifier);
             Assert.AreEqual((1, 230f, ParryKind.Deflect), (defense.Level, defense.Angle, defense.Parry), "Q's frontal defense");
             Assert.AreEqual(IkkiW.PostCastLock, ikki.LockRemaining, 1e-6f);

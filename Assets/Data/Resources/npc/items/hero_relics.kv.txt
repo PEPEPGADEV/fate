@@ -1,13 +1,12 @@
 "DOTAAbilities"
 {
-	// Secret-shop token: FateGameMode:ExchangeRelicToken (inventory_policy.lua) swaps it for the buyer's relic.
+	// Base-shop token: FateGameMode:ExchangeRelicToken (inventory_policy.lua) swaps it for the buyer's relic.
 	"item_hero_relic"
 	{
 		"BaseClass" "item_datadriven"
 		"AbilityTextureName" "item_ultimate_scepter"
 		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
 		"ItemCost" "10000"
-		"SecretShop" "1"
 		"ItemShopTags" "hard_to_tag"
 		"ItemQuality" "artifact"
 	}

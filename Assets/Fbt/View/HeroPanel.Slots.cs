@@ -52,6 +52,15 @@ namespace Fbt.View
 
             float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
             float cdTotal = ability is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(inspectedFogged ? null : unit) : ability.Cooldown;
+            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable)
+            {
+                var (chargeRem, chargeTotal) = ability.ChargeCooldown;
+                if (chargeRem > 0f && chargeTotal > 0f)
+                {
+                    remaining = chargeRem;
+                    cdTotal = chargeTotal;
+                }
+            }
             float cdFraction = cdTotal > 0f ? remaining / cdTotal : 0f;
             float castFraction = casting ? ability.CastFraction(unit) : -1f;
             float activeWindow = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out _);

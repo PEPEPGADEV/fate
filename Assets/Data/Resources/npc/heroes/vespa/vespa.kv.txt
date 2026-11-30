@@ -1,0 +1,33 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Vespa Crabro
+	// Q = Chaincleave / Double Chaincleave, W = High Speed Movement (4 charges), E = Flashburst Blade / Yellow Apic Stinger,
+	// D = The Yellow Harpoon (passive Tremor / Tremor Burst), T = Harpoon Impalement
+	//=================================================================================================================
+	"npc_dota_hero_vespa_template"
+	{
+		"override_hero"				"npc_dota_hero_phantom_lancer"
+		"Model"						"models/other/box/invinsible.vmdl"
+		"TrueModel"					"models/cu_chulain/vespa.vmdl"
+		"Ability1"					"vespa_q"
+		"Ability2"					"vespa_w"
+		"Ability3"					"vespa_e"
+		"Ability4"					"vespa_d_passive"
+		"Ability5"					"vespa_t"
+		"AttributeBaseStrength"		"50"
+		"AttributeBaseAgility"		"70"
+		"AttributeBaseIntelligence"	"50"
+		"AttributeStrengthGain"		"0"
+		"AttributeAgilityGain"		"0"
+		"AttributeIntelligenceGain"	"0"
+		"StatusMana"				"0"
+		"StatusManaRegen"			"0"
+		"StatusHealth"				"2000"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"320"
+		"AttackCapabilities"		"DOTA_UNIT_CAP_MELEE_ATTACK"
+		"AttackRange"				"150"
+	}
+}

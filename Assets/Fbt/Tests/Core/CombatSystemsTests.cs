@@ -168,6 +168,31 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void HullCollision_HeadOnWalkingHeroSlidesAroundStationaryHero()
+        {
+            var a = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var b = sim.Spawn(1, new Vector2(120f, 0f), 2000f, 350f, Loadouts.Ikki);
+
+            var pastGoal = new Vector2(300f, 0f);
+            Assert.IsTrue(sim.Apply(a, Order.Move(pastGoal)));
+            for (int i = 0; i < TestTime.Ticks(2.5) && a.MoveTarget.HasValue; i++)
+            {
+                sim.Step();
+                Assert.GreaterOrEqual(Vector2.Distance(a.Position, b.Position), Simulation.HullRadius * 2f - 0.5f);
+            }
+            Assert.IsNull(a.MoveTarget);
+            Assert.LessOrEqual(Vector2.Distance(a.Position, pastGoal), 2f, "dead-center blocked walker must slide tangentially around stationary unit");
+
+            // Clicking directly onto b's occupied position stops cleanly beside b without vibrating.
+            var a2 = sim.Spawn(0, new Vector2(0f, 200f), 2000f, 350f, Loadouts.Ikki);
+            var b2 = sim.Spawn(1, new Vector2(120f, 200f), 2000f, 350f, Loadouts.Ikki);
+            Assert.IsTrue(sim.Apply(a2, Order.Move(b2.Position)));
+            for (int i = 0; i < TestTime.Ticks(1.5) && a2.MoveTarget.HasValue; i++) sim.Step();
+            Assert.IsNull(a2.MoveTarget);
+            Assert.GreaterOrEqual(Vector2.Distance(a2.Position, b2.Position), Simulation.HullRadius * 2f - 0.5f);
+        }
+
+        [Test]
         public void FindClearSpace_SettlesTeleportAndDashEndOutOfUnitHull_ButKeepsFreeSpots()
         {
             var a = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);

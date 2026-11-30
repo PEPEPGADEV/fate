@@ -38,6 +38,9 @@ namespace Fbt.View
 
         public string Clip;
         public float Rate = 1f;
+        /// <summary>Freezes the cast clip during [CastFreezeAt, CastFreezeAt + CastFreezeDuration) seconds of the castpoint.</summary>
+        public float CastFreezeAt = -1f;
+        public float CastFreezeDuration;
         /// <summary>Seconds (caster's clock) the clip keeps playing after the cast completes.</summary>
         public float Tail;
         /// <summary>
@@ -63,6 +66,10 @@ namespace Fbt.View
         public string DashClip;
         public float DashRate = 1f;
         public float DashFreezeAt = -1f;
+        /// <summary>When DashClip == Clip, continue from current cast time instead of restarting at 0.</summary>
+        public bool DashContinuesClip;
+        /// <summary>Minimum clip time (seconds) when the dash phase starts (negative: unchanged).</summary>
+        public float DashMinStartTime = -1f;
         /// <summary>After a dash that completed or hit: clip rate during the recovery lock, then PlayOutRate.</summary>
         public float RecoveryRate = 1f;
         public float RecoveryLock;
@@ -159,6 +166,14 @@ namespace Fbt.View
                 Core.ZenitsuF _ => ZenitsuF,
                 ZenitsuRouteOrder route => route.IsRelease ? ZenitsuRouteW : ZenitsuRouteQ,
                 Core.ZenitsuD _ => ZenitsuD,
+                Core.VespaQ _ => VespaQ,
+                Core.VespaQRecast _ => VespaQRecast,
+                Core.VespaW _ => VespaW,
+                Core.VespaE _ => VespaE,
+                Core.VespaEStinger _ => VespaEStinger,
+                Core.VespaD _ => VespaD,
+                Core.VespaT _ => VespaT,
+                Core.VespaTReturn _ => VespaTReturn,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,

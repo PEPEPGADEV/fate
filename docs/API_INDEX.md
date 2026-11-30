@@ -10,8 +10,10 @@ Verified against code by `DocsFreshnessTests.ApiIndex_IsUpToDate`.
 bool AimOnHudClick { get; }
 float AreaHint { get; }
 int BaseCombatLevel { get; }
+bool CanUseWhileStunned { get; }
 bool CastCountsUp { get; }
 bool CenterRangeOnOwnerHero { get; }
+ValueTuple<float, float> ChargeCooldown { get; }
 DamageKind DamageKind { get; }
 bool IsCombo { get; }
 bool IsPassive { get; }
@@ -44,6 +46,7 @@ bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 const float AuctionDuration = 30f
 const int BidStep = 250
 const int MaxLots = 8
+static IReadOnlyList<BlackMarketTierInfo> TierDefinitions { get; }
 static bool IsLotItem(ItemId item)
 IReadOnlyList<BlackMarketLot> Lots { get; }
 ```
@@ -157,6 +160,7 @@ static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
 static bool IsRelic(ItemId id)
 static bool IsSellable(ItemId id)
 static bool IsStackable(ItemId id)
+static byte MaxStackCharges(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
 static ItemTargetKind TargetKindOf(ItemId id)
@@ -177,6 +181,8 @@ const string Proto = "proto"
 const string Rin = "rin"
 const string StrashilkaHunter = "strashilka_hunter"
 const string StrashilkaMine = "strashilka_mine"
+const string Vespa = "vespa"
+const string VespaHero = "npc_dota_hero_vespa_template"
 const string WardObserver = "ward_observer"
 const string WardSentry = "ward_sentry"
 const string Zenitsu = "zenitsu"
@@ -293,7 +299,6 @@ const float GrailStatBonus = 25f
 const float RoundDuration = 120f
 const int RoundGold = 2500
 const int RoundWinTarget = 12
-const float SecretShopRadius = 600f
 const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 15f
 bool InBuyPhase { get; }
@@ -312,6 +317,7 @@ const float HeroAttackInterval = 1.5f
 const float HeroAttackPoint = 0.35f
 const float HeroVisionRange = 1800f
 const float HullRadius = 24f
+const float ItemCastTurnToleranceCos = 0.98f
 const float MasterVisionRange = 1200f
 const int MaxEvents = 64
 const int MaxRewindTicks = 12
@@ -361,12 +367,12 @@ Unit GetUnit(int id)
 bool GiveBlackMarketLot(Unit hero, ItemId item)
 bool GiveHeroRelic(Unit hero)
 bool HasLenOrderCancel(Unit unit)
+bool HasTeamEnemyFogVision(int viewerTeam)
 bool HasTeamSight(Vector2 point, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
 bool HasUnitCollision(Unit unit)
 float Heal(Unit target, float amount)
 bool IsInBaseShop(Unit hero)
-bool IsInSecretShop(Unit hero)
 bool IsSlotVisible(Unit unit, int abilityIndex)
 bool IsVisibleToTeam(Unit target, int viewerTeam)
 bool IssueAttackMove(Unit unit, Vector2 point)
@@ -398,7 +404,7 @@ Unit SpawnMaster(Unit hero, string masterLoadout)
 bool SpendHolyGrailShard(Unit hero, int boon)
 void StartBlackMarketAuction()
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
-void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, Vector2? secretShopPos = null, bool startRoundImmediately = true, float buyTime = 0f)
+void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f)
 void StartRound()
 void Step()
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
@@ -435,7 +441,9 @@ IReadOnlyList<Order> BufferedOrders { get; }
 int CombatLevelBonus { get; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
+bool GrantsEnemyFogVision { get; }
 bool HasBlackMarketGuard { get; }
+bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float Intelligence { get; }
