@@ -889,6 +889,7 @@ static Vector3 ToUnity(Vector3 s)
 ```csharp
 bool IsAlive { get; }
 float Scale { get; set; }
+void BreakRibbons()
 void Destroy()
 void SetBoneAttachmentControlPoint(int index, Vector3 position, Quaternion rotation)
 void SetControlPoint(int index, Vector3 position, Quaternion rotation)
@@ -938,6 +939,7 @@ int RibbonEmitterCount { get; }
 string ActiveSequenceName { get; }
 int LiveParticleCount { get; }
 float Scale { get; set; }
+void BreakRibbons()
 void EndCap()
 void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
 void Reset(int seed)

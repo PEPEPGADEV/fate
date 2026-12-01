@@ -39,6 +39,7 @@ namespace Fbt.View
 
             public bool Emitting;
             public float TimeScale = 1f;
+            public Action<BladeRibbon> BeforeStep;
             public bool IsAlive => !Destroyed;
 
             internal BladeRibbon(Wc3RibbonTrail trail, Transform bladeBase, Transform bladeTip, float baseLerp, float tipLerp)
@@ -110,6 +111,16 @@ namespace Fbt.View
             return ribbon;
         }
 
+        void SweepDestroyedWc3Ribbons()
+        {
+            for (int i = bladeRibbons.Count - 1; i >= 0; i--)
+            {
+                var r = bladeRibbons[i];
+                if (r.Destroyed || r.Base == null || r.Tip == null)
+                    bladeRibbons.RemoveAt(i);
+            }
+        }
+
         void StepWc3Ribbons(float dt)
         {
             for (int i = bladeRibbons.Count - 1; i >= 0; i--)
@@ -120,6 +131,7 @@ namespace Fbt.View
                     bladeRibbons.RemoveAt(i);
                     continue;
                 }
+                r.BeforeStep?.Invoke(r);
                 Vector3 rawBase = r.Base.position;
                 Vector3 rawTip = r.Tip.position;
                 Vector3 span = rawTip - rawBase;
@@ -144,6 +156,7 @@ namespace Fbt.View
             if (bladeRibbons.Count == 0) return;
             EnsureWc3Shader();
             if (wc3Shader == null) return;
+            wc3Draws.Clear();
             for (int i = 0; i < bladeRibbons.Count; i++)
             {
                 var r = bladeRibbons[i];
@@ -155,10 +168,9 @@ namespace Fbt.View
                     var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
                     if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
                 }
-                wc3Draws.Clear();
                 r.Trail.Fill(1f, ref batch.Wc3Vertices.Items, ref batch.Wc3Vertices.Count, wc3Draws);
-                for (int d = 0; d < wc3Draws.Count; d++) EmitWc3Command(batch, wc3Draws[d]);
             }
+            EmitSortedWc3Draws(batch);
         }
 
         void PrecacheWc3(string path, int count)
@@ -258,6 +270,11 @@ namespace Fbt.View
             if (wc3Shader == null) return;
             wc3Draws.Clear();
             mdx.Fill(in view, alpha, ref batch.Wc3Vertices.Items, ref batch.Wc3Vertices.Count, wc3Draws);
+            EmitSortedWc3Draws(batch);
+        }
+
+        void EmitSortedWc3Draws(CameraBatch batch)
+        {
             int cmdCount = wc3Draws.Count;
             if (cmdCount == 0) return;
 

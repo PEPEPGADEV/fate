@@ -158,7 +158,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   (`ParticleSystemDefinition`, `ParticleSystem.Step`, `Functions`, initializers, operators, model
   attachments, force generators, `SpriteCard`, `RenderModels`, `RenderProjected`,
   `RenderDeferredLight`, `RenderSound`, and Ribbons.cs) plus classic WC3 `.mdx` runtime in
-  `Assets/Fbt/Vfx/Wc3` (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`, `Wc3RibbonTrail`).
+  `Assets/Fbt/Vfx/Wc3` (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`, `Wc3RibbonStrip.cs`, `Wc3RibbonTrail`).
 - **Unity Scene & Importers**: `VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`,
   `VfxPlayer.Workers.cs`, `VfxPlayer.Projected.cs`, `VfxPlayer.Wc3.cs`) pools, steps in parallel,
   culls, and uploads Source 2 and WC3 buffers to `VfxRenderFeature`

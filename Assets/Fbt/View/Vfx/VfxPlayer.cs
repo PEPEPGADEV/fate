@@ -126,6 +126,11 @@ namespace Fbt.View
                 else System.EndCap();
             }
 
+            public void BreakRibbons()
+            {
+                if (!Destroyed && Mdx != null) Mdx.BreakRibbons();
+            }
+
             public void Destroy() => Destroyed = true;
         }
 
@@ -760,6 +765,10 @@ namespace Fbt.View
                     ef.System.Step(dt * ef.TimeScale);
                     if (!ef.System.IsFinished) UpdateBounds(ef);
                 }
+            }
+            else
+            {
+                SweepDestroyedWc3Ribbons();
             }
 
             bool depth = false, color = false;

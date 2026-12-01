@@ -16,11 +16,8 @@ namespace Fbt.Core.Tests
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
-            MasterSealsTests.LoadAllMasterAndHeroData();
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            fuyukiNav = new MapNavGrid();
-            Assert.IsTrue(fuyukiNav.TryLoadBytes(asset.bytes, out var err), err);
+            TestData.EnsureNpcLoaded();
+            fuyukiNav = TestData.FuyukiNav();
         }
 
         static MapNavGrid BuildGrid(int w, int h, float cell = 64f, float originX = 0f, float originY = 0f,
@@ -296,10 +293,13 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < 4000 && hero.MoveTarget.HasValue; i++)
             {
                 sim.Step();
-                Assert.IsTrue(nav.IsTraversable(hero.Position.X, hero.Position.Y), $"Step {i}: non-traversable at {hero.Position}");
-                Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(hero.Position.X, hero.Position.Y));
+                if (!nav.IsTraversable(hero.Position.X, hero.Position.Y))
+                    Assert.Fail($"Step {i}: non-traversable at {hero.Position}");
+                if (nav.ZoneId(hero.Position.X, hero.Position.Y) != MapNavGrid.ZoneArena)
+                    Assert.Fail($"Step {i}: left ZoneArena at {hero.Position}");
                 float h = nav.GroundHeight(hero.Position.X, hero.Position.Y);
-                Assert.LessOrEqual(MathF.Abs(h - prevH), MapNavGrid.MaxStepHeight, $"Step {i}: cliff jump {prevH} -> {h} at {hero.Position}");
+                if (MathF.Abs(h - prevH) > MapNavGrid.MaxStepHeight)
+                    Assert.Fail($"Step {i}: cliff jump {prevH} -> {h} at {hero.Position}");
                 prevH = h;
             }
 

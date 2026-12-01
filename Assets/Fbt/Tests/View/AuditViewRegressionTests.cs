@@ -20,19 +20,7 @@ namespace Fbt.View.Tests
         const string MasterDataRoot = "Assets/Data/Resources/npc/masters/";
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa_abilities.kv.txt"));
-            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
-                HeroData.Load(File.ReadAllText(MasterDataRoot + file + ".kv.txt"));
-            foreach (string file in Directory.GetFiles("Assets/Data/Resources/npc/items", "*.kv.txt"))
-                HeroData.Load(File.ReadAllText(file));
-        }
+        public void LoadData() => Fbt.Core.Tests.TestData.EnsureNpcLoaded();
 
         [Test]
         public void GameNet_EpochAndPauseInputFilterRejectsStaleOrPausedPackets_AndStablePathHashIsDeterministic()

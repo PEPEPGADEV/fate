@@ -21,15 +21,7 @@ namespace Fbt.View.Tests
         static readonly Dictionary<string, GameObject> Prefabs = new Dictionary<string, GameObject>(StringComparer.Ordinal);
 
         [OneTimeSetUp]
-        public static void LoadAllMasterAndHeroData()
-        {
-            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu_abilities.kv.txt"));
-            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
-                HeroData.Load(File.ReadAllText(MasterRoot + file + ".kv.txt"));
-        }
+        public static void LoadAllMasterAndHeroData() => Fbt.Core.Tests.TestData.EnsureNpcLoaded();
 
         static GameObject LoadPrefab(string path)
         {

@@ -11,13 +11,7 @@ namespace Fbt.Core.Tests
         MapNavGrid fuyukiGrid;
 
         [OneTimeSetUp]
-        public void LoadFuyukiNav()
-        {
-            var asset = Resources.Load<TextAsset>("Maps/fuyuki.nav");
-            Assert.IsNotNull(asset, "Missing Assets/Data/Resources/Maps/fuyuki.nav.bytes");
-            fuyukiGrid = new MapNavGrid();
-            Assert.IsTrue(fuyukiGrid.TryLoadBytes(asset.bytes, out var err), err);
-        }
+        public void LoadFuyukiNav() => fuyukiGrid = TestData.FuyukiNav();
 
         [Test]
         public void RoundTripAndBilinearGroundHeightWork()
@@ -219,7 +213,8 @@ namespace Fbt.Core.Tests
                         bool inCircle = System.Numerics.Vector2.DistanceSquared(pt, center) <= radiusSq;
                         bool expectedLos = inCircle && grid.HasLineOfSight(pt, center);
                         bool actualLit = maskNoFeather[idx] == 255;
-                        Assert.AreEqual(expectedLos, actualLit, $"Mismatch at cell ({c},{r}) from {pt}");
+                        if (actualLit != expectedLos)
+                            Assert.Fail($"Mismatch at cell ({c},{r}) from {pt}: expected {expectedLos}, got {actualLit}");
                         if (actualLit) openLit++;
                         else if (inCircle) openBlocked++;
                     }
@@ -230,7 +225,8 @@ namespace Fbt.Core.Tests
                 Array.Clear(expectedFeathered, 0, expectedFeathered.Length);
                 grid.StampSightMask(pt, radius, maskFeathered, featherUnits: 96f);
                 StampReferenceSightMask(grid, pt, radius, expectedFeathered, featherUnits: 96f);
-                CollectionAssert.AreEqual(expectedFeathered, maskFeathered, $"Feathered mask mismatch from {pt}");
+                if (!expectedFeathered.AsSpan().SequenceEqual(maskFeathered))
+                    Assert.Fail($"Feathered mask mismatch from {pt}");
             }
         }
 

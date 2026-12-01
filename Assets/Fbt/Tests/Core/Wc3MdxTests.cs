@@ -390,9 +390,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual("textures/ribbonblur1", draws[0].TexturePath);
             Assert.AreEqual(MdxFilterMode.Additive, draws[0].FilterMode);
             Assert.GreaterOrEqual(vCount, 24);
-            // Newest blade edge (U = 0) has full alpha 0.6; oldest vertex fades with (1 - U).
+            // Ribbon keeps WC3 constant alpha 0.6 across u <= 0.85 (tail edge fades to 0 at u = 1).
             Assert.AreEqual(0.6f, verts[vCount - 2].Color.W, 1e-4f);
-            Assert.Less(verts[0].Color.W, verts[vCount - 2].Color.W);
+            Assert.AreEqual(0.6f, verts[0].Color.W, 1e-4f);
             // Oldest quad has U_old > U_new; newest edge is at U = 0 (bright blade head).
             Assert.Greater(verts[0].Uv.X, verts[1].Uv.X);
             Assert.AreEqual(0f, verts[vCount - 2].Uv.X, 1e-4f);
@@ -464,18 +464,24 @@ namespace Fbt.Core.Tests
         public void BladeRibbon_StationaryPauseSlidesTailSmoothly_AndSharpStopNeverOvershoots()
         {
             var trail = new Wc3RibbonTrail("textures/ribbonblur1", lifeSpan: 0.20f, emissionRate: 50f, alpha: 0.6f);
-            // Swing -> pause 0.14 s while still emitting -> swing again -> advance 0.08 s so oldest crosses LifeSpan while newest is young.
+            // Swing -> pause 0.14 s while still emitting -> swing again: stationary anchor keeps fresh Age=0 so resuming motion never compresses UV.
             trail.Step(0.02f, Vector3.Zero, new Vector3(0f, 100f, 0f), emitting: true);
             trail.Step(0.02f, Vector3.Zero, new Vector3(50f, 100f, 0f), emitting: true);
             for (int i = 0; i < 7; i++)
                 trail.Step(0.02f, Vector3.Zero, new Vector3(50f, 100f, 0f), emitting: true);
             trail.Step(0.02f, Vector3.Zero, new Vector3(120f, 100f, 0f), emitting: true);
-            trail.Step(0.06f, Vector3.Zero, new Vector3(120f, 100f, 0f), emitting: false);
 
-            // Tail must slide forward to Age == LifeSpan (U = 1, alpha = 0) instead of popping the whole quad out.
             Wc3Vertex[] verts = null;
             int vCount = 0;
             var draws = new List<Wc3DrawCommand>();
+            trail.Fill(1f, ref verts, ref vCount, draws);
+            Assert.Greater(vCount, 0);
+            // New outgoing span (50 -> 120) must start near U = 0.1 (0.02s / 0.20s), NOT compressed to U = 0.8!
+            Assert.Less(verts[vCount - 6].Uv.X, 0.2f);
+
+            // Advance 0.19 s with emitting=false so the 50-edge crosses LifeSpan (0.21 > 0.20) while 120-edge is alive (0.19 < 0.20): tail slides cleanly.
+            trail.Step(0.19f, Vector3.Zero, new Vector3(120f, 100f, 0f), emitting: false);
+            vCount = 0; draws.Clear();
             trail.Fill(1f, ref verts, ref vCount, draws);
             Assert.AreEqual(1, draws.Count);
             Assert.Greater(vCount, 0);

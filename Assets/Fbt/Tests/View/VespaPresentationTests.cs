@@ -22,8 +22,7 @@ namespace Fbt.View.Tests
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
-            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa.kv.txt"));
-            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa_abilities.kv.txt"));
+            Fbt.Core.Tests.TestData.EnsureNpcLoaded();
 
             vespaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/Vespa/vespa.fbx");
             harpoonPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/Vespa/vespa_harpoon.fbx");

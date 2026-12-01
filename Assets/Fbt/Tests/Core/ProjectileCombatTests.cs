@@ -49,13 +49,7 @@ namespace Fbt.Core.Tests
         Simulation sim;
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/zenitsu_abilities.kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp() => sim = new Simulation();

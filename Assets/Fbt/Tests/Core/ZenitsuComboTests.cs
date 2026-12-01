@@ -227,12 +227,24 @@ namespace Fbt.Core.Tests
                 if (G.Ready && i == Ticks(8f)) sim.Apply(caster, Order.CastLine(0, Vector2.Zero, 0.47f));
                 stages.Add(G.Stage);
                 var bytes = Snapshot(sim); var resumed = Restore(bytes);
-                CollectionAssert.AreEqual(bytes, Snapshot(resumed));
+                if (!bytes.AsSpan().SequenceEqual(Snapshot(resumed)))
+                    Assert.Fail($"Snapshot round-trip mismatch at tick {i}");
                 sim.Step(); resumed.Step();
-                Assert.AreEqual(G.Stage, ZenitsuCombo.Of(resumed.GetUnit(caster.Id)).Stage);
-                Assert.AreEqual(sim.GetUnit(1).Health, resumed.GetUnit(1).Health, 0.01f);
-                Assert.Less(Vector2.Distance(caster.Position, resumed.GetUnit(caster.Id).Position), 0.002f);
-                CollectionAssert.AreEqual(G.LightningPositions, ZenitsuCombo.Of(resumed.GetUnit(caster.Id)).LightningPositions);
+                var resumedCaster = resumed.GetUnit(caster.Id);
+                var resumedCombo = ZenitsuCombo.Of(resumedCaster);
+                if (G.Stage != resumedCombo.Stage)
+                    Assert.Fail($"Stage mismatch at tick {i}: {G.Stage} != {resumedCombo.Stage}");
+                if (MathF.Abs(sim.GetUnit(1).Health - resumed.GetUnit(1).Health) > 0.01f)
+                    Assert.Fail($"Health mismatch at tick {i}: {sim.GetUnit(1).Health} != {resumed.GetUnit(1).Health}");
+                if (Vector2.Distance(caster.Position, resumedCaster.Position) >= 0.002f)
+                    Assert.Fail($"Position mismatch at tick {i}: {caster.Position} vs {resumedCaster.Position}");
+                var l1 = G.LightningPositions;
+                var l2 = resumedCombo.LightningPositions;
+                if (l1.Count != l2.Count)
+                    Assert.Fail($"LightningPositions count mismatch at tick {i}: {l1.Count} != {l2.Count}");
+                for (int k = 0; k < l1.Count; k++)
+                    if (l1[k] != l2[k])
+                        Assert.Fail($"LightningPositions[{k}] mismatch at tick {i}: {l1[k]} != {l2[k]}");
             }
             foreach (ThunderComboStage stage in Enum.GetValues(typeof(ThunderComboStage)))
                 if (stage != ThunderComboStage.None) CollectionAssert.Contains(stages, stage);

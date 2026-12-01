@@ -13,6 +13,7 @@ using Vector3 = System.Numerics.Vector3;
 
 namespace Fbt.View.Tests
 {
+    [Category("AssetAudit")]
     public sealed class MasterVfxTests
     {
         static readonly string[] AllPaths =

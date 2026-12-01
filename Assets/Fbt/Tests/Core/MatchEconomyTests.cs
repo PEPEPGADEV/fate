@@ -20,17 +20,7 @@ namespace Fbt.Core.Tests
         Simulation sim;
 
         [OneTimeSetUp]
-        public static void LoadAllMatchData()
-        {
-            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroRoot + "zenitsu/zenitsu_abilities.kv.txt"));
-            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
-                HeroData.Load(File.ReadAllText(MasterRoot + file + ".kv.txt"));
-            foreach (string file in new[] { "hero_relics", "holy_grail_anti_stun", "zelretch_sword" })
-                HeroData.Load(File.ReadAllText(ItemRoot + file + ".kv.txt"));
-        }
+        public static void LoadAllMatchData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp() => sim = new Simulation();

@@ -15,6 +15,7 @@ namespace Fbt.View.Tests
 {
     // The docs are the memory of future agent sessions. This keeps them honest: every
     // backticked type, member, namespace, filename or repo path they name must exist in the code.
+    [Category("AssetAudit")]
     public class DocsFreshnessTests
     {
         // URP inspector setting, Unity magic message, and test runner modes that are not types in the allowlist.

@@ -12,12 +12,7 @@ namespace Fbt.Core.Tests
         Simulation sim;
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            MatchEconomyTests.LoadAllMatchData();
-            foreach (string path in Directory.GetFiles("Assets/Data/Resources/npc/items", "*.kv.txt"))
-                HeroData.Load(File.ReadAllText(path));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp() => sim = new Simulation();

@@ -12,11 +12,7 @@ namespace Fbt.Core.Tests
         IkkiR Book => IkkiR.Of(ikki);
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/ikki/ikki_abilities.kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp()

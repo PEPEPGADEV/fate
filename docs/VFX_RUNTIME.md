@@ -168,7 +168,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   (imported by `Wc3VfxTexturePostprocessor` with `alphaIsTransparency = false`) under
   `Assets/Art/VfxWc3/Resources/wc3`, writes `.mdx.bytes` plus `_shader_ref.mat`, and audits chunk
   and texture closure in `Assets/Art/VfxWc3/wc3_coverage.txt`.
-- **Runtime (`MdxDefinition`, `MdxParser`, `MdxTrack.cs`, `MdxInstance`, `MdxInstance.Emitters.cs`, `MdxPath`, `Wc3RibbonTrail.cs`)**: pure C# in Source/WC3
+- **Runtime (`MdxDefinition`, `MdxParser`, `MdxTrack.cs`, `MdxInstance`, `MdxInstance.Emitters.cs`, `MdxPath`, `Wc3RibbonStrip.cs`, `Wc3RibbonTrail.cs`)**: pure C# in Source/WC3
   space (`100 u = 1 m`, Z up, X forward). Evaluates sequence-scoped keyframes with strict
   `[StartFrame, EndFrame]` isolation, stable duplicate-frame ordering, hemisphere-aligned SQUAD
   quaternions, global sequences, birth → stand → death transitions (`MdxInstance.EndCap`),
@@ -179,8 +179,10 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   RGB color, texture-anim UV transforms, `Wc3DrawCommand.FadeOpaque` for fading
   `MdxFilterMode.None`/`MdxFilterMode.Transparent`/`MdxFilterMode.AlphaKey` layers, 3-segment
   particle emitters (head/tail/both, spawn-locked xy-quad, model-space, squirt bursts, flipbooks),
-  and age-mapped ribbon emitter trails with visibility-gap strip breaks and stationary gravity
-  emission.
+  and unified `Wc3RibbonStrip.cs` age-mapped ribbon trails (shared by `MdxInstance` and
+  `Wc3RibbonTrail`) with sliding tail cutoff, live-head commit, teleport/blink strip breaks
+  (`MdxInstance.BreakRibbons`), stationary pause anchors, tail-edge fade on additive modes, and
+  stationary gravity emission.
 - **View (`VfxLibrary.Mdx`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`)**:
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s scaled by
   `VfxPlayer.Wc3UnitScale` (`0.65f`), steps them on the worker pool, streams `Wc3Vertex` triangles

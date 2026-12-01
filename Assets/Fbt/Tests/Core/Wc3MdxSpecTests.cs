@@ -669,5 +669,74 @@ namespace Fbt.Core.Tests
             dupInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
             Assert.AreEqual(0.8f, verts[0].Color.W, 1e-3f);
         }
+
+        [Test]
+        public void UnifiedRibbon_SlidesSoleLiveSegment_BreaksMdxOnTeleportAndBreakRibbons_CommitsHead_AndModulatesAtZeroAlpha()
+        {
+            // 1. Sole committed segment + liveHead slides smoothly when crossing LifeSpan instead of popping out.
+            var sole = new Wc3RibbonTrail("textures/ribbonblur1", lifeSpan: 0.20f, emissionRate: 1f, alpha: 0.6f);
+            sole.Step(0.02f, Vector3.Zero, new Vector3(0f, 100f, 0f), emitting: true);
+            // Move 3u (< 4u fastSwing threshold) so liveHead advances while segments.Count stays 1.
+            sole.Step(0.10f, new Vector3(3f, 0f, 0f), new Vector3(3f, 100f, 0f), emitting: true);
+            sole.Step(0.15f, new Vector3(3f, 0f, 0f), new Vector3(3f, 100f, 0f), emitting: false);
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            sole.Fill(1f, ref verts, ref vCount, draws);
+            Assert.Greater(vCount, 0);
+            Assert.AreEqual(1f, verts[0].Uv.X, 1e-3f);
+            Assert.AreEqual(0f, verts[0].Color.W, 1e-4f);
+            Assert.Greater(verts[0].Position.X, 0f);
+            Assert.Less(verts[0].Position.X, 3f);
+
+            // 2. MDX RIBB slides expiring tail, commits leading head on EndCap, and breaks on >320u teleport and BreakRibbons().
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\RibbonBlur1.blp", MdxTextureFlags.None));
+            b.AddSingleLayerMaterial(MdxFilterMode.AddAlpha, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            b.AddRibb(0, 10f, 10f, 0.8f, Vector3.One, lifeSpan: 0.30f, emissionRate: 10, materialId: 0);
+            b.AddPivots(Vector3.Zero);
+
+            var inst = new MdxInstance(MdxDefinition.Parse("mdx_ribb_unified.mdx", b.Build()), seed: 1);
+            inst.SetPosition(Vector3.Zero); inst.Step(0.05f);
+            inst.SetPosition(new Vector3(60f, 0f, 0f)); inst.Step(0.05f); // liveHead at X=60 (accum 0.5 < 1 -> not committed yet)
+            // Explicit BreakRibbons + 500u teleport must not bridge across the gap.
+            inst.BreakRibbons();
+            inst.SetPosition(new Vector3(560f, 0f, 0f)); inst.Step(0.05f);
+            inst.SetPosition(new Vector3(620f, 0f, 0f)); inst.Step(0.10f);
+            // Auto-teleport (>320u) without explicit BreakRibbons must also break cleanly.
+            inst.SetPosition(new Vector3(1200f, 0f, 0f)); inst.Step(0.05f);
+            inst.SetPosition(new Vector3(1260f, 0f, 0f)); inst.Step(0.05f);
+            // EndCap commits leading head at X=1260 instead of snapping backward.
+            inst.EndCap();
+            inst.Step(0.05f);
+            vCount = 0; draws.Clear();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.Greater(vCount, 0);
+            bool reached1260 = false;
+            for (int q = 0; q + 5 < vCount; q += 6)
+            {
+                Assert.Less(Vector3.Distance(verts[q].Position, verts[q + 1].Position), 120f, $"MDX ribbon quad {q / 6} bridged a teleport.");
+                if (verts[q + 1].Position.X >= 1259f) reached1260 = true;
+            }
+            Assert.IsTrue(reached1260, "EndCap must commit the leading live head instead of discarding it.");
+
+            // 3. Modulate MDX RIBB renders even when static Alpha == 0.
+            var bm = new MdxBuilder();
+            bm.AddVers(800);
+            bm.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bm.AddTexs((0, "Textures\\RibbonBlur1.blp", MdxTextureFlags.None));
+            bm.AddSingleLayerMaterial(MdxFilterMode.Modulate, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bm.AddRibb(0, 10f, 10f, 0f, Vector3.One, lifeSpan: 0.5f, emissionRate: 30, materialId: 0);
+            bm.AddPivots(Vector3.Zero);
+
+            var modInst = new MdxInstance(MdxDefinition.Parse("mdx_ribb_mod0.mdx", bm.Build()), seed: 2);
+            modInst.SetPosition(Vector3.Zero); modInst.Step(0.05f);
+            modInst.SetPosition(new Vector3(40f, 0f, 0f)); modInst.Step(0.05f);
+            vCount = 0; draws.Clear();
+            modInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(1, draws.Count);
+            Assert.AreEqual(MdxFilterMode.Modulate, draws[0].FilterMode);
+            Assert.AreEqual(1f, verts[0].Color.W, 1e-4f);
+        }
     }
 }

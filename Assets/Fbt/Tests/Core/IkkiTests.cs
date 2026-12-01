@@ -14,11 +14,7 @@ namespace Fbt.Core.Tests
         Simulation sim;
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            HeroData.Load(File.ReadAllText(DataDir + "ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText(DataDir + "ikki_abilities.kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp() => sim = new Simulation();

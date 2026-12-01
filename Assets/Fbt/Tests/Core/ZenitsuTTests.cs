@@ -15,11 +15,7 @@ namespace Fbt.Core.Tests
         static readonly Vector2 East = new Vector2(3000f, 0f);
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            foreach (var name in new[] { "zenitsu", "zenitsu_abilities" })
-                HeroData.Load(File.ReadAllText("Assets/Data/Resources/npc/heroes/zenitsu/" + name + ".kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp()

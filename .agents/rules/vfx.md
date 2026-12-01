@@ -30,7 +30,9 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
 - VMDL bone attachments (`VmdlModelImporter`) use FBX bone space (`-X` forward, `+Y` left, `+Z` up): pass
   `boneAttachment: true` / `VfxPlayer.ToBoneAttachmentControlPoint` (`VfxPlayer.Effect.AttachmentIsBone = true`).
 - WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, `VfxPlayer.Wc3UnitScale`): KGAC is BGR while GEOA/PRE2/RIBB are RGB;
-  TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; origin timed effects play full `VfxPlayer.Effect.Stop` Death.
+  TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; origin timed effects play full `VfxPlayer.Effect.Stop` Death;
+  `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (tail-edge-only `0.85..1.0` fade on additive modes,
+  `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 load + GetPixels32 already preserves DDS top-down row order.
 - 4-phase draw order (`VfxPlayer.Collect.cs`): Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
   `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` imported via `m_hMaterial`) -> Phase 1 non-commutative
   spritecards / `VfxPlayer.Effect.DisableDepthTest` / WC3 MDX -> Phase 2 `Wc3RibbonTrail` + batched ADD/LIGHTEN

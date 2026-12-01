@@ -47,6 +47,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        [Category("Slow")]
         public void FuyukiRandomWalksAndHeldRmbNeverStick()
         {
             var nav = fuyukiNav;
@@ -85,9 +86,11 @@ namespace Fbt.Core.Tests
                 for (int i = 0; i < maxWalkTicks && hero.MoveTarget.HasValue; i++)
                 {
                     sim.Step();
-                    Assert.IsTrue(nav.IsWalkablePoint(hero.Position.X, hero.Position.Y), $"Trial {t} entered blocked point at {hero.Position}");
+                    if (!nav.IsWalkablePoint(hero.Position.X, hero.Position.Y))
+                        Assert.Fail($"Trial {t} entered blocked point at {hero.Position}");
                     float h = nav.GroundHeight(hero.Position.X, hero.Position.Y);
-                    Assert.LessOrEqual(MathF.Abs(h - prevH), MapNavGrid.MaxStepHeight + 1f);
+                    if (MathF.Abs(h - prevH) > MapNavGrid.MaxStepHeight + 1f)
+                        Assert.Fail($"Trial {t} cliff jump {prevH} -> {h} at {hero.Position}");
                     prevH = h;
                 }
                 Assert.IsNull(hero.MoveTarget, $"Trial {t} timed out walking {sPos} -> {gPos}");

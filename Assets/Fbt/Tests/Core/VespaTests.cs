@@ -14,14 +14,7 @@ namespace Fbt.Core.Tests
         Simulation sim;
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            MasterSealsTests.LoadAllMasterAndHeroData();
-            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa.kv.txt"));
-            HeroData.Load(File.ReadAllText(VespaDataDir + "vespa_abilities.kv.txt"));
-            foreach (var f in new[] { "common_abilities", "master_units", "len" })
-                HeroData.Load(File.ReadAllText($"Assets/Data/Resources/npc/masters/{f}.kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp() => sim = new Simulation();

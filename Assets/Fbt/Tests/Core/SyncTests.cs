@@ -545,9 +545,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void NetworkSnapshot_SixIdleZenitsus_FitInSingleMtuChunk()
         {
-            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/zenitsu");
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "zenitsu.kv.txt")));
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "zenitsu_abilities.kv.txt")));
+            TestData.EnsureNpcLoaded();
             var sim = new Simulation();
             for (int i = 0; i < 6; i++) sim.Spawn(i, new Vector2(i * 200f, 0f), 1000f, 320f, Loadouts.Zenitsu);
             sim.Step();
@@ -580,9 +578,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void RemoteInterpolation_SnapsTeleportsInsteadOfGliding()
         {
-            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/ikki");
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki.kv.txt")));
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki_abilities.kv.txt")));
+            TestData.EnsureNpcLoaded();
             var server = new Simulation();
             server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Ikki);
             var other = server.Spawn(1, Vector2.Zero, 1000f, 300f, Loadouts.Ikki);
@@ -615,9 +611,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void EventRingBuffer_DeliversAdjacentInstantCasts_Across30HzSnapshotsAndPacketLoss()
         {
-            var dataDir = Path.Combine(UnityEngine.Application.dataPath, "Data/Resources/npc/heroes/ikki");
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki.kv.txt")));
-            HeroData.Load(File.ReadAllText(Path.Combine(dataDir, "ikki_abilities.kv.txt")));
+            TestData.EnsureNpcLoaded();
             var link = new Link(delayTicks: 3, loadout: Loadouts.Ikki, remoteAt: new Vector2(400f, 0f));
             link.Idle(10);
 

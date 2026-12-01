@@ -14,15 +14,7 @@ namespace Fbt.View.Tests
     public sealed class LayerAuditFixTests
     {
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            foreach (var f in new[] { "ikki/ikki", "ikki/ikki_abilities", "zenitsu/zenitsu", "zenitsu/zenitsu_abilities", "vespa/vespa", "vespa/vespa_abilities" })
-                HeroData.Load(File.ReadAllText($"Assets/Data/Resources/npc/heroes/{f}.kv.txt"));
-            foreach (var f in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
-                HeroData.Load(File.ReadAllText($"Assets/Data/Resources/npc/masters/{f}.kv.txt"));
-            foreach (string path in Directory.GetFiles("Assets/Data/Resources/npc/items", "*.kv.txt"))
-                HeroData.Load(File.ReadAllText(path));
-        }
+        public void LoadData() => Fbt.Core.Tests.TestData.EnsureNpcLoaded();
 
         [Test]
         public void HeroPanel_DeadFoggedEnemyDoesNotLeakUnseenInventoryOrRelic()

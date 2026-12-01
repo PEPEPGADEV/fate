@@ -20,24 +20,7 @@ namespace Fbt.View.Tests
         static readonly Regex CodeComments = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*", RegexOptions.Compiled);
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu_abilities.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa.kv.txt"));
-            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa_abilities.kv.txt"));
-            foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
-                HeroData.Load(File.ReadAllText(MasterDataRoot + file + ".kv.txt"));
-            foreach (string file in new[]
-            {
-                "hero_relics", "holy_grail_anti_stun", "zelretch_sword", "pig_brick", "fate_pig",
-                "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
-                "dante_clock", "strashilka", "black_market_guard",
-            })
-                HeroData.Load(File.ReadAllText(ItemDataRoot + file + ".kv.txt"));
-        }
+        public void LoadData() => Fbt.Core.Tests.TestData.EnsureNpcLoaded();
 
         static int Ticks(double seconds) => (int)Math.Round(seconds * Simulation.TickRate);
 

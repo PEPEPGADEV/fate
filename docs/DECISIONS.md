@@ -536,6 +536,24 @@ entry. Read before re-opening a settled question.
     (`htyh2222.mdx` `bone_weapon` RIBB, `MdxFilterMode.Additive`,
     `attach_sword`..`attach_sword1` on `spell_channel_two`/`spell_channel_three`/`new_3`,
     `0.25 s` lifespan).
+- 2026-12-01 — Unified WC3 ribbon core & MDX runtime fixes (`Wc3RibbonStrip.cs`, `Wc3RibbonTrail`,
+  `MdxInstance`, `MdxInstance.Emitters.cs`, `VfxPlayer.Wc3.cs`, `UnitViews.Ikki.cs`,
+  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `Wc3MdxSpecTests`):
+  - Merged `Wc3RibbonTrail` and `MdxInstance` ribbon simulation onto shared `Wc3RibbonStrip.cs`
+    (sliding tail cutoff incl. sole-segment live head, live-head commit on stop, teleport +
+    `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` breaks incl. Ikki F palm ribbons,
+    stationary pause anchors without UV compression, curved Hermite live-head stability; rejected
+    keeping two diverging ribbon simulators).
+  - Replaced full-length linear `(1 - u)` vertex fade with tail-edge-only `0.85..1.0` fade on
+    `MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` (matching WC3's constant-alpha texture
+    gradient while still suppressing `sqrt()` 1/255 tail-edge noise; rejected removing the shader's
+    `sqrt()`/`pow(0.72)` lift curves because current additive visuals are preferred).
+  - Added `Wc3DrawCommand.FadeOpaque` for fading `MdxFilterMode.None`/`MdxFilterMode.Transparent`/
+    `MdxFilterMode.AlphaKey`, fixed `DontInherit*` child-pivot orbit & negative-scale decomposition,
+    cached-camera billboard `MdxInstance.Step` & lock precedence, inverse-transpose skinned normals,
+    spawn-locked XY-quads, and moved Ikki sword ribbon `VfxPlayer.BladeRibbon.Emitting`/symmetric
+    `VfxPlayer.BladeRibbon.TimeScale` evaluation into post-animation `VfxPlayer.BladeRibbon.BeforeStep`
+    (`LateUpdate`, crossfade weight gated).
 - 2026-11-29 — Unified presentation time scaling (`ViewClock`,
   `VfxPlayer.UnitClockResolver`, `Effect.BindClock`, `SceneModelObject.UnitTimeScale`,
   `UnitViews.PlayOut`, `ViewClock.ScaledCrossFade`, `ViewClock.ApplyBulletTimeAudio`,

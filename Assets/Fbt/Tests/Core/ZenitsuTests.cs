@@ -272,11 +272,7 @@ namespace Fbt.Core.Tests
         }
 
         [OneTimeSetUp]
-        public void LoadData()
-        {
-            foreach (var path in new[] { "zenitsu/zenitsu", "zenitsu/zenitsu_abilities", "ikki/ikki", "ikki/ikki_abilities" })
-                HeroData.Load(File.ReadAllText(Data + path + ".kv.txt"));
-        }
+        public void LoadData() => TestData.EnsureNpcLoaded();
 
         [SetUp]
         public void SetUp()

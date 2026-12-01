@@ -19,6 +19,9 @@ namespace Fbt.View
             public Transform Sword, SwordTip, LeftHand, RightHand;
             public VfxPlayer.Effect BoostDashSword, IkkiFCastHand, IkkiBoostLeftHand, IkkiBoostRightHand;
             public VfxPlayer.BladeRibbon IkkiSwordRibbon;
+            public bool RibbonUnitAlive;
+            public float RibbonBaseClock = 1f, RibbonGlobalClock = 1f;
+            public BoostDashStage RibbonFFStage;
             public float IkkiAfterimageAccum;
             public Vector3 IkkiAfterimageLastPos;
             public bool IkkiAfterimageHasPos;
@@ -552,6 +555,8 @@ namespace Fbt.View
         {
             if (!(e.LoadoutView is IkkiLoadoutView ik)) return;
             ik.IkkiSwordRibbon?.BreakStrip();
+            ik.IkkiBoostLeftHand?.BreakRibbons();
+            ik.IkkiBoostRightHand?.BreakRibbons();
             ik.IkkiAfterimageLastPos = e.Transform.position;
             ik.IkkiAfterimageHasPos = false;
         }
@@ -677,7 +682,7 @@ namespace Fbt.View
         }
 
         // shortcut: htyh2222.mdx stores LifeSpan=0; we use 0.25 s (matching other WC3 sword heroes' 0.30 s trails).
-        void ShowIkkiSwordRibbon(Entry e, Unit unit, bool hidden)
+        void ShowIkkiSwordRibbon(Entry e, Simulation drawnWorld, Unit unit, bool hidden)
         {
             if (!(e.LoadoutView is IkkiLoadoutView ik) || ik.Sword == null || ik.SwordTip == null) return;
             if (unit.LastTeleportTick < e.SeenTeleportTick) e.SeenTeleportTick = unit.LastTeleportTick;
@@ -685,6 +690,8 @@ namespace Fbt.View
             {
                 e.SeenTeleportTick = unit.LastTeleportTick;
                 ik.IkkiSwordRibbon?.BreakStrip();
+                ik.IkkiBoostLeftHand?.BreakRibbons();
+                ik.IkkiBoostRightHand?.BreakRibbons();
             }
             if (hidden || e.MeshHidden)
             {
@@ -693,41 +700,50 @@ namespace Fbt.View
                     ik.IkkiSwordRibbon.Emitting = false;
                     ik.IkkiSwordRibbon.Clear();
                 }
+                ik.RibbonUnitAlive = false;
+                ik.RibbonBaseClock = ik.RibbonGlobalClock = drawnWorld.GlobalTimeScale;
+                ik.RibbonFFStage = BoostDashStage.None;
                 return;
             }
             if (ik.IkkiSwordRibbon == null || !ik.IkkiSwordRibbon.IsAlive)
+            {
                 ik.IkkiSwordRibbon = VfxPlayer.CreateBladeRibbon(ik.Sword, ik.SwordTip);
+                if (ik.IkkiSwordRibbon != null)
+                    ik.IkkiSwordRibbon.BeforeStep = r => SyncIkkiSwordRibbonInLateUpdate(e, ik, r);
+            }
             if (ik.IkkiSwordRibbon == null) return;
 
-            if (!unit.IsAlive)
+            ik.RibbonUnitAlive = unit.IsAlive;
+            ik.RibbonGlobalClock = drawnWorld.GlobalTimeScale;
+            ik.RibbonBaseClock = unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f);
+            ik.RibbonFFStage = IkkiFF.Of(unit)?.Stage ?? BoostDashStage.None;
+            SyncIkkiSwordRibbonInLateUpdate(e, ik, ik.IkkiSwordRibbon);
+        }
+
+        static void SyncIkkiSwordRibbonInLateUpdate(Entry e, IkkiLoadoutView ik, VfxPlayer.BladeRibbon ribbon)
+        {
+            if (!ik.RibbonUnitAlive)
             {
-                ik.IkkiSwordRibbon.TimeScale = unit.TimeScale;
-                ik.IkkiSwordRibbon.Emitting = false;
+                ribbon.TimeScale = ik.RibbonGlobalClock;
+                ribbon.Emitting = false;
                 return;
             }
 
+            AnimationState state = e.Animation != null && !string.IsNullOrEmpty(e.Clip) ? e.Animation[e.Clip] : null;
             float normTime = 0f;
-            float animSpeed = 0f;
-            if (e.Animation != null && !string.IsNullOrEmpty(e.Clip))
+            if (state != null && state.length > 0f)
             {
-                var state = e.Animation[e.Clip];
-                if (state != null)
-                {
-                    if (state.length > 0f)
-                    {
-                        float t = state.wrapMode == WrapMode.Loop ? Mathf.Repeat(state.time, state.length) : state.time;
-                        normTime = Mathf.Clamp01(t / state.length);
-                    }
-                    if (state.speed > 0f) animSpeed = state.speed;
-                }
+                float t = state.wrapMode == WrapMode.Loop ? Mathf.Repeat(state.time, state.length) : state.time;
+                normTime = Mathf.Clamp01(t / state.length);
             }
-            float baseClock = unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f);
-            ik.IkkiSwordRibbon.TimeScale = Mathf.Max(baseClock, animSpeed);
 
-            var ffStage = IkkiFF.Of(unit)?.Stage ?? BoostDashStage.None;
-            ik.IkkiSwordRibbon.Emitting = ffStage != BoostDashStage.None
-                ? ffStage == BoostDashStage.Strike
-                : ShouldEmitIkkiSwordRibbon(e.Clip, normTime);
+            bool emitting = ik.RibbonFFStage != BoostDashStage.None
+                ? ik.RibbonFFStage == BoostDashStage.Strike
+                : ShouldEmitIkkiSwordRibbon(e.Clip, normTime) && (state == null || state.weight >= 0.45f);
+            ribbon.Emitting = emitting;
+            // Symmetric WC3 SetUnitTimeScale: follow clip speed while swinging (fast speeds up, slow/freeze slows/freezes);
+            // once emission ends, finish tail decay at the unit's base clock so freeze poses never pin a stale trail.
+            ribbon.TimeScale = emitting && state != null ? Mathf.Max(0f, state.speed) : ik.RibbonBaseClock;
         }
 
         internal static bool ShouldEmitIkkiSwordRibbon(string clip, float normalizedTime)

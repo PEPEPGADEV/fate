@@ -302,7 +302,7 @@ namespace Fbt.Vfx
             if (!stoppedLoopingWithoutDeath)
                 FillGeosets(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
             FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
-            FillRibbonEmitters(effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
+            FillRibbonEmitters(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
         }
 
         void FillGeosets(Matrix4x4[] nodeMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, int firstDrawIndex)

@@ -126,20 +126,32 @@ namespace Fbt.Core.Tests
             }
         }
 
+        static readonly Field[] VectorFieldsToCheck = { Field.Position, Field.PositionPrevious, Field.Color };
+
         public static void CheckFinite(ParticleSystem system)
         {
             var b = system.Particles;
-            foreach (var field in new[] { Field.Position, Field.PositionPrevious, Field.Color })
+            int count = b.Count;
+            if (count > 0)
             {
-                var vecs = b.Vectors(field);
-                for (int i = 0; i < b.Count; i++)
+                for (int f = 0; f < VectorFieldsToCheck.Length; f++)
                 {
-                    var p = vecs[i];
-                    Assert.IsTrue(float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z), system.Definition.Path);
+                    var vecs = b.Vectors(VectorFieldsToCheck[f]);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var p = vecs[i];
+                        if (!(float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z)))
+                            Assert.Fail(system.Definition.Path);
+                    }
+                }
+                var radii = b.Floats(Field.Radius);
+                var alphas = b.Floats(Field.Alpha);
+                for (int i = 0; i < count; i++)
+                {
+                    if (!(float.IsFinite(radii[i]) && float.IsFinite(alphas[i])))
+                        Assert.Fail(system.Definition.Path);
                 }
             }
-            for (int i = 0; i < b.Count; i++)
-                Assert.IsTrue(float.IsFinite(b.Floats(Field.Radius)[i]) && float.IsFinite(b.Floats(Field.Alpha)[i]), system.Definition.Path);
             for (int c = 0; c < system.Children.Count; c++)
                 CheckFinite(system.Children[c]);
         }

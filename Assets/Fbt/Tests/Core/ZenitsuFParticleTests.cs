@@ -4,6 +4,7 @@ using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
+    [Category("AssetAudit")]
     public sealed class ZenitsuFParticleTests
     {
         // shortcut: dynamic particle lighting, projected decals, and particle camera shake await renderer/view integration.
