@@ -20,9 +20,10 @@ globs: "**/Assets/Fbt/Core/**"
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
-- Step order: dash tick reset, passive cooldowns (including dead units); per unit in spawn order:
-  modifiers, cooldowns, lock, knockback, stun, turn, dash move or cast or movement; projectile movement,
-  D's watched attacks, dash clashes/hits/ends, projectile ends. Changing order changes gameplay: add a test.
+- Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
+  dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
+  modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,
+  clashes, projectile/dash ends, `Ability.FollowAfterDashes`, round, training dummy, history. Changing order changes gameplay: add a test.
 - Ability hooks run on the client mirror too: any state change outside authority-only helpers must be deterministic.
 - Notify T of cast start after registering it but before start hook/effect; T's delayed second hits
   survive cancellation/death and tick outside StepUnit.
@@ -36,3 +37,8 @@ globs: "**/Assets/Fbt/Core/**"
 - Never call `Simulation.Spawn` when `!Simulation.IsAuthority` (mirrors must wait for server snapshots or
   `Simulation.ReadState` fails with bad unit count); clear `Unit.BufferedOrders` on loadout/round resets.
   Zenitsu + Master Len charge-cancel-refund is an intentional synergy.
+- Equal-LVL collisions emit `SimEventKind.AttackClash`; higher-LVL defeating lower-LVL emits
+  `SimEventKind.DefensePierced` (never `SimEventKind.AttackClash`).
+- Strong-dispelling the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing` (or
+  `Simulation.ReadState` rejects the snapshot); `Unit.ArePassivesDisabled` (Kiritsugu break) must gate
+  passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`).

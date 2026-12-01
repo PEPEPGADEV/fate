@@ -29,3 +29,7 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
   `Simulation.Rematch` and same-tick mutations never splice chunks or yank clients across epochs.
 - Skip `ClientPrediction.Tick` and `InputBroadcast` for spectators (`ClientPrediction.OwnUnitId < 0`), and
   never auto-pause a live match on spectator disconnect.
+- Reject `InputBroadcast` when `Simulation.Paused` or `InputBroadcast.MatchEpoch` mismatches (`GameNet.TryEnqueueEpochInputs`)
+  so paused/stale packets never advance view tick or enqueue into `ServerInputQueue`.
+- Reject stale-epoch `SnapshotBroadcast` while in PreMatch lobby (`GameNet.ApplySnapshotPacket` with
+  epoch-advance check) so late UDP chunks from an ended match cannot pull clients out of lobby.

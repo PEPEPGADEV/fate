@@ -4,31 +4,27 @@ Snapshot of the project; history is in git. Last update: 2026-12-01.
 
 ## Where we are
 
-Steps 4–7 done (2026-11-29): Ikki, Zenitsu & Vespa Crabro kits, batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
-`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`), 4 Masters & Seals (`Loadouts`), Rounds & Economy
-(`RoundState`, `RoundState.InBuyPhase`, Grail, Relics, `Simulation.Rematch`), 9 Base Shop items,
-Kiritsugu's Black Market (`BlackMarketState`, `BlackMarketPanel`), lobby & two-stage draft + pause/reconnect
-(`GameNet`, `LobbyPhase`, `MatchMenu`), Codex & Kit Inspector (`CodexPanel`, `KitInspectorView`),
-fog of war (`MapNavGrid.HasLineOfSight`, `MapNavGrid.CliffSightHeight`, `Simulation.IsVisibleToTeam`,
-`FogOfWarView`), MOBA HUD & inspection (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`,
-`UnitBars`, `PlayerInput`), outline/cursors & hero translucency (`HoverOutlineRenderFeature`,
-`Assets/Fbt/View/HoverOutline.shader`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`),
-F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json` & `.vmdl` FBX import
-(`VmdlModelImporter`), Source 2 `.vpcf` & WC3 `.mdx` VFX (`VfxPlayer`, `MdxInstance`, `Wc3MdxImporter`),
-`ViewClock` time scaling, and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 796/796 green).
+Steps 4–7 done: Ikki, Zenitsu & Vespa Crabro kits, batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
+`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapNightLight`), 4 Masters & Seals (`Loadouts`),
+Rounds & Economy (`RoundState`, Grail, Relics, `Simulation.Rematch`), 9 Base Shop items, Black Market
+(`BlackMarketState`, `BlackMarketPanel`), lobby & two-stage draft + pause/reconnect (`GameNet`, `LobbyPhase`,
+`MatchMenu`), Codex (`CodexPanel`, `KitInspectorView`), fog of war (`MapNavGrid.HasLineOfSight`, `FogOfWarView`),
+MOBA HUD (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `PlayerInput`), outline/cursors
+& hero translucency (`HoverOutlineRenderFeature`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`),
+F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json`/`.vmdl` FBX import
+(`VmdlModelImporter`), Source 2 `.vpcf` (sprites/trails/ropes/models/projected decals/lights/sound) & WC3 `.mdx`
+VFX (`VfxPlayer`, `MdxInstance`, `Wc3MdxImporter`), Windows release launcher (`ReleasePublisherWindow`,
+`Tools/Launcher/publish-release.ps1`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 796/796 green).
 
 ## Last session (2026-12-01)
 
-- Full audit & fix pass across `Fbt.Core`, `Fbt.Net`, `MapNavGrid`, and `Fbt.View`/HUD + split clash callouts
-  (`SimEventKind.AttackClash` / `SimEventKind.DefensePierced`), `CombatAuditFixTests`, `LayerAuditFixTests`,
-  and updated `docs/API_INDEX.md`.
-- Added Unity-native FBX import (`VmdlModelImporter` supports `.fbtmodel.json` + direct `.png` materials without
-  `.vmat`, paired with external 3ds Max NeoDex `Export to Unity?` preserving non-uniform bone scales and
-  deduplicating only duplicate bone names); kept `Bodygroups` for instant CrossFade visibility under Legacy `Animation`.
-- Added runtime hero alpha transparency (`Assets/Fbt/View/Resources/HeroTranslucent.shader` using UniversalFragmentPBR
-  for 1:1 URP Lit lighting + whole-unit Pass 4 depth pre-pass in `Assets/Fbt/View/HoverOutline.shader` &
-  `HoverOutlineRenderFeature`) for stealth and `ItemId.VanishStep` in `UnitViews`; verified in Play Mode on Ikki & Vespa
-  (rejected `Fbt/ParticleModel` due to `SampleSH * 0.4` dim/warm shift and per-mesh double-alpha overlap).
+- Full audit & fix pass across `Fbt.Core`, `Fbt.Net`, `MapNavGrid`, and `Fbt.View`/HUD (`SimEventKind.AttackClash`
+  / `SimEventKind.DefensePierced`, `PredictedEventFilter`, `CombatAuditFixTests`, `LayerAuditFixTests`).
+- Unity-native FBX import (`VmdlModelImporter` `.fbtmodel.json` + direct `.png`, keeping `Bodygroups`), runtime
+  hero translucency (`Assets/Fbt/View/Resources/HeroTranslucent.shader` + `HoverOutlineRenderFeature` Pass 4;
+  rejected `Fbt/ParticleModel` due to `SampleSH * 0.4` shift & double-alpha seams), and Windows delta launcher.
+- Full docs & rules catch-up pass across `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/VFX_RUNTIME.md`,
+  `docs/ABILITIES.md`, `docs/ROADMAP.md`, `.agents/rules/*`, and added proactive doc-sync rule in `AGENTS.md`.
 
 ## Not committed
 

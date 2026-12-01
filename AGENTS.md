@@ -57,6 +57,10 @@ Numbers live in data, behavior in C#. Read matching section of `docs/ARCHITECTUR
 - Check `docs/API_INDEX.md` and `docs/ARCHITECTURE.md` before writing helpers; extend existing facades.
 - Smallest change that solves the task; keep `.cs` files ≤ 800 lines (target ≤ 700 via `partial` splits).
 - Every new Core mechanic gets an EditMode test.
+- After finishing a feature, fix, or architectural/tool change, proactively update `docs/STATUS.md` and
+  affected docs (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/VFX_RUNTIME.md`, `docs/ROADMAP.md`,
+  `docs/ABILITIES.md`, `.agents/rules`) without waiting for `/handoff` (keep `/handoff` for full end-of-session
+  trimming and test verification).
 - Collaboration: feature branches (`feat/...`, `fix/...`), merge into `main` via PR/rebase; avoid
   parallel edits to `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity` is fallback);
   update `docs/STATUS.md` on merge to `main`; do not commit noisy `ProjectSettings/` diffs.

@@ -5,8 +5,10 @@ globs: "**/Assets/Fbt/Tools/Editor/Map/**, **/Assets/Fbt/Core/Map/**, **/Assets/
 # Map editing rules
 
 - Edit Fuyuki through deterministic, repeatable C# builders in `Assets/Fbt/Tools/Editor/Map` (`FuyukiStairsBuilder`,
-  `FuyukiGroundBaker`, `FuyukiNavBaker`, `FuyukiNWTerracesBuilder`, `FuyukiChurchRedesignBuilder`, `FuyukiSouthRiverBuilder`,
-  `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`) and layer prefabs in `Assets/Art/Maps/Fuyuki/Prefabs/Layers`, never one-off manual scene tweaks.
+  `FuyukiGroundBaker`, `FuyukiNavBaker`, `FuyukiNWTerracesBuilder`, `FuyukiChurchRedesignBuilder`,
+  `FuyukiSouthRiverBuilder`, `FuyukiSWParkBuilder`, `FuyukiRyuudouBuilder`, `FuyukiCastleRoadBuilder`,
+  `FuyukiEmiyaBuilder`, `FuyukiNortheastBuilder`, `FuyukiNorthParkBuilder`, `FuyukiWorldPolishBuilder`) and
+  layer prefabs in `Assets/Art/Maps/Fuyuki/Prefabs/Layers`, never one-off manual scene tweaks.
 - Never overwrite original submeshes destructively (except raw-import fixes in `Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset`):
   read pristine sources from `Assets/Art/Maps/Fuyuki/Meshes`, write procedural meshes into a district `.asset`, and rewire prefabs.
 - Never delete `FuyukiDistrictUtils.OrigReliefCachePath`, `FuyukiGroundBaker.OrigMapBackupPath`, `FuyukiGroundBaker.OrigStyleBackupPath`,
@@ -33,6 +35,7 @@ globs: "**/Assets/Fbt/Tools/Editor/Map/**, **/Assets/Fbt/Core/Map/**, **/Assets/
   re-run builders), then re-run `FuyukiMapOptimizer.OptimizeAll()` + `FuyukiNavBaker.BakeFromActiveScene()`.
 - Custom map shaders (`Assets/Fbt/View/Map/Shaders`): pass pixel SV_POSITION into FbtLitPBR in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`,
   keep identical CBUFFER UnityPerMaterial across passes for SRP Batcher, support `_FBT_DITHER_FADE` on tall `o_*` occluders (`MapWorld`),
-  and let `MapSky` enable only `Point Light`s reaching walkable `MapNavGrid.ZoneArena`.
+  and let `MapSky` / `FuyukiDistrictUtils.UpdateNightLights` toggle `MapNightLight` point lights reaching
+  walkable `MapNavGrid.ZoneArena` (respecting the URP Forward+ `<= 248` live-light budget).
 - Render offscreen `RenderTexture` PNGs from a temporary `Camera` (never moving `Main Camera`), inspect closeups/seams,
   and pass `MapNavGridTests`, `MapNavigationTests`, and `DocsFreshnessTests`.

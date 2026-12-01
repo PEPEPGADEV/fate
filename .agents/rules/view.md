@@ -30,6 +30,9 @@ globs: "**/Assets/Fbt/View/**"
 - Bind every gameplay `VfxPlayer.Play` effect via `VfxPlayer.Effect.BindClock` (including one-shots and
   `VfxPlayer.Effect.Stop` endcaps), use remaining unit-clock timers (`Entry.ActionRemaining`) instead of `Time.time`,
   and keep 3D `AudioSource` + `AudioLowPassFilter` on child `"Audio"` so 2D `Entry.ComboMusic` is never muffled.
-- Gate dead/downed enemy inspection (`HeroPanel`), `DuelTopBar` round HP resets, `FogOfWarView` summon
-  vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0 vision), and looping/trail/bone
-  VFX destruction strictly on fog visibility.
+- Gate dead/downed enemy inspection (`HeroPanel`, hiding live `Ability.ActiveForm` swaps and fogged hero items
+  when inspecting their visible Master, and blocking `FollowCamera.CenterOn` onto fogged enemies), `DuelTopBar`
+  round HP resets, `FogOfWarView` summon vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0),
+  and looping/trail/bone VFX destruction strictly on fog visibility.
+- Register new one-shot combat callout `SimEventKind`s in `PredictedEventFilter.IsTracked` so rollback tick
+  shifts never replay predicted callouts twice.

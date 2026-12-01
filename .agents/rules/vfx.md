@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Editor/VfxImporter*, **/Assets/Fbt/Tools/Editor/Wc3MdxImporter*"
+globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Editor/VfxImporter*, **/Assets/Fbt/Tools/Editor/Wc3*, **/Assets/Fbt/Tools/Editor/VfxPreviewEditor.cs"
 ---
 # VFX rules
 
@@ -19,9 +19,11 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   compiled copies; legacy distance/percentage CP aliases default to CP0→CP1 unless explicit transform inputs exist.
 - Model placement requires original hitboxes, readable meshes, sanitized bone punctuation, reversed reflected
   winding, and live poses on hidden skeletons.
-- Worker pool (`VfxPlayer.Workers.cs`): `ParticleSystem.Step` and Fill run off-thread unless
-  `ParticleSystemDefinition.NeedsMainThreadStep`. Use `[ThreadStatic]` scratch buffers, no UnityEngine calls,
-  and reset state in `ParticleSystem.Reset` / `ParticleBuffer.Reset` (`IReusableState`).
+- Worker pool (`VfxPlayer.Workers.cs`): `SceneModelObject.BeginFrame` / `SceneModelObject.EndFrame`
+  (`VfxPlayer.SnapshotBoundModels`) snapshots live model/bone poses on the main thread
+  (`ParticleSystemDefinition.UsesControlPointModel` / `ParticleSystemDefinition.NeedsBonePose`) so
+  `ParticleSystem.Step` and Fill run off-thread unless `ParticleSystemDefinition.NeedsMainThreadStep`.
+  Use `[ThreadStatic]` scratch buffers, no UnityEngine calls, and reset state in `ParticleSystem.Reset` / `ParticleBuffer.Reset` (`IReusableState`).
 - Dynamic uniforms: add flag to `DynamicUniformFlags`, set `SpriteCard.DynamicUniforms` (`SpriteCard.HasStaticUniforms`),
   update in `SpriteCard.UpdateDynamicUniforms` and `VfxPlayer.Collect.cs`, and reset optional `SpritecardUniforms` fields.
   Per-draw offsets live in `VfxPlayer.DrawCall`. Never bind a hero model to CP0 on world-origin timed effects (`targetId == -1`).
@@ -29,3 +31,12 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   `boneAttachment: true` / `VfxPlayer.ToBoneAttachmentControlPoint` (`VfxPlayer.Effect.AttachmentIsBone = true`).
 - WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, `VfxPlayer.Wc3UnitScale`): KGAC is BGR while GEOA/PRE2/RIBB are RGB;
   TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; origin timed effects play full `VfxPlayer.Effect.Stop` Death.
+- 4-phase draw order (`VfxPlayer.Collect.cs`): Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
+  `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` imported via `m_hMaterial`) -> Phase 1 non-commutative
+  spritecards / `VfxPlayer.Effect.DisableDepthTest` / WC3 MDX -> Phase 2 `Wc3RibbonTrail` + batched ADD/LIGHTEN
+  -> Phase 3 screen-space. Update `SpriteCard.IsSimpleFastPath` when adding `SpriteCard` shader features/uniforms.
+- `VfxRenderFeature` requests depth on `VfxPlayer.WantsSceneDepth` (incl. `RenderProjected`) and scene color via
+  per-camera `VfxPlayer.CameraWantsSceneColor`. Pooled lights (`RenderDeferredLight` / `VfxLightPlayer`, 24 URP
+  lights) and sounds (`RenderSound` / `VfxSoundPlayer`, 24 3D voices, `ViewClock.ApplyBulletTimeAudio`).
+- Keep `Fbt/ParticleModel` (`VfxModelDrawer` driving `Bodygroups.ApplyAt`) for C_OP_RenderModels only; live
+  hero translucency belongs to `Assets/Fbt/View/Resources/HeroTranslucent.shader` (`.agents/rules/view.md`).

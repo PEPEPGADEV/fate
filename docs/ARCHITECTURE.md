@@ -13,7 +13,7 @@ contracts and traps live in .agents/rules/. Keep the matching section updated on
 | `Fbt.Vfx` | `Fbt.Core` (`noEngineReferences`) | Pure C# Source 2 `.vpcf` & WC3 `.mdx` particle runtime |
 | `Fbt.Net` | `Fbt.Core`, FishNet.Runtime | Host/client glue, lobby/draft, chunked snapshots |
 | `Fbt.View` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.Net`, FishNet.Runtime, Unity.InputSystem, URP | Presentation, HUD, fog, audio, `VfxPlayer` |
-| `Fbt.Tools` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.View` (Editor-only) | Model/VFX/MDX importers, Fuyuki map builders/bakers, `ApiIndexGenerator` |
+| `Fbt.Tools` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.View` (Editor-only) | Model/VFX/MDX importers, Fuyuki map builders/bakers, `ApiIndexGenerator`, `ReleasePublisherWindow` |
 | `Fbt.Core.Tests` | `Fbt.Core`, `Fbt.Vfx` (Editor EditMode) | Pure Core, VFX, nav, and KV simulation EditMode tests |
 | `Fbt.View.Tests` | `Fbt.Core`, `Fbt.Vfx`, `Fbt.Net`, `Fbt.View`, `Fbt.Tools` (Editor EditMode) | View, Tools, HUD, FBX, and `DocsFreshnessTests` EditMode tests |
 
@@ -24,8 +24,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **Core files**: `Simulation` (`Simulation.cs`, SimulationOrders.cs, SimulationCombat.cs,
   SimulationMasters.cs, SimulationDash.cs, SimulationProjectile.cs, SimulationRewind.cs,
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
-  SimulationItems.Deployables.cs), `Unit`, `Ability`, `Modifier`,
-  `Loadouts`, `HeroData`, `TrainingDummyState`.
+  SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
+  `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`), `HeroData`, `TrainingDummyState`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -38,11 +39,14 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `RoundState.InBuyPhase`, fog-of-war unit targeting via `Simulation.IsVisibleToTeam` /
   `Simulation.HasTeamSight`, `OrderKind.Stop` via `Simulation.IssueStop`, unified 2-slot FIFO
   `Unit.BufferedOrders` across casts/dashes/soft locks, and routing `Order.ForMaster` bits);
-  `Ability.ActiveForm` resolves swapped Q/W/E/F forms. Casts precede completion hooks
-  (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState`),
-  knockbacks, and teleports settle hulls via `Simulation.FindClearSpace`; dashes and projectiles
-  (`Projectile`) sweep terrain (`MapNavGrid.TraceSegment`), clash by LVL, and resolve
-  `DefenseModifier` (`Simulation.ResolveDefense` block/parry/pierce), unified
+  `Ability.ActiveForm` resolves swapped Q/W/E/F forms, while basic melee swings run through
+  `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`. Casts precede completion hooks
+  (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState` with
+  `DashTerrainMode`: Stop/Slide/PassThrough/PassThroughAndSettle), knockbacks, and teleports
+  settle hulls via `Simulation.FindClearSpace`; dashes and projectiles (`Projectile`) sweep terrain
+  (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
+  (`Simulation.ResolveDefense` emitting `SimEventKind.DefenseBlocked`, `SimEventKind.DefenseParried`,
+  equal-LVL `SimEventKind.AttackClash`, or higher-LVL `SimEventKind.DefensePierced`), unified
   `Simulation.CanAffect` targeting filters (`Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
   `Simulation.ApplyKnockback`, `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry
   (`SimEventKind.HeroKilled`, `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`,
@@ -96,9 +100,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.StatusFx.cs,
-  UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, UnitViews.Masters.cs,
-  UnitViews.Items.cs), `FogOfWarView` (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock`
-  (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
+  UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
+  `UnitViews.VespaHarpoon.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
+  (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
@@ -119,7 +124,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   GameSettings.Runtime.cs) persists `InputBind` hotkeys (including `ActionBinding.Scoreboard` and
   `ActionBinding.PauseMatch`), camera, audio, UI scale, and URP runtime graphics with Play-exit
   restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts the 8-tab modal and
-  `MusicPanelView`.
+  `MusicPanelView`. Audio/music playback in `Assets/Fbt/View/Audio` (`GameAudioManager`,
+  `MusicLibrary`, `NativeFilePicker`) manages master/BGM/SFX mixes and user playlist import.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
   `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
   live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
@@ -150,13 +156,16 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **Core Runtime (`Fbt.Vfx`)**: Source-space (Z up) CPU port of Source2Viewer `.vpcf` logic
   (`ParticleSystemDefinition`, `ParticleSystem.Step`, `Functions`, initializers, operators, model
-  attachments, force generators, `SpriteCard`, `RenderModels`, and Ribbons.cs) plus classic WC3
-  `.mdx` runtime in `Assets/Fbt/Vfx/Wc3` (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`).
+  attachments, force generators, `SpriteCard`, `RenderModels`, `RenderProjected`,
+  `RenderDeferredLight`, `RenderSound`, and Ribbons.cs) plus classic WC3 `.mdx` runtime in
+  `Assets/Fbt/Vfx/Wc3` (`MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxPath`, `Wc3RibbonTrail`).
 - **Unity Scene & Importers**: `VfxPlayer` (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`,
-  `VfxPlayer.Workers.cs`, `VfxPlayer.Wc3.cs`) pools, steps in parallel, culls, and uploads Source 2
-  and WC3 buffers to `VfxRenderFeature` (`Assets/Fbt/View/Vfx/ParticleSpritecard.shader`,
+  `VfxPlayer.Workers.cs`, `VfxPlayer.Projected.cs`, `VfxPlayer.Wc3.cs`) pools, steps in parallel,
+  culls, and uploads Source 2 and WC3 buffers to `VfxRenderFeature`
+  (`Assets/Fbt/View/Vfx/ParticleSpritecard.shader`, `Assets/Fbt/View/Vfx/ParticleProjected.shader`,
   `Assets/Fbt/View/Vfx/Wc3Mdx.shader`), while `VfxModelDrawer` renders pooled model copies
-  (`VfxModelTable`). `VfxImporter` (`Assets/Fbt/Tools/Editor/VfxImporter.cs`,
+  (`VfxModelTable`), `VfxLightPlayer` pools URP Forward+ particle lights, and `VfxSoundPlayer`
+  pools 3D particle sound voices. `VfxImporter` (`Assets/Fbt/Tools/Editor/VfxImporter.cs`,
   `Assets/Fbt/Tools/Editor/VfxImporter.Assets.cs`) decompiles `.vpcf` + textures into
   `Assets/Art/Vfx/Resources/vfx`; `Wc3MdxImporter` (`Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`,
   `Wc3CascReader`, `Wc3BlpDecoder`) imports WC3 `.mdx` + `.blp`/`.dds`/`.tga` textures from the map
@@ -174,14 +183,27 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **World & Lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground queries, zone
   switching, and camera occluder fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   retains flat `y = 0` fallback when `MapWorld` is absent); `MapSky` drives `MapSky.PresetForRound`
-  lighting (`day`/`sunset`/`night`/`dawn`).
+  lighting (`day`/`sunset`/`night`/`dawn`) alongside `MapNightLight` fixtures, with decals and
+  shopfronts shaded by `Assets/Fbt/View/Map/Shaders/FuyukiDecal.shader` and
+  `Assets/Fbt/View/Map/Shaders/FuyukiShopfront.shader`.
 - **Editor Baking (`Fbt.Tools`)**: `FuyukiImporter` (FuyukiImporter.cs, FuyukiImporter.Assets.cs)
-  generates scene prefabs/materials from `0.0254` to `WorldScale.MetersPerUnit`; district builders
+  generates scene prefabs/materials from `0.0254` to `WorldScale.MetersPerUnit`; district & polish builders
   (`FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiChurchRedesignBuilder`, `FuyukiSWParkBuilder`,
-  `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`, `FuyukiRyuudouBuilder`, shared
-  `FuyukiMeshGen`/`FuyukiDistrictUtils`) rebuild stairs, retaining walls, canals,
-  overlooks, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
+  `FuyukiNWTerracesBuilder`, `FuyukiSouthRiverBuilder`, `FuyukiRyuudouBuilder`,
+  `FuyukiCastleRoadBuilder`, `FuyukiEmiyaBuilder`, `FuyukiNortheastBuilder`
+  (`FuyukiNortheastBuilder.PortCorner.cs`), `FuyukiNorthParkBuilder`
+  (`FuyukiNorthParkBuilder.Bridges.cs`), `FuyukiWorldPolishBuilder`
+  (`FuyukiWorldPolishBuilder.Decals.cs`), shared `FuyukiMeshGen`/`FuyukiDistrictUtils`) rebuild
+  stairs, retaining walls, canals, overlooks, road/park/district props, decals, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
   scene geometry/trees back into `fuyuki.nav.bytes`; `FuyukiMapOptimizer` (FuyukiMapOptimizer.cs,
   FuyukiMapOptimizer.Meshes.cs, `FuyukiOrigBindings`) deterministically merges untextured building submeshes into
   `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes.
   Editing workflow & contracts: `.agents/rules/map.md`.
+
+## Release & External Tooling
+
+- **Windows Build & Updater**: `ReleasePublisherWindow` (`Assets/Fbt/Tools/Editor/ReleasePublisherWindow.cs`,
+  menu `Fbt/Release/Build & Publish Windows...`) drives Windows x64 builds and GitHub Releases publishing
+  with `Tools/Launcher/publish-release.ps1` and the standalone .NET WinForms updater in `Tools/Launcher/`
+  (`Tools/Launcher/FbtLauncher.csproj`, FbtLauncher — SHA-256 delta updates).
+- **Map Export**: `Tools/FuyukiExport/export_fuyuki_for_unity.gd` exports Fuyuki geometry from Godot for `FuyukiImporter`.

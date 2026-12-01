@@ -25,8 +25,9 @@ their original playback rate.
 
 ### G — Combo (`IkkiCombo`, `IkkiComboTimeSlowModifier`, ikki_g.lua)
 
-- Requires active `CombatBoostModifier` (F); refreshes F's duration on cast start. Cooldown
-  400 s starts on cast start (`custom_cooldown_on_start`); cast 5 s on Ikki's clock.
+- Requires active `CombatBoostModifier` (F) and, when `RoundState.Enabled`, `ItemId.IkkiRelic`;
+  refreshes F's duration on cast start. Cooldown 400 s starts on cast start
+  (`custom_cooldown_on_start`); cast 5 s on Ikki's clock.
 - During the 5 s cast, `Unit.IsComboAnchored` resists stun and forced movement while still
   taking damage; every 0.1 s enemies within 500 are pushed outward by 60 over 0.15 s.
   Death aborts the cast, stops YH-G and drops the rings immediately.
@@ -41,9 +42,8 @@ their original playback rate.
   Ikki (using ported `StopAfterCPDuration`, `NormalAlignToCP`,
   `SetVectorAttributeToVectorExpression`); owner-only screen-space ikki_g_red_overlay
   and YH-G_ost / YH_G_ost2 music during the slow.
-- shortcut: ikki_g_red_wave uses C_OP_RenderProjected (unsupported projected decal);
-  the owner-only screen-space ikki_g_red_overlay starts directly instead. Relic/round
-  gating awaits its systems.
+- shortcut: although `RenderProjected` is implemented, `UnitViews.Ikki.cs` still starts the
+  owner-only screen-space ikki_g_red_overlay directly instead of ikki_g_red_wave.
 
 ### T — Heavy Slash (`IkkiT`, ikki_t.lua)
 
@@ -60,11 +60,13 @@ their original playback rate.
   The same lock remains for 1.34 seconds after the hit (1.1 with F), followed by an
   unlocked 0.05-second animation tail. The newest two supported orders are buffered
   during the post-cast lock and replay after it. Stun/death cancel the sequence and queue.
-- While preparing or winding up, a living enemy starting a custom ability within
-  500 (inclusive, current positions) triggers the first strike immediately, skipping
-  all remaining preparation and hit delay. Allies, R's native toggle, passives and
-  starts after the swing begins do not trigger it. Reactions run before the new
-  ability's start hook; ordinary instant abilities still execute afterward as in Dota.
+- While preparing or winding up, a living enemy starting a custom ability (or releasing
+  `ZenitsuW` / `ZenitsuCombo`) within 500 (inclusive, current positions) triggers the first
+  strike immediately, skipping all remaining preparation and hit delay. Allies, R's native
+  toggle, passives and starts after the swing begins do not trigger it. Reactions run before
+  the new ability's start hook; ordinary instant abilities still execute afterward as in Dota.
+  Reaction, slow and hit checks enforce `Simulation.CanHitEnemy`, `Unit.IsTargetable`,
+  `Unit.IsProtected` and `Unit.IsComboProtected`.
 - First hit: AGI times 6 and 1.2-second stun, with a 0.2-second frontal 270-degree
   deflecting defense on Ikki at base LVL1 (F raises it). No knockback. Both hits ignore
   defenses without breaking them; book W's area immunity is respected.
@@ -79,8 +81,7 @@ their original playback rate.
   All four particle definitions have supported functions and no unread fields.
 - The sword's original light_glow_01 and basic_flare_rays textures are imported from
   the engine's core VPK at their source paths; no runtime texture substitutions remain.
-  Not ported: charged-release notifications (no charged
-  abilities), decoy takeover and invulnerability/untargetability filters (no such systems).
+  Not ported: decoy takeover of Ikki T's cast visuals/state.
 
 ### D — First Level (`IkkiD`, ikki_d_passive.lua)
 
@@ -100,9 +101,10 @@ their original playback rate.
   survive expiry; clocks, capture history and the separate proc event survive snapshots.
 - Dota icon and both effects: permanent radius ring (also on death), CP1.x = radius;
   following proc burst removed after 2 seconds on Ikki's clock. Invisible enemies' rings
-  are hidden. Imported textures, SetToCP and MovementPlaceOnGround are supported.
-- Not ported: passive suppression/unlearning (no such
-  mechanics yet), decoy-model ring handoff (no decoys). Ground traces use the flat arena.
+  are hidden. Imported textures, SetToCP and MovementPlaceOnGround (sampling `MapNavGrid`
+  height via `ParticleSystem.GroundHeight`) are supported; `Unit.ArePassivesDisabled`
+  suppresses procs.
+- Not ported: decoy-model ring handoff for `Loadouts.HeroDecoy`.
 
 ### Q — slash (`IkkiQ`, ikki_q.lua)
 
@@ -148,8 +150,9 @@ their original playback rate.
   plays on until an order or its end (WC3), with ikki_slash (CP2.z = 0.1), a camera shake for
   Ikki's player (WC3 8.5 for 0.3 s) and on a hit ikki_w_hit. A deflected dash shows
   parry_ember at its dasher.
-- Not ported: Len's cast takeover, TargetingPolicy filters, the finish position
-  settle out of other units (FindClearSpaceForUnit), buffered orders during the locks.
+- Targeting uses `Simulation.CanHitEnemy`, dash end settles via `Simulation.FindClearSpace`,
+  and post-cast locks support `Unit.BufferedOrders`. Not ported: Len's cast takeover
+  (CustomCastVisual).
 
 ### E — marker and recast (`IkkiE`, `IkkiEE`, ikki_e.lua)
 
@@ -172,24 +175,29 @@ their original playback rate.
   ended by its endcap when it runs out, dropped when spent. The recast plays spell_four at
   1.5 from the landing and on until an order (WC3), ikki_e_hit at the strike point, a camera
   shake of 8.5 for 0.4 s for Ikki's player (WC3).
-- Not ported: true sight, the ally view of an invisible Ikki (Dota: translucent; here drawn as
-  usual), WC3's ghost clone along the line and afterimage at the landing, the landing
-  settle (FindClearSpaceForUnit), TargetingPolicy filters. WC3's push of 120 and its strike
-  numbers (r 325, AGI × 22) are mechanics: Dota's kept.
+- Visibility respects `Simulation.HasTrueSight`, invisible allies/self render translucent
+  (`HeroTranslucent.shader` + `HoverOutlineRenderFeature`), landing settles via
+  `Simulation.FindClearSpace` + `Simulation.ClampBlink`, and strike targeting uses
+  `Simulation.CanHitEnemy`.
+- Not ported: WC3's ghost clone along the line and afterimage at the landing. WC3's push of
+  120 and its strike numbers (r 325, AGI × 22) are mechanics: Dota's kept.
 
 ### F — Combat Boost (`IkkiF`, `CombatBoostModifier`, ikki_f.lua)
 
-- F: no target, cooldown `custom_cooldown` 60 s (stands in for once per round). A 1.5 s
-  stance (`IkkiF.StanceTime`, WC3; KV `custom_cast_time` 2 is the Dota copy's); a stun
-  cancels it and the cooldown is paid. Then the boost for `duration` 30 s.
-- Boost: `bonus_agility` +30 (`Unit.Agility`), walk speed `movespeed` 650
+- F: no target, cooldown `custom_cooldown` 60 s (once per round via `IkkiF.Used` when
+  `RoundState.Enabled`, reset each round). A 1.5 s stance (`IkkiF.StanceTime`, WC3; KV
+  `custom_cast_time` 2 is the Dota copy's); a stun cancels it and the cooldown is paid.
+  Then the boost for `duration` 30 s (`ItemCatalog.IkkiRelicDuration` with `ItemId.IkkiRelic`).
+- Boost: `bonus_agility` +30 (`ItemCatalog.IkkiRelicBonusAgility` with `ItemId.IkkiRelic`,
+  `Unit.Agility`), walk speed `movespeed` 650
   (`Unit.CurrentMoveSpeed`), `level_bonus` +1 on Q, W and E2 LVL (defenses, the W dash and
   its counter, the E2 strike; capped at 5).
 - Faster skills (WC3 staging): Q casts in `buffed_cast_time` 0.24 and pauses
   `IkkiQ.BoostedPostCastLock` 0.12; W's dash end pauses `IkkiW.BoostedPostCastLock` 0.06; E2
   strikes at `IkkiEE.BoostedStrikeTime` 0.18 and pauses 0.12.
 - Blink: an attack-move order (A + left click) teleports Ikki toward the point, up to
-  `teleport_range` 500, facing it; then `teleport_cooldown` 8 s, during which attack-move is a
+  `teleport_range` 500, facing it (clamped and settled via `Simulation.ClampBlink` +
+  `Simulation.FindClearSpace`); then `teleport_cooldown` 8 s, during which attack-move is a
   plain move. A Q that dealt damage makes the blink ready at once.
 - View: spell_channel at 1 for the stance with `war3mapimported/supershinythingy.mdx` on right
   palm (`bone_016`, fallback `bone_010`), camera noise 30 for 0.7 s and triple WC3 burst (`bbb.mdx`
@@ -198,13 +206,13 @@ their original playback rate.
   hero afterimage clones while boosted; `bbb.mdx` + `white-qiquan.mdx` at each blink's departure;
   Q at 1.5, W's dash end at 2, E2 at 1.75 while boosted. HUD slot F, state "ШУРА".
 - Not ported: WC3 terrain vertex ripple (TerrainDeformationRippleBJ, static map mesh),
-  the speed limit 750, the blink's settle out of hulls.
+  the speed limit 750.
   WC3's end-of-buff pause and cripple and its speed 950 / blink 600 are mechanics: Dota's kept.
 
 ### F-F — boost dash (`IkkiFF`, ikki_f.lua)
 
-- During Combat Boost, F's slot swaps to F-F, including with the book open. Independent
-  5-second cooldown; no relic requirement in the prototype until items exist.
+- During Combat Boost, F's slot swaps to F-F, including with the book open (requires
+  `ItemId.IkkiRelic` when `RoundState.Enabled`). Independent 5-second cooldown.
 - Instant point cast captures the direction, falling back to facing for a zero-length
   aim. `IkkiFF` advances through `BoostDashStage`: preparation is a separate 1.2-second
   harmless dash, accelerating from 64 to 182 (147.6 units). It ignores D and sets
@@ -217,7 +225,8 @@ their original playback rate.
   Completion, blocking or a clash freeze the pose for 0.2 seconds. A miss immediately
   costs 35% of current HP (minimum 1) and stuns for 2 seconds; the pose holds for 0.2.
   Stun interrupts either moving stage without a miss penalty. Every strike-stage end
-  spends F; an interrupted preparation preserves F. Death clears the sequence.
+  spends F and removes `IkkiComboTimeSlowModifier`; an interrupted preparation preserves F.
+  Death clears the sequence.
 - The soft lock stores the newest two move/attack-move/cast orders, replaying them
   when control returns. Phases, direction, impact flag, events, `IkkiFF.HitTargetIds`
   (deduplicating per-victim impacts through dash completion) and queue are serialized;
@@ -232,7 +241,6 @@ their original playback rate.
 - Five active particle definitions (eight including disabled children) use supported
   functions with no unread fields. Added the two required VRF initializers. Five
   new native Dota textures; the existing missing-glow alias also serves F-F.
-  Not ported: relic gating, ending the combo slow (combo is not implemented).
 
 ### R — book (`IkkiR`, `IkkiBookDash`, ikki_r.lua and ikki_common.lua)
 
@@ -269,9 +277,9 @@ their original playback rate.
   and invisible enemy targets are rejected before spending cooldown.
 - View: Dota icons; dash clips spell_one / spell_ready / walk at rate 1, stopped at
   dash end. The user makes book effects in Unity. No Warcraft reference was used.
-- Not ported: terrain checks during Q backtracking (no terrain/pathing yet), the general
-  buffered-order system for Q/E (as with the existing skills). R's toggle queue and book W
-  projectile deflection are implemented.
+- Q backtracking checks `MapNavGrid.IsTraversableInZone`, Q/E dashes support
+  `Unit.BufferedOrders`, and R's toggle queue and book W projectile deflection are
+  implemented.
 
 ## Zenitsu
 
@@ -345,9 +353,10 @@ their original playback rate.
 - `RemapDirectionToCPToVector` sets landing shockwave normals radially from CP3,
   preserving the source's rotation, scale, previous-step rate and particle-strength blend.
   Its debris glows bind to parent particles and inherit their positions and fivefold size.
-- shortcut: the stock aftershock's projected decals and deferred light remain
-  unsupported. Its original flare textures load from core.
-  Camera shake uses the existing view hook. These limits do not affect damage or timing.
+- `RenderProjected` decals and `RenderDeferredLight` lights are supported on the stock
+  aftershock (shortcut: decals project onto scene depth without per-layer filtering, and
+  light cookies are ignored). Its original flare textures load from core, and camera shake
+  uses the existing view hook (C_OP_RenderScreenShake is not ported).
 
 ### R — Thunder Launch (`ZenitsuR`)
 
@@ -382,8 +391,8 @@ their original playback rate.
   charge and the lifted victim's impulse follow CP0 on the caster clock, retained impact sounds
   replay once, legacy vpcf45 sphere/offset fields map through VRF upgrade rules to the transform
   initializer, and original shockwave/flare textures load at authored paths without aliases.
-- shortcut: C_OP_RenderDeferredLight on the three light children does not illuminate the
-  arena/models (source data retained).
+- `RenderDeferredLight` on the three light children illuminates the arena/models via
+  `VfxLightPlayer` (shortcut: light cookie textures are ignored).
 
 ### T — Thunder Dance (`ZenitsuT`)
 
@@ -427,15 +436,17 @@ their original playback rate.
   Source sphere (`Assets/Art/Vfx/Models/SourceSphere/README.md`: 354 verts / 648 tris,
   `ParticleModelSkins` skin 12 `sphere_shield` with additive blend, backfaces, color/translucency
   maps, and 90° UV rotation on neutral-light `Fbt/ParticleModel`).
-- shortcut: C_OP_RenderProjected decals, C_OP_RenderDeferredLight, and C_OP_RenderScreenShake
-  remain unsupported in the shared aftershock renderer (source data retained); `MaintainEmitter`
+- shortcut: C_OP_RenderScreenShake remains unsupported in the shared aftershock renderer
+  (source data retained; `RenderProjected` decals and `RenderDeferredLight` lights are
+  implemented, without per-layer decal filtering or light cookies); `MaintainEmitter`
   uses authored counts without particle snapshots (none bound here), and `PinParticleToCP`
   center-distance release uses live position bounds (seal uses no-break mode).
 
 ### F — Godspeed (`ZenitsuF`)
 
 - Current Dota Lua/KV only, explicitly requested by the user; no Warcraft staging.
-  F plans for 15 seconds, spending up to 10 of D's reserve as initial progress.
+  F plans for 15 seconds (gated by `ItemId.ZenitsuRelic` when `RoundState.Enabled`),
+  spending up to 10 of D's reserve as initial progress.
   Gathered charge caps at 10; the remaining time can be used to place points.
   Cooldown is 75 seconds on release, timeout or interruption.
 - `ZenitsuRouteOrder` swaps Q/W through `Simulation.ActiveForm` into route actions without
@@ -461,11 +472,13 @@ their original playback rate.
   uses spell8; the hidden dash plays walk on its attack clock. Original charge, route,
   blast, strike and trail particles, icons and sounds are imported. The strike's stock
   Harpy sound event is played explicitly alongside Zenitsu.F.Strike.
-- shortcut: support-unit charge bonuses/Len cancellation rules and map fog do not
-  exist here. Particle deferred lighting and control-point lighting remain unsupported;
-  see the F particle README. Model/hitbox placement and bone attachment use the live
-  animated hero, including hidden meshes. All active textures
-  exist, supported operators have no unread fields, and the 63-effect tree is tested.
+- Supports `IlyasvielBlessingModifier` charge bonuses, `Simulation.HasLenOrderCancel`,
+  `FogOfWarView` / `Simulation.IsVisibleToTeam`, `RenderDeferredLight`, and
+  `ControlpointLight` (shortcut: `ControlpointLight` dynamic lighting uses neutral ambient
+  white without a scene light probe sampler, and `RenderDeferredLight` ignores light
+  cookies). Model/hitbox placement and bone attachment use the live animated hero,
+  including hidden meshes. All active textures exist, supported operators have no unread
+  fields, and the 63-effect tree is tested.
 
 ### G — Thunder combo (`ZenitsuCombo`, `ZenitsuComboDash`)
 
@@ -505,15 +518,16 @@ their original playback rate.
   trail) use `CreateOnModel` / `LockToBone` on original hitboxes and the live skeleton even while
   renderers are hidden, plus legacy CP distance/percentage (CP1 end default) and local
   velocity-noise (CP0 orientation) upgrades.
-- shortcut: C_OP_RenderDeferredLight, control-point lighting, and general C_OP_RenderSound remain
-  unsupported (source data retained; the Harpy strike cue plays explicitly without the source
-  event's small pitch jitter).
+- `RenderDeferredLight`, `ControlpointLight`, and `RenderSound` (via `VfxSoundPlayer`) are
+  implemented (shortcut: `ControlpointLight` dynamic lighting uses neutral ambient white
+  without a light probe sampler, `RenderDeferredLight` ignores light cookies, and
+  `RenderSound` uses Unity 3D rolloff/clip length instead of Source 2 channel/dB overrides).
 
 ### D — Thunderclap Finisher (`ZenitsuD`)
 
 - The active cast takes 0.4 seconds and adds 3 to the shared reserve, capped at 10.
-  One successful use per hero per match until rounds exist. WTF allows repeat use.
-  An interrupted cast leaves D available.
+  One successful use per round (`ZenitsuD.Used`, reset on round start; WTF allows repeat
+  use). An interrupted cast leaves D available.
 - The passive marks each living target hit by Q, W or E with at least one unit of charge.
   F and combo Q also mark their surviving dash hits; R and T mark their final dash hits.
   R also marks its ordinary uncharged dash.
@@ -522,8 +536,10 @@ their original playback rate.
   It buffers the latest move, attack-move or cast order and replays it after resolving the marks.
   A failed dash or a stun/death during the lock cancels the bursts and clears the marks.
 - Each remaining living target bursts for 3 × current agility as magical damage,
-  with a one-second stun. Area protection can block the damage and stun. The base
-  mark gives zero reserve back. Relic charge gains and strong dispel await their systems.
+  with a one-second stun. Area protection can block the damage and stun, and strong
+  `Simulation.Dispel` clears active marks. The base mark gives zero reserve back;
+  `ItemId.ZenitsuRelic` grants `ItemCatalog.ZenitsuRelicMarkChargeGain` per burst
+  (into `ZenitsuCombo` flight charge or D reserve).
 - `ZenitsuD` keeps reserve, active mark targets and finisher events in snapshots; the view uses
   the drawn caster's marks above health bars and the controlled hero's reserve + active charge
   for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath
@@ -535,7 +551,9 @@ their original playback rate.
 - Base stats from KV: STR `50`, AGI `70`, INT `50`, max HP `2000`, move speed `320`,
   magical resistance `25%`. Ability damages scale with current AGI as magical damage
   (`Simulation.ApplyMagicalDamage`). Presentation imports `vespa.vmdl`, `vespa_harpoon.vmdl`,
-  and audio under `Assets/Art/Audio/Resources/Audio/Vespa` with no `.vpcf` particles.
+  audio under `Assets/Art/Audio/Resources/Audio/Vespa`, and both `.vpcf` and WC3 `.mdx` effects
+  (`AbilityVisuals.Vespa.cs`; `VespaF` currently uses placeholder recolored WC3 `.mdx` effects
+  awaiting visual rework).
 - **D — The Yellow Harpoon** (`VespaD`): passive. Hitting an enemy with any Vespa ability
   applies `TremorModifier` stacks (`1` on Q/Q2/W/E/T, `5` on E2) up to `10` stacks for
   `9` s (refreshed on stack gain, basic-dispellable). `VespaD.TriggerTremorBurst` consumes
@@ -674,5 +692,6 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
   at the hero (continuing an interrupted cast pose with cooldown or walking `2000` ahead),
   teleports the hero to the cat with `1.5` s `InvisibleModifier`, parks the cat, and if the
   decoy expires alive, manifests Len there in `MasterState.LenLastStand` keeping her HP.
-- Deferred out of scope: Shiro, `item_zelretch_sword`, Black Market auction UI and Round 6
-  Holy Grail board; Master selection and upgrade/empowered toggles live in `MatchMenu` (F10).
+- `ItemId.ZelretchSword`, `BlackMarketPanel`, `RoundState` (Holy Grail / relics), and
+  two-stage draft / Master selection (plus upgrade/empowered toggles) in `MatchMenu` are
+  implemented. Deferred out of scope: Shiro.
