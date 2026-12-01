@@ -28,6 +28,14 @@ suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
   (`UnitViews.Vespa.cs`, `UnitViews.VespaHarpoon.cs`, `AbilityVisuals.Vespa.cs`), screen shakes on
   E2/F/T1/T2, `0.05` s E cast-freeze, aligned flying/impaled 3D harpoon, and `VespaTests` /
   `VespaPresentationTests`.
+- Tuned **Vespa Crabro** & HUD charges: raised `VespaT` range/speed (`1500` / `4200`) and
+  `VespaTReturn` return speed (`6000`) with recolored yellow WC3 spear lightning
+  (`vespa_spear_lightning_yellow.mdx`), made `VespaW` pending pokes survive rapid W recasts unless
+  stunned/dead, moved `VespaEStinger` stack consumption to dash launch (preserving 3 stacks on Len
+  prep cancel), made `VespaE` E2 shield (`immunity_sphere_buff_red.vpcf`) more transparent, upgraded
+  `VespaF` sprint to `1500` speed with hero afterimage clones instead of body aura/trail and faster
+  `8400`-speed `DashTerrainMode.PassThroughAndSettle` flurry dashes with `0.1` s turn pauses, and
+  added a sky-blue recharge ring + top-right countdown badge on charge-based `HeroPanel` buttons.
 - Fixed Windows music folder opening in `NativeFilePicker.OpenFolder` (path normalization +
   native ShellExecuteW).
 - Added in-game Codex & Kit Inspector (`CodexCatalog`, `CodexPanel`, `KitInspectorView`), split

@@ -696,6 +696,7 @@ namespace Fbt.View
                 }
                 ShowPassive(e, unit, usePredicted, hidden);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
+                ShowVespaAfterimages(e, i, unit, hidden);
                 ShowIkkiSwordRibbon(e, unit, hidden);
                 CollectUnitStatusFx(e, unit, hidden, downedMaster, worldPaused);
             }

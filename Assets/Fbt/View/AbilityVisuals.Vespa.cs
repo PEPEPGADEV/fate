@@ -24,10 +24,9 @@ namespace Fbt.View
         internal const string VespaTremorBurstMdx = "war3mapimported/vespa_tremor_burst_yellow.mdx";
         internal const string VespaWDashMdx = "war3mapimported/vespa_w_dash.mdx";
         internal const string VespaFStartDashMdx = "war3mapimported/vespa_f_start_dash_yellow.mdx";
-        internal const string VespaFAuraMdx = "war3mapimported/vespa_f_aura_yellow.mdx";
-        internal const string VespaFTrailMdx = "war3mapimported/vespa_f_trail_yellow.mdx";
         internal const string VespaFSlashMdx = "war3mapimported/vespa_f_slash_yellow.mdx";
         internal const string VespaFStrikeMdx = "war3mapimported/vespa_f_strike_yellow.mdx";
+        internal const string VespaSpearLightningMdx = "war3mapimported/vespa_spear_lightning_yellow.mdx";
 
         static readonly AbilityVisual VespaQ = new AbilityVisual
         {
@@ -139,8 +138,7 @@ namespace Fbt.View
             DescribeWithUnit = DescribeVespaEStinger,
         };
         static string DescribeVespaEStinger(Ability a, Unit u) => a is Core.VespaEStinger e2
-            ? $"Сбрасывает стаки The Yellow Harpoon. Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.DefenseLevel}, " +
-              $"затем сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
+            ? $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.DefenseLevel}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
               $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst."
             : null;
 
@@ -162,11 +160,8 @@ namespace Fbt.View
             Clip = "lancer_combo_pose",
             Rate = 0f,
             DashClip = "lancer2_attack_thrash",
-            DashRate = 4.2f,
+            DashRate = 5.5f,
             DashMinStartTime = 0.08f,
-            RecoveryLock = 0.08f,
-            RecoveryRate = 4.0f,
-            PlayOutRate = 3.5f,
             CastSound = "Vespa/vespa_gae_bolg_voice_1",
             ExecuteSound = "Vespa/vespa_dash_2_1",
             Describe = a => DescribeVespaF(a, null),

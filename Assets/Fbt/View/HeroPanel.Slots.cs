@@ -52,19 +52,20 @@ namespace Fbt.View
 
             float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
             float cdTotal = ability is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(inspectedFogged ? null : unit) : ability.Cooldown;
-            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable)
+            var (chargeRem, chargeTotal) = hideEnemyCd || inspectedFogged ? (0f, 0f) : ability.ChargeCooldown;
+            bool chargeActive = chargeRem > 0f && chargeTotal > 0f;
+            bool showingChargeAsMainCd = false;
+            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable && chargeActive)
             {
-                var (chargeRem, chargeTotal) = ability.ChargeCooldown;
-                if (chargeRem > 0f && chargeTotal > 0f)
-                {
-                    remaining = chargeRem;
-                    cdTotal = chargeTotal;
-                }
+                remaining = chargeRem;
+                cdTotal = chargeTotal;
+                showingChargeAsMainCd = true;
             }
             float cdFraction = cdTotal > 0f ? remaining / cdTotal : 0f;
             float castFraction = casting ? ability.CastFraction(unit) : -1f;
             float activeWindow = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out _);
-            slot.Progress.SetProgress(cdFraction, castFraction, activeWindow);
+            float chargeFraction = chargeActive && !showingChargeAsMainCd ? Mathf.Clamp01(1f - chargeRem / chargeTotal) : -1f;
+            slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction);
 
             string text = lockedByRelic ? "РЕЛ."
                 : spent ? "ИСП."
@@ -72,6 +73,16 @@ namespace Fbt.View
                 : remaining >= 1f ? FormatWholeInt(Mathf.CeilToInt(remaining))
                 : remaining > 0f ? FormatTenths(remaining) : "";
             if (text != slot.ShownCooldown) slot.Cooldown.text = slot.ShownCooldown = text;
+
+            string chargeText = chargeActive && !showingChargeAsMainCd
+                ? (chargeRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(chargeRem)) : FormatTenths(chargeRem))
+                : "";
+            if (chargeText != slot.ShownChargeTimer)
+            {
+                slot.ShownChargeTimer = chargeText;
+                slot.ChargeTimer.text = chargeText;
+                slot.ChargeTimer.style.display = !string.IsNullOrEmpty(chargeText) ? DisplayStyle.Flex : DisplayStyle.None;
+            }
 
             var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
             int sealCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0;
@@ -249,6 +260,8 @@ namespace Fbt.View
                 slot.Keycap.AddToClassList("keycap");
                 slot.Counter = new Label { pickingMode = PickingMode.Ignore };
                 slot.Counter.AddToClassList("slot-counter");
+                slot.ChargeTimer = new Label { pickingMode = PickingMode.Ignore };
+                slot.ChargeTimer.AddToClassList("slot-charge-cd");
                 slot.QueueBadge = new Label { pickingMode = PickingMode.Ignore };
                 slot.QueueBadge.AddToClassList("slot-queue");
                 slot.AltPip = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -257,6 +270,7 @@ namespace Fbt.View
                 slot.Image.Add(slot.Progress);
                 slot.Image.Add(slot.Cooldown);
                 slot.Image.Add(slot.Keycap);
+                slot.Image.Add(slot.ChargeTimer);
                 slot.Image.Add(slot.Counter);
                 slot.Image.Add(slot.QueueBadge);
                 slot.Root.Add(slot.Image);
@@ -299,10 +313,10 @@ namespace Fbt.View
             if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        /// <summary>Radial cooldown mask, cast/charge reveal, and golden active-window perimeter sweep.</summary>
+        /// <summary>Radial cooldown mask, cast/charge reveal, golden active-window sweep, and sky-blue charge recharge ring.</summary>
         sealed class AbilityProgress : VisualElement
         {
-            float cooldown, cast = -1f, window = -1f;
+            float cooldown, cast = -1f, window = -1f, charge = -1f;
 
             public AbilityProgress()
             {
@@ -311,17 +325,20 @@ namespace Fbt.View
                 generateVisualContent += Draw;
             }
 
-            public void SetProgress(float cooldownFraction, float castFraction, float windowFraction)
+            public void SetProgress(float cooldownFraction, float castFraction, float windowFraction, float chargeFraction = -1f)
             {
                 cooldownFraction = Mathf.Clamp01(cooldownFraction);
                 castFraction = castFraction < 0f ? -1f : Mathf.Clamp01(castFraction);
                 windowFraction = windowFraction < 0f ? -1f : Mathf.Clamp01(windowFraction);
+                chargeFraction = chargeFraction < 0f ? -1f : Mathf.Clamp01(chargeFraction);
                 if (Mathf.Abs(cooldown - cooldownFraction) < 0.002f
                     && Mathf.Abs(cast - castFraction) < 0.002f
-                    && Mathf.Abs(window - windowFraction) < 0.002f) return;
+                    && Mathf.Abs(window - windowFraction) < 0.002f
+                    && Mathf.Abs(charge - chargeFraction) < 0.002f) return;
                 cooldown = cooldownFraction;
                 cast = castFraction;
                 window = windowFraction;
+                charge = chargeFraction;
                 MarkDirtyRepaint();
             }
 
@@ -335,6 +352,23 @@ namespace Fbt.View
                     FillSector(p, rect.center, radius, -90f + (1f - cooldown) * 360f, 270f, new Color(0.02f, 0.03f, 0.06f, 0.80f));
                 if (cast >= 0f && cast < 1f)
                     FillSector(p, rect.center, radius, -90f, -90f + cast * 360f, new Color(0.18f, 0.88f, 0.42f, 0.42f));
+                if (charge >= 0f)
+                {
+                    float ringR = Mathf.Min(rect.width, rect.height) * 0.5f - 2f;
+                    p.strokeColor = new Color(0.06f, 0.10f, 0.16f, 0.70f);
+                    p.lineWidth = 3f;
+                    p.BeginPath();
+                    p.Arc(rect.center, ringR, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.Stroke();
+                    if (charge > 0.005f)
+                    {
+                        p.strokeColor = new Color(0.42f, 0.78f, 1.00f, 0.96f);
+                        p.lineWidth = 3f;
+                        p.BeginPath();
+                        p.Arc(rect.center, ringR, Angle.Degrees(-90f), Angle.Degrees(-90f + charge * 360f));
+                        p.Stroke();
+                    }
+                }
                 if (window > 0f)
                 {
                     p.strokeColor = new Color(0.96f, 0.79f, 0.36f, 0.95f);

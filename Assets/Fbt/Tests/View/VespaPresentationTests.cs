@@ -359,6 +359,41 @@ namespace Fbt.View.Tests
             var (rem, total) = w.ChargeCooldown;
             Assert.Greater(rem, 0f);
             Assert.AreEqual(w.ChargeRestoreTime, total, 1e-4f);
+
+            // HeroPanel displays .slot-charge-cd when recharging with charges remaining, hides it at full or 0 charges.
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+            var panel = new HeroPanel(root);
+
+            var sim2 = new Simulation();
+            var v2 = SpawnTestVespa(sim2, 0, 0f, 0f);
+            panel.Update(sim2, v2, v2);
+            var wSlot = root.Query(className: "ability").AtIndex(1);
+            var chargeLabel = wSlot.Q<Label>(className: "slot-charge-cd");
+            var counterLabel = wSlot.Q<Label>(className: "slot-counter");
+            Assert.IsNotNull(chargeLabel);
+            Assert.AreEqual("4/4", counterLabel.text);
+            Assert.AreEqual(DisplayStyle.None, chargeLabel.style.display.value, "hidden at full charges");
+
+            Assert.IsTrue(sim2.Apply(v2, Order.Cast(2, new System.Numerics.Vector2(100f, 0f))));
+            for (int i = 0; i < 35; i++) sim2.Step();
+            panel.Update(sim2, v2, v2);
+            Assert.AreEqual("3/4", counterLabel.text);
+            Assert.AreEqual(DisplayStyle.Flex, chargeLabel.style.display.value, "charge restore timer visible while recharging with charges left");
+            Assert.IsFalse(string.IsNullOrEmpty(chargeLabel.text));
+
+            // Drain remaining 3 charges -> at 0/4 main .cooldown shows restore timer, so .slot-charge-cd hides.
+            for (int c = 0; c < 3; c++)
+            {
+                for (int i = 0; i < 35; i++) sim2.Step();
+                Assert.IsTrue(sim2.Apply(v2, Order.Cast(2, v2.Position + new System.Numerics.Vector2(100f, 0f))));
+            }
+            for (int i = 0; i < 35; i++) sim2.Step();
+            panel.Update(sim2, v2, v2);
+            Assert.AreEqual("0/4", counterLabel.text);
+            Assert.AreEqual(DisplayStyle.None, chargeLabel.style.display.value, "no duplicate timer at 0 charges");
+            Assert.IsFalse(string.IsNullOrEmpty(wSlot.Q<Label>(className: "cooldown").text));
         }
 
         [Test]

@@ -6,11 +6,11 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Vespa F (vespa_f — Lightning Fast): 1.0s castpoint (static pose), 20s cooldown.
-    /// Grants a 3s non-dispellable speed surge locked at 1000 move speed (immune to slows).
+    /// Grants a 3s non-dispellable speed surge locked at 1500 move speed (immune to slows).
     /// Every 400 units traveled grants +1 Lightning Fast stack (max 5). Coming within 100 units of
     /// an enemy with at least 3 stacks consumes all stacks (ending the speed buff) and performs one
-    /// ultra-fast LVL 3 piercing slash dash through the target per stack, dealing 1.5x AGI + 1 Tremor
-    /// to every enemy along each narrow line.
+    /// ultra-fast LVL 3 piercing slash dash through the target per stack (with a brief 0.1s stand-and-turn
+    /// pause between consecutive dashes), dealing 1.5x AGI + 1 Tremor to every enemy along each narrow line.
     /// </summary>
     public sealed class VespaF : Ability
     {
@@ -20,14 +20,15 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 3;
         public float BuffDuration { get; private set; } = 3f;
-        public float FixedMoveSpeed { get; private set; } = 1000f;
+        public float FixedMoveSpeed { get; private set; } = 1500f;
         public float DistancePerStack { get; private set; } = 400f;
         public int MaxStacks { get; private set; } = 5;
         public int MinTriggerStacks { get; private set; } = 3;
         public float TriggerRadius { get; private set; } = 100f;
         public float StandResetTime { get; private set; } = 0.5f;
         public float DashDistance { get; private set; } = 700f;
-        public float DashSpeed { get; private set; } = 4800f;
+        public float DashSpeed { get; private set; } = 8400f;
+        public float PassPauseDuration { get; private set; } = 0.1f;
         public float HitRadius { get; private set; } = 115f;
         public float CollisionRadius { get; private set; } = 95f;
         public float DamageMultiplier { get; private set; } = 1.5f;
@@ -47,6 +48,7 @@ namespace Fbt.Core
         public int CompletedPasses { get; private set; }
         public int RemainingPasses { get; private set; }
         public int PassIndex { get; private set; }
+        public float PassPauseRemaining { get; private set; }
         public int FlurryTargetId { get; private set; } = -1;
         public Vector2 LastPassStart { get; private set; }
         public Vector2 LastPassDir { get; private set; }
@@ -58,7 +60,7 @@ namespace Fbt.Core
         public Vector2 LastFinisherPos { get; private set; }
 
         public bool BuffActive => BuffRemaining > 1e-4f;
-        public bool FlurryActive => RemainingPasses > 0 || FlurryTargetId >= 0;
+        public bool FlurryActive => RemainingPasses > 0 || FlurryTargetId >= 0 || PassPauseRemaining > 1e-4f;
 
         public static VespaF Of(Unit unit)
         {
@@ -80,14 +82,15 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(values, "custom_cast_time", 1f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
                 BuffDuration = Kv1.Float(values, "buff_duration", 3f),
-                FixedMoveSpeed = Kv1.Float(values, "fixed_move_speed", 1000f),
+                FixedMoveSpeed = Kv1.Float(values, "fixed_move_speed", 1500f),
                 DistancePerStack = Kv1.Float(values, "distance_per_stack", 400f),
                 MaxStacks = Math.Max(1, (int)Kv1.Float(values, "max_stacks", 5f)),
                 MinTriggerStacks = Math.Max(1, (int)Kv1.Float(values, "min_trigger_stacks", 3f)),
                 TriggerRadius = Kv1.Float(values, "trigger_radius", 100f),
                 StandResetTime = Kv1.Float(values, "stand_reset_time", 0.5f),
                 DashDistance = Kv1.Float(values, "dash_distance", 700f),
-                DashSpeed = Kv1.Float(values, "dash_speed", 4800f),
+                DashSpeed = Kv1.Float(values, "dash_speed", 8400f),
+                PassPauseDuration = Kv1.Float(values, "pass_pause_duration", 0.1f),
                 HitRadius = Kv1.Float(values, "hit_radius", 115f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 95f),
                 DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.5f),
@@ -129,6 +132,7 @@ namespace Fbt.Core
             CompletedPasses = 0;
             RemainingPasses = 0;
             PassIndex = 0;
+            PassPauseRemaining = 0f;
             FlurryTargetId = -1;
 
             if (sim.IsAuthority)
@@ -229,18 +233,32 @@ namespace Fbt.Core
             }
         }
 
-        void LaunchNextPass(Simulation sim, Unit caster)
+        internal override bool BlocksOrder(Unit caster, Order order) => PassPauseRemaining > 1e-4f;
+
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
         {
-            if (RemainingPasses <= 0 || !caster.IsAlive || caster.IsStunned)
+            if (PassPauseRemaining <= 1e-4f) return false;
+            if (!caster.IsAlive || caster.IsStunned || RemainingPasses <= 0)
             {
                 CancelFlurry();
-                return;
+                return false;
             }
+            caster.MoveTarget = null;
+            ComputeNextPassGeometry(sim, caster, out var aimDir, out _);
+            Simulation.Face(caster, aimDir, instant: false);
+            PassPauseRemaining -= dt;
+            if (PassPauseRemaining <= 1e-4f)
+            {
+                PassPauseRemaining = 0f;
+                LaunchNextPass(sim, caster);
+            }
+            return true;
+        }
 
-            RemainingPasses--;
+        void ComputeNextPassGeometry(Simulation sim, Unit caster, out Vector2 dir, out float passDist)
+        {
             var target = sim.GetUnit(FlurryTargetId);
-            Vector2 dir;
-            float passDist = DashDistance;
+            passDist = DashDistance;
             if (target != null && target.IsAlive)
             {
                 var targetPos = sim.SeenPosition(caster, target);
@@ -271,6 +289,19 @@ namespace Fbt.Core
                     ? Simulation.SafeForward(caster)
                     : (LastPassDir.LengthSquared() > 1e-6f ? -LastPassDir : -Simulation.SafeForward(caster));
             }
+        }
+
+        void LaunchNextPass(Simulation sim, Unit caster)
+        {
+            if (RemainingPasses <= 0 || !caster.IsAlive || caster.IsStunned)
+            {
+                CancelFlurry();
+                return;
+            }
+
+            RemainingPasses--;
+            PassPauseRemaining = 0f;
+            ComputeNextPassGeometry(sim, caster, out var dir, out float passDist);
 
             LastPassStart = caster.Position;
             LastPassDir = dir;
@@ -287,7 +318,7 @@ namespace Fbt.Core
                 CollisionRadius = CollisionRadius,
                 Level = EffectiveCombatLevel(caster),
                 StopOnHit = false,
-                TerrainMode = DashTerrainMode.Stop,
+                TerrainMode = DashTerrainMode.PassThroughAndSettle,
             };
             sim.StartDash(caster, this, caster.Position + dir * passDist, DashSpeed, dp);
         }
@@ -321,6 +352,14 @@ namespace Fbt.Core
                 CancelFlurry();
                 return;
             }
+            if (PassPauseDuration > 1e-4f)
+            {
+                PassPauseRemaining = PassPauseDuration;
+                caster.MoveTarget = null;
+                ComputeNextPassGeometry(sim, caster, out var aimDir, out _);
+                Simulation.Face(caster, aimDir, instant: false);
+                return;
+            }
             LaunchNextPass(sim, caster);
         }
 
@@ -343,6 +382,7 @@ namespace Fbt.Core
             CompletedPasses = 0;
             RemainingPasses = 0;
             PassIndex = 0;
+            PassPauseRemaining = 0f;
             FlurryTargetId = -1;
         }
 
@@ -368,7 +408,7 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFlurry();
 
         internal override bool HasSnapshotState =>
-            BuffActive || Stacks > 0 || RemainingPasses > 0 || FlurryTargetId >= 0
+            BuffActive || Stacks > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
             || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -385,6 +425,7 @@ namespace Fbt.Core
             w.Write(CompletedPasses);
             w.Write(RemainingPasses);
             w.Write(PassIndex);
+            w.Write(PassPauseRemaining);
             w.Write(FlurryTargetId);
             w.Write(LastPassStart.X);
             w.Write(LastPassStart.Y);
@@ -415,6 +456,7 @@ namespace Fbt.Core
             CompletedPasses = r.ReadInt32();
             RemainingPasses = r.ReadInt32();
             PassIndex = r.ReadInt32();
+            PassPauseRemaining = r.ReadSingle();
             FlurryTargetId = r.ReadInt32();
             LastPassStart = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassDir = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -429,7 +471,8 @@ namespace Fbt.Core
                 || !(DistanceAccum >= 0f && DistanceAccum <= 10000f)
                 || !(StandTime >= 0f && StandTime <= 60f)
                 || TotalPasses < 0 || TotalPasses > 20 || CompletedPasses < 0 || CompletedPasses > 20
-                || RemainingPasses < 0 || RemainingPasses > 20 || PassIndex < 0 || PassIndex > 20)
+                || RemainingPasses < 0 || RemainingPasses > 20 || PassIndex < 0 || PassIndex > 20
+                || !(PassPauseRemaining >= 0f && PassPauseRemaining <= 10f))
                 throw new InvalidDataException("Bad VespaF state.");
         }
 
@@ -447,6 +490,7 @@ namespace Fbt.Core
             CompletedPasses = 0;
             RemainingPasses = 0;
             PassIndex = 0;
+            PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             LastPassStart = default;
             LastPassDir = default;

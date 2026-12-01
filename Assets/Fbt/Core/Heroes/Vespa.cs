@@ -418,8 +418,6 @@ namespace Fbt.Core
                 Charges = Math.Max(0, Charges - 1);
             }
 
-            PendingStrikeTargetId = -1;
-            PendingStrikeRemaining = 0f;
             VespaE.ResetCooldown(caster);
 
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out double dist);
@@ -449,6 +447,11 @@ namespace Fbt.Core
             sim.RemoveDefense(caster, this);
             if ((reason != DashEnd.Completed && reason != DashEnd.Duration) || !caster.IsAlive || caster.IsStunned)
                 return;
+
+            // If a rapid recast finished another W dash before the previous 0.1s strike landed (e.g. wall stop in WTF),
+            // deliver the pending strike immediately so unstunned W never drops damage.
+            if (PendingStrikeTargetId >= 0)
+                ResolvePendingStrike(sim, caster);
 
             Unit closest = null;
             float bestDistSq = StrikeSearchRadius * StrikeSearchRadius;
@@ -494,9 +497,15 @@ namespace Fbt.Core
             PendingStrikeRemaining -= dt;
             if (PendingStrikeRemaining > 1e-4f) return;
 
+            ResolvePendingStrike(sim, caster);
+        }
+
+        void ResolvePendingStrike(Simulation sim, Unit caster)
+        {
             int victimId = PendingStrikeTargetId;
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            if (victimId < 0 || !caster.IsAlive || caster.IsStunned) return;
 
             var victim = sim.GetUnit(victimId);
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;

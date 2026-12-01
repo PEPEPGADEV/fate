@@ -12,6 +12,7 @@ namespace Fbt.View
             public Animation Animation;
             public Bodygroups Bodygroups;
             public Renderer[] Renderers;
+            public Renderer HarpoonRenderer;
             public string Clip;
             public float AnimTime;
             public float AnimRate;
@@ -19,11 +20,13 @@ namespace Fbt.View
             public float FadeDelay;
             public float FadePerSecond;
             public float Alpha;
+            public Color Tint;
             public float TimeScale = 1f;
             public int OwnerEntryIndex = -1;
             public bool Active;
         }
 
+        static readonly Color DefaultAfterimageTint = new Color(1.15f, 1.18f, 1.25f, 1f);
         static readonly int AfterimageTintId = Shader.PropertyToID("_Tint");
         static readonly int AfterimageAlphaId = Shader.PropertyToID("_Alpha");
         readonly List<IkkiAfterimageClone> ikkiAfterimagePool = new List<IkkiAfterimageClone>();
@@ -33,7 +36,8 @@ namespace Fbt.View
 
         internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int ownerEntryIndex = -1, float timeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,
-            float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f)
+            float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f,
+            Color? tint = null, bool hideHarpoon = false)
         {
             if (prefab == null) return;
             if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
@@ -48,21 +52,25 @@ namespace Fbt.View
             if (clone == null)
             {
                 var root = Instantiate(prefab, transform);
-                root.name = "Ikki Afterimage";
+                root.name = "Hero Afterimage";
                 var anim = root.GetComponent<Animation>();
                 if (anim != null) { anim.playAutomatically = false; anim.Stop(); anim.cullingType = AnimationCullingType.AlwaysAnimate; }
                 var bg = root.GetComponent<Bodygroups>();
                 if (bg == null) bg = root.AddComponent<Bodygroups>();
                 var renderers = root.GetComponentsInChildren<Renderer>(true);
                 bg.Init(renderers);
+                Renderer harpoon = null;
                 for (int r = 0; r < renderers.Length; r++)
                 {
-                    var mats = renderers[r].sharedMaterials;
+                    var rend = renderers[r];
+                    var mats = rend.sharedMaterials;
                     for (int m = 0; m < mats.Length; m++) mats[m] = GetOrCreateAfterimageMaterial(mats[m]);
-                    renderers[r].sharedMaterials = mats;
-                    renderers[r].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.sharedMaterials = mats;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (harpoon == null && (rend.name == "Mesh_harpoon" || (rend is SkinnedMeshRenderer smr && smr.sharedMesh != null && smr.sharedMesh.name == "Mesh_harpoon")))
+                        harpoon = rend;
                 }
-                clone = new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers };
+                clone = new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, HarpoonRenderer = harpoon };
                 ikkiAfterimagePool.Add(clone);
             }
 
@@ -74,11 +82,14 @@ namespace Fbt.View
             clone.FreezeRemaining = freezeDuration;
             clone.FadeDelay = fadeDelay;
             clone.Alpha = startAlpha;
+            clone.Tint = tint ?? DefaultAfterimageTint;
             clone.FadePerSecond = startAlpha / Mathf.Max(fadeDuration, 0.01f);
             clone.TimeScale = timeScale;
             clone.Root.transform.SetPositionAndRotation(position, rotation);
             clone.Root.SetActive(true);
             SampleAfterimagePose(clone);
+            if (clone.HarpoonRenderer != null)
+                clone.HarpoonRenderer.enabled = !hideHarpoon;
             ApplyAfterimageAlpha(clone);
         }
 
@@ -149,7 +160,7 @@ namespace Fbt.View
         {
             if (block == null) block = new MaterialPropertyBlock();
             block.Clear();
-            block.SetColor(AfterimageTintId, new Color(1.15f, 1.18f, 1.25f, 1f));
+            block.SetColor(AfterimageTintId, c.Tint);
             block.SetFloat(AfterimageAlphaId, c.Alpha);
             for (int r = 0; r < c.Renderers.Length; r++)
                 if (c.Renderers[r] != null) c.Renderers[r].SetPropertyBlock(block);

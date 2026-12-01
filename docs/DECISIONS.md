@@ -788,11 +788,30 @@ entry. Read before re-opening a settled question.
     parallel UI work.
 - 2026-12-01 — `VespaF` (**Lightning Fast**, `VespaF.cs`, `LightningFastModifier`):
   - `1.0` s unprotected castpoint holding static `lancer_combo_pose`, `20` s cooldown, `3` s
-    non-dispellable `LightningFastModifier` overriding `MoveSpeedAbsolute = 1000` (immune to
+    non-dispellable `LightningFastModifier` overriding `MoveSpeedAbsolute = 1500` (immune to
     slows), `+1` stack per `400` traveled (max `5`), and proximity trigger (`≤ 100` with `≥ 3`
     stacks) consuming all stacks and ending the speed buff to chain 3–5 LVL 3 piercing dashes
-    (`700` at `4800`, `1.5 × AGI` + `+1` Tremor each, consistent clockwise orbital offset sweeping
-    in a star/circle around the target without missing). Completing all 5 passes uninterrupted
-    triggers a `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` and golden lightning
-    strike VFX. Free to cast other skills during the `3` s sprint; flurry passes are full LVL 3
-    dashes (interruptible by stun or LVL 3+ clash).
+    (`700` at `8400`, `DashTerrainMode.PassThroughAndSettle`, `1.5 × AGI` + `+1` Tremor each, consistent clockwise orbital offset sweeping
+    in a star/circle around the target without missing, with a `0.1` s stand-and-turn pause between
+    consecutive passes). Completing all 5 passes uninterrupted triggers a `2.5 × AGI` magical
+    finisher + `VespaD.TriggerTremorBurst` and golden lightning strike VFX. Free to cast other
+    skills during the `3` s sprint (visualized with hero afterimage clones instead of attached body
+    aura/trail); flurry passes are full LVL 3 dashes (interruptible by stun or LVL 3+ clash).
+- 2026-12-01 — Vespa tuning pass (`Vespa.cs`, `VespaET.cs`, `VespaF.cs`, `UnitViews.Vespa.cs`,
+  `UnitViews.VespaHarpoon.cs`):
+  - **T / T2 throw & return tuning**: raised `VespaT.ProjectileRange` `1000 → 1500` (1.5×),
+    `VespaT.ProjectileSpeed` `2800 → 4200` (1.5×), and `VespaT.ReturnSpeed` `3000 → 6000` (2×), plus added
+    golden-yellow recolored WC3 lightning projectile trail (`vespa_spear_lightning_yellow.mdx`) on
+    the flying harpoon.
+  - **W reliable poke**: `VespaW.Execute` no longer clears an in-flight `VespaW.PendingStrikeTargetId`,
+    and `VespaW.OnDashFinish` flushes any still-pending strike before scheduling a new one, so
+    rapid W casts never drop poke damage unless Vespa is stunned or dead.
+  - **E2 shield transparency & stack consumption**: lowered `immunity_sphere_buff_red.vpcf`
+    `m_ConstantColor` alpha (`255 → 95`) and `m_flOverbrightFactor` (`2.0 → 1.15`) so Vespa stays
+    clearly readable inside the LVL 2 prep shield; moved `VespaE.ConsumeStacks` from
+    `VespaEStinger.OnCastStart` to `VespaEStinger.Execute` (dash launch) so cancelling prep with
+    Len preserves all 3 Yellow Harpoon stacks.
+  - **HUD charge-restore indicator (`HeroPanel`)**: charge-based ability slots (`Ability.ChargeCooldown`)
+    now render a clockwise sky-blue perimeter recharge ring inside `AbilityProgress` plus a top-right
+    `.slot-charge-cd` countdown pill while recharging with charges remaining (hiding at full charges
+    or `0` charges where the main radial cooldown takes over).

@@ -223,6 +223,34 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void W_RapidRecast_AlwaysLandsPendingPokeUnlessStunned()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = Dummy(1, 350f, 0f);
+            var w = (VespaW)v.Abilities[2];
+            sim.Wtf = true;
+
+            // Cast W #1 and immediately buffer W #2 during the dash; W #2 launches 1 tick after W #1 finishes
+            // and must NOT wipe W #1's pending 0.1s poke while Vespa is unstunned.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(150f, 0f))));
+            Run(0.15);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(200f, 0f))));
+            RunCeil(0.16); // W #1 finishes, schedules poke #1
+            Assert.AreEqual(enemy.Id, w.PendingStrikeTargetId);
+            sim.Step(); // buffered W #2 starts its dash
+            Assert.IsNotNull(v.Dash, "W #2 dash should start immediately in WTF");
+            Assert.AreEqual(enemy.Id, w.PendingStrikeTargetId, "recasting W must preserve pending poke #1");
+
+            RunCeil(0.12); // poke #1 lands mid-W#2 dash
+            float expectedOne = 70f * w.DamageMultiplier;
+            Assert.AreEqual(2000f - expectedOne, enemy.Health, 1e-2f, "first W poke must land despite rapid W recast");
+
+            RunCeil(0.35); // W #2 finishes and lands poke #2
+            Assert.AreEqual(2000f - expectedOne * 2f, enemy.Health, 1e-2f, "second W poke must also land");
+            Assert.AreEqual(2, TremorModifier.Of(enemy)?.Stacks);
+        }
+
+        [Test]
         public void W_RaisedSearchRadius_HitsWithin450AndSkipsBeyond()
         {
             var v = SpawnVespa(0, 0f, 0f);
@@ -330,16 +358,19 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
             Assert.AreSame(stinger, v.Casting);
-            Assert.AreEqual(0, e.HarpoonStacks, "activating Stinger consumes Yellow Harpoon stacks");
-            Assert.IsNull(YellowHarpoonModifier.Of(v));
+            Assert.AreEqual(3, e.HarpoonStacks, "Yellow Harpoon stacks stay intact during E2 prep until dash launch");
+            Assert.IsNotNull(YellowHarpoonModifier.Of(v));
             var prepShield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
             Assert.IsNotNull(prepShield);
             Assert.AreEqual(2, prepShield.Level, "E2 prep grants LVL 2 shield");
 
             Run(0.45);
             Assert.IsNull(v.Dash);
+            Assert.AreEqual(3, e.HarpoonStacks, "stacks must not be consumed before dash starts");
             RunCeil(0.06);
             Assert.IsNotNull(v.Dash, "E2 dash starts at 0.5s");
+            Assert.AreEqual(0, e.HarpoonStacks, "Yellow Harpoon stacks are consumed when E2 dash launches");
+            Assert.IsNull(YellowHarpoonModifier.Of(v));
             Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "prep shield cleared on dash launch");
             Assert.AreEqual(3, v.Dash.Params.Level);
 
@@ -370,6 +401,46 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.IsNull(v.Casting);
             Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault());
+        }
+
+        [Test]
+        public void E2_LenCancelDuringPrep_PreservesYellowHarpoonStacks()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            sim.SpawnMaster(v, Loadouts.Len);
+            var e = (VespaE)v.Abilities[3];
+            var stinger = (VespaEStinger)v.Abilities[4];
+
+            for (int s = 0; s < 3; s++)
+            {
+                if (s > 0)
+                {
+                    Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(5f, 0f))));
+                    RunCeil(0.52);
+                }
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.11);
+            }
+            RunCeil(0.10);
+            Assert.AreEqual(3, e.HarpoonStacks);
+            Assert.AreSame(stinger, sim.ActiveForm(v, 3));
+
+            // Start E2 prep, then cancel via Move (Len order cancel) before dash launches.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
+            Assert.AreSame(stinger, v.Casting);
+            Run(0.2);
+            Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 300f))));
+            Assert.IsNull(v.Casting, "Len must cancel E2 prep on Move");
+            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "cancelled prep removes LVL 2 shield");
+            Assert.AreEqual(3, e.HarpoonStacks, "Len cancelling E2 prep must preserve all 3 Yellow Harpoon stacks");
+            Assert.IsNotNull(YellowHarpoonModifier.Of(v));
+            Assert.AreSame(stinger, sim.ActiveForm(v, 3), "slot must stay Yellow Apic Stinger after Len cancel");
+
+            // Re-casting E2 immediately succeeds and consumes stacks only on dash launch.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
+            RunCeil(0.52);
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual(0, e.HarpoonStacks);
         }
 
         [Test]
@@ -408,9 +479,12 @@ namespace Fbt.Core.Tests
             var v = SpawnVespa(0, 0f, 0f);
             var t = (VespaT)v.Abilities[6];
             var tRet = (VespaTReturn)v.Abilities[7];
+            Assert.AreEqual(1500f, t.ProjectileRange, 1e-3f);
+            Assert.AreEqual(4200f, t.ProjectileSpeed, 1e-3f);
+            Assert.AreEqual(6000f, t.ReturnSpeed, 1e-3f);
 
-            // 1. Miss -> projectile reaches 1000 and vanishes back to InHand.
-            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1000f, 0f))));
+            // 1. Miss -> projectile reaches 1500 at 4200 speed (~0.36s) and vanishes back to InHand.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
             RunCeil(0.31);
             Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
             Assert.AreEqual(20f, t.CooldownRemaining, 0.2f);
@@ -421,12 +495,12 @@ namespace Fbt.Core.Tests
             sim.Wtf = true;
             sim.Wtf = false;
 
-            // 2. Hit impaled victim + intermediate enemy on return line.
-            var impaled = Dummy(1, 700f, 0f);
-            var midEnemy = Dummy(1, 350f, 400f);
+            // 2. Hit impaled victim at 1300u (beyond old 1000 range) + intermediate enemy on return line.
+            var impaled = Dummy(1, 1300f, 0f);
+            var midEnemy = Dummy(1, 650f, 400f);
             VespaD.ApplyTremor(sim, v, impaled, 4);
 
-            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(700f, 0f))));
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1300f, 0f))));
             RunCeil(0.31);
             for (int tick = 0; tick < 25 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
             Assert.AreEqual(VespaHarpoonState.Impaled, t.State);
@@ -440,16 +514,16 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(impaled.IsStunned);
             Assert.AreEqual(1.0f, impaled.MaxStunRemaining, 0.05f);
 
-            //Wait out initial stun, stack 3 more Tremor on impaled, verify recast rejected > 2000.
+            // Wait out initial stun, stack 3 more Tremor on impaled, verify recast rejected > 2000.
             Run(1.1);
             Assert.IsFalse(impaled.IsStunned);
             VespaD.ApplyTremor(sim, v, impaled, 3);
-            v.Position = new Vector2(-1500f, 0f); // distance = 2200 > 2000
+            v.Position = new Vector2(-900f, 0f); // distance = 2200 > 2000
             Assert.IsFalse(sim.Apply(v, Order.Cast(6, Vector2.Zero)), "T2 rejected beyond 2000 range");
             v.Position = new Vector2(0f, 0f);
 
-            // Move Vespa sideways slightly to verify return homes dynamically onto Vespa while hitting midEnemy.
-            midEnemy.Position = new Vector2(350f, 30f);
+            // Move Vespa sideways slightly to verify fast 6000u/s return homes dynamically onto Vespa while hitting midEnemy.
+            midEnemy.Position = new Vector2(650f, 30f);
             Assert.IsTrue(sim.Apply(v, Order.Cast(6, Vector2.Zero)));
             Assert.AreEqual(VespaHarpoonState.ReturningWithDamage, t.State);
             // Impaled victim got return damage + 1 Tremor + Tremor Burst (3 + 1 = 4 stacks -> 0.8s stun).
@@ -458,7 +532,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(impaled.IsStunned);
             Assert.AreEqual(0.8f, impaled.MaxStunRemaining, 0.05f);
 
-            Run(0.35);
+            // At 6000 u/s, 1300u returns in ~0.22s (well under 0.25s).
+            Run(0.25);
             Assert.AreEqual(VespaHarpoonState.InHand, t.State);
             Assert.AreEqual(2000f - expectedRetDmg, midEnemy.Health, 1e-2f, "midEnemy on return line takes damage");
             Assert.AreEqual(1, TremorModifier.Of(midEnemy)?.Stacks);
@@ -550,11 +625,11 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(f.BuffActive);
             Assert.AreEqual(20f, f.CooldownRemaining, 0.1f);
-            Assert.AreEqual(1000f, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(1500f, v.CurrentMoveSpeed, 1e-3f);
 
             // Non-dispellable and immune to slows.
             sim.ApplyModifier<HeavySlashSlowModifier>(v, v, 2f);
-            Assert.AreEqual(1000f, v.CurrentMoveSpeed, 1e-3f, "Lightning Fast move speed must not be reduced by slows");
+            Assert.AreEqual(1500f, v.CurrentMoveSpeed, 1e-3f, "Lightning Fast move speed must not be reduced by slows");
             sim.Dispel(v, strong: true, buffs: true, debuffs: false);
             Assert.IsNotNull(LightningFastModifier.Of(v), "Lightning Fast must not be dispelled");
 
@@ -565,8 +640,8 @@ namespace Fbt.Core.Tests
             long firstBurst = f.LastMoveBurstTick;
             Assert.Greater(firstBurst, 0);
 
-            // Finish moving to x=600 (1 stack = 400u), stand still >= 0.5s, then move again -> burst re-triggers.
-            Run(0.55);
+            // Finish moving to x=600 (1 stack = 400u at 1500 speed takes 0.4s total), stand still >= 0.5s, then move again -> burst re-triggers.
+            Run(0.35);
             Assert.AreEqual(1, f.Stacks);
             Run(0.55); // standing still >= 0.5s
             Assert.AreEqual(firstBurst, f.LastMoveBurstTick);
@@ -574,9 +649,10 @@ namespace Fbt.Core.Tests
             Run(0.15);
             Assert.Greater(f.LastMoveBurstTick, firstBurst, "moving after standing >= 0.5s must re-trigger start-dash burst");
 
-            // Keep running to reach 3 stacks (total >= 1200u traveled).
-            Run(0.95);
+            // Keep running to reach 3 stacks (total >= 1200u traveled; 750u more at 1500 speed = 0.5s).
+            Run(0.45);
             Assert.GreaterOrEqual(f.Stacks, 3);
+            Assert.Less(f.Stacks, 5);
             int expectedPasses = f.Stacks;
 
             // Spawn enemy within 100u with a LVL 2 shield (LVL 3 flurry must pierce it) + second enemy behind them on the line.
@@ -591,7 +667,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(v.Dash);
             Assert.AreEqual(3, v.Dash.Params.Level);
 
-            // Let all passes complete (3-4 stacks must NOT trigger the 5-hit finisher).
+            // Let all passes complete (including 0.1s pauses between passes; 3-4 stacks must NOT trigger the 5-hit finisher).
             Run(1.2);
             Assert.IsNull(v.Dash);
             Assert.IsFalse(f.FlurryActive);
@@ -604,26 +680,30 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void F_LightningFast_FiveStacks_CarvesOrbitalPasses_AndTriggersFinisherWithTremorBurst()
+        public void F_LightningFast_FiveStacks_CarvesOrbitalPasses_PausesToTurn_AndTriggersFinisherWithTremorBurst()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var f = VespaF.Of(v);
             Assert.IsNotNull(f);
+            Assert.AreEqual(8400f, f.DashSpeed, 1e-3f);
+            Assert.AreEqual(0.1f, f.PassPauseDuration, 1e-4f);
 
             Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
             RunCeil(1.02);
             Assert.IsTrue(f.BuffActive);
 
-            // Run 2100u at 1000 speed (~2.1s < 3.0s buff) to cap at 5 stacks.
+            // Run 2100u at 1500 speed (~1.4s < 3.0s buff) to cap at 5 stacks.
             Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(2200f, 0f))));
-            Run(2.15);
+            Run(1.45);
             Assert.IsTrue(f.BuffActive);
             Assert.AreEqual(5, f.Stacks);
 
             var target = Dummy(1, v.Position.X + 70f, 0f);
             var passDirs = new System.Collections.Generic.List<Vector2>();
             long seenPass = -1;
-            for (int tick = 0; tick < 90; tick++)
+            int pauseTicks = 0;
+            bool checkedPauseSnapshot = false;
+            for (int tick = 0; tick < 120; tick++)
             {
                 sim.Step();
                 if (f.LastPassTick != seenPass && f.LastPassTick >= 0)
@@ -631,12 +711,30 @@ namespace Fbt.Core.Tests
                     seenPass = f.LastPassTick;
                     passDirs.Add(f.LastPassDir);
                 }
+                if (f.PassPauseRemaining > 1e-4f)
+                {
+                    pauseTicks++;
+                    Assert.IsNull(v.Dash, "Vespa must stand still during the 0.1s inter-pass pause");
+                    Assert.IsTrue(f.FlurryActive);
+                    Assert.IsFalse(sim.Apply(v, Order.Move(new Vector2(9000f, 9000f))), "orders blocked during inter-pass turn pause");
+                    if (!checkedPauseSnapshot)
+                    {
+                        checkedPauseSnapshot = true;
+                        var bytes = Snapshot(sim);
+                        var mirror = new Simulation(isAuthority: false);
+                        Restore(mirror, bytes);
+                        CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+                        Assert.AreEqual(f.PassPauseRemaining, VespaF.Of(mirror.GetUnit(0)).PassPauseRemaining, 1e-5f);
+                    }
+                }
                 if (f.LastFinisherTick >= 0) break;
             }
 
             Assert.IsNull(v.Dash);
             Assert.IsFalse(f.FlurryActive);
             Assert.AreEqual(5, passDirs.Count, "must execute all 5 passes");
+            Assert.GreaterOrEqual(pauseTicks, 20, "4 inter-pass pauses of 0.1s should span ~24 ticks");
+            Assert.IsTrue(checkedPauseSnapshot);
 
             // Orbital progression: later passes rotate noticeably away from the initial pass axis.
             float minAbsDot = 1f;
@@ -652,6 +750,49 @@ namespace Fbt.Core.Tests
             Assert.IsNull(TremorModifier.Of(target), "Tremor Burst must consume all Tremor stacks");
             Assert.IsTrue(target.IsStunned, "5-hit finisher Tremor Burst must stun the target");
             Assert.AreEqual(1.0f, target.MaxStunRemaining, 0.05f);
+        }
+
+        [Test]
+        public void F_LightningFast_FlurryDashesPassThroughWallsAndSettle()
+        {
+            var flags = new byte[20 * 6];
+            var zones = new byte[20 * 6];
+            var heights = new float[40 * 12];
+            for (int i = 0; i < flags.Length; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            // Wall barrier at x = 640..704 (col 10) right behind the target.
+            for (int r = 0; r < 6; r++) flags[r * 20 + 10] = 0;
+            sim.Nav = MapNavGrid.Create(20, 6, 64f, 0f, 0f, 40, 12, 32f, flags, zones, heights);
+
+            var v = SpawnVespa(0, 128f, 192f);
+            var f = VespaF.Of(v);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.02);
+            Assert.IsTrue(f.BuffActive);
+
+            // Build 3 stacks running back and forth on the left side of the wall, ending near x=560.
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(560f, 192f))));
+            Run(0.35);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(128f, 192f))));
+            Run(0.35);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(560f, 192f))));
+            Run(0.35);
+            Assert.GreaterOrEqual(f.Stacks, 3);
+
+            // Enemy just in front of the wall (x=600) so pass #1 must cross through the wall (x=640..704) to ~960.
+            var target = Dummy(1, 600f, 192f);
+            sim.Step();
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, v.Dash.Params.TerrainMode);
+
+            // Step until pass #1 finishes (pause begins) and confirm Vespa crossed the wall to the far side.
+            for (int tick = 0; tick < 20 && v.Dash != null; tick++) sim.Step();
+            Assert.Greater(v.Position.X, 720f, "F flurry dash must pass through walls instead of stopping");
+            Assert.IsTrue(sim.Nav.IsTraversable(v.Position.X, v.Position.Y), "Vespa must settle on walkable terrain");
+            Assert.Less(target.Health, 2000f);
         }
     }
 }

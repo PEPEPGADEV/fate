@@ -4,7 +4,7 @@
 	m_bShouldHitboxesFallbackToRenderBounds = false
 	m_nMaxParticles = 100
 	m_flConstantRadius = 15.0
-	m_ConstantColor = [ 241, 193, 0, 255 ]
+	m_ConstantColor = [ 241, 193, 0, 95 ]
 	m_nBehaviorVersion = 12
 	m_controlPointConfigurations = 
 	[
@@ -633,7 +633,7 @@
 		{
 			_class = "C_OP_RenderSprites"
 			m_nOrientationType = "PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL"
-			m_flOverbrightFactor = 2.0
+			m_flOverbrightFactor = 1.15
 			m_vecTexturesInput = 
 			[
 				{

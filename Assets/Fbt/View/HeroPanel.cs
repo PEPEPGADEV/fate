@@ -19,12 +19,12 @@ namespace Fbt.View
         {
             public VisualElement Root, Image, AltPip;
             public AbilityProgress Progress;
-            public Label Cooldown, Keycap, Counter, QueueBadge;
+            public Label Cooldown, Keycap, Counter, ChargeTimer, QueueBadge;
             public int SlotIndex;
             public int AbilityIndex;
             public string Key;
             public Texture2D ShownIcon;
-            public string ShownCooldown, ShownCounter, ShownQueue;
+            public string ShownCooldown, ShownCounter, ShownChargeTimer, ShownQueue;
             public float RejectUntil;
         }
 

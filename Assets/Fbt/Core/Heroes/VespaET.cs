@@ -184,7 +184,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa E2 (vespa_e_stinger — Yellow Apic Stinger): replaces E at 3 Yellow Harpoon stacks.
-    /// 0.5s preparation grants a LVL 2 shield and consumes stacks, then performs a 600-unit LVL 3
+    /// 0.5s preparation grants a LVL 2 shield, then consumes stacks on dash launch and performs a 600-unit LVL 3
     /// piercing spear dash dealing magical damage, applying 5 Tremor, and triggering Tremor Burst.
     /// </summary>
     public sealed class VespaEStinger : Ability
@@ -246,7 +246,6 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
-            Primary?.ConsumeStacks(sim, caster);
             int shieldLevel = Simulation.BoostCombatLevel(caster, DefenseLevel);
             sim.ApplyDefense(caster, caster, shieldLevel, CastTimeFor(caster), DefenseAngle, ParryKind.None, source: this);
         }
@@ -256,6 +255,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             sim.RemoveDefense(caster, this);
+            Primary?.ConsumeStacks(sim, caster);
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
             var dp = new DashParams
@@ -293,7 +293,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa T (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown, LVL 2 fast projectile up to 1000.
+    /// Vespa T (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown, LVL 2 fast projectile up to 1500.
     /// Hit deals magical damage, applies Tremor, triggers Tremor Burst, and impales target for up to 5s
     /// (swapping T to Harpoon Return). Missing destroys the harpoon; expiring returns harmlessly.
     /// </summary>
@@ -302,12 +302,12 @@ namespace Fbt.Core
         public const string Name = "vespa_t";
 
         public int CombatLevel { get; set; } = 2;
-        public float ProjectileRange { get; private set; } = 1000f;
-        public float ProjectileSpeed { get; private set; } = 2800f;
+        public float ProjectileRange { get; private set; } = 1500f;
+        public float ProjectileSpeed { get; private set; } = 4200f;
         public float ProjectileRadius { get; private set; } = 90f;
         public float ImpaleDuration { get; private set; } = 5f;
         public float ReturnMaxRange { get; private set; } = 2000f;
-        public float ReturnSpeed { get; private set; } = 3000f;
+        public float ReturnSpeed { get; private set; } = 6000f;
         public float ReturnRadius { get; private set; } = 100f;
         public float ThrowDamageMultiplier { get; private set; } = 3f;
         public float ReturnDamageMultiplier { get; private set; } = 3.5f;
@@ -339,12 +339,12 @@ namespace Fbt.Core
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.3f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
-                ProjectileRange = Kv1.Float(values, "projectile_range", 1000f),
-                ProjectileSpeed = Kv1.Float(values, "projectile_speed", 2800f),
+                ProjectileRange = Kv1.Float(values, "projectile_range", 1500f),
+                ProjectileSpeed = Kv1.Float(values, "projectile_speed", 4200f),
                 ProjectileRadius = Kv1.Float(values, "projectile_radius", 90f),
                 ImpaleDuration = Kv1.Float(values, "impale_duration", 5f),
                 ReturnMaxRange = Kv1.Float(values, "return_max_range", 2000f),
-                ReturnSpeed = Kv1.Float(values, "return_speed", 3000f),
+                ReturnSpeed = Kv1.Float(values, "return_speed", 6000f),
                 ReturnRadius = Kv1.Float(values, "return_radius", 100f),
                 ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 3f),
                 ReturnDamageMultiplier = Kv1.Float(values, "return_damage_multiplier", 3.5f),

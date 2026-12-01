@@ -313,6 +313,7 @@ namespace Fbt.View
             {
                 if (vv.HarpoonOutlineFx != null) { vv.HarpoonOutlineFx.Stop(); vv.HarpoonOutlineFx = null; }
                 if (vv.HarpoonTrailFx != null) { vv.HarpoonTrailFx.Stop(); vv.HarpoonTrailFx = null; }
+                if (vv.HarpoonLightningFx != null) { vv.HarpoonLightningFx.Stop(); vv.HarpoonLightningFx = null; }
             }
 
             var flyFwd = flatRot * Vector3.forward;
@@ -338,6 +339,11 @@ namespace Fbt.View
                 vv.HarpoonTrailFx.SetControlPoint(3, trailPos, flatRot);
                 vv.HarpoonTrailFx.ClockMultiplier = projClockMult;
             }
+
+            SyncLoopEffect(ref vv.HarpoonLightningFx, flyingAny, AbilityVisual.VespaSpearLightningMdx, unit.Id,
+                worldPos, flatRot, destroyOnEnd: false, fx => fx.Scale = 0.85f);
+            if (vv.HarpoonLightningFx != null && vv.HarpoonLightningFx.IsAlive)
+                vv.HarpoonLightningFx.ClockMultiplier = projClockMult;
         }
     }
 }
