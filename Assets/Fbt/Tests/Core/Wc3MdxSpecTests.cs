@@ -95,9 +95,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.5f, uvSum.X / 6f, 1e-4f);
             Assert.AreEqual(0.5f, uvSum.Y / 6f, 1e-4f);
 
-            // Ribbon layer also applies TXAN: raw TL (u=1, v=0) -> (1.5, 1.5).
+            // Ribbon layer also applies TXAN: raw TL (u=0.05/0.5=0.1, v=0) around (0.5,0.5) scale 2 + +90 deg -> (1.5, -0.3).
             Assert.AreEqual(1.5f, verts[6].Uv.X, 1e-4f);
-            Assert.AreEqual(1.5f, verts[6].Uv.Y, 1e-4f);
+            Assert.AreEqual(-0.3f, verts[6].Uv.Y, 1e-4f);
         }
 
         [Test]
@@ -455,154 +455,219 @@ namespace Fbt.Core.Tests
             inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
             Assert.AreEqual("textures/tex2", draws[0].TexturePath);
         }
-    }
 
-    internal sealed partial class MdxBuilder
-    {
-        public void AddTxanRotScale(Quaternion? rot = null, Vector3? scale = null)
+        [Test]
+        public void Ribbon_BreaksOnVisibilityGap_SlidesAgeUv_AndEmitsStationaryWithGravity()
         {
-            using var sub = new MemoryStream();
-            if (rot.HasValue)
-            {
-                WriteAscii(sub, "KTAR"); WriteInt(sub, 1); WriteInt(sub, 0); WriteInt(sub, -1);
-                WriteInt(sub, 0);
-                var q = rot.Value;
-                WriteFloat(sub, q.X); WriteFloat(sub, q.Y); WriteFloat(sub, q.Z); WriteFloat(sub, q.W);
-            }
-            if (scale.HasValue)
-            {
-                WriteAscii(sub, "KTAS"); WriteInt(sub, 1); WriteInt(sub, 0); WriteInt(sub, -1);
-                WriteInt(sub, 0); WriteVec3(sub, scale.Value);
-            }
-            AddSizedChunk("TXAN", sub.ToArray());
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\RibbonBlur1.blp", MdxTextureFlags.None));
+            b.AddSingleLayerMaterial(MdxFilterMode.AddAlpha, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            b.AddRibb(0, 10f, 10f, 1f, Vector3.One, lifeSpan: 1.0f, emissionRate: 50, materialId: 0,
+                visKeys: new[] { (0, 1f), (100, 0f), (200, 1f) });
+            b.AddPivots(Vector3.Zero);
+
+            var inst = new MdxInstance(MdxDefinition.Parse("ribb_gap.mdx", b.Build()), seed: 1);
+            inst.SetPosition(Vector3.Zero); inst.Step(0.04f);
+            inst.SetPosition(new Vector3(40f, 0f, 0f)); inst.Step(0.04f);
+            // Frame crosses 100ms -> KRVS drops to 0; teleport 400u while invisible.
+            inst.SetPosition(new Vector3(200f, 0f, 0f)); inst.Step(0.06f);
+            inst.SetPosition(new Vector3(400f, 0f, 0f)); inst.Step(0.08f);
+            // Frame >= 200ms -> KRVS resumes; move another 40u.
+            inst.SetPosition(new Vector3(440f, 0f, 0f)); inst.Step(0.04f);
+            inst.SetPosition(new Vector3(480f, 0f, 0f)); inst.Step(0.04f);
+
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.GreaterOrEqual(vCount, 12);
+            for (int q = 0; q + 5 < vCount; q += 6)
+                Assert.Less(Vector3.Distance(verts[q].Position, verts[q + 1].Position), 100f, $"Ribbon quad {q / 6} bridged KRVS gap.");
+
+            // Stationary ribbon with Gravity != 0 still emits segments that fall downward.
+            var bg = new MdxBuilder();
+            bg.AddVers(800);
+            bg.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bg.AddTexs((0, "Textures\\RibbonBlur1.blp", MdxTextureFlags.None));
+            bg.AddSingleLayerMaterial(MdxFilterMode.AddAlpha, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bg.AddRibb(0, 10f, 10f, 1f, Vector3.One, lifeSpan: 1.0f, emissionRate: 50, materialId: 0, gravity: 200f);
+            bg.AddPivots(Vector3.Zero);
+
+            var gInst = new MdxInstance(MdxDefinition.Parse("ribb_grav.mdx", bg.Build()), seed: 2);
+            gInst.SetPosition(Vector3.Zero);
+            for (int i = 0; i < 6; i++) gInst.Step(0.04f);
+            vCount = 0; draws.Clear();
+            gInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.GreaterOrEqual(vCount, 12);
+            Assert.Less(verts[0].Position.Z, -0.5f);
         }
 
-        public void AddBoneFull(
-            int objectId, int parentId, string name, uint flags,
-            (int frame, Vector3 val)[] transKeys = null,
-            (int frame, Quaternion val)[] rotKeys = null,
-            (int frame, Vector3 val)[] scaleKeys = null)
+        [Test]
+        public void DontInherit_OrbitsChildPivot_AndStripsNegativeParentScale()
         {
-            using var n = new MemoryStream();
-            WriteFixedStr(n, name, 80); WriteInt(n, objectId); WriteInt(n, parentId); WriteInt(n, (int)flags);
-            if (transKeys != null)
-            {
-                WriteAscii(n, "KGTR"); WriteInt(n, transKeys.Length); WriteInt(n, 1); WriteInt(n, -1);
-                foreach (var k in transKeys) { WriteInt(n, k.frame); WriteVec3(n, k.val); }
-            }
-            if (rotKeys != null)
-            {
-                WriteAscii(n, "KGRT"); WriteInt(n, rotKeys.Length); WriteInt(n, 1); WriteInt(n, -1);
-                foreach (var k in rotKeys) { WriteInt(n, k.frame); WriteFloat(n, k.val.X); WriteFloat(n, k.val.Y); WriteFloat(n, k.val.Z); WriteFloat(n, k.val.W); }
-            }
-            if (scaleKeys != null)
-            {
-                WriteAscii(n, "KGSC"); WriteInt(n, scaleKeys.Length); WriteInt(n, 1); WriteInt(n, -1);
-                foreach (var k in scaleKeys) { WriteInt(n, k.frame); WriteVec3(n, k.val); }
-            }
-            byte[] nodeBody = n.ToArray();
-            using var b = new MemoryStream();
-            WriteInt(b, nodeBody.Length + 4); b.Write(nodeBody, 0, nodeBody.Length);
-            WriteInt(b, -1); WriteInt(b, -1);
-            AddRawChunk("BONE", b.ToArray());
+            var q90 = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 0.5f);
+
+            // 1. Child pivot (20, 0, 0) with DontInheritRotation orbits around rotated parent to (0, 20, 0) without rotating its quad.
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\Glow.blp", MdxTextureFlags.None));
+            b.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            b.AddQuadGeoset(0, 1, 5f, center: new Vector3(20f, 0f, 0f));
+            b.AddBoneFull(0, -1, "parent", 256u, rotKeys: new[] { (0, q90) });
+            b.AddBoneFull(1, 0, "child", 256u | 2u); // DontInheritRotation
+            b.AddPivots(Vector3.Zero, new Vector3(20f, 0f, 0f));
+
+            var inst = new MdxInstance(MdxDefinition.Parse("orbit.mdx", b.Build()), seed: 1);
+            inst.Step(0.05f);
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(6, vCount);
+            // Quad center orbited to (0, 20, 0) while staying in YZ plane (normal +X, X == 0).
+            Assert.AreEqual(0f, verts[0].Position.X, 1e-3f);
+            Assert.AreEqual(15f, verts[0].Position.Y, 1e-3f); // 20 - 5
+            Assert.AreEqual(5f, verts[0].Position.Z, 1e-3f);
+
+            // 2. Parent with negative scale (-2, 2, 2) + 90 deg Z: child with DontInheritScaling strips scale cleanly.
+            var bNeg = new MdxBuilder();
+            bNeg.AddVers(800);
+            bNeg.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bNeg.AddTexs((0, "Textures\\Glow.blp", MdxTextureFlags.None));
+            bNeg.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bNeg.AddQuadGeoset(0, 1, 10f);
+            bNeg.AddBoneFull(0, -1, "neg_parent", 256u, rotKeys: new[] { (0, q90) }, scaleKeys: new[] { (0, new Vector3(-2f, 2f, 2f)) });
+            bNeg.AddBoneFull(1, 0, "no_scale_child", 256u | 4u); // DontInheritScaling
+            bNeg.AddPivots(Vector3.Zero, Vector3.Zero);
+
+            var negInst = new MdxInstance(MdxDefinition.Parse("neg_no_scale.mdx", bNeg.Build()), seed: 1);
+            negInst.Step(0.05f);
+            vCount = 0; draws.Clear();
+            negInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(6, vCount);
+            // Unscaled 10u quad rotated 90 deg Z: (0, -10, 10) -> (+10, 0, +10), NOT 20u!
+            Assert.AreEqual(10f, verts[0].Position.X, 1e-3f);
+            Assert.AreEqual(0f, verts[0].Position.Y, 1e-3f);
+            Assert.AreEqual(10f, verts[0].Position.Z, 1e-3f);
         }
 
-        public void AddPre2Full(
-            int objectId, int parentId, uint flags, float lifeSpan, bool squirt, int filterMode, int textureId,
-            float speed, float time, int rows, int cols, (byte a0, byte a1, byte a2) alphas,
-            (float s0, float s1, float s2) scales, (int s, int e, int r) lifeUvAnim,
-            (int frame, float val)[] rateKeys, int rateGlobalSeqId = -1)
+        [Test]
+        public void FilterModeNone_SetsFadeOpaque_AndStaticAlphaFallback_AndInverseTransposeNormals()
         {
-            using var e = new MemoryStream();
-            WriteNode(e, objectId, parentId, "pre2", flags, null, 1, null);
-            WriteFloat(e, speed); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, 0f);
-            WriteFloat(e, lifeSpan); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, 0f);
-            WriteInt(e, filterMode); WriteInt(e, rows); WriteInt(e, cols); WriteInt(e, 0);
-            WriteFloat(e, 1f); WriteFloat(e, time);
-            WriteVec3(e, Vector3.One); WriteVec3(e, Vector3.One); WriteVec3(e, Vector3.One);
-            e.WriteByte(alphas.a0); e.WriteByte(alphas.a1); e.WriteByte(alphas.a2);
-            WriteFloat(e, scales.s0); WriteFloat(e, scales.s1); WriteFloat(e, scales.s2);
-            WriteUvAnim(e, lifeUvAnim); WriteUvAnim(e, lifeUvAnim);
-            WriteUvAnim(e, (0, 0, 1)); WriteUvAnim(e, (0, 0, 1));
-            WriteInt(e, textureId); WriteInt(e, squirt ? 1 : 0); WriteInt(e, 0); WriteInt(e, 0);
-            if (rateKeys != null)
-            {
-                WriteAscii(e, "KP2E"); WriteInt(e, rateKeys.Length); WriteInt(e, 0); WriteInt(e, rateGlobalSeqId);
-                foreach (var k in rateKeys) { WriteInt(e, k.frame); WriteFloat(e, k.val); }
-            }
-            AddSizedChunk("PRE2", e.ToArray());
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(
+                ("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f),
+                ("Death", 2000, 3000, true, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\Solid.blp", MdxTextureFlags.None));
+            b.AddSingleLayerMaterial(MdxFilterMode.None, MdxShadingFlags.None, 0, -1, 1f);
+            b.AddQuadGeoset(0, 0, 10f, new Vector3(0.70710678f, 0.70710678f, 0f));
+            // Static GEOA alpha = 0.4, KGAO key only in Death [2000..3000] -> Stand must fall back to 0.4 (not 1.0)!
+            b.AddGeosetAnim(0, 0.4f, 0, Vector3.One, alphaLineType: 1, alphaKeys: new[] { (2000, 1f, 0f, 0f) });
+            b.AddBoneFull(0, -1, "scaled", 256u, scaleKeys: new[] { (0, new Vector3(4f, 1f, 1f)) });
+            b.AddPivots(Vector3.Zero);
+
+            var inst = new MdxInstance(MdxDefinition.Parse("none_fade.mdx", b.Build()), seed: 1);
+            inst.Step(0.1f);
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(1, draws.Count);
+            Assert.AreEqual(MdxFilterMode.None, draws[0].FilterMode);
+            Assert.IsTrue(draws[0].FadeOpaque);
+            Assert.AreEqual(0.4f, verts[0].Color.W, 1e-3f);
+
+            // Non-uniform scale (4, 1, 1) inverse-transpose maps normal (1,1,0)/sqrt2 -> normalize(0.25, 1, 0).
+            var expectedNrm = Vector3.Normalize(new Vector3(0.25f, 1f, 0f));
+            Assert.AreEqual(expectedNrm.X, verts[0].Normal.X, 1e-3f);
+            Assert.AreEqual(expectedNrm.Y, verts[0].Normal.Y, 1e-3f);
+
+            // In Death, KGAO = 1.0 -> FadeOpaque turns false.
+            inst.EndCap();
+            inst.Step(0.05f);
+            vCount = 0; draws.Clear();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.IsFalse(draws[0].FadeOpaque);
+            Assert.AreEqual(1f, verts[0].Color.W, 1e-3f);
         }
 
-        public void AddRibbColor(int objectId, float heightAbove, float heightBelow, float lifeSpan, int emissionRate, int materialId, Vector3 animColor)
+        [Test]
+        public void Pre2_StationaryXyQuadRetainsSpawnOrientation_BillboardLockPrecedence_AndSquadHemisphere()
         {
-            using var e = new MemoryStream();
-            WriteNode(e, objectId, -1, "ribb", 16384u, null, 1, null);
-            WriteFloat(e, heightAbove); WriteFloat(e, heightBelow); WriteFloat(e, 1f); WriteVec3(e, Vector3.One);
-            WriteFloat(e, lifeSpan); WriteInt(e, 0); WriteInt(e, emissionRate);
-            WriteInt(e, 1); WriteInt(e, 1); WriteInt(e, materialId); WriteFloat(e, 0f);
-            WriteAscii(e, "KRCO"); WriteInt(e, 1); WriteInt(e, 0); WriteInt(e, -1);
-            WriteInt(e, 0); WriteVec3(e, animColor);
-            AddSizedChunk("RIBB", e.ToArray());
-        }
+            var q90 = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 0.5f);
+            // 1. Stationary non-ModelSpace XYQuad particle spawned at frame 0 (emitter rotated +90 deg Z -> +Y) keeps +Y even after emitter rotates to 0 deg.
+            var bXy = new MdxBuilder();
+            bXy.AddVers(800);
+            bXy.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bXy.AddTexs((0, "Textures\\Ring.blp", MdxTextureFlags.None));
+            bXy.AddBoneFull(0, -1, "rot", 256u, rotKeys: new[] { (0, q90), (500, Quaternion.Identity) });
+            bXy.AddPre2Full(1, parentId: 0, flags: 4096u | 1048576u, lifeSpan: 2f, squirt: true, filterMode: 1, textureId: 0,
+                speed: 0f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (10f, 10f, 10f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) });
+            bXy.AddPivots(Vector3.Zero, Vector3.Zero);
 
-        public void AddModl80And260(string name80, string animFile260)
-        {
-            using var ms = new MemoryStream();
-            WriteFixedStr(ms, name80, 80); WriteFixedStr(ms, animFile260, 260);
-            WriteExtent(ms, 0f, Vector3.Zero, Vector3.Zero); WriteInt(ms, 150);
-            AddRawChunk("MODL", ms.ToArray());
-        }
+            var xyInst = new MdxInstance(MdxDefinition.Parse("xy_stat.mdx", bXy.Build()), seed: 1);
+            xyInst.Step(0.01f); // Frame 10 (~+90 deg Z) -> spawns particle facing ~+Y
+            xyInst.Step(0.50f); // Frame 510 (emitter now Identity facing +X)
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            xyInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(6, vCount);
+            Vector3 qCenter = (verts[0].Position + verts[4].Position) * 0.5f;
+            Vector3 qFront = (verts[1].Position + verts[4].Position) * 0.5f - qCenter;
+            Assert.Greater(qFront.Y, 9.5f); // Still aligned with spawn +Y, did NOT spin to +X!
 
-        public void AddV1100LayerWithKmtf(int fallbackTexId, int kmtfLineType, params (int frame, int tid)[] kmtfKeys)
-        {
-            using var layer = new MemoryStream();
-            WriteInt(layer, (int)MdxFilterMode.Additive); WriteInt(layer, (int)MdxShadingFlags.Unshaded);
-            WriteInt(layer, 0); WriteInt(layer, -1); WriteInt(layer, 0); WriteFloat(layer, 1f);
-            WriteFloat(layer, 1f); // v900 fresnel/emissive
-            layer.Write(new byte[20], 0, 20); // v1000
-            WriteInt(layer, 0); WriteInt(layer, 1); // v1100 shaderId + texCount=1
-            WriteInt(layer, fallbackTexId); WriteInt(layer, 0);
-            WriteAscii(layer, "KMTF"); WriteInt(layer, kmtfKeys.Length); WriteInt(layer, kmtfLineType); WriteInt(layer, -1);
-            foreach (var k in kmtfKeys) { WriteInt(layer, k.frame); WriteInt(layer, k.tid); }
-            byte[] layerBytes = layer.ToArray();
+            // 2. Combined Billboarded | BillboardedLockY respects LockY precedence.
+            var bLock = new MdxBuilder();
+            bLock.AddVers(800);
+            bLock.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bLock.AddTexs((0, "Textures\\Beam.blp", MdxTextureFlags.None));
+            bLock.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bLock.AddQuadGeoset(0, 0, 10f);
+            bLock.AddBone(0, -1, "both_flags", 256u | 8u | 32u); // Billboarded | BillboardedLockY
+            bLock.AddPivots(Vector3.Zero);
 
-            using var mat = new MemoryStream();
-            WriteInt(mat, 0); WriteInt(mat, 0); WriteAscii(mat, "LAYS"); WriteInt(mat, 1);
-            WriteInt(mat, layerBytes.Length + 4); mat.Write(layerBytes, 0, layerBytes.Length);
-            AddSizedChunk("MTLS", mat.ToArray());
-        }
+            var lockInst = new MdxInstance(MdxDefinition.Parse("bb_lock_prec.mdx", bLock.Build()), seed: 1);
+            lockInst.Step(0.05f);
+            var backCam = Wc3MdxTests.MakeCamera(new Vector3(-500f, 0f, 0f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+            vCount = 0; draws.Clear();
+            lockInst.Fill(in backCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(-10f, verts[0].Position.Y, 1e-3f);
+            Assert.AreEqual(-10f, verts[0].Position.Z, 1e-3f);
 
-        public void AddEvtsWithoutKevt(params (int objectId, string name)[] events)
-        {
-            using var ms = new MemoryStream();
-            foreach (var ev in events) WriteNode(ms, ev.objectId, -1, ev.name, 1024u, null, 1, null);
-            AddRawChunk("EVTS", ms.ToArray());
-        }
+            // 3. Squad quaternion with negated antipodal right key & tangents interpolates smoothly along shortest arc.
+            var bSq = new MdxBuilder();
+            bSq.AddVers(800);
+            bSq.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bSq.AddTexs((0, "Textures\\Glow.blp", MdxTextureFlags.None));
+            bSq.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bSq.AddQuadGeoset(0, 0, 10f);
+            var qNeg90 = -q90; // Same rotation, opposite hemisphere
+            bSq.AddBoneHermiteRot(0, -1, "squad", 256u,
+                (0, Quaternion.Identity, Quaternion.Identity, -Quaternion.Identity),
+                (1000, qNeg90, qNeg90, qNeg90));
+            bSq.AddPivots(Vector3.Zero);
 
-        public void AddQuadGeosetV1100(int materialId, int boneId, float size)
-        {
-            using var g = new MemoryStream();
-            WriteAscii(g, "VRTX"); WriteInt(g, 4);
-            WriteVec3(g, new Vector3(0f, -size, size)); WriteVec3(g, new Vector3(0f, -size, -size));
-            WriteVec3(g, new Vector3(0f, size, size)); WriteVec3(g, new Vector3(0f, size, -size));
-            WriteAscii(g, "NRMS"); WriteInt(g, 4);
-            for (int i = 0; i < 4; i++) WriteVec3(g, Vector3.UnitX);
-            WriteAscii(g, "PTYP"); WriteInt(g, 1); WriteInt(g, 4);
-            WriteAscii(g, "PCNT"); WriteInt(g, 1); WriteInt(g, 6);
-            WriteAscii(g, "PVTX"); WriteInt(g, 6);
-            foreach (ushort idx in new ushort[] { 0, 1, 2, 3, 2, 1 }) { g.WriteByte((byte)(idx & 0xFF)); g.WriteByte((byte)(idx >> 8)); }
-            WriteAscii(g, "GNDX"); WriteInt(g, 4);
-            for (int i = 0; i < 4; i++) g.WriteByte(0);
-            WriteAscii(g, "MTGC"); WriteInt(g, 1); WriteInt(g, 1);
-            WriteAscii(g, "MATS"); WriteInt(g, 1); WriteInt(g, boneId);
-            WriteInt(g, materialId); WriteInt(g, 0); WriteInt(g, 0);
-            WriteInt(g, 0); WriteFixedStr(g, "lod0", 80);
-            WriteExtent(g, 0f, Vector3.Zero, Vector3.Zero);
-            WriteInt(g, 0);
-            WriteAscii(g, "UVAS"); WriteInt(g, 1); WriteAscii(g, "UVBS"); WriteInt(g, 4);
-            WriteFloat(g, 0f); WriteFloat(g, 0f); WriteFloat(g, 0f); WriteFloat(g, 1f);
-            WriteFloat(g, 1f); WriteFloat(g, 0f); WriteFloat(g, 1f); WriteFloat(g, 1f);
-            AddSizedChunk("GEOS", g.ToArray());
+            var sqInst = new MdxInstance(MdxDefinition.Parse("squad_hemi.mdx", bSq.Build()), seed: 1);
+            sqInst.Step(0.5f); // Midpoint should be +45 deg around Z -> normal (cos45, sin45, 0)
+            vCount = 0; draws.Clear();
+            sqInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.Greater(verts[0].Normal.X, 0.65f);
+            Assert.Greater(verts[0].Normal.Y, 0.65f);
+
+            // 4. Unsorted duplicate-frame step keyframes keep original order via stable sort.
+            var bDup = new MdxBuilder();
+            bDup.AddVers(800);
+            bDup.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bDup.AddTexs((0, "Textures\\Glow.blp", MdxTextureFlags.None));
+            bDup.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bDup.AddQuadGeoset(0, 0, 10f);
+            bDup.AddGeosetAnim(0, 1f, 0, Vector3.One, alphaLineType: 0,
+                alphaKeys: new[] { (500, 0.2f, 0f, 0f), (500, 0.8f, 0f, 0f), (100, 0.1f, 0f, 0f) });
+            bDup.AddBone(0, -1, "b0", 256u);
+            bDup.AddPivots(Vector3.Zero);
+            var dupInst = new MdxInstance(MdxDefinition.Parse("dup_keys.mdx", bDup.Build()), seed: 1);
+            dupInst.Step(0.5f); // Frame 500 -> upper bound picks second 500-frame key (0.8f).
+            vCount = 0; draws.Clear();
+            dupInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(0.8f, verts[0].Color.W, 1e-3f);
         }
     }
 }

@@ -57,7 +57,7 @@ namespace Fbt.View
 
         readonly Dictionary<MdxDefinition, Stack<MdxInstance>> mdxPool = new Dictionary<MdxDefinition, Stack<MdxInstance>>();
         readonly HashSet<MdxDefinition> precachedMdxDefs = new HashSet<MdxDefinition>();
-        readonly Dictionary<(byte, uint), Material> wc3Materials = new Dictionary<(byte, uint), Material>();
+        readonly Dictionary<(byte, uint, bool), Material> wc3Materials = new Dictionary<(byte, uint, bool), Material>();
         readonly List<Wc3DrawCommand> wc3Draws = new List<Wc3DrawCommand>(16);
         readonly List<(Wc3DrawCommand cmd, int index)> wc3SortedDraws = new List<(Wc3DrawCommand, int)>(16);
         readonly List<BladeRibbon> bladeRibbons = new List<BladeRibbon>(4);
@@ -199,7 +199,7 @@ namespace Fbt.View
                     wc3Draws.Clear();
                     mdx.Fill(in dummyView, 1f, ref wc3PrewarmVertices, ref vCount, wc3Draws);
                     for (int i = 0; i < wc3Draws.Count; i++)
-                        MaterialForWc3(wc3Draws[i].FilterMode, wc3Draws[i].Shading);
+                        MaterialForWc3(wc3Draws[i].FilterMode, wc3Draws[i].Shading, wc3Draws[i].FadeOpaque);
                     wc3Draws.Clear();
                 }
                 mdx.Reset(seed++);
@@ -301,7 +301,7 @@ namespace Fbt.View
                 if (tex == null) return;
             }
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
-            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading);
+            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, cmd.FadeOpaque);
             var block = GetOrCreateWc3Block(batch, tex, wrapMode);
             if (batch.Draws.Count > 0)
             {
@@ -356,10 +356,11 @@ namespace Fbt.View
             }
         }
 
-        Material MaterialForWc3(MdxFilterMode filterMode, MdxShadingFlags shading)
+        Material MaterialForWc3(MdxFilterMode filterMode, MdxShadingFlags shading, bool fadeOpaque = false)
         {
             var masked = shading & RelevantWc3Shading;
-            var key = ((byte)filterMode, (uint)masked);
+            bool effectiveFade = fadeOpaque && (filterMode == MdxFilterMode.None || filterMode == MdxFilterMode.Transparent || filterMode == MdxFilterMode.AlphaKey);
+            var key = ((byte)filterMode, (uint)masked, effectiveFade);
             if (wc3Materials.TryGetValue(key, out var m) && m != null) return m;
 
             BlendMode src, dst;
@@ -369,10 +370,11 @@ namespace Fbt.View
             switch (filterMode)
             {
                 case MdxFilterMode.None:
-                    src = BlendMode.One; dst = BlendMode.Zero; zWrite = 1;
+                    if (effectiveFade) { src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = 0; ignoreTexAlpha = 1f; }
+                    else { src = BlendMode.One; dst = BlendMode.Zero; zWrite = 1; }
                     break;
                 case MdxFilterMode.Transparent:
-                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = 1; alphaClip = 0.75f;
+                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = effectiveFade ? 0 : 1; alphaClip = 0.75f;
                     break;
                 case MdxFilterMode.Blend:
                     src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha;
@@ -390,7 +392,7 @@ namespace Fbt.View
                     src = BlendMode.DstColor; dst = BlendMode.SrcColor; ignoreTexAlpha = 1f;
                     break;
                 case MdxFilterMode.AlphaKey:
-                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = 1; alphaClip = 0.83f;
+                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = effectiveFade ? 0 : 1; alphaClip = 0.83f;
                     break;
                 default:
                     src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha;
@@ -401,7 +403,7 @@ namespace Fbt.View
             int cull = (masked & MdxShadingFlags.TwoSided) != 0 ? 0 : 2;
             float unshaded = (masked & MdxShadingFlags.Unshaded) != 0 ? 1f : 0f;
 
-            m = new Material(wc3Shader) { name = $"VFX wc3 {filterMode} {(uint)masked}" };
+            m = new Material(wc3Shader) { name = $"VFX wc3 {filterMode} {(uint)masked}{(effectiveFade ? " fade" : "")}" };
             m.SetFloat("_SrcBlend", (float)src);
             m.SetFloat("_DstBlend", (float)dst);
             m.SetFloat("_ZWrite", zWrite);

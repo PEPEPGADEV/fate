@@ -691,7 +691,17 @@ namespace Fbt.Vfx
                     if (hasTan) { keys[i].InTan = readElem(ref this); keys[i].OutTan = readElem(ref this); }
                     if (i > 0 && keys[i].Frame < keys[i - 1].Frame) unsorted = true;
                 }
-                if (unsorted) Array.Sort(keys, (a, b) => a.Frame.CompareTo(b.Frame));
+                if (unsorted)
+                {
+                    // Stable insertion sort preserves original order of duplicate-frame keyframes (e.g. step transitions).
+                    for (int i = 1; i < keys.Length; i++)
+                    {
+                        var key = keys[i];
+                        int j = i - 1;
+                        while (j >= 0 && keys[j].Frame > key.Frame) { keys[j + 1] = keys[j]; j--; }
+                        keys[j + 1] = key;
+                    }
+                }
                 return new MdxTrack<T> { LineType = lineType, GlobalSeqId = globalSeq, Keys = keys };
             }
         }

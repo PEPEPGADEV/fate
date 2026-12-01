@@ -73,6 +73,7 @@ namespace Fbt.Vfx
         public MdxTextureFlags TextureFlags;
         public MdxFilterMode FilterMode;
         public MdxShadingFlags Shading;
+        public bool FadeOpaque;             // True when None/Transparent/AlphaKey fades with alpha < 1 (disables ZWrite; None blends with vertex alpha)
         public int PriorityPlane;
         public int VertexStart;
         public int VertexCount;

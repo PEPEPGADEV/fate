@@ -135,7 +135,7 @@ Shader "Fbt/Wc3Mdx"
                     baseRgb *= saturate(0.55 + 0.45 * dot(worldNormal, lightDir));
                 }
 
-                if (filterMode == 0) return float4(baseRgb, 1.0);
+                if (filterMode == 0) return float4(baseRgb, _IgnoreTexAlpha > 0.5 ? outAlpha : 1.0);
                 if (filterMode == 5) return float4(lerp(float3(1.0, 1.0, 1.0), baseRgb, outAlpha), outAlpha);
                 if (filterMode == 6)
                 {

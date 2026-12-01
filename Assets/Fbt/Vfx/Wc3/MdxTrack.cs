@@ -237,8 +237,15 @@ namespace Fbt.Vfx
             float t = (frame - left.Frame) / (right.Frame - left.Frame);
             if (track.LineType == MdxLineType.Hermite || track.LineType == MdxLineType.Bezier)
             {
-                var q1 = Quaternion.Slerp(NormalizeOrIdentity(left.Value), NormalizeOrIdentity(right.Value), t);
-                var q2 = Quaternion.Slerp(NormalizeOrIdentity(left.OutTan), NormalizeOrIdentity(right.InTan), t);
+                var q0 = NormalizeOrIdentity(left.Value);
+                var q1Val = NormalizeOrIdentity(right.Value);
+                if (Quaternion.Dot(q0, q1Val) < 0f) q1Val = -q1Val;
+                var outTan = NormalizeOrIdentity(left.OutTan);
+                if (Quaternion.Dot(q0, outTan) < 0f) outTan = -outTan;
+                var inTan = NormalizeOrIdentity(right.InTan);
+                if (Quaternion.Dot(q1Val, inTan) < 0f) inTan = -inTan;
+                var q1 = Quaternion.Slerp(q0, q1Val, t);
+                var q2 = Quaternion.Slerp(outTan, inTan, t);
                 result = NormalizeOrIdentity(Quaternion.Slerp(q1, q2, 2f * t * (1f - t)));
                 return true;
             }

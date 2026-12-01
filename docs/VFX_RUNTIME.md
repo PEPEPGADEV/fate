@@ -170,11 +170,17 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   and texture closure in `Assets/Art/VfxWc3/wc3_coverage.txt`.
 - **Runtime (`MdxDefinition`, `MdxParser`, `MdxTrack.cs`, `MdxInstance`, `MdxInstance.Emitters.cs`, `MdxPath`, `Wc3RibbonTrail.cs`)**: pure C# in Source/WC3
   space (`100 u = 1 m`, Z up, X forward). Evaluates sequence-scoped keyframes with strict
-  `[StartFrame, EndFrame]` isolation, global sequences, birth → stand → death transitions
-  (`MdxInstance.EndCap`), pivot-origin node hierarchies, billboarded and axis-locked nodes,
-  multi-bone geoset skinning with reversed triangle winding `(i0, i2, i1)`, geoset-anim alpha and
-  RGB color, texture-anim UV transforms, 3-segment particle emitters (head/tail/both, xy-quad,
-  model-space, squirt bursts, flipbooks), and ribbon emitter trails.
+  `[StartFrame, EndFrame]` isolation, stable duplicate-frame ordering, hemisphere-aligned SQUAD
+  quaternions, global sequences, birth → stand → death transitions (`MdxInstance.EndCap`),
+  pivot-origin node hierarchies (`DontInherit*` with child-pivot orbit and negative-scale
+  decomposition), billboarded and axis-locked nodes (lock flags take precedence; cached camera
+  basis feeds `MdxInstance.Step` emission), multi-bone geoset skinning with inverse-transpose
+  normals and reversed triangle winding `(i0, i2, i1)`, geoset-anim alpha (static fallback) and
+  RGB color, texture-anim UV transforms, `Wc3DrawCommand.FadeOpaque` for fading
+  `MdxFilterMode.None`/`MdxFilterMode.Transparent`/`MdxFilterMode.AlphaKey` layers, 3-segment
+  particle emitters (head/tail/both, spawn-locked xy-quad, model-space, squirt bursts, flipbooks),
+  and age-mapped ribbon emitter trails with visibility-gap strip breaks and stationary gravity
+  emission.
 - **View (`VfxLibrary.Mdx`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`)**:
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s scaled by
   `VfxPlayer.Wc3UnitScale` (`0.65f`), steps them on the worker pool, streams `Wc3Vertex` triangles

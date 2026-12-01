@@ -14,9 +14,17 @@ MOBA HUD (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`
 F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json`/`.vmdl` FBX import
 (`VmdlModelImporter`), Source 2 `.vpcf` (sprites/trails/ropes/models/projected decals/lights/sound) & WC3 `.mdx`
 VFX (`VfxPlayer`, `MdxInstance`, `Wc3MdxImporter`), Windows release launcher (`ReleasePublisherWindow`,
-`Tools/Launcher/publish-release.ps1`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 796/796 green).
+`Tools/Launcher/publish-release.ps1`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 800/800 green).
 
 ## Last session (2026-12-01)
+
+- WC3 MDX runtime & shader audit + fixes (`MdxInstance`, `MdxInstance.Emitters.cs`, `MdxTrack.cs`,
+  `MdxParser`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `Wc3MdxSpecTests`):
+  ribbon age-based UV + visibility-gap strip breaks + stationary gravity, `Wc3DrawCommand.FadeOpaque`
+  for `MdxFilterMode.None`/`MdxFilterMode.Transparent`/`MdxFilterMode.AlphaKey`, `DontInherit*`
+  child-pivot orbit & negative-scale decomposition, cached-camera billboard `MdxInstance.Step`
+  emission & lock precedence, inverse-transpose skinned normals, spawn-locked XY-quads, static alpha
+  fallbacks, hemisphere-aligned SQUAD, and stable keyframe sorting.
 
 - Full audit & fix pass across `Fbt.Core`, `Fbt.Net`, `MapNavGrid`, and `Fbt.View`/HUD (`SimEventKind.AttackClash`
   / `SimEventKind.DefensePierced`, `PredictedEventFilter`, `CombatAuditFixTests`, `LayerAuditFixTests`).

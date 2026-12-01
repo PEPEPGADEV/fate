@@ -17,6 +17,8 @@ namespace Fbt.Vfx
             public float Age;
             public float MaxLife;
             public float SpawnScale;
+            public float SpawnUx;
+            public float SpawnUy;
         }
 
         struct RibbonSegment
@@ -26,6 +28,7 @@ namespace Fbt.Vfx
             public float VerticalVelocity;
             public float Age;
             public float SpawnScale;
+            public int StripId;
         }
 
         sealed class Pre2State
@@ -44,6 +47,7 @@ namespace Fbt.Vfx
             public Vector3 LiveBottom;
             public bool HasPrevEdge;
             public bool HasLiveHead;
+            public int NextStripId;
         }
 
         Pre2State[] pre2States;
@@ -65,6 +69,7 @@ namespace Fbt.Vfx
                 ribbStates[i].Segments.Clear();
                 ribbStates[i].EmissionAccum = 0f;
                 ribbStates[i].HasPrevEdge = ribbStates[i].HasLiveHead = false;
+                ribbStates[i].NextStripId = 0;
             }
         }
 
@@ -91,9 +96,16 @@ namespace Fbt.Vfx
             for (int i = 0; i < pre2States.Length; i++) total += pre2States[i].Particles.Count;
             for (int i = 0; i < ribbStates.Length; i++)
             {
-                int segCount = ribbStates[i].Segments.Count;
-                if (segCount >= 2) total += segCount - 1;
-                else if (segCount == 1 && ribbStates[i].HasLiveHead) total += 1;
+                var st = ribbStates[i];
+                var segs = st.Segments;
+                int segCount = segs.Count;
+                int stripQuads = 0;
+                for (int s = 0; s + 1 < segCount; s++)
+                {
+                    if (segs[s].StripId == segs[s + 1].StripId) stripQuads++;
+                }
+                if (stripQuads > 0) total += stripQuads;
+                else if (st.HasLiveHead && segCount > 0 && segs[segCount - 1].StripId == st.NextStripId) total += 1;
             }
             return total;
         }
@@ -180,9 +192,19 @@ namespace Fbt.Vfx
                 float vis = canEmit ? EvalFloatForStep(def.VisibilityTrack, prevSeq, prevFrame, 1f) : 0f;
                 if (!canEmit || vis <= 0f || def.LifeSpan <= 1e-6f || def.EmissionRate <= 0)
                 {
+                    if (st.HasPrevEdge)
+                    {
+                        int closedStrip = st.NextStripId;
+                        int last = st.Segments.Count - 1;
+                        if (last >= 0 && st.Segments[last].StripId == closedStrip
+                            && (last == 0 || st.Segments[last - 1].StripId != closedStrip))
+                        {
+                            st.Segments.RemoveAt(last);
+                        }
+                        st.NextStripId++;
+                    }
                     st.HasPrevEdge = false;
                     st.HasLiveHead = false;
-                    if (!canEmit && st.Segments.Count == 1) st.Segments.Clear();
                     continue;
                 }
 
@@ -197,10 +219,11 @@ namespace Fbt.Vfx
                 st.LiveBottom = currBottom;
                 st.HasLiveHead = true;
 
-                if (!st.HasPrevEdge || st.Segments.Count == 0)
+                int stripId = st.NextStripId;
+                int segCount = st.Segments.Count;
+                if (!st.HasPrevEdge || segCount == 0 || st.Segments[segCount - 1].StripId != stripId)
                 {
-                    if (st.Segments.Count == 0)
-                        st.Segments.Add(new RibbonSegment { Top = currTop, Bottom = currBottom, SpawnScale = spawnScale });
+                    st.Segments.Add(new RibbonSegment { Top = currTop, Bottom = currBottom, SpawnScale = spawnScale, StripId = stripId });
                     st.PrevTop = currTop;
                     st.PrevBottom = currBottom;
                     st.HasPrevEdge = true;
@@ -209,14 +232,14 @@ namespace Fbt.Vfx
                 }
 
                 bool moved = Vector3.DistanceSquared(st.PrevTop, currTop) > 1e-6f || Vector3.DistanceSquared(st.PrevBottom, currBottom) > 1e-6f;
-                if (!moved && st.Segments.Count == 1 && def.Gravity == 0f)
-                    st.Segments[0] = new RibbonSegment { Top = currTop, Bottom = currBottom, SpawnScale = spawnScale };
+                if (!moved && def.Gravity == 0f && (segCount == 1 || st.Segments[segCount - 2].StripId != stripId))
+                    st.Segments[segCount - 1] = new RibbonSegment { Top = currTop, Bottom = currBottom, SpawnScale = spawnScale, StripId = stripId };
 
                 st.EmissionAccum += def.EmissionRate * activeDt;
                 int emitCount = (int)st.EmissionAccum;
                 if (emitCount <= 0) continue;
                 st.EmissionAccum -= emitCount;
-                if (!moved) continue;
+                if (!moved && def.Gravity == 0f) continue;
 
                 int actualCount = Math.Min(emitCount, 64);
                 for (int k = 0; k < actualCount; k++)
@@ -228,6 +251,7 @@ namespace Fbt.Vfx
                         Bottom = k == actualCount - 1 ? currBottom : Vector3.Lerp(st.PrevBottom, currBottom, frac),
                         Age = (1f - frac) * activeDt,
                         SpawnScale = spawnScale,
+                        StripId = stripId,
                     });
                 }
                 st.PrevTop = currTop;
@@ -348,9 +372,14 @@ namespace Fbt.Vfx
 
             if ((def.Node.Flags & MdxNodeFlags.ModelSpace) != 0)
             {
-                return new LiveParticle { Position = localPos, Velocity = localVel, Gravity = gravity, MaxLife = def.LifeSpan, SpawnScale = 1f };
+                return new LiveParticle
+                {
+                    Position = localPos, Velocity = localVel, Gravity = gravity, MaxLife = def.LifeSpan,
+                    SpawnScale = 1f, SpawnUx = 1f, SpawnUy = 0f,
+                };
             }
             float spawnScale = ExtractMatrixScale(in emitterMat);
+            NormalizeXy(emitterMat.M11, emitterMat.M12, 1f, 0f, out float ux, out float uy);
             return new LiveParticle
             {
                 Position = Vector3.Transform(localPos, emitterMat),
@@ -358,6 +387,8 @@ namespace Fbt.Vfx
                 Gravity = gravity * spawnScale,
                 MaxLife = def.LifeSpan,
                 SpawnScale = spawnScale,
+                SpawnUx = ux,
+                SpawnUy = uy,
             };
         }
 
@@ -395,7 +426,9 @@ namespace Fbt.Vfx
                 float modelScale = modelSpace ? ExtractMatrixScale(in emitterMat) : 1f;
 
                 int count = particles.Count;
-                bool sortFarZ = (def.Node.Flags & MdxNodeFlags.SortPrimsFarZ) != 0 && filterMode == MdxFilterMode.Blend && count > 1;
+                bool sortFarZ = (def.Node.Flags & MdxNodeFlags.SortPrimsFarZ) != 0
+                    && (filterMode == MdxFilterMode.Blend || filterMode == MdxFilterMode.AlphaKey || filterMode == MdxFilterMode.Modulate2x)
+                    && count > 1;
                 if (sortFarZ) SortParticlesBackToFront(particles, count, modelSpace, in emitterMat, camera.Location);
 
                 int quadsPerParticle = (def.EmitsHead ? 1 : 0) + (def.EmitsTail ? 1 : 0);
@@ -404,12 +437,6 @@ namespace Fbt.Vfx
                 int cols = Math.Max(1, def.Columns), rows = Math.Max(1, def.Rows);
                 bool xyQuad = (def.Node.Flags & MdxNodeFlags.XYQuad) != 0;
                 bool isModulate = filterMode == MdxFilterMode.Modulate || filterMode == MdxFilterMode.Modulate2x;
-                float fallbackUx = 1f, fallbackUy = 0f;
-                if (xyQuad && !modelSpace)
-                {
-                    Matrix4x4 nodeMat = GetNodeMatrix(def.Node.ObjectId, nodeMats);
-                    NormalizeXy(nodeMat.M11, nodeMat.M12, 1f, 0f, out fallbackUx, out fallbackUy);
-                }
 
                 for (int idx = 0; idx < count; idx++)
                 {
@@ -455,7 +482,7 @@ namespace Fbt.Vfx
                             }
                             else
                             {
-                                NormalizeXy(worldVel.X, worldVel.Y, fallbackUx, fallbackUy, out float ux, out float uy);
+                                NormalizeXy(worldVel.X, worldVel.Y, p.SpawnUx, p.SpawnUy, out float ux, out float uy);
                                 float c = ux * worldScale, s = uy * worldScale;
                                 EmitQuad(ref vertices, ref dst,
                                     worldPos + new Vector3(-c - s, -s + c, 0f), worldPos + new Vector3(-c + s, -s - c, 0f),
@@ -495,13 +522,17 @@ namespace Fbt.Vfx
                 var def = ribbDefs[r];
                 if (segCount == 0 || (uint)def.MaterialId >= (uint)materials.Length) continue;
 
-                bool hasTransientHead = st.HasLiveHead && (
+                bool hasTransientHead = st.HasLiveHead && segs[segCount - 1].StripId == st.NextStripId && (
                     Vector3.DistanceSquared(st.LiveTop, segs[segCount - 1].Top) > 1e-8f ||
                     Vector3.DistanceSquared(st.LiveBottom, segs[segCount - 1].Bottom) > 1e-8f);
-                int quadCount = segCount - 1 + (hasTransientHead ? 1 : 0);
+                int quadCount = hasTransientHead ? 1 : 0;
+                for (int i = 0; i + 1 < segCount; i++)
+                {
+                    if (segs[i].StripId == segs[i + 1].StripId) quadCount++;
+                }
                 if (quadCount < 1) continue;
 
-                float ribbAlpha = def.AlphaTrack != null ? EvalFloat(def.AlphaTrack, 1f) : def.Alpha;
+                float ribbAlpha = def.AlphaTrack != null ? EvalFloat(def.AlphaTrack, def.Alpha) : def.Alpha;
                 if (ribbAlpha <= 0.001f) continue;
 
                 Vector3 ribbColor = TryEvalVec3(def.ColorTrack, out var animCol) ? animCol : def.Color;
@@ -509,12 +540,13 @@ namespace Fbt.Vfx
                 int slot = Math.Clamp(EvalInt(def.TextureSlotTrack, def.TextureSlot), 0, cols * rows - 1);
                 float cellW = 1f / cols, cellH = 1f / rows;
                 float uBase = (slot % cols) * cellW, v0 = (slot / cols) * cellH, v1 = v0 + cellH;
+                float invLife = def.LifeSpan > 1e-6f ? 1f / def.LifeSpan : 0f;
                 var mat = materials[def.MaterialId];
 
                 for (int lIdx = 0; lIdx < mat.Layers.Length; lIdx++)
                 {
                     var layer = mat.Layers[lIdx];
-                    float layerAlpha = layer.AlphaTrack != null ? EvalFloat(layer.AlphaTrack, 1f) : layer.Alpha;
+                    float layerAlpha = layer.AlphaTrack != null ? EvalFloat(layer.AlphaTrack, layer.Alpha) : layer.Alpha;
                     float alpha = ribbAlpha * layerAlpha * Tint.W * effectAlpha;
                     if (alpha <= 0.001f) continue;
 
@@ -527,35 +559,47 @@ namespace Fbt.Vfx
                     var vColor = new Vector4(ribbColor.X * Tint.X, ribbColor.Y * Tint.Y, ribbColor.Z * Tint.Z, Math.Clamp(alpha, 0f, 1f));
                     EnsureVertexCapacity(ref vertices, vertexCount + quadCount * 6);
                     int startVert = vertexCount, dst = startVert;
-                    float invDenom = 1f / quadCount;
 
-                    for (int i = 0; i < quadCount; i++)
+                    for (int i = 0; i + 1 < segCount; i++)
                     {
-                        Vector3 s0Top = segs[i].Top, s0Bot = segs[i].Bottom;
-                        Vector3 s1Top = i + 1 < segCount ? segs[i + 1].Top : st.LiveTop;
-                        Vector3 s1Bot = i + 1 < segCount ? segs[i + 1].Bottom : st.LiveBottom;
-                        float uLeft = uBase + (1f - i * invDenom) * cellW;
-                        float uRight = uBase + (1f - (i + 1) * invDenom) * cellW;
-                        Vector3 nrm = PMath.SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
-                        if (hasUvAnim)
-                        {
-                            EmitQuadUv(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm,
-                                TransformUv(new Vector2(uLeft, v0), in uvMat), TransformUv(new Vector2(uLeft, v1), in uvMat),
-                                TransformUv(new Vector2(uRight, v0), in uvMat), TransformUv(new Vector2(uRight, v1), in uvMat), vColor);
-                        }
-                        else
-                        {
-                            EmitQuad(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm, uLeft, v0, uRight, v1, vColor);
-                        }
+                        if (segs[i].StripId != segs[i + 1].StripId) continue;
+                        EmitRibbonQuad(ref vertices, ref dst, segs[i].Top, segs[i].Bottom, segs[i + 1].Top, segs[i + 1].Bottom,
+                            uBase + Math.Clamp(segs[i].Age * invLife, 0f, 1f) * cellW,
+                            uBase + Math.Clamp(segs[i + 1].Age * invLife, 0f, 1f) * cellW,
+                            v0, v1, hasUvAnim, in uvMat, vColor);
+                    }
+                    if (hasTransientHead)
+                    {
+                        var lastSeg = segs[segCount - 1];
+                        EmitRibbonQuad(ref vertices, ref dst, lastSeg.Top, lastSeg.Bottom, st.LiveTop, st.LiveBottom,
+                            uBase + Math.Clamp(lastSeg.Age * invLife, 0f, 1f) * cellW, uBase,
+                            v0, v1, hasUvAnim, in uvMat, vColor);
                     }
                     vertexCount = dst;
                     AppendDraw(draws, firstDrawIndex, new Wc3DrawCommand
                     {
                         TexturePath = tex.NormalizedStem, TextureFlags = tex.Flags, FilterMode = layer.FilterMode,
-                        Shading = layer.Shading | MdxShadingFlags.TwoSided, PriorityPlane = mat.PriorityPlane,
-                        VertexStart = startVert, VertexCount = dst - startVert,
+                        Shading = layer.Shading | MdxShadingFlags.TwoSided, FadeOpaque = NeedsOpaqueFade(layer.FilterMode, alpha),
+                        PriorityPlane = mat.PriorityPlane, VertexStart = startVert, VertexCount = dst - startVert,
                     });
                 }
+            }
+        }
+
+        static void EmitRibbonQuad(
+            ref Wc3Vertex[] vertices, ref int dst, Vector3 s0Top, Vector3 s0Bot, Vector3 s1Top, Vector3 s1Bot,
+            float uLeft, float uRight, float v0, float v1, bool hasUvAnim, in Matrix4x4 uvMat, Vector4 vColor)
+        {
+            Vector3 nrm = PMath.SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
+            if (hasUvAnim)
+            {
+                EmitQuadUv(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm,
+                    TransformUv(new Vector2(uLeft, v0), in uvMat), TransformUv(new Vector2(uLeft, v1), in uvMat),
+                    TransformUv(new Vector2(uRight, v0), in uvMat), TransformUv(new Vector2(uRight, v1), in uvMat), vColor);
+            }
+            else
+            {
+                EmitQuad(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm, uLeft, v0, uRight, v1, vColor);
             }
         }
 

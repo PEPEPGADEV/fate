@@ -301,7 +301,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MdxFilterMode.AddAlpha, draws[0].FilterMode);
             Assert.IsTrue((draws[0].Shading & MdxShadingFlags.TwoSided) != 0);
             Assert.GreaterOrEqual(vCount, 12);
-            Assert.AreEqual(1f, verts[0].Uv.X, 1e-4f);
+            // Age-mapped UV: oldest anchor aged 0.08s / 0.40s = 0.20, newest live head is 0.0.
+            Assert.AreEqual(0.2f, verts[0].Uv.X, 1e-3f);
             Assert.AreEqual(0f, verts[vCount - 2].Uv.X, 1e-4f);
             Assert.AreEqual(15f, verts[0].Position.Y, 1e-3f);
             Assert.AreEqual(-15f, verts[2].Position.Y, 1e-3f);
@@ -613,14 +614,16 @@ namespace Fbt.Core.Tests
                 AddSizedChunk("TXAN", sub.ToArray());
             }
 
-            public void AddQuadGeoset(int materialId, int boneId, float size)
+            public void AddQuadGeoset(int materialId, int boneId, float size, Vector3? normal = null, Vector3? center = null)
             {
+                Vector3 c = center ?? Vector3.Zero;
+                Vector3 n = normal ?? Vector3.UnitX;
                 using var g = new MemoryStream();
                 WriteAscii(g, "VRTX"); WriteInt(g, 4);
-                WriteVec3(g, new Vector3(0f, -size, size)); WriteVec3(g, new Vector3(0f, -size, -size));
-                WriteVec3(g, new Vector3(0f, size, size)); WriteVec3(g, new Vector3(0f, size, -size));
+                WriteVec3(g, c + new Vector3(0f, -size, size)); WriteVec3(g, c + new Vector3(0f, -size, -size));
+                WriteVec3(g, c + new Vector3(0f, size, size)); WriteVec3(g, c + new Vector3(0f, size, -size));
                 WriteAscii(g, "NRMS"); WriteInt(g, 4);
-                for (int i = 0; i < 4; i++) WriteVec3(g, Vector3.UnitX);
+                for (int i = 0; i < 4; i++) WriteVec3(g, n);
                 WriteAscii(g, "PTYP"); WriteInt(g, 1); WriteInt(g, 4);
                 WriteAscii(g, "PCNT"); WriteInt(g, 1); WriteInt(g, 6);
                 WriteAscii(g, "PVTX"); WriteInt(g, 6);
@@ -704,13 +707,13 @@ namespace Fbt.Core.Tests
 
             public void AddRibb(
                 int objectId, float heightAbove, float heightBelow, float alpha, Vector3 color,
-                float lifeSpan, int emissionRate, int materialId, (int frame, float val)[] visKeys = null)
+                float lifeSpan, int emissionRate, int materialId, (int frame, float val)[] visKeys = null, float gravity = 0f)
             {
                 using var e = new MemoryStream();
                 WriteNode(e, objectId, -1, "ribb", 16384u, null, 1, null);
                 WriteFloat(e, heightAbove); WriteFloat(e, heightBelow); WriteFloat(e, alpha); WriteVec3(e, color);
                 WriteFloat(e, lifeSpan); WriteInt(e, 0); WriteInt(e, emissionRate);
-                WriteInt(e, 1); WriteInt(e, 1); WriteInt(e, materialId); WriteFloat(e, 0f);
+                WriteInt(e, 1); WriteInt(e, 1); WriteInt(e, materialId); WriteFloat(e, gravity);
                 if (visKeys != null)
                 {
                     WriteAscii(e, "KRVS"); WriteInt(e, visKeys.Length); WriteInt(e, 0); WriteInt(e, -1);
