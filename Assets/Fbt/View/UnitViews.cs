@@ -364,6 +364,9 @@ namespace Fbt.View
             ClearHoveredUnit();
             HoverOutlineRenderFeature.ClearStatusEntries();
             HoverOutlineRenderFeature.ClearTranslucentEntries();
+            HoverOutlineRenderFeature.ClearRendSpace();
+            ClearRendSpaceWorldFx();
+            ClearDecapitations();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -379,6 +382,7 @@ namespace Fbt.View
             DisposeHeroTranslucentMaterials();
             DisposeSharedMangAssets();
             DisposeSharedShinAssets();
+            DisposeSharedRendSpaceAssets();
             DisposeSelectionRing();
         }
 
@@ -608,13 +612,13 @@ namespace Fbt.View
                 ShowZenitsuR(e, unit, usePredicted, hidden);
                 ShowZenitsuT(e, unit, usePredicted, hidden);
                 zenitsuActing |= ShowZenitsuCombo(e, unit, usePredicted, hidden, ownHeroUnit);
-                ShowVespa(e, drawnWorld, unit, usePredicted, localOwned, hidden, ownUnit);
+                bool vespaActing = ShowVespa(e, i, drawnWorld, unit, usePredicted, localOwned, hidden, ownUnit, unitSpeed);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || zenitsuActing || strashilkaActing || vanishFading
+                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
                 bool clipActing = !isDead && !specialActing && !unit.IsStunned && !interrupted
                     && (e.ActionRemaining > 0f || PlayOut(e, unit));
@@ -701,6 +705,8 @@ namespace Fbt.View
             }
             StepIkkiAfterimages(worldPaused);
             StepPendingIkkiFFHits();
+            StepRendSpaceWorldFx(worldPaused);
+            CommitRendSpaceScreenFx();
             SyncHoverOutline();
             CommitStatusFxFrame();
             FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch);

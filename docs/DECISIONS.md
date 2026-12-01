@@ -336,9 +336,35 @@ entry. Read before re-opening a settled question.
     `UnitViews.IsVespaMangVisibleForClip`). Active Shin envelops Vespa in a procedural dual-shell
     upward-flowing yellow-orange flame aura (`Fbt/ShinAura`) with ground halo and rising golden motes.
 - 2026-12-01 — Moved Vespa's Harpoon Impalement (`VespaT` / `VespaTReturn`) from slot T (`6`) to
-  slot R (`3`) in `Loadouts.Slots` (`{ 0, 2, 3, 6, 5, 8, -1, -1 }`), keeping `Unit.Abilities`
+  slot R (`3`) in `Loadouts.Slots` (`{ 0, 2, 3, 6, 5, 8, -1, 9 }`), keeping `Unit.Abilities`
   indices (`6`/`7`) and `VespaT`/`VespaTReturn` type & KV names unchanged while updating HUD/Codex
   texts (`R → R`, `Q, W или R`) and `docs/ABILITIES.md`.
+- 2026-12-01 — Vespa **Rend Space** combo (`VespaCombo`, `VespaComboHoldModifier`, `UnitViews.VespaCombo.cs`,
+  `UnitViews.Decapitation.cs`, `HoverOutlineRenderFeature`, `HoverOutline.shader` Pass 5):
+  - **Activation & telegraph**: wired at index `9` on `Loadouts.Vespa` (slot G), unlocked in rounds by
+    `ItemId.VespaRelic` (free in non-round modes), auto-reclaiming `VespaT` on cast start. Adds
+    `Ability.RevealsOwnerToEnemiesActive` / `Unit.RevealsOwnerToEnemies` (read by `Simulation.IsVisibleToTeam`
+    and `FogOfWarView`) plus global 2D audio (`spatialBlend = 0`) so enemies hear the throw and see Vespa
+    through fog across the map during the `0.65` s windup and throw.
+  - **Counterplay & lock-in**: LVL 3 harpoon (`3000` range, `7500` speed) can be dodged or parried before
+    hit; hitting locks the victim in unpurgable `VespaComboHoldModifier`, protects Vespa
+    (`Unit.IsComboProtected`), overshoots the harpoon `480` behind the victim while Vespa sprints behind them
+    to catch it, performs `4` wide non-lethal (`>= 1` HP floor, `520` overshoot, `0.15` s pause) back-and-forth
+    slashes, holds a `0.68` s crouch windup, slices `580` past into a `0.55` s `VespaComboStage.RendSpaceFreeze`
+    time-freeze while space splits, and then lands the lethal `10.5 × AGI` + `VespaD.TriggerTremorBurst` Rend
+    Space detonation (`22.0 × AGI` total) on snapback (`VespaComboStage.RendSpaceHold`).
+  - **Rend Space presentation, side-view camera & 3D decapitation**: drives `FollowCamera` into a low
+    side-profile cinematic angle (`UnitViews.VespaSideCamera` / `UnitViews.ComputeVespaSideCameraFrame`, picking
+    the clearest nav side without flipping mid-combo, zooming close for `VespaComboStage.FinisherWindup` and
+    widening for `VespaComboStage.RendSpaceFreeze`/`VespaComboStage.RendSpaceHold`) strictly for Vespa and the
+    hit victim while all other players keep the normal top-down view; adds zero-idle-cost `RendSpacePass` (AfterRenderingTransparents,
+    Pass 5 of `HoverOutline.shader`) shearing the screen with heavy UV dislocation, pitch-black void chasm,
+    chromatic edge split, twin golden cut lines, and dark vignette for Vespa and the victim (aligned strictly
+    to the projected cut vector, omitting competing 3D lasers for participants), alongside 3D floating
+    black-and-gold rift shards (`UnitViews.VespaComboFx.cs`), `LateUpdate` procedural skeleton poses on
+    `vespa.fbx`, and universal skinned-mesh head-bone extraction (`UnitViews.ResolveHeadBone` /
+    `UnitViews.ExtractSeveredHeadMeshes`) that severs and launches the victim's actual 3D head on lethal kills
+    (staying headless across the full death animation until respawn) and Training Dummy hits.
 - 2026-12-01 — Split `Modifier.DefenseLevelBonus` (`Unit.DefenseLevelBonus`,
   `Simulation.BoostDefenseLevel`) from `Modifier.CombatLevelBonus` so `MangModifier` raises
   attacking ability LVLs only (`DefenseLevelBonus => 0`) while `ShinModifier.ShieldLevelBonus`

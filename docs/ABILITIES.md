@@ -561,7 +561,8 @@ their original playback rate.
   `9` s (refreshed on stack gain, basic-dispellable). `VespaD.TriggerTremorBurst` consumes
   all active `TremorModifier` stacks on the target to stun for `0.2` s per stack (max `2.0` s).
   Also drives Vespa's **Shin (心)** & **Mang (望)** resource cycle (`ResourceBarStyle.Shin`,
-  `0..1000` bar under HP): fills `1:1` from all damage dealt and received; at `1000` activates
+  `0..1000` bar under HP): fills `1:1` from all damage dealt and received (scaled by
+  `Unit.ResourceGainMultiplier`, e.g. `IlyasvielBlessingModifier`); at `1000` activates
   non-dispellable `ShinModifier` (`+10%` incoming damage reduction via `Unit.IncomingDamageReduction`,
   `+50` move speed via `Modifier.MoveSpeedBonus`, `+1` shield LVL on `VespaW` and `VespaEStinger`,
   and `1` stack of `MangModifier`; enveloped in flowing yellow-orange `Fbt/ShinAura` via
@@ -611,7 +612,7 @@ their original playback rate.
   known position).
 - **Personal Relic (`ItemId.VespaRelic`, `item_vespa_relic` — Distortion detective)**: purchased at the Base Shop for
   `10000` gold (soulbound, non-sellable/non-droppable, same economy rules as `ItemId.IkkiRelic` and
-  `ItemId.ZenitsuRelic`; future combo unlock placeholder). Grants unobstructed free pathing
+  `ItemId.ZenitsuRelic`; unlocks `VespaCombo` in rounds). Grants unobstructed free pathing
   (`Unit.HasFreePathing`, `VespaF.HasFreePathing`) during `VespaF` so Vespa runs straight through
   walls, buildings, trees, and cliffs inside the active zone (settling onto walkable ground on end),
   upgrades Tremor visually and by
@@ -621,6 +622,28 @@ their original playback rate.
   deals `0.2 × Vespa AGI × stacks` magical damage, emits `SimEventKind.ItemEffect` (`ItemId.VespaRelic`)
   with the WC3 blood spray `vespa_bleed.mdx`, and reduces stacks by `2` (removing the debuff at `<= 0`). Detonating Tremor via
   `VespaD.TriggerTremorBurst` applies additional Bleed equal to `floor(stacks / 2)`.
+- **G — Rend Space** (`VespaCombo`, `VespaComboHoldModifier`): combo ability (index `9` on `Loadouts.Vespa`,
+  unlocked in rounds by `ItemId.VespaRelic`), `0.65` s anchored cast, `120` s cooldown starting on cast start.
+  Automatically reclaims `VespaT` if flying/impaled, plays a global 2D audio warning across the map, and
+  reveals Vespa through Fog of War to all enemies (`Unit.RevealsOwnerToEnemies`, `FogOfWarView`). Hurls a
+  LVL 3 harpoon up to `3000` units at `7500` speed (`2.5 × AGI` + `2` Tremor; can be dodged, blocked, or
+  parried by LVL ≥ 3 defense). On hit, pins the target with unpurgable `VespaComboHoldModifier`, grants Vespa
+  combo protection (`Unit.IsComboProtected`), overshoots the harpoon `480` behind the target while Vespa sprints
+  at `7600` speed behind them to catch it (`VespaComboStage.Pursuit` → `VespaComboStage.CatchPause`), carves
+  `4` wide back-and-forth piercing passes (`520` overshoot, `0.15` s pause between hits) through the target
+  (`2.25 × AGI` + `2` Tremor each, non-lethal floor at `1` HP so the finisher lands cleanly), pauses `0.68` s
+  in a deep crouch (`VespaComboStage.FinisherWindup`), cuts through `580` past the target into a `0.55` s
+  spatial-cleave freeze (`VespaComboStage.RendSpaceFreeze`) holding the victim frozen while space shears apart,
+  and then detonates **Rend Space** (`10.5 × AGI` lethal magical damage + `3` Tremor + `VespaD.TriggerTremorBurst`,
+  `22.0 × AGI` total) on snapback (`VespaComboStage.RendSpaceHold`, `0.50` s). Switches `FollowCamera` for Vespa
+  and the victim from harpoon hit (`VespaComboStage.Pursuit`) through `VespaComboStage.RendSpaceHold` to a low
+  cinematic side-view camera (zooming close on Vespa's crouch in `VespaComboStage.FinisherWindup`, pulling wide
+  for `VespaComboStage.RendSpaceFreeze`/`VespaComboStage.RendSpaceHold`, while non-participants keep the normal
+  top-down camera). Renders a URP full-screen spatial
+  shear/split pass (`HoverOutlineRenderFeature`, `HoverOutline.shader` Pass 5) for Vespa and the victim, 3D
+  floating black-and-gold spatial rift shards (`UnitViews.VespaComboFx.cs`), custom procedural skeleton poses
+  (`UnitViews.VespaCombo.cs`), and real 3D model decapitation (`UnitViews.Decapitation.cs`) that persists through
+  the victim's entire death animation until respawn (and `3.5` s on the Training Dummy).
 
 ## Masters and Command Seals
 
@@ -689,8 +712,9 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 - `10` max Seals (`45` s restore) and `-50%` cooldown on Common Seals Q/W/E/D.
 - **F — Ilyasviel's Blessing** (`1.0` s cast, `45` s cooldown, usable while hero is stunned):
   grants `30` s `IlyasvielBlessingModifier` (`+1` Combat LVL capped at `5` via
-  `Simulation.BoostCombatLevel`, `+15%` / `+25%` outgoing damage, `+25%` / `+35%` Zenitsu
-  charge/reserve gain; upgraded also strong-dispels hero debuffs; `illya_buff_v2`).
+  `Simulation.BoostCombatLevel`, `+15%` / `+25%` outgoing damage, `+25%` / `+35%` resource gain
+  via `Unit.ResourceGainMultiplier` for Zenitsu charge/reserve and `VespaD` Shin charging;
+  upgraded also strong-dispels hero debuffs; `illya_buff_v2`).
 - **Upgraded Q — Heracles' Charge** (`HeraclesCharge`, `1` Seal not discounted by Empowered,
   `30` s cooldown not halved, LVL 3, requires hero unstunned): manifests Ilyasviel (`1.95` s
   lock) and spawns invulnerable `Loadouts.HeraclesSummon` (`HeraclesStage`: `0.75` s

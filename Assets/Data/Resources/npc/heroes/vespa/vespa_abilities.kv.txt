@@ -217,4 +217,42 @@
 			"tremor_stacks"			"1"
 		}
 	}
+	"vespa_combo"
+	{
+		"BaseClass"					"ability_lua"
+		"CombatLevel"				"3"
+		"MaxLevel"					"1"
+		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
+		"AbilityCastRange"			"99999"
+		"AbilityCastPoint"			"0.0"
+		"AbilityCooldown"			"0.0"
+		"AbilityManaCost"			"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.65"
+			"custom_cooldown"			"120.0"
+			"projectile_range"			"3000"
+			"projectile_speed"			"7500"
+			"projectile_radius"			"105"
+			"overshoot_distance"		"480"
+			"pursuit_speed"				"7600"
+			"catch_pause_duration"		"0.26"
+			"slash_count"				"4"
+			"slash_overshoot"			"520"
+			"slash_duration"			"0.12"
+			"slash_pause_duration"		"0.15"
+			"finisher_windup_duration"	"0.68"
+			"finisher_dash_duration"	"0.10"
+			"finisher_overshoot"		"580"
+			"rend_freeze_duration"		"0.55"
+			"rend_hold_duration"		"0.50"
+			"throw_damage_multiplier"	"2.5"
+			"slash_damage_multiplier"	"2.25"
+			"finisher_damage_multiplier" "10.5"
+			"throw_tremor_stacks"		"2"
+			"slash_tremor_stacks"		"2"
+			"finisher_tremor_stacks"	"3"
+		}
+	}
 }

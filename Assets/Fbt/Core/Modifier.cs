@@ -782,6 +782,7 @@ namespace Fbt.Core
             Register<MangModifier>();
             Register<ShinModifier>();
             Register<VespaBleedModifier>();
+            Register<VespaComboHoldModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

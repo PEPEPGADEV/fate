@@ -17,7 +17,7 @@ namespace Fbt.View
         Vector3 basePosition;
         Quaternion normalRotation, cinematicRotation;
         Vector3 cinematicPosition;
-        bool wasCinematic;
+        bool wasCinematic, wasVespaSide;
 
         Vector3 focusPosition;
         internal Vector3 FocusPosition => focusPosition;
@@ -145,7 +145,7 @@ namespace Fbt.View
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
 
-            if (settings.WheelCameraZoom && combo?.Active != true && !localConsumedWheel
+            if (settings.WheelCameraZoom && combo?.Active != true && !units.VespaSideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
@@ -154,7 +154,7 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.RouteCamera.HasValue;
+            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.VespaSideCamera.Active || units.RouteCamera.HasValue;
 
             bool snapInitial = false;
             if (own != null && !hasInitializedFocus)
@@ -195,6 +195,45 @@ namespace Fbt.View
                 if (pan.sqrMagnitude > 0f)
                     focusPosition += pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * Time.unscaledDeltaTime);
             }
+
+            if (units.VespaSideCamera.Active)
+            {
+                float sideDt = Time.unscaledDeltaTime;
+                var sc = units.VespaSideCamera;
+                if (!wasVespaSide)
+                {
+                    basePosition = transform.position;
+                    wasVespaSide = true;
+                }
+                float alpha = 1f - Mathf.Exp(-Mathf.Max(1f, sc.SmoothRate) * sideDt);
+                basePosition = Vector3.Lerp(basePosition, sc.Position, alpha);
+                Vector3 lookDir = sc.LookTarget - basePosition;
+                Quaternion targetRot = lookDir.sqrMagnitude > 1e-4f
+                    ? Quaternion.LookRotation(lookDir.normalized, Vector3.up)
+                    : transform.rotation;
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, alpha);
+
+                float sideShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
+                if (shakeRemaining > 0f && sideShakeDt > 0f)
+                {
+                    shakeRemaining = Mathf.Max(0f, shakeRemaining - sideShakeDt);
+                    shakeStepAccum += sideShakeDt;
+                    if (shakeStepAccum >= ShakeSampleInterval)
+                    {
+                        shakeStepAccum %= ShakeSampleInterval;
+                        shakeOffset = Random.insideUnitSphere * shakeAmplitude;
+                    }
+                }
+                bool allowSideShake = settings.CameraShake && shakeRemaining > 0f;
+                transform.position = allowSideShake ? basePosition + shakeOffset : basePosition;
+                velocity = Vector3.zero;
+                wasCinematic = false;
+                if (own != null) focusPosition = own.position;
+                if (MapWorld.Current != null)
+                    MapWorld.Current.UpdateView(transform.position, sc.LookTarget, own != null, sideDt);
+                return;
+            }
+            wasVespaSide = false;
 
             bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
             if (cinematic)

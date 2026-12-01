@@ -73,11 +73,12 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
             if (target.Team == viewerTeam) return true;
-            bool fogBypass = target.Kind != UnitKind.Ward
+            bool selfRevealed = target.RevealsOwnerToEnemies;
+            bool fogBypass = selfRevealed || (target.Kind != UnitKind.Ward
                 && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
-                && HasTeamEnemyFogVision(viewerTeam);
+                && HasTeamEnemyFogVision(viewerTeam));
             if (!fogBypass && !HasTeamSight(target.Position, viewerTeam)) return false;
-            return !target.IsInvisible || HasTrueSight(target, viewerTeam);
+            return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
         }
 
         float SharedCooldownRemaining(Unit hero, ItemId id)

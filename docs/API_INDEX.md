@@ -506,6 +506,7 @@ Vector2? MoveTarget { get; }
 IReadOnlyList<Vector2> MoveWaypoints { get; }
 float OutgoingDamageMultiplier { get; }
 float ResourceGainMultiplier { get; }
+bool RevealsOwnerToEnemies { get; }
 float Strength { get; }
 float TimeScale { get; set; }
 int TotalTalentCurrency { get; }

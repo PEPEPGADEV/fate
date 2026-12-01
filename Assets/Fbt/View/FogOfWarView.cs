@@ -400,12 +400,13 @@ namespace Fbt.View
                 }
                 else
                 {
-                    if (!enemyFogVision
+                    bool selfRevealed = u.RevealsOwnerToEnemies;
+                    if (!selfRevealed && (!enemyFogVision
                         || u.Kind == UnitKind.Ward
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
-                        || (u.IsInvisible && !world.HasTrueSight(u, ownTeam)))
+                        || (u.IsInvisible && !world.HasTrueSight(u, ownTeam))))
                         continue;
-                    radius = EnemyFogRevealRadius;
+                    radius = selfRevealed ? 360f : EnemyFogRevealRadius;
                     unobstructed = true;
                 }
                 if (radius <= 0f) continue;

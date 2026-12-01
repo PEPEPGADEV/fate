@@ -212,6 +212,15 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public bool RevealsOwnerToEnemies
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].RevealsOwnerToEnemiesActive(this)) return true;
+                return false;
+            }
+        }
         // shortcut: no healing abilities exist yet; expose the Lua GetDisableHealing flag for future healers.
         public bool HealingDisabled
         {

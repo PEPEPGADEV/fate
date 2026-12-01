@@ -154,6 +154,7 @@ namespace Fbt.Core
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
+        internal virtual bool RevealsOwnerToEnemiesActive(Unit caster) => false;
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }

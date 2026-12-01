@@ -328,5 +328,126 @@ Shader "Fbt/HoverOutline"
             half4 FragDepth(VaryingsDepth input) : SV_Target { return 0; }
             ENDHLSL
         }
+
+        // Pass 5: Vespa Rend Space full-screen spatial shear, void gap, twin golden cut lines, and dramatic vignette.
+        Pass
+        {
+            Name "RendSpaceComposite"
+            ZWrite Off
+            ZTest Always
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment FragRendSpace
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+
+            float4 _RendSpaceLine;   // xy = center UV, zw = normalized cut direction in aspect-corrected screen space
+            float4 _RendSpaceParams; // x = intensity, y = shear (UV units), z = halfGap (aspect-corrected), w = vignette
+            float4 _RendSpaceExtra;  // x = flash, y = aspect (width/height), z = phase, w = unused
+
+            half4 FragRendSpace(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                float intensity = saturate(_RendSpaceParams.x);
+                float shear = _RendSpaceParams.y;
+                float halfGap = _RendSpaceParams.z;
+                float vignetteStrength = _RendSpaceParams.w;
+                float flash = _RendSpaceExtra.x;
+                float aspect = max(0.5, _RendSpaceExtra.y);
+
+                float2 center = _RendSpaceLine.xy;
+                float2 dir = _RendSpaceLine.zw;
+                float dirLen = max(1e-4, length(dir));
+                dir /= dirLen;
+                float2 normal = float2(-dir.y, dir.x);
+
+                // Aspect-corrected coordinates so cut thickness and angle look crisp on any resolution.
+                float2 delta = (uv - center) * float2(aspect, 1.0);
+                float signedDist = dot(delta, normal);
+                float along = dot(delta, dir);
+                float side = signedDist >= 0.0 ? 1.0 : -1.0;
+
+                // Sharp jagged spatial fracture step along the cut edge.
+                float crackStep = (sin(along * 28.0) * 0.0018 + sin(along * 73.0 + 1.3) * 0.0009) * intensity;
+                float distToEdge = abs(signedDist + crackStep) - halfGap;
+
+                // Violent spatial dislocation: opposing halves shear dramatically along the cut AND separate apart.
+                float2 uvShift = float2(dir.x / aspect, dir.y) * (side * shear)
+                               + float2(normal.x / aspect, normal.y) * (side * halfGap * 0.85);
+
+                // Secondary diagonal fracture crack across the lower-right corner with its own mini-shear.
+                float2 secDelta = (uv - float2(0.70, 0.16)) * float2(aspect, 1.0);
+                float2 secDir = normalize(float2(0.91, 0.41));
+                float2 secNorm = float2(-secDir.y, secDir.x);
+                float secSigned = dot(secDelta, secNorm);
+                float secDist = abs(secSigned);
+                float secSide = secSigned >= 0.0 ? 1.0 : -1.0;
+                uvShift += float2(secDir.x / aspect, secDir.y) * (secSide * shear * 0.16 * smoothstep(0.18, 0.0, secDist));
+
+                float2 sampleUV = saturate(uv - uvShift);
+                // Chromatic split near the sheared cut lips so the spatial tear feels violently forceful.
+                float lipProx = exp(-max(0.0, distToEdge) / 0.045) * intensity;
+                float2 chromaOff = float2(dir.x / aspect, dir.y) * (lipProx * 0.0095 * side);
+                half3 sceneCol;
+                sceneCol.r = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, saturate(sampleUV + chromaOff), 0).r;
+                sceneCol.g = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, sampleUV, 0).g;
+                sceneCol.b = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, saturate(sampleUV - chromaOff), 0).b;
+
+                // High-contrast dramatic darkening + brief anime impact-frame flash on the exact cut frame.
+                float2 vPos = (uv - 0.5) * float2(1.10, 1.26);
+                float vig = smoothstep(0.24, 0.88, length(vPos));
+                sceneCol *= lerp(1.0, 0.05, vig * vignetteStrength);
+
+                half luma = dot(sceneCol, half3(0.299h, 0.587h, 0.114h));
+                half3 dramaticCol = lerp(luma.xxx * 0.85h, sceneCol * 1.24h, 0.58h);
+                sceneCol = lerp(sceneCol, dramaticCol, intensity * 0.72h);
+
+                // Sharp monochrome/inverted anime impact punch on initial cut (flash > 0.55).
+                float impactFrame = saturate((flash - 0.55) / 0.45);
+                if (impactFrame > 0.01)
+                {
+                    half invLuma = saturate((1.0h - luma) * 1.35h - 0.15h);
+                    half3 impactCol = lerp(half3(0.03h, 0.02h, 0.01h), half3(1.0h, 0.92h, 0.42h), invLuma);
+                    sceneCol = lerp(sceneCol, impactCol, (half)(impactFrame * 0.65));
+                }
+
+                // Wide pitch-black spatial void chasm between the twin sheared halves with crackling golden energy veins.
+                if (halfGap > 0.0005 && distToEdge < 0.0)
+                {
+                    float insideNorm = saturate(-distToEdge / max(1e-4, halfGap));
+                    float vein = exp(-abs(signedDist - sin(along * 19.0 + _RendSpaceExtra.z * 16.0) * halfGap * 0.42) / 0.0018);
+                    half3 voidCol = lerp(half3(0.24h, 0.18h, 0.03h), half3(0.005h, 0.005h, 0.01h), smoothstep(0.0, 0.35, insideNorm));
+                    voidCol += half3(1.0h, 0.85h, 0.18h) * (half)(vein * 0.65 * saturate(halfGap * 45.0));
+                    sceneCol = lerp(sceneCol, voidCol, intensity);
+                }
+
+                // Blazing razor-sharp twin golden cut rails + white-hot core + intense golden outer energy bleed.
+                float edgeDist = abs(distToEdge);
+                float coreThickness = lerp(0.0052, 0.0030, saturate(halfGap * 30.0));
+                float coreLine = exp(-pow(edgeDist / max(1e-4, coreThickness), 2.0));
+                float innerGlow = exp(-edgeDist / 0.014) * 0.95;
+                float wideBloom = exp(-edgeDist / 0.048) * 0.42;
+                float shimmer = 0.86 + 0.14 * sin(along * 46.0 + _RendSpaceExtra.z * 32.0);
+                half3 goldGlow = half3(1.0h, 0.84h, 0.10h) * (half)((innerGlow + wideBloom) * intensity * shimmer);
+                half3 hotCore = half3(1.0h, 0.995h, 0.84h) * (half)(coreLine * intensity * (1.65 + flash * 1.4));
+                sceneCol += goldGlow + hotCore;
+
+                // Secondary foreground diagonal fracture crack across the lower-right corner.
+                float secCore = exp(-pow(secDist / 0.0022, 2.0)) * intensity * 0.72;
+                float secDark = smoothstep(0.012, 0.0025, secDist) * intensity * 0.62;
+                sceneCol = lerp(sceneCol, sceneCol * 0.10h, (half)secDark);
+                sceneCol += half3(1.0h, 0.86h, 0.20h) * (half)secCore;
+
+                // Sharp cut/detonation flash.
+                sceneCol += half3(1.0h, 0.94h, 0.58h) * (half)(flash * 0.34 * (1.0 - vig * 0.45));
+
+                return half4(sceneCol, 1.0h);
+            }
+            ENDHLSL
+        }
     }
 }

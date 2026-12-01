@@ -266,7 +266,7 @@ namespace Fbt.Core
             OutOfCombatTime = 0f;
             if (ShinPhase == VespaShinPhase.Charging)
             {
-                ShinCharge = Math.Min(ShinMax, ShinCharge + damage);
+                ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
                 if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive();
             }
             else if (ShinPhase == VespaShinPhase.ShinActive)
@@ -283,7 +283,7 @@ namespace Fbt.Core
             OutOfCombatTime = 0f;
             if (ShinPhase == VespaShinPhase.Charging)
             {
-                ShinCharge = Math.Min(ShinMax, ShinCharge + damage);
+                ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
                 if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive();
             }
             else if (ShinPhase == VespaShinPhase.ShinActive)

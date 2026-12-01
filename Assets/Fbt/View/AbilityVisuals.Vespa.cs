@@ -208,9 +208,6 @@ namespace Fbt.View
         {
             Icon = "Hud/vespa_t2",
             Title = "Harpoon Return",
-            Clip = "lancer2_cast",
-            Rate = 1.6f,
-            Tail = 0.25f,
             Shake = 7.0f,
             ShakeSeconds = 0.24f,
             ExecuteSound = "Vespa/vespa_r_recall",
@@ -220,6 +217,24 @@ namespace Fbt.View
         static string DescribeVespaTReturn(Ability a, Unit u) => a is Core.VespaTReturn tr && tr.Primary is Core.VespaT t
             ? $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0}, вызывая на ней Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути."
             : null;
+
+        static readonly AbilityVisual VespaCombo = new AbilityVisual
+        {
+            Icon = "Hud/vespa_yellow_harpoon",
+            Title = "Rend Space",
+            Describe = a => DescribeVespaCombo(a, null),
+            DescribeWithUnit = DescribeVespaCombo,
+        };
+        static string DescribeVespaCombo(Ability a, Unit u)
+        {
+            if (a is not Core.VespaCombo c) return null;
+            float totalMult = c.ThrowDamageMultiplier + c.SlashCount * c.SlashDamageMultiplier + c.FinisherDamageMultiplier;
+            return $"Комбо (требует реликвию Distortion detective в раундах). После задержки {c.CastTime:0.##} с (слышно всем, просвечивает Веспу на карте) " +
+                   $"бросает гарпун до {c.ProjectileRange:0} (LVL {c.EffectiveCombatLevel(u)}). " +
+                   $"При попадании гарпун пролетает за спину цели ({c.ThrowDamageMultiplier:0.##} × ЛОВ), Веспа на огромной скорости перехватывает его за спиной, " +
+                   $"удерживает цель и {c.SlashCount} раза прорубается сквозь неё ({c.SlashDamageMultiplier:0.##} × ЛОВ за удар), " +
+                   $"завершая ударом Rend Space ({c.FinisherDamageMultiplier:0.##} × ЛОВ + Tremor Burst, всего {totalMult:0.##} × ЛОВ{Dmg(u, totalMult)}).";
+        }
 
         static Texture2D vespaTremorIcon;
         static bool vespaTremorLoaded;

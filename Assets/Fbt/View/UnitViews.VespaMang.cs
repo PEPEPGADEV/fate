@@ -298,6 +298,8 @@ namespace Fbt.View
 
         void LateUpdate()
         {
+            StepVespaComboPoses();
+            StepDecapitations();
             StepVespaMangRings();
             StepVespaShinAuras();
         }
@@ -315,7 +317,7 @@ namespace Fbt.View
                 int stacks = 0;
                 if (unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                     && e.Transform != null && e.Transform.gameObject.activeSelf
-                    && IsVespaMangVisibleForClip(e.Clip, VespaF.Of(unit)?.FlurryActive == true))
+                    && IsVespaMangVisibleForClip(e.Clip, VespaF.Of(unit)?.FlurryActive == true || VespaCombo.Of(unit)?.Active == true))
                 {
                     var mang = MangModifier.Of(unit);
                     if (mang != null && mang.Stacks > 0)
@@ -335,7 +337,8 @@ namespace Fbt.View
 
                 ResolveVespaWeaponBones(e, vv);
                 var t = VespaT.Of(unit);
-                bool harpoonInHand = t == null || t.State == VespaHarpoonState.InHand;
+                var vc = VespaCombo.Of(unit);
+                bool harpoonInHand = (t == null || t.State == VespaHarpoonState.InHand) && (vc == null || !vc.HarpoonDetached);
                 bool useHarpoon = IsVespaHarpoonActiveInHand(vv.HarpoonBone, vv.KatanaBone, vv.HandRBone, vv.ScabbardBone, harpoonInHand);
                 Transform weaponBone = useHarpoon ? vv.HarpoonBone : (vv.KatanaBone != null ? vv.KatanaBone : vv.HarpoonBone);
                 if (weaponBone == null) continue;

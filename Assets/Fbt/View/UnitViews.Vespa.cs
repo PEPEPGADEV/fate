@@ -14,8 +14,25 @@ namespace Fbt.View
             public long SeenFMoveBurstTick = -1;
             public long SeenFPassTick = -1;
             public long SeenFFinisherTick = -1;
+            public long SeenComboThrowTick = -1;
+            public long SeenComboCatchTick = -1;
+            public long SeenComboSlashTick = -1;
+            public long SeenComboRendCutTick = -1;
+            public long SeenComboRendTick = -1;
+            public VespaComboStage SeenComboStage = VespaComboStage.None;
+            public AudioSource ComboGlobalAudio;
+            public GameObject ComboGlintObj;
+            public VespaComboPoseRig ComboPoseRig;
+            public float ComboAfterimageAccum;
+            public int ComboCamSide;
             public int SeenExecuteSeq;
             public VespaHarpoonState SeenHarpoonState = VespaHarpoonState.InHand;
+            public VespaHarpoonPoseMode HarpoonPoseMode;
+            public float HarpoonPoseElapsed;
+            public float HarpoonCatchRemaining;
+            public Vector3 HarpoonPoseFacing;
+            public bool HasHarpoonPoseFacing;
+            public bool HarpoonClenchFxSpawned;
             public Renderer HarpoonRenderer;
             public bool HarpoonRendererSearched;
             public GameObject HarpoonWorldInstance;
@@ -57,8 +74,22 @@ namespace Fbt.View
                 SeenFMoveBurstTick = f?.LastMoveBurstTick ?? -1;
                 SeenFPassTick = f?.LastPassTick ?? -1;
                 SeenFFinisherTick = f?.LastFinisherTick ?? -1;
+                var vc = VespaCombo.Of(unit);
+                SeenComboThrowTick = vc?.LastThrowTick ?? -1;
+                SeenComboCatchTick = vc?.LastCatchTick ?? -1;
+                SeenComboSlashTick = vc?.LastSlashTick ?? -1;
+                SeenComboRendCutTick = vc?.LastRendSpaceCutTick ?? -1;
+                SeenComboRendTick = vc?.LastRendSpaceTick ?? -1;
+                SeenComboStage = vc?.Stage ?? VespaComboStage.None;
+                ComboAfterimageAccum = 0f;
+                ComboCamSide = 0;
                 SeenExecuteSeq = unit.ExecuteSeq;
                 SeenHarpoonState = VespaT.Of(unit)?.State ?? VespaHarpoonState.InHand;
+                HarpoonPoseMode = VespaHarpoonPoseMode.None;
+                HarpoonPoseElapsed = 0f;
+                HarpoonCatchRemaining = 0f;
+                HasHarpoonPoseFacing = false;
+                HarpoonClenchFxSpawned = false;
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
                 HasLastSpeedLinePos = false;
                 AfterimageAccum = 0f;
@@ -81,7 +112,7 @@ namespace Fbt.View
                     FSpeedLine.emitting = false;
                     if (destroy) FSpeedLine.Clear();
                 }
-                if (destroy) { HideMangRig(this); HideShinRig(this); StopVespaVoice(this); }
+                if (destroy) { HideMangRig(this); HideShinRig(this); StopVespaVoice(this); HideComboGlint(this); }
             }
 
             static void ReleaseFx(ref VfxPlayer.Effect fx, bool destroy)
@@ -121,7 +152,7 @@ namespace Fbt.View
                 HarpoonRenderer = null;
                 HarpoonRendererSearched = false;
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
-                CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this);
+                CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this); CleanupVespaCombo(this);
             }
         }
 
@@ -157,6 +188,8 @@ namespace Fbt.View
             if (t != null && t.State != VespaHarpoonState.InHand) return true;
             var f = VespaF.Of(unit);
             if (f != null && (f.BuffActive || f.FlurryActive)) return true;
+            var vc = VespaCombo.Of(unit);
+            if (vc != null && vc.Active) return true;
 
             long lastCombatTick = System.Math.Max(
                 System.Math.Max(unit.LastDamagedTick, unit.LastAttackTick),
@@ -235,7 +268,8 @@ namespace Fbt.View
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
                 && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaF)
-            || unit.Casting is VespaE or VespaEStinger or VespaT
+            || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo
+            || VespaCombo.Of(unit)?.Active == true
             || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
             || ZenitsuR.Of(unit)?.Sequencing == true
             || ZenitsuT.Of(unit)?.Sequencing == true;
@@ -453,20 +487,22 @@ namespace Fbt.View
             }
         }
 
-        void ShowVespa(Entry e, Simulation drawnWorld, Unit unit, bool usePredicted, bool ownShake, bool hidden, Unit viewer)
+        bool ShowVespa(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool ownShake, bool hidden, Unit viewer, float unitSpeed)
         {
-            if (unit.Loadout != Loadouts.Vespa && VespaD.Of(unit) == null) return;
+            if (unit.Loadout != Loadouts.Vespa && VespaD.Of(unit) == null) return false;
             var vv = EnsureVespa(e);
 
             ShowVespaExecute(e, vv, drawnWorld, unit, hidden);
             StepVespaPassiveVoice(e, vv, unit, hidden);
 
-            // 1. Cast windup golden reality rift (T & E2 prep) + 360-deg golden shield (E2 cast & W dash).
+            // 1. Cast windup golden reality rift (T, E2, & Combo prep) + 360-deg golden shield (E2 cast).
             bool casterVisible = !hidden && unit.IsAlive && e.Transform != null && e.Transform.gameObject.activeSelf;
             var casterGround = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
             var casterRot = e.Transform != null ? e.Transform.rotation : Quaternion.identity;
 
-            bool castRiftActive = casterVisible && (unit.Casting is VespaT || unit.Casting is VespaEStinger);
+            var combo = VespaCombo.Of(unit);
+            bool castRiftActive = casterVisible && (unit.Casting is VespaT or VespaEStinger or VespaCombo
+                || combo?.Stage == VespaComboStage.FinisherWindup);
             SyncLoopEffect(ref vv.CastRiftFx, castRiftActive, AbilityVisual.VespaCastRiftEffect, unit.Id,
                 casterGround, casterRot, destroyOnEnd: hidden);
             if (vv.CastRiftFx != null && vv.CastRiftFx.IsAlive)
@@ -607,9 +643,12 @@ namespace Fbt.View
             //    and 5-hit golden lightning strike finisher (running phase uses Ikki-style afterimage clones, no body aura/trail).
             if (VespaF.Of(unit) is VespaF f)
             {
-                bool fFlurryDashVis = casterVisible && unit.Dash != null
+                bool fFlurryDashVis = casterVisible && ((unit.Dash != null
                     && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[unit.Dash.AbilityIndex] is VespaF;
+                    && unit.Abilities[unit.Dash.AbilityIndex] is VespaF)
+                    || (combo != null && (combo.Stage == VespaComboStage.Pursuit
+                        || combo.Stage == VespaComboStage.SlashDash
+                        || combo.Stage == VespaComboStage.FinisherDash)));
                 SyncVespaSpeedLine(vv, e, fFlurryDashVis, HitPos(e, 0.85f));
 
                 if (NewVespaEvent(f.LastMoveBurstTick, usePredicted, ref vv.SeenFMoveBurstTick) && casterVisible)
@@ -687,8 +726,12 @@ namespace Fbt.View
                 }
             }
 
-            // 5. T / T2 Harpoon model + throw / impale / return VFX.
-            ShowVespaHarpoon(e, vv, drawnWorld, unit, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
+            // 5. T / T2 & Combo Harpoon model + throw / impale / return VFX & standing R2 Recall/Catch poses.
+            bool harpoonPoseActing = ShowVespaHarpoon(e, vv, drawnWorld, unit, ownShake, hidden, viewer, casterVisible, casterGround, casterRot, unitSpeed);
+
+            // 6. G Rend Space combo staging, global audio, slashes, 3D rift shards, screen shear & decapitation.
+            bool comboActing = ShowVespaCombo(e, entryIndex, vv, drawnWorld, unit, usePredicted, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
+            return comboActing || harpoonPoseActing;
         }
 
         void ShowVespaAfterimages(Entry e, int entryIndex, Unit unit, bool hidden)

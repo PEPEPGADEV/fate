@@ -40,6 +40,9 @@ namespace Fbt.View
         static readonly int IdFowBounds = Shader.PropertyToID("_FbtFowBounds");
         static readonly int IdFowTexelSize = Shader.PropertyToID("_FbtFowTexelSize");
         static readonly int IdFowColor = Shader.PropertyToID("_FbtFowColor");
+        static readonly int IdRendSpaceLine = Shader.PropertyToID("_RendSpaceLine");
+        static readonly int IdRendSpaceParams = Shader.PropertyToID("_RendSpaceParams");
+        static readonly int IdRendSpaceExtra = Shader.PropertyToID("_RendSpaceExtra");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
@@ -54,12 +57,21 @@ namespace Fbt.View
         static Color fowColor;
         static bool hasFogOfWar;
         static int cachedHoverMaskR8 = -1;
+        static Vector2 rendSpaceCenter = new Vector2(0.5f, 0.5f);
+        static Vector2 rendSpaceDir = new Vector2(0.985f, -0.174f);
+        static float rendSpaceIntensity;
+        static float rendSpaceShear;
+        static float rendSpaceGap;
+        static float rendSpaceVignette;
+        static float rendSpaceFlash;
+        static float rendSpacePhase;
 
         [SerializeField] Shader outlineShader;
         [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
 
         Material material;
         Pass pass;
+        RendSpacePass rendSpacePass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -119,10 +131,37 @@ namespace Fbt.View
             fowTexture = null;
         }
 
+        internal static void SetRendSpace(Vector2 centerViewport, Vector2 cutDirAspect, float intensity, float shear, float halfGap, float vignette, float flash, float phase)
+        {
+            if (intensity <= 0.001f)
+            {
+                ClearRendSpace();
+                return;
+            }
+            rendSpaceCenter = centerViewport;
+            rendSpaceDir = cutDirAspect.sqrMagnitude > 1e-4f ? cutDirAspect.normalized : new Vector2(0.985f, -0.174f);
+            rendSpaceIntensity = Mathf.Clamp01(intensity);
+            rendSpaceShear = Mathf.Clamp(shear, 0f, 0.35f);
+            rendSpaceGap = Mathf.Clamp(halfGap, 0f, 0.16f);
+            rendSpaceVignette = Mathf.Clamp01(vignette);
+            rendSpaceFlash = Mathf.Clamp01(flash);
+            rendSpacePhase = phase;
+        }
+
+        internal static void ClearRendSpace()
+        {
+            rendSpaceIntensity = 0f;
+            rendSpaceShear = 0f;
+            rendSpaceGap = 0f;
+            rendSpaceVignette = 0f;
+            rendSpaceFlash = 0f;
+        }
+
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
         internal static bool HasStatusEntries => statusEntries.Count > 0;
         internal static bool HasTranslucentEntries => translucentEntries.Count > 0;
         internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
+        internal static bool HasRendSpace => rendSpaceIntensity > 0.001f;
 
         sealed class Pass : ScriptableRenderPass
         {
@@ -451,6 +490,73 @@ namespace Fbt.View
             }
         }
 
+        sealed class RendSpacePass : ScriptableRenderPass
+        {
+            sealed class CopyData
+            {
+                public TextureHandle Source;
+            }
+
+            sealed class CompositeData
+            {
+                public TextureHandle Source;
+                public Material Material;
+                public Vector4 Line;
+                public Vector4 Params;
+                public Vector4 Extra;
+            }
+
+            public Material Material;
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                if (Material == null || !HasRendSpace) return;
+                var resources = frameData.Get<UniversalResourceData>();
+                if (!resources.activeColorTexture.IsValid()) return;
+
+                var cameraData = frameData.Get<UniversalCameraData>();
+                var desc = cameraData.cameraTargetDescriptor;
+                desc.depthBufferBits = 0;
+                desc.msaaSamples = 1;
+                desc.bindMS = false;
+                float aspect = desc.height > 0 ? (float)desc.width / desc.height : 16f / 9f;
+
+                var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtRendSpaceCopy", false, FilterMode.Bilinear);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt RendSpace Copy", out var data))
+                {
+                    data.Source = resources.activeColorTexture;
+                    builder.UseTexture(data.Source, AccessFlags.Read);
+                    builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
+                    {
+                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
+                    });
+                }
+
+                using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt RendSpace Composite", out var data))
+                {
+                    data.Source = copyTex;
+                    data.Material = Material;
+                    data.Line = new Vector4(rendSpaceCenter.x, rendSpaceCenter.y, rendSpaceDir.x, rendSpaceDir.y);
+                    data.Params = new Vector4(rendSpaceIntensity, rendSpaceShear, rendSpaceGap, rendSpaceVignette);
+                    data.Extra = new Vector4(rendSpaceFlash, aspect, rendSpacePhase, 0f);
+                    builder.UseTexture(copyTex, AccessFlags.Read);
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.Write);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.SetGlobalVector(IdRendSpaceLine, d.Line);
+                        ctx.cmd.SetGlobalVector(IdRendSpaceParams, d.Params);
+                        ctx.cmd.SetGlobalVector(IdRendSpaceExtra, d.Extra);
+                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 5);
+                    });
+                }
+            }
+        }
+
         public override void Create()
         {
             if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
@@ -462,11 +568,18 @@ namespace Fbt.View
                 Material = material,
                 OutlineWidth = outlineWidth,
             };
+            rendSpacePass = new RendSpacePass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents,
+                Material = material,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (!HasFogOfWar && !HasActiveTarget && !HasStatusEntries && !HasTranslucentEntries) return;
+            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries || HasTranslucentEntries;
+            bool runRendSpace = HasRendSpace;
+            if (!runOpaquePass && !runRendSpace) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (material == null)
@@ -475,10 +588,18 @@ namespace Fbt.View
                 if (outlineShader == null) return;
                 material = CoreUtils.CreateEngineMaterial(outlineShader);
             }
-            pass.Material = material;
-            pass.OutlineWidth = outlineWidth;
-            pass.ConfigureInput(ScriptableRenderPassInput.Depth);
-            renderer.EnqueuePass(pass);
+            if (runOpaquePass)
+            {
+                pass.Material = material;
+                pass.OutlineWidth = outlineWidth;
+                pass.ConfigureInput(ScriptableRenderPassInput.Depth);
+                renderer.EnqueuePass(pass);
+            }
+            if (runRendSpace)
+            {
+                rendSpacePass.Material = material;
+                renderer.EnqueuePass(rendSpacePass);
+            }
         }
 
         protected override void Dispose(bool disposing)

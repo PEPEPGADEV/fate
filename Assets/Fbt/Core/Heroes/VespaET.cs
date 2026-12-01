@@ -551,7 +551,7 @@ namespace Fbt.Core
             return null;
         }
 
-        void ClearHarpoon(Simulation sim)
+        internal void ClearHarpoon(Simulation sim)
         {
             if (FindActiveProjectile(sim) is Projectile active)
                 sim.DestroyProjectile(active, silent: true);

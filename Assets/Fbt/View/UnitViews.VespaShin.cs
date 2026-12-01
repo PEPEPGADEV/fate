@@ -555,9 +555,10 @@ namespace Fbt.View
                 var e = entries[i];
                 if (!(e.LoadoutView is VespaLoadoutView vv)) continue;
                 var unit = e.CurrentUnit;
+                bool comboShinFlare = VespaCombo.Of(unit) is VespaCombo vc && vc.Stage >= VespaComboStage.FinisherWindup;
                 bool active = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                     && e.Transform != null && e.Transform.gameObject.activeSelf
-                    && ShinModifier.Of(unit) != null;
+                    && (ShinModifier.Of(unit) != null || comboShinFlare);
 
                 if (!active)
                 {
