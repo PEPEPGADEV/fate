@@ -3,7 +3,7 @@
 	_class = "CParticleSystemDefinition"
 	m_bShouldHitboxesFallbackToRenderBounds = false
 	m_nMaxParticles = 64
-	m_ConstantColor = [ 255, 205, 6, 255 ]
+	m_ConstantColor = [ 255, 192, 6, 255 ]
 	m_Renderers = 
 	[
 		{

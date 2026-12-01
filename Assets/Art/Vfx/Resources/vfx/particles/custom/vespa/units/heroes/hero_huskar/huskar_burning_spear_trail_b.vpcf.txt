@@ -63,7 +63,7 @@
 		},
 		{
 			_class = "C_OP_ColorInterpolate"
-			m_ColorFade = [ 228, 184, 9, 255 ]
+			m_ColorFade = [ 18, 14, 4, 255 ]
 		},
 		{
 			_class = "C_OP_InterpolateRadius"

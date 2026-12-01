@@ -225,6 +225,19 @@ namespace Fbt.Core
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
             }
+            if (Nav != null && Nav.IsLoaded && unit.HasFreePathing)
+            {
+                byte zone = ResolveUnitZone(unit.Position);
+                if (Nav.IsExterior(point.X, point.Y, zone))
+                {
+                    var clampedStart = Nav.NearestFree(unit.Position, zone);
+                    point = Nav.ResolveMoveGoal(clampedStart, point, requiredComponent: 0, zone, out _);
+                }
+                unit.moveWaypoints.Clear();
+                unit.MoveTarget = point;
+                Face(unit, point - unit.Position, instant: false);
+                return true;
+            }
             if (Nav != null && Nav.IsLoaded)
             {
                 if (unit.MoveTarget is Vector2 curTarget)
@@ -301,6 +314,8 @@ namespace Fbt.Core
                 if (!bypass.IsCommonSeal) unit.modifiers.RemoveAll(m => m is InvisibleModifier);
                 int idx = unit.abilities.IndexOf(ability);
                 RecordCastStart(unit, idx);
+                TriggerBleedOnSkillCast(unit);
+                if (!unit.IsAlive) return true;
                 RecordCastExecute(unit, idx);
                 ability.Execute(this, unit, target);
                 return true;
@@ -352,6 +367,7 @@ namespace Fbt.Core
             unit.Casting = ability;
             unit.CastRemaining = castTime;
             if (!ability.SuppressStartReaction(unit, castTime)) NotifyCastStarted(unit);
+            TriggerBleedOnSkillCast(unit);
             // Ordinary instant casts still execute after start listeners, as CustomCastAbility does.
             if (!unit.IsAlive || (castTime > 0f && unit.IsStunned) || unit.Casting != ability)
             {
@@ -396,6 +412,12 @@ namespace Fbt.Core
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target);
             return IssueMove(unit, point);
+        }
+
+        void TriggerBleedOnSkillCast(Unit unit)
+        {
+            if (!IsAuthority || unit == null || !unit.IsAlive) return;
+            VespaBleedModifier.Of(unit)?.TriggerOnSkillCast(this, unit);
         }
 
         /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>

@@ -30,7 +30,7 @@
 		},
 		{
 			_class = "C_OP_ColorInterpolate"
-			m_ColorFade = [ 72, 58, 0, 255 ]
+			m_ColorFade = [ 18, 14, 4, 255 ]
 			m_flFadeStartTime = 0.25
 			m_flFadeEndTime = 0.6
 		},

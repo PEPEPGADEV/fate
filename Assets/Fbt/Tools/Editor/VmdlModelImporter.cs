@@ -63,7 +63,7 @@ namespace Fbt.Tools
             public bool visible;
         }
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
 
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
@@ -275,7 +275,8 @@ namespace Fbt.Tools
                 clip.frameRate = c.Framerate;
             }
             if (c.HasAnimOffset) ApplyAnimOffset(root, clip, c, ((ModelImporter)assetImporter).globalScale);
-            if (c.Looping && c.SmoothLoop) MakePerfectLoop(clip);
+            if (c.Looping) MakePerfectLoop(clip, c.SmoothLoop);
+            if (c.Looping || c.StartFrame > 0 || c.EndFrame >= 0) FixBoundaryTangents(clip, c.Looping);
             float eventFps = c.Framerate > 0f ? c.Framerate : clip.frameRate > 0f ? clip.frameRate : SourceFps;
             AnimationUtility.SetAnimationEvents(clip, c.Bodygroups.SelectMany(b => b.Nodes.Select(n => new AnimationEvent
             {
@@ -347,7 +348,8 @@ namespace Fbt.Tools
             }
         }
 
-        static void MakePerfectLoop(AnimationClip clip)
+        // Closes loop-seam pose gaps via smooth delta blending (zero distortion when start/end already match).
+        static void MakePerfectLoop(AnimationClip clip, bool forceBlend)
         {
             float dur = clip.length;
             if (dur <= 0.05f) return;
@@ -372,6 +374,8 @@ namespace Fbt.Tools
                 var q0 = Quaternion.Normalize(new Quaternion(rx.Evaluate(0f), ry.Evaluate(0f), rz.Evaluate(0f), rw.Evaluate(0f)));
                 var qEndRaw = Quaternion.Normalize(new Quaternion(rx.Evaluate(dur), ry.Evaluate(dur), rz.Evaluate(dur), rw.Evaluate(dur)));
                 var qTarget = Quaternion.Dot(q0, qEndRaw) < 0f ? new Quaternion(-q0.x, -q0.y, -q0.z, -q0.w) : q0;
+                if (!forceBlend && Quaternion.Angle(qTarget, qEndRaw) <= 0.05f) continue;
+                var qErr = qTarget * Quaternion.Inverse(qEndRaw);
 
                 int n = rx.length;
                 bool hasEnd = Mathf.Abs(rx.keys[n - 1].time - dur) <= 1e-4f;
@@ -380,6 +384,7 @@ namespace Fbt.Tools
                 var ky = new Keyframe[outCount];
                 var kz = new Keyframe[outCount];
                 var kw = new Keyframe[outCount];
+                Quaternion prevQ = q0;
 
                 for (int i = 0; i < n; i++)
                 {
@@ -389,9 +394,10 @@ namespace Fbt.Tools
                         float u = Mathf.Clamp01((t - blendStart) / Mathf.Max(1e-4f, blendDur));
                         float s = u * u * (3f - 2f * u);
                         var qCur = Quaternion.Normalize(new Quaternion(rx.Evaluate(t), ry.Evaluate(t), rz.Evaluate(t), rw.Evaluate(t)));
-                        var qBlended = Quaternion.Slerp(qCur, qTarget, s);
-                        if (Quaternion.Dot(qBlended, qTarget) < 0f)
+                        var qBlended = Quaternion.Normalize(Quaternion.Slerp(Quaternion.identity, qErr, s) * qCur);
+                        if (Quaternion.Dot(qBlended, prevQ) < 0f)
                             qBlended = new Quaternion(-qBlended.x, -qBlended.y, -qBlended.z, -qBlended.w);
+                        prevQ = qBlended;
                         kx[i] = new Keyframe(t, qBlended.x);
                         ky[i] = new Keyframe(t, qBlended.y);
                         kz[i] = new Keyframe(t, qBlended.z);
@@ -403,12 +409,15 @@ namespace Fbt.Tools
                         ky[i] = ry.keys[i];
                         kz[i] = rz.keys[i];
                         kw[i] = rw.keys[i];
+                        prevQ = Quaternion.Normalize(new Quaternion(rx.Evaluate(t), ry.Evaluate(t), rz.Evaluate(t), rw.Evaluate(t)));
                     }
                 }
-                kx[outCount - 1] = new Keyframe(dur, qTarget.x);
-                ky[outCount - 1] = new Keyframe(dur, qTarget.y);
-                kz[outCount - 1] = new Keyframe(dur, qTarget.z);
-                kw[outCount - 1] = new Keyframe(dur, qTarget.w);
+                var qFinal = Quaternion.Dot(qTarget, prevQ) < 0f
+                    ? new Quaternion(-qTarget.x, -qTarget.y, -qTarget.z, -qTarget.w) : qTarget;
+                kx[outCount - 1] = new Keyframe(dur, qFinal.x);
+                ky[outCount - 1] = new Keyframe(dur, qFinal.y);
+                kz[outCount - 1] = new Keyframe(dur, qFinal.z);
+                kw[outCount - 1] = new Keyframe(dur, qFinal.w);
 
                 var cx = new AnimationCurve(kx);
                 var cy = new AnimationCurve(ky);
@@ -438,6 +447,9 @@ namespace Fbt.Tools
                 if (curve == null || curve.length < 2) continue;
 
                 float v0 = curve.Evaluate(0f);
+                float err = v0 - curve.Evaluate(dur);
+                if (!forceBlend && Mathf.Abs(err) <= 1e-4f) continue;
+
                 int n = curve.length;
                 bool hasEnd = Mathf.Abs(curve.keys[n - 1].time - dur) <= 1e-4f;
                 int outCount = hasEnd ? n : n + 1;
@@ -449,7 +461,7 @@ namespace Fbt.Tools
                     {
                         float u = Mathf.Clamp01((t - blendStart) / Mathf.Max(1e-4f, blendDur));
                         float s = u * u * (3f - 2f * u);
-                        keys[i] = new Keyframe(t, Mathf.Lerp(curve.Evaluate(t), v0, s));
+                        keys[i] = new Keyframe(t, curve.Evaluate(t) + err * s);
                     }
                     else
                     {
@@ -461,6 +473,80 @@ namespace Fbt.Tools
                 for (int i = 0; i < outCount; i++)
                     if (next.keys[i].time >= blendStart) next.SmoothTangents(i, 0f);
                 AnimationUtility.SetEditorCurve(clip, b, next);
+            }
+        }
+
+        // Slicing a clip out of a multi-animation FBX take inherits Hermite tangents from adjacent
+        // animations outside [StartFrame, EndFrame], causing violent overshoot twitches on frames 0 and N-1.
+        // For looping clips, compute monotone C1 periodic tangents across the wrap seam; for one-shot clips,
+        // clamp leaked boundary tangents back to the clip's own interior secant.
+        static void FixBoundaryTangents(AnimationClip clip, bool looping)
+        {
+            float dur = clip.length;
+            if (dur <= 1e-4f) return;
+            foreach (var b in AnimationUtility.GetCurveBindings(clip))
+            {
+                if (b.type != typeof(Transform)) continue;
+                var curve = AnimationUtility.GetEditorCurve(clip, b);
+                if (curve == null || curve.length < 2) continue;
+
+                var keys = curve.keys;
+                int n = keys.Length;
+                float dt0 = keys[1].time - keys[0].time;
+                float sec0 = dt0 > 1e-5f ? (keys[1].value - keys[0].value) / dt0 : 0f;
+                float dtEnd = keys[n - 1].time - keys[n - 2].time;
+                float secEnd = dtEnd > 1e-5f ? (keys[n - 1].value - keys[n - 2].value) / dtEnd : 0f;
+
+                bool changed = false;
+                if (looping && keys[0].time <= 1e-4f && Mathf.Abs(keys[n - 1].time - dur) <= 1e-4f)
+                {
+                    bool isRot = b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal);
+                    float sign = isRot && Mathf.Abs(keys[0].value) > 0.05f
+                        && Mathf.Abs(keys[n - 1].value + keys[0].value) < Mathf.Abs(keys[n - 1].value - keys[0].value)
+                        ? -1f : 1f;
+                    float sEndAligned = secEnd * sign;
+                    float seamSlope;
+                    if (sEndAligned * sec0 <= 0f)
+                    {
+                        seamSlope = 0f;
+                    }
+                    else
+                    {
+                        float w1 = 2f * dt0 + dtEnd;
+                        float w2 = dt0 + 2f * dtEnd;
+                        seamSlope = (w1 + w2) / (w1 / sEndAligned + w2 / sec0);
+                    }
+                    keys[0].inTangent = seamSlope;
+                    keys[0].outTangent = seamSlope;
+                    keys[0].weightedMode = WeightedMode.None;
+                    keys[n - 1].inTangent = seamSlope * sign;
+                    keys[n - 1].outTangent = seamSlope * sign;
+                    keys[n - 1].weightedMode = WeightedMode.None;
+                    changed = true;
+                }
+                else
+                {
+                    if (Mathf.Abs(keys[0].outTangent - sec0) > Mathf.Max(Mathf.Abs(sec0) * 1.5f, 0.25f))
+                    {
+                        keys[0].inTangent = sec0;
+                        keys[0].outTangent = sec0;
+                        keys[0].weightedMode = WeightedMode.None;
+                        changed = true;
+                    }
+                    if (Mathf.Abs(keys[n - 1].inTangent - secEnd) > Mathf.Max(Mathf.Abs(secEnd) * 1.5f, 0.25f))
+                    {
+                        keys[n - 1].inTangent = secEnd;
+                        keys[n - 1].outTangent = secEnd;
+                        keys[n - 1].weightedMode = WeightedMode.None;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    curve.keys = keys;
+                    AnimationUtility.SetEditorCurve(clip, b, curve);
+                }
             }
         }
 

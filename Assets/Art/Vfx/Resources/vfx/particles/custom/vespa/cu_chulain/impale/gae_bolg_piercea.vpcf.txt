@@ -728,6 +728,9 @@
 	m_Children = 
 	[
 		{
+			m_ChildRef = resource:"particles/custom/vespa/cu_chulain/impale/gae_bolg_pierce_black.vpcf"
+		},
+		{
 			m_ChildRef = resource:"particles/custom/vespa/cu_chulain/impale/gae_bolg_piercea0.vpcf"
 		},
 		{

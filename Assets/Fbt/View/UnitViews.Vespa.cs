@@ -37,8 +37,14 @@ namespace Fbt.View
             public Vector3 LastImpaledPos;
             public Vector3 LastImpaledGroundPos;
             public bool HasLastImpaledPos;
+            public int LastImpaledTargetId = -1, LastSlashSoundIdx = -1;
             public readonly HashSet<int> SeenE2HitIds = new HashSet<int>();
             public long E2DashStartTick = -1;
+            public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone;
+            public bool WeaponBonesSearched;
+            public MangRingRig MangRig;
+            public ShinAuraRig ShinRig;
+            public VespaVoiceState Voice;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
@@ -46,13 +52,14 @@ namespace Fbt.View
                 SeenPokeStartTick = w?.LastPokeStartTick ?? -1;
                 SeenPokeHitTick = w?.LastPokeHitTick ?? -1;
                 SeenBurstTick = VespaD.Of(unit)?.LastBurstTick ?? -1;
+                MarkVespaVoiceSeen(this, unit);
                 var f = VespaF.Of(unit);
                 SeenFMoveBurstTick = f?.LastMoveBurstTick ?? -1;
                 SeenFPassTick = f?.LastPassTick ?? -1;
                 SeenFFinisherTick = f?.LastFinisherTick ?? -1;
                 SeenExecuteSeq = unit.ExecuteSeq;
                 SeenHarpoonState = VespaT.Of(unit)?.State ?? VespaHarpoonState.InHand;
-                HasLastImpaledPos = false;
+                HasLastImpaledPos = false; LastImpaledTargetId = -1;
                 HasLastSpeedLinePos = false;
                 AfterimageAccum = 0f;
                 AfterimageHasPos = false;
@@ -74,6 +81,7 @@ namespace Fbt.View
                     FSpeedLine.emitting = false;
                     if (destroy) FSpeedLine.Clear();
                 }
+                if (destroy) { HideMangRig(this); HideShinRig(this); StopVespaVoice(this); }
             }
 
             static void ReleaseFx(ref VfxPlayer.Effect fx, bool destroy)
@@ -112,7 +120,8 @@ namespace Fbt.View
                 HarpoonMaterials.Clear();
                 HarpoonRenderer = null;
                 HarpoonRendererSearched = false;
-                HasLastImpaledPos = false;
+                HasLastImpaledPos = false; LastImpaledTargetId = -1;
+                CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this);
             }
         }
 
@@ -404,6 +413,7 @@ namespace Fbt.View
                     circ.BindClock(unit.Id);
                 }
                 SpawnVespaLinearSlash(unit, slashGround + strikeDir * 1.45f + Vector3.up * 1.05f, strikeRot, 8, 1.75f);
+                PlaySound(e, PickVespaSlashSound(vv));
             }
             else if (ab is VespaQ || ab is VespaQRecast)
             {
@@ -449,6 +459,7 @@ namespace Fbt.View
             var vv = EnsureVespa(e);
 
             ShowVespaExecute(e, vv, drawnWorld, unit, hidden);
+            StepVespaPassiveVoice(e, vv, unit, hidden);
 
             // 1. Cast windup golden reality rift (T & E2 prep) + 360-deg golden shield (E2 cast & W dash).
             bool casterVisible = !hidden && unit.IsAlive && e.Transform != null && e.Transform.gameObject.activeSelf;
@@ -544,7 +555,7 @@ namespace Fbt.View
                     var victim = entries[w.LastPokeHitTargetId];
                     if (!victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf)
                     {
-                        PlaySound(victim, "Vespa/vespa_pierce_1_1");
+                        PlaySound(victim, "Vespa/vespa_pierce_1_1"); PlaySound(victim, "Vespa/vespa_w_strike");
                         var hitDir = victim.Transform.position - casterGround;
                         hitDir.y = 0f;
                         SpawnVespaBlood(unit, HitPos(victim, 0.95f),
@@ -606,7 +617,7 @@ namespace Fbt.View
                     var burstDir = new Vector3(f.MoveBurstDir.X, 0f, f.MoveBurstDir.Y);
                     var burstRot = burstDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(burstDir.normalized, Vector3.up) : casterRot;
                     SpawnVespaMdx(unit, AbilityVisual.VespaFStartDashMdx, casterGround, burstRot, 0.95f, 1.0f, 0.72f);
-                    PlaySound(e, "Vespa/vespa_dash_1_1");
+                    PlayVespaVoicePool(e, vv, VespaVoiceW, priority: 0);
                 }
 
                 if (NewVespaEvent(f.LastPassTick, usePredicted, ref vv.SeenFPassTick))
@@ -630,7 +641,8 @@ namespace Fbt.View
                         SpawnVespaMdx(unit, AbilityVisual.VespaFSlashMdx, midPos, slopeRot, slashScale, 1.35f, 1.05f);
                         SpawnVespaLinearSlash(unit, midPos + Vector3.up * 0.55f, slopeRot,
                             (f.PassIndex % 2 == 1) ? 10 : 14, 1.55f);
-                        PlaySound(e, "Vespa/vespa_flurry_hit");
+                        PlaySound(e, PickVespaSlashSound(vv));
+                        if (f.PassIndex == 1) PlayVespaVoicePool(e, vv, VespaVoiceFFlurry, priority: 1);
                     }
                     if (ownShake) FollowCamera.Shake(5.0f, 0.16f);
                 }
@@ -661,11 +673,14 @@ namespace Fbt.View
                         {
                             PlaySound(victimEntry ?? e, "Vespa/vespa_pierce_2");
                             PlaySound(victimEntry ?? e, "Vespa/vespa_jump_crash");
+                            PlaySound(victimEntry ?? e, "Vespa/vespa_f_thunder_tail", 0.65f);
+                            PlayVespaVoicePool(e, vv, VespaVoiceFFinisher, priority: 2);
                         }
                         else
                         {
                             PlayPositionalSound("Vespa/vespa_pierce_2", strikeGround, unit.TimeScale, unit.Id);
                             PlayPositionalSound("Vespa/vespa_jump_crash", strikeGround, unit.TimeScale, unit.Id);
+                            PlayPositionalSound("Vespa/vespa_f_thunder_tail", strikeGround, unit.TimeScale, unit.Id);
                         }
                     }
                     if (ownShake) FollowCamera.Shake(9.0f, 0.30f);
@@ -727,8 +742,9 @@ namespace Fbt.View
                             startAlpha: 0.72f,
                             fadeDelay: 0f,
                             fadeDuration: 0.75f,
-                            tint: new Color(1.22f, 1.15f, 0.86f, 1f),
-                            hideHarpoon: hideHarpoon);
+                            tint: new Color(1.30f, 1.18f, 0.72f, 1f),
+                            hideHarpoon: hideHarpoon,
+                            glow: new Color(1.75f, 1.32f, 0.14f, 0.85f));
                     }
                     vv.AfterimageLastPos = currPos;
                 }

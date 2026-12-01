@@ -388,7 +388,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Щит при рывке", CodexTagKind.Neutral));
                     break;
                 case VespaE ve:
-                    node.Tags.Add(new CodexTag("КД сбрасывается после Q / W / T", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("КД сбрасывается после Q / W / R", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Копит стаки (до {ve.HarpoonMaxStacks})", CodexTagKind.Neutral));
                     if (ve.Stinger != null)
                     {
@@ -400,18 +400,20 @@ namespace Fbt.View
                 case VespaD:
                     node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
                     node.Tags.Add(new CodexTag("Тремор → стан при Tremor Burst", CodexTagKind.Synergy));
+                    if (withRelic) node.Tags.Add(new CodexTag("Реликвия: +Кровотечение с Тремором и Burst", CodexTagKind.Relic));
                     break;
                 case VespaF vf:
                     node.Tags.Add(new CodexTag($"Скорость {vf.FixedMoveSpeed:0} (иммунитет к замедлению)", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag($"От {vf.MinTriggerStacks} стаков: серия рывков LVL {vf.CombatLevel}", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"За {vf.MaxStacks} ударов: доп. урон + Tremor Burst", CodexTagKind.Combo));
+                    if (withRelic) node.Tags.Add(new CodexTag("Реликвия: бег сквозь стены и рельеф", CodexTagKind.Relic));
                     break;
                 case VespaT vt:
                     node.Tags.Add(new CodexTag("Tremor Burst", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
                     if (vt.ReturnAbility != null)
                     {
-                        var ret = CreateNode(vt.ReturnAbility, unit, -1, "T → T", "РЕКАСТ · вырвать гарпун", CodexLinkKind.Recast);
+                        var ret = CreateNode(vt.ReturnAbility, unit, -1, "R → R", "РЕКАСТ · вырвать гарпун", CodexLinkKind.Recast);
                         ret.Tags.Add(new CodexTag("Tremor Burst + урон по линии", CodexTagKind.Synergy));
                         node.Children.Add(ret);
                     }

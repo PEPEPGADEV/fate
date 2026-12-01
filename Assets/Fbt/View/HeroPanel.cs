@@ -694,12 +694,16 @@ namespace Fbt.View
             {
                 shownResStyle = res.Style;
                 var fill = res.Style == ResourceBarStyle.Overcharge ? HudTheme.OverchargeFill
+                    : res.Style == ResourceBarStyle.Shin ? HudTheme.ShinFill
+                    : res.Style == ResourceBarStyle.ShinActive ? HudTheme.ShinActiveFill
                     : res.Style == ResourceBarStyle.ComboFlight ? HudTheme.ComboFill
                     : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
                     : HudTheme.ManaFill;
                 var reserve = res.Style == ResourceBarStyle.Seals
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
-                    : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                    : res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive
+                        ? new Color(1f, 0.72f, 0.18f, 0.35f)
+                        : new Color(0.27f, 0.60f, 0.84f, 0.35f);
                 resourceBar.SetColor(fill, reserve);
             }
 
@@ -717,6 +721,11 @@ namespace Fbt.View
                 if (res.Style == ResourceBarStyle.Seals)
                 {
                     resourceLabel.text = $"ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive)
+                {
+                    string shinPrefix = res.Style == ResourceBarStyle.ShinActive ? "SHIN (心)" : "SHIN";
+                    resourceLabel.text = $"{shinPrefix}   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else
                 {

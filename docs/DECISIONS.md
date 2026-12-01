@@ -314,6 +314,52 @@ entry. Read before re-opening a settled question.
   - **Secondary mesh fix**: `VmdlModel.Parse` keeps `exclude_by_default = false`
     RenderMeshFile entries (`lancer_no_gb`) out of `VmdlModel.HiddenNodes` so Mesh_harpoon
     strips cleanly.
+- 2026-12-01 — Vespa **Shin (心)** & **Mang (望)** cycle, volumetric weapon rings & aura
+  (`VespaD.cs`, `ShinModifier`, `MangModifier`, `UnitViews.VespaMang.cs`, `UnitViews.VespaShin.cs`,
+  `MangRing.shader`, `ShinAura.shader`):
+  - **Shin & Mang cycle (`VespaD`)**: `0..1000` resource bar (`ResourceBarStyle.Shin` /
+    `ResourceBarStyle.ShinActive`) fills `1:1` from all damage dealt and taken via `Ability`
+    damage hooks (`Simulation.ApplyDamage`). At `1000`, activates non-dispellable `ShinModifier`
+    (`+10%` `Unit.IncomingDamageReduction`, `+50` `Modifier.MoveSpeedBonus`, `+1` shield LVL on
+    `VespaW.EffectiveDefenseLevel` and `VespaEStinger.EffectiveDefenseLevel`) plus `1` stack of
+    `MangModifier` (`+10` AGI and `+1` `Modifier.CombatLevelBonus` per stack, scaling Q/W/E to
+    LVL 2/3 and T/F to LVL 3/4). While Shin is active the bar drains `-50` per hit dealt and `1:1`
+    from damage received; hitting `0` swaps Shin for the 2nd Mang stack (`VespaShinPhase.DualMang`).
+    After `8` s out of combat, Vespa drops the 2nd Mang stack (retaining the 1st Mang) and
+    immediately restores a full `1000`-charge `VespaShinPhase.ShinActive` (`ShinModifier` active)
+    without needing to recharge from `0`. Death and round reset clear all Shin/Mang state.
+  - **Active-weapon volumetric rings & flowing Shin aura**: because `vespa.fbx` animates both katana
+    and weapon (harpoon) bones without `Bodygroups` events, `UnitViews.IsVespaHarpoonActiveInHand`
+    checks evaluated bone proximity to hand.R and scabbard in `LateUpdate` (respecting `VespaT.State`),
+    mounting `1–2` multi-shell Fresnel-profiled 3D torus rings (`Fbt/MangRing`) + orbiting light
+    motes directly onto the active blade during attacks/casts (hidden in idle/walk via
+    `UnitViews.IsVespaMangVisibleForClip`). Active Shin envelops Vespa in a procedural dual-shell
+    upward-flowing yellow-orange flame aura (`Fbt/ShinAura`) with ground halo and rising golden motes.
+- 2026-12-01 — Moved Vespa's Harpoon Impalement (`VespaT` / `VespaTReturn`) from slot T (`6`) to
+  slot R (`3`) in `Loadouts.Slots` (`{ 0, 2, 3, 6, 5, 8, -1, -1 }`), keeping `Unit.Abilities`
+  indices (`6`/`7`) and `VespaT`/`VespaTReturn` type & KV names unchanged while updating HUD/Codex
+  texts (`R → R`, `Q, W или R`) and `docs/ABILITIES.md`.
+- 2026-12-01 — Split `Modifier.DefenseLevelBonus` (`Unit.DefenseLevelBonus`,
+  `Simulation.BoostDefenseLevel`) from `Modifier.CombatLevelBonus` so `MangModifier` raises
+  attacking ability LVLs only (`DefenseLevelBonus => 0`) while `ShinModifier.ShieldLevelBonus`
+  (`+1` on `VespaW`/`VespaEStinger`) and `IlyasvielBlessingModifier` boost shield/defense levels.
+- 2026-12-01 — Vespa personal relic (`ItemId.VespaRelic`, `item_vespa_relic` — **Distortion detective**, `VespaBleedModifier`):
+  - Uses standard `10000`-gold Base Shop soulbound relic rules (`ItemCatalog.RelicForHero`,
+    `HeroPanel`, `CodexCatalog`) with Distortion Detective art cropped to `item_vespa_relic.png`,
+    and swaps Tremor's HUD/overhead-bar icon and title to **Tremor - Hemorrhage** (`vespa_tremor_hemorrhage.png`).
+  - **F free pathing (blinks disabled)**: replaced the Attack-Move blinks with unobstructed
+    movement (`Unit.HasFreePathing`, `VespaF.HasFreePathing`) while `VespaF` is active with
+    `ItemId.VespaRelic` — Vespa runs straight through interior walls, buildings, trees, and cliffs
+    without leaving the zone's interior (`!MapNavGrid.IsExterior`) and settles onto nearest walkable
+    ground when `VespaF` ends (keeping the blink VFX assets intact in the project; HUD shows `vespa-f-phase`).
+  - **Bleed (`VespaBleedModifier`)**: applied alongside every `VespaD.ApplyTremor` (`5` s refreshed,
+    max `10` stacks, dispellable) and on `VespaD.TriggerTremorBurst` (`floor(stacks * 0.5)` bonus
+    stacks); procs on `SimulationOrders.cs` skill-cast start (ignoring non-cast intercepts like
+    `IkkiR` book toggle or `ZenitsuChargedDash` early release) for `0.2 × Vespa AGI × stacks`
+    magical damage (matching Vespa's magical kit and Vlad's `modifier_bleed.lua`) while reducing
+    stacks by `2`. Displayed as both a HUD debuff (`HudModifiers`) and an overhead pill (`UnitBars`),
+    with WC3 blood spray `vespa_bleed.mdx` (`AbilityVisual.VespaBleedMdx`) attached at chest height
+    for the looping debuff and a `0.55` s amplified proc/apply burst.
 - 2026-11-27 — Masters and Command Seals (`Assets/Fbt/Core/Masters`) port 4
   Common Seals (`SealDelayedTeleport`, `SealShortTeleport`, `SealRecoveryBurst`,
   `SealProtection` + Empowered) and 4 Masters (`Loadouts.Kiritsugu`,

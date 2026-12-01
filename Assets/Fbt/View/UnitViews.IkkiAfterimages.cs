@@ -21,6 +21,7 @@ namespace Fbt.View
             public float FadePerSecond;
             public float Alpha;
             public Color Tint;
+            public Color Glow;
             public float TimeScale = 1f;
             public int OwnerEntryIndex = -1;
             public bool Active;
@@ -28,6 +29,7 @@ namespace Fbt.View
 
         static readonly Color DefaultAfterimageTint = new Color(1.15f, 1.18f, 1.25f, 1f);
         static readonly int AfterimageTintId = Shader.PropertyToID("_Tint");
+        static readonly int AfterimageGlowId = Shader.PropertyToID("_GlowColor");
         static readonly int AfterimageAlphaId = Shader.PropertyToID("_Alpha");
         readonly List<IkkiAfterimageClone> ikkiAfterimagePool = new List<IkkiAfterimageClone>();
         readonly Dictionary<Material, Material> ikkiAfterimageMaterials = new Dictionary<Material, Material>();
@@ -37,7 +39,7 @@ namespace Fbt.View
         internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int ownerEntryIndex = -1, float timeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,
             float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f,
-            Color? tint = null, bool hideHarpoon = false)
+            Color? tint = null, bool hideHarpoon = false, Color? glow = null)
         {
             if (prefab == null) return;
             if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
@@ -83,6 +85,7 @@ namespace Fbt.View
             clone.FadeDelay = fadeDelay;
             clone.Alpha = startAlpha;
             clone.Tint = tint ?? DefaultAfterimageTint;
+            clone.Glow = glow ?? Color.clear;
             clone.FadePerSecond = startAlpha / Mathf.Max(fadeDuration, 0.01f);
             clone.TimeScale = timeScale;
             clone.Root.transform.SetPositionAndRotation(position, rotation);
@@ -161,6 +164,7 @@ namespace Fbt.View
             if (block == null) block = new MaterialPropertyBlock();
             block.Clear();
             block.SetColor(AfterimageTintId, c.Tint);
+            block.SetColor(AfterimageGlowId, c.Glow);
             block.SetFloat(AfterimageAlphaId, c.Alpha);
             for (int r = 0; r < c.Renderers.Length; r++)
                 if (c.Renderers[r] != null) c.Renderers[r].SetPropertyBlock(block);

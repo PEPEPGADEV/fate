@@ -13,6 +13,7 @@
 		},
 		{
 			m_ChildRef = resource:"particles/custom/vespa/custom/lancer/lancer_gae_bolg_hit_warp.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/custom/vespa/custom/lancer/lancer_gae_bolg_hit_discharge_sphere.vpcf"

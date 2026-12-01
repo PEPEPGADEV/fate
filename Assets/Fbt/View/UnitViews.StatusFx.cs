@@ -185,13 +185,22 @@ namespace Fbt.View
         static void SyncStatusSeen(Entry e, Unit unit, bool resetActive)
         {
             e.SeenDamagedTick = unit.LastDamagedTick;
-            if (resetActive) e.HitFlashRemaining = 0f;
+            e.SeenBleedStacks = VespaBleedModifier.Of(unit)?.Stacks ?? 0;
+            if (resetActive)
+            {
+                e.HitFlashRemaining = 0f;
+                e.BleedBurstRemaining = 0f;
+                e.BleedApplyCooldown = 0f;
+            }
         }
 
         void CollectUnitStatusFx(Entry e, Unit unit, bool hidden, bool downedMaster, bool worldPaused)
         {
             if (!worldPaused)
+            {
                 e.HitFlashRemaining = Mathf.Max(0f, e.HitFlashRemaining - Time.unscaledDeltaTime);
+                e.BleedApplyCooldown = Mathf.Max(0f, e.BleedApplyCooldown - frameDt * unit.TimeScale);
+            }
 
             if ((unit.LastDamagedTick < 0 && e.SeenDamagedTick >= 0) || e.SeenDamagedTick - unit.LastDamagedTick > 30)
                 e.SeenDamagedTick = unit.LastDamagedTick;
@@ -203,6 +212,7 @@ namespace Fbt.View
             }
 
             UpdateStunFx(e, unit, hidden, downedMaster);
+            UpdateBleedFx(e, unit, hidden, downedMaster, worldPaused);
 
             if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster || e.Renderers == null || e.Renderers.Length == 0)
                 return;
@@ -380,6 +390,95 @@ namespace Fbt.View
             }
         }
 
+        void UpdateBleedFx(Entry e, Unit unit, bool hidden, bool downedMaster, bool worldPaused)
+        {
+            var bleed = VespaBleedModifier.Of(unit);
+            int stacks = bleed?.Stacks ?? 0;
+            bool visible = !hidden && !e.MeshHidden && unit.IsAlive && !downedMaster && e.Transform != null;
+            bool bleeding = visible && stacks > 0;
+            var pos = e.Transform != null ? HitPos(e, 0.9f) : WorldScale.ToWorld(unit.Position) + Vector3.up * 0.9f;
+            var rot = e.Transform != null ? e.Transform.rotation : Quaternion.identity;
+
+            SyncLoopEffect(ref e.BleedLoopFx, bleeding, AbilityVisual.VespaBleedMdx, unit.Id,
+                pos, rot, destroyOnEnd: !visible, onSpawn: fx => fx.Scale = 1.05f);
+
+            if (stacks > e.SeenBleedStacks && bleeding && e.BleedApplyCooldown <= 0f)
+            {
+                e.BleedApplyCooldown = 0.45f;
+                TriggerBleedBurstFx(e, unit, hidden: false, playSound: false);
+            }
+            e.SeenBleedStacks = stacks;
+
+            if (e.BleedBurstFx != null)
+            {
+                if (!worldPaused) e.BleedBurstRemaining -= frameDt * unit.TimeScale;
+                if (!visible || !e.BleedBurstFx.IsAlive)
+                {
+                    e.BleedBurstFx.Destroy();
+                    e.BleedBurstFx = null;
+                    e.BleedBurstRemaining = 0f;
+                }
+                else if (e.BleedBurstRemaining <= 0f)
+                {
+                    e.BleedBurstFx.Stop();
+                    e.BleedBurstFx = null;
+                    e.BleedBurstRemaining = 0f;
+                }
+                else
+                {
+                    e.BleedBurstFx.SetControlPoint(0, pos, rot);
+                }
+            }
+        }
+
+        void TriggerBleedBurstFx(Entry e, Unit unit, bool hidden, bool playSound)
+        {
+            if (hidden || e == null || e.MeshHidden || !unit.IsAlive || e.Transform == null) return;
+            var pos = HitPos(e, 0.9f);
+            var rot = e.Transform.rotation;
+            if (e.BleedBurstFx != null)
+            {
+                if (e.BleedBurstFx.IsAlive) e.BleedBurstFx.Stop();
+                e.BleedBurstFx = null;
+            }
+            var fx = VfxPlayer.Play(AbilityVisual.VespaBleedMdx, pos, rot);
+            if (fx != null)
+            {
+                fx.BindClock(unit.Id);
+                fx.Scale = 1.25f;
+                e.BleedBurstFx = fx;
+                e.BleedBurstRemaining = 0.55f;
+            }
+            if (playSound) PlaySound(e, "Vespa/vespa_pierce_1_1");
+        }
+
+        void ShowVespaBlink(Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden)
+        {
+            if (VespaF.Of(unit) == null) return;
+            var fromWorld = WorldScale.ToWorld(fromSim);
+            var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+            var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing.normalized, Vector3.up) : Quaternion.identity;
+            if (!hidden) PlaySound(e, "Vespa/vespa_dash_1_1");
+            else if (fromVisible) PlayPositionalSound("Vespa/vespa_dash_1_1", fromWorld, unit.TimeScale, unit.Id);
+            if (fromVisible)
+            {
+                SpawnTimed(AbilityVisual.VespaDashBlinkEffect, unit, -1, null, 1.5f, fromWorld, rot);
+                var t = VespaT.Of(unit);
+                bool hideHarpoon = t != null && t.State != VespaHarpoonState.InHand;
+                string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "lancer2_walk1";
+                float clipTime = e.Animation != null && e.Animation[clip] is AnimationState st && st.length > 0f
+                    ? Mathf.Repeat(st.time, st.length) : 0f;
+                SpawnIkkiAfterimage(
+                    e.ModelPrefab != null ? e.ModelPrefab : (vespaModel != null ? vespaModel : unitModel),
+                    fromWorld, rot, clip, clipTime, unit.Id, unit.TimeScale,
+                    animRate: 0f, freezeDuration: 0.12f, startAlpha: 0.80f, fadeDelay: 0f, fadeDuration: 0.55f,
+                    tint: new Color(1.30f, 1.18f, 0.72f, 1f),
+                    hideHarpoon: hideHarpoon,
+                    glow: new Color(1.75f, 1.32f, 0.14f, 0.90f));
+            }
+            if (!hidden && e.Transform != null)
+                SpawnTimed(AbilityVisual.VespaDashBlinkEffect, unit, -1, null, 1.5f, e.Transform.position, rot);
+        }
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
             e.CurrentUnit = null;
@@ -390,6 +489,11 @@ namespace Fbt.View
             e.BoostFx?.Destroy(); e.BoostFx = null;
             e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
             e.StunFx?.Destroy(); e.StunFx = null;
+            e.BleedLoopFx?.Destroy(); e.BleedLoopFx = null;
+            e.BleedBurstFx?.Destroy(); e.BleedBurstFx = null;
+            e.BleedBurstRemaining = 0f;
+            e.BleedApplyCooldown = 0f;
+            e.SeenBleedStacks = 0;
             e.GuardCharmFx?.Destroy(); e.GuardCharmFx = null;
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;

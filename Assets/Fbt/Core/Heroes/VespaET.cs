@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa E (vespa_e — Flashburst Blade): 0.1s castpoint, 4s cooldown (reset whenever Vespa executes Q/Q2/W/T).
+    /// Vespa E (vespa_e — Flashburst Blade): 0.1s castpoint, 4s cooldown (reset whenever Vespa executes Q/Q2/W/R).
     /// Strikes a 220-degree wide frontal arc (360 radius, LVL 1, magical damage + Tremor), nudges Vespa slightly
     /// forward (90 units), and grants 1 Yellow Harpoon stack (3s, refreshed on stack gain). At 3 stacks, swaps to
     /// Yellow Apic Stinger.
@@ -224,6 +224,8 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public int EffectiveDefenseLevel(Unit caster) =>
+            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -246,7 +248,7 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
-            int shieldLevel = Simulation.BoostCombatLevel(caster, DefenseLevel);
+            int shieldLevel = EffectiveDefenseLevel(caster);
             sim.ApplyDefense(caster, caster, shieldLevel, CastTimeFor(caster), DefenseAngle, ParryKind.None, source: this);
         }
 
@@ -293,9 +295,9 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa T (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown, LVL 2 fast projectile up to 1500.
+    /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown, LVL 2 fast projectile up to 1500.
     /// Hit deals magical damage, applies Tremor, triggers Tremor Burst, and impales target for up to 5s
-    /// (swapping T to Harpoon Return). Missing destroys the harpoon; expiring returns harmlessly.
+    /// (swapping R to Harpoon Return). Missing destroys the harpoon; expiring returns harmlessly.
     /// </summary>
     public sealed class VespaT : Ability
     {
@@ -602,7 +604,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa T2 (vespa_t_return): instant recast while harpoon is impaled within 2000 units.
+    /// Vespa R2 (vespa_t_return): instant recast while harpoon is impaled within 2000 units.
     /// Rips the harpoon back to Vespa, triggering Tremor Burst on the impaled target and damaging all enemies in line.
     /// </summary>
     public sealed class VespaTReturn : Ability

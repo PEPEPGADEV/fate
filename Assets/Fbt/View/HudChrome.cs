@@ -141,6 +141,8 @@ namespace Fbt.View
         public static readonly Color ManaFill = Hex(0x2F7DE0);
 
         public static readonly Color OverchargeFill = Hex(0xE0A82E);
+        public static readonly Color ShinFill = Hex(0xDDA028);
+        public static readonly Color ShinActiveFill = Hex(0xFF9E1B);
         public static readonly Color ComboFill = Hex(0x9E56E8);
         public static readonly Color SealsFill = Hex(0xD83E4A);
         public static readonly Color LowHealthFill = Hex(0xC83A36);

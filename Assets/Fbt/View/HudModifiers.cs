@@ -32,7 +32,7 @@ namespace Fbt.View
     /// Maps active <see cref="Unit"/> modifiers, stances, and enemy target marks to HUD buff/debuff descriptors
     /// so HUD widgets stay completely hero-agnostic.
     /// </summary>
-    public static class HudModifiers
+    public static partial class HudModifiers
     {
         static readonly string[] DefenseKeys = BuildIndexedKeys("defense-", -1, 16);
         static readonly string[] ToggleKeys = BuildIndexedKeys("toggle-", 0, 16);
@@ -116,38 +116,6 @@ namespace Fbt.View
             cur >= 0 && cur < StackRatioBadges.GetLength(0) && max >= 0 && max < StackRatioBadges.GetLength(1)
                 ? StackRatioBadges[cur, max]
                 : $"{cur}/{max}";
-
-        static HudBuffInfo MakeLightningFastBuff(int stacks, int maxStacks, int minTrigger, float remaining, float totalDuration, bool includeTooltipText) => new HudBuffInfo
-        {
-            Key = "vespa-lightning-fast",
-            Kind = stacks >= minTrigger ? HudBuffKind.Ready : HudBuffKind.Buff,
-            Icon = AbilityVisual.VespaLightningFastIcon,
-            Glyph = AbilityVisual.VespaLightningFastIcon == null ? "МОЛН" : null,
-            Badge = FormatStackRatio(stacks, maxStacks),
-            Remaining = remaining,
-            Fraction = totalDuration > 0f ? Mathf.Clamp01(remaining / totalDuration) : -1f,
-            Title = "Lightning Fast",
-            Description = !includeTooltipText ? null
-                : stacks >= minTrigger
-                    ? $"Стаки: {stacks}/{maxStacks}. Подойди к врагу (≤ 100), чтобы выполнить серию из {stacks} сквозных проходов LVL 3."
-                    : $"Скорость бега 1000 (не снижается). Стаки: {stacks}/{maxStacks} (+1 за каждые 400 дистанции; при {minTrigger}+ активируется серия проходов).",
-        };
-
-        static HudBuffInfo MakeYellowHarpoonBuff(int stacks, int maxStacks, float remaining, float totalDuration, bool includeTooltipText) => new HudBuffInfo
-        {
-            Key = "vespa-yellow-harpoon",
-            Kind = stacks >= maxStacks ? HudBuffKind.Ready : HudBuffKind.Buff,
-            Icon = AbilityVisual.VespaYellowHarpoonIcon,
-            Glyph = AbilityVisual.VespaYellowHarpoonIcon == null ? "ГАРП" : null,
-            Badge = FormatStackRatio(stacks, maxStacks),
-            Remaining = remaining,
-            Fraction = totalDuration > 0f ? Mathf.Clamp01(remaining / totalDuration) : -1f,
-            Title = "The Yellow Harpoon",
-            Description = !includeTooltipText ? null
-                : stacks >= maxStacks
-                    ? $"Максимум стаков ({stacks}/{maxStacks}): навык E заменён на Yellow Apic Stinger."
-                    : $"Стаки: {stacks}/{maxStacks}. При {maxStacks} стаках Flashburst Blade заменяется на Yellow Apic Stinger.",
-        };
 
         static string FormatReactionKey(ItemId id)
         {
@@ -513,21 +481,12 @@ namespace Fbt.View
                     }
                     case TremorModifier tremor when tremor.Stacks > 0:
                     {
-                        float burstStun = Mathf.Min(tremor.Stacks, tremor.MaxStacks) * tremor.StunPerStack;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "vespa-tremor",
-                            Kind = HudBuffKind.Debuff,
-                            Icon = AbilityVisual.VespaTremorIcon,
-                            Glyph = AbilityVisual.VespaTremorIcon == null ? "ТРЕМ" : null,
-                            Badge = FormatTimes(tremor.Stacks),
-                            Remaining = tremor.Remaining,
-                            Fraction = tremor.TotalDuration > 0f ? Mathf.Clamp01(tremor.Remaining / tremor.TotalDuration) : -1f,
-                            Title = "Тремор",
-                            Description = includeTooltipText
-                                ? $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Сам по себе не действует; при Tremor Burst поглощается и оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак)."
-                                : null,
-                        });
+                        results.Add(MakeVespaTremorDebuff(tremor, includeTooltipText));
+                        break;
+                    }
+                    case VespaBleedModifier bleed when bleed.Stacks > 0:
+                    {
+                        results.Add(MakeVespaBleedDebuff(bleed, includeTooltipText));
                         break;
                     }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
@@ -539,7 +498,52 @@ namespace Fbt.View
                     case LightningFastModifier lf:
                     {
                         addedLightningFast = true;
-                        results.Add(MakeLightningFastBuff(lf.Stacks, lf.MaxStacks, lf.MinTriggerStacks, lf.Remaining, lf.TotalDuration, includeTooltipText));
+                        results.Add(MakeLightningFastBuff(unit, lf.Stacks, lf.MaxStacks, lf.MinTriggerStacks, lf.Remaining, lf.TotalDuration, includeTooltipText));
+                        AddVespaFPhaseBuff(unit, results, includeTooltipText);
+                        break;
+                    }
+                    case ShinModifier shin:
+                    {
+                        var d = VespaD.Of(unit);
+                        float frac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "vespa-shin",
+                            Kind = HudBuffKind.Parry,
+                            Icon = AbilityVisual.VespaShinIcon,
+                            Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
+                            Badge = "SHIN",
+                            Remaining = 0f,
+                            Fraction = frac,
+                            Title = "Shin (心)",
+                            Description = includeTooltipText
+                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}, щиты W и E2 +{shin.ShieldLevelBonus} LVL, активен 1 стак Манг. Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
+                                : null,
+                        });
+                        break;
+                    }
+                    case MangModifier mang when mang.Stacks > 0:
+                    {
+                        int agiBonus = Mathf.RoundToInt(mang.AgilityBonus);
+                        var d = VespaD.Of(unit);
+                        bool decaying = mang.Stacks >= 2 && d != null && d.ShinPhase == VespaShinPhase.DualMang;
+                        float rem = decaying ? d.DualMangDecayRemaining : 0f;
+                        float frac = decaying && d.DualMangOutOfCombatTime > 0f ? Mathf.Clamp01(rem / d.DualMangOutOfCombatTime) : -1f;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "vespa-mang",
+                            Kind = HudBuffKind.Parry,
+                            Icon = AbilityVisual.VespaMangIcon,
+                            Glyph = AbilityVisual.VespaMangIcon == null ? "МАНГ" : null,
+                            Badge = FormatTimes(mang.Stacks),
+                            Remaining = rem,
+                            Fraction = frac,
+                            Title = "Манг (望)",
+                            Description = includeTooltipText
+                                ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам) и +{agiBonus} к ловкости (+{mang.AgilityPerStack:0} за стак)."
+                                  + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : "")
+                                : null,
+                        });
                         break;
                     }
                 }
@@ -552,8 +556,9 @@ namespace Fbt.View
             }
             if (!addedLightningFast && VespaF.Of(unit) is VespaF vespaF && vespaF.BuffActive)
             {
-                results.Add(MakeLightningFastBuff(vespaF.Stacks, vespaF.MaxStacks, vespaF.MinTriggerStacks,
+                results.Add(MakeLightningFastBuff(unit, vespaF.Stacks, vespaF.MaxStacks, vespaF.MinTriggerStacks,
                     vespaF.BuffRemaining, vespaF.BuffDuration, includeTooltipText));
+                AddVespaFPhaseBuff(unit, results, includeTooltipText);
             }
 
             if (unit.Kind == UnitKind.Master)

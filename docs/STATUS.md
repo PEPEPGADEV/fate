@@ -14,10 +14,19 @@ MOBA HUD (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`
 F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json`/`.vmdl` FBX import
 (`VmdlModelImporter`), Source 2 `.vpcf` (sprites/trails/ropes/models/projected decals/lights/sound) & WC3 `.mdx`
 VFX (`VfxPlayer`, `MdxInstance`, `Wc3MdxImporter`), Windows release launcher (`ReleasePublisherWindow`,
-`Tools/Launcher/publish-release.ps1`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 800/800 green).
+`Tools/Launcher/publish-release.ps1`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 812/812 green).
 
 ## Last session (2026-12-01)
 
+- **Vespa Crabro** Shin/Mang passive, personal relic, voice & VFX polish (`VespaD.cs`, `ShinModifier`,
+  `MangModifier`, `VespaBleedModifier`, `ItemId.VespaRelic`, `UnitViews.VespaMang.cs`,
+  `UnitViews.VespaShin.cs`, `UnitViews.VespaVoice.cs`, `HudModifiers.Vespa.cs`, `MangRing.shader`,
+  `ShinAura.shader`, `ShinParticle.shader`, `VespaRelicTests`, `VespaRelicPresentationTests`):
+  `0..1000` Shin/Mang resource cycle with volumetric weapon rings & flowing aura, `Modifier.DefenseLevelBonus`
+  split from `Modifier.CombatLevelBonus`, Harpoon moved to slot R (`Loadouts.Slots`), Distortion Detective
+  relic (`VespaF.HasFreePathing` free pathing + `VespaBleedModifier` cast-proc bleed & `vespa_bleed.mdx`),
+  Vespa voice lines & SFX (`Assets/Art/Audio/Resources/Audio/Vespa/Voice`), and `VmdlModelImporter` loop-seam
+  and boundary-tangent fixes.
 - WC3 MDX runtime & shader audit + fixes (`MdxInstance`, `MdxInstance.Emitters.cs`, `MdxTrack.cs`,
   `MdxParser`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `Wc3MdxSpecTests`):
   ribbon age-based UV + visibility-gap strip breaks + stationary gravity, `Wc3DrawCommand.FadeOpaque`
@@ -36,7 +45,7 @@ VFX (`VfxPlayer`, `MdxInstance`, `Wc3MdxImporter`), Windows release launcher (`R
 
 ## Not committed
 
-`ProjectSettings/UnityConnectSettings.asset` (noisy Unity editor toggle, intentionally excluded).
+Nothing.
 
 ## Open threads, in order
 

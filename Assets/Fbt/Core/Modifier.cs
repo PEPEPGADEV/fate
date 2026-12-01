@@ -26,12 +26,15 @@ namespace Fbt.Core
         public virtual float IntelligenceBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
         public virtual float MoveSpeedAbsolute => -1f;
+        public virtual float MoveSpeedBonus => 0f;
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
         public virtual float TurnRatePercent => 0f;
         public virtual float OutgoingDamagePercent => 0f;
+        public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
+        public virtual int DefenseLevelBonus => CombatLevelBonus;
 
         public virtual bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
@@ -672,6 +675,79 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Vespa Mang (望) self-buff: glowing rings of light on the active weapon granting +10 Agility per stack.</summary>
+    public sealed class MangModifier : Modifier
+    {
+        public int Stacks { get; internal set; } = 1;
+        public float AgilityPerStack { get; internal set; } = 10f;
+
+        public override bool InfiniteDuration => true;
+        public override float AgilityBonus => Stacks * AgilityPerStack;
+        public override int CombatLevelBonus => Stacks;
+        public override int DefenseLevelBonus => 0;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static MangModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is MangModifier mang) return mang;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(AgilityPerStack);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            AgilityPerStack = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 10 || !(AgilityPerStack >= 0f && AgilityPerStack <= 500f))
+                throw new InvalidDataException("Bad mang modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Vespa Crabro Shin (心) buff: granted at 1000 Shin charge; grants incoming damage reduction,
+    /// flat move speed bonus, +1 shield combat level on W/E2, and pairs with the first Mang stack.
+    /// </summary>
+    public sealed class ShinModifier : Modifier
+    {
+        public float DamageReductionPercent { get; internal set; } = 10f;
+        public float MoveSpeedFlatBonus { get; internal set; } = 50f;
+        public int ShieldLevelBonus { get; internal set; } = 1;
+
+        public override bool InfiniteDuration => true;
+        public override float MoveSpeedBonus => MoveSpeedFlatBonus;
+        public override float IncomingDamageReductionPercent => DamageReductionPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static ShinModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is ShinModifier shin) return shin;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(DamageReductionPercent);
+            w.Write(MoveSpeedFlatBonus);
+            w.Write(ShieldLevelBonus);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            DamageReductionPercent = r.ReadSingle();
+            MoveSpeedFlatBonus = r.ReadSingle();
+            ShieldLevelBonus = r.ReadInt32();
+            if (!(DamageReductionPercent >= 0f && DamageReductionPercent <= 90f)
+                || !(MoveSpeedFlatBonus >= 0f && MoveSpeedFlatBonus <= 2000f)
+                || ShieldLevelBonus < 0 || ShieldLevelBonus > 5)
+                throw new InvalidDataException("Bad shin modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -703,6 +779,9 @@ namespace Fbt.Core
             Register<TremorModifier>();
             Register<YellowHarpoonModifier>();
             Register<LightningFastModifier>();
+            Register<MangModifier>();
+            Register<ShinModifier>();
+            Register<VespaBleedModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

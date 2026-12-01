@@ -59,8 +59,8 @@
 		},
 		{
 			_class = "C_INIT_RandomColor"
-			m_ColorMin = [ 157, 126, 0 ]
-			m_ColorMax = [ 176, 141, 1 ]
+			m_ColorMin = [ 255, 185, 6 ]
+			m_ColorMax = [ 255, 205, 14 ]
 		},
 		{
 			_class = "C_INIT_InitFloat"
@@ -358,11 +358,11 @@
 			m_flTextureVScrollRate = -2000.0
 			m_flDepthBias = -16.0
 			m_bSaturateColorPreAlphaBlend = false
-			m_flOverbrightFactor = 8.0
+			m_flOverbrightFactor = 3.0
 			m_vecTexturesInput = 
 			[
 				{
-					m_hTexture = resource:"materials/particle/beam_liquid_04_normal.vtex"
+					m_hTexture = resource:"materials/particle/beam_plasma_04.vtex"
 				},
 			]
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
@@ -777,9 +777,15 @@
 			]
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
 			m_bSaturateColorPreAlphaBlend = false
-			m_flOverbrightFactor = 8.0
+			m_flOverbrightFactor = 4.0
 			m_bDisableZBuffering = true
 			m_flDepthBias = -16.0
+		},
+	]
+	m_Children = 
+	[
+		{
+			m_ChildRef = resource:"particles/custom/vespa/cu_chulain/gae_bolg_proj_outline_black.vpcf"
 		},
 	]
 }

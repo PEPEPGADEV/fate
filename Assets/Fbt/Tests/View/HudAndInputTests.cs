@@ -806,7 +806,8 @@ namespace Fbt.View.Tests
                 Assert.Greater(baseKit.PrimaryAbilities.Count, 0);
                 if (ItemCatalog.RelicForHero(hero) != ItemId.None)
                 {
-                    Assert.Greater(baseKit.SecondaryAbilities.Count, 0);
+                    if (baseKit.PreviewUnit.Abilities.Any(a => a.IsCombo))
+                        Assert.Greater(baseKit.SecondaryAbilities.Count, 0);
                     Assert.AreNotEqual(ItemId.None, baseKit.PersonalRelic);
                 }
             }
@@ -844,7 +845,7 @@ namespace Fbt.View.Tests
                 zenRelic.PrimaryAbilities.First(n => n.Ability is ZenitsuD).Description,
                 "Relic preview should update Zenitsu D mark gain.");
 
-            // Vespa recasts & stack replacement (Q->Q2, E->Stinger, T->Return).
+            // Vespa recasts & stack replacement (Q->Q2, E->Stinger, R->Return).
             var vespaBase = CodexCatalog.BuildHeroKit(Loadouts.Vespa, withRelic: false);
             var vespaQ = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaQ);
             Assert.AreEqual(1, vespaQ.Children.Count);
@@ -853,8 +854,10 @@ namespace Fbt.View.Tests
             Assert.AreEqual(1, vespaE.Children.Count);
             Assert.IsInstanceOf<VespaEStinger>(vespaE.Children[0].Ability);
             var vespaT = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaT);
+            Assert.AreEqual(3, vespaT.SlotIndex);
             Assert.AreEqual(1, vespaT.Children.Count);
             Assert.IsInstanceOf<VespaTReturn>(vespaT.Children[0].Ability);
+            Assert.AreEqual("R → R", vespaT.Children[0].KeyOverride);
 
             // Masters: seals, unique skills, Heracles Q upgrade (Ilya), Cat dash & Swap (Len), Zelretch (Rin).
             foreach (string master in Loadouts.PlayableMasters)

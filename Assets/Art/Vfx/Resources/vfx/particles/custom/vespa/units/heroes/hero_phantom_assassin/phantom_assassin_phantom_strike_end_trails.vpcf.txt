@@ -8,7 +8,7 @@
 	[
 		{
 			_class = "C_OP_RenderTrails"
-			m_flOverbrightFactor = 4.0
+			m_flOverbrightFactor = 1.4
 			m_flAddSelfAmount = 1.0
 			m_bSaturateColorPreAlphaBlend = false
 			m_flRadiusScale = 
@@ -136,7 +136,7 @@
 			m_nParticlesToEmit = 
 			{
 				m_nType = "PF_TYPE_LITERAL"
-				m_flLiteralValue = 60.0
+				m_flLiteralValue = 28.0
 			}
 		},
 	]

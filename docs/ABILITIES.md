@@ -555,9 +555,21 @@ their original playback rate.
   (`AbilityVisuals.Vespa.cs`; `VespaF` currently uses placeholder recolored WC3 `.mdx` effects
   awaiting visual rework).
 - **D — The Yellow Harpoon** (`VespaD`): passive. Hitting an enemy with any Vespa ability
-  applies `TremorModifier` stacks (`1` on Q/Q2/W/E/T, `5` on E2) up to `10` stacks for
+  applies `TremorModifier` stacks (`1` on Q/Q2/W/E/R/F, `5` on E2) up to `10` stacks for
   `9` s (refreshed on stack gain, basic-dispellable). `VespaD.TriggerTremorBurst` consumes
   all active `TremorModifier` stacks on the target to stun for `0.2` s per stack (max `2.0` s).
+  Also drives Vespa's **Shin (心)** & **Mang (望)** resource cycle (`ResourceBarStyle.Shin`,
+  `0..1000` bar under HP): fills `1:1` from all damage dealt and received; at `1000` activates
+  non-dispellable `ShinModifier` (`+10%` incoming damage reduction via `Unit.IncomingDamageReduction`,
+  `+50` move speed via `Modifier.MoveSpeedBonus`, `+1` shield LVL on `VespaW` and `VespaEStinger`,
+  and `1` stack of `MangModifier`; enveloped in flowing yellow-orange `Fbt/ShinAura` via
+  `UnitViews.VespaShin.cs`). While `VespaShinPhase.ShinActive`, the bar drains `-50` per hit landed
+  and `1:1` from incoming damage; exhausting the bar removes `ShinModifier` and grants the 2nd
+  `MangModifier` stack (`+10` AGI and `+1` `Modifier.CombatLevelBonus` per stack on Vespa's
+  attacking skills, with `Modifier.DefenseLevelBonus` = `0` so shield LVL scales from Shin only;
+  rendered as `1–2` volumetric glowing rings `Fbt/MangRing` via `UnitViews.VespaMang.cs` on the
+  active weapon during attacks/casts). Staying out of combat for `8` s drops the 2nd Mang stack
+  back to `1`, immediately refills the Shin bar to `1000`, and re-activates `ShinModifier`.
 - **Q — Chaincleave / Double Chaincleave** (`VespaQ`, `VespaQRecast`): `0.1` s cast, `6` s
   cooldown starting on Q1, LVL 1 `800`-unit `DashTerrainMode.Stop` dash (`3200` speed) damaging all enemies
   in line (`2.5 × AGI`) and applying `+1` Tremor; opens a `3` s recast window. Q2 is instant
@@ -575,7 +587,7 @@ their original playback rate.
   At `3` stacks, `VespaE` swaps to `VespaEStinger` (`0.5` s prep granting a `360°` LVL 2 shield,
   then consuming stacks on dash launch into a `600`-unit LVL 3 piercing dash dealing `4.5 × AGI`,
   applying `5` Tremor, and immediately calling `VespaD.TriggerTremorBurst`).
-- **T — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `20` s
+- **R — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `20` s
   cooldown, LVL 2 projectile up to `1500` at `4200` speed (`3.0 × AGI` + `1` Tremor + immediate
   `VespaD.TriggerTremorBurst`). Missing vanishes back to `VespaHarpoonState.InHand`; hitting
   impales the target for `5` s (`VespaT.HasTargetMark`, swapping to `VespaTReturn`). Recasting
@@ -586,12 +598,27 @@ their original playback rate.
   `lancer_combo_pose` pose), `20` s cooldown. Grants a `3` s non-dispellable speed surge locked at
   `1500` move speed (`Modifier.MoveSpeedAbsolute`, slow-immune), emitting a yellow start-dash burst
   on initial movement and again after standing still `≥ 0.5` s, with Ikki-style hero afterimage clones
-  while running. Every `400` units traveled grants `+1` stack (max `5`). Coming within `100` of an enemy
-  with `≥ 3` stacks consumes all stacks, ends the speed buff, and performs one ultra-fast LVL 3 piercing
+  while running. Every `400` units traveled grants `+1` stack (max `5`). Coming within `175` of an enemy
+  with `≥ 3` stacks (after walking or immediately upon finishing any skill/dash via `Ability.FollowAfterDashes`)
+  consumes all stacks, ends the speed buff, and performs one ultra-fast LVL 2 piercing
   slash dash (`700` at `8400`, `DashTerrainMode.PassThroughAndSettle`, `115` hit radius, consistent clockwise orbital offset sweeping around the
   target) per stack (`1.5 × AGI` + `1` Tremor to all enemies on line), pausing `0.1` s between consecutive
   dashes to stand and turn toward the next pass. Completing all `5` passes uninterrupted deals an extra
-  `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` with a golden lightning strike.
+  `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` with a golden lightning strike (if the
+  target died mid-flurry, remaining passes still orbit and the finisher lightning strikes their last
+  known position).
+- **Personal Relic (`ItemId.VespaRelic`, `item_vespa_relic` — Distortion detective)**: purchased at the Base Shop for
+  `10000` gold (soulbound, non-sellable/non-droppable, same economy rules as `ItemId.IkkiRelic` and
+  `ItemId.ZenitsuRelic`; future combo unlock placeholder). Grants unobstructed free pathing
+  (`Unit.HasFreePathing`, `VespaF.HasFreePathing`) during `VespaF` so Vespa runs straight through
+  walls, buildings, trees, and cliffs inside the active zone (settling onto walkable ground on end),
+  upgrades Tremor visually and by
+  title to **Tremor - Hemorrhage** (`vespa_tremor_hemorrhage.png` in `HudModifiers` and `UnitBars`),
+  and causes every Tremor application (`VespaD.ApplyTremor`) to also apply `VespaBleedModifier` (`5` s refreshed duration,
+  max `10` stacks, dispellable debuff, shown both in `HudModifiers` and as an overhead badge in `UnitBars`). Whenever an afflicted enemy starts casting any skill, Bleed
+  deals `0.2 × Vespa AGI × stacks` magical damage, emits `SimEventKind.ItemEffect` (`ItemId.VespaRelic`)
+  with the WC3 blood spray `vespa_bleed.mdx`, and reduces stacks by `2` (removing the debuff at `<= 0`). Detonating Tremor via
+  `VespaD.TriggerTremorBurst` applies additional Bleed equal to `floor(stacks / 2)`.
 
 ## Masters and Command Seals
 

@@ -133,9 +133,10 @@ namespace Fbt.Core
         public bool IsTargetable =>
             IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenByItem
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
+        public bool HasFreePathing => VespaF.Of(this)?.HasFreePathing(this) == true;
         public bool HasUnitCollision =>
             IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
-            && !IsHiddenByItem && !IsComboProtected;
+            && !IsHiddenByItem && !IsComboProtected && !HasFreePathing;
         public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
         public bool IsAnchored => IsComboAnchored || (Kind == UnitKind.Master && MasterState != MasterState.Active);
         public bool IsDirectOnly
@@ -196,9 +197,14 @@ namespace Fbt.Core
         {
             get
             {
-                float absolute = -1f, percent = 0f;
-                foreach (var m in modifiers) { absolute = Math.Max(absolute, m.MoveSpeedAbsolute); percent += m.MoveSpeedPercent; }
-                return absolute >= 0f ? absolute : MoveSpeed * Math.Max(0f, 1f + percent / 100f);
+                float absolute = -1f, flat = 0f, percent = 0f;
+                foreach (var m in modifiers)
+                {
+                    absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
+                    flat += m.MoveSpeedBonus;
+                    percent += m.MoveSpeedPercent;
+                }
+                return absolute >= 0f ? absolute : Math.Max(0f, (MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f));
             }
         }
         // Percent turn slows never change cast or dash speeds.
@@ -429,6 +435,16 @@ namespace Fbt.Core
             }
         }
 
+        public float IncomingDamageReduction
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.IncomingDamageReductionPercent;
+                return Math.Clamp(pct / 100f, 0f, 0.9f);
+            }
+        }
+
         public float ResourceGainMultiplier
         {
             get
@@ -445,6 +461,16 @@ namespace Fbt.Core
             {
                 int bonus = 0;
                 foreach (var m in modifiers) bonus += m.CombatLevelBonus;
+                return bonus;
+            }
+        }
+
+        public int DefenseLevelBonus
+        {
+            get
+            {
+                int bonus = 0;
+                foreach (var m in modifiers) bonus += m.DefenseLevelBonus;
                 return bonus;
             }
         }

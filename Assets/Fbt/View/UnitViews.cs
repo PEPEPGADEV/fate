@@ -88,7 +88,9 @@ namespace Fbt.View
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public long SeenDamagedTick = -1;
             public float HitFlashRemaining;
-            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark;
+            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, BleedLoopFx, BleedBurstFx;
+            public float BleedBurstRemaining, BleedApplyCooldown;
+            public int SeenBleedStacks;
 
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
@@ -375,6 +377,8 @@ namespace Fbt.View
             FogOfWarView.Dispose();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
+            DisposeSharedMangAssets();
+            DisposeSharedShinAssets();
             DisposeSelectionRing();
         }
 

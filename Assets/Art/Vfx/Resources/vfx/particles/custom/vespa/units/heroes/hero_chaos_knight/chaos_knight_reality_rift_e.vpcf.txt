@@ -7,7 +7,7 @@
 	m_BoundingBoxMax = [ 100.0, 100.0, 300.0 ]
 	m_flConstantRadius = 1.0
 	m_flConstantLifespan = 0.4
-	m_ConstantColor = [ 255, 255, 255, 155 ]
+	m_ConstantColor = [ 255, 196, 10, 180 ]
 	m_nConstantSequenceNumber1 = 6
 	m_Renderers = 
 	[

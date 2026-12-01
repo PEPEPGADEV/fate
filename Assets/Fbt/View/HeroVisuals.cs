@@ -227,6 +227,7 @@ namespace Fbt.View
                 AbilityVisual.VespaImpactBurstEffect,
                 AbilityVisual.VespaPierceEffect,
                 AbilityVisual.VespaBloodBurstEffect,
+                AbilityVisual.VespaBleedMdx,
                 AbilityVisual.VespaCircularSlashMdx,
                 AbilityVisual.VespaLinearSlashMdx,
                 AbilityVisual.VespaThrustImpactMdx,

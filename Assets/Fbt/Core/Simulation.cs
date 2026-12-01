@@ -33,7 +33,7 @@ namespace Fbt.Core
         public sbyte PauseTeam { get; set; } = -1;
         public TrainingDummyState Dummy { get; } = new TrainingDummyState();
 
-        void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default, int secondaryId = -1)
+        internal void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default, int secondaryId = -1)
         {
             if (events.Count >= MaxEvents) events.RemoveAt(0);
             events.Add(new SimEvent(nextEventId++, Tick, unitId, kind, abilityIndex, dashEnd, position, secondaryId));
@@ -151,6 +151,11 @@ namespace Fbt.Core
         public static int BoostCombatLevel(Unit caster, int level) =>
             level >= 1 && level <= 5 && caster != null && caster.CombatLevelBonus != 0
                 ? Math.Clamp(level + caster.CombatLevelBonus, 1, 5)
+                : level;
+
+        public static int BoostDefenseLevel(Unit caster, int level) =>
+            level >= 1 && level <= 5 && caster != null && caster.DefenseLevelBonus != 0
+                ? Math.Clamp(level + caster.DefenseLevelBonus, 1, 5)
                 : level;
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
@@ -358,6 +363,12 @@ namespace Fbt.Core
                 return;
             }
 
+            if (unit.HasFreePathing)
+            {
+                StepFreePathMove(unit, dt, budget);
+                return;
+            }
+
             bool repathedThisTick = false;
             while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
             {
@@ -436,6 +447,64 @@ namespace Fbt.Core
                         unit.MoveTarget = null;
                     break;
                 }
+            }
+        }
+
+        void StepFreePathMove(Unit unit, float dt, float budget)
+        {
+            unit.moveWaypoints.Clear();
+            if (!(unit.MoveTarget is Vector2 goal)) return;
+            if (!TryDirection(unit.Position, goal, out var dir, out double dist))
+            {
+                unit.MoveTarget = null;
+                return;
+            }
+            Face(unit, dir, instant: false);
+            bool arrived = dist <= budget;
+            var desired = arrived ? goal : unit.Position + dir * budget;
+            byte zone = ResolveUnitZone(unit.Position);
+            if (!Nav.IsExterior(desired.X, desired.Y, zone))
+            {
+                unit.Position = desired;
+                if (arrived) unit.MoveTarget = null;
+                return;
+            }
+            var candX = new Vector2(desired.X, unit.Position.Y);
+            var candY = new Vector2(unit.Position.X, desired.Y);
+            bool okX = MathF.Abs(desired.X - unit.Position.X) > 1e-4f && !Nav.IsExterior(candX.X, candX.Y, zone);
+            bool okY = MathF.Abs(desired.Y - unit.Position.Y) > 1e-4f && !Nav.IsExterior(candY.X, candY.Y, zone);
+            if (okX && okY)
+                unit.Position = Vector2.DistanceSquared(candX, goal) <= Vector2.DistanceSquared(candY, goal) ? candX : candY;
+            else if (okX)
+                unit.Position = candX;
+            else if (okY)
+                unit.Position = candY;
+            else
+                unit.MoveTarget = null;
+        }
+
+        byte ResolveUnitZone(Vector2 pos)
+        {
+            if (Nav == null || !Nav.IsLoaded) return MapNavGrid.ZoneArena;
+            byte zone = Nav.ZoneId(pos.X, pos.Y);
+            if (zone != MapNavGrid.ZoneOutside) return zone;
+            var free = Nav.NearestFree(pos, MapNavGrid.ZoneOutside);
+            byte freeZone = Nav.ZoneId(free.X, free.Y);
+            return freeZone != MapNavGrid.ZoneOutside ? freeZone : MapNavGrid.ZoneArena;
+        }
+
+        internal void SettleAfterFreePathing(Unit unit)
+        {
+            if (unit == null || !unit.IsAlive) return;
+            var savedMove = unit.MoveTarget;
+            unit.Position = FindClearSpace(unit, SettleOnNav(unit.Position));
+            if (savedMove is Vector2 goal && Nav != null && Nav.IsLoaded)
+            {
+                unit.moveWaypoints.Clear();
+                if (pathfinder.FindPath(Nav, unit.Position, goal, unit.moveWaypoints, out var firstTarget))
+                    unit.MoveTarget = firstTarget;
+                else
+                    unit.MoveTarget = null;
             }
         }
 

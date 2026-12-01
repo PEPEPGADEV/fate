@@ -3,7 +3,7 @@
 	_class = "CParticleSystemDefinition"
 	m_nBehaviorVersion = 12
 	m_nMaxParticles = 25
-	m_ConstantColor = [ 209, 185, 89, 255 ]
+	m_ConstantColor = [ 255, 196, 10, 255 ]
 	m_controlPointConfigurations = 
 	[
 		{

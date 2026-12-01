@@ -20,6 +20,7 @@ Shader "Fbt/ParticleModel"
         [HideInInspector] _Cull ("", Float) = 2
         _Scroll ("UV scroll per second", Vector) = (0, 0, 0, 0)
         _ColorTint ("Tint", Color) = (1, 1, 1, 1)
+        _GlowColor ("Glow Color", Color) = (0, 0, 0, 0)
         _Opacity ("Opacity", Float) = 1
         _RimPower ("Ghost rim power", Float) = 2
         _Inner ("Ghost inner amount", Float) = 0.15
@@ -111,6 +112,7 @@ Shader "Fbt/ParticleModel"
 
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _Tint)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _GlowColor)
                 UNITY_DEFINE_INSTANCED_PROP(float, _Alpha)
                 UNITY_DEFINE_INSTANCED_PROP(float, _AlphaTestRef)
                 UNITY_DEFINE_INSTANCED_PROP(float, _VfxTime)
@@ -199,7 +201,15 @@ Shader "Fbt/ParticleModel"
                 float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 float mask = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
                 float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * alpha);
-                return half4(c.rgb * _ColorTint.rgb * tint * NeutralLight(n) * a, a);
+                float3 rgb = c.rgb * _ColorTint.rgb * tint * NeutralLight(n);
+                float4 glow = UNITY_ACCESS_INSTANCED_PROP(Props, _GlowColor);
+                if (glow.a > 0.001)
+                {
+                    float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
+                    float rim = pow(1.0 - saturate(abs(dot(n, viewDir))), 2.5);
+                    rgb += glow.rgb * glow.a * (0.06 + 1.20 * rim);
+                }
+                return half4(rgb * a, a);
             #endif
             }
             ENDHLSL

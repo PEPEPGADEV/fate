@@ -16,6 +16,7 @@ namespace Fbt.Core.Tests
         [OneTimeSetUp]
         public void LoadData()
         {
+            MasterSealsTests.LoadAllMasterAndHeroData();
             HeroData.Load(File.ReadAllText(VespaDataDir + "vespa.kv.txt"));
             HeroData.Load(File.ReadAllText(VespaDataDir + "vespa_abilities.kv.txt"));
             foreach (var f in new[] { "common_abilities", "master_units", "len" })
@@ -74,7 +75,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f, v.MagicResistance, 1e-4f);
 
             var slots = Loadouts.Slots(Loadouts.Vespa);
-            CollectionAssert.AreEqual(new[] { 0, 2, 3, -1, 5, 8, 6, -1 }, slots.ToArray());
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, 6, 5, 8, -1, -1 }, slots.ToArray());
             Assert.IsInstanceOf<VespaQ>(v.Abilities[0]);
             Assert.IsInstanceOf<VespaQRecast>(v.Abilities[1]);
             Assert.IsInstanceOf<VespaW>(v.Abilities[2]);
@@ -657,17 +658,17 @@ namespace Fbt.Core.Tests
             Assert.Less(f.Stacks, 5);
             int expectedPasses = f.Stacks;
 
-            // Spawn enemy within 100u with a LVL 2 shield (LVL 3 flurry must pierce it) + second enemy behind them on the line.
+            // Spawn enemy within 100u with a LVL 1 shield (LVL 2 flurry must pierce it) + second enemy behind them on the line.
             var target = Dummy(1, v.Position.X + 70f, 0f);
             var lineAlly = Dummy(1, v.Position.X + 200f, 0f);
-            sim.ApplyDefense(target, target, 2, 5f, 360f, ParryKind.None);
+            sim.ApplyDefense(target, target, 1, 5f, 360f, ParryKind.None);
 
-            // Next tick triggers flurry: consumes all stacks, ends speed buff, launches LVL 3 dash passes.
+            // Next tick triggers flurry: consumes all stacks, ends speed buff, launches LVL 2 dash passes.
             sim.Step();
             Assert.IsFalse(f.BuffActive, "triggering flurry ends the speed buff");
             Assert.IsNull(LightningFastModifier.Of(v));
             Assert.IsNotNull(v.Dash);
-            Assert.AreEqual(3, v.Dash.Params.Level);
+            Assert.AreEqual(2, v.Dash.Params.Level);
 
             // Let all passes complete (including 0.1s pauses between passes; 3-4 stacks must NOT trigger the 5-hit finisher).
             Run(1.2);
@@ -755,6 +756,55 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void F_LightningFast_FiveStacks_TargetDiesMidFlurry_StillStrikesLightningAtLastTargetPosition()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var f = VespaF.Of(v);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.02);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(2200f, 0f))));
+            Run(1.45);
+            Assert.AreEqual(5, f.Stacks);
+
+            // Low-HP target dies on pass 2 (each pass deals 105 dmg), well before pass 5 completes.
+            var deathPos = new Vector2(v.Position.X + 70f, 0f);
+            var target = sim.Spawn(1, deathPos, 200f, 300f);
+
+            int passes = 0;
+            long seenPass = -1;
+            bool verifiedDeadSnapshot = false;
+            for (int tick = 0; tick < 120; tick++)
+            {
+                sim.Step();
+                if (f.LastPassTick != seenPass && f.LastPassTick >= 0)
+                {
+                    seenPass = f.LastPassTick;
+                    passes++;
+                }
+                if (!target.IsAlive && f.PassPauseRemaining > 1e-4f && !verifiedDeadSnapshot)
+                {
+                    verifiedDeadSnapshot = true;
+                    // Move dead target away to prove finisher uses cached death spot, not post-death relocation.
+                    target.Position = new Vector2(9999f, 9999f);
+                    var bytes = Snapshot(sim);
+                    var mirror = new Simulation(isAuthority: false);
+                    Restore(mirror, bytes);
+                    CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+                }
+                if (f.LastFinisherTick >= 0) break;
+            }
+
+            Assert.IsFalse(target.IsAlive);
+            Assert.AreEqual(5, passes, "Vespa must still complete all 5 passes after target dies");
+            Assert.IsTrue(verifiedDeadSnapshot);
+            Assert.Greater(f.LastFinisherTick, 0, "5-stack finisher lightning must still strike when target died mid-flurry");
+            Assert.AreEqual(-1, f.LastFinisherTargetId);
+            Assert.AreEqual(deathPos.X, f.LastFinisherPos.X, 1e-2f);
+            Assert.AreEqual(deathPos.Y, f.LastFinisherPos.Y, 1e-2f);
+        }
+
+        [Test]
         public void F_LightningFast_FlurryDashesPassThroughWallsAndSettle()
         {
             var flags = new byte[20 * 6];
@@ -795,6 +845,188 @@ namespace Fbt.Core.Tests
             Assert.Greater(v.Position.X, 720f, "F flurry dash must pass through walls instead of stopping");
             Assert.IsTrue(sim.Nav.IsTraversable(v.Position.X, v.Position.Y), "Vespa must settle on walkable terrain");
             Assert.Less(target.Health, 2000f);
+        }
+
+        [Test]
+        public void F_LightningFast_TriggersImmediatelyAfterQDashWithinRaisedRadius()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var f = VespaF.Of(v);
+            Assert.AreEqual(175f, f.TriggerRadius, 1e-3f);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.02);
+            Assert.IsTrue(f.BuffActive);
+
+            // Travel 600u by walking (1 stack, +200u accum); Q dash (800u) will add +2 stacks -> 3 stacks total!
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(600f, 0f))));
+            Run(0.42);
+            Assert.AreEqual(1, f.Stacks);
+
+            // Enemy sits 150u past Q's landing point (x = 600 + 800 + 150 = 1550: beyond old 100u, inside new 175u).
+            var enemy = Dummy(1, 1550f, 0f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(1550f, 0f))));
+            RunCeil(0.11); // Q castpoint finishes -> Q dash launches
+            Assert.IsNotNull(v.Dash);
+            Assert.IsInstanceOf<VespaQ>(v.Abilities[v.Dash.AbilityIndex]);
+            // Buffer a Move away during Q dash: F must still trigger immediately on the exact tick Q ends!
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(0f, 0f))));
+
+            bool triggeredRightAfterQ = false;
+            for (int tick = 0; tick < 30; tick++)
+            {
+                sim.Step();
+                if (v.Dash != null && v.Abilities[v.Dash.AbilityIndex] is VespaF)
+                {
+                    triggeredRightAfterQ = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(triggeredRightAfterQ, "F flurry must trigger immediately on the tick Q finishes near an enemy");
+            Assert.IsFalse(f.BuffActive);
+            Assert.AreEqual(3, f.TotalPasses);
+
+            Run(0.8);
+            Assert.IsFalse(f.FlurryActive);
+            float expectedF = 3 * 70f * f.DamageMultiplier;
+            Assert.LessOrEqual(enemy.Health, 2000f - expectedF + 1e-2f);
+        }
+
+        [Test]
+        public void D_ShinAndMang_FullCycle_ChargeShinDrainDualMangOutOfCombatAndSnapshot()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = Dummy(1, 300f, 0f);
+            var d = VespaD.Of(v);
+            var w = VespaW.Of(v);
+            var e2 = (VespaEStinger)v.Abilities[4];
+            Assert.IsNotNull(d);
+            float baseAgi = v.Agility;
+            float baseSpeed = v.CurrentMoveSpeed;
+            Assert.AreEqual(70f, baseAgi, 1e-3f);
+            Assert.AreEqual(320f, baseSpeed, 1e-3f);
+
+            // Base state: Charging, 0/1000 bar, no Shin/Mang, base LVLs (Q/Q2/W/E=1, T/T2/F=2, E2=3).
+            Assert.IsTrue(sim.TryGetResourceBar(v, out var bar));
+            Assert.AreEqual(ResourceBarStyle.Shin, bar.Style);
+            Assert.AreEqual(0f, bar.Value, 1e-3f);
+            Assert.AreEqual(1000f, bar.Max, 1e-3f);
+            Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
+            Assert.IsNull(ShinModifier.Of(v));
+            Assert.IsNull(MangModifier.Of(v));
+            Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
+
+            // Bar fills 1:1 from both damage dealt and damage received.
+            sim.ApplyDamage(v, enemy, 400f);
+            Assert.AreEqual(400f, d.ShinCharge, 1e-2f);
+            sim.ApplyDamage(enemy, v, 350f);
+            Assert.AreEqual(750f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
+            Assert.IsNull(ShinModifier.Of(v));
+
+            // Reaching 1000 activates Shin (+10% DR, +50 MS, +1 W/E2 shield LVL) + 1st Mang (+10 AGI, +1 all skill LVLs).
+            sim.ApplyDamage(v, enemy, 300f); // clamps at 1000 -> ShinActive
+            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
+            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.IsTrue(sim.TryGetResourceBar(v, out bar));
+            Assert.AreEqual(ResourceBarStyle.ShinActive, bar.Style);
+            Assert.IsNotNull(ShinModifier.Of(v));
+            Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
+            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
+            Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 2
+            Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 2
+            Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 2
+            Assert.AreEqual(4, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 4
+            Assert.AreEqual(3, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 3
+            Assert.AreEqual(3, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 3
+            Assert.AreEqual(2, w.EffectiveDefenseLevel(v), "W shield: base 1 + Shin 1 = LVL 2 (Mang does not boost defense)");
+            Assert.AreEqual(3, e2.EffectiveDefenseLevel(v), "E2 shield: base 2 + Shin 1 = LVL 3 (Mang does not boost defense)");
+
+            // Non-dispellable even under strong dispel.
+            sim.Dispel(v, strong: true, buffs: true, debuffs: false);
+            Assert.IsNotNull(ShinModifier.Of(v));
+            Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
+
+            // Casting W under Shin actually grants a LVL 2 DefenseModifier shield (not LVL 3).
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(100f, 0f))));
+            var wShield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
+            Assert.IsNotNull(wShield);
+            Assert.AreEqual(2, wShield.Level);
+            Run(0.35);
+
+            // While Shin is active: bar does NOT fill; each hit dealt drains -50, incoming damage drains 1:1 (after 10% DR).
+            sim.Heal(enemy, 2000f);
+            sim.Heal(v, 2000f);
+            float chargeBefore = d.ShinCharge;
+            sim.ApplyDamage(v, enemy, 250f); // 1 hit -> -50 regardless of hit size
+            Assert.AreEqual(chargeBefore - 50f, d.ShinCharge, 1e-2f);
+
+            float hpBefore = v.Health;
+            float taken = sim.ApplyDamage(enemy, v, 500f); // 10% DR -> 450 taken -> -450 Shin
+            Assert.AreEqual(450f, taken, 1e-2f);
+            Assert.AreEqual(hpBefore - 450f, v.Health, 1e-2f);
+            Assert.AreEqual(chargeBefore - 500f, d.ShinCharge, 1e-2f);
+
+            // Snapshot / restore during ShinActive preserves ShinModifier, MangModifier, and ShinCharge.
+            var bytesShin = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytesShin);
+            CollectionAssert.AreEqual(bytesShin, Snapshot(mirror));
+            Assert.IsNotNull(ShinModifier.Of(mirror.GetUnit(0)));
+            Assert.AreEqual(d.ShinCharge, VespaD.Of(mirror.GetUnit(0)).ShinCharge, 1e-3f);
+
+            // Draining Shin bar to 0 removes Shin and grants 2nd Mang (+20 AGI, +2 all LVLs, base speed restored).
+            sim.ApplyDamage(enemy, v, 700f); // 630 taken >= remaining 500 -> reaches 0
+            Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
+            Assert.AreEqual(0f, d.ShinCharge, 1e-3f);
+            Assert.IsNull(ShinModifier.Of(v));
+            Assert.AreEqual(2, MangModifier.Of(v)?.Stacks);
+            Assert.AreEqual(baseAgi + 20f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseSpeed, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0f, v.IncomingDamageReduction, 1e-4f);
+            Assert.AreEqual(3, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 3
+            Assert.AreEqual(3, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 3
+            Assert.AreEqual(3, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 3
+            Assert.AreEqual(5, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 5
+            Assert.AreEqual(4, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 4
+            Assert.AreEqual(4, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 4
+            Assert.AreEqual(1, w.EffectiveDefenseLevel(v), "DualMang without Shin keeps base W shield LVL 1");
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v), "DualMang without Shin keeps base E2 shield LVL 2");
+
+            // Combat activity resets the 8s out-of-combat timer; after 5s + a hit, still in DualMang.
+            Run(5.0);
+            Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
+            Assert.AreEqual(2, MangModifier.Of(v)?.Stacks);
+            sim.ApplyDamage(v, enemy, 50f);
+            Assert.AreEqual(0f, d.OutOfCombatTime, 1e-3f);
+            Assert.AreEqual(0f, d.ShinCharge, 1e-3f, "bar does not refill while in DualMang");
+
+            // Snapshot round-trip in DualMang preserves Mang x2 and OutOfCombatTime.
+            Run(3.0);
+            var bytesDual = Snapshot(sim);
+            Restore(mirror, bytesDual);
+            CollectionAssert.AreEqual(bytesDual, Snapshot(mirror));
+            Assert.AreEqual(2, MangModifier.Of(mirror.GetUnit(0))?.Stacks);
+            Assert.AreEqual(VespaShinPhase.DualMang, VespaD.Of(mirror.GetUnit(0)).ShinPhase);
+
+            // Reaching 8s out of combat drops 2nd Mang (back to 1 Mang) and immediately restores full 1000 Shin + ShinModifier.
+            Run(5.1);
+            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
+            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.IsNotNull(ShinModifier.Of(v), "Shin must activate immediately when 2nd Mang drops out of combat");
+            Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
+            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
+            Assert.AreEqual(2, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(3, e2.EffectiveDefenseLevel(v));
+
+            // Restored Shin drains normally on hit (-50).
+            sim.ApplyDamage(v, enemy, 200f);
+            Assert.AreEqual(950f, d.ShinCharge, 1e-2f);
         }
     }
 }

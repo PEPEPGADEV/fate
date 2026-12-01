@@ -224,8 +224,23 @@ namespace Fbt.View.Tests
                 }
             }
 
-            foreach (var extra in new[] { "Vespa/vespa_pierce_1_1", "Vespa/vespa_jump_crash" })
+            foreach (var extra in new[]
+            {
+                "Vespa/vespa_pierce_1_1",
+                "Vespa/vespa_jump_crash",
+                "Vespa/vespa_r_hit",
+                "Vespa/vespa_r_recall",
+                "Vespa/vespa_e2_dash",
+                "Vespa/vespa_f_thunder_tail",
+                "Vespa/vespa_w_strike",
+                "Vespa/vespa_w_dash",
+                "Vespa/vespa_r_rip",
+            })
                 Assert.IsNotNull(Resources.Load<AudioClip>("Audio/" + extra), $"Missing audio resource Audio/{extra}");
+            foreach (var slash in UnitViews.VespaSlashSounds)
+                Assert.IsNotNull(Resources.Load<AudioClip>("Audio/" + slash), $"Missing Vespa slash audio Audio/{slash}");
+            foreach (var voice in UnitViews.AllVespaVoiceClips)
+                Assert.IsNotNull(Resources.Load<AudioClip>("Audio/" + voice), $"Missing Vespa voice resource Audio/{voice}");
 
             var wTex = Resources.Load<Texture2D>("Hud/vespa_w");
             Assert.IsNotNull(wTex);
@@ -481,11 +496,16 @@ namespace Fbt.View.Tests
             Assert.IsFalse(q2Vis.DashContinuesClip);
             Assert.Greater(q2Vis.DashMinStartTime, 0f);
 
+            var wVis = AbilityVisual.For(vespa.Abilities[2]);
+            Assert.IsNotNull(wVis);
+            Assert.AreEqual("Vespa/vespa_w_dash", wVis.ExecuteSound);
+
             var eVis = AbilityVisual.For(vespa.Abilities[3]);
             Assert.IsNotNull(eVis);
             Assert.AreEqual("lancer2_slash_attack", eVis.Clip);
             Assert.AreEqual(0.05f, eVis.CastFreezeDuration, 1e-4f);
-            Assert.AreEqual("Vespa/vespa_flurry_hit", eVis.ExecuteSound);
+            Assert.IsNull(eVis.ExecuteSound, "Vespa E plays a random clip from UnitViews.VespaSlashSounds");
+            Assert.AreEqual(4, UnitViews.VespaSlashSounds.Length);
             Assert.AreEqual("Vespa/vespa_flurry_hit", qVis.ExecuteSound);
             Assert.AreEqual("Vespa/vespa_flurry_hit", q2Vis.ExecuteSound);
 
@@ -495,6 +515,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("lancer2_gae_bolg_cast", e2Vis.DashClip);
             Assert.IsTrue(e2Vis.DashContinuesClip);
             Assert.Greater(e2Vis.DashMinStartTime, 0f);
+            Assert.AreEqual("Vespa/vespa_e2_dash", e2Vis.DashSound);
             Assert.Greater(e2Vis.Shake, 0f);
 
             var tVis = AbilityVisual.For(vespa.Abilities[6]);
@@ -504,6 +525,7 @@ namespace Fbt.View.Tests
 
             var t2Vis = AbilityVisual.For(vespa.Abilities[7]);
             Assert.IsNotNull(t2Vis);
+            Assert.AreEqual("Vespa/vespa_r_recall", t2Vis.ExecuteSound);
             Assert.Greater(t2Vis.Shake, 0f);
 
             var fVis = AbilityVisual.For(vespa.Abilities[8]);
@@ -524,6 +546,253 @@ namespace Fbt.View.Tests
             Assert.IsNotNull(vespa.Dash);
             Assert.Less(vespa.Facing.X, -0.99f);
             Assert.IsTrue(UnitViews.NeedsHeroSnapTurn(vespa));
+        }
+
+        [Test]
+        public void VespaMangAndShin_IconsHudBarBuffsShadersAndMeshes_Work()
+        {
+            // Icons + shaders exist and are valid.
+            var mangIcon = AbilityVisual.VespaMangIcon;
+            Assert.IsNotNull(mangIcon, "Missing Hud/vespa_mang icon");
+            Assert.AreEqual(256, mangIcon.width);
+            Assert.AreEqual(256, mangIcon.height);
+
+            var shinIcon = AbilityVisual.VespaShinIcon;
+            Assert.IsNotNull(shinIcon, "Missing Hud/vespa_shin icon");
+            Assert.AreEqual(256, shinIcon.width);
+            Assert.AreEqual(256, shinIcon.height);
+
+            var mangShader = Shader.Find("Fbt/MangRing");
+            Assert.IsNotNull(mangShader, "Missing Fbt/MangRing shader");
+            Assert.IsTrue(mangShader.isSupported, "Fbt/MangRing shader failed to compile");
+
+            var shinShader = Shader.Find("Fbt/ShinAura");
+            Assert.IsNotNull(shinShader, "Missing Fbt/ShinAura shader");
+            Assert.IsTrue(shinShader.isSupported, "Fbt/ShinAura shader failed to compile");
+
+            var shinPartShader = Shader.Find("Fbt/ShinParticle");
+            Assert.IsNotNull(shinPartShader, "Missing Fbt/ShinParticle shader");
+            Assert.IsTrue(shinPartShader.isSupported, "Fbt/ShinParticle shader failed to compile");
+
+            // Procedural 3D volumetric torus + Shin ground halo meshes are valid.
+            var torus = UnitViews.BuildMangTorusMesh(1f, 0.1f, 32, 12);
+            var shinGround = UnitViews.BuildShinGroundMesh(1.05f);
+            try
+            {
+                Assert.Greater(torus.vertexCount, 200);
+                Assert.Greater(torus.triangles.Length, 1000);
+                Assert.Greater(torus.bounds.size.y, 2.0f);
+                Assert.Greater(torus.bounds.size.z, 2.0f);
+                Assert.Less(torus.bounds.size.x, 0.25f);
+
+                Assert.AreEqual(4, shinGround.vertexCount);
+                Assert.AreEqual(6, shinGround.triangles.Length);
+            }
+            finally
+            {
+                Object.DestroyImmediate(torus);
+                Object.DestroyImmediate(shinGround);
+            }
+
+            // Passive tooltip documents both Shin and Mang, and HeroPanel displays the 0..1000 SHIN bar.
+            var sim = new Simulation();
+            var vespa = SpawnTestVespa(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new System.Numerics.Vector2(300f, 0f), 4000f, 300f);
+            var dVis = AbilityVisual.For(vespa.Abilities[5]);
+            string dDesc = dVis.GetDescription(vespa.Abilities[5], vespa);
+            Assert.IsTrue(dDesc.Contains("Shin"), "Vespa D tooltip must document Shin");
+            Assert.IsTrue(dDesc.Contains("Манг"), "Vespa D tooltip must document Mang");
+
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            var root = uxml.CloneTree();
+            var panel = new HeroPanel(root);
+            var buffs = new List<HudBuffInfo>(8);
+
+            panel.Update(sim, vespa, vespa);
+            var resLabel = root.Q<Label>("resource-label");
+            Assert.IsNotNull(resLabel);
+            Assert.IsTrue(resLabel.text.Contains("SHIN"), "HeroPanel should show Vespa's SHIN bar");
+            Assert.IsTrue(resLabel.text.Contains("1000"));
+
+            HudModifiers.Collect(sim, vespa, buffs);
+            Assert.IsFalse(buffs.Any(b => b.Key == "vespa-shin"));
+            Assert.IsFalse(buffs.Any(b => b.Key == "vespa-mang"));
+
+            // Deal 1000 damage -> Shin active + Mang x1.
+            sim.ApplyDamage(vespa, enemy, 1000f);
+            panel.Update(sim, vespa, vespa);
+            Assert.IsTrue(resLabel.text.Contains("SHIN (心)"));
+
+            HudModifiers.Collect(sim, vespa, buffs);
+            var shinBuff = buffs.FirstOrDefault(b => b.Key == "vespa-shin");
+            Assert.AreEqual("vespa-shin", shinBuff.Key);
+            Assert.AreEqual("SHIN", shinBuff.Badge);
+            Assert.AreSame(shinIcon, shinBuff.Icon);
+            Assert.Greater(shinBuff.Fraction, 0.99f);
+
+            var mangBuff = buffs.FirstOrDefault(b => b.Key == "vespa-mang");
+            Assert.AreEqual("vespa-mang", mangBuff.Key);
+            Assert.AreEqual("×1", mangBuff.Badge);
+            Assert.AreSame(mangIcon, mangBuff.Icon);
+            Assert.IsTrue(mangBuff.Description.Contains("+10"));
+
+            // Drain Shin to 0 -> loses Shin, gains Mang x2 with 8s OOC timer.
+            sim.ApplyDamage(enemy, vespa, 1200f); // 1080 after 10% DR -> empties 1000 Shin bar
+            HudModifiers.Collect(sim, vespa, buffs);
+            Assert.IsFalse(buffs.Any(b => b.Key == "vespa-shin"));
+            mangBuff = buffs.FirstOrDefault(b => b.Key == "vespa-mang");
+            Assert.AreEqual("×2", mangBuff.Badge);
+            Assert.IsTrue(mangBuff.Description.Contains("+20"));
+            Assert.Greater(mangBuff.Remaining, 7.5f);
+
+            // Active weapon bone detection across real vespa.fbx clips.
+            var all = vespaInstance.GetComponentsInChildren<Transform>(true);
+            Transform katana = all.FirstOrDefault(t => t.name == "katana");
+            Transform weapon = all.FirstOrDefault(t => t.name == "weapon");
+            Transform handR = all.FirstOrDefault(t => t.name == "hand.R");
+            Transform scabbard = all.FirstOrDefault(t => t.name == "scabbard");
+            Assert.IsNotNull(katana);
+            Assert.IsNotNull(weapon);
+            Assert.IsNotNull(handR);
+            Assert.IsNotNull(scabbard);
+
+            foreach (var swordClip in new[] { "lancer2_idle", "lancer2_attack_thrash", "lancer2_slash_attack", "lancer2_jump_pierce" })
+            {
+                var clip = vespaAnim[swordClip].clip;
+                clip.SampleAnimation(vespaInstance, clip.length * 0.5f);
+                Assert.IsFalse(UnitViews.IsVespaHarpoonActiveInHand(weapon, katana, handR, scabbard, harpoonInHand: true),
+                    $"Expected katana active during {swordClip}");
+            }
+
+            foreach (var harpoonClip in new[] { "lancer2_gae_bolg_cast", "lancer2_jump", "lancer2_cast", "lancer_combo_pose" })
+            {
+                var clip = vespaAnim[harpoonClip].clip;
+                clip.SampleAnimation(vespaInstance, clip.length * 0.5f);
+                Assert.IsTrue(UnitViews.IsVespaHarpoonActiveInHand(weapon, katana, handR, scabbard, harpoonInHand: true),
+                    $"Expected harpoon active during {harpoonClip}");
+                Assert.IsFalse(UnitViews.IsVespaHarpoonActiveInHand(weapon, katana, handR, scabbard, harpoonInHand: false),
+                    $"Thrown harpoon must fall back to katana during {harpoonClip}");
+            }
+
+            // Hidden during idle, walk/run, and death; visible during attacks, casts, dashes, and F flurry.
+            foreach (var hiddenClip in new[] { null, "", "lancer2_idle", "lancer2_idle_true", "lancer2_walk", "lancer2_walk1", "lancer2_death" })
+                Assert.IsFalse(UnitViews.IsVespaMangVisibleForClip(hiddenClip, flurryActive: false),
+                    $"Mang rings must hide during '{hiddenClip}'");
+            foreach (var activeClip in new[] { "lancer2_attack_poke", "lancer2_attack_thrash", "lancer2_slash_attack", "lancer2_micro_jump_back", "lancer2_jump_pierce", "lancer2_gae_bolg_cast", "lancer2_jump", "lancer2_cast", "lancer_combo_pose" })
+                Assert.IsTrue(UnitViews.IsVespaMangVisibleForClip(activeClip, flurryActive: false),
+                    $"Mang rings must show during '{activeClip}'");
+            Assert.IsTrue(UnitViews.IsVespaMangVisibleForClip("lancer2_idle", flurryActive: true),
+                "Mang rings stay visible during F flurry inter-pass turn pauses");
+        }
+
+        [Test]
+        public void VespaIdleAndWalk_HaveSeamlessLoopsWithoutBoundaryTangentOvershoot()
+        {
+            Assert.IsNotNull(vespaAnim);
+            foreach (var clipName in new[] { "lancer2_idle", "lancer2_idle_true", "lancer2_walk", "lancer2_walk1" })
+            {
+                var st = vespaAnim[clipName];
+                Assert.IsNotNull(st, $"Missing clip {clipName}");
+                var clip = st.clip;
+                Assert.AreEqual(WrapMode.Loop, clip.wrapMode, $"{clipName} must loop");
+
+                // 1. Real seam pose match (sample just before clip.length so WrapMode.Loop does not wrap to 0).
+                clip.SampleAnimation(vespaInstance, 0f);
+                var pos0 = vespaBones.Select(b => b.localPosition).ToArray();
+                var rot0 = vespaBones.Select(b => b.localRotation).ToArray();
+                clip.SampleAnimation(vespaInstance, clip.length - 1e-4f);
+                for (int i = 0; i < vespaBones.Length; i++)
+                {
+                    Assert.Less(Quaternion.Angle(rot0[i], vespaBones[i].localRotation), 0.5f,
+                        $"{clipName} rotation seam jump on {vespaBones[i].name}");
+                    Assert.Less(Vector3.Distance(pos0[i], vespaBones[i].localPosition), 0.002f,
+                        $"{clipName} position seam jump on {vespaBones[i].name}");
+                }
+
+                // 2. Every curve's boundary tangents must stay within monotone Hermite bounds (no FBX slicer tangent bleed).
+                foreach (var b in UnityEditor.AnimationUtility.GetCurveBindings(clip))
+                {
+                    if (b.type != typeof(Transform)) continue;
+                    var curve = UnityEditor.AnimationUtility.GetEditorCurve(clip, b);
+                    if (curve == null || curve.length < 2) continue;
+                    var k0 = curve.keys[0];
+                    var k1 = curve.keys[1];
+                    var kPrev = curve.keys[curve.length - 2];
+                    var kLast = curve.keys[curve.length - 1];
+                    float sec0 = (k1.value - k0.value) / Mathf.Max(1e-5f, k1.time - k0.time);
+                    float secEnd = (kLast.value - kPrev.value) / Mathf.Max(1e-5f, kLast.time - kPrev.time);
+                    Assert.LessOrEqual(Mathf.Abs(k0.outTangent), Mathf.Abs(sec0) * 3f + 0.05f,
+                        $"{clipName} leaked start outTangent on {b.path}.{b.propertyName}");
+                    Assert.LessOrEqual(Mathf.Abs(kLast.inTangent), Mathf.Abs(secEnd) * 3f + 0.05f,
+                        $"{clipName} leaked end inTangent on {b.path}.{b.propertyName}");
+                }
+
+                // 3. Idle clips must have zero visible sub-frame twitch across frames 0..1 and N-1..N.
+                if (clipName.StartsWith("lancer2_idle"))
+                {
+                    float dt = 1f / Mathf.Max(1f, clip.frameRate);
+                    clip.SampleAnimation(vespaInstance, 0f);
+                    var w0 = vespaBones.Select(b => b.position).ToArray();
+                    clip.SampleAnimation(vespaInstance, dt * 0.5f);
+                    var wHalfStart = vespaBones.Select(b => b.position).ToArray();
+                    clip.SampleAnimation(vespaInstance, dt);
+                    var w1 = vespaBones.Select(b => b.position).ToArray();
+                    clip.SampleAnimation(vespaInstance, clip.length - dt);
+                    var wPrev = vespaBones.Select(b => b.position).ToArray();
+                    clip.SampleAnimation(vespaInstance, clip.length - dt * 0.5f);
+                    var wHalfEnd = vespaBones.Select(b => b.position).ToArray();
+
+                    for (int i = 0; i < vespaBones.Length; i++)
+                    {
+                        float devStart = Vector3.Distance(wHalfStart[i], (w0[i] + w1[i]) * 0.5f);
+                        float devEnd = Vector3.Distance(wHalfEnd[i], (wPrev[i] + w0[i]) * 0.5f);
+                        Assert.Less(devStart, 0.012f,
+                            $"{clipName} start sub-frame tangent overshoot on {vespaBones[i].name} ({devStart * 1000f:F1}mm)");
+                        Assert.Less(devEnd, 0.012f,
+                            $"{clipName} end sub-frame tangent overshoot on {vespaBones[i].name} ({devEnd * 1000f:F1}mm)");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void VespaQDashMdx_SpearStreakFadesToZeroAfterDashWindow()
+        {
+            var def = VfxLibrary.Mdx(AbilityVisual.VespaLightningDashMdx);
+            Assert.IsNotNull(def);
+            var inst = new Fbt.Vfx.MdxInstance(def, 1);
+            var cam = new Fbt.Vfx.RenderView
+            {
+                Location = new System.Numerics.Vector3(0f, -500f, 500f),
+                Forward = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3(0f, 1f, -1f)),
+                Right = System.Numerics.Vector3.UnitX,
+                Up = System.Numerics.Vector3.UnitZ,
+            };
+            var verts = new Fbt.Vfx.Wc3Vertex[128];
+            var draws = new List<Fbt.Vfx.Wc3DrawCommand>(8);
+
+            float MaxStreakBrightness(float stepDt)
+            {
+                inst.Step(stepDt);
+                int count = 0;
+                draws.Clear();
+                inst.Fill(in cam, 1f, ref verts, ref count, draws);
+                float maxRgb = 0f;
+                foreach (var d in draws)
+                {
+                    if (d.TexturePath != "war3mapimported/lxy_light_hit-2-red_1purple") continue;
+                    for (int i = d.VertexStart; i < d.VertexStart + d.VertexCount; i++)
+                    {
+                        var c = verts[i].Color;
+                        float m = Mathf.Max(c.X, Mathf.Max(c.Y, c.Z));
+                        if (m > maxRgb) maxRgb = m;
+                    }
+                }
+                return maxRgb;
+            }
+
+            Assert.Greater(MaxStreakBrightness(0.15f), 0.5f, "Q spear streak must be bright during the 0.25s dash");
+            Assert.Less(MaxStreakBrightness(0.20f), 0.01f, "Q spear streak must fade to black by 0.35s so it does not linger after the dash");
         }
     }
 }

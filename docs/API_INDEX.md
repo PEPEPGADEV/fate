@@ -83,7 +83,7 @@ const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun"
 const string IkkiRelicKey = "item_ikki_relic"
 const string KawarimiKey = "item_kawarimi"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.Strashilka
+const ItemId MaxItemId = ItemId.VespaRelic
 const string PigBrickKey = "item_pig_brick"
 const string PigBrickPointKey = "item_pig_brick_point"
 const string RelicTokenKey = "item_hero_relic"
@@ -92,6 +92,7 @@ const string StrashilkaKey = "item_strashilka"
 const string TohsakaTokiomiKey = "item_tohsaka_tokiomi"
 const int TotalSlotCount = 12
 const string VanishStepKey = "item_vanish_step"
+const string VespaRelicKey = "item_vespa_relic"
 const string WardObserverKey = "item_fate_ward_observer"
 const string WardSentryKey = "item_fate_ward_sentry"
 const string ZelretchSwordKey = "item_zelretch_sword"
@@ -141,6 +142,13 @@ static float VanishStepBlinkRange { get; }
 static float VanishStepCooldown { get; }
 static float VanishStepHideDelay { get; }
 static float VanishStepHideDuration { get; }
+static float VespaRelicBleedAgiMultiplier { get; }
+static float VespaRelicBleedDuration { get; }
+static int VespaRelicBleedMaxStacks { get; }
+static int VespaRelicBleedStackDecay { get; }
+static float VespaRelicBleedTremorBurstRatio { get; }
+static int VespaRelicFBlinkCharges { get; }
+static float VespaRelicFBlinkRange { get; }
 static float WardObserverLifetime { get; }
 static float WardSentryLifetime { get; }
 static float WardSentryTrueSightRange { get; }
@@ -247,12 +255,15 @@ byte ZoneId(float x, float y)
 float AgilityBonus { get; }
 bool BlocksActions { get; }
 int CombatLevelBonus { get; }
+int DefenseLevelBonus { get; }
 bool DisablesHealing { get; }
 bool DisablesPassives { get; }
 bool Disarms { get; }
+float IncomingDamageReductionPercent { get; }
 bool InfiniteDuration { get; }
 float IntelligenceBonus { get; }
 float MoveSpeedAbsolute { get; }
+float MoveSpeedBonus { get; }
 float MoveSpeedPercent { get; }
 float OutgoingDamagePercent { get; }
 float ResourceGainPercent { get; }
@@ -328,6 +339,7 @@ const int TickRate = 60
 const float WardAttackInterval = 0.6f
 const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
+static int BoostDefenseLevel(Unit caster, int level)
 static bool CanUnitAct(Unit unit)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
 static void Face(Unit unit, Vector2 direction, bool instant)
@@ -442,11 +454,14 @@ IReadOnlyList<Order> BufferedOrders { get; }
 int CombatLevelBonus { get; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
+int DefenseLevelBonus { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasBlackMarketGuard { get; }
+bool HasFreePathing { get; }
 bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
+float IncomingDamageReduction { get; }
 float Intelligence { get; }
 ReadOnlySpan<ItemSlot> Inventory { get; }
 bool IsAlive { get; }

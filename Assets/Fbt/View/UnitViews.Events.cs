@@ -251,7 +251,7 @@ namespace Fbt.View
                 case SimEventKind.CastStart:
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
-                    if (!hidden) PlaySound(e, visual?.CastSound);
+                    if (!hidden) { PlaySound(e, visual?.CastSound); PlayVespaCastStartVoice(e, unit, ev.AbilityIndex); }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is ZenitsuD)
                     {
                         var breath = e.LoadoutView is ZenitsuLoadoutView zk ? zk.Breath : null;
@@ -273,6 +273,7 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         PlaySound(e, visual?.ExecuteSound);
+                        PlayVespaExecuteVoice(e, unit, ev.AbilityIndex);
                         if (visual?.DashSound != null && (unit.Dash?.AbilityIndex == ev.AbilityIndex
                             || (unit.LastDashAbility == ev.AbilityIndex && unit.LastDashEndTick >= ev.Tick)))
                             PlaySound(e, visual.DashSoundAlt != null && Random.Range(0, 2) == 0 ? visual.DashSoundAlt : visual.DashSound);
@@ -367,6 +368,7 @@ namespace Fbt.View
                         if (IkkiF.Of(unit) != null || boostLook != null)
                             ShowIkkiBlink(e, unit, ev.Position);
                     }
+                    ShowVespaBlink(e, unit, ev.Position, fromVisible, hidden);
                     break;
                 }
                 case SimEventKind.ItemUse:
@@ -431,6 +433,9 @@ namespace Fbt.View
                             break;
                         case ItemId.DanteClock:
                             if (!hidden) PlaySound(e, "Items/dante_finish");
+                            break;
+                        case ItemId.VespaRelic:
+                            TriggerBleedBurstFx(e, unit, hidden, playSound: true);
                             break;
                     }
                     break;
@@ -680,11 +685,11 @@ namespace Fbt.View
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], CombatBoostModifier.Of(unit) != null) : null;
 
-        static void PlaySound(Entry entry, string name)
+        static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {
             if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
             var clip = LoadClip(name, defaultIkkiFolder: true);
-            if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume);
+            if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
         static void PlayOneShotOn(AudioSource source, string clipPath)

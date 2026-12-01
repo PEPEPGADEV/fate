@@ -1,7 +1,7 @@
 <!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:vrfunknown:version{dd571be4-586e-4f41-8b2d-5bbc969e1c53} -->
 {
 	_class = "CParticleSystemDefinition"
-	m_ConstantColor = [ 255, 255, 255, 155 ]
+	m_ConstantColor = [ 255, 196, 10, 185 ]
 	m_nMaxParticles = 4
 	m_Operators = 
 	[

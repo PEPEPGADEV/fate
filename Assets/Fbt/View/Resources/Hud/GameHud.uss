@@ -471,6 +471,9 @@ Button:active { background-color: rgb(26, 30, 44); }
 .world-tremor { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(245, 194, 66); background-color: rgba(48, 34, 8, 0.94); }
 .world-tremor-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
 .world-tremor-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(255, 226, 128); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
+.world-bleed { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(228, 72, 66); background-color: rgba(58, 14, 18, 0.94); }
+.world-bleed-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
+.world-bleed-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(255, 188, 188); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
 .world-bar-header { flex-direction: row; justify-content: space-between; align-items: flex-end; margin-bottom: 2px; padding-left: 1px; padding-right: 1px; }
 .unit-bar-name { flex-shrink: 1; overflow: hidden; padding: 0; margin: 0; -unity-text-align: middle-left; color: rgb(232, 228, 216); font-size: 10px; -unity-font-style: bold; letter-spacing: 0.4px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); }
 .unit-bar.own .unit-bar-name { color: rgb(196, 246, 202); }

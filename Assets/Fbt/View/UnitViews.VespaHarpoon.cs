@@ -191,7 +191,7 @@ namespace Fbt.View
 
             if (caughtHarpoon && !hidden && unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.Dash == null)
             {
-                PlaySound(e, "Vespa/vespa_retrieve_2");
+                PlayVespaVoice(e, vv, VespaVoiceCatch, priority: 0);
                 if (PlayFromStart(e, "lancer2_jump_end1", 1.6f * unit.TimeScale, unit.TimeScale))
                 {
                     e.ActionBaseRate = 1.6f;
@@ -235,6 +235,7 @@ namespace Fbt.View
                         impaledVictim = victim;
                         vv.LastImpaledPos = chestPos;
                         vv.LastImpaledGroundPos = victim.Transform.position;
+                        vv.LastImpaledTargetId = t.ImpaledTargetId;
                         vv.HasLastImpaledPos = true;
                         showWorldHarpoon = true;
                     }
@@ -292,6 +293,7 @@ namespace Fbt.View
                 {
                     var vGround = impaledVictim.Transform.position;
                     var vHit = HitPos(impaledVictim, 0.95f);
+                    PlaySound(impaledVictim, "Vespa/vespa_r_hit");
                     SpawnVespaMdx(unit, AbilityVisual.VespaThrustImpactMdx, vHit, flatRot, 0.65f, 1.15f, 0.85f);
                     SpawnTimed(AbilityVisual.VespaSpearHitEffect, unit, -1, null, 2.4f, vGround, flatRot);
                     SpawnTimed(AbilityVisual.VespaCracksEffect, unit, -1, null, 2.4f, vGround, Quaternion.identity);
@@ -306,6 +308,9 @@ namespace Fbt.View
                         pullDir.y = 0f;
                         SpawnVespaBlood(unit, vv.LastImpaledPos, pullDir, 2.2f);
                         SpawnVespaCrossSlash(unit, vv.LastImpaledPos, flatRot, 11, 15, 1.85f);
+                        Entry ripVictim = vv.LastImpaledTargetId >= 0 && vv.LastImpaledTargetId < entries.Count
+                            ? entries[vv.LastImpaledTargetId] : null;
+                        PlaySound(ripVictim ?? e, "Vespa/vespa_r_rip");
                     }
                     if (casterVisible)
                         SpawnVespaLinearSlash(unit, HitPos(e, 1.15f), casterRot, 12, 1.30f);

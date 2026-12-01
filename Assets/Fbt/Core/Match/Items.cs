@@ -22,6 +22,7 @@ namespace Fbt.Core
         DanteClock = 15,
         BlackMarketGuard = 16,
         Strashilka = 17,
+        VespaRelic = 18,
     }
 
     public enum ItemTargetKind : byte
@@ -61,6 +62,7 @@ namespace Fbt.Core
         public const string RelicTokenKey = "item_hero_relic";
         public const string IkkiRelicKey = "item_ikki_relic";
         public const string ZenitsuRelicKey = "item_zenitsu_relic";
+        public const string VespaRelicKey = "item_vespa_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun";
         public const string PigBrickKey = "item_pig_brick";
@@ -77,7 +79,7 @@ namespace Fbt.Core
         public const string BlackMarketGuardKey = "item_black_market_guard";
         public const string StrashilkaKey = "item_strashilka";
 
-        public const ItemId MaxItemId = ItemId.Strashilka;
+        public const ItemId MaxItemId = ItemId.VespaRelic;
 
         public static readonly ItemId[] BaseShopItems =
         {
@@ -109,6 +111,8 @@ namespace Fbt.Core
 
         static int relicCost;
         static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
+        static int vespaRelicFBlinkCharges, vespaRelicBleedMaxStacks, vespaRelicBleedStackDecay;
+        static float vespaRelicFBlinkRange, vespaRelicBleedDuration, vespaRelicBleedAgiMultiplier, vespaRelicBleedTremorBurstRatio;
         static float zelretchCooldown, zelretchEmptyCooldown;
         static byte antiStunCharges, pigBrickCharges;
         static float antiStunCooldown, antiStunDuration;
@@ -143,6 +147,13 @@ namespace Fbt.Core
             ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
             ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
             zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
+            vespaRelicFBlinkCharges = Math.Max(1, (int)AbilityVal(VespaRelicKey, "f_blink_charges", 2f));
+            vespaRelicFBlinkRange = Math.Max(1f, AbilityVal(VespaRelicKey, "f_blink_range", 500f));
+            vespaRelicBleedDuration = Math.Max(0.1f, AbilityVal(VespaRelicKey, "bleed_duration", 5f));
+            vespaRelicBleedMaxStacks = Math.Max(1, (int)AbilityVal(VespaRelicKey, "bleed_max_stacks", 10f));
+            vespaRelicBleedAgiMultiplier = Math.Max(0f, AbilityVal(VespaRelicKey, "bleed_agi_multiplier", 0.2f));
+            vespaRelicBleedStackDecay = Math.Max(1, (int)AbilityVal(VespaRelicKey, "bleed_stack_decay", 2f));
+            vespaRelicBleedTremorBurstRatio = Math.Clamp(AbilityVal(VespaRelicKey, "bleed_tremor_burst_ratio", 0.5f), 0f, 5f);
             zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
             zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
             antiStunCharges = (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
@@ -215,6 +226,7 @@ namespace Fbt.Core
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 10000f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
+            costs[(int)ItemId.VespaRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -246,6 +258,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.VespaRelic, VespaRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.HolyGrailAntiStun, HolyGrailAntiStunKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
@@ -293,7 +306,7 @@ namespace Fbt.Core
         };
 
         public static bool IsRelic(ItemId id) =>
-            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic;
+            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic;
 
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
@@ -319,6 +332,7 @@ namespace Fbt.Core
         {
             Loadouts.Ikki => ItemId.IkkiRelic,
             Loadouts.Zenitsu => ItemId.ZenitsuRelic,
+            Loadouts.Vespa => ItemId.VespaRelic,
             _ => ItemId.None,
         };
 
@@ -339,6 +353,13 @@ namespace Fbt.Core
         public static float IkkiRelicDuration { get { EnsureCache(); return ikkiRelicDuration; } }
         public static float IkkiRelicBonusAgility { get { EnsureCache(); return ikkiRelicBonusAgility; } }
         public static float ZenitsuRelicMarkChargeGain { get { EnsureCache(); return zenitsuRelicMarkChargeGain; } }
+        public static int VespaRelicFBlinkCharges { get { EnsureCache(); return vespaRelicFBlinkCharges; } }
+        public static float VespaRelicFBlinkRange { get { EnsureCache(); return vespaRelicFBlinkRange; } }
+        public static float VespaRelicBleedDuration { get { EnsureCache(); return vespaRelicBleedDuration; } }
+        public static int VespaRelicBleedMaxStacks { get { EnsureCache(); return vespaRelicBleedMaxStacks; } }
+        public static float VespaRelicBleedAgiMultiplier { get { EnsureCache(); return vespaRelicBleedAgiMultiplier; } }
+        public static int VespaRelicBleedStackDecay { get { EnsureCache(); return vespaRelicBleedStackDecay; } }
+        public static float VespaRelicBleedTremorBurstRatio { get { EnsureCache(); return vespaRelicBleedTremorBurstRatio; } }
         public static float ZelretchCooldown { get { EnsureCache(); return zelretchCooldown; } }
         public static float ZelretchEmptyCooldown { get { EnsureCache(); return zelretchEmptyCooldown; } }
         public static byte AntiStunCharges { get { EnsureCache(); return antiStunCharges; } }

@@ -72,8 +72,8 @@
 		},
 		{
 			_class = "C_INIT_RandomColor"
-			m_ColorMin = [ 255, 204, 0, 255 ]
-			m_ColorMax = [ 255, 240, 181, 255 ]
+			m_ColorMin = [ 255, 190, 6, 255 ]
+			m_ColorMax = [ 255, 210, 18, 255 ]
 		},
 		{
 			_class = "C_INIT_InitFloat"

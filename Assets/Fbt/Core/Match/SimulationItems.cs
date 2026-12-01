@@ -471,7 +471,7 @@ namespace Fbt.Core
 
         void ExecuteGuardCharm(Unit hero, int slot)
         {
-            int lvl = BoostCombatLevel(hero, ItemCatalog.GuardCharmLevel);
+            int lvl = BoostDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
             ApplyDefense(hero, hero, lvl, ItemCatalog.GuardCharmDuration, 360f, ParryKind.None, persistent: true);
             StartItemCooldown(hero, slot, ItemId.GuardCharm, ItemCatalog.GuardCharmCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.GuardCharm);

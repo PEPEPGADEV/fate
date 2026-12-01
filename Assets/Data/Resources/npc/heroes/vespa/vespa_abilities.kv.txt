@@ -131,9 +131,16 @@
 		"AbilityCooldown"			"0.0"
 		"AbilityValues"
 		{
-			"tremor_duration"		"9.0"
-			"max_tremor_stacks"		"10"
-			"stun_per_stack"		"0.2"
+			"tremor_duration"				"9.0"
+			"max_tremor_stacks"				"10"
+			"stun_per_stack"				"0.2"
+			"shin_max"						"1000"
+			"shin_hit_drain"				"50"
+			"shin_damage_reduction_pct"		"10"
+			"shin_move_speed_bonus"			"50"
+			"shin_shield_level_bonus"		"1"
+			"mang_agility_per_stack"		"10"
+			"dual_mang_out_of_combat_time"	"8.0"
 		}
 	}
 	"vespa_t"
@@ -182,7 +189,7 @@
 	"vespa_f"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"3"
+		"CombatLevel"				"2"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -198,7 +205,7 @@
 			"distance_per_stack"	"400"
 			"max_stacks"			"5"
 			"min_trigger_stacks"	"3"
-			"trigger_radius"		"100"
+			"trigger_radius"		"175"
 			"stand_reset_time"		"0.5"
 			"dash_distance"			"700"
 			"dash_speed"			"8400"

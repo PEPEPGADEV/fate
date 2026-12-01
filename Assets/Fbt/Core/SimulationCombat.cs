@@ -317,15 +317,23 @@ namespace Fbt.Core
             float mult = source != null ? source.OutgoingDamageMultiplier : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
+            float dr = target.IncomingDamageReduction;
+            if (dr > 0f) amount *= 1f - dr;
             // Lua modifier_custom_invisible: dealing damage breaks invisibility.
             source?.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (target.Kind == UnitKind.Master)
             {
                 float before = target.Health;
                 target.Health = Math.Max(1f, target.Health - amount);
+                float masterDealt = Math.Min(amount, before);
                 if (target.Health < before) target.LastDamagedTick = Tick;
+                if (masterDealt > 0f && source != null && source != target && source.Team != target.Team)
+                {
+                    for (int i = 0; i < source.abilities.Count; i++)
+                        source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
+                }
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
-                return Math.Min(amount, before);
+                return masterDealt;
             }
             float dealt = Math.Min(amount, target.Health);
             target.Health -= dealt;
@@ -343,6 +351,16 @@ namespace Fbt.Core
                         : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex
                         : source == attackerHero && source.LastExecuteTick == Tick ? source.LastExecuteAbility
                         : -1;
+                }
+                if (source != null && source != target && source.Team != target.Team)
+                {
+                    for (int i = 0; i < source.abilities.Count; i++)
+                        source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt);
+                }
+                if (target.IsAlive)
+                {
+                    for (int i = 0; i < target.abilities.Count; i++)
+                        target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
                 }
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
             }

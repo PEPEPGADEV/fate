@@ -16,6 +16,7 @@ namespace Fbt.View
         internal const string VespaImpactBurstEffect = "particles/custom/vespa/units/heroes/hero_warlock/warlock_rainofchaos_start_breakout_fallback_mid.vpcf";
         internal const string VespaPierceEffect = "particles/custom/vespa/cu_chulain/gae_bolg_pierce.vpcf";
         internal const string VespaBloodBurstEffect = "particles/valve/phantom_assassin/phantom_assassin_crit_impact.vpcf";
+        internal const string VespaBleedMdx = "war3mapimported/vespa_bleed.mdx";
         internal const string VespaCircularSlashMdx = "war3mapimported/leidiandaoguang_huangbaise.mdx";
         internal const string VespaLinearSlashMdx = "war3mapimported/file00001092.mdx";
         internal const string VespaThrustImpactMdx = "war3mapimported/vespa_thrust_impact_yellow.mdx";
@@ -33,17 +34,15 @@ namespace Fbt.View
             Icon = "Hud/vespa_q",
             Title = "Chaincleave",
             Clip = "lancer2_attack_thrash",
-            Rate = 2.0f,
+            Rate = 4.8f,
             DashClip = "lancer2_attack_thrash",
             DashContinuesClip = true,
-            DashMinStartTime = 0.20f,
-            DashRate = 3.2f,
+            DashMinStartTime = 0.48f,
+            DashRate = 1.95f,
             RecoveryLock = 0.10f,
             RecoveryRate = 4.0f,
             PlayOutRate = 3.5f,
             ExecuteSound = "Vespa/vespa_flurry_hit",
-            DashSound = "Vespa/vespa_dash_1_1",
-            DashSoundAlt = "Vespa/vespa_dash_1_2",
             Describe = a => DescribeVespaQ(a, null),
             DescribeWithUnit = DescribeVespaQ,
         };
@@ -59,14 +58,12 @@ namespace Fbt.View
             Title = "Double Chaincleave",
             DashClip = "lancer2_attack_thrash",
             DashContinuesClip = false,
-            DashMinStartTime = 0.08f,
-            DashRate = 3.6f,
+            DashMinStartTime = 0.48f,
+            DashRate = 1.95f,
             RecoveryLock = 0.10f,
             RecoveryRate = 4.0f,
             PlayOutRate = 3.5f,
             ExecuteSound = "Vespa/vespa_flurry_hit",
-            DashSound = "Vespa/vespa_dash_2_1",
-            DashSoundAlt = "Vespa/vespa_dash_2_2",
             Describe = a => DescribeVespaQRecast(a, null),
             DescribeWithUnit = DescribeVespaQRecast,
         };
@@ -81,15 +78,15 @@ namespace Fbt.View
             Title = "High Speed Movement",
             DashClip = "lancer2_micro_jump_back",
             DashRate = 1.45f,
-            DashSound = "Vespa/vespa_dash_1_1",
-            DashSoundAlt = "Vespa/vespa_dash_1_2",
+            ExecuteSound = "Vespa/vespa_w_dash",
             Describe = a => DescribeVespaW(a, null),
             DescribeWithUnit = DescribeVespaW,
         };
         static string DescribeVespaW(Ability a, Unit u)
         {
             if (a is not Core.VespaW w) return null;
-            string baseText = $"Рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {w.DefenseLevel}. " +
+            int defLvl = w.EffectiveDefenseLevel(u);
+            string baseText = $"Рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}. " +
                               $"Затем через {w.StrikeDelay:0.##} с бьёт ближайшего врага в радиусе {w.StrikeSearchRadius:0} (LVL {w.EffectiveCombatLevel(u)}) " +
                               $"на {w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)} и накладывает +{w.TremorStacks} Тремора. " +
                               $"До {w.MaxCharges} зарядов, восстановление заряда {w.ChargeRestoreTime:0.#} с.";
@@ -107,14 +104,13 @@ namespace Fbt.View
             CastFreezeAt = 0.03f,
             CastFreezeDuration = 0.05f,
             Tail = 0.33f,
-            ExecuteSound = "Vespa/vespa_flurry_hit",
             Describe = a => DescribeVespaE(a, null),
             DescribeWithUnit = DescribeVespaE,
         };
         static string DescribeVespaE(Ability a, Unit u) => a is Core.VespaE e
             ? $"Широкий рубящий удар в дуге {e.HitAngle:0}° радиусом {e.HitRadius:0} (LVL {e.EffectiveCombatLevel(u)}): " +
               $"{e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)} и +{e.TremorStacks} Тремора. " +
-              $"Перезарядка сбрасывается после применения Q, W или T. Даёт стак The Yellow Harpoon на {e.HarpoonStackDuration:0.#} с; " +
+              $"Перезарядка сбрасывается после применения Q, W или R. Даёт стак The Yellow Harpoon на {e.HarpoonStackDuration:0.#} с; " +
               $"при {e.HarpoonMaxStacks} стаках заменяется на Yellow Apic Stinger."
             : null;
 
@@ -132,13 +128,12 @@ namespace Fbt.View
             RecoveryRate = 1.0f,
             Shake = 5.5f,
             ShakeSeconds = 0.22f,
-            CastSound = "Vespa/vespa_gae_bolg_voice_1",
-            DashSound = "Vespa/vespa_pierce_2",
+            DashSound = "Vespa/vespa_e2_dash",
             Describe = a => DescribeVespaEStinger(a, null),
             DescribeWithUnit = DescribeVespaEStinger,
         };
         static string DescribeVespaEStinger(Ability a, Unit u) => a is Core.VespaEStinger e2
-            ? $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.DefenseLevel}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
+            ? $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.EffectiveDefenseLevel(u)}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
               $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst."
             : null;
 
@@ -146,12 +141,24 @@ namespace Fbt.View
         {
             Icon = "Hud/vespa_d",
             Title = "The Yellow Harpoon",
-            Describe = a => DescribeVespaD(a),
+            Describe = a => DescribeVespaD(a, null),
+            DescribeWithUnit = DescribeVespaD,
         };
-        static string DescribeVespaD(Ability a) => a is Core.VespaD d
-            ? $"Пассивно: все навыки Веспы при попадании накладывают Тремор на {d.TremorDuration:0.#} с (до {d.MaxTremorStacks} стаков, длительность обновляется). " +
-              $"Tremor Burst поглощает стаки и оглушает цель на {d.StunPerStack:0.##} с за каждый стак."
-            : null;
+        static string DescribeVespaD(Ability a, Unit u)
+        {
+            if (a is not Core.VespaD d) return null;
+            string text = $"Пассивно — Тремор: навыки Веспы накладывают Тремор на {d.TremorDuration:0.#} с (до {d.MaxTremorStacks} стаков, обновляется); " +
+              $"Tremor Burst поглощает стаки и оглушает цель на {d.StunPerStack:0.##} с за стак.\n" +
+              $"Shin (心): полоса до {d.ShinMax:0} заполняется 1:1 от всего нанесённого и полученного урона. " +
+              $"При заполнении активируется Shin: +{d.ShinDamageReductionPercent:0}% к защите, +{d.ShinMoveSpeedBonus:0} к скорости бега, " +
+              $"1 стак Манг и +{d.ShinShieldLevelBonus} LVL к щитам W и E2. Пока Shin активен, полоса не заполняется и тратится " +
+              $"на {d.ShinHitDrain:0} за каждое попадание по врагу и 1:1 от полученного урона.\n" +
+              $"Манг (望): каждый стак даёт +{d.MangAgilityPerStack:0} к ловкости и +1 LVL к атакам способностей Веспы (кольца света на активном оружии; уровень щитов усиливает только Shin). " +
+              $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; без боя в течение {d.DualMangOutOfCombatTime:0.#} с 2-й Манг спадает, полоса Shin мгновенно заполняется до {d.ShinMax:0} и снова активируется эффект Shin.";
+            if (u != null && u.HasItem(ItemId.VespaRelic))
+                text += $"\nDistortion detective — Tremor - Hemorrhage и Кровотечение: вместе с Tremor - Hemorrhage накладывает Кровотечение на {ItemCatalog.VespaRelicBleedDuration:0.#} с (до {ItemCatalog.VespaRelicBleedMaxStacks} стаков): каждый нажатый целью навык наносит {ItemCatalog.VespaRelicBleedAgiMultiplier:0.##} × ЛОВ × стаки маг. урона и снимает {ItemCatalog.VespaRelicBleedStackDecay} стака. Tremor Burst дополнительно накладывает Кровотечение, равное половине взорванного Тремора.";
+            return text;
+        }
 
         static readonly AbilityVisual VespaF = new AbilityVisual
         {
@@ -161,19 +168,22 @@ namespace Fbt.View
             Rate = 0f,
             DashClip = "lancer2_attack_thrash",
             DashRate = 5.5f,
-            DashMinStartTime = 0.08f,
-            CastSound = "Vespa/vespa_gae_bolg_voice_1",
-            ExecuteSound = "Vespa/vespa_dash_2_1",
+            DashMinStartTime = 0.48f,
             Describe = a => DescribeVespaF(a, null),
             DescribeWithUnit = DescribeVespaF,
         };
-        static string DescribeVespaF(Ability a, Unit u) => a is Core.VespaF f
-            ? $"Зарядка {f.CastTime:0.#} с, затем на {f.BuffDuration:0.#} с фиксирует скорость бега на {f.FixedMoveSpeed:0} (не снижается ничем, не диспелится). " +
+        static string DescribeVespaF(Ability a, Unit u)
+        {
+            if (a is not Core.VespaF f) return null;
+            string text = $"Зарядка {f.CastTime:0.#} с, затем на {f.BuffDuration:0.#} с фиксирует скорость бега на {f.FixedMoveSpeed:0} (не снижается ничем, не диспелится). " +
               $"За каждые {f.DistancePerStack:0} пройденной дистанции даёт +1 стак Lightning Fast (до {f.MaxStacks}). " +
               $"При сближении с врагом в радиусе {f.TriggerRadius:0} с {f.MinTriggerStacks}+ стаками тратит все стаки и совершает по одному сквозному проходу (LVL {f.EffectiveCombatLevel(u)}) за каждый стак: " +
               $"{f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)} и +{f.TremorStacks} Тремора всем на узкой линии. " +
-              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst."
-            : null;
+              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst.";
+            if (u != null && u.HasItem(ItemId.VespaRelic))
+                text += " Реликвия: во время действия позволяет свободно пробегать сквозь стены, здания и возвышенности.";
+            return text;
+        }
 
         static readonly AbilityVisual VespaT = new AbilityVisual
         {
@@ -184,7 +194,6 @@ namespace Fbt.View
             Tail = 0.16f,
             Shake = 5.0f,
             ShakeSeconds = 0.18f,
-            CastSound = "Vespa/vespa_gae_bolg_voice_1",
             ExecuteSound = "Vespa/vespa_pierce_2",
             Describe = a => DescribeVespaT(a, null),
             DescribeWithUnit = DescribeVespaT,
@@ -204,7 +213,7 @@ namespace Fbt.View
             Tail = 0.25f,
             Shake = 7.0f,
             ShakeSeconds = 0.24f,
-            ExecuteSound = "Vespa/vespa_retrieve_1",
+            ExecuteSound = "Vespa/vespa_r_recall",
             Describe = a => DescribeVespaTReturn(a, null),
             DescribeWithUnit = DescribeVespaTReturn,
         };
@@ -226,6 +235,26 @@ namespace Fbt.View
                 return vespaTremorIcon;
             }
         }
+
+        static Texture2D vespaTremorHemorrhageIcon;
+        static bool vespaTremorHemorrhageLoaded;
+        internal static Texture2D VespaTremorHemorrhageIcon
+        {
+            get
+            {
+                if (!vespaTremorHemorrhageLoaded)
+                {
+                    vespaTremorHemorrhageLoaded = true;
+                    vespaTremorHemorrhageIcon = Resources.Load<Texture2D>("Hud/vespa_tremor_hemorrhage");
+                }
+                return vespaTremorHemorrhageIcon;
+            }
+        }
+
+        internal static Texture2D VespaTremorIconFor(TremorModifier tremor) =>
+            tremor?.Caster != null && tremor.Caster.HasItem(ItemId.VespaRelic) && VespaTremorHemorrhageIcon != null
+                ? VespaTremorHemorrhageIcon
+                : VespaTremorIcon;
 
         static Texture2D vespaYellowHarpoonIcon;
         static bool vespaYellowHarpoonLoaded;
@@ -254,6 +283,51 @@ namespace Fbt.View
                     vespaLightningFastIcon = Resources.Load<Texture2D>("Hud/vespa_lightning_fast");
                 }
                 return vespaLightningFastIcon;
+            }
+        }
+
+        static Texture2D vespaMangIcon;
+        static bool vespaMangLoaded;
+        internal static Texture2D VespaMangIcon
+        {
+            get
+            {
+                if (!vespaMangLoaded)
+                {
+                    vespaMangLoaded = true;
+                    vespaMangIcon = Resources.Load<Texture2D>("Hud/vespa_mang");
+                }
+                return vespaMangIcon;
+            }
+        }
+
+        static Texture2D vespaShinIcon;
+        static bool vespaShinLoaded;
+        internal static Texture2D VespaShinIcon
+        {
+            get
+            {
+                if (!vespaShinLoaded)
+                {
+                    vespaShinLoaded = true;
+                    vespaShinIcon = Resources.Load<Texture2D>("Hud/vespa_shin");
+                }
+                return vespaShinIcon;
+            }
+        }
+
+        static Texture2D vespaBleedIcon;
+        static bool vespaBleedLoaded;
+        internal static Texture2D VespaBleedIcon
+        {
+            get
+            {
+                if (!vespaBleedLoaded)
+                {
+                    vespaBleedLoaded = true;
+                    vespaBleedIcon = Resources.Load<Texture2D>("Hud/vespa_bleed");
+                }
+                return vespaBleedIcon;
             }
         }
     }

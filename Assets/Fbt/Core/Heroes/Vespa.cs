@@ -5,127 +5,6 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa D passive (vespa_d_passive): Vespa's skills apply Tremor stacks on hit (up to MaxTremorStacks,
-    /// refreshing duration). Specific skills trigger Tremor Burst, consuming stacks to stun for
-    /// StunPerStack * min(stacks, MaxTremorStacks).
-    /// </summary>
-    public sealed class VespaD : Ability
-    {
-        public const string Name = "vespa_d_passive";
-
-        public float TremorDuration { get; private set; }
-        public int MaxTremorStacks { get; private set; }
-        public float StunPerStack { get; private set; }
-        public long LastBurstTick { get; private set; } = -1;
-        public int LastBurstTargetId { get; private set; } = -1;
-
-        public override bool IsPassive => true;
-
-        public static VespaD Of(Unit unit)
-        {
-            if (unit == null) return null;
-            if (unit.Loadout == Loadouts.Vespa && unit.Abilities.Count > 5 && unit.Abilities[5] is VespaD d)
-                return d;
-            for (int i = 0; i < unit.Abilities.Count; i++)
-                if (unit.Abilities[i] is VespaD found) return found;
-            return null;
-        }
-
-        public static VespaD FromData()
-        {
-            var values = Kv1.Block(HeroData.Ability(Name), "AbilityValues");
-            return new VespaD
-            {
-                TremorDuration = Kv1.Float(values, "tremor_duration", 9f),
-                MaxTremorStacks = Math.Max(1, (int)Kv1.Float(values, "max_tremor_stacks", 10f)),
-                StunPerStack = Kv1.Float(values, "stun_per_stack", 0.2f),
-            };
-        }
-
-        internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks)
-        {
-            if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled) return;
-            if (!sim.CanHitEnemy(caster, target, isDirect: true)) return;
-
-            var passive = Of(caster);
-            float duration = passive != null ? passive.TremorDuration : 9f;
-            int maxStacks = passive != null ? passive.MaxTremorStacks : 10;
-            float stunPerStack = passive != null ? passive.StunPerStack : 0.2f;
-
-            var existing = TremorModifier.Of(target);
-            if (existing != null)
-            {
-                existing.Caster = caster;
-                existing.Stacks = Math.Min(maxStacks, existing.Stacks + stacks);
-                existing.MaxStacks = maxStacks;
-                existing.StunPerStack = stunPerStack;
-                existing.TotalDuration = duration;
-                existing.Remaining = Math.Max(existing.Remaining, duration);
-                return;
-            }
-
-            target.modifiers.Add(new TremorModifier
-            {
-                Parent = target,
-                Caster = caster,
-                Remaining = duration,
-                Stacks = Math.Min(maxStacks, stacks),
-                MaxStacks = maxStacks,
-                TotalDuration = duration,
-                StunPerStack = stunPerStack,
-            });
-        }
-
-        internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target)
-        {
-            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target, isDirect: false)) return 0f;
-            var tremor = TremorModifier.Of(target);
-            if (tremor == null || tremor.Stacks <= 0) return 0f;
-
-            int stacks = Math.Min(tremor.Stacks, tremor.MaxStacks);
-            float stun = stacks * tremor.StunPerStack;
-            target.modifiers.Remove(tremor);
-            if (stun > 0f)
-                sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: true);
-
-            if (Of(caster) is VespaD passive)
-            {
-                passive.LastBurstTick = sim.Tick;
-                passive.LastBurstTargetId = target.Id;
-            }
-            return stun;
-        }
-
-        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
-
-        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
-
-        internal override bool HasSnapshotState => LastBurstTick >= 0 || LastBurstTargetId >= 0;
-
-        internal override void WriteState(BinaryWriter w)
-        {
-            w.Write(LastBurstTick);
-            w.Write(LastBurstTargetId);
-        }
-
-        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
-        {
-            LastBurstTick = r.ReadInt64();
-            LastBurstTargetId = r.ReadInt32();
-            if (LastBurstTick < -1 || LastBurstTick > sim.Tick
-                || LastBurstTargetId < -1
-                || (LastBurstTargetId >= 0 && sim.GetUnit(LastBurstTargetId) == null))
-                throw new InvalidDataException("Bad VespaD state.");
-        }
-
-        internal override void ResetSnapshotState()
-        {
-            LastBurstTick = -1;
-            LastBurstTargetId = -1;
-        }
-    }
-
-    /// <summary>
     /// Vespa Q (vespa_q — Chaincleave): 0.1s cast, 6s cooldown, LVL 1 piercing dash up to 800 units
     /// (stops at walls), dealing magical damage and applying Tremor; opens a 3s Double Chaincleave recast.
     /// </summary>
@@ -398,6 +277,8 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public int EffectiveDefenseLevel(Unit caster) =>
+            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -426,7 +307,7 @@ namespace Fbt.Core
 
             float travelDist = Math.Clamp((float)dist, 1f, DashDistance);
             float speed = travelDist / Math.Max(0.01f, DashDuration);
-            int shieldLevel = Simulation.BoostCombatLevel(caster, DefenseLevel);
+            int shieldLevel = EffectiveDefenseLevel(caster);
             sim.ApplyDefense(caster, caster, shieldLevel, DashDuration, DefenseAngle, ParryKind.None, source: this);
 
             var dp = new DashParams

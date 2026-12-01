@@ -22,6 +22,7 @@ namespace Fbt.View
             "particles/main/emoji/bo_sinn.vpcf",
             "particles/main/vfx/vfx_hit_red.vpcf",
             "particles/main/items/strashilka/strashilka_realnostrashno.vpcf",
+            AbilityVisual.VespaBleedMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -43,6 +44,7 @@ namespace Fbt.View
         {
             ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
             ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
+            ItemId.VespaRelic => LoadIcon("Hud/item_vespa_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") is var g && g != null ? g : LoadIcon("Hud/grail_anti_magic"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
@@ -65,6 +67,7 @@ namespace Fbt.View
         {
             ItemId.IkkiRelic => "Реликвия Икки",
             ItemId.ZenitsuRelic => "Реликвия Зеницу",
+            ItemId.VespaRelic => "Distortion detective",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.HolyGrailAntiStun => "Осколок анти-магии",
             ItemId.PigBrick => "Свиной кирпич (цель)",
@@ -91,6 +94,8 @@ namespace Fbt.View
                     return $"Открывает комбо Итто Шура (G) и Последний рывок (F-F). Шура (F) длится {ItemCatalog.IkkiRelicDuration:0} с и даёт +{ItemCatalog.IkkiRelicBonusAgility:0} ловкости. Не передаётся.";
                 case ItemId.ZenitsuRelic:
                     return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
+                case ItemId.VespaRelic:
+                    return $"Открывает комбо (в разработке). Во время Lightning Fast (F) позволяет свободно пробегать сквозь стены, здания и возвышенности. Превращает Тремор в Tremor - Hemorrhage: все навыки вместе с ним накладывают Кровотечение на {ItemCatalog.VespaRelicBleedDuration:0.#} с (обновляется, до {ItemCatalog.VespaRelicBleedMaxStacks} стаков) — каждый нажатый целью навык наносит {ItemCatalog.VespaRelicBleedAgiMultiplier:0.##} × ЛОВ × стаки маг. урона и снижает счётчик на {ItemCatalog.VespaRelicBleedStackDecay}. При Tremor Burst накладывает доп. Кровотечение, равное половине взорванного Тремора. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;

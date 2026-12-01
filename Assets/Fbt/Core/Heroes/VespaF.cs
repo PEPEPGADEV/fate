@@ -7,10 +7,11 @@ namespace Fbt.Core
     /// <summary>
     /// Vespa F (vespa_f — Lightning Fast): 1.0s castpoint (static pose), 20s cooldown.
     /// Grants a 3s non-dispellable speed surge locked at 1500 move speed (immune to slows).
-    /// Every 400 units traveled grants +1 Lightning Fast stack (max 5). Coming within 100 units of
-    /// an enemy with at least 3 stacks consumes all stacks (ending the speed buff) and performs one
-    /// ultra-fast LVL 3 piercing slash dash through the target per stack (with a brief 0.1s stand-and-turn
-    /// pause between consecutive dashes), dealing 1.5x AGI + 1 Tremor to every enemy along each narrow line.
+    /// Every 400 units traveled grants +1 Lightning Fast stack (max 5). Coming within 175 units of
+    /// an enemy with at least 3 stacks (after movement or after finishing a skill/dash) consumes all
+    /// stacks (ending the speed buff) and performs one ultra-fast LVL 2 piercing slash dash through
+    /// the target per stack (with a brief 0.1s stand-and-turn pause between consecutive dashes),
+    /// dealing 1.5x AGI + 1 Tremor to every enemy along each narrow line.
     /// </summary>
     public sealed class VespaF : Ability
     {
@@ -18,13 +19,13 @@ namespace Fbt.Core
         const float PassOvershoot = 360f;
         const float OrbitalOffsetRatio = 0.28f;
 
-        public int CombatLevel { get; set; } = 3;
+        public int CombatLevel { get; set; } = 2;
         public float BuffDuration { get; private set; } = 3f;
         public float FixedMoveSpeed { get; private set; } = 1500f;
         public float DistancePerStack { get; private set; } = 400f;
         public int MaxStacks { get; private set; } = 5;
         public int MinTriggerStacks { get; private set; } = 3;
-        public float TriggerRadius { get; private set; } = 100f;
+        public float TriggerRadius { get; private set; } = 175f;
         public float StandResetTime { get; private set; } = 0.5f;
         public float DashDistance { get; private set; } = 700f;
         public float DashSpeed { get; private set; } = 8400f;
@@ -37,6 +38,7 @@ namespace Fbt.Core
 
         public float BuffRemaining { get; private set; }
         public int Stacks { get; private set; }
+        public int BlinkChargesRemaining { get; private set; }
         public float DistanceAccum { get; private set; }
         public float StandTime { get; private set; }
         public bool WasMoving { get; private set; }
@@ -50,6 +52,7 @@ namespace Fbt.Core
         public int PassIndex { get; private set; }
         public float PassPauseRemaining { get; private set; }
         public int FlurryTargetId { get; private set; } = -1;
+        Vector2 flurryTargetPos;
         public Vector2 LastPassStart { get; private set; }
         public Vector2 LastPassDir { get; private set; }
         public long LastPassTick { get; private set; } = -1;
@@ -61,6 +64,9 @@ namespace Fbt.Core
 
         public bool BuffActive => BuffRemaining > 1e-4f;
         public bool FlurryActive => RemainingPasses > 0 || FlurryTargetId >= 0 || PassPauseRemaining > 1e-4f;
+        public bool HasFreePathing(Unit caster) =>
+            BuffActive && caster != null && caster.HasItem(ItemId.VespaRelic);
+        public bool CanBlink(Unit caster) => false;
 
         public static VespaF Of(Unit unit)
         {
@@ -78,7 +84,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaF
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 3f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 1f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
                 BuffDuration = Kv1.Float(values, "buff_duration", 3f),
@@ -86,7 +92,7 @@ namespace Fbt.Core
                 DistancePerStack = Kv1.Float(values, "distance_per_stack", 400f),
                 MaxStacks = Math.Max(1, (int)Kv1.Float(values, "max_stacks", 5f)),
                 MinTriggerStacks = Math.Max(1, (int)Kv1.Float(values, "min_trigger_stacks", 3f)),
-                TriggerRadius = Kv1.Float(values, "trigger_radius", 100f),
+                TriggerRadius = Kv1.Float(values, "trigger_radius", 175f),
                 StandResetTime = Kv1.Float(values, "stand_reset_time", 0.5f),
                 DashDistance = Kv1.Float(values, "dash_distance", 700f),
                 DashSpeed = Kv1.Float(values, "dash_speed", 8400f),
@@ -122,6 +128,7 @@ namespace Fbt.Core
         {
             BuffRemaining = BuffDuration;
             Stacks = 0;
+            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;
@@ -134,6 +141,7 @@ namespace Fbt.Core
             PassIndex = 0;
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
+            flurryTargetPos = default;
 
             if (sim.IsAuthority)
             {
@@ -154,13 +162,29 @@ namespace Fbt.Core
         {
             if (!BuffActive) return;
 
+            bool wasFreePathing = HasFreePathing(caster);
             BuffRemaining -= dt;
             if (BuffRemaining <= 1e-4f || !caster.IsAlive)
             {
                 ClearBuff(caster);
+                if (wasFreePathing && caster.IsAlive)
+                    sim.SettleAfterFreePathing(caster);
                 return;
             }
 
+            var mod = LightningFastModifier.Of(caster);
+            if (mod != null)
+            {
+                mod.Stacks = Stacks;
+                mod.Remaining = BuffRemaining;
+            }
+        }
+
+        internal override void FollowAfterDashes(Simulation sim, Unit caster)
+        {
+            if (!BuffActive || !caster.IsAlive) return;
+
+            float dt = Simulation.TickDt * caster.TimeScale;
             var prevPos = HasLastPos ? LastPos : caster.Position;
             bool teleported = caster.LastTeleportTick >= 0
                 && (caster.LastTeleportTick == sim.Tick || caster.LastTeleportTick == sim.Tick - 1);
@@ -205,7 +229,8 @@ namespace Fbt.Core
                 mod.Remaining = BuffRemaining;
             }
 
-            // Trigger flurry when within 100 units of an enemy with >= 3 stacks.
+            // Trigger flurry immediately after walking OR finishing any skill/dash (Q/Q2/W/E/E2/T)
+            // whenever an enemy is within TriggerRadius with >= MinTriggerStacks.
             if (Stacks >= MinTriggerStacks && !caster.IsStunned && caster.Casting == null && caster.Dash == null
                 && !caster.HasActionBlocker && !caster.IsHiddenByItem)
             {
@@ -230,6 +255,7 @@ namespace Fbt.Core
                     RemainingPasses = Stacks;
                     PassIndex = 0;
                     FlurryTargetId = closest.Id;
+                    flurryTargetPos = sim.SeenPosition(caster, closest);
                     ClearBuff(caster);
                     LaunchNextPass(sim, caster);
                 }
@@ -263,9 +289,22 @@ namespace Fbt.Core
         {
             var target = sim.GetUnit(FlurryTargetId);
             passDist = DashDistance;
+            bool hasTargetPos = false;
+            Vector2 targetPos = default;
             if (target != null && target.IsAlive)
             {
-                var targetPos = sim.SeenPosition(caster, target);
+                targetPos = sim.SeenPosition(caster, target);
+                flurryTargetPos = targetPos;
+                hasTargetPos = true;
+            }
+            else if (FlurryTargetId >= 0)
+            {
+                targetPos = flurryTargetPos;
+                hasTargetPos = true;
+            }
+
+            if (hasTargetPos)
+            {
                 var fallback = PassIndex == 0
                     ? Simulation.SafeForward(caster)
                     : (LastPassDir.LengthSquared() > 1e-6f ? -LastPassDir : -Simulation.SafeForward(caster));
@@ -331,6 +370,8 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
+            if (target.Id == FlurryTargetId)
+                flurryTargetPos = target.Position;
             sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
         }
@@ -350,6 +391,7 @@ namespace Fbt.Core
                     if (target != null && sim.CanHitEnemy(caster, target, isDirect: false))
                     {
                         var seen = sim.SeenPosition(caster, target);
+                        flurryTargetPos = target.Position;
                         float maxRange = DashDistance + HitRadius;
                         if (Vector2.DistanceSquared(caster.Position, seen) <= maxRange * maxRange)
                         {
@@ -364,6 +406,12 @@ namespace Fbt.Core
                                 LastFinisherPos = target.Position;
                             }
                         }
+                    }
+                    else if (FlurryTargetId >= 0)
+                    {
+                        LastFinisherTick = sim.Tick;
+                        LastFinisherTargetId = -1;
+                        LastFinisherPos = flurryTargetPos;
                     }
                 }
                 CancelFlurry();
@@ -380,10 +428,25 @@ namespace Fbt.Core
             LaunchNextPass(sim, caster);
         }
 
+        internal bool TryBlink(Simulation sim, Unit caster, Vector2 point)
+        {
+            if (!CanBlink(caster) || !Simulation.TryDirection(caster.Position, point, out var direction, out double distance))
+                return false;
+            sim.DisplaceUnit(caster);
+            sim.RecordBlink(caster, caster.Position);
+            var dest = caster.Position + direction * (float)Math.Min(distance, ItemCatalog.VespaRelicFBlinkRange);
+            caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, dest));
+            caster.MoveTarget = null;
+            Simulation.Face(caster, direction, instant: true);
+            BlinkChargesRemaining--;
+            return true;
+        }
+
         void ClearBuff(Unit caster)
         {
             BuffRemaining = 0f;
             Stacks = 0;
+            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;
@@ -401,6 +464,7 @@ namespace Fbt.Core
             PassIndex = 0;
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
+            flurryTargetPos = default;
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => CancelFlurry();
@@ -425,13 +489,14 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFlurry();
 
         internal override bool HasSnapshotState =>
-            BuffActive || Stacks > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
+            BuffActive || Stacks > 0 || BlinkChargesRemaining > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
             || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(BuffRemaining);
             w.Write(Stacks);
+            w.Write(BlinkChargesRemaining);
             w.Write(DistanceAccum);
             w.Write(StandTime);
             byte flags = (byte)((WasMoving ? 1 : 0) | (HasMovedOnce ? 2 : 0) | (HasLastPos ? 4 : 0));
@@ -444,6 +509,8 @@ namespace Fbt.Core
             w.Write(PassIndex);
             w.Write(PassPauseRemaining);
             w.Write(FlurryTargetId);
+            w.Write(flurryTargetPos.X);
+            w.Write(flurryTargetPos.Y);
             w.Write(LastPassStart.X);
             w.Write(LastPassStart.Y);
             w.Write(LastPassDir.X);
@@ -462,6 +529,7 @@ namespace Fbt.Core
         {
             BuffRemaining = r.ReadSingle();
             Stacks = r.ReadInt32();
+            BlinkChargesRemaining = r.ReadInt32();
             DistanceAccum = r.ReadSingle();
             StandTime = r.ReadSingle();
             byte flags = r.ReadByte();
@@ -475,6 +543,7 @@ namespace Fbt.Core
             PassIndex = r.ReadInt32();
             PassPauseRemaining = r.ReadSingle();
             FlurryTargetId = r.ReadInt32();
+            flurryTargetPos = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassStart = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassDir = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassTick = r.ReadInt64();
@@ -485,6 +554,7 @@ namespace Fbt.Core
             LastFinisherPos = new Vector2(r.ReadSingle(), r.ReadSingle());
 
             if (!(BuffRemaining >= 0f && BuffRemaining <= 60f) || Stacks < 0 || Stacks > 20
+                || BlinkChargesRemaining < 0 || BlinkChargesRemaining > 10
                 || !(DistanceAccum >= 0f && DistanceAccum <= 10000f)
                 || !(StandTime >= 0f && StandTime <= 60f)
                 || !Simulation.IsFinite(LastPos)
@@ -492,6 +562,7 @@ namespace Fbt.Core
                 || RemainingPasses < 0 || RemainingPasses > 20 || PassIndex < 0 || PassIndex > 20
                 || !(PassPauseRemaining >= 0f && PassPauseRemaining <= 10f)
                 || FlurryTargetId < -1 || (FlurryTargetId >= 0 && sim.GetUnit(FlurryTargetId) == null)
+                || !Simulation.IsFinite(flurryTargetPos)
                 || !Simulation.IsFinite(LastPassStart) || !Simulation.IsFinite(LastPassDir)
                 || LastPassTick < -1 || LastPassTick > sim.Tick
                 || LastMoveBurstTick < -1 || LastMoveBurstTick > sim.Tick
@@ -506,6 +577,7 @@ namespace Fbt.Core
         {
             BuffRemaining = 0f;
             Stacks = 0;
+            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;
@@ -518,6 +590,7 @@ namespace Fbt.Core
             PassIndex = 0;
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
+            flurryTargetPos = default;
             LastPassStart = default;
             LastPassDir = default;
             LastPassTick = -1;

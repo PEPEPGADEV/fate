@@ -3,7 +3,7 @@
 	//=================================================================================================================
 	// HERO: Vespa Crabro
 	// Q = Chaincleave / Double Chaincleave, W = High Speed Movement (4 charges), E = Flashburst Blade / Yellow Apic Stinger,
-	// D = The Yellow Harpoon (passive Tremor / Tremor Burst), T = Harpoon Impalement
+	// D = The Yellow Harpoon (passive Tremor / Tremor Burst), R = Harpoon Impalement
 	//=================================================================================================================
 	"npc_dota_hero_vespa_template"
 	{

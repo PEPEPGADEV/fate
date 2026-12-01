@@ -23,6 +23,8 @@ namespace Fbt.View
             public Label MarkPill, StatusPill;
             public VisualElement TremorPill, TremorIcon;
             public Label TremorLabel;
+            public VisualElement BleedPill, BleedIcon;
+            public Label BleedLabel;
             public VisualElement HeaderRow;
             public Label NameLabel, HpText;
             public VisualElement StunTrack, StunFill;
@@ -45,6 +47,8 @@ namespace Fbt.View
             public int ShownDefLevel = -1;
             public int ShownTremorStacks = -1;
             public Texture2D ShownTremorIcon;
+            public int ShownBleedStacks = -1;
+            public Texture2D ShownBleedIcon;
             public int TeamStyle = -1;
             public int KindStyle = -1;
             public int StatusStyle;
@@ -176,6 +180,7 @@ namespace Fbt.View
             bar.HasLastHp = false;
             bar.PeakStun = 0f;
             bar.ShownTremorStacks = -1;
+            bar.ShownBleedStacks = -1;
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             bar.Root.style.display = DisplayStyle.None;
         }
@@ -323,7 +328,7 @@ namespace Fbt.View
             int tremorStacks = tremor != null && tremor.Stacks > 0 ? tremor.Stacks : 0;
             if (tremorStacks > 0)
             {
-                var tremorIcon = AbilityVisual.VespaTremorIcon;
+                var tremorIcon = AbilityVisual.VespaTremorIconFor(tremor);
                 if (bar.ShownTremorIcon != tremorIcon)
                 {
                     bar.ShownTremorIcon = tremorIcon;
@@ -345,7 +350,34 @@ namespace Fbt.View
                 bar.TremorPill.style.display = DisplayStyle.None;
             }
 
-            bar.BadgesRow.style.display = hasMark || statusKind != 0 || tremorStacks > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            var bleed = VespaBleedModifier.Of(unit);
+            int bleedStacks = bleed != null && bleed.Stacks > 0 ? bleed.Stacks : 0;
+            if (bleedStacks > 0)
+            {
+                var bleedIcon = AbilityVisual.VespaBleedIcon;
+                if (bar.ShownBleedIcon != bleedIcon)
+                {
+                    bar.ShownBleedIcon = bleedIcon;
+                    bar.BleedIcon.style.backgroundImage = bleedIcon != null
+                        ? new StyleBackground(bleedIcon)
+                        : new StyleBackground(StyleKeyword.None);
+                    bar.BleedIcon.style.display = bleedIcon != null ? DisplayStyle.Flex : DisplayStyle.None;
+                }
+                if (bar.ShownBleedStacks != bleedStacks)
+                {
+                    bar.ShownBleedStacks = bleedStacks;
+                    bar.BleedLabel.text = bleedStacks.ToString();
+                }
+                bar.BleedPill.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                bar.ShownBleedStacks = 0;
+                bar.BleedPill.style.display = DisplayStyle.None;
+            }
+
+            bar.BadgesRow.style.display = hasMark || statusKind != 0 || tremorStacks > 0 || bleedStacks > 0
+                ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         static bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
@@ -663,9 +695,20 @@ namespace Fbt.View
             tremorLabel.AddToClassList("world-tremor-count");
             tremorPill.Add(tremorIcon);
             tremorPill.Add(tremorLabel);
+            var bleedPill = new VisualElement { pickingMode = PickingMode.Ignore };
+            bleedPill.AddToClassList("world-pill");
+            bleedPill.AddToClassList("world-bleed");
+            bleedPill.style.display = DisplayStyle.None;
+            var bleedIcon = new VisualElement { pickingMode = PickingMode.Ignore };
+            bleedIcon.AddToClassList("world-bleed-icon");
+            var bleedLabel = new Label { pickingMode = PickingMode.Ignore };
+            bleedLabel.AddToClassList("world-bleed-count");
+            bleedPill.Add(bleedIcon);
+            bleedPill.Add(bleedLabel);
             badges.Add(mark);
             badges.Add(status);
             badges.Add(tremorPill);
+            badges.Add(bleedPill);
             badges.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -713,6 +756,9 @@ namespace Fbt.View
                 TremorPill = tremorPill,
                 TremorIcon = tremorIcon,
                 TremorLabel = tremorLabel,
+                BleedPill = bleedPill,
+                BleedIcon = bleedIcon,
+                BleedLabel = bleedLabel,
                 HeaderRow = header,
                 NameLabel = nameLbl,
                 HpText = hpText,
