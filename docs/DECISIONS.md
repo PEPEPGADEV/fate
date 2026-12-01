@@ -412,6 +412,24 @@ entry. Read before re-opening a settled question.
   IL2CPP Release build (`ProjectSettings/EditorBuildSettings.asset`,
   `ProjectSettings/ProjectSettings.asset`, `Assets/link.xml` preserving
   `ScriptableRenderer.rendererFeatures`).
+- 2026-12-01 — Talent Tree scaffold (`Assets/Fbt/Core/Match/Talents.cs`, `TalentTier`,
+  `TalentNodeDef`, `TalentCatalog`, `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`,
+  `Simulation.ResetTalents`, `MatchActionKind.UnlockTalent`, `GameNet.RequestUnlockTalent`,
+  `TalentTreePanel`, `TalentVisual`, `TalentTests`, `TalentPresentationTests`):
+  - **Topology & progression**: data-driven 14-node symmetric bottom-up binary skill tree
+    (`8` White small bonuses -> `4` Yellow skill-mechanic upgrades -> `2` Red major capstone
+    reworks) where each non-root node unlocks once at least one connected parent node is learned
+    (`TalentCatalog.ArePrerequisitesMet`) and costs `1` unit of its matching tier currency
+    (`Unit.WhiteTalentCurrency`, `Unit.YellowTalentCurrency`, `Unit.RedTalentCurrency`), with
+    no mutual exclusion and no gameplay effects yet (`shortcut:` add hero-specific definitions and
+    gameplay hooks when talent designs are finalized).
+  - **Networking & UI**: serialized in `SimulationState.Units.cs` behind a 1-byte talent flags
+    bitmask (`0` extra payload bytes when idle), unlocked via reliable `MatchActionBroadcast`,
+    cleared on `Simulation.Rematch` / fresh match reset while persisting across rounds, and
+    presented via a hero-agnostic `ChamferFrame` + `Painter2D` modal (`TalentTreePanel`) opened
+    from `HeroPanel` (with F10 sandbox currency/reset buttons in `MatchMenu` kept clickable while
+    the tree is open). (Rejected: hardcoding tree layout in View or adding unrequested hotkey/mutual
+    exclusion before talent mechanics exist.)
 
 ## Networking
 
@@ -755,3 +773,14 @@ entry. Read before re-opening a settled question.
     SRP-Batcher compatible via cached shared materials. (Rejected: DepthOnly
     passes on Fuyuki opaque map shaders while URP Depth Priming is off, which
     would double opaque draws vs hardware depth copy.)
+- 2026-12-01 — Two-sided hero materials (`Assets/Fbt/View/Resources/HeroLitTwoSided.shader`,
+  `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `Assets/Fbt/View/HoverOutline.shader`,
+  `VmdlModel.TwoSidedMaterials`, `VmdlModelImporter`):
+  - Single-sided models keep URP/Lit default back-face culling; materials marked
+    two-sided in `.fbtmodel.json` (WC3 MDX TwoSided exported by NeoDex) or `.vmat`
+    (F_RENDER_BACKFACES 1, e.g. Vespa) use `Assets/Fbt/View/Resources/HeroLitTwoSided.shader`
+    so backfaces and mirrored WC3 geosets flip their world normal instead of shading
+    pitch black under URP/Lit. `HeroTranslucent.shader` and `HoverOutline.shader`
+    Pass 2 / Pass 4 match two-sided culling and backface normal flipping.
+    (Rejected: setting `_Cull = 0` on stock URP/Lit alone, which omits VFACE normal
+    flipping and leaves mirrored cape halves dark.)

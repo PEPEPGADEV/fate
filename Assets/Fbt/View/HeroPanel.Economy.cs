@@ -46,6 +46,18 @@ namespace Fbt.View
                     HideTooltip();
                 };
             }
+            talentToggleBtn = root.Q<Button>("talent-toggle-btn");
+            if (talentToggleBtn != null)
+            {
+                talentToggleBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    shopOpen = false;
+                    grailOpen = false;
+                    HideTooltip();
+                    this.toggleTalentTree?.Invoke();
+                };
+            }
             blackMarketBtn = root.Q<Button>("black-market-btn");
             if (blackMarketBtn != null)
             {
@@ -385,6 +397,7 @@ namespace Fbt.View
             {
                 economyCard.style.display = DisplayStyle.None;
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
+                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
                 if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
                 if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
@@ -408,6 +421,7 @@ namespace Fbt.View
                 if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.None;
                 if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.None;
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
+                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
                 if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
                 if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
                 if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
@@ -419,6 +433,7 @@ namespace Fbt.View
                 if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.Flex;
                 if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.Flex;
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
+                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.Flex;
 
                 if (hero.Gold != shownGold)
                 {
@@ -535,7 +550,7 @@ namespace Fbt.View
             {
                 shownGrailShards = hero.GrailShards;
                 if (grailToggleBtn != null)
-                    grailToggleBtn.text = hero.GrailShards > 0 ? $"Святой Грааль · {hero.GrailShards}" : "Святой Грааль";
+                    grailToggleBtn.text = hero.GrailShards > 0 ? $"Грааль · {hero.GrailShards}" : "Грааль";
                 if (grailShardsLabel != null)
                     grailShardsLabel.text = $"осколки: {hero.GrailShards}";
             }
@@ -543,6 +558,20 @@ namespace Fbt.View
             {
                 grailToggleBtn.EnableInClassList("highlight", hero.GrailShards > 0);
                 grailToggleBtn.EnableInClassList("open", grailOpen);
+            }
+
+            if (talentToggleBtn != null)
+            {
+                int totalTalentCurrency = hero.TotalTalentCurrency;
+                bool talentUnlockable = TalentCatalog.HasAnyUnlockable(hero);
+                if (totalTalentCurrency != shownTalentCurrency || talentUnlockable != shownTalentUnlockable)
+                {
+                    shownTalentCurrency = totalTalentCurrency;
+                    shownTalentUnlockable = talentUnlockable;
+                    talentToggleBtn.text = totalTalentCurrency > 0 ? $"Таланты · {totalTalentCurrency}" : "Таланты";
+                    talentToggleBtn.EnableInClassList("highlight", talentUnlockable);
+                }
+                talentToggleBtn.EnableInClassList("open", isTalentTreeOpen?.Invoke() == true);
             }
 
             if (holyGrailBoard != null)

@@ -71,7 +71,7 @@ namespace Fbt.View
         readonly List<ScoreRowView> team0Rows = new List<ScoreRowView>(4);
         readonly List<ScoreRowView> team1Rows = new List<ScoreRowView>(4);
 
-        bool pinnedOpen, holdOpen;
+        bool pinnedOpen, holdOpen, minimalHud;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
@@ -82,6 +82,7 @@ namespace Fbt.View
         int shownDummyHits = -1, shownDummyDmg = -1, shownDummyLast = -1, shownDummyDps = -1;
 
         public bool IsOpen => pinnedOpen || holdOpen;
+        public void SetMinimalHud(bool minimal) => minimalHud = minimal;
 
         public ScoreboardPanel(VisualElement root, GameNet net)
         {
@@ -235,9 +236,9 @@ namespace Fbt.View
 
             float matchDt = world.Paused ? 0f : dt;
             UpdateBanners(world, matchDt, lobbyBlocking);
-            UpdateKillFeed(world, remote, matchDt, lobbyBlocking);
+            UpdateKillFeed(world, remote, matchDt, lobbyBlocking || minimalHud);
             UpdatePauseOverlay(world, lobbyBlocking);
-            UpdateDummyCard(world, lobbyBlocking);
+            UpdateDummyCard(world, lobbyBlocking || minimalHud);
             UpdateFogCacheAndScoreboard(world, remote, own);
         }
 

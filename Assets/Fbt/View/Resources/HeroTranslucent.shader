@@ -88,7 +88,7 @@ Shader "Fbt/HeroTranslucent"
                 return output;
             }
 
-            half4 Frag(Varyings input) : SV_Target
+            half4 Frag(Varyings input, FRONT_FACE_TYPE frontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -96,6 +96,7 @@ Shader "Fbt/HeroTranslucent"
                 half3 baseRgb = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
                 half3 tint = (half3)UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
                 half alpha = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha));
+                float3 sidedNormal = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
 
                 SurfaceData surfaceData = (SurfaceData)0;
                 surfaceData.albedo = baseRgb * tint;
@@ -109,7 +110,7 @@ Shader "Fbt/HeroTranslucent"
 
                 InputData inputData = (InputData)0;
                 inputData.positionWS = input.positionWS;
-                inputData.normalWS = NormalizeNormalPerPixel(input.normalWS);
+                inputData.normalWS = NormalizeNormalPerPixel(sidedNormal);
                 inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);

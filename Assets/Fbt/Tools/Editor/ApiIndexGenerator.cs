@@ -30,6 +30,7 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Loadouts", Display = "Loadouts" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "HeroData", Display = "HeroData" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "ItemCatalog", Display = "ItemCatalog" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "TalentCatalog", Display = "TalentCatalog" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "RoundState", Display = "RoundState" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "BlackMarketState", Display = "BlackMarketState" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "TrainingDummyState", Display = "TrainingDummyState" },

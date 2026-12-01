@@ -141,7 +141,7 @@ Shader "Fbt/HoverOutline"
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
             ZTest Always
-            Cull Back
+            Cull Off
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -182,7 +182,7 @@ Shader "Fbt/HoverOutline"
                 return output;
             }
 
-            half4 FragStatus(VaryingsStatus input) : SV_Target
+            half4 FragStatus(VaryingsStatus input, FRONT_FACE_TYPE frontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 if (_HoverUseDepth > 0.5)
@@ -196,7 +196,7 @@ Shader "Fbt/HoverOutline"
                     #endif
                 }
 
-                float3 n = SafeNormalize(input.normalWS);
+                float3 n = SafeNormalize(IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS));
                 float3 v = SafeNormalize(input.viewDirWS);
                 half rim = pow(1.0 - saturate(dot(n, v)), max(0.1, _StatusRimPower));
                 half rimFactor = saturate(rim * _StatusRimColor.a);
@@ -296,7 +296,7 @@ Shader "Fbt/HoverOutline"
             ColorMask 0
             ZWrite On
             ZTest LEqual
-            Cull Back
+            Cull Off
 
             HLSLPROGRAM
             #pragma target 3.5

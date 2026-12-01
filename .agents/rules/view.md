@@ -17,6 +17,8 @@ globs: "**/Assets/Fbt/View/**"
 - Runtime hero translucency uses `Assets/Fbt/View/Resources/HeroTranslucent.shader` (UniversalFragmentPBR)
   paired with whole-unit Pass 4 depth pre-pass in `HoverOutlineRenderFeature`; never fade live heroes
   with `Fbt/ParticleModel` (`SampleSH * 0.4` tint shift) or per-mesh depth pre-pass (double-alpha geoset seams).
+  Two-sided hero materials (`.fbtmodel.json` twoSided or `.vmat` F_RENDER_BACKFACES 1) use
+  `Assets/Fbt/View/Resources/HeroLitTwoSided.shader` so backfaces flip normals cleanly.
 - Local slow motion uses scaled time for snapshot arrival and remote interpolation. Feel is checked by the
   user in Multiplayer Play Mode with Latency Simulator; give a short checklist.
 - Animated particle attachments update in `VfxPlayer` LateUpdate before simulation; reading sword bones in

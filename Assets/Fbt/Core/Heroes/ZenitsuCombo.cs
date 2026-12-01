@@ -96,6 +96,7 @@ namespace Fbt.Core
         }
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => InFlight && slotAbilityIndex != 0;
+        public override bool HidesHud(Unit caster) => InFlight;
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
             if (InFlight)
@@ -470,6 +471,16 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Owner.Ready && caster.IsAlive && !caster.IsStunned && caster.LockRemaining <= 0f && ZenitsuD.Of(caster)?.Finishing != true;
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (Owner.InFlight && Owner.FlightDuration > 0f)
+            {
+                remainingSeconds = Math.Max(0f, Owner.ChargeRemaining);
+                return Math.Clamp(remainingSeconds / Owner.FlightDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
         internal override bool IsDirectOnlyActive(Unit caster) =>
             caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)

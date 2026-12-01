@@ -14,10 +14,24 @@ MOBA HUD (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`
 F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json`/`.vmdl` FBX import
 (`VmdlModelImporter`), Source 2 `.vpcf` & classic WC3 `.mdx` VFX (`VfxPlayer`, `MdxInstance`, `Wc3RibbonStrip.cs`,
 `Wc3MdxImporter`), Windows delta launcher (`ReleasePublisherWindow`, `Tools/Launcher/publish-release.ps1`),
-and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 813/813 green).
+and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 821/821 green).
 
 ## Last session (2026-12-01)
 
+- Talent tree scaffold (`Talents.cs`, `TalentTier`, `TalentNodeDef`, `TalentCatalog`,
+  `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`,
+  `MatchActionKind.UnlockTalent`, `GameNet.RequestUnlockTalent`, `TalentTreePanel`, `TalentVisual`,
+  `TalentTests`, `TalentPresentationTests`): 14-node bottom-up binary skill tree (8 White -> 4 Yellow
+  -> 2 Red) with three separate tier currencies, compact snapshot sync, HUD button & procedural
+  `Painter2D` modal, and F10 sandbox currency/reset controls (no gameplay effects yet).
+- Zenitsu combo minimal HUD (`Ability.HidesHud`, `Simulation.HidesHud`, `ZenitsuCombo`,
+  `ZenitsuComboDash.ActiveWindowFraction`, `GameHud`, `HeroPanel`, `MatchMenu`, `ScoreboardPanel`,
+  `GameHud.uss`): during combo flight (`ZenitsuCombo.InFlight`), hides all HUD chrome except the
+  centered Q button (with radial charge ring) and restores everything on combo end.
+- Two-sided hero PBR shading (`Assets/Fbt/View/Resources/HeroLitTwoSided.shader`, `VmdlModel.TwoSidedMaterials`,
+  `VmdlModelImporter`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `Assets/Fbt/View/HoverOutline.shader`):
+  respects `twoSided` from `.fbtmodel.json` (NeoDex `Export to Unity?`) and `F_RENDER_BACKFACES 1` from `.vmat`
+  (Vespa) with backface normal flipping; verified on `Assets/Art/Heroes/li_shuwen/li_shuwen.fbx` and `vespa.fbx`.
 - Unified WC3 ribbon architecture (`Wc3RibbonStrip.cs`, `Wc3RibbonTrail`, `MdxInstance.Emitters.cs`, `VfxPlayer.Wc3.cs`,
   `UnitViews.Ikki.cs`): merged `Wc3RibbonTrail` & `MdxInstance` ribbons onto one core with sliding tail cutoff (incl. sole-segment
   live head), live-head commit, teleport/`MdxInstance.BreakRibbons` breaks (incl. Ikki F hand ribbons), stationary pause anchors,

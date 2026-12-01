@@ -111,8 +111,86 @@ namespace Fbt.View.Tests
             Assert.IsTrue(simCombo.IsSlotVisible(zCombo, 0));
             Assert.IsFalse(simCombo.IsSlotVisible(zCombo, 2));
             Assert.IsFalse(simCombo.IsSlotVisible(zCombo, 9));
+            Assert.IsTrue(simCombo.HidesHud(zCombo));
+            var comboQ = simCombo.ActiveForm(zCombo, 0);
+            Assert.Greater(comboQ.ActiveWindowFraction(simCombo, zCombo, out float flightRem), 0.5f);
+            Assert.Greater(flightRem, 15f);
             Assert.IsTrue(simCombo.TryGetResourceBar(zCombo, out var flightBar));
             Assert.AreEqual(ResourceBarStyle.ComboFlight, flightBar.Style);
+        }
+
+        [Test]
+        public void HeroPanel_ZenitsuComboFlightHidesHudChromeLeavingOnlyQButton()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+            var panel = new HeroPanel(root);
+
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
+            sim.SpawnMaster(zen, Loadouts.Rin);
+
+            var deck = root.Q("deck");
+            var portraitCol = root.Q(className: "portrait-col");
+            var statsCol = root.Q(className: "stats-col");
+            var healthTrack = root.Q("health-track");
+            var resourceBar = root.Q("resource-bar");
+            var buffBar = root.Q("buff-bar");
+            var masterCard = root.Q("master-card");
+            var bottomRight = root.Q(className: "bottom-right");
+            var abilities = root.Q(className: "abilities");
+            var comboCol = root.Q("combo-col");
+
+            // Normal state: full HUD visible.
+            panel.Update(sim, zen, zen);
+            Assert.IsFalse(sim.HidesHud(zen));
+            Assert.IsFalse(deck.ClassListContains("minimal-hud"));
+            Assert.AreEqual(PickingMode.Position, deck.pickingMode);
+            Assert.AreEqual(DisplayStyle.Flex, portraitCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, statsCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, healthTrack.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, masterCard.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, bottomRight.style.display.value);
+
+            // Start combo and advance past charge/overcharge/cinematic into flight.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(9, new Vector2(400f, 0f))));
+            Run(sim, 3.1);
+            panel.Update(sim, zen, zen);
+            Assert.IsFalse(sim.HidesHud(zen), "Overcharge keeps HUD visible before flight begins.");
+
+            Run(sim, 5.0);
+            Assert.IsTrue(sim.HidesHud(zen));
+            panel.Update(sim, zen, zen);
+            Assert.IsTrue(deck.ClassListContains("minimal-hud"));
+            Assert.AreEqual(PickingMode.Ignore, deck.pickingMode);
+            Assert.AreEqual(DisplayStyle.None, portraitCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, statsCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, healthTrack.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, resourceBar.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, buffBar.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, masterCard.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, bottomRight.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, comboCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, abilities[0].style.display.value, "Q button must stay visible during combo flight.");
+            for (int i = 1; i < abilities.childCount; i++)
+                Assert.AreEqual(DisplayStyle.None, abilities[i].style.display.value, $"Non-Q slot {i} must be hidden during combo flight.");
+
+            // After flight expires, full HUD restores cleanly.
+            Run(sim, 31.0);
+            Assert.IsFalse(sim.HidesHud(zen));
+            panel.Update(sim, zen, zen);
+            Assert.IsFalse(deck.ClassListContains("minimal-hud"));
+            Assert.AreEqual(PickingMode.Position, deck.pickingMode);
+            Assert.AreEqual(DisplayStyle.Flex, portraitCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, statsCol.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, healthTrack.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, buffBar.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, masterCard.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, bottomRight.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, comboCol.style.display.value);
+            for (int i = 0; i < abilities.childCount; i++)
+                Assert.AreEqual(DisplayStyle.Flex, abilities[i].style.display.value);
         }
 
         [Test]
@@ -334,6 +412,9 @@ namespace Fbt.View.Tests
             var heroTransShader = Resources.Load<Shader>("HeroTranslucent") ?? Shader.Find("Fbt/HeroTranslucent");
             Assert.IsNotNull(heroTransShader, "Missing Fbt/HeroTranslucent shader in Resources.");
             Assert.IsTrue(heroTransShader.isSupported, "Fbt/HeroTranslucent shader failed to compile.");
+            var heroTwoSidedShader = Resources.Load<Shader>("HeroLitTwoSided") ?? Shader.Find("Fbt/HeroLitTwoSided");
+            Assert.IsNotNull(heroTwoSidedShader, "Missing Fbt/HeroLitTwoSided shader in Resources.");
+            Assert.IsTrue(heroTwoSidedShader.isSupported, "Fbt/HeroLitTwoSided shader failed to compile.");
             var ringShader = Resources.Load<Shader>("SelectionRing") ?? Shader.Find("Fbt/SelectionRing");
             Assert.IsNotNull(ringShader, "Missing Fbt/SelectionRing shader in Resources.");
             Assert.IsTrue(ringShader.isSupported, "Fbt/SelectionRing shader failed to compile.");

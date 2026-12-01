@@ -201,6 +201,7 @@ namespace Fbt.Core
         public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
         public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
         public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;
+        public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Simulation.CanAct(caster) && IsReady && CanCast(sim, caster);
         public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)

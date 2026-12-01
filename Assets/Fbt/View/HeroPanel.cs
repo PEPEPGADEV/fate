@@ -67,8 +67,9 @@ namespace Fbt.View
 
         readonly PlayerInput playerInput;
         readonly GameNet net;
-        readonly Action toggleBlackMarket;
-        readonly VisualElement hudRoot, deck, abilities, buffBar, portrait;
+        readonly Action toggleBlackMarket, toggleTalentTree;
+        readonly Func<bool> isTalentTreeOpen;
+        readonly VisualElement hudRoot, deck, abilities, buffBar, portrait, portraitCol, statsCol, centerColumn, healthTrack, bottomRight;
         readonly ChamferFrame deckFrame, masterFrame;
         readonly VisualElement statusBar, statusFill;
         readonly GradientBar healthBar, resourceBar, masterHpBar;
@@ -82,7 +83,7 @@ namespace Fbt.View
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
         readonly VisualElement[] baseShopCards = new VisualElement[ItemCatalog.BaseShopItems.Length];
-        Button stashTransferBtn, shopToggleBtn, grailToggleBtn, blackMarketBtn, buyRelicBtn;
+        Button stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
         Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         readonly VisualElement tooltip, tooltipMeta;
         readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, castToast;
@@ -113,11 +114,11 @@ namespace Fbt.View
         bool draggingItem;
         Vector2 dragStartPanel;
         bool shopOpen, grailOpen;
-        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1;
+        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1;
         int shownStatusKind = -1, shownStatusTenths = -1;
         string shownCardLoadout, shownComboStatus;
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
-        bool shownBmOpen;
+        bool shownBmOpen, shownTalentUnlockable;
         string shownShopZone, shownRelicLoadout, masterSlotsLoadout;
 
         string loadout;
@@ -146,19 +147,27 @@ namespace Fbt.View
         Texture2D shownCardPortrait;
         string shownCardState;
         bool lastCardInMaster;
+        bool shownMinimalHud;
         float toastUntil;
         float nextTooltipRefresh;
 
-        public HeroPanel(VisualElement root, PlayerInput playerInput = null, GameNet net = null, Action toggleBlackMarket = null)
+        public HeroPanel(VisualElement root, PlayerInput playerInput = null, GameNet net = null, Action toggleBlackMarket = null, Action toggleTalentTree = null, Func<bool> isTalentTreeOpen = null)
         {
             this.playerInput = playerInput;
             this.net = net;
             this.toggleBlackMarket = toggleBlackMarket;
+            this.toggleTalentTree = toggleTalentTree;
+            this.isTalentTreeOpen = isTalentTreeOpen;
             hudRoot = root.Q("hud-root") ?? root;
             deck = root.Q("deck");
             abilities = root.Q(className: "abilities");
             buffBar = root.Q("buff-bar");
             portrait = root.Q("portrait-frame") ?? root.Q(className: "portrait");
+            portraitCol = root.Q(className: "portrait-col");
+            statsCol = root.Q(className: "stats-col");
+            centerColumn = root.Q(className: "center-column");
+            healthTrack = root.Q("health-track");
+            bottomRight = root.Q(className: "bottom-right");
             portraitBadge = root.Q<Label>("portrait-badge");
 
             deckFrame = ChamferFrame.Attach(deck, cut: 10f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
@@ -328,7 +337,8 @@ namespace Fbt.View
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = -1;
                 shownStatusKind = -1;
-                shownGold = shownGrailShards = -1;
+                shownGold = shownGrailShards = shownTalentCurrency = -1;
+                shownTalentUnlockable = false;
                 shownResTenths = shownResMaxTenths = -1;
                 shownAgi = shownStr = shownInt = shownSpd = shownMr = shownTurn = -1;
                 shownAgiBonus = shownStrBonus = shownIntBonus = -999;
@@ -356,6 +366,9 @@ namespace Fbt.View
             if (castToast != null && castToast.style.display == DisplayStyle.Flex && now >= toastUntil)
                 castToast.style.display = DisplayStyle.None;
 
+            bool minimalHud = !isInspecting && world != null && unit != null && world.HidesHud(unit);
+            ApplyMinimalHud(minimalHud);
+
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
             var heroForStats = isInspecting
                 ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
@@ -365,56 +378,59 @@ namespace Fbt.View
             bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
-            deck.EnableInClassList("unavailable", !isInspecting && unavailable);
+            deck.EnableInClassList("unavailable", !isInspecting && !minimalHud && unavailable);
             deck.EnableInClassList("dead", dead);
-            if (isInspecting)
+            if (!minimalHud)
             {
-                var accent = isEnemyInspect ? new Color(0.86f, 0.27f, 0.27f, 1f) : new Color(0.28f, 0.72f, 0.92f, 1f);
-                deckFrame?.SetColors(accent, new Color(accent.r, accent.g, accent.b, 0.75f));
-            }
-            else
-            {
-                deckFrame?.SetColors(
-                    isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
-                    isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
-            }
-
-            if (portraitBadge != null)
-            {
-                var relicUnit = heroForStats;
-                var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
-                bool hasRelic = relicId != ItemId.None && relicUnit != null
-                    && (isInspecting ? (heroStatsVisible ? relicUnit.HasItem(relicId) : seenInspectHasRelic) : relicUnit.HasItem(relicId));
-                string badge = isMaster ? "М"
-                    : unit != null && unit.Kind == UnitKind.Ward ? "В"
-                    : hasRelic ? "★"
-                    : isInspecting ? (isEnemyInspect ? "ВР" : "С") : "1";
-                if (badge != shownBadgeText)
+                if (isInspecting)
                 {
-                    shownBadgeText = badge;
-                    portraitBadge.text = badge;
+                    var accent = isEnemyInspect ? new Color(0.86f, 0.27f, 0.27f, 1f) : new Color(0.28f, 0.72f, 0.92f, 1f);
+                    deckFrame?.SetColors(accent, new Color(accent.r, accent.g, accent.b, 0.75f));
                 }
-            }
+                else
+                {
+                    deckFrame?.SetColors(
+                        isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
+                        isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+                }
 
-            UpdateHealthAndStatus(unit);
-            if (!inspectedFogged) UpdateStats(unit, heroStatsVisible ? heroForStats : null);
-            else if (!hasSeenInspectData) UpdateStats(null, null);
-            if (inspectedFogged)
-            {
-                resourceTrack.style.display = DisplayStyle.None;
-                shownResTenths = -1;
-                ClearBuffBar();
+                if (portraitBadge != null)
+                {
+                    var relicUnit = heroForStats;
+                    var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
+                    bool hasRelic = relicId != ItemId.None && relicUnit != null
+                        && (isInspecting ? (heroStatsVisible ? relicUnit.HasItem(relicId) : seenInspectHasRelic) : relicUnit.HasItem(relicId));
+                    string badge = isMaster ? "М"
+                        : unit != null && unit.Kind == UnitKind.Ward ? "В"
+                        : hasRelic ? "★"
+                        : isInspecting ? (isEnemyInspect ? "ВР" : "С") : "1";
+                    if (badge != shownBadgeText)
+                    {
+                        shownBadgeText = badge;
+                        portraitBadge.text = badge;
+                    }
+                }
+
+                UpdateHealthAndStatus(unit);
+                if (!inspectedFogged) UpdateStats(unit, heroStatsVisible ? heroForStats : null);
+                else if (!hasSeenInspectData) UpdateStats(null, null);
+                if (inspectedFogged)
+                {
+                    resourceTrack.style.display = DisplayStyle.None;
+                    shownResTenths = -1;
+                    ClearBuffBar();
+                }
+                else
+                {
+                    UpdateResourceBar(world, unit);
+                    UpdateBuffBar(world, unit);
+                }
+                UpdateMasterCard(world, ownHero, isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
+                var econHero = isInspecting
+                    ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
+                    : ownHero;
+                UpdateEconomy(world, econHero, readOnly: isInspecting);
             }
-            else
-            {
-                UpdateResourceBar(world, unit);
-                UpdateBuffBar(world, unit);
-            }
-            UpdateMasterCard(world, ownHero, isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
-            var econHero = isInspecting
-                ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
-                : ownHero;
-            UpdateEconomy(world, econHero, readOnly: isInspecting);
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
             if (comboSlot != null) UpdateComboBanner(comboSlot, now);
@@ -463,6 +479,33 @@ namespace Fbt.View
                     PositionTooltipAbove(hoveredShopAnchor);
                 }
             }
+        }
+
+        void ApplyMinimalHud(bool minimal)
+        {
+            if (minimal == shownMinimalHud) return;
+            shownMinimalHud = minimal;
+            if (minimal)
+            {
+                ClosePopovers();
+                HideTooltip();
+                if (statusBar != null) statusBar.style.display = DisplayStyle.None;
+                if (resourceTrack != null) resourceTrack.style.display = DisplayStyle.None;
+                shownResTenths = -1;
+                if (masterCard != null) masterCard.style.display = DisplayStyle.None;
+            }
+            deck?.EnableInClassList("minimal-hud", minimal);
+            var pick = minimal ? PickingMode.Ignore : PickingMode.Position;
+            if (deck != null) deck.pickingMode = pick;
+            if (centerColumn != null) centerColumn.pickingMode = pick;
+            if (abilities != null) abilities.pickingMode = pick;
+            var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
+            if (deckFrame != null) deckFrame.style.display = chrome;
+            if (portraitCol != null) portraitCol.style.display = chrome;
+            if (statsCol != null) statsCol.style.display = chrome;
+            if (healthTrack != null) healthTrack.style.display = chrome;
+            if (buffBar != null) buffBar.style.display = chrome;
+            if (bottomRight != null) bottomRight.style.display = chrome;
         }
 
         void UpdateHealthAndStatus(Unit unit)

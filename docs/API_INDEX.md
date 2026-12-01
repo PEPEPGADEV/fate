@@ -29,6 +29,7 @@ float CastFraction(Unit caster)
 float CastTimeFor(Unit caster)
 int EffectiveCombatLevel(Unit caster)
 bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
+bool HidesHud(Unit caster)
 bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
 bool IsExhausted(Simulation sim, Unit caster)
 bool IsLocked(Simulation sim, Unit caster)
@@ -353,6 +354,7 @@ bool Wtf { get; set; }
 Ability ActiveForm(Unit unit, int index)
 void AddHolyGrailShards(Unit hero, int amount)
 bool AddRoundWin(int team)
+bool AddTalentCurrency(Unit hero, TalentTier tier, int amount)
 bool Apply(Unit unit, InputFrame frame)
 bool Apply(Unit unit, Order order)
 float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
@@ -385,6 +387,7 @@ bool HasTeamSight(Vector2 point, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
 bool HasUnitCollision(Unit unit)
 float Heal(Unit target, float amount)
+bool HidesHud(Unit unit)
 bool IsInBaseShop(Unit hero)
 bool IsSlotVisible(Unit unit, int abilityIndex)
 bool IsVisibleToTeam(Unit target, int viewerTeam)
@@ -404,6 +407,7 @@ void Rematch()
 void RemoveDefense(Unit target, Ability source)
 void ResetFirstRoundForMatchStart()
 void ResetOncePerRound(Unit hero)
+bool ResetTalents(Unit hero, bool refundCurrency = true)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
 void RestartRound()
@@ -427,8 +431,27 @@ bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
 bool TryGetResourceBar(Unit unit, out ResourceBarState state)
 void TweenProjectileDirection(Projectile p, float degrees, float duration)
 float UnitHeight(Unit unit)
+bool UnlockTalent(Unit hero, int nodeIndex)
 bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
 void WriteState(BinaryWriter w, bool includeHistory = true)
+```
+
+### TalentCatalog
+```csharp
+static readonly TalentNodeDef[] DefaultTree
+const int MaxCurrency = 999
+const int RedCount = 2
+const int TotalCount = 14
+const ushort ValidMask = 16383
+const int WhiteCount = 8
+const int YellowCount = 4
+static bool ArePrerequisitesMet(string loadout, ushort unlockedMask, int nodeIndex)
+static bool CanUnlock(Unit hero, int nodeIndex)
+static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null)
+static int CountUnlockedTotal(ushort unlockedMask, string loadout = null)
+static bool HasAnyUnlockable(Unit hero)
+static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout)
+static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
 ```
 
 ### TrainingDummyState
@@ -485,6 +508,7 @@ float OutgoingDamageMultiplier { get; }
 float ResourceGainMultiplier { get; }
 float Strength { get; }
 float TimeScale { get; set; }
+int TotalTalentCurrency { get; }
 T AddAbility<T>(T ability)
 void ClearAllChannelMultipliers()
 void ClearChannelMultiplier(TimeChannel channel)
@@ -492,9 +516,11 @@ int FindItemSlot(ItemId id)
 int FindOpenSlot(bool includeStash)
 int FindOpenStashSlot()
 float GetChannelMultiplier(TimeChannel channel)
+int GetTalentCurrency(TalentTier tier)
 bool HasAbility(Ability ability)
 bool HasGrailBoon(int boon)
 bool HasItem(ItemId id)
+bool HasTalent(int index)
 void SetChannelMultiplier(TimeChannel channel, float multiplier)
 float TimeScaleFor(TimeChannel channel)
 ```
@@ -537,6 +563,7 @@ void RequestStartImmediate()
 void RequestSwapItemSlots(int fromSlot, int toSlot)
 void RequestTogglePause()
 void RequestTransferStash()
+void RequestUnlockTalent(int nodeIndex)
 bool RestoreTestHeroes()
 bool RunSoloTest(Action<Simulation, Unit> action)
 bool RunSoloTest(Func<Simulation, Unit, bool> action)
@@ -827,7 +854,7 @@ void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
 ```csharp
 void RefreshKeyLabels()
 void Show(bool show)
-void Update()
+void Update(bool hideToggle = false)
 ```
 
 ### PlayerInput
@@ -849,6 +876,7 @@ bool TryClearInspect()
 bool IsOpen { get; }
 void AttachVictoryActions(VisualElement root)
 bool Close()
+void SetMinimalHud(bool minimal)
 void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
 ```
 

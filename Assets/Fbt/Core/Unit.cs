@@ -65,6 +65,11 @@ namespace Fbt.Core
         public int Gold { get; set; }
         public int GrailShards { get; set; }
         public byte GrailBoonsMask { get; internal set; }
+        public ushort TalentMask { get; internal set; }
+        public int WhiteTalentCurrency { get; internal set; }
+        public int YellowTalentCurrency { get; internal set; }
+        public int RedTalentCurrency { get; internal set; }
+        public int TotalTalentCurrency => WhiteTalentCurrency + YellowTalentCurrency + RedTalentCurrency;
         public ushort Kills { get; internal set; }
         public ushort Deaths { get; internal set; }
         public float RoundDamageDealt { get; internal set; }
@@ -97,6 +102,36 @@ namespace Fbt.Core
 
         public bool HasGrailBoon(int boon) =>
             boon >= 1 && boon <= RoundState.GrailBoonCount && (GrailBoonsMask & (1 << (boon - 1))) != 0;
+
+        public bool HasTalent(int index) =>
+            index >= 0 && index < TalentCatalog.TotalCount && (TalentMask & (1 << index)) != 0;
+
+        public int GetTalentCurrency(TalentTier tier) => tier switch
+        {
+            TalentTier.White => WhiteTalentCurrency,
+            TalentTier.Yellow => YellowTalentCurrency,
+            TalentTier.Red => RedTalentCurrency,
+            _ => 0,
+        };
+
+        internal void SetTalentCurrency(TalentTier tier, int value)
+        {
+            int clamped = Math.Clamp(value, 0, TalentCatalog.MaxCurrency);
+            switch (tier)
+            {
+                case TalentTier.White: WhiteTalentCurrency = clamped; break;
+                case TalentTier.Yellow: YellowTalentCurrency = clamped; break;
+                case TalentTier.Red: RedTalentCurrency = clamped; break;
+            }
+        }
+
+        internal void ClearTalents()
+        {
+            TalentMask = 0;
+            WhiteTalentCurrency = 0;
+            YellowTalentCurrency = 0;
+            RedTalentCurrency = 0;
+        }
 
         public bool HasItem(ItemId id) => FindItemSlot(id) >= 0;
 

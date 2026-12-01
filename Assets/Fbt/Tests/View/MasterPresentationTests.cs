@@ -36,7 +36,7 @@ namespace Fbt.View.Tests
   ""primaryMeshSource"": ""nanaya.fbx"",
   ""scale"": 1.0,
   ""materials"": [
-    { ""from"": ""Imported Material 1"", ""texture"": ""body.png"" },
+    { ""from"": ""Imported Material 1"", ""texture"": ""body.png"", ""twoSided"": true },
     { ""from"": ""imported material 2"", ""texture"": ""blade.png"" }
   ],
   ""hiddenNodes"": [ ""Geoset_3"" ],
@@ -68,6 +68,8 @@ namespace Fbt.View.Tests
             Assert.AreEqual(1f, model.Scale, 1e-5f);
             Assert.AreEqual("body.png", model.Materials["imported material 1"]);
             Assert.AreEqual("blade.png", model.Materials["imported material 2"]);
+            Assert.IsTrue(model.TwoSidedMaterials.Contains("imported material 1"));
+            Assert.IsFalse(model.TwoSidedMaterials.Contains("imported material 2"));
             Assert.IsTrue(VmdlModelImporter.IsDirectTextureTarget("body.png"));
             Assert.IsFalse(VmdlModelImporter.IsDirectTextureTarget("body"));
             CollectionAssert.Contains(model.HiddenNodes, "Geoset_3");

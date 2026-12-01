@@ -1,0 +1,196 @@
+{
+  "primaryMeshSource": "li_shuwen.fbx",
+  "scale": 1.0,
+  "materials": [
+    { "from": "imported material 1", "texture": "21.png", "twoSided": true },
+    { "from": "imported material 2", "texture": "15.png", "twoSided": true },
+    { "from": "imported material 3", "texture": "5.png", "twoSided": true },
+    { "from": "imported material 4", "texture": "40.png", "twoSided": true },
+    { "from": "imported material 5", "texture": "0.png", "twoSided": true },
+    { "from": "imported material 6", "texture": "10.png", "twoSided": true },
+    { "from": "imported material 7", "texture": "30.png", "twoSided": true }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "li_shuwen.fbx",
+      "startFrame": 10,
+      "endFrame": 90,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "li_shuwen.fbx",
+      "startFrame": 110,
+      "endFrame": 128,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "li_shuwen.fbx",
+      "startFrame": 140,
+      "endFrame": 170,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "tsk",
+      "source": "li_shuwen.fbx",
+      "startFrame": 190,
+      "endFrame": 235,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "qj",
+      "source": "li_shuwen.fbx",
+      "startFrame": 250,
+      "endFrame": 299,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "wuerda",
+      "source": "li_shuwen.fbx",
+      "startFrame": 310,
+      "endFrame": 581,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "cc",
+      "source": "li_shuwen.fbx",
+      "startFrame": 600,
+      "endFrame": 652,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "zp",
+      "source": "li_shuwen.fbx",
+      "startFrame": 670,
+      "endFrame": 731,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "zp2",
+      "source": "li_shuwen.fbx",
+      "startFrame": 750,
+      "endFrame": 803,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "tt",
+      "source": "li_shuwen.fbx",
+      "startFrame": 820,
+      "endFrame": 904,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_3",
+      "source": "li_shuwen.fbx",
+      "startFrame": 920,
+      "endFrame": 961,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_2",
+      "source": "li_shuwen.fbx",
+      "startFrame": 980,
+      "endFrame": 1047,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "qt",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1060,
+      "endFrame": 1114,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "cqq",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1130,
+      "endFrame": 1240,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "sp",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1260,
+      "endFrame": 1314,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "ktp",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1330,
+      "endFrame": 1436,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "zj",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1450,
+      "endFrame": 1499,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "li_shuwen.fbx",
+      "startFrame": 1510,
+      "endFrame": 1549,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    }
+  ]
+}

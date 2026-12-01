@@ -62,7 +62,7 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, controlsPanel, worldOverlay, screenFlash, roundZoneBar, matchVictory, bottomDock;
+        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, matchVictory, bottomDock;
         Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
@@ -71,6 +71,7 @@ namespace Fbt.View
         SettingsMenu settingsMenu;
         HeroPanel hero;
         BlackMarketPanel blackMarket;
+        TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
         UnitBars bars;
         MapSky mapSky;
@@ -79,7 +80,7 @@ namespace Fbt.View
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
-        bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode;
+        bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode, shownMinimalHud;
         float shownDockLeft = float.NaN;
         float fpsTimer;
         int fpsFrames;
@@ -155,6 +156,9 @@ namespace Fbt.View
             hudRoot.Insert(1, screenFlash);
             activeHud = this;
 
+            duelHeader = root.Q("duel-header");
+            sessionBar = root.Q(className: "session");
+            shownMinimalHud = false;
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
             phaseLabel = root.Q<Label>("phase-label");
@@ -202,7 +206,24 @@ namespace Fbt.View
                 bmSfxSource.playOnAwake = false;
             }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
-            hero = new HeroPanel(root, playerInput, net, () => blackMarket?.Toggle());
+            talentTree = new TalentTreePanel(root, net);
+            hero = new HeroPanel(
+                root,
+                playerInput,
+                net,
+                toggleBlackMarket: () =>
+                {
+                    if (blackMarket == null) return;
+                    if (!blackMarket.IsOpen) talentTree?.Close();
+                    blackMarket.Toggle();
+                },
+                toggleTalentTree: () =>
+                {
+                    if (talentTree == null) return;
+                    if (!talentTree.IsOpen) blackMarket?.Close();
+                    talentTree.Toggle();
+                },
+                isTalentTreeOpen: () => talentTree?.IsOpen == true);
             scoreboard = new ScoreboardPanel(root, net);
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
 
@@ -384,7 +405,19 @@ namespace Fbt.View
                 }
             }
             if (perfStats != null)
-                perfStats.style.display = settings.ShowPerformanceStats ? DisplayStyle.Flex : DisplayStyle.None;
+                perfStats.style.display = (!shownMinimalHud && settings.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void ApplyMinimalHud(bool minimal)
+        {
+            if (minimal == shownMinimalHud) return;
+            shownMinimalHud = minimal;
+            var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
+            if (duelHeader != null) duelHeader.style.display = chrome;
+            if (sessionBar != null) sessionBar.style.display = chrome;
+            if (speedBadge != null) speedBadge.style.display = chrome;
+            if (perfStats != null)
+                perfStats.style.display = (!minimal && GameSettings.Current.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         void ApplyUiScale(GameSettings settings)
@@ -425,7 +458,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -433,9 +466,9 @@ namespace Fbt.View
             return picked != null && picked != root;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || victoryShown;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
-        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || EditingMenuText;
+        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
 
         void Update()
         {
@@ -448,6 +481,10 @@ namespace Fbt.View
                 if (blackMarket?.IsOpen == true)
                 {
                     blackMarket.Close();
+                }
+                else if (talentTree?.IsOpen == true)
+                {
+                    talentTree.Close();
                 }
                 else if (scoreboard?.Close() == true)
                 {
@@ -473,7 +510,14 @@ namespace Fbt.View
             settingsMenu.Update();
 
             var nm = net.Network;
-            menu.Update();
+            var world = net.Client?.World;
+            var remote = net.Client?.Remote.World;
+            var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
+            bool minimalHud = world != null && own != null && world.HidesHud(own);
+            if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
+            if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
+            ApplyMinimalHud(minimalHud);
+            menu.Update(hideToggle: minimalHud);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
@@ -509,14 +553,11 @@ namespace Fbt.View
                 }
             }
 
-            var world = net.Client?.World;
-            var remote = net.Client?.Remote.World;
-            var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-            var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
+            var controlled = !minimalHud && playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             Unit inspected = null;
             Simulation inspectedSim = world;
             bool inspectedVisible = true;
-            int inspId = playerInput != null ? playerInput.InspectedUnitId : -1;
+            int inspId = !minimalHud && playerInput != null ? playerInput.InspectedUnitId : -1;
             if (inspId >= 0 && world != null && own != null)
             {
                 inspectedSim = remote ?? world;
@@ -530,12 +571,14 @@ namespace Fbt.View
             bool inspecting = inspected != null;
             UpdateRoundHud(world, own);
             topBar?.Update(world, remote, own);
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking);
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible);
             blackMarket?.Update(world, own);
+            talentTree?.Update(world, own, lobbyHidden: menu?.LobbyShown == true);
             if (scoreboard != null)
             {
+                scoreboard.SetMinimalHud(minimalHud);
                 scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true || victoryShown, out bool sbWheel);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }

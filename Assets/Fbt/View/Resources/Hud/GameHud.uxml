@@ -237,7 +237,8 @@
                     </ui:VisualElement>
 
                     <ui:VisualElement class="right-top-actions">
-                        <ui:Button name="grail-toggle-btn" text="Святой Грааль" class="grail-top-btn" />
+                        <ui:Button name="grail-toggle-btn" text="Грааль" class="grail-top-btn" />
+                        <ui:Button name="talent-toggle-btn" text="Таланты" class="talent-top-btn" />
                         <ui:Button name="black-market-btn" text="Рынок" class="market-top-btn" />
                     </ui:VisualElement>
 
@@ -392,6 +393,15 @@
                             <ui:Button name="give-gold-btn" text="+10К ЗОЛ." />
                             <ui:Button name="give-shard-btn" text="+1 ГРААЛЬ" />
                             <ui:Button name="give-relic-btn" text="РЕЛИКВИЯ" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="drawer-btn-row">
+                            <ui:Button name="give-talent-white-btn" text="+1 БЕЛ." tooltip="Выдать 1 белую валюту талантов" />
+                            <ui:Button name="give-talent-yellow-btn" text="+1 ЖЁЛТ." tooltip="Выдать 1 жёлтую валюту талантов" />
+                            <ui:Button name="give-talent-red-btn" text="+1 КРАСН." tooltip="Выдать 1 красную валюту талантов" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="drawer-btn-row">
+                            <ui:Button name="give-talent-all-btn" text="+8/4/2 ТАЛ." tooltip="Выдать полный набор валюты (8 белых, 4 жёлтых, 2 красных)" />
+                            <ui:Button name="reset-talents-btn" text="СБРОС ТАЛ." tooltip="Сбросить изученные таланты с возвратом валюты" />
                         </ui:VisualElement>
                         <ui:VisualElement class="drawer-btn-row">
                             <ui:Button name="bm-resolve-btn" text="ЗАКР. РЫНОК" />

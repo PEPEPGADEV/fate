@@ -93,6 +93,16 @@ namespace Fbt.Core
                     Write(w, u.PendingItemPoint);
                     w.Write(u.PendingItemTargetId);
                 }
+                byte talentFlags = 0;
+                if (u.TalentMask != 0) talentFlags |= 1 << 0;
+                if (u.WhiteTalentCurrency != 0) talentFlags |= 1 << 1;
+                if (u.YellowTalentCurrency != 0) talentFlags |= 1 << 2;
+                if (u.RedTalentCurrency != 0) talentFlags |= 1 << 3;
+                w.Write(talentFlags);
+                if ((talentFlags & (1 << 0)) != 0) w.Write(u.TalentMask);
+                if ((talentFlags & (1 << 1)) != 0) w.Write((ushort)Math.Clamp(u.WhiteTalentCurrency, 0, TalentCatalog.MaxCurrency));
+                if ((talentFlags & (1 << 2)) != 0) w.Write((ushort)Math.Clamp(u.YellowTalentCurrency, 0, TalentCatalog.MaxCurrency));
+                if ((talentFlags & (1 << 3)) != 0) w.Write((ushort)Math.Clamp(u.RedTalentCurrency, 0, TalentCatalog.MaxCurrency));
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -347,6 +357,19 @@ namespace Fbt.Core
                     u.PendingItemPoint = pPoint;
                     u.PendingItemTargetId = pTarget;
                 }
+                byte talentFlags = r.ReadByte();
+                if ((talentFlags & ~0x0F) != 0) throw new InvalidDataException("Bad talent flags.");
+                ushort talentMask = (talentFlags & (1 << 0)) != 0 ? r.ReadUInt16() : (ushort)0;
+                if ((talentMask & ~TalentCatalog.ValidMask) != 0) throw new InvalidDataException("Bad talent mask.");
+                ushort whiteCur = (talentFlags & (1 << 1)) != 0 ? r.ReadUInt16() : (ushort)0;
+                ushort yellowCur = (talentFlags & (1 << 2)) != 0 ? r.ReadUInt16() : (ushort)0;
+                ushort redCur = (talentFlags & (1 << 3)) != 0 ? r.ReadUInt16() : (ushort)0;
+                if (whiteCur > TalentCatalog.MaxCurrency || yellowCur > TalentCatalog.MaxCurrency || redCur > TalentCatalog.MaxCurrency)
+                    throw new InvalidDataException("Bad talent currency.");
+                u.TalentMask = talentMask;
+                u.WhiteTalentCurrency = whiteCur;
+                u.YellowTalentCurrency = yellowCur;
+                u.RedTalentCurrency = redCur;
             }
             else if (u.Kind == UnitKind.Master)
             {

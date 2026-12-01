@@ -493,8 +493,10 @@ their original playback rate.
   targeting), plays `spell8` (`1.5` s), blinks to the arena centre + `0.3` s pause + `3` s top-down
   camera transition (`UnitViews.OwnCombo`, framing active walkable zone bounds or
   `±ZenitsuCombo.ArenaHalfSize` `1500` u fallback via Unity FOV/aspect without altering saved zoom)
-  into a `30` s hidden flight (model and HP bar hidden, only hidden Q exposed; wheel rotates
-  ground-cursor preview and `Order` angle by `5°`). From overcharge through flight, every `0.1` s
+  into a `30` s hidden flight (model and HP bar hidden; `Ability.HidesHud` / `Simulation.HidesHud`
+  hides all HUD chrome in `GameHud`, `HeroPanel`, `MatchMenu`, and `ScoreboardPanel`, leaving only
+  the centered hidden Q button with a radial remaining-charge ring via `ZenitsuComboDash.ActiveWindowFraction`;
+  wheel rotates ground-cursor preview and `Order` angle by `5°`). From overcharge through flight, every `0.1` s
   spawns `3–4` lightning strikes at `25–100%` of arena radius (`r = 172`, `5 × AGI` magical damage,
   `0.7` s stun; seeded random stream and `ZenitsuCombo.LightningPositions` serialized).
 - From `ThunderComboStage.Overcharge` through combo end, `Ability.GrantsEnemyFogVisionActive` /

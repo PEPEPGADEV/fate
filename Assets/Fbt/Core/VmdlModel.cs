@@ -74,8 +74,10 @@ namespace Fbt.Core
         public readonly List<string> HiddenNodes = new List<string>();
         /// <summary>FBX nodes imported as selectable bodygroup meshes (exclude_by_default = true).</summary>
         public readonly HashSet<string> BodygroupNodes = new HashSet<string>();
-        /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name without folder.</summary>
+        /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name or direct texture file.</summary>
         public readonly Dictionary<string, string> Materials = new Dictionary<string, string>();
+        /// <summary>Lowercase FBX material names marked two-sided in a Unity .fbtmodel.json manifest.</summary>
+        public readonly HashSet<string> TwoSidedMaterials = new HashSet<string>();
 
         /// <summary>ModelDoc names Blender multi-mesh nodes "&lt;node&gt;_mesh0003" while Unity imports "&lt;node&gt;".</summary>
         public static string StripMeshSuffix(string name)

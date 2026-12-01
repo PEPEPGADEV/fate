@@ -43,6 +43,7 @@ namespace Fbt.Net
         BlackMarketBid = 6,
         SellItem = 7,
         DiscardItem = 8,
+        UnlockTalent = 9,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -394,6 +395,7 @@ namespace Fbt.Net
         public void RequestBuyShopItem(ItemId item) => SendMatchAction(MatchActionKind.BuyShopItem, (int)item, 0);
         public void RequestBlackMarketBid(int lotIndex, int amount) => SendMatchAction(MatchActionKind.BlackMarketBid, lotIndex, amount);
         public void RequestSpendGrailBoon(int boon) => SendMatchAction(MatchActionKind.SpendGrailBoon, boon, 0);
+        public void RequestUnlockTalent(int nodeIndex) => SendMatchAction(MatchActionKind.UnlockTalent, nodeIndex, 0);
         public void RequestTransferStash() => SendMatchAction(MatchActionKind.TransferStash, 0, 0);
         public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
         public void RequestSellItem(int slot) => SendMatchAction(MatchActionKind.SellItem, slot, 0);
@@ -533,6 +535,7 @@ namespace Fbt.Net
                     && server.BuyShopItem(player.Unit, (ItemId)msg.Arg0),
                 MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(player.Unit, msg.Arg0, msg.Arg1),
                 MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(player.Unit, msg.Arg0),
+                MatchActionKind.UnlockTalent => server.UnlockTalent(player.Unit, msg.Arg0),
                 MatchActionKind.TransferStash => server.TransferStashToInventory(player.Unit),
                 MatchActionKind.SwapItemSlots => server.SwapItemSlots(player.Unit, msg.Arg0, msg.Arg1),
                 MatchActionKind.SellItem => server.SellItem(player.Unit, msg.Arg0),

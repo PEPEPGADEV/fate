@@ -143,6 +143,11 @@ Button:active { background-color: rgb(26, 30, 44); }
 /* Hero Panel (fate-standalone HudHero) */
 .deck { flex-direction: row; align-items: stretch; padding: 10px 12px; }
 .deck.unavailable .abilities, .deck.unavailable .combo-col { opacity: 0.55; }
+.deck.minimal-hud { padding: 0; }
+.deck.minimal-hud .center-column { min-width: 0; }
+.deck.minimal-hud .abilities-row { margin-bottom: 0; }
+.deck.minimal-hud .ability { margin-right: 0; }
+.deck.minimal-hud .alt-pip { display: none; }
 
 .portrait-col { flex-direction: column; align-items: center; margin-right: 10px; }
 .portrait { width: 92px; height: 92px; flex-shrink: 0; background-color: rgb(26, 37, 64); background-size: cover; background-position: top center; border-width: 2px; border-color: rgb(138, 111, 44); border-radius: 4px; justify-content: space-between; overflow: visible; }
@@ -241,14 +246,18 @@ Button:active { background-color: rgb(26, 30, 44); }
 .resource-fill { display: none; }
 .resource-label { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 11px; -unity-font-style: bold; color: rgb(244, 241, 234); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92); }
 
-/* Right Column: Top Grail/Market Bar + Items Panel (fate-standalone HudSide.Items) */
+/* Right Column: Top Grail/Talents/Market Bar + Items Panel (fate-standalone HudSide.Items) */
 .bottom-right { flex-direction: column; align-items: stretch; margin-left: 10px; }
-.right-top-actions { flex-direction: row; margin-bottom: 6px; }
-.grail-top-btn { flex-grow: 1; height: 28px; padding: 0 10px; background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(244, 241, 234); font-size: 11px; -unity-text-align: middle-left; }
+.right-top-actions { flex-direction: row; width: 218px; margin-bottom: 6px; }
+.grail-top-btn { flex-grow: 1; flex-shrink: 1; min-width: 0; height: 28px; padding: 0 6px; background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(244, 241, 234); font-size: 10px; -unity-text-align: middle-center; overflow: hidden; }
 .grail-top-btn:hover { background-color: rgb(74, 59, 22); border-color: rgb(255, 226, 143); }
 .grail-top-btn.highlight { background-color: rgb(88, 69, 24); border-color: rgb(255, 226, 143); color: rgb(255, 238, 178); }
 .grail-top-btn.open { background-color: rgb(74, 59, 22); border-color: rgb(255, 226, 143); }
-.market-top-btn { display: none; height: 28px; margin-left: 5px; padding: 0 9px; background-color: rgb(58, 20, 24); border-color: rgb(184, 67, 74); color: rgb(255, 180, 176); font-size: 11px; }
+.talent-top-btn { flex-grow: 1; flex-shrink: 1; min-width: 0; height: 28px; margin-left: 4px; padding: 0 6px; background-color: rgb(24, 32, 48); border-color: rgb(124, 146, 186); color: rgb(232, 236, 244); font-size: 10px; -unity-text-align: middle-center; overflow: hidden; }
+.talent-top-btn:hover { background-color: rgb(36, 46, 68); border-color: rgb(232, 236, 244); color: rgb(255, 255, 255); }
+.talent-top-btn.highlight { background-color: rgb(44, 54, 78); border-color: rgb(245, 201, 92); color: rgb(255, 236, 176); }
+.talent-top-btn.open { background-color: rgb(42, 52, 74); border-color: rgb(255, 226, 143); color: rgb(255, 244, 214); }
+.market-top-btn { display: none; flex-grow: 1; flex-shrink: 1; min-width: 0; height: 28px; margin-left: 4px; padding: 0 6px; background-color: rgb(58, 20, 24); border-color: rgb(184, 67, 74); color: rgb(255, 180, 176); font-size: 10px; -unity-text-align: middle-center; overflow: hidden; }
 .market-top-btn.highlight { background-color: rgb(94, 30, 34); border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
 
 .economy-card { width: 218px; padding: 9px 10px 8px 10px; flex-direction: column; }
@@ -759,3 +768,93 @@ Button:active { background-color: rgb(26, 30, 44); }
 .draft-inspector-bar { flex-direction: row; justify-content: space-between; align-items: center; flex-shrink: 0; margin-bottom: 7px; }
 .draft-inspect-tab-btn { height: 24px; margin-left: 6px; padding: 0 10px; font-size: 10px; background-color: rgb(23, 26, 34); border-color: rgb(58, 65, 82); color: rgb(195, 202, 216); border-radius: 4px; }
 .draft-inspect-tab-btn.active { background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
+
+/* Talent Tree Modal Overlay */
+.talent-overlay { display: none; background-color: rgba(6, 8, 13, 0.78); }
+.talent-window { width: 880px; height: 560px; max-width: 94%; max-height: 88%; padding: 16px 20px; flex-direction: column; }
+.talent-header { flex-direction: row; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 10px; border-bottom-width: 1px; border-bottom-color: rgb(43, 48, 60); flex-shrink: 0; }
+.talent-header-left { flex-direction: column; flex-shrink: 1; }
+.talent-title { font-size: 18px; -unity-font-style: bold; letter-spacing: 1.8px; color: rgb(255, 226, 143); padding: 0; margin: 0; }
+.talent-subtitle { font-size: 11px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgb(167, 174, 189); margin-top: 2px; padding: 0; }
+.talent-header-right { flex-direction: row; align-items: center; flex-shrink: 0; }
+.talent-currencies { flex-direction: row; align-items: center; margin-right: 10px; }
+.talent-curr-pill { flex-direction: row; align-items: center; height: 26px; padding: 0 9px; margin-left: 6px; border-radius: 13px; background-color: rgb(14, 16, 22); border-width: 1px; border-color: rgb(43, 48, 60); }
+.talent-curr-pill.pill-white.has-currency { background-color: rgba(232, 236, 244, 0.14); border-color: rgb(232, 236, 244); }
+.talent-curr-pill.pill-yellow.has-currency { background-color: rgba(245, 201, 92, 0.16); border-color: rgb(245, 201, 92); }
+.talent-curr-pill.pill-red.has-currency { background-color: rgba(232, 64, 75, 0.18); border-color: rgb(232, 64, 75); }
+.talent-curr-label { font-size: 11px; -unity-font-style: bold; color: rgb(195, 202, 216); padding: 0; margin: 0; }
+.talent-curr-pill.pill-white.has-currency .talent-curr-label { color: rgb(244, 247, 252); }
+.talent-curr-pill.pill-yellow.has-currency .talent-curr-label { color: rgb(255, 226, 143); }
+.talent-curr-pill.pill-red.has-currency .talent-curr-label { color: rgb(255, 168, 164); }
+.talent-orb { width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; rotate: 45deg; border-width: 1px; flex-shrink: 0; }
+.talent-orb.orb-white { background-color: rgb(232, 236, 244); border-color: rgb(255, 255, 255); }
+.talent-orb.orb-yellow { background-color: rgb(245, 201, 92); border-color: rgb(255, 236, 172); }
+.talent-orb.orb-red { background-color: rgb(232, 64, 75); border-color: rgb(255, 160, 156); }
+.talent-close-btn { width: 28px; height: 28px; padding: 0; font-size: 14px; background-color: rgb(22, 25, 34); border-color: rgb(58, 65, 82); color: rgb(208, 170, 78); border-radius: 5px; }
+.talent-close-btn:hover { background-color: rgb(58, 20, 24); border-color: rgb(232, 64, 75); color: rgb(255, 220, 216); }
+
+.talent-body { flex-direction: row; flex-grow: 1; min-height: 0; margin-bottom: 10px; }
+.talent-tier-rail { width: 92px; flex-shrink: 0; margin-right: 10px; flex-direction: column; justify-content: space-between; padding: 4px 0; }
+.talent-rail-tier { flex-grow: 1; flex-basis: 0; flex-direction: column; align-items: center; justify-content: center; border-right-width: 2px; border-right-color: rgb(43, 48, 60); padding-right: 8px; margin-top: 4px; margin-bottom: 4px; }
+.talent-rail-tier.rail-red { border-right-color: rgba(232, 64, 75, 0.72); }
+.talent-rail-tier.rail-yellow { border-right-color: rgba(245, 201, 92, 0.72); }
+.talent-rail-tier.rail-white { border-right-color: rgba(232, 236, 244, 0.62); }
+.talent-rail-head { flex-direction: row; align-items: center; margin-bottom: 3px; }
+.talent-rail-head .talent-orb { width: 7px; height: 7px; margin-right: 5px; }
+.talent-rail-name { font-size: 9px; -unity-font-style: bold; letter-spacing: 0.8px; color: rgb(195, 202, 216); padding: 0; margin: 0; }
+.talent-rail-tier.rail-red .talent-rail-name { color: rgb(255, 152, 148); }
+.talent-rail-tier.rail-yellow .talent-rail-name { color: rgb(255, 226, 143); }
+.talent-rail-tier.rail-white .talent-rail-name { color: rgb(232, 236, 244); }
+.talent-rail-count { font-size: 13px; -unity-font-style: bold; color: rgb(244, 241, 234); -unity-text-align: middle-center; padding: 0; margin: 0; }
+
+.talent-stage { flex-grow: 1; position: relative; background-color: rgba(9, 11, 17, 0.90); border-width: 1px; border-color: rgb(43, 48, 60); border-radius: 7px; overflow: hidden; }
+.talent-node { position: absolute; align-items: center; justify-content: center; border-width: 2px; border-radius: 8px; background-color: rgb(18, 22, 30); border-color: rgb(52, 58, 74); }
+.talent-node.tier-white { width: 60px; height: 60px; border-radius: 8px; }
+.talent-node.tier-yellow { width: 72px; height: 72px; border-radius: 10px; }
+.talent-node.tier-red { width: 84px; height: 84px; border-radius: 12px; }
+.talent-node-pip { position: absolute; top: 6px; width: 7px; height: 7px; rotate: 45deg; border-radius: 1px; background-color: rgb(120, 128, 144); }
+.talent-node.tier-white .talent-node-pip { background-color: rgb(232, 236, 244); }
+.talent-node.tier-yellow .talent-node-pip { background-color: rgb(245, 201, 92); }
+.talent-node.tier-red .talent-node-pip { background-color: rgb(232, 64, 75); }
+.talent-node-glyph { font-size: 15px; -unity-font-style: bold; color: rgb(215, 220, 230); -unity-text-align: middle-center; margin-top: 2px; padding: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.talent-node.tier-yellow .talent-node-glyph { font-size: 17px; }
+.talent-node.tier-red .talent-node-glyph { font-size: 20px; }
+.talent-node-badge { position: absolute; bottom: 4px; padding: 0 5px; height: 14px; border-radius: 7px; background-color: rgba(8, 10, 16, 0.88); border-width: 1px; border-color: rgb(58, 65, 82); font-size: 9px; -unity-font-style: bold; color: rgb(167, 174, 189); -unity-text-align: middle-center; }
+
+.talent-node.state-locked { opacity: 0.44; background-color: rgb(14, 17, 24); border-color: rgb(42, 47, 60); }
+.talent-node.state-no-currency { opacity: 0.80; background-color: rgb(22, 26, 36); border-color: rgb(74, 82, 100); }
+.talent-node.tier-white.state-no-currency { border-color: rgba(232, 236, 244, 0.42); }
+.talent-node.tier-yellow.state-no-currency { border-color: rgba(245, 201, 92, 0.42); }
+.talent-node.tier-red.state-no-currency { border-color: rgba(232, 64, 75, 0.46); }
+.talent-node.state-available { opacity: 1; border-width: 2px; }
+.talent-node.tier-white.state-available { background-color: rgb(38, 44, 58); border-color: rgb(232, 236, 244); }
+.talent-node.tier-yellow.state-available { background-color: rgb(56, 44, 16); border-color: rgb(245, 201, 92); }
+.talent-node.tier-red.state-available { background-color: rgb(62, 20, 26); border-color: rgb(232, 64, 75); }
+.talent-node.state-available .talent-node-glyph { color: rgb(255, 252, 244); }
+.talent-node.tier-white.state-available .talent-node-badge { border-color: rgb(232, 236, 244); color: rgb(244, 247, 252); }
+.talent-node.tier-yellow.state-available .talent-node-badge { border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
+.talent-node.tier-red.state-available .talent-node-badge { border-color: rgb(232, 64, 75); color: rgb(255, 174, 170); }
+.talent-node.state-unlocked { opacity: 1; border-width: 3px; }
+.talent-node.tier-white.state-unlocked { background-color: rgb(64, 72, 92); border-color: rgb(244, 247, 252); }
+.talent-node.tier-yellow.state-unlocked { background-color: rgb(92, 70, 20); border-color: rgb(255, 226, 143); }
+.talent-node.tier-red.state-unlocked { background-color: rgb(104, 26, 34); border-color: rgb(255, 132, 136); }
+.talent-node.state-unlocked .talent-node-glyph { color: rgb(255, 255, 255); }
+.talent-node.state-unlocked .talent-node-badge { background-color: rgb(26, 52, 34); border-color: rgb(95, 220, 112); color: rgb(150, 244, 164); }
+.talent-node:hover, .talent-node.hovered { border-color: rgb(255, 244, 204); scale: 1.06 1.06; }
+.talent-node.rejected { border-color: rgb(255, 86, 92); background-color: rgb(88, 22, 28); }
+
+.talent-detail-bar { height: 94px; flex-shrink: 0; padding: 10px 14px; background-color: rgba(11, 13, 20, 0.94); border-width: 1px; border-color: rgb(43, 48, 60); border-radius: 7px; flex-direction: column; justify-content: center; }
+.talent-detail-head { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.talent-detail-left { flex-direction: row; align-items: center; flex-shrink: 1; }
+.talent-detail-title { font-size: 14px; -unity-font-style: bold; color: rgb(244, 241, 234); margin-right: 8px; padding: 0; }
+.talent-detail-tier { padding: 1px 7px; border-radius: 3px; border-width: 1px; font-size: 9px; -unity-font-style: bold; letter-spacing: 0.7px; background-color: rgb(22, 26, 36); border-color: rgb(58, 65, 82); color: rgb(215, 220, 230); }
+.talent-detail-tier.tier-white { border-color: rgba(232, 236, 244, 0.70); color: rgb(232, 236, 244); background-color: rgba(232, 236, 244, 0.12); }
+.talent-detail-tier.tier-yellow { border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); background-color: rgba(245, 201, 92, 0.14); }
+.talent-detail-tier.tier-red { border-color: rgb(232, 64, 75); color: rgb(255, 168, 164); background-color: rgba(232, 64, 75, 0.16); }
+.talent-detail-status { padding: 2px 8px; border-radius: 4px; border-width: 1px; font-size: 10px; -unity-font-style: bold; background-color: rgb(22, 26, 36); border-color: rgb(58, 65, 82); color: rgb(195, 202, 216); flex-shrink: 0; margin-left: 8px; }
+.talent-detail-status.status-unlocked { background-color: rgb(22, 51, 32); border-color: rgb(95, 220, 112); color: rgb(160, 244, 174); }
+.talent-detail-status.status-available { background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
+.talent-detail-status.status-error { background-color: rgb(62, 20, 24); border-color: rgb(232, 64, 75); color: rgb(255, 180, 176); }
+.talent-detail-req { font-size: 10px; -unity-font-style: bold; color: rgb(169, 210, 255); margin-bottom: 3px; padding: 0; }
+.talent-detail-req.req-missing { color: rgb(255, 176, 168); }
+.talent-detail-desc { font-size: 11px; color: rgb(206, 211, 222); white-space: normal; padding: 0; margin: 0; }

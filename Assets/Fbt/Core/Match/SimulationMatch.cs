@@ -126,6 +126,7 @@ namespace Fbt.Core
             u.Gold = 0;
             u.GrailShards = 0;
             u.GrailBoonsMask = 0;
+            u.ClearTalents();
             u.Kills = 0;
             u.Deaths = 0;
             u.RoundDamageDealt = 0f;

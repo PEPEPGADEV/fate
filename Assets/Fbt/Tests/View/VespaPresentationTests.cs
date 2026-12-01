@@ -59,7 +59,7 @@ namespace Fbt.View.Tests
                 foreach (var m in r.sharedMaterials)
                 {
                     Assert.IsNotNull(m, $"Null material on {r.name}");
-                    Assert.AreEqual("Universal Render Pipeline/Lit", m.shader.name);
+                    Assert.AreEqual("Fbt/HeroLitTwoSided", m.shader.name);
                     Assert.IsNotNull(m.GetTexture("_BaseMap"), $"Missing _BaseMap on {r.name}/{m.name}");
                     Assert.IsFalse(m.IsKeywordEnabled("_EMISSION"), $"Stray _EMISSION on {r.name}/{m.name}");
                     Assert.AreEqual(Color.black, m.GetColor("_EmissionColor"), $"Stray _EmissionColor on {r.name}/{m.name}");

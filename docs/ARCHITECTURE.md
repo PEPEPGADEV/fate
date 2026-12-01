@@ -60,8 +60,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
   center capture zone, base shop, Grail shards, relic locks via `Ability.IsLocked`),
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
-  6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`, and
-  `BlackMarketState` runs Kiritsugu's auction and exclusives.
+  6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
+  `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
+  `TalentTier`, `TalentNodeDef`, `Unit.TalentMask`, `Simulation.AddTalentCurrency`,
+  `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the 14-node (8 White / 4 Yellow / 2 Red)
+  skill tree scaffold and three tier currencies.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -135,7 +138,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal, dummy DPS card, and
   victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:
-  `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, and `UnitBars`, projects
+  `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, `TalentTreePanel`
+  (`TalentVisual`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).

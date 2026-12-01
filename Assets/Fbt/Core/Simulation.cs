@@ -602,6 +602,14 @@ namespace Fbt.Core
             return true;
         }
 
+        public bool HidesHud(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].HidesHud(unit)) return true;
+            return false;
+        }
+
         public int QueuedCountForSlot(Unit unit, int abilityIndex)
         {
             if (unit == null || abilityIndex < 0) return 0;

@@ -22,6 +22,7 @@ namespace Fbt.Tools
         const float SourceFps = 30f; // vmdl framerate -1 means the FBX take rate; all hero FBX are 30
         const string UnityManifestExt = ".fbtmodel.json";
         const string UrpLitShaderPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
+        const string HeroLitTwoSidedShaderPath = "Assets/Fbt/View/Resources/HeroLitTwoSided.shader";
 
         [System.Serializable]
         sealed class UnityManifestDto
@@ -38,6 +39,7 @@ namespace Fbt.Tools
         {
             public string from;
             public string texture;
+            public bool twoSided;
         }
 
         [System.Serializable]
@@ -63,7 +65,7 @@ namespace Fbt.Tools
             public bool visible;
         }
 
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
 
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
@@ -116,7 +118,9 @@ namespace Fbt.Tools
                 foreach (var mat in dto.materials)
                 {
                     if (mat == null || string.IsNullOrWhiteSpace(mat.from) || string.IsNullOrWhiteSpace(mat.texture)) continue;
-                    model.Materials[mat.from.Trim().ToLowerInvariant()] = mat.texture.Trim();
+                    string key = mat.from.Trim().ToLowerInvariant();
+                    model.Materials[key] = mat.texture.Trim();
+                    if (mat.twoSided) model.TwoSidedMaterials.Add(key);
                 }
             }
 
@@ -664,28 +668,53 @@ namespace Fbt.Tools
         {
             var model = Load(assetPath, context);
             if (model == null) return;
-            context.DependsOnArtifact(UrpLitShaderPath);
-            var lit = AssetDatabase.LoadAssetAtPath<Shader>(UrpLitShaderPath) ?? Shader.Find("Universal Render Pipeline/Lit");
-            if (lit == null) return;
-            material.shader = lit;
-            if (!model.Materials.TryGetValue(description.materialName.ToLowerInvariant(), out var target)) return;
+            string matKey = description.materialName.ToLowerInvariant();
+            bool twoSided = model.TwoSidedMaterials.Contains(matKey);
+            string texPath = null;
 
-            string dir = Path.GetDirectoryName(assetPath);
-            string texPath;
-            if (IsDirectTextureTarget(target))
+            if (model.Materials.TryGetValue(matKey, out var target))
             {
-                texPath = Path.Combine(dir, Path.GetFileName(target)).Replace('\\', '/');
+                string dir = Path.GetDirectoryName(assetPath);
+                if (IsDirectTextureTarget(target))
+                {
+                    texPath = Path.Combine(dir, Path.GetFileName(target)).Replace('\\', '/');
+                }
+                else
+                {
+                    string vmatPath = Path.Combine(dir, target + ".vmat").Replace('\\', '/');
+                    if (File.Exists(vmatPath))
+                    {
+                        context.DependsOnSourceAsset(vmatPath);
+                        string vmatText = File.ReadAllText(vmatPath);
+                        if (Regex.IsMatch(vmatText, @"F_RENDER_BACKFACES\s+1\b")) twoSided = true;
+                        // F_ALPHA_TEST in the addon's vmats was set by mistake (docs/DECISIONS.md): ignored.
+                        var m = Regex.Match(vmatText, "TextureColor\\s+\"([^\"]+)\"");
+                        if (m.Success)
+                            texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"{assetPath}: missing {vmatPath}");
+                    }
+                }
+            }
+
+            Shader shader;
+            if (twoSided)
+            {
+                context.DependsOnArtifact(HeroLitTwoSidedShaderPath);
+                shader = AssetDatabase.LoadAssetAtPath<Shader>(HeroLitTwoSidedShaderPath) ?? Shader.Find("Fbt/HeroLitTwoSided");
             }
             else
             {
-                string vmatPath = Path.Combine(dir, target + ".vmat").Replace('\\', '/');
-                if (!File.Exists(vmatPath)) { Debug.LogWarning($"{assetPath}: missing {vmatPath}"); return; }
-                context.DependsOnSourceAsset(vmatPath);
-                // F_ALPHA_TEST in the addon's vmats was set by mistake (docs/DECISIONS.md): ignored.
-                var m = Regex.Match(File.ReadAllText(vmatPath), "TextureColor\\s+\"([^\"]+)\"");
-                if (!m.Success) return;
-                texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
+                context.DependsOnArtifact(UrpLitShaderPath);
+                shader = AssetDatabase.LoadAssetAtPath<Shader>(UrpLitShaderPath) ?? Shader.Find("Universal Render Pipeline/Lit");
             }
+            if (shader == null) return;
+            material.shader = shader;
+            if (twoSided) material.SetFloat("_Cull", 0f);
+            if (texPath == null) return;
+
             context.DependsOnArtifact(texPath);
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
             if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); return; }

@@ -177,6 +177,18 @@ namespace Fbt.View
             BindClick(root, "give-gold-btn", () => net.RunSoloTest((_, u) => { if (u == null) return false; u.Gold += 10000; return true; }));
             BindClick(root, "give-shard-btn", () => net.RunSoloTest((sim, u) => { if (u == null) return false; sim.AddHolyGrailShards(u, 1); return true; }));
             BindClick(root, "give-relic-btn", () => net.RunSoloTest((sim, u) => u != null && sim.GiveHeroRelic(u)));
+            BindClick(root, "give-talent-white-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.White, 1)));
+            BindClick(root, "give-talent-yellow-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Yellow, 1)));
+            BindClick(root, "give-talent-red-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Red, 1)));
+            BindClick(root, "give-talent-all-btn", () => net.RunSoloTest((sim, u) =>
+            {
+                if (u == null) return false;
+                bool w = sim.AddTalentCurrency(u, TalentTier.White, TalentCatalog.WhiteCount);
+                bool y = sim.AddTalentCurrency(u, TalentTier.Yellow, TalentCatalog.YellowCount);
+                bool r = sim.AddTalentCurrency(u, TalentTier.Red, TalentCatalog.RedCount);
+                return w || y || r;
+            }));
+            BindClick(root, "reset-talents-btn", () => net.RunSoloTest((sim, u) => u != null && sim.ResetTalents(u, refundCurrency: true)));
             BindClick(root, "bm-resolve-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.BlackMarket.Open) return false; sim.ResolveBlackMarketAuction(); return true; }));
             BindClick(root, "bm-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.StartBlackMarketAuction(); return true; }));
 
@@ -408,13 +420,13 @@ namespace Fbt.View
             if (tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
-        public void Update()
+        public void Update(bool hideToggle = false)
         {
             var nm = net.Network;
             bool connectedOrStarting = nm.ServerManager.Started || nm.ClientManager.Started || net.HasPendingSessionStart;
             LobbyShown = !connectedOrStarting || net.CurrentLobbyPhase != LobbyPhase.InMatch;
             lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
-            if (menu != null) menu.style.display = LobbyShown ? DisplayStyle.None : DisplayStyle.Flex;
+            if (menu != null) menu.style.display = (LobbyShown || (hideToggle && !IsOpen)) ? DisplayStyle.None : DisplayStyle.Flex;
             if (LobbyShown)
             {
                 if (IsOpen) Show(false);
