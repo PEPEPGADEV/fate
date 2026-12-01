@@ -106,8 +106,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   (`Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
   shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
-  hit-flash, golden invulnerable/anti-stun aura, silence rim, stealth rim), and silhouette hover
-  outlines; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
+  hit-flash, golden invulnerable/anti-stun aura, silence rim, stealth rim), silhouette hover
+  outlines, and Pass 4 ("HeroDepthPrepass") for runtime alpha-faded units using
+  `Assets/Fbt/View/Resources/HeroTranslucent.shader` (UniversalFragmentPBR); stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
   60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles `CastMode`
   casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
@@ -141,8 +142,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **VMDL Models**: `Kv3` and `VmdlModel` parse Source `.vmdl` metadata, attachments, animations
   (AnimAddOffset, custom framerates), and named hitboxes (`ParticleModelHitboxes`).
 - **Importers**: `VmdlModelImporter` slices legacy Animation clips from FBX takes in
-  OnPreprocessAnimation, flips attachment X axis, hides non-default meshes, and maps URP Lit
-  materials. Hero models live under `Assets/Art/Heroes`, Masters under `Assets/Art/Masters`.
+  OnPreprocessAnimation from `.fbtmodel.json` (Unity-native direct `.png` manifest) or `.vmdl`,
+  flips attachment X axis, hides non-default meshes, and maps URP Lit materials. Hero models live
+  under `Assets/Art/Heroes`, Masters under `Assets/Art/Masters`.
 
 ## VFX (`Assets/Fbt/Vfx`, `Assets/Fbt/View/Vfx`)
 

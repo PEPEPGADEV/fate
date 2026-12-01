@@ -139,6 +139,16 @@ namespace Fbt.View
             return pivot;
         }
 
+        static void SyncVespaHandHarpoon(Entry e, Unit unit)
+        {
+            if (e.LoadoutView is VespaLoadoutView vv && vv.HarpoonRenderer != null)
+            {
+                var t = VespaT.Of(unit);
+                bool showHand = !e.MeshHidden && (t == null || t.State == VespaHarpoonState.InHand);
+                if (vv.HarpoonRenderer.enabled != showHand) vv.HarpoonRenderer.enabled = showHand;
+            }
+        }
+
         void ShowVespaHarpoon(
             Entry e,
             VespaLoadoutView vv,
@@ -302,18 +312,22 @@ namespace Fbt.View
                 }
             }
 
+            if (curHarpoonState != VespaHarpoonState.Impaled)
+                vv.HasLastImpaledPos = false;
+
             // Continuous flying spear VFX: gae_bolg_proj_outline (CP3) + huskar_burning_spear_trail (CP3).
             bool flyingDamage = showWorldHarpoon && (curHarpoonState == VespaHarpoonState.FlyingOut || curHarpoonState == VespaHarpoonState.ReturningWithDamage);
             bool flyingAny = flyingDamage || (showWorldHarpoon && curHarpoonState == VespaHarpoonState.ReturningHarmless);
             float projClockMult = activeProj != null ? activeProj.Clock.Scale : 1f;
+            bool destroyHarpoonFx = hidden || (activeProj != null && !showWorldHarpoon);
 
             if (curHarpoonState != prevHarpoonState && (curHarpoonState == VespaHarpoonState.FlyingOut
                 || curHarpoonState == VespaHarpoonState.ReturningWithDamage
                 || curHarpoonState == VespaHarpoonState.ReturningHarmless))
             {
-                if (vv.HarpoonOutlineFx != null) { vv.HarpoonOutlineFx.Stop(); vv.HarpoonOutlineFx = null; }
-                if (vv.HarpoonTrailFx != null) { vv.HarpoonTrailFx.Stop(); vv.HarpoonTrailFx = null; }
-                if (vv.HarpoonLightningFx != null) { vv.HarpoonLightningFx.Stop(); vv.HarpoonLightningFx = null; }
+                if (vv.HarpoonOutlineFx != null) { if (destroyHarpoonFx) vv.HarpoonOutlineFx.Destroy(); else vv.HarpoonOutlineFx.Stop(); vv.HarpoonOutlineFx = null; }
+                if (vv.HarpoonTrailFx != null) { if (destroyHarpoonFx) vv.HarpoonTrailFx.Destroy(); else vv.HarpoonTrailFx.Stop(); vv.HarpoonTrailFx = null; }
+                if (vv.HarpoonLightningFx != null) { if (destroyHarpoonFx) vv.HarpoonLightningFx.Destroy(); else vv.HarpoonLightningFx.Stop(); vv.HarpoonLightningFx = null; }
             }
 
             var flyFwd = flatRot * Vector3.forward;
@@ -321,7 +335,7 @@ namespace Fbt.View
             // offset CP3 -3.15m behind worldPos so lightning trails off the shaft/pommel without obscuring the 3D spearhead.
             var outlinePos = worldPos - flyFwd * 3.15f;
             SyncLoopEffect(ref vv.HarpoonOutlineFx, flyingDamage, AbilityVisual.VespaSpearOutlineEffect, unit.Id,
-                outlinePos, flatRot, destroyOnEnd: false);
+                outlinePos, flatRot, destroyOnEnd: destroyHarpoonFx);
             if (vv.HarpoonOutlineFx != null && vv.HarpoonOutlineFx.IsAlive)
             {
                 vv.HarpoonOutlineFx.SetControlPoint(3, outlinePos, flatRot);
@@ -330,7 +344,7 @@ namespace Fbt.View
 
             var trailPos = worldPos - flyFwd * 1.05f;
             bool spawnedTrail = SyncLoopEffect(ref vv.HarpoonTrailFx, flyingAny, AbilityVisual.VespaSpearTrailEffect, unit.Id,
-                trailPos, flatRot, destroyOnEnd: false);
+                trailPos, flatRot, destroyOnEnd: destroyHarpoonFx);
             if (vv.HarpoonTrailFx != null && vv.HarpoonTrailFx.IsAlive)
             {
                 if (spawnedTrail) vv.HarpoonTrailOrigin = trailPos;
@@ -341,9 +355,79 @@ namespace Fbt.View
             }
 
             SyncLoopEffect(ref vv.HarpoonLightningFx, flyingAny, AbilityVisual.VespaSpearLightningMdx, unit.Id,
-                worldPos, flatRot, destroyOnEnd: false, fx => fx.Scale = 0.85f);
+                worldPos, flatRot, destroyOnEnd: destroyHarpoonFx, fx => fx.Scale = 0.85f);
             if (vv.HarpoonLightningFx != null && vv.HarpoonLightningFx.IsAlive)
                 vv.HarpoonLightningFx.ClockMultiplier = projClockMult;
+        }
+
+        static void SyncVespaSpeedLine(VespaLoadoutView vv, Entry e, bool active, Vector3 worldPos)
+        {
+            if (vv.FSpeedLine == null)
+            {
+                if (!active || e.Transform == null) return;
+                var go = new GameObject("VespaFSpeedLine");
+                go.transform.SetParent(e.Transform, worldPositionStays: false);
+                go.transform.position = worldPos;
+                var tr = go.AddComponent<TrailRenderer>();
+                tr.time = 0.55f;
+                tr.minVertexDistance = 0.08f;
+                tr.numCapVertices = 2;
+                tr.numCornerVertices = 2;
+                tr.alignment = LineAlignment.View;
+                tr.textureMode = LineTextureMode.Stretch;
+                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+                tr.widthCurve = new AnimationCurve(
+                    new Keyframe(0f, 0.44f),
+                    new Keyframe(0.35f, 0.24f),
+                    new Keyframe(1f, 0.03f));
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(1.00f, 0.98f, 0.72f), 0f),
+                        new GradientColorKey(new Color(1.00f, 0.82f, 0.10f), 0.35f),
+                        new GradientColorKey(new Color(0.95f, 0.58f, 0.02f), 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0.95f, 0f),
+                        new GradientAlphaKey(0.75f, 0.45f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
+                tr.colorGradient = grad;
+                var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+                if (shader != null)
+                {
+                    var mat = new Material(shader);
+                    mat.SetFloat("_Surface", 1f);
+                    mat.SetFloat("_Blend", 2f);
+                    mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                    mat.SetFloat("_ZWrite", 0f);
+                    mat.SetFloat("_Cull", 0f);
+                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    mat.EnableKeyword("_BLENDMODE_ADD");
+                    mat.renderQueue = 3000;
+                    tr.sharedMaterial = mat;
+                    vv.FSpeedLineMaterial = mat;
+                }
+                vv.FSpeedLine = tr;
+            }
+
+            if (!active)
+            {
+                vv.FSpeedLine.emitting = false;
+                vv.FSpeedLine.Clear();
+                vv.HasLastSpeedLinePos = false;
+                return;
+            }
+            vv.FSpeedLine.transform.position = worldPos;
+            if (vv.HasLastSpeedLinePos && (worldPos - vv.LastSpeedLinePos).sqrMagnitude > 36f)
+                vv.FSpeedLine.Clear();
+            vv.LastSpeedLinePos = worldPos;
+            vv.HasLastSpeedLinePos = true;
+            vv.FSpeedLine.emitting = true;
         }
     }
 }

@@ -27,25 +27,13 @@ namespace Fbt.View
             }
 
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
-            float targetAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
-            bool stealthDim = !hidden && unit.IsAlive && unit.IsInvisible;
-            if (unit.Kind != UnitKind.Ward && (!Mathf.Approximately(targetAlpha, e.VanishFadeAlpha) || stealthDim != e.StealthDimmed))
+            float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
+            bool stealth = !hidden && unit.IsAlive && unit.IsInvisible;
+            if (unit.Kind != UnitKind.Ward)
             {
-                e.VanishFadeAlpha = targetAlpha;
-                e.StealthDimmed = stealthDim;
-                if (e.Renderers != null)
-                {
-                    var fullTint = stealthDim ? new Color(0.48f, 0.62f, 0.78f, 1f) : Color.white;
-                    var tint = Color.Lerp(new Color(0.15f, 0.2f, 0.28f, 1f), fullTint, targetAlpha);
-                    for (int i = 0; i < e.Renderers.Length; i++)
-                    {
-                        var r = e.Renderers[i];
-                        if (r == null || r == e.Ring) continue;
-                        r.GetPropertyBlock(block);
-                        block.SetColor("_BaseColor", tint);
-                        r.SetPropertyBlock(block);
-                    }
-                }
+                float targetAlpha = vanishAlpha * (stealth ? StealthAlpha : 1f);
+                var targetTint = stealth ? StealthTint : Color.white;
+                ApplyUnitAlpha(e, targetAlpha, targetTint);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)

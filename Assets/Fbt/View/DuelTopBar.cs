@@ -39,6 +39,7 @@ namespace Fbt.View
         int shownAllyScore = -1, shownEnemyScore = -1;
         int shownAllyAlive = -1, shownEnemyAlive = -1;
         int prevMatchSeq = -1;
+        int lastRoundNumber = -1;
 
         public DuelTopBar(VisualElement root, GameNet net, PlayerInput playerInput = null)
         {
@@ -64,9 +65,12 @@ namespace Fbt.View
             bool canSelect = net != null && net.CanPreview;
             bool roundsEnabled = world != null && world.Rounds.Enabled;
             int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
-            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
-            bool freshMatchReset = isRound1Buy || (prevMatchSeq >= 0 && curMatchSeq != prevMatchSeq);
+            int curRoundNumber = roundsEnabled ? world.Rounds.RoundNumber : -1;
+            bool isRound1Buy = roundsEnabled && curRoundNumber == 1 && world.Rounds.InBuyPhase;
+            bool roundChanged = roundsEnabled && lastRoundNumber >= 0 && curRoundNumber != lastRoundNumber;
+            bool freshMatchReset = isRound1Buy || roundChanged || (prevMatchSeq >= 0 && curMatchSeq != prevMatchSeq);
             prevMatchSeq = curMatchSeq;
+            lastRoundNumber = curRoundNumber;
 
             for (int i = 0; i < cards.Count; i++)
             {

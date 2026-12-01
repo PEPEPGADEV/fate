@@ -71,6 +71,7 @@ namespace Fbt.Core
             {
                 Duration = WindupDuration, Level = 0, NoUnitHits = true,
                 AccelerationDuration = WindupDuration, AccelerationStart = WindupStartSpeed / WindupEndSpeed,
+                TerrainMode = DashTerrainMode.Slide,
             }, slowImmune: true);
             if (caster.Dash == null) { Cancel(caster); return; }
             hitTargetIds.Clear();
@@ -128,7 +129,13 @@ namespace Fbt.Core
         {
             if (Stage != BoostDashStage.Hold) return;
             HoldRemaining = Math.Max(0f, HoldRemaining - dt);
-            if (HoldRemaining <= 0.0001f) Cancel(caster);
+            if (HoldRemaining <= 0.0001f)
+            {
+                // Preserve a longer lock on miss (client mirror approximates the 2 s miss stun via LockRemaining).
+                if (Hit) caster.LockRemaining = 0f;
+                Stage = BoostDashStage.None;
+                HoldRemaining = 0f;
+            }
         }
         internal void Cancel(Unit caster, bool clearOrders = false)
         {
@@ -139,7 +146,8 @@ namespace Fbt.Core
         }
 
         internal override bool AllowsOrderBuffering(Unit caster) => !(Stage == BoostDashStage.Hold && !Hit);
-        internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup;
+        internal override bool IsDirectOnlyActive(Unit caster) => Stage == BoostDashStage.Windup
+            && caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepHold(caster, dt);
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {

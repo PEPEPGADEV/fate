@@ -129,6 +129,7 @@ namespace Fbt.Core
             float length = Simulation.RouteLength(caster.Position, points);
             var dash = DashParams.Default(hitRadius);
             dash.Level = Simulation.BoostCombatLevel(caster, level);
+            dash.FrontOnly = true;
             dash.Duration = length / speed;
             dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             StrikeOrigin = caster.Position;
@@ -137,7 +138,12 @@ namespace Fbt.Core
             points.Clear();
         }
 
-        internal void CancelRelease() { ReleaseRemaining = 0f; points.Clear(); }
+        internal void CancelRelease(Unit caster)
+        {
+            if (Releasing) caster.LockRemaining = 0f;
+            ReleaseRemaining = 0f;
+            points.Clear();
+        }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -152,7 +158,7 @@ namespace Fbt.Core
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
             var passive = ZenitsuD.Of(caster);
-            passive?.MarkTarget(target, passive.MarkMinCharge);
+            passive?.MarkTarget(caster, target, passive.MarkMinCharge);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
@@ -164,9 +170,9 @@ namespace Fbt.Core
         {
             if (subTick) CancelCharge(sim, caster);
         }
-        internal override void CancelActive(Simulation sim, Unit caster) => CancelRelease();
-        internal override void OnRoundReset(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(); }
+        internal override void CancelActive(Simulation sim, Unit caster) => CancelRelease(caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(caster); }
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) { CancelCharge(sim, caster); CancelRelease(caster); }
         public override int BaseCombatLevel => level;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, level);
         public override DamageKind DamageKind => DamageKind.Adaptive;

@@ -200,9 +200,18 @@ namespace Fbt.View
         void DisposeIkkiAfterimages()
         {
             for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-                if (ikkiAfterimagePool[i].Root != null) Destroy(ikkiAfterimagePool[i].Root);
+                if (ikkiAfterimagePool[i].Root != null)
+                {
+                    if (Application.isPlaying) Destroy(ikkiAfterimagePool[i].Root);
+                    else DestroyImmediate(ikkiAfterimagePool[i].Root);
+                }
             ikkiAfterimagePool.Clear();
-            foreach (var m in ikkiAfterimageMaterials.Values) if (m != null) Destroy(m);
+            foreach (var m in ikkiAfterimageMaterials.Values)
+                if (m != null)
+                {
+                    if (Application.isPlaying) Destroy(m);
+                    else DestroyImmediate(m);
+                }
             ikkiAfterimageMaterials.Clear();
         }
     }

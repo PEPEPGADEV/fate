@@ -1,34 +1,91 @@
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Fbt.Core;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 
+[assembly: InternalsVisibleTo("Fbt.View.Tests")]
+
 namespace Fbt.Tools
 {
     /// <summary>
-    /// An FBX with a same-named .vmdl beside it is imported the way Dota used it: game units
-    /// (1 unit = 1 cm), legacy clips cut from the vmdl frame ranges with bodygroup events,
-    /// and URP Lit materials whose base map is the vmat's TextureColor from the same folder.
+    /// An FBX with a same-named .fbtmodel.json or .vmdl beside it is imported in game units
+    /// (1 unit = 1 cm), legacy clips cut from the manifest frame ranges with bodygroup events,
+    /// and URP Lit materials mapped to textures from the same folder.
     /// </summary>
     sealed class VmdlModelImporter : AssetPostprocessor
     {
         const float MetersPerGameUnit = 0.01f; // same scale as Fbt.View.WorldScale
         const float SourceFps = 30f; // vmdl framerate -1 means the FBX take rate; all hero FBX are 30
+        const string UnityManifestExt = ".fbtmodel.json";
         const string UrpLitShaderPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
+
+        [System.Serializable]
+        sealed class UnityManifestDto
+        {
+            public string primaryMeshSource;
+            public float scale = 1f;
+            public UnityMaterialDto[] materials;
+            public string[] hiddenNodes;
+            public UnityClipDto[] clips;
+        }
+
+        [System.Serializable]
+        sealed class UnityMaterialDto
+        {
+            public string from;
+            public string texture;
+        }
+
+        [System.Serializable]
+        sealed class UnityClipDto
+        {
+            public string name;
+            public string source;
+            public int startFrame = -1;
+            public int endFrame = -1;
+            public float framerate = -1f;
+            public bool looping;
+            public bool smoothLoop;
+            public float fadeIn = 0.2f;
+            public float fadeOut = 0.2f;
+            public UnityBodygroupDto[] bodygroups;
+        }
+
+        [System.Serializable]
+        sealed class UnityBodygroupDto
+        {
+            public int frame;
+            public string node;
+            public bool visible;
+        }
 
         public override uint GetVersion() => 1;
 
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
 
-        // The same-named vmdl, or the folder's vmdl whose primary mesh or clips come from this FBX.
+        // Same-named .fbtmodel.json or .vmdl, or one in the folder whose primary mesh or clips come from this FBX.
         static VmdlModel Load(string fbxPath, AssetImportContext context)
         {
             string dir = Path.GetDirectoryName(fbxPath);
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+
+            string ownJson = Path.ChangeExtension(fbxPath, UnityManifestExt);
+            var jsonCandidates = File.Exists(ownJson)
+                ? new[] { ownJson }
+                : Directory.GetFiles(dir, "*" + UnityManifestExt);
+            foreach (var manifest in jsonCandidates)
+            {
+                context.DependsOnSourceAsset(manifest.Replace('\\', '/'));
+                var model = ParseUnityManifest(File.ReadAllText(manifest));
+                if (model != null && (manifest == ownJson || IsPrimaryMesh(model, fbxPath) || ClipsFrom(model, fbxPath).Any()))
+                    return model;
+            }
+
             string own = Path.ChangeExtension(fbxPath, ".vmdl");
             var candidates = File.Exists(own)
                 ? new[] { own }
@@ -42,8 +99,91 @@ namespace Fbt.Tools
             return null;
         }
 
+        internal static VmdlModel ParseUnityManifest(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            var dto = JsonUtility.FromJson<UnityManifestDto>(json);
+            if (dto == null) return null;
+
+            var model = new VmdlModel
+            {
+                PrimaryMeshSource = string.IsNullOrEmpty(dto.primaryMeshSource) ? null : Path.GetFileName(dto.primaryMeshSource),
+                Scale = dto.scale > 0f ? dto.scale : 1f,
+            };
+
+            if (dto.materials != null)
+            {
+                foreach (var mat in dto.materials)
+                {
+                    if (mat == null || string.IsNullOrWhiteSpace(mat.from) || string.IsNullOrWhiteSpace(mat.texture)) continue;
+                    model.Materials[mat.from.Trim().ToLowerInvariant()] = mat.texture.Trim();
+                }
+            }
+
+            if (dto.hiddenNodes != null)
+            {
+                foreach (var node in dto.hiddenNodes)
+                {
+                    if (string.IsNullOrWhiteSpace(node)) continue;
+                    string trimmed = node.Trim();
+                    model.HiddenNodes.Add(trimmed);
+                    model.BodygroupNodes.Add(trimmed);
+                }
+            }
+
+            if (dto.clips != null)
+            {
+                foreach (var c in dto.clips)
+                {
+                    if (c == null || string.IsNullOrWhiteSpace(c.name)) continue;
+                    var clip = new VmdlModel.Clip
+                    {
+                        Name = c.name.Trim(),
+                        Source = string.IsNullOrWhiteSpace(c.source) ? model.PrimaryMeshSource : Path.GetFileName(c.source.Trim()),
+                        StartFrame = c.startFrame,
+                        EndFrame = c.endFrame,
+                        Framerate = c.framerate > 0f ? c.framerate : -1f,
+                        Looping = c.looping,
+                        SmoothLoop = c.smoothLoop,
+                        FadeIn = c.fadeIn >= 0f ? c.fadeIn : 0.2f,
+                        FadeOut = c.fadeOut >= 0f ? c.fadeOut : 0.2f,
+                    };
+                    if (c.bodygroups != null)
+                    {
+                        foreach (var bg in c.bodygroups)
+                        {
+                            if (bg == null || string.IsNullOrWhiteSpace(bg.node)) continue;
+                            string nodeName = bg.node.Trim();
+                            model.BodygroupNodes.Add(nodeName);
+                            clip.Bodygroups.Add(new VmdlModel.BodygroupSet
+                            {
+                                Frame = bg.frame,
+                                Nodes = new[] { nodeName },
+                                Visible = bg.visible,
+                            });
+                        }
+                    }
+                    model.Clips.Add(clip);
+                }
+            }
+
+            return model;
+        }
+
+        internal static bool IsDirectTextureTarget(string target)
+        {
+            if (string.IsNullOrEmpty(target)) return false;
+            string ext = Path.GetExtension(target);
+            return string.Equals(ext, ".png", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".tga", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".jpg", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".jpeg", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".psd", System.StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static bool IsPrimaryMesh(VmdlModel model, string fbxPath) =>
-            File.Exists(Path.ChangeExtension(fbxPath, ".vmdl"))
+            File.Exists(Path.ChangeExtension(fbxPath, UnityManifestExt))
+            || File.Exists(Path.ChangeExtension(fbxPath, ".vmdl"))
             || (!string.IsNullOrEmpty(model?.PrimaryMeshSource)
                 && string.Equals(model.PrimaryMeshSource, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
 
@@ -442,16 +582,24 @@ namespace Fbt.Tools
             var lit = AssetDatabase.LoadAssetAtPath<Shader>(UrpLitShaderPath) ?? Shader.Find("Universal Render Pipeline/Lit");
             if (lit == null) return;
             material.shader = lit;
-            if (!model.Materials.TryGetValue(description.materialName.ToLowerInvariant(), out var vmat)) return;
+            if (!model.Materials.TryGetValue(description.materialName.ToLowerInvariant(), out var target)) return;
 
             string dir = Path.GetDirectoryName(assetPath);
-            string vmatPath = Path.Combine(dir, vmat + ".vmat").Replace('\\', '/');
-            if (!File.Exists(vmatPath)) { Debug.LogWarning($"{assetPath}: missing {vmatPath}"); return; }
-            context.DependsOnSourceAsset(vmatPath);
-            // F_ALPHA_TEST in the addon's vmats was set by mistake (docs/DECISIONS.md): ignored.
-            var m = Regex.Match(File.ReadAllText(vmatPath), "TextureColor\\s+\"([^\"]+)\"");
-            if (!m.Success) return;
-            string texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
+            string texPath;
+            if (IsDirectTextureTarget(target))
+            {
+                texPath = Path.Combine(dir, Path.GetFileName(target)).Replace('\\', '/');
+            }
+            else
+            {
+                string vmatPath = Path.Combine(dir, target + ".vmat").Replace('\\', '/');
+                if (!File.Exists(vmatPath)) { Debug.LogWarning($"{assetPath}: missing {vmatPath}"); return; }
+                context.DependsOnSourceAsset(vmatPath);
+                // F_ALPHA_TEST in the addon's vmats was set by mistake (docs/DECISIONS.md): ignored.
+                var m = Regex.Match(File.ReadAllText(vmatPath), "TextureColor\\s+\"([^\"]+)\"");
+                if (!m.Success) return;
+                texPath = Path.Combine(dir, Path.GetFileName(m.Groups[1].Value)).Replace('\\', '/');
+            }
             context.DependsOnArtifact(texPath);
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
             if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); return; }

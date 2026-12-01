@@ -148,10 +148,12 @@ namespace Fbt.Core
         {
             public byte[][] Parts;
             public int Received;
+            public uint Sequence;
         }
 
         readonly SortedDictionary<long, Partial> partials = new SortedDictionary<long, Partial>();
         long completed = -1;
+        uint completedSeq;
 
         public long CompletedTick => completed;
 
@@ -163,15 +165,17 @@ namespace Fbt.Core
         }
 
         /// <summary>The whole snapshot when this chunk completes it, else null.</summary>
-        public byte[] Add(byte[] chunk)
+        public byte[] Add(byte[] chunk, uint snapshotSeq = 0)
         {
             if (chunk == null || chunk.Length < SnapshotChunks.HeaderBytes) return null;
             long tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
             int index = chunk[8], count = chunk[9];
-            if (count == 0 || index >= count || tick <= completed) return null;
+            if (count == 0 || index >= count || tick < completed) return null;
+            if (tick == completed && (snapshotSeq == 0 || (int)(snapshotSeq - completedSeq) <= 0)) return null;
             if (count == 1)
             {
                 completed = tick;
+                completedSeq = snapshotSeq;
                 while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
                 int singleLen = chunk.Length - SnapshotChunks.HeaderBytes;
                 var singleState = new byte[singleLen];
@@ -180,9 +184,17 @@ namespace Fbt.Core
             }
             if (!partials.TryGetValue(tick, out var partial))
             {
-                partials.Add(tick, partial = new Partial { Parts = new byte[count][] });
+                partials.Add(tick, partial = new Partial { Parts = new byte[count][], Sequence = snapshotSeq });
                 while (partials.Count > MaxPartial) partials.Remove(FirstKey());
                 if (!partials.ContainsKey(tick)) return null;
+            }
+            else if (snapshotSeq != 0 && partial.Sequence != snapshotSeq)
+            {
+                // Newer broadcast on the same tick replaces stale partial chunks so different world states never splice.
+                if (partial.Sequence != 0 && (int)(snapshotSeq - partial.Sequence) < 0) return null;
+                partial.Parts = new byte[count][];
+                partial.Received = 0;
+                partial.Sequence = snapshotSeq;
             }
             var parts = partial.Parts;
             if (parts.Length != count || parts[index] != null) return null;
@@ -190,6 +202,7 @@ namespace Fbt.Core
             if (++partial.Received < count) return null;
 
             completed = tick;
+            completedSeq = snapshotSeq;
             // Older unfinished snapshots can no longer be used.
             while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
             int length = 0;

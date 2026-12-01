@@ -55,11 +55,13 @@ namespace Fbt.Core
 
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true)
         {
-            if (!IsAuthority || !CanAffect(caster, target, isDirect) || duration <= 0f) return;
+            if (!IsAuthority || !CanAffect(caster, target, isDirect) || !(duration > 0f)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target)) return;
             DisplaceUnit(target);
             direction = SafeForwardOr(direction, target.Facing);
-            target.Knockback = new KnockbackState(target.Position, target.Position + direction * Math.Max(0f, distance), duration, caster?.Id ?? target.Id, 0f, Math.Max(0f, height));
+            float safeDist = distance > 0f ? distance : 0f;
+            float safeHeight = height > 0f ? height : 0f;
+            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration, caster?.Id ?? target.Id, 0f, safeHeight);
         }
 
         bool IsKnockbackBlocked(Unit target)
@@ -79,7 +81,7 @@ namespace Fbt.Core
         /// </summary>
         public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false)
         {
-            if (!IsAuthority || !target.IsAlive || duration <= 0f || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
+            if (!IsAuthority || !target.IsAlive || !(duration > 0f) || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
             target.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.Persistent == persistent);
             var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent };
             target.modifiers.Add(d);
@@ -279,7 +281,7 @@ namespace Fbt.Core
         // Refreshing the same modifier type from the same caster keeps the later deadline.
         public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true) where T : Modifier, new()
         {
-            if (!IsAuthority || duration <= 0f || !CanAffect(caster, target, isDirect)) return null;
+            if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect)) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
             if (modifier.Stuns && (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))) return null;
@@ -311,7 +313,7 @@ namespace Fbt.Core
         // Returns the damage actually dealt.
         public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
         {
-            if (!IsAuthority || amount <= 0f || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
+            if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             float mult = source != null ? source.OutgoingDamageMultiplier : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;

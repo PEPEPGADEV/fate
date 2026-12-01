@@ -72,10 +72,11 @@ namespace Fbt.Core
             caster.LockRemaining = boost != null ? BoostedPostCastLock : PostCastLock;
 
             var forward = IkkiCommon.Forward(caster);
+            float raw = caster.Agility * DamageMultiplier;
             bool comboReduced = false;
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: false))
-                if (IkkiCommon.Hit(sim, caster, u, forward, caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration) > 0f
-                    || (!sim.IsAuthority && u.IsTargetable && !u.IsProtected && !u.IsComboProtected))
+                if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration) > 0f
+                    || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && u.IsTargetable && !u.IsProtected && !u.IsComboProtected))
                 {
                     boost?.ResetBlink();
                     if (!comboReduced && ComboCooldownReduction > 0f && IkkiComboTimeSlowModifier.Of(caster) != null)
@@ -84,7 +85,7 @@ namespace Fbt.Core
                         for (int i = 0; i < caster.abilities.Count; i++)
                         {
                             var a = caster.abilities[i];
-                            if (a != this && a.CooldownRemaining > 0f)
+                            if (a != this && !a.IsCombo && !a.IsPassive && a.CooldownRemaining > 0f)
                                 a.CooldownRemaining = Math.Max(0f, a.CooldownRemaining - ComboCooldownReduction);
                         }
                     }
@@ -174,7 +175,7 @@ namespace Fbt.Core
         // Lua on_parry: turn back along the attack and complete the stance into the counter dash.
         protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel)
         {
-            if (caster.Casting != this) return;
+            if (!caster.IsAlive || caster.IsStunned || caster.Casting != this) return;
             if (travel.Length() > 0.001f) Simulation.Face(caster, -travel, instant: true);
             counter = true;
             sim.CompleteCast(caster);
@@ -204,7 +205,7 @@ namespace Fbt.Core
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
-            if (!(reason == DashEnd.Completed || reason == DashEnd.Hit) || !caster.IsAlive) return;
+            if (!(reason == DashEnd.Completed || reason == DashEnd.Hit) || !caster.IsAlive || caster.IsStunned) return;
             var forward = IkkiCommon.Forward(caster);
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried))
                 if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
@@ -331,6 +332,8 @@ namespace Fbt.Core
         {
             var p = sim.ProjectileOf(caster, Marker);
             sim.DestroyProjectile(p);
+            caster.Knockback = null;
+            sim.DisplaceUnit(caster, this);
             caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, p.Position));
             caster.LastTeleportTick = sim.Tick;
             Simulation.Face(caster, p.Direction, instant: true);
@@ -352,7 +355,9 @@ namespace Fbt.Core
                 // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
-                if (sim.ResolveDefense(u, level, at - origin, origin, false, out _, at) == DefenseResult.Blocked) continue;
+                var travel = at - origin;
+                if (travel.LengthSquared() < 1e-6f) travel = Simulation.SafeForward(caster);
+                if (sim.ResolveDefense(u, level, travel, origin, false, out _, at) == DefenseResult.Blocked) continue;
                 sim.ApplyMagicalDamage(caster, u, damage);
                 if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }
@@ -459,6 +464,7 @@ namespace Fbt.Core
         internal bool TryBlink(Simulation sim, Vector2 point)
         {
             if (!BlinkReady || !Simulation.TryDirection(Parent.Position, point, out var direction, out double distance)) return false;
+            Parent.Knockback = null;
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);
             var dest = Parent.Position + direction * (float)Math.Min(distance, Boost.TeleportRange);
@@ -509,16 +515,13 @@ namespace Fbt.Core
             return Simulation.BoostCombatLevel(caster, v);
         }
 
-        static readonly List<Unit> sharedStrikeTargets = new List<Unit>(8);
-
         /// <summary>
         /// ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary
         /// included), where the caster's player saw them (<see cref="Simulation.SeenPosition"/>).
         /// </summary>
         public static List<Unit> StrikeTargets(Simulation sim, Unit caster, float radius, float angle, bool bothTeams)
         {
-            var result = sharedStrikeTargets;
-            result.Clear();
+            var result = new List<Unit>(8);
             var forward = Forward(caster);
             float minDot = MathF.Cos(angle * MathF.PI / 360f);
             foreach (var u in sim.Units)

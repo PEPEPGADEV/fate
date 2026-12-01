@@ -89,7 +89,7 @@ namespace Fbt.Core
             direction = caster.Facing;
             Stage = ThunderLaunchStage.Approach;
             if (ProtectedDash(null)) speed = ChargedSpeed;
-            dash.Duration = (Distance + StopDistance) / speed;
+            dash.Duration = (Distance + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
             sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
         }
 
@@ -100,21 +100,19 @@ namespace Fbt.Core
             float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
             float raw = caster.Agility * multiplier;
             float damage = ChargeProgress >= 1f ? raw : raw * (1f - target.MagicResistance);
-            bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash);
-            if (launch)
-            {
-                TargetId = target.Id;
-                float along = Vector2.Dot(sim.SeenPosition(caster, target) - origin, direction) + StopDistance;
-                caster.Dash.Destination = origin + direction * along;
-                caster.Dash.Arrived = false;
-            }
+            bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash) && !caster.Dash.Parried;
             float hpBefore = target.Health;
             if (ChargeProgress >= 1f) sim.ApplyDamage(caster, target, raw);
             else sim.ApplyMagicalDamage(caster, target, raw);
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
-            if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage)) return;
+            if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage))
+            {
+                if (launch) LockApproachOvershoot(sim, caster, target);
+                return;
+            }
             if (launch && sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage))
             {
+                LockApproachOvershoot(sim, caster, target);
                 startHeight = ZenitsuE.HeightOf(sim, target);
                 ZenitsuE.Displace(sim, target);
                 target.Knockback = null;
@@ -128,8 +126,16 @@ namespace Fbt.Core
             {
                 sim.ApplyModifier<StunModifier>(target, caster,
                     Stage == ThunderLaunchStage.Final ? FinalStun : MaxStunDuration * ChargeProgress);
-                ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
+                ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
             }
+        }
+
+        void LockApproachOvershoot(Simulation sim, Unit caster, Unit target)
+        {
+            TargetId = target.Id;
+            float along = Vector2.Dot(sim.SeenPosition(caster, target) - origin, direction) + StopDistance;
+            caster.Dash.Destination = origin + direction * along;
+            caster.Dash.Arrived = false;
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -140,7 +146,7 @@ namespace Fbt.Core
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
                 return;
             }
-            if (Stage == ThunderLaunchStage.Approach && OwnTarget && sim.GetUnit(TargetId)?.IsTargetable == true)
+            if (Stage == ThunderLaunchStage.Approach && !dash.Parried && OwnTarget && sim.GetUnit(TargetId)?.IsTargetable == true)
             {
                 Stage = ThunderLaunchStage.Pause;
                 StageRemaining = CircleDelay;

@@ -23,6 +23,12 @@ namespace Fbt.View
             public float RimPower;
         }
 
+        internal struct TranslucentDepthEntry
+        {
+            public Renderer[] Renderers;
+            public Renderer Skip;
+        }
+
         static readonly int IdHoverColor = Shader.PropertyToID("_HoverColor");
         static readonly int IdHoverTexelSize = Shader.PropertyToID("_HoverTexelSize");
         static readonly int IdHoverOutlineWidth = Shader.PropertyToID("_HoverOutlineWidth");
@@ -41,6 +47,7 @@ namespace Fbt.View
         static Color targetColor;
         static bool hasTarget;
         static readonly List<StatusDrawEntry> statusEntries = new List<StatusDrawEntry>(8);
+        static readonly List<TranslucentDepthEntry> translucentEntries = new List<TranslucentDepthEntry>(8);
         static Texture fowTexture;
         static Vector4 fowBounds;
         static Vector4 fowTexelSize;
@@ -83,6 +90,15 @@ namespace Fbt.View
 
         internal static void ClearStatusEntries() => statusEntries.Clear();
 
+        internal static void SetTranslucentEntries(List<TranslucentDepthEntry> entries)
+        {
+            translucentEntries.Clear();
+            if (entries != null && entries.Count > 0)
+                translucentEntries.AddRange(entries);
+        }
+
+        internal static void ClearTranslucentEntries() => translucentEntries.Clear();
+
         internal static void SetFogOfWar(Texture tex, Vector4 bounds, Vector4 texelSize, Color color)
         {
             if (tex == null)
@@ -105,6 +121,7 @@ namespace Fbt.View
 
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
         internal static bool HasStatusEntries => statusEntries.Count > 0;
+        internal static bool HasTranslucentEntries => translucentEntries.Count > 0;
         internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
 
         sealed class Pass : ScriptableRenderPass
@@ -112,6 +129,7 @@ namespace Fbt.View
             readonly List<Renderer> drawList = new List<Renderer>(8);
             readonly List<Material> matScratch = new List<Material>(8);
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
+            readonly List<Renderer> translucentDepthList = new List<Renderer>(16);
 
             sealed class FogData
             {
@@ -147,6 +165,13 @@ namespace Fbt.View
                 public float OutlineWidth;
                 public bool UseScissor;
                 public Rect ScissorRect;
+            }
+
+            sealed class TranslucentDepthData
+            {
+                public List<Renderer> Renderers;
+                public List<Material> MatScratch;
+                public Material Material;
             }
 
             public Material Material;
@@ -213,6 +238,47 @@ namespace Fbt.View
 
                 if (hasTarget && targetRenderers != null)
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
+
+                if (translucentEntries.Count > 0 && resources.activeDepthTexture.IsValid())
+                    RecordTranslucentDepthPass(renderGraph, resources);
+            }
+
+            void RecordTranslucentDepthPass(RenderGraph renderGraph, UniversalResourceData resources)
+            {
+                translucentDepthList.Clear();
+                for (int i = 0; i < translucentEntries.Count; i++)
+                {
+                    var entry = translucentEntries[i];
+                    if (entry.Renderers == null) continue;
+                    for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
+                    {
+                        var r = entry.Renderers[rIdx];
+                        if (r != null && r != entry.Skip && r.enabled && r.gameObject.activeInHierarchy)
+                            translucentDepthList.Add(r);
+                    }
+                }
+                if (translucentDepthList.Count == 0) return;
+
+                using (var builder = renderGraph.AddRasterRenderPass<TranslucentDepthData>("Fbt Hero Depth Prepass", out var data))
+                {
+                    data.Renderers = translucentDepthList;
+                    data.MatScratch = matScratch;
+                    data.Material = Material;
+                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((TranslucentDepthData d, RasterGraphContext ctx) =>
+                    {
+                        for (int i = 0; i < d.Renderers.Count; i++)
+                        {
+                            var r = d.Renderers[i];
+                            if (r == null) continue;
+                            r.GetSharedMaterials(d.MatScratch);
+                            int subCount = Mathf.Max(1, d.MatScratch.Count);
+                            for (int s = 0; s < subCount; s++)
+                                ctx.cmd.DrawRenderer(r, d.Material, s, 4);
+                        }
+                    });
+                }
             }
 
             void RecordFogPass(RenderGraph renderGraph, UniversalResourceData resources)
@@ -400,7 +466,7 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (!HasFogOfWar && !HasActiveTarget && !HasStatusEntries) return;
+            if (!HasFogOfWar && !HasActiveTarget && !HasStatusEntries && !HasTranslucentEntries) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (material == null)

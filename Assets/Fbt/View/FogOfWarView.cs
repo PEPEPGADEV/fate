@@ -392,7 +392,7 @@ namespace Fbt.View
                     {
                         UnitKind.Hero or UnitKind.Decoy => Simulation.HeroVisionRange,
                         UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => Simulation.MasterVisionRange,
-                        UnitKind.Summon => Simulation.MasterVisionRange,
+                        UnitKind.Summon when u.Loadout != Loadouts.StrashilkaMine && u.Loadout != Loadouts.StrashilkaHunter => Simulation.MasterVisionRange,
                         UnitKind.Ward when u.Loadout == Loadouts.WardObserver => Simulation.ObserverWardVisionRange,
                         _ => 0f,
                     };

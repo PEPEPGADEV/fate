@@ -298,14 +298,14 @@ namespace Fbt.View
             isInspecting = inspecting && unit != null;
             bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
             bool canPreview = net != null && net.CanPreview;
-            inspectedFogged = isInspecting && !inspectedVisible && unit.IsAlive;
+            inspectedFogged = isInspecting && !inspectedVisible;
 
             var srcHero = isInspecting
                 ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
                 : null;
             bool srcHeroVisible = srcHero != null && (srcHero == unit
-                ? (inspectedVisible || !srcHero.IsAlive)
-                : (!isEnemyInspect || canPreview || !srcHero.IsAlive || (world != null && world.IsVisibleToTeam(srcHero, ownHero.Team))));
+                ? inspectedVisible
+                : (!isEnemyInspect || canPreview || (world != null && world.IsVisibleToTeam(srcHero, ownHero.Team))));
             inspectedHeroFogged = isInspecting && srcHero != null && !srcHeroVisible;
 
             bool roundsEnabled = world != null && world.Rounds.Enabled;
@@ -361,8 +361,8 @@ namespace Fbt.View
                 ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
                 : ownHero;
             bool heroStatsVisible = heroForStats != null
-                && (!isEnemyInspect || canPreview || !heroForStats.IsAlive || (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team)));
-            bool dead = unit != null && (!unit.IsAlive || (isMaster && unit.MasterState == MasterState.Downed));
+                && (!isEnemyInspect || canPreview || (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team)));
+            bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
             deck.EnableInClassList("unavailable", !isInspecting && unavailable);

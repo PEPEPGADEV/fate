@@ -153,16 +153,9 @@ namespace Fbt.View
             e.SeenCastSeq = unit.CastSeq;
             e.SeenExecuteSeq = unit.ExecuteSeq;
             e.SeenDashEndSeq = unit.DashEndSeq;
-            e.SeenParry = unit.LastParriedTick;
-            e.SeenBlink = unit.LastBlinkTick;
             e.SeenTeleportTick = unit.LastTeleportTick;
             e.SeenAttackTick = unit.LastAttackTick;
-            e.SeenDefenseTick = drawnWorld.Tick;
-            e.SeenItemUseTick = drawnWorld.Tick;
-            e.SeenItemUseId = -1;
-            e.SeenRelicTick = drawnWorld.Tick;
-            e.SeenItemEffectTick = drawnWorld.Tick;
-            e.SeenItemEffectId = -1;
+            e.PredictedEvents.MarkSeen(events, drawnWorld.Tick, unit.Id);
 
             EnsureLoadoutViewForUnit(e, unit);
             e.LoadoutView?.MarkSeen(drawnWorld, unit, e, resetActive);
@@ -192,6 +185,7 @@ namespace Fbt.View
                 if (unit.CastSeq < e.SeenCastSeq) e.SeenCastSeq = unit.CastSeq;
                 if (unit.ExecuteSeq < e.SeenExecuteSeq) e.SeenExecuteSeq = unit.ExecuteSeq;
                 if (unit.DashEndSeq < e.SeenDashEndSeq) e.SeenDashEndSeq = unit.DashEndSeq;
+                e.PredictedEvents.BeginFrame(events, drawnWorld.Tick, unit.Id);
                 for (int i = 0; i < events.Count; i++)
                 {
                     var ev = events[i];
@@ -217,67 +211,21 @@ namespace Fbt.View
                             }
                             break;
                         case SimEventKind.Parry:
-                            if (ev.Tick < e.SeenParry) e.SeenParry = ev.Tick;
-                            if (ev.Tick > e.SeenParry)
-                            {
-                                bool shifted = e.SeenParry >= 0 && ev.Tick - e.SeenParry < ParryRepeatSeconds / Simulation.TickDt;
-                                e.SeenParry = ev.Tick;
-                                if (!shifted) DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
                         case SimEventKind.Blink:
-                            if (ev.Tick < e.SeenBlink) e.SeenBlink = ev.Tick;
-                            if (ev.Tick > e.SeenBlink)
-                            {
-                                bool shifted = e.SeenBlink >= 0 && ev.Tick - e.SeenBlink < 6;
-                                e.SeenBlink = ev.Tick;
-                                if (!shifted) DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
                         case SimEventKind.DefenseBlocked:
                         case SimEventKind.DefenseParried:
                         case SimEventKind.DefensePierced:
-                            if (ev.Tick < e.SeenDefenseTick) e.SeenDefenseTick = ev.Tick;
-                            if (ev.Tick > e.SeenDefenseTick || ev.Kind != e.SeenDefenseKind)
-                            {
-                                bool shifted = ev.Kind == e.SeenDefenseKind && e.SeenDefenseTick >= 0 && ev.Tick - e.SeenDefenseTick < 6;
-                                e.SeenDefenseTick = ev.Tick;
-                                e.SeenDefenseKind = ev.Kind;
-                                if (!shifted) DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
+                        case SimEventKind.AttackClash:
                         case SimEventKind.ItemUse:
-                            if (ev.Tick < e.SeenItemUseTick) { e.SeenItemUseTick = ev.Tick; e.SeenItemUseId = -1; }
-                            if (ev.Tick > e.SeenItemUseTick || ev.AbilityIndex != e.SeenItemUseId)
-                            {
-                                bool shifted = ev.AbilityIndex == e.SeenItemUseId && e.SeenItemUseTick >= 0 && ev.Tick - e.SeenItemUseTick < 6;
-                                e.SeenItemUseTick = ev.Tick;
-                                e.SeenItemUseId = ev.AbilityIndex;
-                                if (!shifted) DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
                         case SimEventKind.RelicAcquired:
-                            if (ev.Tick < e.SeenRelicTick) e.SeenRelicTick = ev.Tick;
-                            if (ev.Tick > e.SeenRelicTick)
-                            {
-                                e.SeenRelicTick = ev.Tick;
-                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
                         case SimEventKind.ItemEffect:
-                            if (ev.Tick < e.SeenItemEffectTick) { e.SeenItemEffectTick = ev.Tick; e.SeenItemEffectId = -1; }
-                            if (ev.Tick > e.SeenItemEffectTick || ev.AbilityIndex != e.SeenItemEffectId)
-                            {
-                                bool shifted = ev.AbilityIndex == e.SeenItemEffectId && e.SeenItemEffectTick >= 0 && ev.Tick - e.SeenItemEffectTick < 6;
-                                e.SeenItemEffectTick = ev.Tick;
-                                e.SeenItemEffectId = ev.AbilityIndex;
-                                if (!shifted) DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
+                            if (e.PredictedEvents.TryConsume(in ev))
+                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
                             break;
                     }
                 }
             }
-            bool boosted = !hidden && CombatBoostModifier.Of(unit) != null;
+            bool boosted = !hidden && unit.IsAlive && CombatBoostModifier.Of(unit) != null;
             if (boosted && e.BoostFx == null && boostLook?.BoostEffect != null)
             {
                 e.BoostFx = VfxPlayer.Play(boostLook.BoostEffect, e.Transform.position, e.Transform.rotation);
@@ -311,7 +259,7 @@ namespace Fbt.View
                     }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
-                    if (visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
+                    if (unit.IsAlive && visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
                     {
                         e.ActionBaseRate = visual.Rate;
                         e.ActionRemaining = unit.Abilities[ev.AbilityIndex].CastTimeFor(unit) + visual.Tail;
@@ -353,8 +301,6 @@ namespace Fbt.View
                         }
                         else e.ActionRemaining = 0f;
                     }
-                    if (!hidden && ev.DashEnd == DashEnd.Collide)
-                        AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.65f), CombatCalloutKind.Clash);
                     if (!hidden && ev.DashEnd == DashEnd.Hit && visual?.HitEffect != null) Spawn(e, unit, visual.HitEffect, true, null);
                     if (!hidden && finished && visual?.FinishEffect != null) Spawn(e, unit, visual.FinishEffect, false, visual.SetFinishControlPoints);
                     if (finished && own && visual != null && visual.FinishShake > 0f) FollowCamera.Shake(visual.FinishShake, visual.FinishShakeSeconds);
@@ -382,11 +328,31 @@ namespace Fbt.View
                     }
                     break;
                 case SimEventKind.DefensePierced:
-                    if (!hidden) AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Pierce);
+                    if (ev.Position != default)
+                    {
+                        if (IsPointVisible(ev.Position))
+                            AddCallout(unit.Id, WorldScale.ToWorld(ev.Position) + Vector3.up * 1.15f, CombatCalloutKind.Pierce);
+                    }
+                    else if (!hidden)
+                    {
+                        AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Pierce);
+                    }
+                    break;
+                case SimEventKind.AttackClash:
+                    if (ev.Position != default)
+                    {
+                        if (IsPointVisible(ev.Position))
+                            AddCallout(unit.Id, WorldScale.ToWorld(ev.Position) + Vector3.up * 1.15f, CombatCalloutKind.Clash);
+                    }
+                    else if (!hidden)
+                    {
+                        AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.65f), CombatCalloutKind.Clash);
+                    }
                     break;
                 case SimEventKind.Blink:
                 {
                     ResetIkkiBlinkTrailState(e);
+                    if (hidden && unit.IsInvisible) break;
                     bool fromVisible = IsPointVisible(ev.Position);
                     if (!hidden) PlaySound(e, boostLook?.BlinkSound);
                     else if (fromVisible) PlayPositionalSound(boostLook?.BlinkSound, WorldScale.ToWorld(ev.Position), unit.TimeScale, unit.Id);
@@ -497,6 +463,11 @@ namespace Fbt.View
                     foreach (var beam in zk.RouteEffects) beam.Destroy();
                     zk.RouteEffects.Clear();
                     zk.ShownRouteCount = 0;
+                }
+                if (e.LoadoutView is MasterLoadoutView mv && mv.SealQPreview != null)
+                {
+                    mv.SealQPreview.Destroy();
+                    mv.SealQPreview = null;
                 }
             }
         }
@@ -721,43 +692,6 @@ namespace Fbt.View
             if (source == null || string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath);
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
-        }
-
-        static string ResolveClip(Animation anim, string clip)
-        {
-            if (anim == null || string.IsNullOrEmpty(clip)) return null;
-            if (anim[clip] != null) return clip;
-            string mapped = clip switch
-            {
-                "stand" => anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle",
-                "walk" => "lancer2_walk",
-                "death" => "lancer2_death",
-                "attack_1" => "lancer2_attack_poke",
-                "attack_2" => "lancer2_attack_thrash",
-                "spell_one" => "lancer2_rush_attack",
-                _ => null,
-            };
-            if (mapped != null && anim[mapped] != null) return mapped;
-            if (clip == "walk" && anim["lancer2_walk1"] != null) return "lancer2_walk1";
-            if (anim["stand"] != null) return "stand";
-            if (anim["lancer2_idle"] != null) return "lancer2_idle";
-            return null;
-        }
-
-        static void Play(Entry e, string clip, float speed = 1f, float unitTimeScale = 1f)
-        {
-            if (e.Animation == null) return;
-            string resolved = ResolveClip(e.Animation, clip);
-            if (resolved == null) return;
-            clip = resolved;
-            if (e.Clip != clip)
-            {
-                float fade = ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);
-                e.Clip = clip;
-                if (e.Bodygroups != null) e.Bodygroups.ApplyAt(e.Animation[clip].clip, 0f);
-                e.Animation.CrossFade(clip, fade);
-            }
-            e.Animation[clip].speed = speed;
         }
 
         VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)

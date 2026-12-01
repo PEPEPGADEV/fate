@@ -31,7 +31,7 @@ namespace Fbt.Core
                 {
                     UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
                     UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                    UnitKind.Summon => MasterVisionRange,
+                    UnitKind.Summon when u.Loadout != Loadouts.StrashilkaMine && u.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
                     UnitKind.Ward when u.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
                     _ => 0f,
                 };
@@ -83,12 +83,13 @@ namespace Fbt.Core
         float SharedCooldownRemaining(Unit hero, ItemId id)
         {
             string group = ItemCatalog.SharedCooldownGroup(id);
-            if (group == null) return 0f;
             float max = 0f;
             for (int s = 0; s < hero.inventory.Length; s++)
             {
                 var slot = hero.inventory[s];
-                if (!slot.IsEmpty && ItemCatalog.SharedCooldownGroup(slot.Id) == group && slot.CooldownRemaining > max)
+                if (slot.IsEmpty) continue;
+                if ((slot.Id == id || (group != null && ItemCatalog.SharedCooldownGroup(slot.Id) == group))
+                    && slot.CooldownRemaining > max)
                     max = slot.CooldownRemaining;
             }
             return max;
@@ -103,12 +104,12 @@ namespace Fbt.Core
                 hero.inventory[slot].RefundRemaining = 0f;
             }
 
+            if (cd <= 0f) return;
             string group = ItemCatalog.SharedCooldownGroup(id);
-            if (group == null || cd <= 0f) return;
             for (int s = 0; s < hero.inventory.Length; s++)
             {
                 if (s == slot || hero.inventory[s].IsEmpty) continue;
-                if (ItemCatalog.SharedCooldownGroup(hero.inventory[s].Id) == group)
+                if (hero.inventory[s].Id == id || (group != null && ItemCatalog.SharedCooldownGroup(hero.inventory[s].Id) == group))
                     hero.inventory[s].CooldownRemaining = Math.Max(hero.inventory[s].CooldownRemaining, cd);
             }
         }
@@ -136,6 +137,7 @@ namespace Fbt.Core
             if (Paused || Rounds.InBuyPhase) return false;
             if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned
                 || unit.IsSilenced || unit.IsComboProtected
+                || unit.HasActionBlocker || unit.HasOrderBlockingAbility
                 || VanishStepModifier.Of(unit) != null)
                 return false;
             if (slot < 0 || slot >= ItemCatalog.MainSlotCount) return false;
@@ -206,7 +208,9 @@ namespace Fbt.Core
         {
             if (!hero.HasPendingItem) return false;
             if (hero.Kind != UnitKind.Hero || Rounds.InBuyPhase || !hero.IsAlive || hero.IsStunned
-                || hero.IsSilenced || hero.IsComboProtected || VanishStepModifier.Of(hero) != null
+                || hero.IsSilenced || hero.IsComboProtected
+                || hero.HasActionBlocker || hero.HasOrderBlockingAbility
+                || VanishStepModifier.Of(hero) != null
                 || hero.Casting != null || hero.Dash != null || hero.LockRemaining > 0f)
             {
                 hero.ClearPendingItem();
@@ -332,6 +336,11 @@ namespace Fbt.Core
                     refreshed += a.CooldownRemaining;
                     a.CooldownRemaining = 0f;
                 }
+                if (a is VespaW vw)
+                {
+                    if (vw.ChargeRestoreRemaining > 0f) refreshed += vw.ChargeRestoreRemaining;
+                    vw.RefillCharges();
+                }
             }
             for (int i = 0; i < hero.inventory.Length; i++)
             {
@@ -407,14 +416,15 @@ namespace Fbt.Core
         void OnItemProjectileHit(Unit source, Projectile p, Unit target)
         {
             if (p.SourceItem != ItemId.PigBrick && p.SourceItem != ItemId.PigBrickPoint) return;
+            var attacker = EffectiveProjectileAttacker(p, source);
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
             bool direct = p.Params.DirectOnly;
             activeDamageAbilityCode = -(int)p.SourceItem - 2;
-            try { ApplyMagicalDamage(source, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
+            try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
             finally { activeDamageAbilityCode = int.MinValue; }
             if (!target.IsAlive || !target.IsTargetable) return;
-            ApplyModifier<StunModifier>(target, source, ItemCatalog.PigBrickStunDuration, isDirect: direct);
-            ApplyKnockback(target, source, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
+            ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
+            ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
         }
 
         bool OnItemProjectileParried(Unit source, Projectile p, Unit parrier) =>
@@ -427,7 +437,8 @@ namespace Fbt.Core
             float radius = ItemCatalog.FatePigMaxRadius * charge;
             if (radius <= 0f) return;
 
-            EmitEvent(source?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.FatePig, position: p.Position);
+            var attacker = EffectiveProjectileAttacker(p, source);
+            EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.FatePig, position: p.Position);
 
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
@@ -438,16 +449,16 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!u.IsTargetable || u.IsComboProtected || u.IsDirectOnly) continue;
-                    var uPos = source != null && !p.Parried && u.Team != source.Team ? SeenPosition(source, u) : u.Position;
+                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsDirectOnly) continue;
+                    var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
                     float d2 = Vector2.DistanceSquared(uPos, p.Position);
                     if (d2 > r2) continue;
                     float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
                     if (falloff <= 0f) continue;
-                    ApplyMagicalDamage(source, u, maxDmg * falloff);
+                    ApplyMagicalDamage(attacker, u, maxDmg * falloff);
                     float stun = maxStun * falloff;
                     if (stun > 0f && u.IsAlive && u.IsTargetable)
-                        ApplyModifier<StunModifier>(u, source, stun);
+                        ApplyModifier<StunModifier>(u, attacker, stun);
                 }
             }
             finally
@@ -476,6 +487,9 @@ namespace Fbt.Core
 
             StartItemCooldown(hero, slot, ItemId.VanishStep, ItemCatalog.VanishStepCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.VanishStep);
+
+            if (hero.Casting != null) CancelCast(hero, startCooldown: true);
+            if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
 
             if (!IsAuthority) return;
             hero.modifiers.RemoveAll(m => m is VanishStepModifier);
@@ -509,6 +523,8 @@ namespace Fbt.Core
             vanish.Hidden = true;
             vanish.Remaining = vanish.HideDuration;
             if (!hero.IsAlive) return;
+            if (hero.Casting != null) CancelCast(hero, startCooldown: true);
+            if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
             hero.MoveTarget = null;
             hero.AttackWardId = -1;
             hero.AttackSwingRemaining = 0f;
@@ -586,7 +602,7 @@ namespace Fbt.Core
                 case ItemId.Bat:
                 {
                     var attacker = charm.AttackerId >= 0 ? GetUnit(charm.AttackerId) : null;
-                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || !IsVisibleToTeam(attacker, parent.Team)) return;
+                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || attacker.IsComboProtected || !IsVisibleToTeam(attacker, parent.Team)) return;
                     var behind = attacker.Position - MasterCore.SafeForward(attacker) * ItemCatalog.BatBehindDistance;
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
                     Face(parent, attacker.Position - parent.Position, instant: true);
@@ -683,6 +699,18 @@ namespace Fbt.Core
                 ResolveBlackMarketAuction();
         }
 
+        static bool CanReceiveItem(Unit hero, ItemId id)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
+            if (ItemCatalog.IsStackable(id))
+            {
+                int existing = hero.FindItemSlot(id);
+                if (existing >= 0 && hero.inventory[existing].Charges + ItemCatalog.InitialCharges(id) <= 99)
+                    return true;
+            }
+            return hero.FindOpenSlot(includeStash: true) >= 0;
+        }
+
         public bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
         {
             var bm = Rounds.BlackMarket;
@@ -690,6 +718,8 @@ namespace Fbt.Core
             if (!IsUpgradedKiritsuguOwner(hero)) return false;
 
             var lot = bm.Lots[lotIndex];
+            if (lot.Item == ItemId.BlackMarketGuard ? hero.HasBlackMarketGuard : !CanReceiveItem(hero, lot.Item))
+                return false;
             int minimum = lot.LeaderUnitId < 0 ? lot.StartPrice : lot.Price + BlackMarketState.BidStep;
             if (amount < minimum || (amount - lot.StartPrice) % BlackMarketState.BidStep != 0) return false;
 

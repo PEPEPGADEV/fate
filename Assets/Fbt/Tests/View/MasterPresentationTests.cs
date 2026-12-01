@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Fbt.Core;
+using Fbt.Tools;
 using Fbt.View;
 using NUnit.Framework;
 using UnityEditor;
@@ -34,6 +35,73 @@ namespace Fbt.View.Tests
         {
             if (Prefabs.TryGetValue(path, out var cached) && cached != null) return cached;
             return Prefabs[path] = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
+
+        [Test]
+        public void UnityManifest_ParsesMaterialsClipsAndBodygroupsWithoutVmat()
+        {
+            const string json = @"{
+  ""primaryMeshSource"": ""nanaya.fbx"",
+  ""scale"": 1.0,
+  ""materials"": [
+    { ""from"": ""Imported Material 1"", ""texture"": ""body.png"" },
+    { ""from"": ""imported material 2"", ""texture"": ""blade.png"" }
+  ],
+  ""hiddenNodes"": [ ""Geoset_3"" ],
+  ""clips"": [
+    {
+      ""name"": ""stand"",
+      ""source"": ""nanaya.fbx"",
+      ""startFrame"": 10,
+      ""endFrame"": 67,
+      ""looping"": true,
+      ""fadeIn"": 0.15,
+      ""fadeOut"": 0.2,
+      ""bodygroups"": [
+        { ""frame"": 0, ""node"": ""Geoset_3"", ""visible"": false },
+        { ""frame"": 12, ""node"": ""Geoset_3"", ""visible"": true }
+      ]
+    },
+    {
+      ""name"": ""death"",
+      ""startFrame"": 70,
+      ""endFrame"": 110,
+      ""looping"": false
+    }
+  ]
+}";
+            var model = VmdlModelImporter.ParseUnityManifest(json);
+            Assert.IsNotNull(model);
+            Assert.AreEqual("nanaya.fbx", model.PrimaryMeshSource);
+            Assert.AreEqual(1f, model.Scale, 1e-5f);
+            Assert.AreEqual("body.png", model.Materials["imported material 1"]);
+            Assert.AreEqual("blade.png", model.Materials["imported material 2"]);
+            Assert.IsTrue(VmdlModelImporter.IsDirectTextureTarget("body.png"));
+            Assert.IsFalse(VmdlModelImporter.IsDirectTextureTarget("body"));
+            CollectionAssert.Contains(model.HiddenNodes, "Geoset_3");
+            Assert.IsTrue(model.BodygroupNodes.Contains("Geoset_3"));
+
+            Assert.AreEqual(2, model.Clips.Count);
+            var stand = model.Clips[0];
+            Assert.AreEqual("stand", stand.Name);
+            Assert.AreEqual("nanaya.fbx", stand.Source);
+            Assert.AreEqual(10, stand.StartFrame);
+            Assert.AreEqual(67, stand.EndFrame);
+            Assert.IsTrue(stand.Looping);
+            Assert.AreEqual(0.15f, stand.FadeIn, 1e-5f);
+            Assert.AreEqual(0.2f, stand.FadeOut, 1e-5f);
+            Assert.AreEqual(2, stand.Bodygroups.Count);
+            Assert.AreEqual(0, stand.Bodygroups[0].Frame);
+            Assert.IsFalse(stand.Bodygroups[0].Visible);
+            Assert.AreEqual("Geoset_3", stand.Bodygroups[0].Nodes[0]);
+            Assert.AreEqual(12, stand.Bodygroups[1].Frame);
+            Assert.IsTrue(stand.Bodygroups[1].Visible);
+
+            var death = model.Clips[1];
+            Assert.AreEqual("death", death.Name);
+            Assert.AreEqual("nanaya.fbx", death.Source);
+            Assert.IsFalse(death.Looping);
+            Assert.AreEqual(-1f, death.Framerate, 1e-5f);
         }
 
         [Test]
@@ -348,6 +416,71 @@ namespace Fbt.View.Tests
                 Assert.IsTrue((bool)entryType.GetField("Resync").GetValue(entry));
                 Assert.AreEqual(0f, (float)entryType.GetField("ActionRemaining").GetValue(entry));
                 Assert.AreEqual(0, (int)entryType.GetField("TGhostRemaining").GetValue(entry));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modelGo);
+                UnityEngine.Object.DestroyImmediate(hostGo);
+            }
+        }
+
+        [Test]
+        public void ApplyUnitAlpha_SwapsToDepthPrepassTranslucentAndRestoresOpaque()
+        {
+            var hostGo = new GameObject("UnitViewsAlphaTest") { hideFlags = HideFlags.HideAndDontSave };
+            hostGo.SetActive(false);
+            var uv = hostGo.AddComponent<UnitViews>();
+            var ikkiPrefab = LoadPrefab("Assets/Art/Heroes/Ikki/htyh2222.fbx");
+            var modelGo = UnityEngine.Object.Instantiate(ikkiPrefab, hostGo.transform);
+            modelGo.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                var renderers = modelGo.GetComponentsInChildren<Renderer>(true);
+                Assert.IsNotEmpty(renderers);
+                var origMats = renderers.Select(r => r.sharedMaterials.ToArray()).ToArray();
+                var origShadows = renderers.Select(r => r.shadowCastingMode).ToArray();
+                var origTex = origMats[0][0].GetTexture("_BaseMap");
+
+                var entryType = typeof(UnitViews).GetNestedType("Entry", BindingFlags.NonPublic);
+                var entry = Activator.CreateInstance(entryType);
+                entryType.GetField("Renderers").SetValue(entry, renderers);
+
+                var applyAlpha = typeof(UnitViews).GetMethod("ApplyUnitAlpha", BindingFlags.Instance | BindingFlags.NonPublic);
+                var disposeTrans = typeof(UnitViews).GetMethod("DisposeHeroTranslucentMaterials", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(applyAlpha);
+
+                var stealthTint = new Color(0.74f, 0.86f, 1f, 1f);
+                applyAlpha.Invoke(uv, new object[] { entry, 0.45f, stealthTint });
+
+                Assert.IsTrue((bool)entryType.GetField("UsingTranslucentMaterials").GetValue(entry));
+                var firstMat = renderers[0].sharedMaterials[0];
+                Assert.IsNotNull(firstMat);
+                Assert.AreEqual("Fbt/HeroTranslucent", firstMat.shader.name);
+                Assert.AreEqual((int)UnityEngine.Rendering.RenderQueue.Transparent, firstMat.renderQueue);
+                Assert.AreEqual(origTex, firstMat.GetTexture("_BaseMap"));
+                Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, renderers[0].shadowCastingMode);
+
+                var mpb = new MaterialPropertyBlock();
+                renderers[0].GetPropertyBlock(mpb);
+                Assert.AreEqual(0.45f, mpb.GetFloat("_Alpha"), 1e-4f);
+                Assert.AreEqual(stealthTint, mpb.GetColor("_Tint"));
+
+                // Second fade step updates MPB without replacing material instances.
+                applyAlpha.Invoke(uv, new object[] { entry, 0.2f, stealthTint });
+                Assert.AreSame(firstMat, renderers[0].sharedMaterials[0]);
+                renderers[0].GetPropertyBlock(mpb);
+                Assert.AreEqual(0.2f, mpb.GetFloat("_Alpha"), 1e-4f);
+
+                // Returning to full opacity restores exact original opaque materials and shadows.
+                applyAlpha.Invoke(uv, new object[] { entry, 1f, Color.white });
+                Assert.IsFalse((bool)entryType.GetField("UsingTranslucentMaterials").GetValue(entry));
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    CollectionAssert.AreEqual(origMats[i], renderers[i].sharedMaterials);
+                    Assert.AreEqual(origShadows[i], renderers[i].shadowCastingMode);
+                }
+
+                disposeTrans.Invoke(uv, null);
             }
             finally
             {

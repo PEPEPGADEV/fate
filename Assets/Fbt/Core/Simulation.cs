@@ -23,6 +23,7 @@ namespace Fbt.Core
 
         readonly List<Unit> units = new List<Unit>();
         readonly List<SimEvent> events = new List<SimEvent>();
+        readonly List<Modifier> stepModifiers = new List<Modifier>();
         readonly NavPathfinder pathfinder = new NavPathfinder();
         uint nextEventId = 1;
 
@@ -188,16 +189,16 @@ namespace Fbt.Core
                     for (int a = 0; a < unit.abilities.Count; a++)
                         unit.abilities[a].StepWhileDead(this, unit, deadDt);
                     bool deadSync = false;
-                    for (int m = unit.modifiers.Count - 1; m >= 0; m--)
+                    stepModifiers.Clear();
+                    stepModifiers.AddRange(unit.modifiers);
+                    for (int m = stepModifiers.Count - 1; m >= 0; m--)
                     {
-                        if (m >= unit.modifiers.Count) continue;
-                        var mod = unit.modifiers[m];
+                        var mod = stepModifiers[m];
+                        if (!unit.modifiers.Contains(mod)) continue;
                         if (mod.SurvivesDeath && !mod.InfiniteDuration && mod.StepModifier(this, unit, deadDt, ref deadSync))
-                        {
-                            if (m < unit.modifiers.Count && unit.modifiers[m] == mod) unit.modifiers.RemoveAt(m);
-                            else unit.modifiers.Remove(mod);
-                        }
+                            unit.modifiers.Remove(mod);
                     }
+                    stepModifiers.Clear();
                     if (deadSync) SyncTimeScales();
                 }
             }
@@ -252,17 +253,16 @@ namespace Fbt.Core
             float dt = TickDt * unit.TimeScale;
 
             bool syncTime = false;
-            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+            stepModifiers.Clear();
+            stepModifiers.AddRange(unit.modifiers);
+            for (int i = stepModifiers.Count - 1; i >= 0; i--)
             {
-                if (i >= unit.modifiers.Count) continue;
-                var m = unit.modifiers[i];
-                if (m.InfiniteDuration) continue;
+                var m = stepModifiers[i];
+                if (m.InfiniteDuration || !unit.modifiers.Contains(m)) continue;
                 if (m.StepModifier(this, unit, dt, ref syncTime))
-                {
-                    if (i < unit.modifiers.Count && unit.modifiers[i] == m) unit.modifiers.RemoveAt(i);
-                    else unit.modifiers.Remove(m);
-                }
+                    unit.modifiers.Remove(m);
             }
+            stepModifiers.Clear();
             if (syncTime) SyncTimeScales();
             if (!unit.IsAlive) return;
             float cdDt = unit.Kind == UnitKind.Master
@@ -380,7 +380,14 @@ namespace Fbt.Core
                     if (arrived && !blockedByHull) AdvanceMoveWaypoint(unit);
                     else if (blockedByHull)
                     {
-                        if (goalOccupied) unit.MoveTarget = null;
+                        if (unit.moveWaypoints.Count > 0
+                            && (Nav.LineFreeForPath(unit.Position, unit.moveWaypoints[0])
+                                || (Vector2.DistanceSquared(unit.Position, goal) <= (HullRadius * 2f + 16f) * (HullRadius * 2f + 16f)
+                                    && IsGoalOccupiedByBlockingUnit(unit, desired, goal))))
+                        {
+                            AdvanceMoveWaypoint(unit);
+                        }
+                        else if (goalOccupied) unit.MoveTarget = null;
                         if (moved <= 1e-4f || unit.MoveTarget == null) break;
                     }
                 }

@@ -162,7 +162,9 @@ namespace Fbt.Core
             }
 
             var prevPos = HasLastPos ? LastPos : caster.Position;
-            var delta = caster.Position - prevPos;
+            bool teleported = caster.LastTeleportTick >= 0
+                && (caster.LastTeleportTick == sim.Tick || caster.LastTeleportTick == sim.Tick - 1);
+            var delta = teleported ? Vector2.Zero : caster.Position - prevPos;
             float stepDist = delta.Length();
             LastPos = caster.Position;
             HasLastPos = true;
@@ -204,7 +206,8 @@ namespace Fbt.Core
             }
 
             // Trigger flurry when within 100 units of an enemy with >= 3 stacks.
-            if (Stacks >= MinTriggerStacks && !caster.IsStunned && caster.Casting == null && caster.Dash == null)
+            if (Stacks >= MinTriggerStacks && !caster.IsStunned && caster.Casting == null && caster.Dash == null
+                && !caster.HasActionBlocker && !caster.IsHiddenByItem)
             {
                 Unit closest = null;
                 float bestDistSq = TriggerRadius * TriggerRadius;
@@ -234,6 +237,7 @@ namespace Fbt.Core
         }
 
         internal override bool BlocksOrder(Unit caster, Order order) => PassPauseRemaining > 1e-4f;
+        internal override bool BlocksActions(Unit caster) => PassPauseRemaining > 1e-4f;
 
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
         {
@@ -321,6 +325,8 @@ namespace Fbt.Core
                 TerrainMode = DashTerrainMode.PassThroughAndSettle,
             };
             sim.StartDash(caster, this, caster.Position + dir * passDist, DashSpeed, dp);
+            if (caster.Dash == null)
+                CancelFlurry();
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -332,6 +338,7 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             bool interrupted = reason == DashEnd.Stunned || reason == DashEnd.Collide || reason == DashEnd.Parried
+                || reason == DashEnd.Blocked || reason == DashEnd.Interrupted || (dash != null && dash.Parried)
                 || !caster.IsAlive || caster.IsStunned;
             if (!interrupted)
                 CompletedPasses++;
@@ -342,11 +349,21 @@ namespace Fbt.Core
                     var target = sim.GetUnit(FlurryTargetId);
                     if (target != null && sim.CanHitEnemy(caster, target, isDirect: false))
                     {
-                        sim.ApplyMagicalDamage(caster, target, caster.Agility * FinisherDamageMultiplier);
-                        VespaD.TriggerTremorBurst(sim, caster, target);
-                        LastFinisherTick = sim.Tick;
-                        LastFinisherTargetId = target.Id;
-                        LastFinisherPos = target.Position;
+                        var seen = sim.SeenPosition(caster, target);
+                        float maxRange = DashDistance + HitRadius;
+                        if (Vector2.DistanceSquared(caster.Position, seen) <= maxRange * maxRange)
+                        {
+                            var dir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
+                            var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen);
+                            if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
+                            {
+                                sim.ApplyMagicalDamage(caster, target, caster.Agility * FinisherDamageMultiplier);
+                                VespaD.TriggerTremorBurst(sim, caster, target);
+                                LastFinisherTick = sim.Tick;
+                                LastFinisherTargetId = target.Id;
+                                LastFinisherPos = target.Position;
+                            }
+                        }
                     }
                 }
                 CancelFlurry();
@@ -470,9 +487,18 @@ namespace Fbt.Core
             if (!(BuffRemaining >= 0f && BuffRemaining <= 60f) || Stacks < 0 || Stacks > 20
                 || !(DistanceAccum >= 0f && DistanceAccum <= 10000f)
                 || !(StandTime >= 0f && StandTime <= 60f)
+                || !Simulation.IsFinite(LastPos)
                 || TotalPasses < 0 || TotalPasses > 20 || CompletedPasses < 0 || CompletedPasses > 20
                 || RemainingPasses < 0 || RemainingPasses > 20 || PassIndex < 0 || PassIndex > 20
-                || !(PassPauseRemaining >= 0f && PassPauseRemaining <= 10f))
+                || !(PassPauseRemaining >= 0f && PassPauseRemaining <= 10f)
+                || FlurryTargetId < -1 || (FlurryTargetId >= 0 && sim.GetUnit(FlurryTargetId) == null)
+                || !Simulation.IsFinite(LastPassStart) || !Simulation.IsFinite(LastPassDir)
+                || LastPassTick < -1 || LastPassTick > sim.Tick
+                || LastMoveBurstTick < -1 || LastMoveBurstTick > sim.Tick
+                || !Simulation.IsFinite(MoveBurstDir)
+                || LastFinisherTick < -1 || LastFinisherTick > sim.Tick
+                || LastFinisherTargetId < -1 || (LastFinisherTargetId >= 0 && sim.GetUnit(LastFinisherTargetId) == null)
+                || !Simulation.IsFinite(LastFinisherPos))
                 throw new InvalidDataException("Bad VespaF state.");
         }
 

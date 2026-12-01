@@ -131,14 +131,19 @@ namespace Fbt.Core
             Remote.World.Paused = pausedNow;
             Remote.World.PauseTeam = pauseTeamNow;
             World.SyncHistoryFrom(Remote, ownUnitId);
-            int drop = 0;
-            while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
-            if (drop > 0) pending.RemoveRange(0, drop);
-            if (pending.Count > 0)
+            if (OwnUnitId < 0)
             {
-                World.Paused = false;
-                for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
-                World.Paused = pausedNow;
+                pending.Clear();
+            }
+            else
+            {
+                int drop = 0;
+                while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
+                if (drop > 0) pending.RemoveRange(0, drop);
+                if (!pausedNow && pending.Count > 0)
+                {
+                    for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
+                }
             }
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
             return true;
@@ -201,14 +206,6 @@ namespace Fbt.Core
         public void Enqueue(InputFrame frame)
         {
             if (frame.Seq <= lastQueued) return;
-            // Prevent a client from oscillating ViewTick backwards to exploit lag compensation.
-            double viewTick = frame.ViewTick;
-            if (viewTick >= 0 && !double.IsInfinity(viewTick))
-            {
-                if (maxViewTick >= 0 && viewTick < maxViewTick - 2.0) viewTick = maxViewTick;
-                else if (viewTick > maxViewTick) maxViewTick = viewTick;
-                if (viewTick != frame.ViewTick) frame = new InputFrame(frame.Seq, frame.Order, viewTick);
-            }
             lastQueued = frame.Seq;
             if (frames.Count >= MaxBuffer) frames.Dequeue();
             frames.Enqueue(frame);
@@ -233,8 +230,20 @@ namespace Fbt.Core
         void ApplyNext(Simulation sim, Unit unit)
         {
             var frame = frames.Dequeue();
-            if (sim != null && (maxViewTick > sim.Tick || frame.ViewTick > sim.Tick + 1.0))
-                maxViewTick = -1;
+            if (sim != null)
+            {
+                // Reset monotonic ViewTick tracking only when the server tick itself genuinely rewound/reset.
+                if (maxViewTick > sim.Tick + 2.0) maxViewTick = -1;
+                double viewTick = frame.ViewTick;
+                if (viewTick >= 0 && !double.IsInfinity(viewTick))
+                {
+                    // Clamp spoofed future ViewTick without wiping or poisoning maxViewTick.
+                    if (viewTick > sim.Tick + 1.0) viewTick = sim.Tick + 1.0;
+                    else if (maxViewTick >= 0 && viewTick < maxViewTick - 2.0) viewTick = maxViewTick;
+                    else if (viewTick > maxViewTick) maxViewTick = viewTick;
+                    if (viewTick != frame.ViewTick) frame = new InputFrame(frame.Seq, frame.Order, viewTick);
+                }
+            }
             if (unit != null && sim != null) sim.Apply(unit, frame);
             LastApplied = frame.Seq;
         }

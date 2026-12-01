@@ -78,7 +78,7 @@ namespace Fbt.Core
 
         internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target)
         {
-            if (!sim.IsAuthority || target == null || !target.IsAlive) return 0f;
+            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target, isDirect: false)) return 0f;
             var tremor = TremorModifier.Of(target);
             if (tremor == null || tremor.Stacks <= 0) return 0f;
 
@@ -112,7 +112,8 @@ namespace Fbt.Core
         {
             LastBurstTick = r.ReadInt64();
             LastBurstTargetId = r.ReadInt32();
-            if (LastBurstTick < -1 || LastBurstTargetId < -1
+            if (LastBurstTick < -1 || LastBurstTick > sim.Tick
+                || LastBurstTargetId < -1
                 || (LastBurstTargetId >= 0 && sim.GetUnit(LastBurstTargetId) == null))
                 throw new InvalidDataException("Bad VespaD state.");
         }
@@ -458,7 +459,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                 float d2 = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, u));
                 if (d2 <= bestDistSq)
                 {
@@ -508,9 +509,12 @@ namespace Fbt.Core
             if (victimId < 0 || !caster.IsAlive || caster.IsStunned) return;
 
             var victim = sim.GetUnit(victimId);
-            if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
+            if (!sim.CanHitEnemy(caster, victim, isDirect: false)) return;
 
             var victimPos = sim.SeenPosition(caster, victim);
+            float maxRange = StrikeSearchRadius + Simulation.HullRadius;
+            if (Vector2.DistanceSquared(caster.Position, victimPos) > maxRange * maxRange) return;
+
             var strikeDir = Simulation.SafeDirection(caster.Position, victimPos, caster.Facing, out _);
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, victimPos, canParry: false, out _, victimPos);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
@@ -519,6 +523,12 @@ namespace Fbt.Core
             VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
             LastPokeHitTick = sim.Tick;
             LastPokeHitTargetId = victim.Id;
+        }
+
+        internal void RefillCharges()
+        {
+            Charges = MaxCharges;
+            ChargeRestoreRemaining = 0f;
         }
 
         void StepCharges(Simulation sim, float cdDt)
@@ -594,7 +604,8 @@ namespace Fbt.Core
                 || !(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f)
                 || PendingStrikeTargetId < -1 || (PendingStrikeTargetId >= 0 && sim.GetUnit(PendingStrikeTargetId) == null)
                 || !(PendingStrikeRemaining >= 0f && PendingStrikeRemaining <= 10f)
-                || LastPokeStartTick < -1 || LastPokeHitTick < -1
+                || LastPokeStartTick < -1 || LastPokeStartTick > sim.Tick
+                || LastPokeHitTick < -1 || LastPokeHitTick > sim.Tick
                 || LastPokeHitTargetId < -1 || (LastPokeHitTargetId >= 0 && sim.GetUnit(LastPokeHitTargetId) == null))
                 throw new InvalidDataException("Bad VespaW state.");
         }

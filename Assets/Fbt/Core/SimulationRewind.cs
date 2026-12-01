@@ -11,6 +11,7 @@ namespace Fbt.Core
         /// <summary>Furthest a hit looks back (0.2 s): covers a ~150 ms round trip; beyond it the shooter leads.</summary>
         public const int MaxRewindTicks = TickRate / 5;
         internal const int HistoryLength = MaxRewindTicks + 2;
+        bool applyingInputFrame;
 
         /// <summary>
         /// Player input for one tick: the view lag of the frame (<see cref="InputFrame.ViewTick"/>), then its order.
@@ -28,7 +29,15 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                     if (units[i].OwnerUnitId == master.Id) units[i].ViewLag = viewLag;
             }
-            return Apply(unit, frame.Order);
+            try
+            {
+                applyingInputFrame = true;
+                return Apply(unit, frame.Order);
+            }
+            finally
+            {
+                applyingInputFrame = false;
+            }
         }
 
         /// <summary>
@@ -38,7 +47,7 @@ namespace Fbt.Core
         public Vector2 SeenPosition(Unit attacker, Unit target)
         {
             if (attacker == null || attacker == target || !(attacker.ViewLag > 0f)) return target.Position;
-            double at = Tick - (double)attacker.ViewLag;
+            double at = (applyingInputFrame ? Tick + 1 : Tick) - (double)attacker.ViewLag;
             long tick = (long)Math.Floor(at);
             return Vector2.Lerp(PositionAt(target, tick), PositionAt(target, tick + 1), (float)(at - tick));
         }

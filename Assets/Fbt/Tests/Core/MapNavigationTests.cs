@@ -590,10 +590,10 @@ namespace Fbt.Core.Tests
         [Test]
         public void ZenitsuLightningDashesPassThroughBuildingsAndSettleOutOfBlockedCells()
         {
-            // 20x5 grid (1280x320u): building wall on cols 4..6 (x=256..448), wide block on cols 14..17 (x=896..1152).
+            // 20x5 grid (1280x320u): building wall on cols 4..6 (rows 0..3) and wide block on cols 14..17 (rows 0..3), leaving row 4 connected.
             var nav = BuildGrid(20, 5, configure: (flags, _, _, _, _) =>
             {
-                for (int r = 0; r < 5; r++)
+                for (int r = 0; r < 4; r++)
                 {
                     for (int c = 4; c <= 6; c++) flags[r * 20 + c] = 0;
                     for (int c = 14; c <= 17; c++) flags[r * 20 + c] = 0;

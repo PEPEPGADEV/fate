@@ -57,6 +57,7 @@ namespace Fbt.Core
             var hold = MasterCoreAbility.Of(master)?.HoldingPosition ?? master.Position;
             if (master.Casting != null) CancelCast(master, startCooldown: false);
             MasterCore.StopMasterActions(this, master);
+            master.ClearBufferedOrders();
             for (int i = 0; i < units.Count; i++)
             {
                 if (units[i].OwnerUnitId == master.Id)
@@ -86,6 +87,7 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || Loadouts.HeroKey(heroLoadout) == null) return;
             if (hero.Casting != null) CancelCast(hero, startCooldown: false);
             CancelHeroActiveState(hero, cancelCastWithCooldown: false);
+            hero.ClearBufferedOrders();
             ResetUnitTransientEventsAndProjectiles(hero);
             hero.modifiers.RemoveAll(m => !(m is BlackMarketGuardModifier));
             hero.BaseTimeScale = 1f;
@@ -153,6 +155,7 @@ namespace Fbt.Core
                     return u;
                 }
             }
+            if (!IsAuthority) return null;
             var spawned = Spawn(ownerMaster.Team, ownerMaster.Position, maxHealth, moveSpeed, loadout);
             spawned.Kind = kind;
             spawned.OwnerUnitId = ownerMaster.Id;
@@ -179,6 +182,7 @@ namespace Fbt.Core
             hero.Knockback = null;
             hero.MoveTarget = null;
             hero.ClearPendingItem();
+            hero.ClearBufferedOrders();
         }
 
         public void OnRoundStart()

@@ -384,11 +384,19 @@ namespace Fbt.View
                 }
             }
 
+            bool IsProjectileVisible(Simulation sim, Projectile p)
+            {
+                if (net.CanPreview || own == null) return true;
+                var src = sim.GetUnit(p.SourceId);
+                return (src != null && src.Team == ownTeam) || sim.HasTeamSight(p.Position, ownTeam);
+            }
+
             bool splitProjectiles = remote != null && remote != world && own != null;
             for (int i = 0; i < world.Projectiles.Count; i++)
             {
                 var p = world.Projectiles[i];
                 if (splitProjectiles && !IsOwnSource(world, p.SourceId, own)) continue;
+                if (!IsProjectileVisible(world, p)) continue;
                 ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
                 ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
             }
@@ -398,6 +406,7 @@ namespace Fbt.View
                 {
                     var p = remote.Projectiles[i];
                     if (IsOwnSource(remote, p.SourceId, own)) continue;
+                    if (!IsProjectileVisible(remote, p)) continue;
                     ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
                     ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
                 }

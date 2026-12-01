@@ -17,6 +17,14 @@
 .vscode/
 .idea/
 *.csproj
+!Tools/Launcher/*.csproj
+!Tools/Launcher/Tests/*.csproj
+Tools/Launcher/bin/
+Tools/Launcher/obj/
+Tools/Launcher/Tests/bin/
+Tools/Launcher/Tests/obj/
+Tools/Launcher/dist/
+Tools/Launcher/.staging/
 *.unityproj
 *.sln
 *.slnx

@@ -413,7 +413,9 @@ namespace Fbt.View
             var m = new Material(shader) { name = namePrefix + source.name };
             m.EnableKeyword("_MODE_TEXTURED");
             if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+            else if (source.HasProperty("_MainTex")) m.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
             if (source.HasProperty("_BaseColor")) m.SetColor("_ColorTint", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Cull")) m.SetFloat("_Cull", source.GetFloat("_Cull"));
             m.SetFloat("_TexAlpha", 0f);
             Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
             m.SetShaderPassEnabled("SRPDefaultUnlit", true);

@@ -217,11 +217,24 @@ namespace Fbt.View
             const string root = "particles/main/heroes/zenitsu/";
             var at = e.Transform;
             var ground = new Vector3(at.position.x, WorldScale.GroundY(at.position.x, at.position.z), at.position.z);
-            if (!air.Airborne || air.Interrupted || ZenitsuE.AirDuration - air.AirRemaining >= ZenitsuE.RiseDuration)
+            if (hidden || !air.Airborne || air.Interrupted || ZenitsuE.AirDuration - air.AirRemaining >= ZenitsuE.RiseDuration)
             {
-                zk.ZenitsuRise?.Stop(); zk.ZenitsuRise = null;
+                if (zk.ZenitsuRise != null)
+                {
+                    if (hidden) zk.ZenitsuRise.Destroy();
+                    else zk.ZenitsuRise.Stop();
+                    zk.ZenitsuRise = null;
+                }
             }
-            if (!air.Airborne) { zk.ZenitsuFall?.Stop(); zk.ZenitsuFall = null; }
+            if (hidden || !air.Airborne)
+            {
+                if (zk.ZenitsuFall != null)
+                {
+                    if (hidden) zk.ZenitsuFall.Destroy();
+                    else zk.ZenitsuFall.Stop();
+                    zk.ZenitsuFall = null;
+                }
+            }
             if (NewZenitsuEvent(air.LastHitTick, usePredicted, ref zk.SeenEHit) && air.TargetId >= 0 && air.TargetId < entries.Count)
             {
                 var victim = entries[air.TargetId];
@@ -230,7 +243,7 @@ namespace Fbt.View
             if (NewZenitsuEvent(air.LastAirTick, usePredicted, ref zk.SeenEAir) && !hidden && air.Airborne)
             {
                 PlaySound(e, "Zenitsu/zenitsu_e_lift");
-                var rise = SpawnTimed(root + "zenitsu_e/kez_katana_impale.vpcf", unit, -1, null,
+                var rise = SpawnTimed(root + "zenitsu_e/kez_katana_impale.vpcf", unit, unit.Id, null,
                     ZenitsuE.RiseDuration, at.position + Vector3.up * 2f, at.rotation);
                 zk.ZenitsuRise = rise;
                 rise?.SetControlPoint(3, ground + Vector3.up * ((air.AirHeight + ZenitsuE.CasterHeightOffset) * WorldScale.MetersPerUnit), at.rotation);
@@ -239,7 +252,7 @@ namespace Fbt.View
                 && NewZenitsuEvent(air.LastAirTick, usePredicted, ref zk.SeenEDrop) && !hidden)
             {
                 PlaySound(e, "Zenitsu/zenitsu_e_drop");
-                var fall = SpawnTimed(root + "zenitsu_dash/zen_lighting_impale_strike.vpcf", unit, -1, null,
+                var fall = SpawnTimed(root + "zenitsu_dash/zen_lighting_impale_strike.vpcf", unit, unit.Id, null,
                     ZenitsuE.FallDuration + ZenitsuE.FallEffectLead, at.position + Vector3.up * 2.56f, at.rotation);
                 zk.ZenitsuFall = fall;
                 fall?.SetControlPoint(3, at.position - Vector3.up * 7.68f, at.rotation);

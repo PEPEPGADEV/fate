@@ -25,6 +25,9 @@ namespace Fbt.Core
                 EndDash(unit, DashEnd.Interrupted);
         }
 
+        bool IsMasterWithDeadHero(Unit unit) =>
+            unit.Kind == UnitKind.Master && GetHero(unit) is Unit h && !h.IsAlive;
+
         public bool Apply(Unit unit, Order order)
         {
             if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
@@ -43,6 +46,7 @@ namespace Fbt.Core
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
                 && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
             {
+                if (IsMasterWithDeadHero(unit)) return false;
                 if (unit.Dash != null) return true;
                 var catDash = LenCatDash.Of(unit);
                 return catDash != null && IssueCast(unit, catDash, CastTarget.At(order.Point));
@@ -52,6 +56,7 @@ namespace Fbt.Core
             switch (order.Kind)
             {
                 case OrderKind.Move:
+                    if (IsMasterWithDeadHero(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -59,6 +64,7 @@ namespace Fbt.Core
                     }
                     return IssueMove(unit, order.Point);
                 case OrderKind.AttackMove:
+                    if (IsMasterWithDeadHero(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -131,11 +137,13 @@ namespace Fbt.Core
 
         bool ReplayBufferedOrder(Unit unit)
         {
-            if (unit.bufferedOrders.Count == 0 || !CanAct(unit)) return false;
-            var order = unit.bufferedOrders[0];
-            unit.bufferedOrders.RemoveAt(0);
-            Apply(unit, order);
-            return true;
+            while (unit.bufferedOrders.Count > 0 && CanAct(unit))
+            {
+                var order = unit.bufferedOrders[0];
+                unit.bufferedOrders.RemoveAt(0);
+                if (Apply(unit, order)) return true;
+            }
+            return false;
         }
 
         /// <summary>Height in game units of <paramref name="unit"/> from whichever ability or modifier currently owns its vertical motion.</summary>
@@ -190,7 +198,8 @@ namespace Fbt.Core
         public bool IssueMove(Unit unit, Vector2 point)
         {
             if (Paused) return false;
-            if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked))
+            if (unit.Kind == UnitKind.Master
+                && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
                 return false;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
@@ -211,10 +220,8 @@ namespace Fbt.Core
             {
                 var spawn = Rounds.SpawnOf(unit.Team);
                 float maxRadius = RoundState.BaseShopRadius - 40f;
-                var offset = point - spawn;
-                float len = offset.Length();
-                if (len > maxRadius && len > 1e-4f)
-                    point = spawn + offset / len * maxRadius;
+                if (TryDirection(spawn, point, out var buyDir, out double buyDist) && buyDist > maxRadius)
+                    point = spawn + buyDir * maxRadius;
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
             }
@@ -300,17 +307,20 @@ namespace Fbt.Core
             }
             if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasActionBlocker) return false;
-            CancelDashOnOrder(unit);
-            if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.IsStunned
-                && ability.IsReady && ability.CanCast(this, unit))
+            bool canCast = ability.IsReady && ability.CanCast(this, unit);
+            if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f)
             {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: false);
-            }
-            else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
-            {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: true);
+                CancelDashOnOrder(unit);
+                if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: false);
+                }
+                else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: true);
+                }
             }
             if (!CanAct(unit))
             {
@@ -365,10 +375,18 @@ namespace Fbt.Core
         /// </summary>
         public bool IssueAttackMove(Unit unit, Vector2 point)
         {
-            if (Paused) return false;
-            CancelDashOnOrder(unit);
+            if (Paused || IsMasterWithDeadHero(unit)) return false;
             if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+            {
+                unit.ClearBufferedOrders();
                 CancelCast(unit, startCooldown: false);
+            }
+            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+            {
+                unit.ClearBufferedOrders();
+                CancelCast(unit, startCooldown: true);
+            }
+            CancelDashOnOrder(unit);
             if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point))
             {
                 unit.ClearPendingItem();
@@ -438,12 +456,12 @@ namespace Fbt.Core
             }
             if (blockedByHull)
             {
+                if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(from, pos, out var safe))
+                    pos = safe;
                 float stepLenSq = Vector2.DistanceSquared(from, desired);
                 if (allowTangentSlide && stepLenSq > 1e-8f && Vector2.DistanceSquared(from, pos) < 0.25f * stepLenSq
                     && TryTangentHullSlide(unit, from, desired, MathF.Sqrt(stepLenSq), minDist, minDistSq, out var tangent))
                     return tangent;
-                if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(from, pos, out var safe))
-                    return safe;
             }
             return pos;
         }
@@ -466,20 +484,43 @@ namespace Fbt.Core
             var radial = from - blocker.Position;
             float sideDot = Vector2.Dot(radial, perp);
             float pref = MathF.Abs(sideDot) > 1e-3f ? MathF.Sign(sideDot) : ((unit.Id & 1) == 0 ? 1f : -1f);
+            float blockerMinSq = (minDist - 0.1f) * (minDist - 0.1f);
+            bool hasNav = Nav != null && Nav.IsLoaded;
+
+            bool hasBest = false, bestClear = false;
+            float bestProgress = float.NegativeInfinity;
+            Vector2 bestCand = from;
+
             for (int i = 0; i < 2; i++)
             {
                 float s = i == 0 ? pref : -pref;
                 var dir = radial + perp * (s * stepLen);
                 if (dir.LengthSquared() <= 1e-6f) continue;
                 var cand = blocker.Position + Vector2.Normalize(dir) * minDist;
-                if (!HasHullOverlapExcept(unit, blocker, cand) && (Nav == null || !Nav.IsLoaded || Nav.TraceSegment(from, cand, out _)))
+                if (hasNav && !Nav.TraceSegment(from, cand, out var safe)) cand = safe;
+                if (Vector2.DistanceSquared(from, cand) <= 1e-6f) continue;
+                if (Vector2.DistanceSquared(cand, blocker.Position) < blockerMinSq || HasHullOverlapExcept(unit, blocker, cand))
+                    continue;
+
+                var flank = blocker.Position + perp * (s * minDist);
+                bool sideClear = !HasHullOverlapExcept(unit, blocker, flank)
+                    && (!hasNav || (Nav.IsWalkablePoint(flank.X, flank.Y) && Nav.TraceSegment(cand, flank, out _)));
+                float progress = Vector2.Dot(cand - from, stepDir);
+                if (!sideClear && progress <= 1e-4f) continue;
+
+                // i == 0 is pref, so require strictly better progress on i == 1 to break ties by pref.
+                bool better = !hasBest || (sideClear && !bestClear)
+                    || (sideClear == bestClear && progress > bestProgress + 1e-4f);
+                if (better)
                 {
-                    slid = cand;
-                    return true;
+                    hasBest = true;
+                    bestClear = sideClear;
+                    bestProgress = progress;
+                    bestCand = cand;
                 }
             }
-            slid = from;
-            return false;
+            slid = bestCand;
+            return hasBest;
         }
 
         bool HasHullOverlapExcept(Unit unit, Unit ignored, Vector2 pos)

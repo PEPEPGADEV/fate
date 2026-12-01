@@ -76,16 +76,16 @@ namespace Fbt.Core
                     int idxX = row * w + cX;
                     byte fX = fl[idxX];
                     bool blockX = (fX & NavSightBlocked) != 0
-                        || (!closeMelee && (ch[idxX] > maxVisH
-                            || ((fX & NavTree) != 0 && !(startInTree && Math.Abs(cX - startCol) <= 1 && Math.Abs(row - startRow) <= 1))));
+                        || ch[idxX] > maxVisH
+                        || ((fX & NavTree) != 0 && !(startInTree && Math.Abs(cX - startCol) <= 1 && Math.Abs(row - startRow) <= 1));
                     if (blockX)
                     {
                         int rY = row + stepY;
                         int idxY = rY * w + col;
                         byte fY = fl[idxY];
                         bool blockY = (fY & NavSightBlocked) != 0
-                            || (!closeMelee && (ch[idxY] > maxVisH
-                                || ((fY & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(rY - startRow) <= 1))));
+                            || ch[idxY] > maxVisH
+                            || ((fY & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(rY - startRow) <= 1));
                         if (blockY) return false;
                     }
                     col = cX;
@@ -105,13 +105,11 @@ namespace Fbt.Core
                 }
 
                 bool atEnd = col == endCol && row == endRow;
-                if (atEnd && !checkTargetCell) break;
+                if (atEnd && (!checkTargetCell || closeMelee)) break;
                 int idx = row * w + col;
                 byte f = fl[idx];
-                if ((f & NavSightBlocked) != 0 && !(atEnd && closeMelee))
-                    return false;
-                if (!closeMelee && (ch[idx] > maxVisH
-                    || ((f & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(row - startRow) <= 1))))
+                if ((f & NavSightBlocked) != 0 || ch[idx] > maxVisH
+                    || ((f & NavTree) != 0 && !(startInTree && Math.Abs(col - startCol) <= 1 && Math.Abs(row - startRow) <= 1)))
                     return false;
             }
             return true;

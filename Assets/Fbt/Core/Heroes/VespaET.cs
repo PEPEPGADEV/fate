@@ -411,30 +411,27 @@ namespace Fbt.Core
         {
             if (projectile.Id != ActiveProjectileId) return;
 
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
             if (State == VespaHarpoonState.FlyingOut)
             {
-                sim.ApplyMagicalDamage(source, target, source.Agility * ThrowDamageMultiplier);
-                if (!projectile.Parried)
+                sim.ApplyMagicalDamage(attacker, target, source.Agility * ThrowDamageMultiplier);
+                VespaD.ApplyTremor(sim, attacker, target, TremorStacks);
+                VespaD.TriggerTremorBurst(sim, attacker, target);
+                if (!projectile.Parried && target.IsAlive)
                 {
-                    VespaD.ApplyTremor(sim, source, target, TremorStacks);
-                    VespaD.TriggerTremorBurst(sim, source, target);
-                    if (target.IsAlive)
-                    {
-                        State = VespaHarpoonState.Impaled;
-                        ImpaledTargetId = target.Id;
-                        ImpaleRemaining = ImpaleDuration;
-                        ImpaleDirection = projectile.Direction;
-                        ActiveProjectileId = -1;
-                        return;
-                    }
+                    State = VespaHarpoonState.Impaled;
+                    ImpaledTargetId = target.Id;
+                    ImpaleRemaining = ImpaleDuration;
+                    ImpaleDirection = projectile.Direction;
+                    ActiveProjectileId = -1;
+                    return;
                 }
                 ResetToHand();
             }
             else if (State == VespaHarpoonState.ReturningWithDamage)
             {
-                sim.ApplyMagicalDamage(source, target, source.Agility * ReturnDamageMultiplier);
-                if (!projectile.Parried)
-                    VespaD.ApplyTremor(sim, source, target, TremorStacks);
+                sim.ApplyMagicalDamage(attacker, target, source.Agility * ReturnDamageMultiplier);
+                VespaD.ApplyTremor(sim, attacker, target, TremorStacks);
             }
         }
 
@@ -454,11 +451,17 @@ namespace Fbt.Core
             }
 
             var origin = victim.Position;
-            if (withDamage && victim.IsAlive)
+            if (withDamage && sim.CanHitEnemy(caster, victim, isDirect: false))
             {
-                sim.ApplyMagicalDamage(caster, victim, caster.Agility * ReturnDamageMultiplier);
-                VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
-                VespaD.TriggerTremorBurst(sim, caster, victim);
+                var seen = sim.SeenPosition(caster, victim);
+                var strikeDir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
+                var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen);
+                if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
+                {
+                    sim.ApplyMagicalDamage(caster, victim, caster.Agility * ReturnDamageMultiplier);
+                    VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
+                    VespaD.TriggerTremorBurst(sim, caster, victim);
+                }
             }
 
             var dir = Simulation.SafeDirection(origin, caster.Position, -ImpaleDirection, out double dist);
@@ -496,13 +499,16 @@ namespace Fbt.Core
                 return;
             }
 
+            if (State == VespaHarpoonState.FlyingOut)
+            {
+                if (FindActiveProjectile(sim) == null)
+                    ResetToHand();
+                return;
+            }
+
             if (State == VespaHarpoonState.ReturningWithDamage || State == VespaHarpoonState.ReturningHarmless)
             {
-                Projectile active = null;
-                for (int i = 0; i < sim.Projectiles.Count; i++)
-                {
-                    if (sim.Projectiles[i].Id == ActiveProjectileId) { active = sim.Projectiles[i]; break; }
-                }
+                var active = FindActiveProjectile(sim);
                 if (active == null)
                 {
                     ResetToHand();
@@ -531,21 +537,22 @@ namespace Fbt.Core
                 ResetToHand();
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelActive(sim, caster);
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearHarpoon(sim);
 
-        internal override void CancelActive(Simulation sim, Unit caster)
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ClearHarpoon(sim);
+
+        Projectile FindActiveProjectile(Simulation sim)
         {
-            if (ActiveProjectileId >= 0)
-            {
-                for (int i = 0; i < sim.Projectiles.Count; i++)
-                {
-                    if (sim.Projectiles[i].Id == ActiveProjectileId)
-                    {
-                        sim.DestroyProjectile(sim.Projectiles[i], silent: true);
-                        break;
-                    }
-                }
-            }
+            if (ActiveProjectileId < 0) return null;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+                if (sim.Projectiles[i].Id == ActiveProjectileId) return sim.Projectiles[i];
+            return null;
+        }
+
+        void ClearHarpoon(Simulation sim)
+        {
+            if (FindActiveProjectile(sim) is Projectile active)
+                sim.DestroyProjectile(active, silent: true);
             ResetToHand();
         }
 
@@ -626,7 +633,7 @@ namespace Fbt.Core
             Primary != null
             && Primary.State == VespaHarpoonState.Impaled
             && sim.GetUnit(Primary.ImpaledTargetId) is Unit victim
-            && victim.IsAlive
+            && sim.CanHitEnemy(caster, victim, isDirect: false)
             && Vector2.Distance(caster.Position, victim.Position) <= Primary.ReturnMaxRange;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)

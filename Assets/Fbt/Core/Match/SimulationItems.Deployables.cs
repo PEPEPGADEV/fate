@@ -46,6 +46,7 @@ namespace Fbt.Core
                     u.MaxHealth = maxHp;
                     u.Health = maxHp;
                     u.Position = pos;
+                    for (int h = 0; h < u.history.Length; h++) u.history[h] = pos;
                     u.modifiers.Clear();
                     ResetUnitTransientEventsAndProjectiles(u);
                     u.LastTeleportTick = Tick;
@@ -65,6 +66,7 @@ namespace Fbt.Core
 
         Unit FindAttackMoveTarget(Unit hero, Vector2 point)
         {
+            if (hero == null || hero.IsDisarmed) return null;
             Unit best = null;
             float bestDistSq = HeroAttackAcquireRange * HeroAttackAcquireRange;
             for (int i = 0; i < units.Count; i++)
@@ -87,14 +89,26 @@ namespace Fbt.Core
 
         bool IssueAttackTarget(Unit hero, Unit target)
         {
-            if (Paused || Rounds.InBuyPhase) return false;
+            if (Paused || Rounds.InBuyPhase || hero == null) return false;
+            if (hero.IsDisarmed)
+            {
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                return false;
+            }
             if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
                 return false;
             CancelDashOnOrder(hero);
             if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
+            {
+                hero.ClearBufferedOrders();
                 CancelCast(hero, startCooldown: false);
+            }
             else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
+            {
+                hero.ClearBufferedOrders();
                 CancelCast(hero, startCooldown: true);
+            }
             if (!CanAct(hero)) return false;
             hero.ClearPendingItem();
 
@@ -122,7 +136,7 @@ namespace Fbt.Core
         bool StepWardAttack(Unit hero, float dt)
         {
             var target = GetUnit(hero.AttackWardId);
-            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
+            if (hero.IsDisarmed || !IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
             {
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
@@ -165,6 +179,12 @@ namespace Fbt.Core
 
         void TryBeginOrStrikeTarget(Unit hero, Unit target)
         {
+            if (hero.IsDisarmed)
+            {
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                return;
+            }
             if (hero.WardAttackCooldown > 0f) return;
             if (target.Kind == UnitKind.Ward)
             {
@@ -178,6 +198,12 @@ namespace Fbt.Core
 
         void LandHeroAttack(Unit hero, Unit target)
         {
+            if (hero.IsDisarmed)
+            {
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                return;
+            }
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
@@ -188,6 +214,12 @@ namespace Fbt.Core
 
         void TryStrikeWard(Unit hero, Unit ward)
         {
+            if (hero.IsDisarmed)
+            {
+                hero.AttackWardId = -1;
+                hero.AttackSwingRemaining = 0f;
+                return;
+            }
             if (hero.WardAttackCooldown > 0f) return;
             hero.WardAttackCooldown = WardAttackInterval;
             hero.LastAttackTick = Tick;
@@ -241,6 +273,7 @@ namespace Fbt.Core
                     u.MoveSpeed = 0f;
                     u.BaseTimeScale = 1f;
                     u.Position = pos;
+                    for (int h = 0; h < u.history.Length; h++) u.history[h] = pos;
                     u.modifiers.Clear();
                     u.Dash = null;
                     u.Knockback = null;

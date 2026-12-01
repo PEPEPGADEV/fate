@@ -461,7 +461,7 @@ namespace Fbt.View
                     settingsMenu.Show(true);
                 }
             }
-            else if (!settingsMenu.IsOpen && !EditingMenuText)
+            else if (!settingsMenu.IsOpen && !EditingMenuText && !victoryShown && blackMarket?.IsOpen != true)
             {
                 var matchMenuBind = settings.GetActionBind(ActionBinding.MatchMenu);
                 if (matchMenuBind.WasPressedThisFrame(kb, mouse))
@@ -536,7 +536,7 @@ namespace Fbt.View
             blackMarket?.Update(world, own);
             if (scoreboard != null)
             {
-                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true, out bool sbWheel);
+                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true || victoryShown, out bool sbWheel);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }
             AdjustBottomDockLayout();

@@ -116,7 +116,7 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
-        internal override bool IsComboAnchoredActive(Unit caster) => Active;
+        internal override bool IsComboAnchoredActive(Unit caster) => Active || (caster.IsAlive && caster.Casting == this);
         internal override bool GrantsEnemyFogVisionActive(Unit caster) => Protected;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) => owner == unit && Active ? Height : 0f;
@@ -314,6 +314,7 @@ namespace Fbt.Core
                 if (z == MapNavGrid.ZoneOutside) z = MapNavGrid.ZoneArena;
                 caster.Position = sim.Nav.NearestFree(caster.Position, z);
             }
+            sim?.SettleUnit(caster);
         }
 
         void StrikeLightning(Simulation sim, Unit caster)
@@ -470,7 +471,7 @@ namespace Fbt.Core
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Owner.Ready && caster.IsAlive && !caster.IsStunned && caster.LockRemaining <= 0f && ZenitsuD.Of(caster)?.Finishing != true;
         internal override bool IsDirectOnlyActive(Unit caster) =>
-            caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
+            caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             float raw = caster.Agility * DamageMultiplier;
@@ -479,7 +480,8 @@ namespace Fbt.Core
             sim.ApplyMagicalDamage(caster, target, raw);
             if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
-            ZenitsuD.Of(caster)?.MarkTarget(target, ZenitsuD.Of(caster).MarkMinCharge);
+            var passive = ZenitsuD.Of(caster);
+            passive?.MarkTarget(caster, target, passive.MarkMinCharge);
         }
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) => Owner.FinishDash(sim, caster, reason);
     }

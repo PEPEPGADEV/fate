@@ -74,6 +74,8 @@ namespace Fbt.Core
             WaypointIndex = 0;
             RouteEndFacing = default;
             Segments?.Clear();
+            StartZone = MapNavGrid.ZoneOutside;
+            StartComponent = 0;
         }
 
         public Vector2 Destination { get; internal set; }
@@ -92,6 +94,8 @@ namespace Fbt.Core
         public int IgnoreId { get; internal set; } = -1;
         public int TargetUnitId { get; internal set; } = -1;
         public float TargetStopDistance { get; internal set; }
+        public byte StartZone { get; internal set; }
+        public ushort StartComponent { get; internal set; }
         public IReadOnlyList<int> HitIds => hitIds;
 
         // Within one Step only (not snapshot state): where this tick's move started, whether it moved,

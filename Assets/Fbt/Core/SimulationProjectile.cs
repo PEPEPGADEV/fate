@@ -133,6 +133,7 @@ namespace Fbt.Core
     public sealed partial class Simulation
     {
         readonly List<Projectile> projectiles = new List<Projectile>();
+        readonly List<Projectile> stepProjectiles = new List<Projectile>();
         int nextProjectileId = 1;
 
         public IReadOnlyList<Projectile> Projectiles => projectiles;
@@ -290,6 +291,7 @@ namespace Fbt.Core
                 p.Params = updated;
             }
 
+            p.From = p.Position;
             p.Team = team;
             p.Parried = true;
             p.TurnRateRad = 0f;
@@ -315,13 +317,18 @@ namespace Fbt.Core
             return true;
         }
 
+        internal Unit EffectiveProjectileAttacker(Projectile p, Unit fallbackSource) =>
+            p != null && p.Parried && GetUnit(p.SenderId) is Unit parrier ? parrier : fallbackSource;
+
         // Lua ProjectileManagerEx:FinishTick: unit hits first, then distance/duration ends, then on_finish in launch order.
         void FinishProjectiles()
         {
-            for (int i = 0; i < projectiles.Count; i++)
+            stepProjectiles.Clear();
+            stepProjectiles.AddRange(projectiles);
+            for (int i = 0; i < stepProjectiles.Count; i++)
             {
-                var p = projectiles[i];
-                if (p.PendingEnd != null || !p.Params.HitUnits) continue;
+                var p = stepProjectiles[i];
+                if (p.PendingEnd != null || !p.Params.HitUnits || !projectiles.Contains(p)) continue;
                 ResolveProjectileHits(p);
             }
 
@@ -335,16 +342,16 @@ namespace Fbt.Core
                     p.PendingEnd = ProjectileEnd.Duration;
             }
 
-            for (int i = 0; i < projectiles.Count; )
+            stepProjectiles.Clear();
+            for (int i = 0; i < projectiles.Count; i++)
+                if (projectiles[i].PendingEnd != null) stepProjectiles.Add(projectiles[i]);
+            for (int i = 0; i < stepProjectiles.Count; i++)
             {
-                var p = projectiles[i];
-                if (p.PendingEnd is ProjectileEnd reason)
-                {
-                    projectiles.RemoveAt(i);
+                var p = stepProjectiles[i];
+                if (p.PendingEnd is ProjectileEnd reason && projectiles.Remove(p))
                     NotifyProjectileFinish(p, reason);
-                }
-                else i++;
             }
+            stepProjectiles.Clear();
         }
 
         void ResolveProjectileHits(Projectile p)
@@ -361,7 +368,8 @@ namespace Fbt.Core
                     && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero)))
                 {
                     var at = !p.Parried && source != null ? SeenPosition(source, target) : target.Position;
-                    if (Vector2.Distance(at, p.Position) <= p.Params.Radius + HullRadius && CanRehit(p, target.Id))
+                    if (Math.Min(DistanceToSegment(target.Position, p.From, p.Position), DistanceToSegment(at, p.From, p.Position)) <= p.Params.Radius + HullRadius
+                        && CanRehit(p, target.Id))
                         hitCandidates.Add((target, at));
                 }
             }

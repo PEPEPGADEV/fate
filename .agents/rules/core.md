@@ -31,3 +31,8 @@ globs: "**/Assets/Fbt/Core/**"
 - Check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `MapNavGrid`, `ItemCatalog`, `RoundState`)
   before adding helpers. Split large classes into `partial` files (`SimulationOrders.cs`,
   `SimulationCombat.cs`, `SimulationMasters.cs`); keep `.cs` files ≤ 800 lines (target ≤ 700).
+- Dash direct-only checks (`Unit.IsDirectOnly`) must clear on `DashEnd.Collide` (keeping `DashEnd.Parried`
+  for deflecting dashes) so winning projectiles hit clashed dashers on the same tick.
+- Never call `Simulation.Spawn` when `!Simulation.IsAuthority` (mirrors must wait for server snapshots or
+  `Simulation.ReadState` fails with bad unit count); clear `Unit.BufferedOrders` on loadout/round resets.
+  Zenitsu + Master Len charge-cancel-refund is an intentional synergy.

@@ -203,6 +203,8 @@ namespace Fbt.Core
                 w.Write(p.AccelerationDuration);
                 w.Write(p.AccelerationStart);
                 w.Write((byte)p.TerrainMode);
+                w.Write(d.StartZone);
+                w.Write(d.StartComponent);
                 w.Write(d.Elapsed);
                 d.Clock.Write(w);
                 w.Write(d.Parried);
@@ -513,6 +515,9 @@ namespace Fbt.Core
                         || terrainByte > (byte)DashTerrainMode.PassThroughAndSettle)
                         throw new InvalidDataException("Bad dash.");
                     p.TerrainMode = (DashTerrainMode)terrainByte;
+                    byte startZone = r.ReadByte();
+                    ushort startComp = r.ReadUInt16();
+                    if (startZone > MapNavGrid.ZoneUbw) throw new InvalidDataException("Bad dash start zone.");
                     float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
                     var clock = AttackClock.Read(r, this, nextAttackId);
                     bool parried = r.ReadBoolean();
@@ -525,6 +530,8 @@ namespace Fbt.Core
                     var dash = u.Dash;
                     if (dash == null) dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
                     else dash.ResetFromSnapshot(destination, speed, ability, p, elapsed, hitSegment);
+                    dash.StartZone = startZone;
+                    dash.StartComponent = startComp;
                     dash.Clock = clock;
                     dash.Parried = parried;
                     dash.IgnoreId = ignore;

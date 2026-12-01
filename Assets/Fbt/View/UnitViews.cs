@@ -78,28 +78,26 @@ namespace Fbt.View
             public float UnscaledAnimSpeed, LastAppliedAnimSpeed, LastAppliedAnimMult = 1f;
             public float ActionRemaining, ActionBaseRate = 1f;
             public float PlayOutRate = -1f;
+            public float DeathElapsed = -1f;
             public long SeenAttackTick = -1;
             public bool AttackAnimToggle;
 
             public uint SeenEventId;
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq;
-            public long SeenParry = -1, SeenBlink = -1, SeenTeleportTick = -1;
-            public long SeenDefenseTick = -1;
-            public SimEventKind SeenDefenseKind;
+            public long SeenTeleportTick = -1;
+            public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public long SeenDamagedTick = -1;
             public float HitFlashRemaining;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark;
 
-            public long SeenItemUseTick = -1;
-            public int SeenItemUseId = -1;
-            public long SeenRelicTick = -1;
-            public long SeenItemEffectTick = -1;
-            public int SeenItemEffectId = -1;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
             public AudioSource StrashilkaWaitAudio;
-            public float VanishFadeAlpha = 1f;
-            public bool StealthDimmed;
+            public float RenderedAlpha = 1f;
+            public Color RenderedTint = Color.white;
+            public bool UsingTranslucentMaterials;
+            public Material[][] DefaultMaterials;
+            public UnityEngine.Rendering.ShadowCastingMode[] DefaultShadowModes;
 
             public int SeenTCastId, TGhostRemaining;
             public HeavySlashStage TStage;
@@ -118,7 +116,6 @@ namespace Fbt.View
         const float CrossFade = 0.15f;
         const float RingDiameter = 1.28f;
         const float OrderFlashDuration = 0.60f;
-        const float ParryRepeatSeconds = 0.3f;
 
         static readonly Color OwnColor = new Color(0.28f, 0.96f, 0.48f, 0.95f);
         static readonly Color AllyColor = new Color(0.32f, 0.74f, 0.98f, 0.92f);
@@ -154,6 +151,7 @@ namespace Fbt.View
             public IkkiFF BoostDash;
             public int TargetId;
             public float Remaining;
+            public float BaseClockMultiplier = 1f;
             public bool FollowDashClock;
             public bool DestroyImmediate;
         }
@@ -363,6 +361,7 @@ namespace Fbt.View
             SyncWorldPause(false);
             ClearHoveredUnit();
             HoverOutlineRenderFeature.ClearStatusEntries();
+            HoverOutlineRenderFeature.ClearTranslucentEntries();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -375,6 +374,7 @@ namespace Fbt.View
         {
             FogOfWarView.Dispose();
             DisposeIkkiAfterimages();
+            DisposeHeroTranslucentMaterials();
             DisposeSelectionRing();
         }
 
@@ -411,6 +411,7 @@ namespace Fbt.View
                 GameAudioManager.SuppressMatchMusic = false;
                 ClearHoveredUnit();
                 HoverOutlineRenderFeature.ClearStatusEntries();
+                HoverOutlineRenderFeature.ClearTranslucentEntries();
                 FogOfWarView.Clear();
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
@@ -547,6 +548,7 @@ namespace Fbt.View
                 }
                 PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged, flashScale);
 
+                bool wasResync = e.Resync;
                 if (e.Resync || e.WasUsingPredicted != usePredicted)
                 {
                     MarkSeen(e, drawnWorld, unit, resetActive: e.Resync);
@@ -557,11 +559,11 @@ namespace Fbt.View
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
                 bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem
-                    || (ownUnit != null && !world.IsVisibleToTeam(predicted, ownUnit.Team));
+                    || !IsUnitVisibleInView(world, predicted, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 e.HiddenByFog = hidden;
                 e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
-                e.UntargetableForHud = hidden || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
+                e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
                 ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
@@ -606,39 +608,31 @@ namespace Fbt.View
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
-                bool vanishFading = !hidden && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
+                bool isDead = !unit.IsAlive || downedMaster;
+                bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
                 bool specialActing = masterActing || zenitsuActing || strashilkaActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
-                bool clipActing = unit.IsAlive && !downedMaster && !specialActing && !unit.IsStunned && !interrupted
+                bool clipActing = !isDead && !specialActing && !unit.IsStunned && !interrupted
                     && (e.ActionRemaining > 0f || PlayOut(e, unit));
                 if (clipActing && e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining)
                     && e.Clip != null && e.Animation != null && e.Animation[e.Clip] != null)
                     e.Animation[e.Clip].speed = ResolveActionClipSpeed(e, unit);
-                bool acting = (unit.IsAlive && !downedMaster && specialActing) || clipActing;
+                bool acting = (!isDead && specialActing) || clipActing;
                 bool stopHiddenIdle = hidden
                     && (e.ParticleModel == null || !VfxPlayer.HasBoundModelEffect(e.ParticleModel))
                     && !HasActiveBoneEffects(e, i);
-                if (!worldPaused)
+                if (isDead)
                 {
-                    if (vanishFading)
-                        Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation), unit.TimeScale, unit.TimeScale);
-                    else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
-                    {
-                        float idleRate = !unit.IsAlive || downedMaster ? drawnWorld.GlobalTimeScale : unit.TimeScale;
-                        float walkMult = 1f;
-                        string clip = (!unit.IsAlive || downedMaster) ? "death"
-                            : unit.Dash != null ? "spell_one"
-                            : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(unit, e.Animation, out walkMult)
-                            : ResolveIdleClip(drawnWorld, unit, e.Animation);
-                        Play(e, clip, idleRate * walkMult, idleRate);
-                    }
-                    else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)
-                    {
-                        if (e.Animation != null) e.Animation.Stop();
-                        e.Clip = null;
-                    }
-                    FreezeDashClip(e, unit);
-                    ApplyAnimationChannelScale(e, unit, unit.IsAlive && !downedMaster);
+                    if (e.DeathElapsed < 0f) { e.ActionRemaining = 0f; e.PlayOutRate = -1f; }
+                    SyncDeathAnimation(e.Animation, e.Bodygroups, e.Fades, ref e.Clip, ref e.DeathElapsed,
+                        dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward,
+                        wasResync, worldPaused, frameDt, drawnWorld.GlobalTimeScale);
+                    if (!worldPaused) ApplyAnimationChannelScale(e, unit, false);
+                }
+                else
+                {
+                    StepLivingAnimation(e, drawnWorld, unit, unitSpeed, acting, vanishFading,
+                        parkedMaster, despawnedCompanion, stopHiddenIdle, worldPaused);
                 }
 
                 if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
@@ -649,21 +643,22 @@ namespace Fbt.View
 
                 bool heraclesHidden = unit.Loadout == Loadouts.HeraclesSummon
                     && HeraclesCharge.Of(drawnWorld.GetUnit(unit.OwnerUnitId))?.Stage == HeraclesStage.Appear;
-                bool kiritsuguDashHidden = unit.Loadout == Loadouts.Kiritsugu
+                bool kiritsuguDashHidden = !isDead && unit.Loadout == Loadouts.Kiritsugu
                     && e.LoadoutView is MasterLoadoutView kmv && kmv.KiritsuguHideRemaining > 0f;
-                bool fullZenitsuDash = ZenitsuChargedDash.IsFullDash(unit)
+                bool fullZenitsuDash = !isDead && ZenitsuChargedDash.IsFullDash(unit)
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
                 bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden
                     || fullZenitsuDash
-                    || (unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
-                    || e.HiddenInSky
-                    || ZenitsuE.Of(unit)?.Falling == true;
+                    || (!isDead && unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
+                    || (!isDead && e.HiddenInSky)
+                    || (!isDead && ZenitsuE.Of(unit)?.Falling == true);
                 if (meshHidden != e.MeshHidden)
                 {
                     e.MeshHidden = meshHidden;
                     if (e.Bodygroups != null) e.Bodygroups.SetMeshHidden(meshHidden, e.Renderers);
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
+                SyncVespaHandHarpoon(e, unit);
                 bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
@@ -717,7 +712,7 @@ namespace Fbt.View
                 float mult = fx.BoostDash != null
                     ? (fx.BoostDash.Stage == BoostDashStage.Strike ? owner?.Dash?.Clock.Scale ?? fx.BoostDash.StrikeClockScale : fx.BoostDash.StrikeClockScale)
                     : fx.FollowDashClock ? owner?.Dash?.Clock.Scale ?? 1f : 1f;
-                fx.Effect.ClockMultiplier = mult;
+                fx.Effect.ClockMultiplier = fx.BaseClockMultiplier * mult;
                 float scale = ResolveUnitClock(fx.ClockUnitId) * mult;
                 fx.Remaining -= frameDt * scale;
                 bool hidden = fx.TargetId >= 0 && (fx.TargetId >= entries.Count || entries[fx.TargetId].HiddenByFog

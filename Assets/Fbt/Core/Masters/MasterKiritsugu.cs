@@ -199,10 +199,22 @@ namespace Fbt.Core
             ShotEvent++;
         }
 
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if ((IsAmbush || AmbushedMasterId >= 0) && (sim.GetHero(caster) is not Unit h || !h.IsAlive))
+            {
+                EndAmbushSlow(sim);
+                IsAmbush = false;
+                if (caster.Casting == this) sim.CancelCast(caster, startCooldown: true);
+            }
+        }
+
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var hero = sim.GetHero(source);
             if (hero == null) return;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
 
             LastHitUnitId = target.Id;
             LastHitDirection = projectile.Direction;
@@ -213,32 +225,38 @@ namespace Fbt.Core
 
             if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
             {
-                sim.ApplyDamage(hero, target, target.MaxHealth, bypassInvulnerability: upgraded, isDirect: true);
+                MarkedMasterId = -1;
+                sim.ApplyDamage(attackerHero, target, target.MaxHealth, bypassInvulnerability: upgraded, isDirect: true);
                 return;
             }
 
-            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded, isDirect: true);
+            sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded, isDirect: true);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             if (upgraded)
             {
                 float pureDamage = target.MaxHealth * (UpgradedMaxHealthPct / 100f);
-                sim.ApplyDamage(hero, target, pureDamage, bypassInvulnerability: true, isDirect: true);
+                sim.ApplyDamage(attackerHero, target, pureDamage, bypassInvulnerability: true, isDirect: true);
                 if (!target.IsAlive || !target.IsTargetable) return;
 
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, UpgradedRevokeDuration, isDirect: true);
+                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
                 if (bullet != null) bullet.TotalDuration = UpgradedRevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, UpgradedRevokeDuration, isDirect: true);
+                var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
                 if (revoke != null) revoke.TotalDuration = UpgradedRevokeDuration;
             }
             else
             {
-                sim.ApplyModifier<StunModifier>(target, hero, StunDuration, isDirect: true);
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, hero, RevokeDuration, isDirect: true);
+                sim.ApplyModifier<StunModifier>(target, attackerHero, StunDuration, isDirect: true);
+                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, RevokeDuration, isDirect: true);
                 if (bullet != null) bullet.TotalDuration = RevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, hero, RevokeDuration, isDirect: true);
+                var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, RevokeDuration, isDirect: true);
                 if (revoke != null) revoke.TotalDuration = RevokeDuration;
             }
+        }
+
+        protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
+        {
+            if (MarkedMasterId >= 0) MarkedMasterId = -1;
         }
 
         void EndAmbushSlow(Simulation sim)

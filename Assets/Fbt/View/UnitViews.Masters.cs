@@ -302,7 +302,7 @@ namespace Fbt.View
                     {
                         PlaySound(e, "Masters/rin_f");
                         var gun = mv.Gun != null ? mv.Gun : e.Transform;
-                        var flash = SpawnTimed(AbilityVisual.RinShotStartEffect, unit, -1, gun, 0.5f, gun.position, e.Transform.rotation, boneAttachment: mv.Gun != null);
+                        var flash = SpawnTimed(AbilityVisual.RinShotStartEffect, unit, unit.Id, gun, 0.5f, gun.position, e.Transform.rotation, boneAttachment: mv.Gun != null);
                         flash?.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
                     }
                 }
@@ -507,7 +507,7 @@ namespace Fbt.View
             if (hc.Stage == HeraclesStage.Appear)
             {
                 if (SyncLoopEffect(ref mv.HeraclesAppearFx, !hidden, AbilityVisual.HeraclesAppearEffect, heracles.Id,
-                    e.Transform.position, e.Transform.rotation))
+                    e.Transform.position, e.Transform.rotation, destroyOnEnd: hidden))
                     BindParticleModel(mv.HeraclesAppearFx, e);
                 Play(e, "stand", heracles.TimeScale, heracles.TimeScale);
                 mv.SeenHeraclesStage = hc.Stage;
@@ -516,7 +516,8 @@ namespace Fbt.View
 
             if (mv.HeraclesAppearFx != null)
             {
-                mv.HeraclesAppearFx.Stop();
+                if (hidden) mv.HeraclesAppearFx.Destroy();
+                else mv.HeraclesAppearFx.Stop();
                 mv.HeraclesAppearFx = null;
             }
 
@@ -535,12 +536,18 @@ namespace Fbt.View
             }
             if (hc.Stage == HeraclesStage.Roar)
             {
-                mv.HeraclesRoarFx?.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                if (!hidden) mv.HeraclesRoarFx?.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
+                else if (mv.HeraclesRoarFx != null) { mv.HeraclesRoarFx.Destroy(); mv.HeraclesRoarFx = null; }
                 Play(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale, heracles.TimeScale);
                 mv.SeenHeraclesStage = hc.Stage;
                 return true;
             }
-            if (mv.HeraclesRoarFx != null) { mv.HeraclesRoarFx.Stop(); mv.HeraclesRoarFx = null; }
+            if (mv.HeraclesRoarFx != null)
+            {
+                if (hidden) mv.HeraclesRoarFx.Destroy();
+                else mv.HeraclesRoarFx.Stop();
+                mv.HeraclesRoarFx = null;
+            }
 
             if (hc.Stage == HeraclesStage.Charge)
             {
@@ -560,11 +567,12 @@ namespace Fbt.View
                     mv.HeraclesChargeFx?.BindClock(heracles.Id);
                 }
             }
-            if (hc.Stage == HeraclesStage.StrikeWindup && mv.HeraclesChargeFx != null)
+            if (hc.Stage == HeraclesStage.StrikeWindup && !hidden && mv.HeraclesChargeFx != null)
                 mv.HeraclesChargeFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
             else if (mv.HeraclesChargeFx != null)
             {
-                mv.HeraclesChargeFx.Stop();
+                if (hidden) mv.HeraclesChargeFx.Destroy();
+                else mv.HeraclesChargeFx.Stop();
                 mv.HeraclesChargeFx = null;
             }
 

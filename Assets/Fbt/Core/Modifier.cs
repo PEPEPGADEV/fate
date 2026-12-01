@@ -13,6 +13,7 @@ namespace Fbt.Core
         public float Remaining { get; internal set; }
         public virtual bool Stuns => false;
         public virtual bool Silences => false;
+        public virtual bool Disarms => false;
         public virtual bool DisablesPassives => false;
         public virtual bool DisablesHealing => false;
         public virtual bool BlocksActions => false;
@@ -162,13 +163,14 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Kiritsugu Origin Bullet debuff: -99% move/turn speed, silence, and passive break.</summary>
+    /// <summary>Kiritsugu Origin Bullet debuff: -99% move/turn speed, silence, disarm, and passive break.</summary>
     public sealed class KiritsuguBulletModifier : Modifier
     {
         public float TotalDuration { get; internal set; } = 1.5f;
         public override float MoveSpeedPercent => -99f;
         public override float TurnRatePercent => -99f;
         public override bool Silences => true;
+        public override bool Disarms => true;
         public override bool DisablesPassives => true;
 
         public static KiritsuguBulletModifier Of(Unit unit)
@@ -628,13 +630,13 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Vespa F (Lightning Fast) self-buff: locks move speed to 1000 (slow-immune, non-dispellable) and tracks distance stacks.</summary>
+    /// <summary>Vespa F (Lightning Fast) self-buff: locks move speed to 1500 (slow-immune, non-dispellable) and tracks distance stacks.</summary>
     public sealed class LightningFastModifier : Modifier
     {
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 5;
         public int MinTriggerStacks { get; internal set; } = 3;
-        public float FixedMoveSpeed { get; internal set; } = 1000f;
+        public float FixedMoveSpeed { get; internal set; } = 1500f;
         public float TotalDuration { get; internal set; } = 3f;
 
         public override float MoveSpeedAbsolute => FixedMoveSpeed;

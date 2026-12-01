@@ -103,7 +103,7 @@ namespace Fbt.Core
         internal override bool IgnoresLowerLevelClash(Unit caster, DashState dash) => ProtectedDash(dash);
 
         internal override bool IsDirectOnlyActive(Unit caster) =>
-            caster.Dash is DashState dash && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this && ProtectedDash(dash);
+            caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this && ProtectedDash(dash);
 
         protected virtual float DamageBonus(DashState dash) => 0f;
 
@@ -124,7 +124,7 @@ namespace Fbt.Core
             bool survives = sim.SurvivedHit(caster, target, hpBefore, finalDamage);
             LastHitCanDisplace = sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage);
             sim.ApplyModifier<StunModifier>(target, caster, MinStunDuration + (MaxStunDuration - MinStunDuration) * progress);
-            if (survives) ZenitsuD.Of(caster)?.MarkTarget(target, progress * CastTime);
+            if (survives) ZenitsuD.Of(caster)?.MarkTarget(caster, target, progress * CastTime);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>

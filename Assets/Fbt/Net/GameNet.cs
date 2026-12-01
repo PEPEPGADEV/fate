@@ -30,6 +30,7 @@ namespace Fbt.Net
         public bool ServerPaused;
         public int ServerPauseTeam;
         public byte MatchEpoch;
+        public uint Sequence;
     }
 
     public enum MatchActionKind : byte
@@ -50,6 +51,7 @@ namespace Fbt.Net
         public byte Kind;
         public int Arg0;
         public int Arg1;
+        public int MatchEpoch;
     }
 
     // FishNet only carries bytes and ticks; all game logic is in Core. Both directions use the unreliable
@@ -93,6 +95,7 @@ namespace Fbt.Net
         byte clientMatchEpoch;
         bool hasClientMatchEpoch;
         long lastServerSnapshotTick = -1;
+        uint serverSnapshotSeq;
 
         /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
         public static Func<int, int, Vec2?> SpawnResolver;
@@ -202,7 +205,13 @@ namespace Fbt.Net
                     CurrentLobbyPhase = LobbyPhase.PreMatch;
                     return false;
                 }
-                network.ClientManager.StartConnection();
+                if (!network.ClientManager.StartConnection())
+                {
+                    network.ServerManager.StopConnection(true);
+                    QuickStartRequested = false;
+                    CurrentLobbyPhase = LobbyPhase.PreMatch;
+                    return false;
+                }
                 return true;
             }
             finally
@@ -298,7 +307,8 @@ namespace Fbt.Net
             ShowHitboxes = false;
         }
 
-        bool CanRunSoloTest() => CanPreview && server != null && Client != null && players.Count == 1;
+        bool CanRunSoloTest() => CanPreview && CurrentLobbyPhase == LobbyPhase.InMatch
+            && server != null && Client != null && players.Count == 1 && players[0].Unit != null;
 
         public bool RunSoloTest(Func<Simulation, Unit, bool> action)
         {
@@ -391,8 +401,12 @@ namespace Fbt.Net
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
-            if (Client == null || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated) return;
-            network.ClientManager.Broadcast(new MatchActionBroadcast { Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1 }, Channel.Reliable);
+            if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch
+                || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated) return;
+            network.ClientManager.Broadcast(new MatchActionBroadcast
+            {
+                Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1, MatchEpoch = clientMatchEpoch,
+            }, Channel.Reliable);
         }
 
         int CountHeroes()
@@ -479,6 +493,7 @@ namespace Fbt.Net
 
         void Start()
         {
+            if (network == null) return;
             network.TimeManager.SetTickRate(Simulation.TickRate);
             network.ServerManager.OnServerConnectionState += OnServerState;
             network.ServerManager.OnRemoteConnectionState += OnRemoteState;
@@ -508,7 +523,7 @@ namespace Fbt.Net
 
         void OnMatchAction(NetworkConnection conn, MatchActionBroadcast msg, Channel channel)
         {
-            if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+            if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
             var player = players.Find(p => p.Connection == conn);
             if (player?.Unit == null) return;
             bool changed = (MatchActionKind)msg.Kind switch
@@ -579,14 +594,15 @@ namespace Fbt.Net
             double now,
             MapNavGrid nav,
             out bool enteredMatch,
-            Action onEpochReset = null)
+            Action onEpochReset = null,
+            bool requireEpochAdvance = false)
         {
             enteredMatch = false;
             if (client == null || assembler == null) return false;
             if (hasEpoch)
             {
                 sbyte epochDiff = (sbyte)(msg.MatchEpoch - clientEpoch);
-                if (epochDiff < 0) return false;
+                if (epochDiff < 0 || (requireEpochAdvance && epochDiff == 0)) return false;
                 if (epochDiff > 0)
                 {
                     clientEpoch = msg.MatchEpoch;
@@ -606,7 +622,7 @@ namespace Fbt.Net
             if (chunkTick >= 0 && chunkTick == lastSnapshotTick && msg.OwnUnit != client.OwnUnitId)
                 assembler.AllowRetransmit(chunkTick);
 
-            var state = assembler.Add(msg.Chunk);
+            var state = assembler.Add(msg.Chunk, msg.Sequence);
             sbyte wantPauseTeam = msg.ServerPaused && msg.ServerPauseTeam >= -1 && msg.ServerPauseTeam <= 2
                 ? (sbyte)msg.ServerPauseTeam : (sbyte)-1;
             if (state == null)
@@ -660,7 +676,8 @@ namespace Fbt.Net
             bool applied = ApplySnapshotPacket(
                 ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
                 ref lastServerSnapshotTick, msg, Time.timeAsDouble, ActiveNav,
-                out bool enteredMatch, queuedOrders.Clear);
+                out bool enteredMatch, queuedOrders.Clear,
+                requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch);
             Client = client;
             if (enteredMatch && CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
             if (applied) SnapshotApplied?.Invoke();
@@ -714,20 +731,23 @@ namespace Fbt.Net
             if (p.Connection == null || !p.Connected || !p.Connection.IsAuthenticated) return;
             int ownUnitId = p.Unit != null ? p.Unit.Id : -1;
             int pauseTeam = server.Paused ? server.PauseTeam : -1;
+            if (++serverSnapshotSeq == 0) serverSnapshotSeq = 1;
+            uint seq = serverSnapshotSeq;
             for (int c = 0; c < chunks.Count; c++)
             {
                 network.ServerManager.Broadcast(p.Connection, new SnapshotBroadcast
                 {
                     Chunk = chunks[c], Ack = p.Inputs.LastApplied, OwnUnit = ownUnitId,
                     ServerPaused = server.Paused, ServerPauseTeam = pauseTeam, MatchEpoch = serverMatchEpoch,
+                    Sequence = seq,
                 }, channel: Channel.Unreliable);
             }
         }
 
         void ClientTick()
         {
-            if (!hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
-            if (Client.World.Paused) { queuedOrders.Clear(); return; }
+            if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+            if (Client.OwnUnitId < 0 || Client.World.Paused) { queuedOrders.Clear(); return; }
             Client.Tick(queuedOrders.DequeueTick());
             network.ClientManager.Broadcast(new InputBroadcast
             {

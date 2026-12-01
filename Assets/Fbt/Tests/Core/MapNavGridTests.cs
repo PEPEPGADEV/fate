@@ -298,7 +298,6 @@ namespace Fbt.Core.Tests
             {
                 int idx = r * grid.Width + c;
                 if ((grid.Flags[idx] & MapNavGrid.NavSightBlocked) != 0) return true;
-                if (closeMelee) return false;
                 if ((grid.Flags[idx] & MapNavGrid.NavTree) != 0 && !(startInTree && Math.Abs(c - startCol) <= 1 && Math.Abs(r - startRow) <= 1))
                     return true;
                 return grid.GroundHeight(grid.OriginX + (c + 0.5f) * grid.Cell, grid.OriginY + (r + 0.5f) * grid.Cell) > viewerH + MapNavGrid.CliffSightHeight;

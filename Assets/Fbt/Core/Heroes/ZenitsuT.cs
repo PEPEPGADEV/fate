@@ -154,7 +154,7 @@ namespace Fbt.Core
                 : minFinalSpeed + (finalSpeed - minFinalSpeed) * ChargeProgress;
             Stage = ThunderDanceStage.Final; StageRemaining = 0f; caster.LockRemaining = 0f;
             var dash = DashParams.Default(radius);
-            dash.Level = level; dash.Duration = FinalRange / speed + Simulation.TickDt;
+            dash.Level = level; dash.FrontOnly = true; dash.Duration = FinalRange / speed + Simulation.TickDt;
             dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
         }
@@ -184,7 +184,7 @@ namespace Fbt.Core
             Damage(sim, caster, target, mult, isDirect: direct);
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress, isDirect: direct);
-            ZenitsuD.Of(caster)?.MarkTarget(target, ChargeProgress * CastTime);
+            ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -205,7 +205,8 @@ namespace Fbt.Core
             }
         }
 
-        static bool Lost(Simulation sim, Unit caster, Unit target) => !sim.CanHitEnemy(caster, target, isDirect: true);
+        static bool Lost(Simulation sim, Unit caster, Unit target) =>
+            !sim.CanHitEnemy(caster, target, isDirect: true) || !sim.IsVisibleToTeam(target, caster.Team);
         bool CloseTargetLost(Simulation sim, Unit caster)
         {
             var t = sim.GetUnit(TargetId);
@@ -218,7 +219,7 @@ namespace Fbt.Core
         {
             if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
             {
-                float charge = CastTime - caster.CastRemaining + dt * caster.ResourceGainMultiplier;
+                float charge = CastTime - caster.CastRemaining + Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cast) * caster.ResourceGainMultiplier;
                 while (charge + 1e-4f >= nextPulse && nextPulse < CastTime - 1e-4f)
                 {
                     nextPulse += PulseInterval;

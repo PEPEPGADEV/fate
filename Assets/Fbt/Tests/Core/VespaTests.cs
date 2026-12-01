@@ -18,6 +18,8 @@ namespace Fbt.Core.Tests
         {
             HeroData.Load(File.ReadAllText(VespaDataDir + "vespa.kv.txt"));
             HeroData.Load(File.ReadAllText(VespaDataDir + "vespa_abilities.kv.txt"));
+            foreach (var f in new[] { "common_abilities", "master_units", "len" })
+                HeroData.Load(File.ReadAllText($"Assets/Data/Resources/npc/masters/{f}.kv.txt"));
         }
 
         [SetUp]
@@ -763,8 +765,8 @@ namespace Fbt.Core.Tests
                 flags[i] = MapNavGrid.NavWalkable;
                 zones[i] = MapNavGrid.ZoneArena;
             }
-            // Wall barrier at x = 640..704 (col 10) right behind the target.
-            for (int r = 0; r < 6; r++) flags[r * 20 + 10] = 0;
+            // Wall barrier at x = 640..704 (col 10, rows 0..4) right behind the target (row 5 keeps arena connected).
+            for (int r = 0; r < 5; r++) flags[r * 20 + 10] = 0;
             sim.Nav = MapNavGrid.Create(20, 6, 64f, 0f, 0f, 40, 12, 32f, flags, zones, heights);
 
             var v = SpawnVespa(0, 128f, 192f);

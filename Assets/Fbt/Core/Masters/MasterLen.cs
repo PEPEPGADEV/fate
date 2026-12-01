@@ -221,16 +221,25 @@ namespace Fbt.Core
                 sim.ApplyModifier<StunModifier>(target, hero, dream.DashStunDuration);
         }
 
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            Trap1Pending = false;
+            Trap1Timer = 0f;
+            if (Stage == LenDashStage.Pause) FirstHit = false;
+        }
+
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             var hero = sim.GetHero(caster);
             if (hero == null || !hero.IsAlive || !caster.IsAlive || caster.MasterState != MasterState.Active)
             {
-                MasterCore.ReturnToHolding(sim, caster);
+                if (caster.MasterState != MasterState.Downed)
+                    MasterCore.ReturnToHolding(sim, caster);
                 return;
             }
             if (Stage == LenDashStage.CatDash)
             {
+                if (reason == DashEnd.Stunned) FirstHit = false;
                 caster.MasterIsLenCat = false;
                 Stage = LenDashStage.Pause;
                 StageRemaining = CarryDelay;
@@ -253,15 +262,23 @@ namespace Fbt.Core
             float trapDt = masterDt * (Stage == LenDashStage.CarryDash && master.Dash != null ? master.Dash.Clock.Scale : CarryClockScale);
             if (Trap1Pending)
             {
-                Trap1Timer -= trapDt;
-                if (Trap1Timer <= 1e-4f)
+                if (master.IsStunned)
                 {
                     Trap1Pending = false;
-                    if (hero != null && hero.IsAlive)
+                    Trap1Timer = 0f;
+                }
+                else
+                {
+                    Trap1Timer -= trapDt;
+                    if (Trap1Timer <= 1e-4f)
                     {
-                        Trap1Center = master.Position;
-                        var proj = SpawnTrap(sim, master, dream, Trap1Center);
-                        Trap1ProjectileId = proj?.Id ?? -1;
+                        Trap1Pending = false;
+                        if (hero != null && hero.IsAlive)
+                        {
+                            Trap1Center = master.Position;
+                            var proj = SpawnTrap(sim, master, dream, Trap1Center);
+                            Trap1ProjectileId = proj?.Id ?? -1;
+                        }
                     }
                 }
             }
@@ -286,7 +303,12 @@ namespace Fbt.Core
 
             if (Stage == LenDashStage.Pause)
             {
-                StageRemaining -= masterDt;
+                StageRemaining = Math.Max(0f, StageRemaining - masterDt);
+                if (master.IsStunned)
+                {
+                    FirstHit = false;
+                    return;
+                }
                 if (StageRemaining <= 1e-4f)
                 {
                     if (FirstHit && master.MasterUpgraded && hero != null && hero.IsAlive)
@@ -319,8 +341,8 @@ namespace Fbt.Core
             }
             else if (Stage == LenDashStage.Linger)
             {
-                StageRemaining -= masterDt;
-                if (StageRemaining <= 1e-4f)
+                StageRemaining = Math.Max(0f, StageRemaining - masterDt);
+                if (StageRemaining <= 1e-4f && !master.IsStunned)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }
@@ -511,28 +533,31 @@ namespace Fbt.Core
             bool heroWasMoving = hero.MoveTarget.HasValue;
 
             var decoy = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.HeroDecoy, hero.MaxHealth, hero.CurrentMoveSpeed);
-            DecoyUnitId = decoy.Id;
-            decoy.MaxHealth = hero.MaxHealth;
-            decoy.Health = hero.Health;
-            decoy.MoveSpeed = hero.CurrentMoveSpeed;
-            MasterCore.SnapUnit(sim, decoy, heroPos);
-            Simulation.Face(decoy, heroForward, instant: true);
-            DecoyRemaining = DecoyDuration;
+            if (decoy != null)
+            {
+                DecoyUnitId = decoy.Id;
+                decoy.MaxHealth = hero.MaxHealth;
+                decoy.Health = hero.Health;
+                decoy.MoveSpeed = hero.CurrentMoveSpeed;
+                MasterCore.SnapUnit(sim, decoy, heroPos);
+                Simulation.Face(decoy, heroForward, instant: true);
+                DecoyRemaining = DecoyDuration;
 
-            if (hero.Casting != null && !hero.Casting.IsCombo)
-            {
-                DecoyCastAbilityIndex = hero.abilities.IndexOf(hero.Casting);
-                DecoyCastElapsed = Math.Max(0f, hero.Casting.CastTimeFor(hero) - hero.CastRemaining);
-                decoy.MoveTarget = null;
-            }
-            else
-            {
-                DecoyCastAbilityIndex = -1;
-                DecoyCastElapsed = 0f;
-                if (heroWasMoving)
-                    sim.IssueMove(decoy, heroPos + heroForward * DecoyMoveDistance);
-                else
+                if (hero.Casting != null && !hero.Casting.IsCombo)
+                {
+                    DecoyCastAbilityIndex = hero.abilities.IndexOf(hero.Casting);
+                    DecoyCastElapsed = Math.Max(0f, hero.Casting.CastTimeFor(hero) - hero.CastRemaining);
                     decoy.MoveTarget = null;
+                }
+                else
+                {
+                    DecoyCastAbilityIndex = -1;
+                    DecoyCastElapsed = 0f;
+                    if (heroWasMoving)
+                        sim.IssueMove(decoy, heroPos + heroForward * DecoyMoveDistance);
+                    else
+                        decoy.MoveTarget = null;
+                }
             }
 
             sim.InterruptHeroForSupportTeleport(hero);

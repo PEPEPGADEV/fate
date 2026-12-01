@@ -394,6 +394,16 @@ namespace Fbt.Core
             }
         }
 
+        public bool IsDisarmed
+        {
+            get
+            {
+                foreach (var m in modifiers)
+                    if (m.Disarms) return true;
+                return false;
+            }
+        }
+
         public bool ArePassivesDisabled
         {
             get

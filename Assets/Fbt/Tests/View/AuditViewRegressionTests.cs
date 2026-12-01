@@ -26,6 +26,8 @@ namespace Fbt.View.Tests
             HeroData.Load(File.ReadAllText(HeroDataRoot + "ikki/ikki_abilities.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu.kv.txt"));
             HeroData.Load(File.ReadAllText(HeroDataRoot + "zenitsu/zenitsu_abilities.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa.kv.txt"));
+            HeroData.Load(File.ReadAllText(HeroDataRoot + "vespa/vespa_abilities.kv.txt"));
             foreach (string file in new[] { "common_abilities", "master_units", "kiritsugu", "rin", "ilyasviel", "len" })
                 HeroData.Load(File.ReadAllText(MasterDataRoot + file + ".kv.txt"));
             foreach (string file in Directory.GetFiles("Assets/Data/Resources/npc/items", "*.kv.txt"))
@@ -619,6 +621,208 @@ namespace Fbt.View.Tests
                 if (maskTex != null)
                     Assert.IsNotNull(VfxLibrary.MaterialTexture(maskTex), $"Missing decal mask texture {maskTex}");
             }
+        }
+
+        [Test]
+        public void UnitViews_DeadUnitsStayVisibleInSightAndRespectFog()
+        {
+            var flags = new byte[64 * 64];
+            Array.Fill(flags, MapNavGrid.NavWalkable);
+            var nav = MapNavGrid.Create(64, 64, 64f, -2048f, -2048f, 128, 128, 32f, flags, new byte[64 * 64], new float[128 * 128]);
+            var sim = new Simulation { Nav = nav };
+            var ownHero = sim.Spawn(0, new Vector2(-1500f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var nearEnemy = sim.Spawn(1, new Vector2(-1200f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            var farEnemy = sim.Spawn(1, new Vector2(1500f, 0f), 2000f, 300f, Loadouts.Vespa);
+
+            // Kill both enemies: near enemy dies in sight, far enemy dies in fog.
+            sim.ApplyDamage(ownHero, nearEnemy, 5000f);
+            sim.ApplyDamage(ownHero, farEnemy, 5000f);
+            Assert.IsFalse(nearEnemy.IsAlive);
+            Assert.IsFalse(farEnemy.IsAlive);
+
+            // Core IsVisibleToTeam stays false for dead units (targeting/combat contract), while View keeps visible corpses rendered.
+            Assert.IsFalse(sim.IsVisibleToTeam(nearEnemy, ownHero.Team));
+            Assert.IsTrue(UnitViews.IsUnitVisibleInView(sim, nearEnemy, nearEnemy, ownHero),
+                "Enemy killed in team sight must remain visible to play its death animation.");
+            Assert.IsFalse(UnitViews.IsUnitVisibleInView(sim, farEnemy, farEnemy, ownHero),
+                "Enemy killed in fog of war must stay hidden.");
+
+            // Own hero death remains visible to self even with no alive team vision left.
+            sim.ApplyDamage(farEnemy, ownHero, 5000f);
+            Assert.IsFalse(ownHero.IsAlive);
+            Assert.IsTrue(UnitViews.IsUnitVisibleInView(sim, ownHero, ownHero, ownHero),
+                "Own dead hero must remain visible to play its death animation.");
+        }
+
+        [TestCase("Assets/Art/Heroes/Ikki/htyh2222.fbx", "death")]
+        [TestCase("Assets/Art/Heroes/Zenitsu/HeroGmZenitsu.fbx", "death")]
+        [TestCase("Assets/Art/Heroes/Vespa/vespa.fbx", "lancer2_death")]
+        public void UnitViews_SyncDeathAnimation_PlaysFromStartRepeatsOnSecondDeathAndClampsOnResync(
+            string fbxPath, string expectedClip)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            Assert.IsNotNull(prefab, "Missing prefab: " + fbxPath);
+            var inst = UnityEngine.Object.Instantiate(prefab);
+            inst.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                var anim = inst.GetComponent<Animation>();
+                var bg = inst.AddComponent<Bodygroups>();
+                bg.Init(inst.GetComponentsInChildren<UnityEngine.Renderer>(true));
+                var fades = inst.GetComponent<ClipFades>();
+
+                // 1. Fresh death plays from frame 0 with ClampForever.
+                string clip = "stand";
+                float deathElapsed = -1f;
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: true, stopPlayback: false, wasResync: false, worldPaused: false, dt: 0.016f, rate: 1f);
+                Assert.AreEqual(expectedClip, clip);
+                var st = anim[expectedClip];
+                Assert.IsNotNull(st);
+                Assert.AreEqual(WrapMode.ClampForever, st.wrapMode);
+                Assert.LessOrEqual(st.time, 0.01f, "Fresh death must start at frame 0.");
+                Assert.Greater(st.length, 0.5f);
+
+                // Simulate reaching end of death clip, then reviving, then dying a second time.
+                st.time = st.length;
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: false, stopPlayback: false, wasResync: false, worldPaused: false, dt: 0.016f, rate: 1f);
+                Assert.Less(deathElapsed, 0f);
+                clip = "stand";
+
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: true, stopPlayback: false, wasResync: false, worldPaused: false, dt: 0.016f, rate: 1f);
+                Assert.AreEqual(expectedClip, clip);
+                Assert.LessOrEqual(st.time, 0.01f, "Second death after revive must restart from frame 0.");
+
+                // 2. Resync while already dead jumps straight to final corpse pose without replaying.
+                clip = null;
+                deathElapsed = -1f;
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: true, stopPlayback: false, wasResync: true, worldPaused: false, dt: 0.016f, rate: 1f);
+                Assert.AreEqual(expectedClip, clip);
+                Assert.AreEqual(st.length, st.time, 0.01f, "Resync on already-dead unit must clamp to final corpse pose.");
+
+                // 3. Dying in fog then revealing later clamps to elapsed time instead of replaying from 0.
+                clip = null;
+                deathElapsed = -1f;
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: true, stopPlayback: true, wasResync: false, worldPaused: false, dt: 5f, rate: 1f);
+                Assert.IsNull(clip);
+                UnitViews.SyncDeathAnimation(anim, bg, fades, ref clip, ref deathElapsed,
+                    dead: true, stopPlayback: false, wasResync: false, worldPaused: false, dt: 0.016f, rate: 1f);
+                Assert.AreEqual(expectedClip, clip);
+                Assert.AreEqual(st.length, st.time, 0.01f, "Corpse revealed after dying in fog must appear already fallen.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(inst);
+            }
+        }
+
+        [Test]
+        public void PredictedEventFilter_DeduplicatesRetainedItemsReconciliationAndMarkSeen()
+        {
+            var filter = new PredictedEventFilter();
+            static List<SimEvent> Poll(PredictedEventFilter f, IReadOnlyList<SimEvent> events, long worldTick, int unitId)
+            {
+                var fired = new List<SimEvent>();
+                f.BeginFrame(events, worldTick, unitId);
+                for (int i = 0; i < events.Count; i++)
+                {
+                    var ev = events[i];
+                    if (ev.UnitId == unitId && PredictedEventFilter.IsTracked(ev.Kind) && f.TryConsume(in ev))
+                        fired.Add(ev);
+                }
+                return fired;
+            }
+
+            // 1. Two different items within 0.5 s retention window (GuardCharm + FatePig) must each fire once across frames.
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.GuardCharm));
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.FatePig));
+            sim.Step();
+            Assert.IsTrue(sim.UseItem(hero, 0)); // GuardCharm
+            var f1 = Poll(filter, sim.Events, sim.Tick, hero.Id);
+            Assert.AreEqual(1, f1.Count);
+            Assert.AreEqual((int)ItemId.GuardCharm, f1[0].AbilityIndex);
+
+            for (int t = 0; t < 4; t++) sim.Step();
+            Assert.IsTrue(sim.UseItem(hero, 1, new Vector2(400f, 0f))); // FatePig while GuardCharm event is still retained
+            var f2 = Poll(filter, sim.Events, sim.Tick, hero.Id);
+            Assert.AreEqual(1, f2.Count, "FatePig spawn must fire once, without re-triggering retained GuardCharm.");
+            Assert.AreEqual((int)ItemId.FatePig, f2[0].AbilityIndex);
+
+            for (int frame = 0; frame < 10; frame++)
+            {
+                sim.Step();
+                Assert.AreEqual(0, Poll(filter, sim.Events, sim.Tick, hero.Id).Count,
+                    "Subsequent frames while both ItemUse events remain retained must not replay sounds.");
+            }
+
+            // 2. Server reconciliation shifting ItemUse / ItemEffect backward by 1 tick or forward by 2 ticks with new Ids must not duplicate.
+            var filterRecon = new PredictedEventFilter();
+            var pred = new List<SimEvent>
+            {
+                new SimEvent(10, 105, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(11, 107, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(2, Poll(filterRecon, pred, 107, 0).Count);
+            var reconBack = new List<SimEvent>
+            {
+                new SimEvent(90, 104, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(91, 106, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterRecon, reconBack, 107, 0).Count,
+                "1-tick backward reconciliation must not replay FatePig summon or explosion.");
+            var reconFwd = new List<SimEvent>
+            {
+                new SimEvent(92, 106, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(93, 108, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterRecon, reconFwd, 108, 0).Count,
+                "Small forward reconciliation must not replay FatePig summon or explosion.");
+
+            // 3. Two rapid casts of the SAME item (WTF / multi-charge) within retention window both fire once and never spam.
+            var filterWtf = new PredictedEventFilter();
+            var firstCast = new List<SimEvent> { new SimEvent(1, 200, 0, SimEventKind.ItemUse, (int)ItemId.FatePig) };
+            Assert.AreEqual(1, Poll(filterWtf, firstCast, 200, 0).Count);
+            var secondCast = new List<SimEvent>
+            {
+                new SimEvent(1, 200, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(2, 202, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(1, Poll(filterWtf, secondCast, 202, 0).Count, "Second rapid FatePig cast must still fire once.");
+            Assert.AreEqual(0, Poll(filterWtf, secondCast, 203, 0).Count, "Rapid same-item pair must not replay on next frame.");
+            var reconBoth = new List<SimEvent>
+            {
+                new SimEvent(50, 199, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(51, 201, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterWtf, reconBoth, 203, 0).Count, "Reconciling both rapid casts must not duplicate either.");
+
+            // 4. MarkSeen must suppress already-retained ItemUse/ItemEffect/Blink/Defense/Parry/Relic events even across resync shifts.
+            var filterMark = new PredictedEventFilter();
+            var existing = new List<SimEvent>
+            {
+                new SimEvent(1, 300, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(2, 305, 0, SimEventKind.Blink),
+                new SimEvent(3, 306, 0, SimEventKind.DefenseBlocked),
+                new SimEvent(4, 307, 0, SimEventKind.DefenseParried),
+                new SimEvent(5, 308, 0, SimEventKind.Parry),
+                new SimEvent(6, 309, 0, SimEventKind.RelicAcquired, (int)ItemId.ZenitsuRelic),
+            };
+            filterMark.MarkSeen(existing, 310, 0);
+            Assert.AreEqual(0, Poll(filterMark, existing, 310, 0).Count,
+                "MarkSeen must suppress all retained events on the same Update frame.");
+            var shiftedAfterMark = new List<SimEvent>
+            {
+                new SimEvent(70, 299, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(71, 304, 0, SimEventKind.Blink),
+            };
+            Assert.AreEqual(0, Poll(filterMark, shiftedAfterMark, 311, 0).Count,
+                "Reconciled events already present during MarkSeen must stay suppressed.");
         }
     }
 }

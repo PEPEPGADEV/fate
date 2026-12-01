@@ -347,7 +347,10 @@ namespace Fbt.View.Tests
             var hoverShader = Shader.Find("Fbt/HoverOutline");
             Assert.IsNotNull(hoverShader, "Missing Fbt/HoverOutline shader.");
             Assert.IsTrue(hoverShader.isSupported, "Fbt/HoverOutline shader failed to compile.");
-            Assert.AreEqual(4, hoverShader.passCount, "Fbt/HoverOutline must expose 4 passes (HoverMask, HoverComposite, UnitStatusOverlay, FogOfWarOverlay).");
+            Assert.AreEqual(5, hoverShader.passCount, "Fbt/HoverOutline must expose 5 passes (HoverMask, HoverComposite, UnitStatusOverlay, FogOfWarOverlay, HeroDepthPrepass).");
+            var heroTransShader = Resources.Load<Shader>("HeroTranslucent") ?? Shader.Find("Fbt/HeroTranslucent");
+            Assert.IsNotNull(heroTransShader, "Missing Fbt/HeroTranslucent shader in Resources.");
+            Assert.IsTrue(heroTransShader.isSupported, "Fbt/HeroTranslucent shader failed to compile.");
             var ringShader = Resources.Load<Shader>("SelectionRing") ?? Shader.Find("Fbt/SelectionRing");
             Assert.IsNotNull(ringShader, "Missing Fbt/SelectionRing shader in Resources.");
             Assert.IsTrue(ringShader.isSupported, "Fbt/SelectionRing shader failed to compile.");

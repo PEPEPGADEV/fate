@@ -149,6 +149,11 @@ namespace Fbt.Core
             if (AirRemaining <= 0f) return;
             var target = sim.GetUnit(TargetId);
             if (!caster.IsAlive || target?.IsTargetable != true) { Cancel(caster); return; }
+            if (OwnTarget && Vector2.DistanceSquared(caster.Position, target.Position) > 300f * 300f)
+            {
+                OwnTarget = false;
+                if (!OwnCaster) { AirRemaining = 0f; return; }
+            }
             if (caster.IsStunned) InterruptFall(sim, caster);
             AirRemaining = Math.Max(0f, AirRemaining - dt);
             if (AirRemaining > 1e-4f) return;

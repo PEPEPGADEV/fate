@@ -103,6 +103,7 @@ namespace Fbt.Core
         {
             if (Stage >= HeavySlashStage.Windup)
             {
+                bool wasControlled = Controls;
                 StageRemaining -= dt;
                 while (StageRemaining <= 0.0001f && Stage >= HeavySlashStage.Windup)
                 {
@@ -116,7 +117,8 @@ namespace Fbt.Core
                     }
                     if (Stage != HeavySlashStage.None) StageRemaining += carry;
                 }
-                SetLock(caster);
+                if (Controls) SetLock(caster);
+                else if (wasControlled) caster.LockRemaining = 0f;
             }
             return false;
         }

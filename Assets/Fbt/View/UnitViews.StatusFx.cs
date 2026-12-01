@@ -7,10 +7,16 @@ namespace Fbt.View
     public sealed partial class UnitViews
     {
         const float HitFlashDuration = 0.12f;
+        const float StealthAlpha = 0.45f;
+        static readonly Color StealthTint = new Color(0.74f, 0.86f, 1.0f, 1f);
         static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
 
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
+        readonly List<HoverOutlineRenderFeature.TranslucentDepthEntry> translucentDrawList =
+            new List<HoverOutlineRenderFeature.TranslucentDepthEntry>(8);
+        readonly Dictionary<Material, Material> heroTranslucentMaterials = new Dictionary<Material, Material>();
+        Shader heroTranslucentShader;
         Mesh selectionRingMesh;
         Material selectionRingMaterial;
 
@@ -136,9 +142,45 @@ namespace Fbt.View
             return false;
         }
 
-        void BeginStatusFxFrame() => statusDrawList.Clear();
+        void BeginStatusFxFrame()
+        {
+            statusDrawList.Clear();
+            translucentDrawList.Clear();
+        }
 
-        void CommitStatusFxFrame() => HoverOutlineRenderFeature.SetStatusEntries(statusDrawList);
+        void CommitStatusFxFrame()
+        {
+            HoverOutlineRenderFeature.SetStatusEntries(statusDrawList);
+            HoverOutlineRenderFeature.SetTranslucentEntries(translucentDrawList);
+        }
+
+        Material GetOrCreateHeroTranslucentMaterial(Material source)
+        {
+            if (source == null) return null;
+            if (heroTranslucentMaterials.TryGetValue(source, out var hit) && hit != null) return hit;
+            if (heroTranslucentShader == null)
+                heroTranslucentShader = Resources.Load<Shader>("HeroTranslucent") ?? Shader.Find("Fbt/HeroTranslucent");
+            if (heroTranslucentShader == null) return null;
+
+            var m = new Material(heroTranslucentShader) { name = "Hero translucent " + source.name };
+            if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+            else if (source.HasProperty("_MainTex")) m.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
+            if (source.HasProperty("_BaseColor")) m.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Cull")) m.SetFloat("_Cull", source.GetFloat("_Cull"));
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            return heroTranslucentMaterials[source] = m;
+        }
+
+        void DisposeHeroTranslucentMaterials()
+        {
+            foreach (var m in heroTranslucentMaterials.Values)
+            {
+                if (m == null) continue;
+                if (Application.isPlaying) Destroy(m);
+                else DestroyImmediate(m);
+            }
+            heroTranslucentMaterials.Clear();
+        }
 
         static void SyncStatusSeen(Entry e, Unit unit, bool resetActive)
         {
@@ -164,6 +206,9 @@ namespace Fbt.View
 
             if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster || e.Renderers == null || e.Renderers.Length == 0)
                 return;
+
+            if (e.UsingTranslucentMaterials)
+                translucentDrawList.Add(new HoverOutlineRenderFeature.TranslucentDepthEntry { Renderers = e.Renderers, Skip = e.Ring });
 
             bool hasBase = false;
             Color baseFill = Color.clear;
@@ -229,6 +274,112 @@ namespace Fbt.View
                 destroyOnEnd: hidden || e.MeshHidden || !unit.IsAlive || downedMaster);
         }
 
+        /// <summary>
+        /// Drives real alpha transparency on a unit by swapping to cached <c>Fbt/HeroTranslucent</c>
+        /// materials (URP/Lit-matched diffuse lighting + whole-unit depth pre-pass in
+        /// <see cref="HoverOutlineRenderFeature"/>) only while <paramref name="alpha"/> &lt; 1, and
+        /// restoring the original opaque URP Lit materials and shadow casting at full opacity.
+        /// </summary>
+        void ApplyUnitAlpha(Entry e, float alpha, Color tint)
+        {
+            alpha = Mathf.Clamp01(alpha);
+            if (Mathf.Approximately(alpha, e.RenderedAlpha) && tint == e.RenderedTint) return;
+            e.RenderedAlpha = alpha;
+            e.RenderedTint = tint;
+
+            var renderers = e.Renderers;
+            if (renderers == null || renderers.Length == 0) return;
+
+            bool wantTranslucent = alpha < 0.999f;
+            if (wantTranslucent)
+            {
+                if (heroTranslucentShader == null)
+                    heroTranslucentShader = Resources.Load<Shader>("HeroTranslucent") ?? Shader.Find("Fbt/HeroTranslucent");
+                if (heroTranslucentShader != null)
+                {
+                    if (!e.UsingTranslucentMaterials)
+                    {
+                        if (e.DefaultMaterials == null || e.DefaultMaterials.Length != renderers.Length)
+                            e.DefaultMaterials = new Material[renderers.Length][];
+                        if (e.DefaultShadowModes == null || e.DefaultShadowModes.Length != renderers.Length)
+                            e.DefaultShadowModes = new UnityEngine.Rendering.ShadowCastingMode[renderers.Length];
+
+                        for (int i = 0; i < renderers.Length; i++)
+                        {
+                            var r = renderers[i];
+                            if (r == null || r == e.Ring) continue;
+                            var orig = r.sharedMaterials;
+                            e.DefaultMaterials[i] = orig;
+                            e.DefaultShadowModes[i] = r.shadowCastingMode;
+                            var trans = new Material[orig.Length];
+                            for (int m = 0; m < orig.Length; m++)
+                                trans[m] = GetOrCreateHeroTranslucentMaterial(orig[m]);
+                            r.sharedMaterials = trans;
+                            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        }
+                        e.UsingTranslucentMaterials = true;
+                    }
+
+                    block ??= new MaterialPropertyBlock();
+                    for (int i = 0; i < renderers.Length; i++)
+                    {
+                        var r = renderers[i];
+                        if (r == null || r == e.Ring) continue;
+                        block.Clear();
+                        block.SetColor(AfterimageTintId, tint);
+                        block.SetFloat(AfterimageAlphaId, alpha);
+                        r.SetPropertyBlock(block);
+                    }
+                    return;
+                }
+
+                // Fallback when shader is unavailable: darken opaque _BaseColor.
+                block ??= new MaterialPropertyBlock();
+                var fallbackTint = Color.Lerp(new Color(0.15f, 0.2f, 0.28f, 1f), tint, alpha);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null || r == e.Ring) continue;
+                    r.GetPropertyBlock(block);
+                    block.SetColor(IdRingBaseColor, fallbackTint);
+                    r.SetPropertyBlock(block);
+                }
+                return;
+            }
+
+            if (e.UsingTranslucentMaterials)
+            {
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null || r == e.Ring) continue;
+                    if (e.DefaultMaterials != null && i < e.DefaultMaterials.Length && e.DefaultMaterials[i] != null)
+                        r.sharedMaterials = e.DefaultMaterials[i];
+                    if (e.DefaultShadowModes != null && i < e.DefaultShadowModes.Length)
+                        r.shadowCastingMode = e.DefaultShadowModes[i];
+                }
+                e.UsingTranslucentMaterials = false;
+            }
+
+            bool isWhite = tint == Color.white;
+            if (!isWhite) block ??= new MaterialPropertyBlock();
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null || r == e.Ring) continue;
+                if (isWhite)
+                {
+                    r.SetPropertyBlock(null);
+                }
+                else
+                {
+                    r.GetPropertyBlock(block);
+                    block.SetColor(IdRingBaseColor, tint);
+                    r.SetPropertyBlock(block);
+                }
+            }
+        }
+
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
             e.CurrentUnit = null;
@@ -243,25 +394,14 @@ namespace Fbt.View
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
-            if ((e.StealthDimmed || e.VanishFadeAlpha < 0.999f) && e.Renderers != null && block != null)
-            {
-                for (int i = 0; i < e.Renderers.Length; i++)
-                {
-                    var r = e.Renderers[i];
-                    if (r == null || r == e.Ring) continue;
-                    r.GetPropertyBlock(block);
-                    block.SetColor("_BaseColor", Color.white);
-                    r.SetPropertyBlock(block);
-                }
-            }
-            e.VanishFadeAlpha = 1f;
-            e.StealthDimmed = false;
+            ApplyUnitAlpha(e, 1f, Color.white);
             e.HitFlashRemaining = 0f;
             e.OrderFlashElapsed = -1f;
             e.HasRingColor = false;
             e.ActionRemaining = 0f;
             e.ActionBaseRate = 1f;
             e.PlayOutRate = -1f;
+            e.DeathElapsed = -1f;
             if (dropTimed)
             {
                 HideIkkiAfterimagesFor(id);
@@ -283,6 +423,7 @@ namespace Fbt.View
             boundClient = client;
             boundUnitId = client?.OwnUnitId ?? -1;
             HoverOutlineRenderFeature.ClearStatusEntries();
+            HoverOutlineRenderFeature.ClearTranslucentEntries();
             VfxPlayer.ClearBoundEffects();
             smoothing.Clear();
             FollowCamera.ClearShake();
@@ -428,6 +569,140 @@ namespace Fbt.View
                 }
             }
             return e.ActionBaseRate * unit.TimeScale;
+        }
+
+        internal static bool IsUnitVisibleInView(Simulation world, Unit predicted, Unit drawn, Unit viewer)
+        {
+            if (predicted == null) return false;
+            if (viewer == null) return true;
+            if (predicted.IsAlive) return world.IsVisibleToTeam(predicted, viewer.Team);
+            if (predicted.IsHiddenByItem) return false;
+            if (predicted.Team == viewer.Team) return true;
+            if (!world.HasTeamSight(predicted.Position, viewer.Team)) return false;
+            if (drawn != null && drawn.IsAlive && drawn.IsInvisible && !world.HasTrueSight(drawn, viewer.Team)) return false;
+            return true;
+        }
+
+        internal static void SyncDeathAnimation(
+            Animation anim, Bodygroups bodygroups, ClipFades fades,
+            ref string currentClip, ref float deathElapsed,
+            bool dead, bool stopPlayback, bool wasResync, bool worldPaused, float dt, float rate)
+        {
+            if (!dead)
+            {
+                deathElapsed = -1f;
+                return;
+            }
+            if (deathElapsed < 0f)
+                deathElapsed = wasResync ? float.PositiveInfinity : 0f;
+            if (worldPaused) return;
+
+            if (stopPlayback)
+            {
+                if (currentClip != null)
+                {
+                    if (anim != null) anim.Stop();
+                    currentClip = null;
+                }
+            }
+            else if (anim != null)
+            {
+                string clip = ResolveClip(anim, "death");
+                var state = clip != null ? anim[clip] : null;
+                if (state != null)
+                {
+                    state.wrapMode = WrapMode.ClampForever;
+                    if (currentClip != clip)
+                    {
+                        bool fresh = deathElapsed <= 0.0001f;
+                        float startTime = fresh ? 0f : Mathf.Min(deathElapsed, state.length);
+                        float fadeOut = fades != null && currentClip != null ? fades.FadeOut(currentClip) : CrossFade;
+                        float fade = fresh ? ViewClock.ScaledCrossFade(fadeOut, rate) : 0f;
+                        currentClip = clip;
+                        if (bodygroups != null) bodygroups.ApplyAt(state.clip, startTime);
+                        if (fade > 0f) anim.CrossFade(clip, fade);
+                        else anim.Play(clip);
+                        state.time = startTime;
+                        state.speed = rate;
+                        if (fade <= 0f) anim.Sample();
+                    }
+                    else
+                    {
+                        state.speed = rate;
+                    }
+                }
+            }
+            deathElapsed += dt * rate;
+        }
+
+        static void StepLivingAnimation(
+            Entry e, Simulation drawnWorld, Unit unit, float unitSpeed, bool acting,
+            bool vanishFading, bool parkedMaster, bool despawnedCompanion, bool stopHiddenIdle, bool worldPaused)
+        {
+            bool revived = e.DeathElapsed >= 0f;
+            e.DeathElapsed = -1f;
+            if (worldPaused) return;
+            if (vanishFading)
+                Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation), unit.TimeScale, unit.TimeScale, instant: revived);
+            else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
+            {
+                float walkMult = 1f;
+                string clip = unit.Dash != null ? "spell_one"
+                    : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(unit, e.Animation, out walkMult)
+                    : ResolveIdleClip(drawnWorld, unit, e.Animation);
+                Play(e, clip, unit.TimeScale * walkMult, unit.TimeScale, instant: revived);
+            }
+            else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)
+            {
+                if (e.Animation != null) e.Animation.Stop();
+                e.Clip = null;
+            }
+            FreezeDashClip(e, unit);
+            ApplyAnimationChannelScale(e, unit, true);
+        }
+
+        static string ResolveClip(Animation anim, string clip)
+        {
+            if (anim == null || string.IsNullOrEmpty(clip)) return null;
+            if (anim[clip] != null) return clip;
+            string mapped = clip switch
+            {
+                "stand" => anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle",
+                "walk" => "lancer2_walk",
+                "death" => "lancer2_death",
+                "attack_1" => "lancer2_attack_poke",
+                "attack_2" => "lancer2_attack_thrash",
+                "spell_one" => "lancer2_rush_attack",
+                _ => null,
+            };
+            if (mapped != null && anim[mapped] != null) return mapped;
+            if (clip == "walk" && anim["lancer2_walk1"] != null) return "lancer2_walk1";
+            if (anim["stand"] != null) return "stand";
+            if (anim["lancer2_idle"] != null) return "lancer2_idle";
+            return null;
+        }
+
+        static void Play(Entry e, string clip, float speed = 1f, float unitTimeScale = 1f, bool instant = false)
+        {
+            if (e.Animation == null) return;
+            string resolved = ResolveClip(e.Animation, clip);
+            if (resolved == null) return;
+            clip = resolved;
+            if (e.Clip != clip)
+            {
+                float fade = instant ? 0f : ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);
+                e.Clip = clip;
+                var st = e.Animation[clip];
+                if (e.Bodygroups != null) e.Bodygroups.ApplyAt(st.clip, 0f);
+                if (fade > 0f) e.Animation.CrossFade(clip, fade);
+                else
+                {
+                    e.Animation.Play(clip);
+                    st.time = 0f;
+                    e.Animation.Sample();
+                }
+            }
+            e.Animation[clip].speed = speed;
         }
     }
 }

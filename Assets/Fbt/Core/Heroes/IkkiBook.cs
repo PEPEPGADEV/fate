@@ -122,7 +122,7 @@ namespace Fbt.Core
             return -1f;
         }
         internal override bool IsDirectOnlyActive(Unit caster) => Name == W && caster.Dash is DashState dash
-            && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
+            && dash.PendingEnd != DashEnd.Collide && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
 
         public static IkkiBookDash FromData(string name) => new IkkiBookDash
         {
@@ -219,7 +219,7 @@ namespace Fbt.Core
                 bool free = sim.Nav == null || !sim.Nav.IsLoaded || sim.Nav.IsTraversableInZone(at.X, at.Y, zone);
                 if (free)
                     foreach (var u in sim.Units)
-                        if (u != caster && u.IsTargetable && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
+                        if (u != caster && sim.HasUnitCollision(u) && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
                         { free = false; break; }
                 if (!free) continue;
                 caster.Position = at;

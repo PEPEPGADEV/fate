@@ -188,6 +188,8 @@ namespace Fbt.Core
         {
             var hero = sim.GetHero(source);
             if (hero == null) return;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
 
             bool isStone = MathF.Abs(projectile.Params.Radius - StonesRadius) < 0.5f;
             LastHitUnitId = target.Id;
@@ -196,12 +198,12 @@ namespace Fbt.Core
             HitEvent++;
 
             float mult = isStone ? StonesIntMultiplier : IntMultiplier;
-            sim.ApplyMagicalDamage(hero, target, hero.Intelligence * mult);
+            sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * mult);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             float kbDist = isStone ? StonesKnockbackDistance : BarrageKnockbackDistance;
-            sim.ApplyModifier<StunModifier>(target, hero, StonesKnockbackDuration);
-            sim.ApplyKnockback(target, source, projectile.Direction, kbDist, StonesKnockbackDuration);
+            sim.ApplyModifier<StunModifier>(target, attackerHero, StonesKnockbackDuration);
+            sim.ApplyKnockback(target, attackerHero, projectile.Direction, kbDist, StonesKnockbackDuration);
         }
 
         internal override bool HasSnapshotState => StonesMode || AimDirection != Vector2.UnitX || ShotsFired != 0

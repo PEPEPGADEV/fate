@@ -225,6 +225,7 @@ namespace Fbt.Core
             float dist = Math.Clamp(Vector2.Distance(origin, target.Point), 1f, MaxDistance);
 
             var heracles = sim.SpawnOrReuseCompanion(caster, UnitKind.Summon, Loadouts.HeraclesSummon, 1000f, 0f);
+            if (heracles == null) return;
             HeraclesUnitId = heracles.Id;
             MasterCore.SnapUnit(sim, heracles, origin);
             Simulation.Face(heracles, dir, instant: true);
@@ -250,7 +251,7 @@ namespace Fbt.Core
             if (Stage == HeraclesStage.None) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
             var hero = sim.GetHero(master);
-            if (heracles == null || !heracles.IsAlive || hero == null)
+            if (heracles == null || !heracles.IsAlive || hero == null || !hero.IsAlive)
             {
                 Despawn(heracles);
                 return;
@@ -349,7 +350,7 @@ namespace Fbt.Core
             if (Stage != HeraclesStage.Charge || Carried) return;
             var master = sim.GetUnit(heracles.OwnerUnitId);
             var hero = sim.GetHero(master);
-            if (master == null || hero == null) return;
+            if (master == null || hero == null || !hero.IsAlive) return;
 
             Carried = true;
             GrabbedUnitId = victim.Id;

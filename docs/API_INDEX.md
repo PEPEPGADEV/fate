@@ -230,7 +230,7 @@ bool IsTraversable(float x, float y)
 bool IsTraversableInZone(float x, float y, byte requiredZone)
 bool IsWalkablePoint(float x, float y)
 bool LineFree(Vector2 from, Vector2 to)
-Vector2 NearestFree(Vector2 pos, byte requiredZone = 0)
+Vector2 NearestFree(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = 0)
 Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
 void StampCircleMask(Vector2 center, float radius, byte[] mask, float featherUnits = 96f)
@@ -249,6 +249,7 @@ bool BlocksActions { get; }
 int CombatLevelBonus { get; }
 bool DisablesHealing { get; }
 bool DisablesPassives { get; }
+bool Disarms { get; }
 bool InfiniteDuration { get; }
 float IntelligenceBonus { get; }
 float MoveSpeedAbsolute { get; }
@@ -454,6 +455,7 @@ bool IsAntiStunned { get; }
 bool IsComboAnchored { get; }
 bool IsComboProtected { get; }
 bool IsDirectOnly { get; }
+bool IsDisarmed { get; }
 bool IsHiddenByItem { get; }
 bool IsInvisible { get; }
 bool IsProtected { get; }

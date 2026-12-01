@@ -78,7 +78,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(mine, u, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(mine, u, isDirect: false)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, mine.Position);
                 if (d2 <= radiusSq && d2 < closestDistSq)
                 {
@@ -100,12 +100,12 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(mine, u, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(mine, u, isDirect: false)) continue;
                 if (Vector2.DistanceSquared(u.Position, mine.Position) > radiusSq) continue;
-                sim.ApplyModifier<StunModifier>(u, ownerHero, stunDur, isDirect: true);
+                sim.ApplyModifier<StunModifier>(u, ownerHero, stunDur, isDirect: false);
                 if (u.Kind == UnitKind.Hero)
                 {
-                    var rev = sim.ApplyModifier<RevokeModifier>(u, ownerHero, stunDur, isDirect: true);
+                    var rev = sim.ApplyModifier<RevokeModifier>(u, ownerHero, stunDur, isDirect: false);
                     if (rev != null) rev.TotalDuration = stunDur;
                 }
             }
@@ -240,6 +240,12 @@ namespace Fbt.Core
                 TerrainMode = DashTerrainMode.PassThrough,
             };
             sim.StartDash(hunter, this, dest, speed, p, slowImmune: false);
+            if (hunter.Dash == null)
+            {
+                if (MineUnitId >= 0 && sim.GetUnit(MineUnitId) is Unit m)
+                    StrashilkaMineAbility.Of(m)?.RemoveNow(m);
+                Despawn(hunter);
+            }
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
@@ -251,10 +257,10 @@ namespace Fbt.Core
             VictimUnitId = target.Id;
             var owner = sim.GetHero(caster);
             float stun = ItemCatalog.StrashilkaHitStun;
-            sim.ApplyModifier<StunModifier>(target, owner, stun, isDirect: true);
+            sim.ApplyModifier<StunModifier>(target, owner, stun, isDirect: false);
             if (target.Kind == UnitKind.Hero)
             {
-                var rev = sim.ApplyModifier<RevokeModifier>(target, owner, stun, isDirect: true);
+                var rev = sim.ApplyModifier<RevokeModifier>(target, owner, stun, isDirect: false);
                 if (rev != null) rev.TotalDuration = stun;
             }
         }
@@ -314,14 +320,14 @@ namespace Fbt.Core
             var owner = sim.GetHero(hunter) ?? hunter;
             if (victim != null && victim.IsAlive && victim.IsTargetable)
             {
-                sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaHitDamage, isDirect: true);
+                sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaHitDamage, isDirect: false);
                 if (victim.IsAlive && victim.IsTargetable)
                 {
                     float stun = ItemCatalog.StrashilkaHitStun;
-                    sim.ApplyModifier<StunModifier>(victim, owner, stun, isDirect: true);
+                    sim.ApplyModifier<StunModifier>(victim, owner, stun, isDirect: false);
                     if (victim.Kind == UnitKind.Hero)
                     {
-                        var rev = sim.ApplyModifier<RevokeModifier>(victim, owner, stun, isDirect: true);
+                        var rev = sim.ApplyModifier<RevokeModifier>(victim, owner, stun, isDirect: false);
                         if (rev != null) rev.TotalDuration = stun;
                     }
                 }
@@ -333,15 +339,15 @@ namespace Fbt.Core
             var victim = VictimUnitId >= 0 ? sim.GetUnit(VictimUnitId) : null;
             if (victim == null || !victim.IsAlive || !victim.IsTargetable) return;
             var owner = sim.GetHero(hunter) ?? hunter;
-            sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaThrowDamage, isDirect: true);
+            sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaThrowDamage, isDirect: false);
             if (!victim.IsAlive || !victim.IsTargetable) return;
 
             ThrowEvent++;
-            sim.ApplyKnockback(victim, hunter, DashDirection, ItemCatalog.StrashilkaThrowDistance, ThrowDuration, ThrowHeight, isDirect: true);
-            sim.ApplyModifier<StunModifier>(victim, owner, ThrowDuration, isDirect: true);
+            sim.ApplyKnockback(victim, hunter, DashDirection, ItemCatalog.StrashilkaThrowDistance, ThrowDuration, ThrowHeight, isDirect: false);
+            sim.ApplyModifier<StunModifier>(victim, owner, ThrowDuration, isDirect: false);
             if (victim.Kind == UnitKind.Hero)
             {
-                var rev = sim.ApplyModifier<RevokeModifier>(victim, owner, ThrowDuration, isDirect: true);
+                var rev = sim.ApplyModifier<RevokeModifier>(victim, owner, ThrowDuration, isDirect: false);
                 if (rev != null) rev.TotalDuration = ThrowDuration;
             }
         }

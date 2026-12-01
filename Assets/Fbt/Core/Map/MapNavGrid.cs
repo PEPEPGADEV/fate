@@ -282,8 +282,21 @@ namespace Fbt.Core
             y = vy + dy * inv;
         }
 
-        public Vector2 NearestFree(Vector2 pos, byte requiredZone = ZoneOutside) =>
-            FindNearestCell(pos, requiredComponent: 0, requiredZone: requiredZone);
+        public Vector2 NearestFree(Vector2 pos, byte requiredZone = ZoneOutside, ushort requiredComponent = 0) =>
+            FindNearestCell(pos, requiredComponent: requiredComponent, requiredZone: requiredZone);
+
+        internal void ResolveZoneAndComponent(Vector2 pos, out byte zone, out ushort component)
+        {
+            if (!IsLoaded || !Simulation.IsFinite(pos)) { zone = ZoneOutside; component = 0; return; }
+            zone = ZoneId(pos.X, pos.Y);
+            if (zone == ZoneOutside) { pos = NearestFree(pos, ZoneOutside); zone = ZoneId(pos.X, pos.Y); }
+            component = ComponentId(pos.X, pos.Y);
+            if (component == 0 && zone != ZoneOutside)
+            {
+                pos = NearestFree(pos, zone);
+                component = ComponentId(pos.X, pos.Y);
+            }
+        }
 
         public Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = ZoneOutside)
         {
@@ -392,12 +405,14 @@ namespace Fbt.Core
         // AABB-projected O(R) perimeter search so far/unreachable clicks never scan O(R^3) grids.
         Vector2 FindNearestCell(Vector2 pos, ushort requiredComponent, byte requiredZone)
         {
-            if (!IsLoaded) return pos;
+            if (!IsLoaded || !Simulation.IsFinite(pos)) return pos;
             if (IsTraversableInZone(pos.X, pos.Y, requiredZone))
             {
                 if (requiredComponent == 0 || ComponentId(pos.X, pos.Y) == requiredComponent)
                     return pos;
             }
+            if (requiredComponent != 0 && (requiredComponent >= compBounds.Length || !compBounds[requiredComponent].Valid))
+                return FindNearestCell(pos, 0, requiredZone);
 
             CellOf(pos.X, pos.Y, out int rawCol, out int rawRow);
             if (rawCol >= 0 && rawRow >= 0 && rawCol < Width && rawRow < Height && CellMatches(rawCol, rawRow))
@@ -474,8 +489,8 @@ namespace Fbt.Core
                 if (!IsCellFlagTraversable(idx)) return false;
                 byte z = zones[idx];
                 if (z == ZoneOutside) return false;
-                if (requiredComponent != 0) return componentIds[idx] == requiredComponent;
-                return requiredZone == ZoneOutside || z == requiredZone;
+                if (requiredZone != ZoneOutside && z != requiredZone) return false;
+                return requiredComponent == 0 || componentIds[idx] == requiredComponent;
             }
 
             void ConsiderCell(int c, int r)
@@ -506,6 +521,7 @@ namespace Fbt.Core
 
         bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, out Vector2 lastFree)
         {
+            if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
             if (!IsWalkablePoint(from.X, from.Y))
             {
@@ -515,6 +531,12 @@ namespace Fbt.Core
                 else { lastFree = from; return false; }
             }
             if (!IsWalkablePoint(from.X, from.Y)) { lastFree = from; return false; }
+            if (!TryClipSegmentToBox(from, to, OriginX - Cell, OriginY - Cell,
+                OriginX + (Width + 1) * Cell, OriginY + (Height + 1) * Cell, out _, out to))
+            {
+                lastFree = from;
+                return false;
+            }
 
             CellOf(from.X, from.Y, out int col, out int row);
             CellOf(to.X, to.Y, out int endCol, out int endRow);
@@ -689,8 +711,33 @@ namespace Fbt.Core
             return IsWalkablePoint(prev.X, prev.Y) ? prev : from;
         }
 
+        static bool TryClipSegmentToBox(Vector2 from, Vector2 to, float minX, float minY, float maxX, float maxY,
+            out Vector2 clippedFrom, out Vector2 clippedTo)
+        {
+            double dx = (double)to.X - from.X, dy = (double)to.Y - from.Y;
+            double tMin = 0.0, tMax = 1.0;
+            if (!ClipAxis(from.X, dx, minX, maxX, ref tMin, ref tMax) || !ClipAxis(from.Y, dy, minY, maxY, ref tMin, ref tMax))
+            {
+                clippedFrom = from; clippedTo = to; return false;
+            }
+            clippedFrom = tMin <= 0.0 ? from : new Vector2(Math.Clamp((float)(from.X + dx * tMin), minX, maxX), Math.Clamp((float)(from.Y + dy * tMin), minY, maxY));
+            clippedTo = tMax >= 1.0 ? to : new Vector2(Math.Clamp((float)(from.X + dx * tMax), minX, maxX), Math.Clamp((float)(from.Y + dy * tMax), minY, maxY));
+            return true;
+
+            static bool ClipAxis(double o, double d, double min, double max, ref double t0, ref double t1)
+            {
+                if (Math.Abs(d) < 1e-12) return o >= min && o <= max;
+                double a = (min - o) / d, b = (max - o) / d;
+                if (a > b) (a, b) = (b, a);
+                if (a > t0) t0 = a;
+                if (b < t1) t1 = b;
+                return t0 <= t1;
+            }
+        }
+
         public Vector2 ClampBlink(Vector2 from, Vector2 desired)
         {
+            if (!Simulation.IsFinite(from) || !Simulation.IsFinite(desired)) return from;
             if (!IsLoaded) return desired;
             byte zone = ZoneId(from.X, from.Y);
             if (zone == ZoneOutside)
@@ -700,17 +747,21 @@ namespace Fbt.Core
             }
             if (IsTraversableInZone(desired.X, desired.Y, zone)) return desired;
 
-            Vector2 delta = from - desired;
-            float dist = delta.Length();
-            if (dist > 1e-4f)
+            if (TryClipSegmentToBox(from, desired, OriginX, OriginY, OriginX + Width * Cell, OriginY + Height * Cell, out var start, out var end))
             {
-                float stepSize = Cell * 0.125f;
-                int steps = Math.Max(1, (int)MathF.Ceiling(dist / stepSize));
-                Vector2 dir = delta / dist;
-                for (int i = 1; i <= steps; i++)
+                if (IsTraversableInZone(end.X, end.Y, zone)) return end;
+                Vector2 delta = start - end;
+                float dist = delta.Length();
+                if (dist > 1e-4f)
                 {
-                    Vector2 pt = desired + dir * Math.Min(dist, i * stepSize);
-                    if (IsTraversableInZone(pt.X, pt.Y, zone)) return pt;
+                    float stepSize = Cell * 0.125f;
+                    int steps = Math.Min((Width + Height) * 16 + 16, Math.Max(1, (int)MathF.Ceiling(dist / stepSize)));
+                    Vector2 dir = delta / dist;
+                    for (int i = 1; i <= steps; i++)
+                    {
+                        Vector2 pt = end + dir * MathF.Min(dist, i * stepSize);
+                        if (IsTraversableInZone(pt.X, pt.Y, zone)) return pt;
+                    }
                 }
             }
             return NearestFree(from, zone);

@@ -53,6 +53,12 @@ namespace Fbt.Core
             DisplaceUnit(unit, source);
             unit.MoveTarget = null;
             unit.Dash = new DashState(destination, speed, unit.abilities.IndexOf(source), p) { From = unit.Position };
+            if (Nav != null && Nav.IsLoaded)
+            {
+                Nav.ResolveZoneAndComponent(unit.Position, out byte startZone, out ushort startComp);
+                unit.Dash.StartZone = startZone;
+                unit.Dash.StartComponent = startComp;
+            }
             if (waypoints != null)
             {
                 unit.Dash.Waypoints = waypoints;
@@ -272,9 +278,12 @@ namespace Fbt.Core
             clashAttacks.Clear();
             for (int i = 0; i < units.Count; i++)
             {
-                var d = units[i].Dash;
-                if (d != null && d.Params.Level > 0 && d.PendingEnd == null)
-                    clashAttacks.Add(new MovingAttack(false, i, d.Clock.Id, units[i].Team, d.Params.Level, d.Params.CollisionRadius));
+                var u = units[i];
+                var d = u.Dash;
+                if (d != null && d.Params.Level > 0 && d.PendingEnd == null
+                    && u.IsAlive && !u.IsStunned && !u.IsHiddenByItem
+                    && (!u.IsComboProtected || AllowsComboDash(u, d)))
+                    clashAttacks.Add(new MovingAttack(false, i, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
             }
             for (int i = 0; i < projectiles.Count; i++)
             {
@@ -290,6 +299,7 @@ namespace Fbt.Core
                 var a = clashAttacks[i];
                 var b = clashAttacks[j];
                 if (a.Team == b.Team) continue;
+                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
                 if (AttackContactTime(a, b) is float t)
                 {
                     int low = Math.Min(a.AttackId, b.AttackId);
@@ -305,6 +315,7 @@ namespace Fbt.Core
                 var b = clashAttacks[bi];
                 if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
                 if (teamA == teamB) continue;
+                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
 
                 // Full-charge dashes only clash with attacks of their own LVL or higher.
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]))
@@ -315,21 +326,30 @@ namespace Fbt.Core
                 {
                     var ua = units[a.Index];
                     var ub = units[b.Index];
+                    if (la == lb && DeflectsClashes(ua) && DeflectsClashes(ub))
+                    {
+                        CancelAtContact(ua, t, DashEnd.Parried);
+                        CancelAtContact(ub, t, DashEnd.Parried);
+                        EmitEvent(ua.Id, SimEventKind.DefenseParried);
+                        EmitEvent(ub.Id, SimEventKind.DefenseParried);
+                        continue;
+                    }
                     if (la >= lb ? (DashDeflectClash(ua, ub, t) || DashDeflectClash(ub, ua, t)) : (DashDeflectClash(ub, ua, t) || DashDeflectClash(ua, ub, t))) continue;
                 }
-                else if (!a.IsProjectile && b.IsProjectile)
-                {
-                    if (DashDeflectProjectile(units[a.Index], projectiles[b.Index], t)) continue;
-                }
-                else if (a.IsProjectile && !b.IsProjectile)
-                {
-                    if (DashDeflectProjectile(units[b.Index], projectiles[a.Index], t)) continue;
-                }
+                else if (!a.IsProjectile && b.IsProjectile && DashDeflectProjectile(units[a.Index], projectiles[b.Index], t)) continue;
+                else if (a.IsProjectile && !b.IsProjectile && DashDeflectProjectile(units[b.Index], projectiles[a.Index], t)) continue;
 
-                if (la <= lb) CancelAttackAtContact(a, t);
-                if (lb <= la) CancelAttackAtContact(b, t);
+                if (la <= lb) CancelAttackAtContact(a, t, la == lb);
+                if (lb <= la) CancelAttackAtContact(b, t, la == lb);
             }
         }
+
+        static bool AllowsComboDash(Unit u, DashState d) =>
+            d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].AllowsDashWhileComboAnchored;
+
+        bool IsDashProtectedFrom(MovingAttack dashSide, MovingAttack other) =>
+            !dashSide.IsProjectile && units[dashSide.Index].IsProtected
+            && !(other.IsProjectile && projectiles[other.Index].Params.BypassInvulnerability && units[dashSide.Index].Kind == UnitKind.Hero);
 
         static bool IgnoresLowerClash(Unit u) =>
             u.Dash is DashState d && d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].IgnoresLowerLevelClash(u, d);
@@ -349,7 +369,7 @@ namespace Fbt.Core
             var u = units[m.Index];
             team = u.Team;
             level = u.Dash?.Params.Level ?? 0;
-            return u.Dash != null && u.Dash.PendingEnd == null;
+            return u.IsAlive && !u.IsStunned && u.Dash != null && u.Dash.PendingEnd == null;
         }
 
         float? AttackContactTime(MovingAttack a, MovingAttack b)
@@ -385,15 +405,17 @@ namespace Fbt.Core
             return null;
         }
 
-        void CancelAttackAtContact(MovingAttack m, float t)
+        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel)
         {
+            var kind = equalLevel ? SimEventKind.AttackClash : SimEventKind.DefensePierced;
             if (m.IsProjectile)
             {
                 var p = projectiles[m.Index];
                 p.PendingEnd = ProjectileEnd.Collide;
                 p.Position = p.From + (p.Position - p.From) * t;
+                EmitEvent(p.SourceId, kind, position: p.Position);
             }
-            else CancelAtContact(units[m.Index], t);
+            else { CancelAtContact(units[m.Index], t); EmitEvent(units[m.Index].Id, kind); }
         }
 
         bool DashDeflectProjectile(Unit defender, Projectile proj, float t)
@@ -402,7 +424,7 @@ namespace Fbt.Core
             var own = defender.Dash;
             if (proj.Params.Level > own.Params.Level) return true;
             var projAt = proj.From + (proj.Position - proj.From) * t;
-            var defAt = DashPositionAt(defender, t);
+            var defAt = DashPositionAt(defender, t, out _);
             var normal = DeflectNormal(proj.Direction, projAt - defAt, (Tick + defender.Id) % 2 == 0);
             proj.Position = projAt;
             if (ParryProjectile(proj, defender.Team, normal, defender))
@@ -422,40 +444,51 @@ namespace Fbt.Core
             var other = attacker.Dash;
             if (other.Params.Level > own.Params.Level) return !DeflectsClashes(attacker);
             if (other.Parried) return true;
-            var attackerAt = DashPositionAt(attacker, t);
-            var defenderAt = DashPositionAt(defender, t);
-            var heading = other.Destination - attackerAt;
-            var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
-            if (ParryDash(attacker, other, normal, defender))
+            var attackerAt = DashPositionAt(attacker, t, out int segIndex);
+            var defenderAt = DashPositionAt(defender, t, out _);
+            if (segIndex >= 0 && other.Waypoints != null && segIndex < other.Waypoints.Length)
             {
-                EmitEvent(defender.Id, SimEventKind.DefenseParried);
-                if (other.Params.Level == own.Params.Level) own.PendingEnd = DashEnd.Parried;
-                return true;
+                other.WaypointIndex = segIndex;
+                other.Destination = other.Waypoints[segIndex];
+                if (other.Arrived && (segIndex + 1 < other.Waypoints.Length || Vector2.DistanceSquared(attackerAt, other.Destination) > 1f))
+                    other.Arrived = false;
             }
-            return other.Params.Level < own.Params.Level;
+            else if (other.Arrived && Vector2.DistanceSquared(attackerAt, other.Destination) > 1f)
+            {
+                other.Arrived = false;
+            }
+            var heading = other.Destination - attackerAt;
+            if (heading.LengthSquared() < 1e-6f && other.Waypoints != null && other.WaypointIndex + 1 < other.Waypoints.Length)
+            {
+                other.Destination = other.Waypoints[++other.WaypointIndex];
+                heading = other.Destination - attackerAt;
+            }
+            var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
+            attacker.Position = attackerAt;
+            other.From = attackerAt;
+            other.Segments?.Clear();
+            if (ParryDash(attacker, other, normal, defender))
+                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+            else
+                CancelAtContact(attacker, t);
+            if (other.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
+            return true;
         }
 
-        static Vector2 DashPositionAt(Unit unit, float t)
+        static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
         {
             var d = unit.Dash;
+            segmentIndex = -1;
             if (d.Segments != null)
                 foreach (var segment in d.Segments)
-                    if (t <= segment.End) return segment.At(t);
+                    if (t <= segment.End) { segmentIndex = segment.Index; return segment.At(t); }
             return d.From + (unit.Position - d.From) * t;
         }
 
-        static void CancelAtContact(Unit unit, float t)
+        static void CancelAtContact(Unit unit, float t, DashEnd reason = DashEnd.Collide)
         {
-            var d = unit.Dash;
-            d.PendingEnd = DashEnd.Collide;
-            if (d.Segments != null)
-                foreach (var segment in d.Segments)
-                    if (t <= segment.End)
-                    {
-                        unit.Position = segment.At(t);
-                        return;
-                    }
-            unit.Position = d.From + (unit.Position - d.From) * t;
+            unit.Dash.PendingEnd = reason;
+            unit.Position = DashPositionAt(unit, t, out _);
         }
 
         static float? DashContactTime(Unit a, Unit b, float radius)
@@ -499,11 +532,20 @@ namespace Fbt.Core
 
         void FinishDashes()
         {
-            foreach (var u in units)
+            int count = units.Count;
+            for (int i = 0; i < count; i++)
             {
+                var u = units[i];
                 var d = u.Dash;
-                if (d == null || !(d.Moved || d.PendingEnd != null)) continue;
+                if (d == null) continue;
+                if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
+                if (!(d.Moved || d.PendingEnd != null)) continue;
                 if (d.PendingEnd is DashEnd end) { EndDash(u, end); continue; }
+                if (u.IsStunned)
+                {
+                    if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);
+                    continue;
+                }
                 if (!d.Params.NoUnitHits)
                 {
                     if (d.Segments == null) ResolveDashHits(u, d, d.From, u.Position);
@@ -513,10 +555,16 @@ namespace Fbt.Core
                             if (segment.Index < 0) break;
                             if (d.Params.HitPerPathSegment && d.HitSegmentIndex != segment.Index) d.hitIds.Clear();
                             d.HitSegmentIndex = segment.Index;
-                            if (ResolveDashHits(u, d, segment.From, segment.To)) break;
+                            if (ResolveDashHits(u, d, segment.From, segment.To, segment.Index)) break;
                         }
                 }
                 if (u.Dash != d) continue;
+                if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
+                if (u.IsStunned)
+                {
+                    if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);
+                    continue;
+                }
                 if (d.Arrived) EndDash(u, DashEnd.Completed);
                 else if (d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Duration);
             }
@@ -524,7 +572,7 @@ namespace Fbt.Core
 
         // Lua ResolveUnitHits over this tick's segment: nearest along the path first; a defense may block
         // or deflect the dash; StopOnHit ends it at the contact point.
-        bool ResolveDashHits(Unit unit, DashState dash, Vector2 from, Vector2 to)
+        bool ResolveDashHits(Unit unit, DashState dash, Vector2 from, Vector2 to, int segmentIndex = -1)
         {
             var p = dash.Params;
             var delta = to - from;
@@ -556,10 +604,17 @@ namespace Fbt.Core
                 dash.hitIds.Add(target.Id);
 
                 var contact = from + delta * Progress(at);
-                var result = ResolveDefense(target, p.Level, delta, contact, canParry: true, out var normal, at);
+                var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
+                var result = ResolveDefense(target, p.Level, travel, contact, canParry: true, out var normal, at);
                 if (result == DefenseResult.Parried)
                 {
                     PlaceAtContact(unit, p, from, to, at);
+                    if (segmentIndex >= 0 && dash.Waypoints != null && segmentIndex < dash.Waypoints.Length)
+                    {
+                        dash.WaypointIndex = segmentIndex;
+                        dash.Destination = dash.Waypoints[segmentIndex];
+                        dash.Arrived = false;
+                    }
                     if (ParryDash(unit, dash, normal, target)) return true;
                     result = DefenseResult.Blocked;
                 }
@@ -574,6 +629,7 @@ namespace Fbt.Core
                 if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target);
                 if (unit.Dash != dash) return true;
                 if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return true; }
+                if (!unit.IsAlive || unit.IsStunned) return true;
             }
             return false;
 
@@ -658,7 +714,7 @@ namespace Fbt.Core
             if (dash == null) return;
             unit.Dash = null;
             if (Nav != null && Nav.IsLoaded && dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle)
-                unit.Position = SettleOnNav(unit.Position);
+                unit.Position = SettleOnNav(unit.Position, dash.StartZone, dash.StartComponent);
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
             if (unit.Dash == null) SettleUnit(unit);
@@ -697,7 +753,8 @@ namespace Fbt.Core
                     int signed = step == 0 ? 0 : (step % 2 == 1 ? (step + 1) / 2 : -step / 2);
                     float a = baseAngle + signed * (MathF.PI / 8f);
                     var cand = pos + new Vector2(MathF.Cos(a) * rad, MathF.Sin(a) * rad);
-                    if (Nav != null && Nav.IsLoaded && (zone == MapNavGrid.ZoneOutside || !Nav.IsTraversableInZone(cand.X, cand.Y, zone)))
+                    if (Nav != null && Nav.IsLoaded
+                        && (zone == MapNavGrid.ZoneOutside || !Nav.IsTraversableInZone(cand.X, cand.Y, zone) || !Nav.TraceSegment(pos, cand, out _)))
                         continue;
                     if (!HasHullOverlap(unit, cand)) return cand;
                 }
@@ -723,12 +780,14 @@ namespace Fbt.Core
             return false;
         }
 
-        internal Vector2 SettleOnNav(Vector2 pos)
+        internal Vector2 SettleOnNav(Vector2 pos, byte requiredZone = MapNavGrid.ZoneOutside, ushort requiredComponent = 0)
         {
             if (Nav == null || !Nav.IsLoaded) return pos;
+            if (requiredZone != MapNavGrid.ZoneOutside)
+                return Nav.IsTraversableInZone(pos.X, pos.Y, requiredZone) && (requiredComponent == 0 || Nav.ComponentId(pos.X, pos.Y) == requiredComponent)
+                    ? pos : Nav.NearestFree(pos, requiredZone, requiredComponent);
             byte zone = Nav.ZoneId(pos.X, pos.Y);
-            if (zone != MapNavGrid.ZoneOutside && Nav.IsTraversableInZone(pos.X, pos.Y, zone)) return pos;
-            return Nav.NearestFree(pos, zone);
+            return zone != MapNavGrid.ZoneOutside && Nav.IsTraversableInZone(pos.X, pos.Y, zone) ? pos : Nav.NearestFree(pos, zone);
         }
 
         static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)

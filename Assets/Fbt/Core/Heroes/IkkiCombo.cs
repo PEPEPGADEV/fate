@@ -100,6 +100,12 @@ namespace Fbt.Core
             LastCastAborted = true;
         }
 
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (!startCooldown) CooldownRemaining = 0f;
+            else if (beforeCastStart) CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+        }
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             if (caster.Casting == this) LastCastAborted = true;
@@ -207,7 +213,10 @@ namespace Fbt.Core
                 syncTime = true;
                 return true;
             }
+            float before = GlobalFactor;
             StepHealthLoss(sim, dt);
+            RecomputeSlow();
+            if (MathF.Abs(GlobalFactor - before) > 1e-6f) syncTime = true;
             return false;
         }
 

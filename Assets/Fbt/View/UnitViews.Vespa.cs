@@ -237,6 +237,8 @@ namespace Fbt.View
             if (fx == null) return null;
             fx.Scale = scale;
             fx.BindClock(unit.Id, speedMult);
+            if (timedEffects.Count > 0 && timedEffects[timedEffects.Count - 1].Effect == fx)
+                timedEffects[timedEffects.Count - 1].BaseClockMultiplier = speedMult;
             return fx;
         }
 
@@ -362,10 +364,15 @@ namespace Fbt.View
             if (unit.ExecuteSeq < vv.SeenExecuteSeq) vv.SeenExecuteSeq = unit.ExecuteSeq;
             if (unit.ExecuteSeq <= vv.SeenExecuteSeq) return;
             vv.SeenExecuteSeq = unit.ExecuteSeq;
-            if (hidden || !unit.IsAlive || e.Transform == null) return;
             if (unit.LastExecuteAbility < 0 || unit.LastExecuteAbility >= unit.Abilities.Count) return;
 
             var ab = unit.Abilities[unit.LastExecuteAbility];
+            if (ab is VespaEStinger)
+            {
+                vv.SeenE2HitIds.Clear();
+                vv.E2DashStartTick = unit.LastExecuteTick;
+            }
+            if (hidden || !unit.IsAlive || e.Transform == null) return;
             var ground = e.Transform.position;
             var rot = e.Transform.rotation;
             var fwd = rot * Vector3.forward;
@@ -425,8 +432,6 @@ namespace Fbt.View
             }
             else if (ab is VespaEStinger)
             {
-                vv.SeenE2HitIds.Clear();
-                vv.E2DashStartTick = unit.LastExecuteTick;
                 ResolveVespaDashLine(drawnWorld, unit, ground, fwd, 6.0f, VespaHarpoonHeight,
                     out var startPos, out var endPos, out var slopeRot, out float dashLen);
                 var slopeFwd = slopeRot * Vector3.forward;
@@ -452,7 +457,7 @@ namespace Fbt.View
 
             bool castRiftActive = casterVisible && (unit.Casting is VespaT || unit.Casting is VespaEStinger);
             SyncLoopEffect(ref vv.CastRiftFx, castRiftActive, AbilityVisual.VespaCastRiftEffect, unit.Id,
-                casterGround, casterRot, destroyOnEnd: false);
+                casterGround, casterRot, destroyOnEnd: hidden);
             if (vv.CastRiftFx != null && vv.CastRiftFx.IsAlive)
             {
                 vv.CastRiftFx.SetControlPoint(1, casterGround, casterRot);
@@ -472,7 +477,7 @@ namespace Fbt.View
             bool dashTrailActive = casterVisible && e2Dashing;
             var dashTrailPos = casterGround + Vector3.up * VespaHarpoonHeight;
             bool spawnedDashTrail = SyncLoopEffect(ref vv.DashTrailFx, dashTrailActive, AbilityVisual.VespaSpearTrailEffect, unit.Id,
-                dashTrailPos, casterRot, destroyOnEnd: false);
+                dashTrailPos, casterRot, destroyOnEnd: hidden);
             if (vv.DashTrailFx != null && vv.DashTrailFx.IsAlive)
             {
                 if (spawnedDashTrail)
@@ -633,7 +638,7 @@ namespace Fbt.View
                 if (NewVespaEvent(f.LastFinisherTick, usePredicted, ref vv.SeenFFinisherTick))
                 {
                     Vector3 strikeGround = WorldScale.ToWorld(f.LastFinisherPos);
-                    bool strikeVis = casterVisible;
+                    bool strikeVis = false;
                     Entry victimEntry = null;
                     if (f.LastFinisherTargetId >= 0 && f.LastFinisherTargetId < entries.Count)
                     {
@@ -645,11 +650,23 @@ namespace Fbt.View
                             strikeVis = true;
                         }
                     }
+                    else
+                    {
+                        strikeVis = viewer == null || unit.Team == viewer.Team || IsPointVisible(f.LastFinisherPos);
+                    }
                     if (strikeVis)
                     {
                         SpawnVespaMdx(unit, AbilityVisual.VespaFStrikeMdx, strikeGround, Quaternion.identity, 0.60f, 1.0f, 1.15f);
-                        PlaySound(victimEntry ?? e, "Vespa/vespa_pierce_2");
-                        PlaySound(victimEntry ?? e, "Vespa/vespa_jump_crash");
+                        if (victimEntry != null || casterVisible)
+                        {
+                            PlaySound(victimEntry ?? e, "Vespa/vespa_pierce_2");
+                            PlaySound(victimEntry ?? e, "Vespa/vespa_jump_crash");
+                        }
+                        else
+                        {
+                            PlayPositionalSound("Vespa/vespa_pierce_2", strikeGround, unit.TimeScale, unit.Id);
+                            PlayPositionalSound("Vespa/vespa_jump_crash", strikeGround, unit.TimeScale, unit.Id);
+                        }
                     }
                     if (ownShake) FollowCamera.Shake(9.0f, 0.30f);
                 }
@@ -720,69 +737,6 @@ namespace Fbt.View
             {
                 vv.AfterimageLastPos = e.Transform.position;
             }
-        }
-
-        static void SyncVespaSpeedLine(VespaLoadoutView vv, Entry e, bool active, Vector3 worldPos)
-        {
-            if (vv.FSpeedLine == null)
-            {
-                if (!active || e.Transform == null) return;
-                var go = new GameObject("VespaFSpeedLine");
-                go.transform.SetParent(e.Transform, worldPositionStays: false);
-                go.transform.position = worldPos;
-                var tr = go.AddComponent<TrailRenderer>();
-                tr.time = 0.55f;
-                tr.minVertexDistance = 0.08f;
-                tr.numCapVertices = 2;
-                tr.numCornerVertices = 2;
-                tr.alignment = LineAlignment.View;
-                tr.textureMode = LineTextureMode.Stretch;
-                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                tr.receiveShadows = false;
-                tr.widthCurve = new AnimationCurve(
-                    new Keyframe(0f, 0.44f),
-                    new Keyframe(0.35f, 0.24f),
-                    new Keyframe(1f, 0.03f));
-                var grad = new Gradient();
-                grad.SetKeys(
-                    new[]
-                    {
-                        new GradientColorKey(new Color(1.00f, 0.98f, 0.72f), 0f),
-                        new GradientColorKey(new Color(1.00f, 0.82f, 0.10f), 0.35f),
-                        new GradientColorKey(new Color(0.95f, 0.58f, 0.02f), 1f),
-                    },
-                    new[]
-                    {
-                        new GradientAlphaKey(0.95f, 0f),
-                        new GradientAlphaKey(0.75f, 0.45f),
-                        new GradientAlphaKey(0f, 1f),
-                    });
-                tr.colorGradient = grad;
-                var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-                if (shader != null)
-                {
-                    var mat = new Material(shader);
-                    mat.SetFloat("_Surface", 1f);
-                    mat.SetFloat("_Blend", 2f);
-                    mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                    mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-                    mat.SetFloat("_ZWrite", 0f);
-                    mat.SetFloat("_Cull", 0f);
-                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    mat.EnableKeyword("_BLENDMODE_ADD");
-                    mat.renderQueue = 3000;
-                    tr.sharedMaterial = mat;
-                    vv.FSpeedLineMaterial = mat;
-                }
-                vv.FSpeedLine = tr;
-            }
-
-            vv.FSpeedLine.transform.position = worldPos;
-            if (vv.HasLastSpeedLinePos && (worldPos - vv.LastSpeedLinePos).sqrMagnitude > 36f)
-                vv.FSpeedLine.Clear();
-            vv.LastSpeedLinePos = worldPos;
-            vv.HasLastSpeedLinePos = true;
-            vv.FSpeedLine.emitting = active;
         }
     }
 }

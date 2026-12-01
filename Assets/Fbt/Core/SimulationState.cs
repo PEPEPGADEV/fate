@@ -50,7 +50,8 @@ namespace Fbt.Core
                 w.Write((byte)ev.Kind);
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
-                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect) Write(w, ev.Position);
+                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect
+                    || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
                 else if (ev.Kind == SimEventKind.HeroKilled) w.Write((short)ev.SecondaryId);
                 else if (ev.Kind == SimEventKind.CastStart || ev.Kind == SimEventKind.CastExecute) w.Write(ev.SecondaryId);
             }
@@ -134,6 +135,7 @@ namespace Fbt.Core
             Rounds.Read(r);
             int count = r.ReadInt32();
             if (count < units.Count || count > 4096) throw new InvalidDataException($"Bad unit count {count}.");
+            int oldCount = units.Count;
             for (int i = 0; i < count; i++)
             {
                 byte kindByte = r.ReadByte();
@@ -173,8 +175,14 @@ namespace Fbt.Core
                 if (owner < -1 || owner >= units.Count || owner == i)
                     throw new InvalidDataException("Bad unit owner.");
             }
-            foreach (var u in units)
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (i >= oldCount) u.history[0] = new Vector2(float.NaN, float.NaN);
                 ReadUnitState(r, u);
+                if (i >= oldCount && float.IsNaN(u.history[0].X))
+                    for (int h = 0; h < u.history.Length; h++) u.history[h] = u.Position;
+            }
 
             nextEventId = r.ReadUInt32();
             if (nextEventId < 1) throw new InvalidDataException("Bad event sequence.");
@@ -187,7 +195,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.CastCancel)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.AttackClash)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 int ability;
@@ -216,7 +224,8 @@ namespace Fbt.Core
                     secondaryId = r.ReadInt32();
                     if (secondaryId < 0) throw new InvalidDataException("Bad event dash seq.");
                 }
-                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemEffect)
+                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemEffect
+                    || kind == SimEventKind.DefensePierced || kind == SimEventKind.AttackClash)
                 {
                     pos = ReadFiniteVector(r, "event position");
                 }

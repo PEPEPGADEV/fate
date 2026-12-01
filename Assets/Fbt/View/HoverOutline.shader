@@ -288,5 +288,45 @@ Shader "Fbt/HoverOutline"
             }
             ENDHLSL
         }
+
+        // Pass 4: Whole-unit depth pre-pass for translucent heroes so multi-geoset overlaps blend once.
+        Pass
+        {
+            Name "HeroDepthPrepass"
+            ColorMask 0
+            ZWrite On
+            ZTest LEqual
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertDepth
+            #pragma fragment FragDepth
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct AttributesDepth
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsDepth
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsDepth VertDepth(AttributesDepth input)
+            {
+                VaryingsDepth output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = GetVertexPositionInputs(input.positionOS.xyz).positionCS;
+                return output;
+            }
+
+            half4 FragDepth(VaryingsDepth input) : SV_Target { return 0; }
+            ENDHLSL
+        }
     }
 }

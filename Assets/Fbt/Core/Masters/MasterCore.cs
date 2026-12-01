@@ -59,6 +59,7 @@ namespace Fbt.Core
         public static bool TryTeleportHero(Simulation sim, Unit hero, Vector2 destination)
         {
             if (hero == null || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            if (hero.Dash != null) sim.EndDash(hero, DashEnd.Interrupted);
             destination = sim.FindClearSpace(hero, sim.ClampBlink(hero.Position, destination));
             sim.DisplaceUnit(hero);
             hero.LastTeleportTick = sim.Tick;
@@ -127,6 +128,8 @@ namespace Fbt.Core
             if (sim.IsAuthority) sim.Dispel(master, strong: true, buffs: true, debuffs: true);
             else master.modifiers.RemoveAll(m => m is InvisibleModifier);
             master.MasterState = MasterState.Parked;
+            master.BaseTimeScale = 1f;
+            sim.SyncTimeScales();
             SnapUnit(sim, master, core.HoldingPosition);
             return true;
         }
@@ -136,6 +139,8 @@ namespace Fbt.Core
             if (master == null || master.Kind != UnitKind.Master) return;
             var core = MasterCoreAbility.Of(master);
             core?.ClearTimers();
+            master.Health = 1f;
+            master.MasterState = MasterState.Downed;
             if (master.Casting != null) sim.CancelCast(master, startCooldown: true);
             StopMasterActions(sim, master);
             if (sim.IsAuthority)
@@ -143,8 +148,8 @@ namespace Fbt.Core
                 sim.Dispel(master, strong: true, buffs: true, debuffs: true);
                 master.modifiers.Clear();
             }
-            master.Health = 1f;
-            master.MasterState = MasterState.Downed;
+            master.BaseTimeScale = 1f;
+            sim.SyncTimeScales();
             core?.RecordFall(sim.Tick);
         }
 
@@ -178,6 +183,7 @@ namespace Fbt.Core
             master.LockRemaining = 0f;
             master.MasterIsLenCat = false;
             master.MasterCastFacingLocked = false;
+            master.ClearBufferedOrders();
             master.modifiers.RemoveAll(m => m is InvisibleModifier);
         }
 
@@ -243,12 +249,15 @@ namespace Fbt.Core
     public abstract class MasterCastAbility : MasterAbilityBase
     {
         protected internal override void OnCastStart(Simulation sim, Unit caster) =>
-            StartMasterCooldown(sim, caster);
+            base.StartMasterCooldown(sim, caster);
+
+        internal new void StartMasterCooldown(Simulation sim, Unit master, float elapsed) =>
+            CooldownRemaining = sim.Wtf ? 0f : Math.Min(CooldownRemaining, Math.Max(0f, EffectiveCooldown(master) - elapsed));
 
         protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
         {
             if (!startCooldown) CooldownRemaining = 0f;
-            else if (beforeCastStart) StartMasterCooldown(sim, caster);
+            else if (beforeCastStart) base.StartMasterCooldown(sim, caster);
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
@@ -451,6 +460,7 @@ namespace Fbt.Core
 
         internal override void ResetSnapshotState()
         {
+            HoldingPosition = default;
             HasReturnTimer = false;
             ReturnRemaining = 0f;
             LastStandRemaining = 0f;

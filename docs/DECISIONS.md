@@ -242,9 +242,11 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — Particle textures (227 of 232 are Dota's) extract at import via
   Source2Viewer CLI from the local Dota install: fine for private friends-only play; never
   publish with Valve assets.
-- 2026-11-08 — Hero FBX files live in `Assets/Art` beside `.vmdl`, `.vmat`, and `.png`;
-  `VmdlModelImporter` reads clip ranges, bodygroups, and textures from `.vmdl` via
-  `VmdlModel` and `Kv3` at `1 u = 1 cm` (`WorldScale`). (Source2Viewer → glTF: redundant.)
+- 2026-12-01 — Hero FBX files live in `Assets/Art` beside either `.fbtmodel.json` (Unity-native
+  manifest + `.png` from NeoDex `Export to Unity?`, preserving non-uniform bone scales without
+  `.vmat` or Dota visibility bones) or legacy `.vmdl`/`.vmat`/`.png`; `VmdlModelImporter` reads
+  clip ranges, `Bodygroups`, and textures at `1 u = 1 cm` (`WorldScale`). (Source2Viewer → glTF:
+  redundant; raw FBX `Renderer.m_Enabled`: blends across CrossFade and conflicts with mesh hiding.)
 - 2026-11-08 — Legacy `Animation` component for hero clips: crossfade and per-state speed
   with no controller assets since sim drives position without root motion. (Mecanim /
   Playables: extra asset or mixer upkeep until layer blending is needed.)
@@ -255,8 +257,13 @@ entry. Read before re-opening a settled question.
   in active unlocked play, 20 px `GameSettings.DefaultEdgePanWidth` across uncaptured HUD
   edges, and Space/Y (`ActionBinding.CameraCenter`, `ActionBinding.CameraToggle`) to
   center/lock. (2026-11-08 locked default: hid distant Fuyuki cliffs/shops/zones.)
-- 2026-11-08 — URP Lit opaque with `.vmat` base color textures on hero models; accidental
-  F_ALPHA_TEST flags in addon `.vmat`s are ignored since no model uses cutouts.
+- 2026-12-01 — URP Lit opaque by default on hero models (accidental F_ALPHA_TEST flags in addon
+  `.vmat`s ignored); when a unit fades (`alpha < 1`, e.g. stealth or `ItemId.VanishStep`),
+  `UnitViews` swaps at runtime to cached `Assets/Fbt/View/Resources/HeroTranslucent.shader`
+  (UniversalFragmentPBR, 1:1 URP Lit lighting) paired with a whole-unit depth pre-pass in
+  `HoverOutlineRenderFeature` (`Assets/Fbt/View/HoverOutline.shader` Pass 4) and restores opaque
+  materials and shadows at `alpha = 1`. (Duplicate `_trans` assets: unnecessary; `Fbt/ParticleModel`:
+  `SampleSH * 0.4` dimmed/warmed heroes vs URP Lit and per-mesh pre-pass double-blended multi-geoset seams.)
 - 2026-11-08 — Spritecard rendering ports VRF's full pipeline: `Fbt.Vfx` fills instance
   records and uniforms, `Fbt/ParticleSpritecard` ports vertex/fragment stages, and
   `VfxRenderFeature` draws after transparents in VRF's order so Unity distance sorting
@@ -815,3 +822,26 @@ entry. Read before re-opening a settled question.
     now render a clockwise sky-blue perimeter recharge ring inside `AbilityProgress` plus a top-right
     `.slot-charge-cd` countdown pill while recharging with charges remaining (hiding at full charges
     or `0` charges where the main radial cooldown takes over).
+- 2026-12-01 — Full combat, netcode, nav, and view audit decisions (`SimulationDash.cs`, `SimEvent.cs`,
+  `UnitViews.Events.cs`, `ZenitsuChargedDash.cs`, `MapNavGrid.cs`, `GameNet.Lobby.cs`, `NetPackets.cs`):
+  - **Zenitsu + Master Len charge-cancel-refund is intentional**: cancelling Zenitsu's charged cast via
+    Len's Provision (`Simulation.HasLenOrderCancel`) deliberately refunds gathered charge into
+    `ZenitsuD.StoredCharge` with no cooldown (user-confirmed synergy; kept intact).
+  - **Equal-LVL Clash vs Higher-LVL Pierce callouts (`SimEventKind.AttackClash` / `SimEventKind.DefensePierced`)**:
+    equal-LVL moving-attack clashes cancel both attacks and emit `SimEventKind.AttackClash` ("КЛЭШ!", merged by
+    `UnitBars`), whereas unequal-LVL outcomes emit `SimEventKind.DefensePierced` ("ПРОБИТИЕ!") on the losing
+    dash/projectile instead of calling every `DashEnd.Collide` a clash.
+  - **Clash-cancelled `Unit.IsDirectOnly` drop**: `ZenitsuChargedDash`, `ZenitsuComboDash`, `IkkiBookDash`, and
+    `IkkiFF` drop `Unit.IsDirectOnly` when their dash is marked `DashEnd.Collide` so winning higher-LVL projectiles
+    (such as LVL 6 `KiritsuguShot`) hit immediately during projectile resolution on the same tick rather than
+    phasing through until dash completion.
+  - **Zone/component confinement & cliff-safe settling**: `DashState` captures and serializes starting zone
+    and component so `DashTerrainMode.PassThroughAndSettle` settles via `MapNavGrid.NearestFree` within the
+    starting zone/component (preventing escapes from `MapNavGrid.ZoneArena` into `MapNavGrid.ZoneAotk` /
+    `MapNavGrid.ZoneUbw` or pockets), and `Simulation.FindClearSpace` validates `MapNavGrid.TraceSegment` so
+    hull separation never climbs cliffs.
+  - **Netcode epoch & sequence hardening**: carry `LobbyStateBroadcast.MatchEpoch` and
+    `MatchActionBroadcast.MatchEpoch`, carry `SnapshotBroadcast.Sequence` into `SnapshotAssembler.Add`, skip
+    `ClientPrediction.Tick` and disconnect auto-pause for spectators (`ClientPrediction.OwnUnitId < 0`), start a
+    fresh `Simulation` when a QuickPlay opponent joins, and clamp spoofed future `InputFrame.ViewTick` values in
+    `ServerInputQueue` without wiping its monotonic watermark.

@@ -603,6 +603,7 @@ namespace Fbt.View
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
             int index = slots[slot];
             if (controlled.Abilities[index].IsPassive) return;
+            if (!world.IsSlotVisible(controlled, index)) return;
             var active = world.ActiveForm(controlled, index);
 
             if (ValidateSlotBeforeAim(world, own, controlled, index, active, slot))
@@ -611,12 +612,14 @@ namespace Fbt.View
                 {
                     armedSlot = armedSlot == slot ? -1 : slot;
                     releaseAimSlot = -1;
-                    attackArmed = false;
+                    armedItemSlot = releaseAimItemSlot = -1;
+                    attackArmed = attackReleaseArmed = false;
                     return;
                 }
                 armedSlot = -1;
                 releaseAimSlot = -1;
-                attackArmed = false;
+                armedItemSlot = releaseAimItemSlot = -1;
+                attackArmed = attackReleaseArmed = false;
                 var originUnit = forMaster && controlled.MasterState == MasterState.Active ? controlled : own;
                 var aim = originUnit.Position + MasterCore.SafeForward(originUnit) * 200f;
                 if (!forMaster && ZenitsuCombo.Of(own)?.InFlight == true && slot == 0)

@@ -24,3 +24,8 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
   snapshots as `SnapshotChunks`. Every unreliable message must fit the transport's MTU, or
   FishNet silently sends it reliably: size chunks from `TransportManager.GetLowestMTU`.
   New per-tick data goes inside these packets, not into new reliable broadcasts.
+- Carry `LobbyStateBroadcast.MatchEpoch` / `MatchActionBroadcast.MatchEpoch` / `SnapshotBroadcast.MatchEpoch`
+  and a monotonic `SnapshotBroadcast.Sequence` into `SnapshotAssembler.Add` so `GameNet.RequestReturnToDraft` /
+  `Simulation.Rematch` and same-tick mutations never splice chunks or yank clients across epochs.
+- Skip `ClientPrediction.Tick` and `InputBroadcast` for spectators (`ClientPrediction.OwnUnitId < 0`), and
+  never auto-pause a live match on spectator disconnect.

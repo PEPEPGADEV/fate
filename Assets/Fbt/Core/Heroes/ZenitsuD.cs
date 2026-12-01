@@ -72,17 +72,22 @@ namespace Fbt.Core
 
         public bool HasMark(int targetId) => marks.Contains(targetId);
 
-        internal void RemoveMark(int targetId) => marks.Remove(targetId);
-
-        internal void MarkTarget(Unit target, float charge)
+        internal void RemoveMark(int targetId)
         {
-            if (charge >= MarkMinCharge - 1e-4f) marks.Add(target.Id);
+            if (marks.Remove(targetId) && marks.Count == 0)
+                Finishing = false;
+        }
+
+        internal void MarkTarget(Unit caster, Unit target, float charge)
+        {
+            if (caster != null && caster.ArePassivesDisabled) return;
+            if (charge >= MarkMinCharge - 1e-4f && !marks.Contains(target.Id)) marks.Add(target.Id);
         }
 
         internal void FinishDash(Simulation sim, Unit caster, DashEnd reason, float delay = FinisherDelay)
         {
             if (marks.Count == 0) return;
-            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned)
+            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || caster.ArePassivesDisabled)
             {
                 marks.Clear();
                 return;
@@ -97,14 +102,14 @@ namespace Fbt.Core
         {
             if (!Finishing || caster.LockRemaining > 0f) return false;
             Finishing = false;
+            if (caster.ArePassivesDisabled) { marks.Clear(); return false; }
             burstTargets.Clear();
             LastBurstTick = sim.Tick;
             foreach (int id in marks)
             {
                 var target = sim.GetUnit(id);
-                if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected) continue;
+                if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected || target.IsDirectOnly) continue;
                 burstTargets.Add(id);
-                if (target.IsDirectOnly) continue;
                 float rawDamage = caster.Agility * DamageMultiplier;
                 float damage = rawDamage * (1f - target.MagicResistance);
                 float gain = EffectiveMarkChargeGain(caster) * caster.ResourceGainMultiplier;

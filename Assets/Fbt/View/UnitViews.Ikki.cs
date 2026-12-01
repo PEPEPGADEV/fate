@@ -343,7 +343,7 @@ namespace Fbt.View
             string clip = stage == HeavySlashStage.Preparing ? "spell_channel_one"
                 : stage == HeavySlashStage.Windup ? "new_3"
                 : stage >= HeavySlashStage.Swing ? "spell_channel_three" : null;
-            if (clip != null)
+            if (clip != null && unit.IsAlive)
             {
                 float rate = (stage == HeavySlashStage.Preparing ? 0.75f : 1.5f) * unit.TimeScale;
                 if (e.Clip != clip) PlayFromStart(e, clip, rate, unit.TimeScale);

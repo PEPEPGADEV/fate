@@ -176,6 +176,7 @@ namespace Fbt.Core
                 Rounds.MatchWinner = team;
                 Rounds.Active = false;
                 Rounds.PendingNextRound = false;
+                if (Rounds.BlackMarket.Open) ResolveBlackMarketAuction();
             }
             return true;
         }
@@ -434,7 +435,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!IsRoundHero(u) || !u.IsAlive || u.IsComboProtected) continue;
+                    if (!IsRoundHero(u) || !u.IsAlive || u.IsComboProtected || u.IsHiddenByItem) continue;
                     if (Vector2.DistanceSquared(u.Position, Rounds.ZoneCenter) <= r2)
                     {
                         if (u.Team == 0) c0++;
