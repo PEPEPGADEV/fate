@@ -64,6 +64,7 @@ namespace Fbt.Core
             Elapsed = elapsed;
             HitSegmentIndex = hitSegment;
             Parried = false;
+            DealtSkillDamage = false;
             IgnoreId = -1;
             TargetUnitId = -1;
             TargetStopDistance = 0f;
@@ -91,6 +92,8 @@ namespace Fbt.Core
         public AttackClock Clock { get; internal set; }
         /// <summary>A defense deflected it (Lua DashManager:Parry): it now hits both teams except IgnoreId.</summary>
         public bool Parried { get; internal set; }
+        /// <summary>True once this dash has successfully dealt skill damage to at least one enemy.</summary>
+        internal bool DealtSkillDamage { get; set; }
         public int IgnoreId { get; internal set; } = -1;
         public int TargetUnitId { get; internal set; } = -1;
         public float TargetStopDistance { get; internal set; }
@@ -180,6 +183,9 @@ namespace Fbt.Core
             var destination = dist > Range ? caster.Position + dir * Range : target.Point;
             sim.StartDash(caster, this, destination, Speed, DashParams.Default(HitRadius));
         }
+
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, Damage, magical: false);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
             sim.ApplyDamage(caster, target, Damage);

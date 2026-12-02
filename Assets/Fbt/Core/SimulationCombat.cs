@@ -95,9 +95,18 @@ namespace Fbt.Core
         /// Lua CustomDefense:ResolveHit across regular and persistent slots: the stronger defense meets the hit
         /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 attacks ignore defenses.
         /// </summary>
-        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f)
+        {
+            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition);
+            if ((result == DefenseResult.Blocked || result == DefenseResult.Parried) && blockedDamage > 0f)
+                NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried);
+            return result;
+        }
+
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null)
         {
             normal = default;
+            resolvedDefense = null;
             if (attackLevel <= 0) return DefenseResult.NoDefense;
             DefenseModifier regular = null, persistent = null;
             foreach (var m in target.modifiers)
@@ -115,20 +124,27 @@ namespace Fbt.Core
                 first = persistent;
                 second = regular;
             }
-            var result = ResolveSingleDefense(target, first, attackLevel, travel, attackPosition, canParry, out normal, targetPosition);
+            var result = ResolveSingleDefense(target, first, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, targetPosition);
+            if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
+            {
+                resolvedDefense = first;
+                return result;
+            }
             if (second != null && (result == DefenseResult.NoDefense || result == DefenseResult.Pierced))
             {
-                var next = ResolveSingleDefense(target, second, attackLevel, travel, attackPosition, canParry, out var nextNormal, targetPosition);
+                var next = ResolveSingleDefense(target, second, attackLevel, travel, attackPosition, canParry, isProjectile, out var nextNormal, targetPosition);
                 if (next != DefenseResult.NoDefense)
                 {
                     normal = nextNormal;
+                    if (next == DefenseResult.Blocked || next == DefenseResult.Parried)
+                        resolvedDefense = second;
                     return next;
                 }
             }
             return result;
         }
 
-        DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition)
+        DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, Vector2? targetPosition)
         {
             normal = default;
             if (d == null) return DefenseResult.NoDefense;
@@ -143,9 +159,13 @@ namespace Fbt.Core
             {
                 if (IsAuthority && !d.Persistent) target.modifiers.Remove(d);
                 EmitEvent(target.Id, SimEventKind.DefensePierced);
+                if (!d.Persistent && d.SourceAbility >= 0 && d.SourceAbility < target.abilities.Count)
+                    target.abilities[d.SourceAbility].OnDefensePierced(this, target);
                 return DefenseResult.Pierced;
             }
-            if (d.Parry == ParryKind.None || !canParry)
+            bool wantsParry = d.Parry != ParryKind.None && canParry
+                && (d.Parry != ParryKind.ReflectProjectiles || isProjectile);
+            if (!wantsParry)
             {
                 EmitEvent(target.Id, SimEventKind.DefenseBlocked);
                 return DefenseResult.Blocked;
@@ -154,9 +174,30 @@ namespace Fbt.Core
                 ? DeflectNormal(travel, attackPosition - (targetPosition ?? target.Position), (Tick + target.Id) % 2 == 0)
                 : d.Angle < 360f ? target.Facing : -travel;
             // The normal is taken first, so the callback may turn the target or end the defense.
-            if (d.SourceAbility >= 0) target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
+            if (d.SourceAbility >= 0 && d.SourceAbility < target.abilities.Count)
+                target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
             EmitEvent(target.Id, SimEventKind.DefenseParried);
             return DefenseResult.Parried;
+        }
+
+        internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried)
+        {
+            if (target == null || defense == null) return;
+            if (defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count)
+                target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, Math.Max(0f, blockedDamage), parried);
+        }
+
+        /// <summary>Estimates post-mitigation damage that <paramref name="source"/> would deal to <paramref name="target"/> without mutating state.</summary>
+        internal float EstimateHitDamage(Unit source, Unit target, float rawAmount, bool magical)
+        {
+            if (target == null || !(rawAmount > 0f)) return 0f;
+            float amount = magical ? rawAmount * (1f - target.MagicResistance) : rawAmount;
+            amount *= source != null ? source.OutgoingDamageMultiplier : 1f;
+            float dr = target.IncomingDamageReduction;
+            if (dr > 0f) amount *= 1f - dr;
+            float amp = target.IncomingDamageMultiplier;
+            if (amp != 1f) amount *= amp;
+            return Math.Max(0f, amount);
         }
 
         /// <summary>
@@ -289,7 +330,9 @@ namespace Fbt.Core
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
             if (modifier.Stuns)
             {
-                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target)) return null;
+                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target)
+                    || (modifier.CanDispel(strong: false, buffs: false, debuffs: true) && VespaD.ShouldBlockSameTickStun(this, target)))
+                    return null;
                 for (int i = 0; i < target.abilities.Count; i++)
                     if (target.abilities[i].BlocksSameTickCounterHit(this, target)) return null;
             }
@@ -318,7 +361,7 @@ namespace Fbt.Core
         public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true) =>
             ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect);
 
-        // Returns the damage actually dealt.
+        // Returns the damage actually dealt (including damage absorbed by all-damage barriers).
         public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
         {
             if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
@@ -332,6 +375,8 @@ namespace Fbt.Core
             amount *= mult;
             float dr = target.IncomingDamageReduction;
             if (dr > 0f) amount *= 1f - dr;
+            float amp = target.IncomingDamageMultiplier;
+            if (amp != 1f) amount *= amp;
             // Lua modifier_custom_invisible: dealing damage breaks invisibility.
             source?.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (target.Kind == UnitKind.Master)
@@ -349,8 +394,11 @@ namespace Fbt.Core
                 return masterDealt;
             }
             bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
-            float dealt = infiniteHp ? amount : Math.Min(amount, target.Health);
-            target.Health = infiniteHp ? Math.Max(1f, target.Health - amount) : target.Health - dealt;
+            float absorbed = target.AbsorbBarrierDamage(amount);
+            float remaining = Math.Max(0f, amount - absorbed);
+            float hpDealt = infiniteHp ? remaining : Math.Min(remaining, target.Health);
+            target.Health = infiniteHp ? Math.Max(1f, target.Health - remaining) : target.Health - hpDealt;
+            float dealt = absorbed + hpDealt;
             if (dealt > 0f)
             {
                 target.LastDamagedTick = Tick;

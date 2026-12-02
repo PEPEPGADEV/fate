@@ -34,6 +34,7 @@ namespace Fbt.View
 
             public float ShownFraction = -1f;
             public int ShownHp = -1;
+            public int ShownBarrier = -1;
             public float ShownMaxHp = -1f;
             public float DamageTrail = 1f;
             public float PeakStun;
@@ -201,6 +202,7 @@ namespace Fbt.View
             bar.HasLastHp = false;
             bar.LastDummyDamageTick = -1;
             bar.ShownInfiniteHp = false;
+            bar.ShownBarrier = -1;
             bar.PeakStun = 0f;
             bar.ShownTremorStacks = -1;
             bar.ShownBleedStacks = -1;
@@ -463,15 +465,19 @@ namespace Fbt.View
 
             bool showHpLabel = showNumbers && unit.Kind != UnitKind.Ward;
             bar.HpText.style.display = showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            int barrier = Mathf.CeilToInt(unit.Barrier);
             if (showHpLabel)
             {
                 int hp = Mathf.CeilToInt(unit.Health);
                 bool infiniteHp = sim != null && sim.Dummy.IsInfiniteHpTarget(sim, unit);
-                if (hp != bar.ShownHp || infiniteHp != bar.ShownInfiniteHp)
+                if (hp != bar.ShownHp || barrier != bar.ShownBarrier || infiniteHp != bar.ShownInfiniteHp)
                 {
                     bar.ShownHp = hp;
+                    bar.ShownBarrier = barrier;
                     bar.ShownInfiniteHp = infiniteHp;
-                    bar.HpText.text = infiniteHp ? $"{hp} ∞" : hp.ToString();
+                    bar.HpText.text = barrier > 0
+                        ? (infiniteHp ? $"{hp}+{barrier} ∞" : $"{hp}+{barrier}")
+                        : (infiniteHp ? $"{hp} ∞" : hp.ToString());
                 }
             }
             bar.HeaderRow.style.display = hasName || showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
@@ -483,13 +489,14 @@ namespace Fbt.View
             }
 
             float fraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
+            float barrierFraction = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Barrier / unit.MaxHealth) : 0f;
             if (bar.ShownFraction < 0f || fraction >= bar.DamageTrail)
                 bar.DamageTrail = fraction;
             else
                 bar.DamageTrail = Mathf.MoveTowards(bar.DamageTrail, fraction, DamageTrailDecay * dt);
 
             bar.ShownFraction = fraction;
-            bar.HealthBar.SetFill(fraction, bar.DamageTrail);
+            bar.HealthBar.SetFill(fraction, bar.DamageTrail, 0f, barrierFraction);
         }
 
         static void UpdateStunBar(Bar bar, Unit unit)

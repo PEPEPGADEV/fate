@@ -607,6 +607,7 @@ namespace Fbt.Core
         public bool IsSlotVisible(Unit unit, int abilityIndex)
         {
             if (unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
+            if (unit.abilities[abilityIndex].IsHiddenSlot(unit)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].HidesOtherSlots(unit, abilityIndex)) return false;
             return true;
@@ -693,6 +694,7 @@ namespace Fbt.Core
                 {
                     a.CooldownRemaining = 0f;
                     a.ResetSnapshotState();
+                    if (a is VespaW vw) vw.RefillCharges(u);
                 }
                 ResetOncePerRound(u);
                 for (int s = 0; s < u.inventory.Length; s++)

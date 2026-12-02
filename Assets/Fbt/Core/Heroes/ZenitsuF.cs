@@ -145,6 +145,13 @@ namespace Fbt.Core
             points.Clear();
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (dash == null || MaxSpeed <= MinSpeed) return 0f;
+            float progress = Math.Clamp((dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed), 0f, 1f);
+            return sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier * progress, magical: progress < 1f);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             hits.Add(target.Id);

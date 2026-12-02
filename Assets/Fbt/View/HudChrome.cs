@@ -397,6 +397,7 @@ namespace Fbt.View
         float fillFraction;
         float trailFraction;
         float reserveFraction;
+        float barrierFraction;
         float maxValue;
         float stepTick;
         float t1, t2, t3;
@@ -422,18 +423,21 @@ namespace Fbt.View
             MarkDirtyRepaint();
         }
 
-        public void SetFill(float fraction, float trail = 0f, float reserve = 0f)
+        public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f)
         {
             fraction = Mathf.Clamp01(fraction);
             trail = Mathf.Clamp01(trail);
             reserve = Mathf.Clamp01(reserve);
+            barrier = Mathf.Clamp01(barrier);
             if (Mathf.Abs(fillFraction - fraction) < 0.001f
                 && Mathf.Abs(trailFraction - trail) < 0.001f
-                && Mathf.Abs(reserveFraction - reserve) < 0.001f)
+                && Mathf.Abs(reserveFraction - reserve) < 0.001f
+                && Mathf.Abs(barrierFraction - barrier) < 0.001f)
                 return;
             fillFraction = fraction;
             trailFraction = trail;
             reserveFraction = reserve;
+            barrierFraction = barrier;
             MarkDirtyRepaint();
         }
 
@@ -506,6 +510,27 @@ namespace Fbt.View
                 // Leading-edge 1.5px highlight.
                 float edgeW = Mathf.Min(1.5f, w);
                 FillSolidRect(ctx, new Rect(inner.xMin + w - edgeW, inner.yMin, edgeW, inner.height), new Color(1f, 1f, 1f, 0.45f));
+            }
+
+            if (barrierFraction > 0.001f)
+            {
+                float bw = inner.width * barrierFraction;
+                float bx = fillFraction + barrierFraction <= 1f
+                    ? inner.xMin + w
+                    : inner.xMax - bw;
+                if (bw >= 1f)
+                {
+                    var bTop = new Color(1f, 0.99f, 0.92f, 0.92f);
+                    var bBot = new Color(0.84f, 0.78f, 0.58f, 0.88f);
+                    ChamferFrame.DrawQuadGradient(
+                        ctx,
+                        new Vector2(bx, inner.yMin),
+                        new Vector2(bx + bw, inner.yMin),
+                        new Vector2(bx + bw, inner.yMax),
+                        new Vector2(bx, inner.yMax),
+                        bTop, bTop, bBot, bBot);
+                    FillSolidRect(ctx, new Rect(bx, inner.yMin, Mathf.Min(1.5f, bw), inner.height), new Color(1f, 1f, 1f, 0.78f));
+                }
             }
 
             if (maxValue <= 0f) return;

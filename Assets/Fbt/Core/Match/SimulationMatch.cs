@@ -520,6 +520,7 @@ namespace Fbt.Core
             if (hero.Gold < cost) return false;
             if (!TryAddItem(hero, relic, preferMain: true)) return false;
             hero.Gold -= cost;
+            OnHeroRelicAcquired(hero, relic);
             EmitEvent(hero.Id, SimEventKind.RelicAcquired, (int)relic);
             return true;
         }
@@ -531,8 +532,18 @@ namespace Fbt.Core
             var relic = ItemCatalog.RelicForHero(hero.Loadout);
             if (relic == ItemId.None || hero.HasItem(relic)) return false;
             if (!TryAddItem(hero, relic, preferMain: true)) return false;
+            OnHeroRelicAcquired(hero, relic);
             EmitEvent(hero.Id, SimEventKind.RelicAcquired, (int)relic);
             return true;
+        }
+
+        void OnHeroRelicAcquired(Unit hero, ItemId relic)
+        {
+            if (relic == ItemId.VespaRelic)
+            {
+                AddTalentCurrency(hero, TalentTier.Yellow, 1);
+                AddTalentCurrency(hero, TalentTier.Red, 1);
+            }
         }
 
         /// <summary>Grants or revokes item_zelretch_sword based on whether the hero's Master is Rin.</summary>

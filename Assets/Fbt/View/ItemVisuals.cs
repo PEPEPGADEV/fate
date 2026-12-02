@@ -95,7 +95,7 @@ namespace Fbt.View
                 case ItemId.ZenitsuRelic:
                     return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
                 case ItemId.VespaRelic:
-                    return $"Открывает комбо (в разработке). Во время Lightning Fast (F) позволяет свободно пробегать сквозь стены, здания и возвышенности. Превращает Тремор в Tremor - Hemorrhage: все навыки вместе с ним накладывают Кровотечение на {ItemCatalog.VespaRelicBleedDuration:0.#} с (обновляется, до {ItemCatalog.VespaRelicBleedMaxStacks} стаков) — каждый нажатый целью навык наносит {ItemCatalog.VespaRelicBleedAgiMultiplier:0.##} × ЛОВ × стаки маг. урона и снижает счётчик на {ItemCatalog.VespaRelicBleedStackDecay}. При Tremor Burst накладывает доп. Кровотечение, равное половине взорванного Тремора. Не передаётся.";
+                    return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;

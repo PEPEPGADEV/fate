@@ -98,9 +98,18 @@ namespace Fbt.Core
             sim.StartDash(caster, source, caster.Position + dir * distance, speed, dp);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            float raw = caster.Agility * DamageMultiplier;
+            float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            {
+                caster.Dash.DealtSkillDamage = true;
+                VespaF.OnSkillDamageDealt(caster);
+            }
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
         }
 
@@ -205,9 +214,18 @@ namespace Fbt.Core
             VespaQ.LaunchCleaveDash(sim, caster, this, dir, DashDistance, DashSpeed, HitRadius, CollisionRadius, EffectiveCombatLevel(caster));
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            float raw = caster.Agility * DamageMultiplier;
+            float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            {
+                caster.Dash.DealtSkillDamage = true;
+                VespaF.OnSkillDamageDealt(caster);
+            }
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
         }
     }
@@ -222,7 +240,7 @@ namespace Fbt.Core
         public const string Name = "vespa_w";
 
         public int CombatLevel { get; set; } = 1;
-        public int MaxCharges { get; private set; } = 4;
+        public int MaxCharges { get; private set; } = 3;
         public float ChargeRestoreTime { get; private set; } = 4f;
         public float DashDistance { get; private set; } = 375f;
         public float DashDuration { get; private set; } = 0.3f;
@@ -233,7 +251,7 @@ namespace Fbt.Core
         public float DamageMultiplier { get; private set; } = 2f;
         public int TremorStacks { get; private set; } = 1;
 
-        public int Charges { get; private set; } = 4;
+        public int Charges { get; private set; } = 3;
         public float ChargeRestoreRemaining { get; private set; }
         public int PendingStrikeTargetId { get; private set; } = -1;
         public float PendingStrikeRemaining { get; private set; }
@@ -255,7 +273,7 @@ namespace Fbt.Core
         {
             var kv = HeroData.Ability(Name);
             var values = Kv1.Block(kv, "AbilityValues");
-            int maxCharges = Math.Max(1, (int)Kv1.Float(values, "max_charges", 4f));
+            int maxCharges = Math.Max(1, (int)Kv1.Float(values, "max_charges", 3f));
             return new VespaW
             {
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
@@ -275,6 +293,9 @@ namespace Fbt.Core
             };
         }
 
+        public int EffectiveMaxCharges(Unit caster) =>
+            MaxCharges + (VespaTalents.HasHigherSpeedMovement(caster) ? VespaTalents.HigherSpeedBonusCharges : 0);
+
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public int EffectiveDefenseLevel(Unit caster) =>
@@ -282,21 +303,22 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
-        public override (int current, int max) SlotCounter(Unit caster) => (Charges, MaxCharges);
-        public override (float remaining, float total) ChargeCooldown => Charges < MaxCharges ? (ChargeRestoreRemaining, ChargeRestoreTime) : (0f, 0f);
+        public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
+        public override (float remaining, float total) ChargeCooldown => ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, ChargeRestoreTime) : (0f, 0f);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => Charges > 0;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            int max = EffectiveMaxCharges(caster);
             if (sim.Wtf)
             {
-                Charges = MaxCharges;
+                Charges = max;
                 ChargeRestoreRemaining = 0f;
             }
             else
             {
-                if (Charges >= MaxCharges) ChargeRestoreRemaining = ChargeRestoreTime;
+                if (Charges >= max) ChargeRestoreRemaining = ChargeRestoreTime;
                 Charges = Math.Max(0, Charges - 1);
             }
 
@@ -361,12 +383,12 @@ namespace Fbt.Core
         {
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
-            StepCharges(sim, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
+            StepCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
-            StepCharges(sim, cdDt);
+            StepCharges(sim, caster, cdDt);
             if (PendingStrikeTargetId < 0) return;
 
             if (!caster.IsAlive || caster.IsStunned)
@@ -397,35 +419,61 @@ namespace Fbt.Core
             if (Vector2.DistanceSquared(caster.Position, victimPos) > maxRange * maxRange) return;
 
             var strikeDir = Simulation.SafeDirection(caster.Position, victimPos, caster.Facing, out _);
-            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, victimPos, canParry: false, out _, victimPos);
+            float raw = caster.Agility * DamageMultiplier;
+            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, victimPos, canParry: false, out _, victimPos,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
-            sim.ApplyMagicalDamage(caster, victim, caster.Agility * DamageMultiplier);
+            float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
+                VespaF.OnSkillDamageDealt(caster);
             VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
             LastPokeHitTick = sim.Tick;
             LastPokeHitTargetId = victim.Id;
         }
 
-        internal void RefillCharges()
+        internal void RefillCharges(Unit caster = null)
         {
-            Charges = MaxCharges;
+            Charges = EffectiveMaxCharges(caster);
             ChargeRestoreRemaining = 0f;
         }
 
-        void StepCharges(Simulation sim, float cdDt)
+        internal void SyncMaxCharges(Unit caster, bool grantBonusCharge)
         {
+            int max = EffectiveMaxCharges(caster);
+            if (grantBonusCharge)
+                Charges = Math.Min(max, Charges + VespaTalents.HigherSpeedBonusCharges);
+            else if (Charges > max)
+                Charges = max;
+
+            if (Charges >= max)
+                ChargeRestoreRemaining = 0f;
+            else if (ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = ChargeRestoreTime;
+        }
+
+        void StepCharges(Simulation sim, Unit caster, float cdDt)
+        {
+            int max = EffectiveMaxCharges(caster);
             if (sim.Wtf)
             {
-                Charges = MaxCharges;
+                Charges = max;
                 ChargeRestoreRemaining = 0f;
                 return;
             }
-            if (Charges >= MaxCharges) return;
+            if (Charges >= max)
+            {
+                Charges = max;
+                ChargeRestoreRemaining = 0f;
+                return;
+            }
+            if (ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = ChargeRestoreTime;
             ChargeRestoreRemaining -= cdDt;
-            while (Charges < MaxCharges && ChargeRestoreRemaining <= 1e-4f)
+            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
             {
                 Charges++;
-                if (Charges < MaxCharges) ChargeRestoreRemaining += ChargeRestoreTime;
+                if (Charges < max) ChargeRestoreRemaining += ChargeRestoreTime;
                 else ChargeRestoreRemaining = 0f;
             }
         }
@@ -455,6 +503,7 @@ namespace Fbt.Core
         {
             CancelActive(sim, caster);
             ResetSnapshotState();
+            RefillCharges(caster);
         }
 
         internal override bool HasSnapshotState =>
@@ -481,7 +530,7 @@ namespace Fbt.Core
             LastPokeStartTick = r.ReadInt64();
             LastPokeHitTick = r.ReadInt64();
             LastPokeHitTargetId = r.ReadInt32();
-            if (Charges < 0 || Charges > MaxCharges
+            if (Charges < 0 || Charges > EffectiveMaxCharges(caster)
                 || !(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f)
                 || PendingStrikeTargetId < -1 || (PendingStrikeTargetId >= 0 && sim.GetUnit(PendingStrikeTargetId) == null)
                 || !(PendingStrikeRemaining >= 0f && PendingStrikeRemaining <= 10f)

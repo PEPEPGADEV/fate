@@ -400,7 +400,7 @@ namespace Fbt.View
                 }
                 else
                 {
-                    bool selfRevealed = u.RevealsOwnerToEnemies;
+                    bool selfRevealed = u.RevealsOwnerToEnemies || world.HasTeamTargetReveal(u, ownTeam);
                     if (!selfRevealed && (!enemyFogVision
                         || u.Kind == UnitKind.Ward
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)

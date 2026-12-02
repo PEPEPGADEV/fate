@@ -65,6 +65,7 @@ namespace Fbt.Core
         public Vector2 HarpoonEndPos { get; private set; }
         public int SlashIndex { get; private set; }
         public byte OriginZone { get; private set; }
+        bool comboHitDealt;
 
         public long LastThrowTick { get; private set; } = -1;
         public long LastCatchTick { get; private set; } = -1;
@@ -207,6 +208,7 @@ namespace Fbt.Core
             var proj = sim.LaunchProjectile(caster, this, dir, ProjectileSpeed, ProjectileRange, flightDuration, pp);
             ActiveProjectileId = proj.Id;
             LastThrowTick = sim.Tick;
+            comboHitDealt = false;
             EnterStage(VespaComboStage.HarpoonFlight, flightDuration);
         }
 
@@ -215,6 +217,11 @@ namespace Fbt.Core
             if (projectile.Id != ActiveProjectileId) return false;
             return true;
         }
+
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) =>
+            Stage == VespaComboStage.HarpoonFlight && projectile != null && projectile.Id == ActiveProjectileId && !projectile.Parried
+                ? sim.EstimateHitDamage(source, target, source.Agility * ThrowDamageMultiplier, magical: true)
+                : 0f;
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
@@ -403,7 +410,7 @@ namespace Fbt.Core
             {
                 float raw = caster.Agility * FinisherDamageMultiplier;
                 float preHp = victim.Health;
-                float expectedFinal = raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction);
+                float expectedFinal = raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction) * victim.IncomingDamageMultiplier;
                 ApplyComboDamage(sim, caster, victim, raw, lethal: true);
                 if (victim.IsAlive)
                 {
@@ -425,18 +432,34 @@ namespace Fbt.Core
 
         void ApplyComboDamage(Simulation sim, Unit caster, Unit target, float rawAmount, bool lethal)
         {
-            if (!sim.IsAuthority || target == null || !target.IsAlive || !(rawAmount > 0f)) return;
+            if (target == null || !target.IsAlive || !(rawAmount > 0f)) return;
+            if (!sim.IsAuthority)
+            {
+                if (!comboHitDealt && VespaF.HitDealtSkillDamage(sim, caster, target, 0f, rawAmount))
+                {
+                    comboHitDealt = true;
+                    VespaF.OnSkillDamageDealt(caster);
+                }
+                return;
+            }
             sim.activeDamageAbilityCode = caster.abilities.IndexOf(this);
             try
             {
                 if (!lethal && target.Kind != UnitKind.Master && !sim.Dummy.IsInfiniteHpTarget(sim, target))
                 {
-                    float effScale = (1f - target.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - target.IncomingDamageReduction);
-                    float maxFinal = Math.Max(0f, target.Health - 1f);
+                    float effScale = (1f - target.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - target.IncomingDamageReduction) * target.IncomingDamageMultiplier;
+                    float maxFinal = Math.Max(0f, target.Health + target.Barrier - 1f);
                     rawAmount = effScale > 1e-5f ? Math.Min(rawAmount, maxFinal / effScale) : 0f;
                 }
                 if (rawAmount > 0f)
-                    sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: true);
+                {
+                    float dealt = sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: true);
+                    if (!comboHitDealt && dealt > 0f)
+                    {
+                        comboHitDealt = true;
+                        VespaF.OnSkillDamageDealt(caster);
+                    }
+                }
             }
             finally
             {
@@ -502,6 +525,7 @@ namespace Fbt.Core
             ActiveProjectileId = -1;
             VictimId = -1;
             SlashIndex = 0;
+            comboHitDealt = false;
 
             if (caster.Casting == this) caster.Casting = null;
             if (wasProtected && sim != null && caster.IsAlive)
@@ -564,7 +588,7 @@ namespace Fbt.Core
             Stage != VespaComboStage.None || StageRemaining != 0f || StageDuration != 0f
             || ActiveProjectileId >= 0 || VictimId >= 0 || VictimAnchor != default
             || ThrowDirection != default || StageStartPos != default || StageEndPos != default
-            || HarpoonEndPos != default || SlashIndex != 0 || OriginZone != 0
+            || HarpoonEndPos != default || SlashIndex != 0 || OriginZone != 0 || comboHitDealt
             || LastThrowTick >= 0 || LastCatchTick >= 0 || LastSlashTick >= 0
             || LastRendSpaceCutTick >= 0 || LastRendSpaceTick >= 0 || LastRendSpaceVictimId >= 0 || LastRendSpaceLethal
             || LastRendSpacePos != default || LastRendSpaceDir != default;
@@ -583,6 +607,7 @@ namespace Fbt.Core
             w.Write(HarpoonEndPos.X); w.Write(HarpoonEndPos.Y);
             w.Write(SlashIndex);
             w.Write(OriginZone);
+            w.Write(comboHitDealt);
             w.Write(LastThrowTick);
             w.Write(LastCatchTick);
             w.Write(LastSlashTick);
@@ -608,6 +633,7 @@ namespace Fbt.Core
             HarpoonEndPos = new Vector2(r.ReadSingle(), r.ReadSingle());
             SlashIndex = r.ReadInt32();
             OriginZone = r.ReadByte();
+            comboHitDealt = r.ReadBoolean();
             LastThrowTick = r.ReadInt64();
             LastCatchTick = r.ReadInt64();
             LastSlashTick = r.ReadInt64();
@@ -658,6 +684,7 @@ namespace Fbt.Core
             HarpoonEndPos = default;
             SlashIndex = 0;
             OriginZone = 0;
+            comboHitDealt = false;
             LastThrowTick = -1;
             LastCatchTick = -1;
             LastSlashTick = -1;

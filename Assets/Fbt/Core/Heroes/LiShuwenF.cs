@@ -215,7 +215,8 @@ namespace Fbt.Core
             }
 
             Simulation.Face(caster, dir, instant: true);
-            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen);
+            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, caster.Agility * StrikeDamageMultiplier, magical: true));
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
             {
                 StopSequence(sim);

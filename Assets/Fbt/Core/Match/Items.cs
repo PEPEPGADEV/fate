@@ -149,7 +149,7 @@ namespace Fbt.Core
             zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
             vespaRelicFBlinkCharges = Math.Max(1, (int)AbilityVal(VespaRelicKey, "f_blink_charges", 2f));
             vespaRelicFBlinkRange = Math.Max(1f, AbilityVal(VespaRelicKey, "f_blink_range", 500f));
-            vespaRelicBleedDuration = Math.Max(0.1f, AbilityVal(VespaRelicKey, "bleed_duration", 5f));
+            vespaRelicBleedDuration = Math.Max(0.1f, AbilityVal(VespaRelicKey, "bleed_duration", 9f));
             vespaRelicBleedMaxStacks = Math.Max(1, (int)AbilityVal(VespaRelicKey, "bleed_max_stacks", 10f));
             vespaRelicBleedAgiMultiplier = Math.Max(0f, AbilityVal(VespaRelicKey, "bleed_agi_multiplier", 0.2f));
             vespaRelicBleedStackDecay = Math.Max(1, (int)AbilityVal(VespaRelicKey, "bleed_stack_decay", 2f));

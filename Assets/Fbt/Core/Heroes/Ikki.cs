@@ -200,6 +200,9 @@ namespace Fbt.Core
             });
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
             IkkiCommon.Hit(sim, caster, target, IkkiCommon.Forward(caster), caster.Agility * DamageMultiplier, StunDuration, KnockbackDistance, KnockbackDuration, magical: true);
 
@@ -357,7 +360,8 @@ namespace Fbt.Core
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
                 var travel = at - origin;
                 if (travel.LengthSquared() < 1e-6f) travel = Simulation.SafeForward(caster);
-                if (sim.ResolveDefense(u, level, travel, origin, false, out _, at) == DefenseResult.Blocked) continue;
+                if (sim.ResolveDefense(u, level, travel, origin, false, out _, at,
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true)) == DefenseResult.Blocked) continue;
                 sim.ApplyMagicalDamage(caster, u, damage);
                 if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }

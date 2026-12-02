@@ -43,8 +43,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`. Casts precede completion hooks
   (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState` with
   `DashTerrainMode`: Stop/Slide/PassThrough/PassThroughAndSettle), knockbacks, and teleports
-  settle hulls via `Simulation.FindClearSpace`; dashes and projectiles (`Projectile`) sweep terrain
-  (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
+  settle hulls via `Simulation.FindClearSpace`; dashes sweep terrain via `MapNavGrid.TraceDashSegment`
+  (passing through small obstacles like poles, vending machines, standalone trees, and low street props
+  while stopping at houses, cliffs, and borders, settling via `MapNavGrid.SettleDashPosition` on end),
+  projectiles (`Projectile`) sweep terrain (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
   (`Simulation.ResolveDefense` emitting `SimEventKind.DefenseBlocked`, `SimEventKind.DefenseParried`,
   equal-LVL `SimEventKind.AttackClash`, or higher-LVL `SimEventKind.DefensePierced`), unified
   `Simulation.CanAffect` targeting filters (`Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
@@ -62,9 +64,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
-  `TalentTier`, `TalentNodeDef`, `Unit.TalentMask`, `Simulation.AddTalentCurrency`,
-  `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the 14-node (8 White / 4 Yellow / 2 Red)
-  skill tree scaffold and three tier currencies.
+  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `VespaTalents`, `Unit.TalentMask`,
+  `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
+  14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
+  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies. `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
+  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, and true-sight reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -105,7 +109,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaHarpoon.cs`, `UnitViews.LiShuwen.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.LiShuwen.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
@@ -140,7 +144,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:
   `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, `TalentTreePanel`
-  (`TalentVisual`), and `UnitBars`, projects
+  (`TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -179,12 +183,13 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
-- **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Sight.cs,
+- **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Dash.cs, MapNavGrid.Sight.cs,
   MapNavGrid.Serialization.cs) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) exposing
-  `MapNavGrid.GroundHeight` (32u), walkability/trees/`MapNavGrid.NavSightBlocked` (64u),
+  `MapNavGrid.GroundHeight` (32u), walkability/trees/`MapNavGrid.NavSightBlocked`/`MapNavGrid.NavDashPassable` (64u),
   `MapNavGrid.CliffSightHeight` (`118`u), `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
   `MapNavGrid.StampCircleMask`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution
-  (`MapNavGrid.ResolveMoveGoal`), `MapNavGrid.TraceSegment`, and `NavPathfinder` smoothed A*.
+  (`MapNavGrid.ResolveMoveGoal`), `MapNavGrid.TraceSegment`, `MapNavGrid.TraceDashSegment`,
+  `MapNavGrid.SettleDashPosition`, and `NavPathfinder` smoothed A*.
 - **World & Lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground queries, zone
   switching, and camera occluder fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   retains flat `y = 0` fallback when `MapWorld` is absent); `MapSky` drives `MapSky.PresetForRound`

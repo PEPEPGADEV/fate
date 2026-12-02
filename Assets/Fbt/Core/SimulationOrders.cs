@@ -501,7 +501,7 @@ namespace Fbt.Core
             return false;
         }
 
-        void TriggerBleedOnSkillCast(Unit unit)
+        internal void TriggerBleedOnSkillCast(Unit unit)
         {
             if (!IsAuthority || unit == null || !unit.IsAlive) return;
             VespaBleedModifier.Of(unit)?.TriggerOnSkillCast(this, unit);

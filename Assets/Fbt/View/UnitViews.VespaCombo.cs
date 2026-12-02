@@ -6,7 +6,7 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        sealed class VespaComboPoseRig
+        internal sealed class VespaComboPoseRig
         {
             public bool Searched;
             public Transform Root;
@@ -20,16 +20,12 @@ namespace Fbt.View
             public Transform[] LeftThumb;
         }
 
-        static void ResolveVespaComboPoseRig(Entry e, VespaLoadoutView vv)
+        internal static VespaComboPoseRig BuildVespaComboPoseRig(Transform root)
         {
-            if (vv.ComboPoseRig != null && vv.ComboPoseRig.Searched) return;
-            var rig = vv.ComboPoseRig ?? new VespaComboPoseRig();
-            rig.Searched = true;
-            vv.ComboPoseRig = rig;
-            if (e?.Transform == null) return;
-            rig.Root = e.Transform;
+            var rig = new VespaComboPoseRig { Searched = true, Root = root };
+            if (root == null) return rig;
 
-            var all = e.Transform.GetComponentsInChildren<Transform>(true);
+            var all = root.GetComponentsInChildren<Transform>(true);
             var fingersL = new List<Transform>(12);
             var thumbL = new List<Transform>(3);
             for (int i = 0; i < all.Length; i++)
@@ -79,6 +75,13 @@ namespace Fbt.View
             }
             rig.LeftFingers = fingersL.Count > 0 ? fingersL.ToArray() : null;
             rig.LeftThumb = thumbL.Count > 0 ? thumbL.ToArray() : null;
+            return rig;
+        }
+
+        static void ResolveVespaComboPoseRig(Entry e, VespaLoadoutView vv)
+        {
+            if (vv.ComboPoseRig != null && vv.ComboPoseRig.Searched) return;
+            vv.ComboPoseRig = BuildVespaComboPoseRig(e?.Transform);
         }
 
         static AudioSource EnsureVespaComboGlobalAudio(Entry e, VespaLoadoutView vv)
@@ -560,11 +563,15 @@ namespace Fbt.View
                 if (!(e.LoadoutView is VespaLoadoutView vv)) continue;
                 var unit = e.CurrentUnit;
                 if (unit == null || !unit.IsAlive || e.HiddenByFog || e.MeshHidden || e.Transform == null || !e.Transform.gameObject.activeSelf)
+                {
+                    HideVespaHarpoonHandRig(vv.HarpoonPose);
                     continue;
+                }
 
                 var vc = VespaCombo.Of(unit);
                 if (vc != null && vc.Active)
                 {
+                    HideVespaHarpoonHandRig(vv.HarpoonPose);
                     ResolveVespaComboPoseRig(e, vv);
                     var rig = vv.ComboPoseRig;
                     if (rig == null) continue;
@@ -579,12 +586,13 @@ namespace Fbt.View
                             vSt.speed = 0f;
                     }
                 }
-                else if (vv.HarpoonPoseMode != VespaHarpoonPoseMode.None)
+                else if (StepVespaGuardPose(e, vv, unit))
                 {
-                    ResolveVespaComboPoseRig(e, vv);
-                    var rig = vv.ComboPoseRig;
-                    if (rig != null)
-                        ApplyVespaHarpoonReturnPose(rig, vv.HarpoonPoseMode, vv.HarpoonPoseElapsed, vv.HarpoonCatchRemaining);
+                    HideVespaHarpoonHandRig(vv.HarpoonPose);
+                }
+                else
+                {
+                    StepVespaHarpoonReturnPoseAndFx(e, vv, unit);
                 }
             }
         }

@@ -179,6 +179,7 @@ namespace Fbt.View
 
             bool addedYellowHarpoon = false;
             bool addedLightningFast = false;
+            int reverbDebuffIdx = 0;
             for (int i = 0; i < unit.Modifiers.Count; i++)
             {
                 var mod = unit.Modifiers[i];
@@ -257,6 +258,9 @@ namespace Fbt.View
                             ? AbilityVisual.For(unit.Abilities[def.SourceAbility])
                             : null;
                         bool parry = def.Parry != ParryKind.None;
+                        string modeDesc = def.Parry == ParryKind.ReflectProjectiles
+                            ? "отражает снаряды и блокирует атаки"
+                            : parry ? "парирует и разворачивает входящие атаки" : "блокирует входящие атаки";
                         results.Add(new HudBuffInfo
                         {
                             Key = FormatDefenseKey(def.SourceAbility),
@@ -267,9 +271,9 @@ namespace Fbt.View
                             Remaining = def.Remaining,
                             Fraction = -1f,
                             CombatLevel = def.Level,
-                            Title = parry ? "Стойка парирования" : "Защитная стойка",
+                            Title = def.Parry == ParryKind.ReflectProjectiles ? "Защитная стойка" : parry ? "Стойка парирования" : "Защитная стойка",
                             Description = includeTooltipText
-                                ? $"Сектор {def.Angle:0}°: {(parry ? "парирует и разворачивает" : "блокирует")} входящие атаки до LVL {def.Level}. Более высокий LVL пробивает защиту."
+                                ? $"Сектор {def.Angle:0}°: {modeDesc} до LVL {def.Level}. Более высокий LVL пробивает защиту."
                                 : null,
                         });
                         break;
@@ -489,6 +493,11 @@ namespace Fbt.View
                         results.Add(MakeVespaBleedDebuff(bleed, includeTooltipText));
                         break;
                     }
+                    case TremorReverbDebuffModifier reverbDebuff when reverbDebuff.Stacks > 0:
+                    {
+                        results.Add(MakeVespaReverbDebuff(reverbDebuff, reverbDebuffIdx++, includeTooltipText));
+                        break;
+                    }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
                     {
                         addedYellowHarpoon = true;
@@ -506,18 +515,21 @@ namespace Fbt.View
                     {
                         var d = VespaD.Of(unit);
                         float frac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
+                        int barrierVal = Mathf.CeilToInt(shin.Barrier);
                         results.Add(new HudBuffInfo
                         {
                             Key = "vespa-shin",
                             Kind = HudBuffKind.Parry,
                             Icon = AbilityVisual.VespaShinIcon,
                             Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                            Badge = "SHIN",
+                            Badge = barrierVal > 0 ? $"ЩИТ {barrierVal}" : "SHIN",
                             Remaining = 0f,
                             Fraction = frac,
                             Title = "Shin (心)",
                             Description = includeTooltipText
-                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}, щиты W и E2 +{shin.ShieldLevelBonus} LVL, активен 1 стак Манг. Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
+                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}, щиты W, E2 и T +{shin.ShieldLevelBonus} LVL, активен 1 стак Манг."
+                                  + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
+                                  + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
                                 : null,
                         });
                         break;
@@ -540,7 +552,8 @@ namespace Fbt.View
                             Fraction = frac,
                             Title = "Манг (望)",
                             Description = includeTooltipText
-                                ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам) и +{agiBonus} к ловкости (+{mang.AgilityPerStack:0} за стак)."
+                                ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам)"
+                                  + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : ".")
                                   + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : "")
                                 : null,
                         });

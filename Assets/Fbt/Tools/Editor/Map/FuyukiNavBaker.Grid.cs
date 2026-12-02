@@ -179,8 +179,9 @@ namespace Fbt.Tools
 
         static void RasterizeObstacles(MeshFilter mf, int onlySurf, float minTriH, float loPad,
             float ox, float oy, int nw, int nh, float cell, int hw, int hh, float hcell,
-            float[] hgrid, byte[] blocked, byte[] ignoreMask = null)
+            float[] hgrid, byte[] blocked, byte[] ignoreMask = null, byte[] lowSmallBlocked = null)
         {
+            const float LowPropMaxHeight = 85f;
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
             var xf = mf.transform.localToWorldMatrix;
@@ -250,7 +251,10 @@ namespace Fbt.Tools
                             float g = (hgrid[hr * hw + hc] + hgrid[hr * hw + hc1] + hgrid[hr1 * hw + hc] + hgrid[hr1 * hw + hc1]) * 0.25f;
                             if (minz > g + ObstacleHigh || maxz < g + loPad) continue;
                             if (flatTri && maxz < g + 22f) continue;
-                            blocked[rowOff + c] = 1;
+                            if (lowSmallBlocked != null && maxz <= g + LowPropMaxHeight)
+                                lowSmallBlocked[rowOff + c] = 1;
+                            else
+                                blocked[rowOff + c] = 1;
                         }
                     }
                 }

@@ -81,11 +81,16 @@ namespace Fbt.Core.Tests
             v.Gold = ItemCatalog.RelicCost - 1;
             Assert.IsFalse(sim.BuyHeroRelic(v), "Cannot buy relic without 10000 gold");
 
-            // Buy at Base Shop -> deducts 10000 gold, grants VespaRelic, emits RelicAcquired, blocks duplicate/sell/discard.
+            // Buy at Base Shop -> deducts 10000 gold, grants VespaRelic + 1 Yellow + 1 Red talent currency, emits RelicAcquired, blocks duplicate/sell/discard.
             v.Gold = ItemCatalog.RelicCost + 500;
+            Assert.AreEqual(0, v.YellowTalentCurrency);
+            Assert.AreEqual(0, v.RedTalentCurrency);
             Assert.IsTrue(sim.BuyHeroRelic(v));
             Assert.AreEqual(500, v.Gold);
             Assert.IsTrue(v.HasItem(ItemId.VespaRelic));
+            Assert.AreEqual(0, v.WhiteTalentCurrency);
+            Assert.AreEqual(1, v.YellowTalentCurrency, "Vespa relic must grant +1 Yellow talent currency");
+            Assert.AreEqual(1, v.RedTalentCurrency, "Vespa relic must grant +1 Red talent currency");
             Assert.IsTrue(sim.Events.Any(ev => ev.UnitId == v.Id && ev.Kind == SimEventKind.RelicAcquired && ev.AbilityIndex == (int)ItemId.VespaRelic));
 
             v.Gold = 20000;
@@ -148,16 +153,28 @@ namespace Fbt.Core.Tests
             Run(0.35);
             Assert.IsTrue(nav.IsWalkablePoint(v.Position.X, v.Position.Y), "Without relic, Vespa must stay on walkable cells");
 
-            // Grant VespaRelic and reset at left side of wall/cliff.
+            // Relic alone grants +1 Yellow +1 Red currency and unlocks combo, NOT free pathing!
             sim.RestoreTrainingUnits();
             v.Position = new Vector2(320f, 512f);
             Assert.IsTrue(sim.GiveHeroRelic(v));
+            Assert.AreEqual(1, v.YellowTalentCurrency);
+            Assert.AreEqual(1, v.RedTalentCurrency);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.05);
+            Assert.IsTrue(f.BuffActive);
+            Assert.IsFalse(f.HasFreePathing(v), "Vespa relic alone must not grant free pathing");
+            Assert.IsFalse(v.HasFreePathing);
+
+            // Unlock Maximize speed talent (spending the Yellow currency granted by the relic!) -> enables free pathing!
+            sim.RestoreTrainingUnits();
+            v.Position = new Vector2(320f, 512f);
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.MaximizeSpeed));
             Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
             RunCeil(1.05);
             Assert.IsTrue(f.BuffActive);
             Assert.IsTrue(f.HasFreePathing(v));
             Assert.IsTrue(v.HasFreePathing);
-            Assert.IsFalse(f.CanBlink(v), "Vespa relic blinks must be disabled");
+            Assert.IsFalse(f.CanBlink(v), "Vespa blinks must stay disabled");
             Assert.AreEqual(0, f.BlinkChargesRemaining);
 
             // A-move must NOT blink even with relic.
@@ -206,30 +223,30 @@ namespace Fbt.Core.Tests
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnIkki(1, 200f, 0f);
 
-            // Without relic: E applies Tremor only, no Bleed.
+            // Relic alone does NOT apply Bleed; unlocking Beesting talent enables Bleed (9s duration).
+            Assert.IsTrue(sim.GiveHeroRelic(v));
             Assert.IsTrue(sim.Apply(v, Order.Cast(3, enemy.Position)));
             RunCeil(0.12);
             Assert.AreEqual(1, TremorModifier.Of(enemy)?.Stacks);
-            Assert.IsNull(VespaBleedModifier.Of(enemy));
+            Assert.IsNull(VespaBleedModifier.Of(enemy), "Vespa relic alone must not grant Bleed");
 
-            // Grant VespaRelic and reset.
             sim.RestoreTrainingUnits();
-            Assert.IsTrue(sim.GiveHeroRelic(v));
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.Beesting));
 
-            // E applies +1 Tremor and +1 Bleed (5s duration).
+            // E applies +1 Tremor and +1 Bleed (9s duration).
             Assert.IsTrue(sim.Apply(v, Order.Cast(3, enemy.Position)));
             RunCeil(0.12);
             var bleed = VespaBleedModifier.Of(enemy);
             Assert.IsNotNull(bleed);
             Assert.AreEqual(1, bleed.Stacks);
-            Assert.AreEqual(5.0f, bleed.Remaining, 0.1f);
+            Assert.AreEqual(9.0f, bleed.Remaining, 0.1f);
 
-            // Wait 3s -> duration decays to ~2s; re-applying refreshes back to 5s and stacks.
+            // Wait 3s -> duration decays to ~6s; re-applying refreshes back to 9s and stacks.
             Run(3.0);
-            Assert.Less(bleed.Remaining, 2.2f);
+            Assert.Less(bleed.Remaining, 6.2f);
             VespaD.ApplyTremor(sim, v, enemy, 2);
             Assert.AreEqual(3, bleed.Stacks);
-            Assert.AreEqual(5.0f, bleed.Remaining, 0.05f);
+            Assert.AreEqual(9.0f, bleed.Remaining, 0.05f);
 
             // Stacking past 10 caps at 10.
             VespaD.ApplyTremor(sim, v, enemy, 12);
@@ -278,6 +295,7 @@ namespace Fbt.Core.Tests
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnIkki(1, 250f, 0f);
             Assert.IsTrue(sim.GiveHeroRelic(v));
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.Beesting));
 
             // 6 Tremor + 2 Bleed -> Tremor Burst adds 6 / 2 = 3 Bleed (total 5).
             VespaD.ApplyTremor(sim, v, enemy, 6);
@@ -285,12 +303,12 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(bleed);
             bleed.Stacks = 2;
             Run(2.0);
-            Assert.Less(bleed.Remaining, 3.2f);
+            Assert.Less(bleed.Remaining, 7.2f);
 
             VespaD.TriggerTremorBurst(sim, v, enemy);
             Assert.IsNull(TremorModifier.Of(enemy));
             Assert.AreEqual(5, bleed.Stacks);
-            Assert.AreEqual(5.0f, bleed.Remaining, 0.05f, "Bonus Bleed from Tremor Burst must refresh duration");
+            Assert.AreEqual(9.0f, bleed.Remaining, 0.05f, "Bonus Bleed from Tremor Burst must refresh duration to 9s");
 
             // Odd Tremor (5 stacks from E2 Stinger on a clean target): +5 Bleed from hit + floor(5/2) = +2 from burst -> 7 Bleed.
             sim.RestoreTrainingUnits();

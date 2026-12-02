@@ -61,7 +61,7 @@
 		{
 			"custom_cast_time"		"0.0"
 			"custom_cooldown"		"0.5"
-			"max_charges"			"4"
+			"max_charges"			"3"
 			"charge_restore_time"	"4.0"
 			"dash_distance"			"375"
 			"dash_duration"			"0.3"
@@ -139,8 +139,21 @@
 			"shin_damage_reduction_pct"		"10"
 			"shin_move_speed_bonus"			"50"
 			"shin_shield_level_bonus"		"1"
-			"mang_agility_per_stack"		"10"
+			"mang_agility_per_stack"		"0"
 			"dual_mang_out_of_combat_time"	"8.0"
+			"mang_mastery_agility_1"		"10"
+			"mang_mastery_agility_2"		"20"
+			"shin_mastery_damage_reduction_pct" "10"
+			"shin_mastery_move_speed_bonus"	"30"
+			"shin_barrier_max_hp_pct"		"20"
+			"bleed_duration"				"9.0"
+			"bleed_max_stacks"				"10"
+			"bleed_agi_multiplier"			"0.2"
+			"bleed_stack_decay"				"2"
+			"bleed_tremor_burst_ratio"		"0.5"
+			"waspsting_damage_amp_per_stack" "2.0"
+			"waspsting_stat_reduction_per_stack" "2.0"
+			"waspsting_stat_debuff_duration" "9.0"
 		}
 	}
 	"vespa_t"
@@ -253,6 +266,43 @@
 			"throw_tremor_stacks"		"2"
 			"slash_tremor_stacks"		"2"
 			"finisher_tremor_stacks"	"3"
+		}
+	}
+	"vespa_guard"
+	{
+		"BaseClass"					"ability_lua"
+		"CombatLevel"				"3"
+		"MaxLevel"					"1"
+		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"			"99999"
+		"AbilityCastPoint"			"0.0"
+		"AbilityCooldown"			"0.0"
+		"AbilityManaCost"			"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"20.0"
+			"stance_duration"		"3.0"
+			"defense_level"			"3"
+			"defense_angle"			"180"
+			"backstep_distance"		"600"
+			"backstep_speed"		"2400"
+			"backstep_jump_height"	"140"
+		}
+	}
+	"vespa_guard_recast"
+	{
+		"BaseClass"					"ability_lua"
+		"CombatLevel"				"0"
+		"MaxLevel"					"1"
+		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastPoint"			"0.0"
+		"AbilityCooldown"			"0.0"
+		"AbilityManaCost"			"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"0.0"
 		}
 	}
 }

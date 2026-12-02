@@ -7,59 +7,14 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// Hero-agnostic display descriptors for talent tiers and nodes (ready for per-hero overrides later).
-    /// </summary>
-    public static class TalentVisual
-    {
-        static readonly string[] Numerals = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII" };
-        static readonly Color WhiteTierColor = HudTheme.Hex(0xE8ECF4);
-
-        static int LocalIndex(TalentNodeDef node) => node.Tier == TalentTier.White ? node.Index
-            : node.Tier == TalentTier.Yellow ? node.Index - TalentCatalog.WhiteCount
-            : node.Index - TalentCatalog.WhiteCount - TalentCatalog.YellowCount;
-
-        public static string TitleOf(TalentNodeDef node, string loadout = null)
-        {
-            int local = LocalIndex(node);
-            string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
-            return $"{TierName(node.Tier)} талант {num}";
-        }
-
-        public static string GlyphOf(TalentNodeDef node, string loadout = null) =>
-            $"{(node.Tier == TalentTier.Yellow ? "Ж" : node.Tier == TalentTier.Red ? "К" : "Б")}{LocalIndex(node) + 1}";
-
-        public static string TierName(TalentTier tier) =>
-            tier == TalentTier.Yellow ? "Жёлтый" : tier == TalentTier.Red ? "Красный" : "Белый";
-
-        public static string TierTag(TalentTier tier) =>
-            tier == TalentTier.Yellow ? "ЖЁЛТЫЙ · МЕХАНИКА" : tier == TalentTier.Red ? "КРАСНЫЙ · КЛЮЧЕВОЙ" : "БЕЛЫЙ · МАЛЫЙ БОНУС";
-
-        public static string CurrencyName(TalentTier tier) =>
-            tier == TalentTier.Yellow ? "жёлтой валюты" : tier == TalentTier.Red ? "красной валюты" : "белой валюты";
-
-        public static string CurrencyShort(TalentTier tier) =>
-            tier == TalentTier.Yellow ? "жёлтая" : tier == TalentTier.Red ? "красная" : "белая";
-
-        public static string DescriptionOf(TalentNodeDef node, string loadout = null) => node.Tier switch
-        {
-            TalentTier.Yellow => "Ощутимое усиление и изменение механики одного из умений героя.\nЗаготовка: игровой эффект будет добавлен позже.",
-            TalentTier.Red => "Ключевой талант, сильно меняющий механику умений героя.\nЗаготовка: игровой эффект будет добавлен позже.",
-            _ => "Небольшой пассивный бонус к характеристикам героя.\nЗаготовка: игровой эффект будет добавлен позже.",
-        };
-
-        public static Color TierColor(TalentTier tier) =>
-            tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
-    }
-
-    /// <summary>
-    /// Hero-agnostic Talent Tree modal overlay: 14-node bottom-up DAG (8 White -> 4 Yellow -> 2 Red),
-    /// procedural orthogonal Painter2D connectors, live currency pills, tier counters, and inspector bar.
+    /// Hero-agnostic Talent Tree modal overlay: 14-node DAG (8 White -> 4 Yellow -> 2 Red) with
+    /// per-wing/capstone mutual exclusion, Painter2D connectors or custom hero emblem stages,
+    /// live currency pills, tier counters, and inspector bar.
     /// </summary>
     public sealed class TalentTreePanel
     {
-        const float DefaultStageWidth = 740f;
-        const float DefaultStageHeight = 356f;
-        const float WhiteNodeSize = 60f, YellowNodeSize = 72f, RedNodeSize = 84f;
+        const float DefaultStageWidth = 778f;
+        const float DefaultStageHeight = 450f;
 
         sealed class NodeView
         {
@@ -156,6 +111,26 @@ namespace Fbt.View
                 LayoutNodes();
                 edgeCanvas.MarkDirtyRepaint();
             });
+            stage.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (!TalentVisual.UsesEmblemHitTest(activeLoadout)) return;
+                int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition);
+                SetHovered(FindViewIndex(defIdx));
+            });
+            stage.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (TalentVisual.UsesEmblemHitTest(activeLoadout)) SetHovered(-1);
+            });
+            stage.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.button != 0 || !TalentVisual.UsesEmblemHitTest(activeLoadout)) return;
+                int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition);
+                int viewIdx = FindViewIndex(defIdx);
+                if (viewIdx < 0) return;
+                e.StopPropagation();
+                SetHovered(viewIdx);
+                OnNodeClicked(nodeViews[viewIdx]);
+            });
             body.Add(stage);
             window.Add(body);
 
@@ -230,6 +205,7 @@ namespace Fbt.View
             if (!IsOpen) return;
 
             float now = Time.unscaledTime;
+            bool rejectCleared = false;
             for (int i = 0; i < nodeViews.Count; i++)
             {
                 var nv = nodeViews[i];
@@ -237,8 +213,10 @@ namespace Fbt.View
                 {
                     nv.RejectUntil = 0f;
                     nv.Root.EnableInClassList("rejected", false);
+                    rejectCleared = true;
                 }
             }
+            if (rejectCleared) edgeCanvas.MarkDirtyRepaint();
             if (feedbackMessage != null && now >= feedbackUntil)
             {
                 ClearFeedback();
@@ -298,14 +276,16 @@ namespace Fbt.View
                 var nv = nodeViews[i];
                 var def = nv.Def;
                 bool unlocked = hero.HasTalent(def.Index);
-                bool prereqs = !unlocked && TalentCatalog.ArePrerequisitesMet(hero.Loadout, mask, def.Index);
+                bool excluded = !unlocked && TalentCatalog.IsExcluded(hero.Loadout, mask, def.Index);
+                bool prereqs = !unlocked && !excluded && TalentCatalog.ArePrerequisitesMet(hero.Loadout, mask, def.Index);
                 bool available = prereqs && TalentCatalog.CanUnlock(hero, def.Index);
 
                 nv.Root.EnableInClassList("state-unlocked", unlocked);
+                nv.Root.EnableInClassList("state-excluded", excluded);
                 nv.Root.EnableInClassList("state-available", available);
                 nv.Root.EnableInClassList("state-no-currency", prereqs && !available);
-                nv.Root.EnableInClassList("state-locked", !unlocked && !prereqs);
-                nv.Badge.text = unlocked ? "✓" : def.Cost.ToString();
+                nv.Root.EnableInClassList("state-locked", !unlocked && !excluded && !prereqs);
+                nv.Badge.text = unlocked ? "✓" : excluded ? "✕" : def.Cost.ToString();
             }
 
             edgeCanvas.MarkDirtyRepaint();
@@ -315,6 +295,9 @@ namespace Fbt.View
         void RebuildNodes(IReadOnlyList<TalentNodeDef> tree, string loadout)
         {
             activeTree = tree ?? TalentCatalog.DefaultTree;
+            bool emblemHit = TalentVisual.UsesEmblemHitTest(loadout);
+            nodesLayer.EnableInClassList("compact-nodes", TalentVisual.UsesCompactNodes(loadout));
+            nodesLayer.EnableInClassList("emblem-pins", emblemHit);
             nodesLayer.Clear();
             nodeViews.Clear();
             hoveredNodeIndex = -1;
@@ -322,7 +305,7 @@ namespace Fbt.View
             for (int i = 0; i < activeTree.Count; i++)
             {
                 var def = activeTree[i];
-                var el = El("talent-node", $"talent-node-{def.Index}", ignorePick: false);
+                var el = El("talent-node", $"talent-node-{def.Index}", ignorePick: emblemHit);
                 el.AddToClassList(TierClass(def.Tier));
 
                 var pip = El("talent-node-pip");
@@ -333,21 +316,32 @@ namespace Fbt.View
                 el.Add(badge);
 
                 var nv = new NodeView { Root = el, Badge = badge, Def = def };
-                int viewIdx = i;
-                el.RegisterCallback<PointerEnterEvent>(_ => SetHovered(viewIdx));
-                el.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredNodeIndex == viewIdx) SetHovered(-1); });
-                el.RegisterCallback<PointerDownEvent>(e =>
+                if (!emblemHit)
                 {
-                    if (e.button != 0) return;
-                    e.StopPropagation();
-                    OnNodeClicked(nv);
-                });
+                    int viewIdx = i;
+                    el.RegisterCallback<PointerEnterEvent>(_ => SetHovered(viewIdx));
+                    el.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredNodeIndex == viewIdx) SetHovered(-1); });
+                    el.RegisterCallback<PointerDownEvent>(e =>
+                    {
+                        if (e.button != 0) return;
+                        e.StopPropagation();
+                        OnNodeClicked(nv);
+                    });
+                }
 
                 nodesLayer.Add(el);
                 nodeViews.Add(nv);
             }
 
             LayoutNodes();
+        }
+
+        int FindViewIndex(int defIndex)
+        {
+            if (defIndex < 0) return -1;
+            for (int i = 0; i < nodeViews.Count; i++)
+                if (nodeViews[i].Def.Index == defIndex) return i;
+            return -1;
         }
 
         void SetHovered(int viewIdx)
@@ -376,13 +370,16 @@ namespace Fbt.View
             }
 
             feedbackMessage = currentHero.HasTalent(def.Index) ? "Талант уже изучен"
+                : TalentCatalog.TryGetExcludedBy(currentHero.Loadout, currentHero.TalentMask, def.Index, out int chosenIdx)
+                    ? $"Недоступно: уже выбран талант {GlyphAt(chosenIdx, currentHero.Loadout)}"
                 : !TalentCatalog.ArePrerequisitesMet(currentHero.Loadout, currentHero.TalentMask, def.Index)
-                    ? "Сначала изучите связанный талант ниже"
+                    ? "Сначала изучите связанный талант"
                     : $"Недостаточно {TalentVisual.CurrencyName(def.Tier)} (нужно {def.Cost})";
             feedbackNodeIndex = def.Index;
             feedbackUntil = Time.unscaledTime + 1.8f;
             nv.RejectUntil = Time.unscaledTime + 0.30f;
             nv.Root.EnableInClassList("rejected", true);
+            edgeCanvas.MarkDirtyRepaint();
             RefreshDetailBar();
         }
 
@@ -393,11 +390,20 @@ namespace Fbt.View
             for (int i = 0; i < nodeViews.Count; i++)
             {
                 var nv = nodeViews[i];
-                float size = NodeSize(nv.Def.Tier);
-                nv.Root.style.left = Mathf.Round(nv.Def.LayoutX * w - size * 0.5f);
-                nv.Root.style.top = Mathf.Round(nv.Def.LayoutY * h - size * 0.5f);
+                float size = TalentVisual.NodeSize(activeLoadout, nv.Def.Tier, w, h);
+                var pos = TalentVisual.MapNodePosition(activeLoadout, nv.Def, w, h);
+                nv.Root.style.width = size;
+                nv.Root.style.height = size;
+                nv.Root.style.left = Mathf.Round(pos.x - size * 0.5f);
+                nv.Root.style.top = Mathf.Round(pos.y - size * 0.5f);
             }
         }
+
+        static readonly (int a, int b)[] DefaultConstellationLinks =
+        {
+            (0, 8), (1, 8), (2, 9), (3, 9), (4, 10), (5, 10), (6, 11), (7, 11),
+            (8, 12), (9, 12), (10, 13), (11, 13),
+        };
 
         void DrawEdges(MeshGenerationContext ctx)
         {
@@ -410,52 +416,58 @@ namespace Fbt.View
             p.lineCap = LineCap.Round;
 
             ushort mask = currentHero != null ? currentHero.TalentMask : (ushort)0;
+            ushort availMask = 0;
+            int rejectedDefIdx = -1;
+            float now = Time.unscaledTime;
+            for (int i = 0; i < nodeViews.Count; i++)
+            {
+                var nv = nodeViews[i];
+                if (currentHero != null && TalentCatalog.CanUnlock(currentHero, nv.Def.Index))
+                    availMask |= (ushort)(1 << nv.Def.Index);
+                if (nv.RejectUntil > now)
+                    rejectedDefIdx = nv.Def.Index;
+            }
             int hoveredDefIdx = hoveredNodeIndex >= 0 && hoveredNodeIndex < nodeViews.Count ? nodeViews[hoveredNodeIndex].Def.Index : -1;
 
-            // Layered passes: 0 = locked, 1 = reachable, 2 = unlocked-to-unlocked (soft glow + crisp core).
-            for (int pass = 0; pass < 3; pass++)
+            if (TalentVisual.DrawCustomStage(p, rect, activeLoadout, activeTree, mask, availMask, hoveredDefIdx, rejectedDefIdx))
+                return;
+
+            // Post-factum constellation links: subtle preview on hover next to an unlocked node,
+            // lighting up brightly once both connected talents are learned.
+            for (int pass = 0; pass < 2; pass++)
             {
-                for (int cIdx = 0; cIdx < activeTree.Count; cIdx++)
+                for (int i = 0; i < DefaultConstellationLinks.Length; i++)
                 {
-                    var child = activeTree[cIdx];
-                    var parents = child.Parents;
-                    if (parents == null || parents.Length == 0) continue;
+                    var (aIdx, bIdx) = DefaultConstellationLinks[i];
+                    if ((uint)aIdx >= (uint)activeTree.Count || (uint)bIdx >= (uint)activeTree.Count) continue;
 
-                    bool childUnlocked = (mask & (1 << child.Index)) != 0;
-                    var childPos = new Vector2(child.LayoutX * w, child.LayoutY * h);
-                    Color tierColor = TalentVisual.TierColor(child.Tier);
+                    var nodeA = activeTree[aIdx];
+                    var nodeB = activeTree[bIdx];
+                    bool aUnlocked = (mask & (1 << nodeA.Index)) != 0;
+                    bool bUnlocked = (mask & (1 << nodeB.Index)) != 0;
+                    bool bothUnlocked = aUnlocked && bUnlocked;
+                    bool hi = hoveredDefIdx == nodeA.Index || hoveredDefIdx == nodeB.Index;
 
-                    for (int k = 0; k < parents.Length; k++)
+                    Color tierColor = TalentVisual.TierColor(nodeA.Tier > nodeB.Tier ? nodeA.Tier : nodeB.Tier);
+                    var posA = TalentVisual.MapNodePosition(activeLoadout, nodeA, w, h);
+                    var posB = TalentVisual.MapNodePosition(activeLoadout, nodeB, w, h);
+                    float midY = (posA.y + posB.y) * 0.5f;
+
+                    if (pass == 0)
                     {
-                        int pIdx = parents[k];
-                        if ((uint)pIdx >= (uint)activeTree.Count) continue;
-                        var parent = activeTree[pIdx];
-                        bool parentUnlocked = (mask & (1 << parent.Index)) != 0;
-                        int edgeLayer = parentUnlocked ? (childUnlocked ? 2 : 1) : 0;
-                        if (edgeLayer != pass) continue;
-
-                        bool hi = hoveredDefIdx == child.Index || hoveredDefIdx == parent.Index;
-                        var parentPos = new Vector2(parent.LayoutX * w, parent.LayoutY * h);
-                        float midY = (parentPos.y + childPos.y) * 0.5f;
-
-                        if (pass == 0)
-                        {
-                            var col = hi ? new Color(0.48f, 0.54f, 0.66f, 0.90f) : new Color(0.24f, 0.28f, 0.36f, 0.72f);
-                            StrokeEdge(p, parentPos, childPos, midY, col, hi ? 2.8f : 2.1f);
-                        }
-                        else if (pass == 1)
-                        {
-                            var col = new Color(tierColor.r, tierColor.g, tierColor.b, hi ? 0.88f : 0.56f);
-                            StrokeEdge(p, parentPos, childPos, midY, col, hi ? 3.2f : 2.5f);
-                        }
-                        else
-                        {
-                            var glow = new Color(tierColor.r, tierColor.g, tierColor.b, hi ? 0.38f : 0.25f);
-                            var core = HudTheme.Lighten(tierColor, 0.25f);
-                            core.a = 0.96f;
-                            StrokeEdge(p, parentPos, childPos, midY, glow, hi ? 9.5f : 7.8f);
-                            StrokeEdge(p, parentPos, childPos, midY, core, hi ? 3.5f : 2.9f);
-                        }
+                        if (bothUnlocked || !hi || (!aUnlocked && !bUnlocked)) continue;
+                        int otherIdx = aUnlocked ? nodeB.Index : nodeA.Index;
+                        if (TalentCatalog.IsExcluded(activeLoadout, mask, otherIdx)) continue;
+                        StrokeEdge(p, posA, posB, midY, new Color(tierColor.r, tierColor.g, tierColor.b, 0.56f), 2.6f);
+                    }
+                    else
+                    {
+                        if (!bothUnlocked) continue;
+                        var glow = new Color(tierColor.r, tierColor.g, tierColor.b, hi ? 0.38f : 0.25f);
+                        var core = HudTheme.Lighten(tierColor, 0.25f);
+                        core.a = 0.96f;
+                        StrokeEdge(p, posA, posB, midY, glow, hi ? 9.5f : 7.8f);
+                        StrokeEdge(p, posA, posB, midY, core, hi ? 3.5f : 2.9f);
                     }
                 }
             }
@@ -481,7 +493,7 @@ namespace Fbt.View
                 detailTitle.text = "Выберите талант в древе";
                 detailTier.style.display = DisplayStyle.None;
                 detailReq.style.display = DisplayStyle.None;
-                detailDesc.text = "Белые (8) — малые бонусы · Жёлтые (4) — механики · Красные (2) — ключевые изменения. ЛКМ по доступному узлу — изучить.";
+                detailDesc.text = TalentVisual.StageHint(currentHero?.Loadout);
                 detailStatus.EnableInClassList("status-unlocked", false);
                 detailStatus.EnableInClassList("status-available", false);
                 detailStatus.EnableInClassList("status-error", showFeedback);
@@ -500,6 +512,8 @@ namespace Fbt.View
             detailTier.EnableInClassList("tier-red", def.Tier == TalentTier.Red);
 
             bool unlocked = currentHero != null && currentHero.HasTalent(def.Index);
+            int chosenIdx = -1;
+            bool excluded = currentHero != null && TalentCatalog.TryGetExcludedBy(loadout, currentHero.TalentMask, def.Index, out chosenIdx);
             bool prereqs = currentHero != null && TalentCatalog.ArePrerequisitesMet(loadout, currentHero.TalentMask, def.Index);
             bool canUnlock = currentHero != null && TalentCatalog.CanUnlock(currentHero, def.Index);
             bool nodeFeedback = showFeedback && feedbackNodeIndex == def.Index;
@@ -510,12 +524,19 @@ namespace Fbt.View
             detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock));
             detailStatus.text = nodeFeedback ? feedbackMessage
                 : unlocked ? "✓ ИЗУЧЕНО"
+                : excluded ? "✕ ВЫБРАН ДРУГОЙ"
                 : canUnlock ? $"ЛКМ · {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})"
                 : !prereqs ? "ЗАБЛОКИРОВАНО"
                 : $"НУЖНО: {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
 
             var parents = def.Parents;
-            if (parents != null && parents.Length > 0)
+            if (excluded)
+            {
+                detailReq.text = $"Недоступно: уже изучен альтернативный талант ({GlyphAt(chosenIdx, loadout)})";
+                detailReq.EnableInClassList("req-missing", true);
+                detailReq.style.display = DisplayStyle.Flex;
+            }
+            else if (parents != null && parents.Length > 0)
             {
                 string reqNames = FormatParentGlyphs(parents, loadout);
                 detailReq.text = prereqs ? $"Требуется: {reqNames} · выполнено" : $"Требуется: {reqNames}";
@@ -582,6 +603,5 @@ namespace Fbt.View
         }
 
         static string TierClass(TalentTier tier) => tier == TalentTier.Yellow ? "tier-yellow" : tier == TalentTier.Red ? "tier-red" : "tier-white";
-        static float NodeSize(TalentTier tier) => tier == TalentTier.Yellow ? YellowNodeSize : tier == TalentTier.Red ? RedNodeSize : WhiteNodeSize;
     }
 }

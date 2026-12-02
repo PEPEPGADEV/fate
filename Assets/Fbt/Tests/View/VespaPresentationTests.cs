@@ -387,25 +387,25 @@ namespace Fbt.View.Tests
             var chargeLabel = wSlot.Q<Label>(className: "slot-charge-cd");
             var counterLabel = wSlot.Q<Label>(className: "slot-counter");
             Assert.IsNotNull(chargeLabel);
-            Assert.AreEqual("4/4", counterLabel.text);
+            Assert.AreEqual("3/3", counterLabel.text);
             Assert.AreEqual(DisplayStyle.None, chargeLabel.style.display.value, "hidden at full charges");
 
             Assert.IsTrue(sim2.Apply(v2, Order.Cast(2, new System.Numerics.Vector2(100f, 0f))));
             for (int i = 0; i < 35; i++) sim2.Step();
             panel.Update(sim2, v2, v2);
-            Assert.AreEqual("3/4", counterLabel.text);
+            Assert.AreEqual("2/3", counterLabel.text);
             Assert.AreEqual(DisplayStyle.Flex, chargeLabel.style.display.value, "charge restore timer visible while recharging with charges left");
             Assert.IsFalse(string.IsNullOrEmpty(chargeLabel.text));
 
-            // Drain remaining 3 charges -> at 0/4 main .cooldown shows restore timer, so .slot-charge-cd hides.
-            for (int c = 0; c < 3; c++)
+            // Drain remaining 2 charges -> at 0/3 main .cooldown shows restore timer, so .slot-charge-cd hides.
+            for (int c = 0; c < 2; c++)
             {
                 for (int i = 0; i < 35; i++) sim2.Step();
                 Assert.IsTrue(sim2.Apply(v2, Order.Cast(2, v2.Position + new System.Numerics.Vector2(100f, 0f))));
             }
             for (int i = 0; i < 35; i++) sim2.Step();
             panel.Update(sim2, v2, v2);
-            Assert.AreEqual("0/4", counterLabel.text);
+            Assert.AreEqual("0/3", counterLabel.text);
             Assert.AreEqual(DisplayStyle.None, chargeLabel.style.display.value, "no duplicate timer at 0 charges");
             Assert.IsFalse(string.IsNullOrEmpty(wSlot.Q<Label>(className: "cooldown").text));
         }
@@ -633,6 +633,13 @@ namespace Fbt.View.Tests
             Assert.AreEqual("vespa-mang", mangBuff.Key);
             Assert.AreEqual("×1", mangBuff.Badge);
             Assert.AreSame(mangIcon, mangBuff.Icon);
+            Assert.IsFalse(mangBuff.Description.Contains("+10"), "Baseline Mang gives no agility without Mang mastery");
+
+            // Unlock Mang mastery -> +10 AGI at 1 Mang, +20 AGI at 2 Mang.
+            Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.White, 1));
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.MangMastery));
+            HudModifiers.Collect(sim, vespa, buffs);
+            mangBuff = buffs.FirstOrDefault(b => b.Key == "vespa-mang");
             Assert.IsTrue(mangBuff.Description.Contains("+10"));
 
             // Drain Shin to 0 -> loses Shin, gains Mang x2 with 8s OOC timer.
@@ -792,6 +799,301 @@ namespace Fbt.View.Tests
 
             Assert.Greater(MaxStreakBrightness(0.15f), 0.5f, "Q spear streak must be bright during the 0.25s dash");
             Assert.Less(MaxStreakBrightness(0.20f), 0.01f, "Q spear streak must fade to black by 0.35s so it does not linger after the dash");
+        }
+
+        [Test]
+        public void VespaHarpoonReturnPose_MultiKeyframeSpline_IsSmoothAndHitsIconicPoses()
+        {
+            Assert.IsNotNull(vespaAnim);
+            var idleClip = vespaAnim["lancer2_idle_true"]?.clip;
+            Assert.IsNotNull(idleClip);
+
+            Assert.GreaterOrEqual(UnitViews.VespaHarpoonRecallKeys.Length, 7, "Recall animation must include transitional keyposes");
+            Assert.GreaterOrEqual(UnitViews.VespaHarpoonCatchKeys.Length, 6, "Catch animation must include recoil and recovery keyposes");
+
+            // Monotonic keyframe times spanning [0, 1].
+            Assert.AreEqual(0f, UnitViews.VespaHarpoonRecallKeys[0].Time, 1e-5f);
+            Assert.AreEqual(1f, UnitViews.VespaHarpoonRecallKeys[UnitViews.VespaHarpoonRecallKeys.Length - 1].Time, 1e-5f);
+            for (int i = 1; i < UnitViews.VespaHarpoonRecallKeys.Length; i++)
+                Assert.Greater(UnitViews.VespaHarpoonRecallKeys[i].Time, UnitViews.VespaHarpoonRecallKeys[i - 1].Time);
+
+            Assert.AreEqual(0f, UnitViews.VespaHarpoonCatchKeys[0].Time, 1e-5f);
+            Assert.AreEqual(1f, UnitViews.VespaHarpoonCatchKeys[UnitViews.VespaHarpoonCatchKeys.Length - 1].Time, 1e-5f);
+            for (int i = 1; i < UnitViews.VespaHarpoonCatchKeys.Length; i++)
+                Assert.Greater(UnitViews.VespaHarpoonCatchKeys[i].Time, UnitViews.VespaHarpoonCatchKeys[i - 1].Time);
+
+            vespaInstance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            var rig = UnitViews.BuildVespaComboPoseRig(vespaInstance.transform);
+            Assert.IsNotNull(rig.Hips);
+            Assert.IsNotNull(rig.Neck);
+            Assert.IsNotNull(rig.Head);
+            Assert.IsNotNull(rig.UpperArmL);
+            Assert.IsNotNull(rig.LowerArmL);
+            Assert.IsNotNull(rig.HandL);
+            Assert.IsNotNull(rig.Harpoon);
+            Assert.IsNotNull(rig.Katana);
+
+            // Baseline clip pose at frame 0 (neutral reference for entry/exit zero-pop and stowed katana anchor).
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var baseRot = vespaBones.Select(b => b.localRotation).ToArray();
+            var basePos = vespaBones.Select(b => b.localPosition).ToArray();
+            var katanaAnchor = rig.Scabbard != null ? rig.Scabbard : rig.Chest;
+            var baseKatanaLocal = katanaAnchor.InverseTransformPoint(rig.Katana.position);
+            bool katanaStartsStowed = Vector3.Distance(rig.Katana.position, rig.HandR.position) > 0.14f;
+
+            // Sample dense frames across Recall (0..1) and verify bounded per-step smoothness & no NaNs.
+            const int Steps = 50;
+            Quaternion prevHips = default, prevHead = default, prevUpperL = default, prevLowerL = default, prevHandL = default;
+            for (int s = 0; s <= Steps; s++)
+            {
+                float t = s / (float)Steps;
+                idleClip.SampleAnimation(vespaInstance, 0f);
+                var pose = UnitViews.EvaluateVespaHarpoonRecallPose(t);
+                UnitViews.ApplyVespaHarpoonPose(rig, in pose);
+
+                Assert.IsTrue(float.IsFinite(rig.HandL.position.x) && float.IsFinite(rig.HandL.position.y) && float.IsFinite(rig.HandL.position.z));
+                if (katanaStartsStowed)
+                {
+                    var curKatLocal = katanaAnchor.InverseTransformPoint(rig.Katana.position);
+                    Assert.Less(Vector3.Distance(baseKatanaLocal, curKatLocal), 0.005f, $"Stowed katana drifted during Recall t={t:F2}");
+                }
+                if (s > 0)
+                {
+                    Assert.Less(Quaternion.Angle(prevHips, rig.Hips.rotation), 6f, $"Hips jump at Recall t={t:F2}");
+                    Assert.Less(Quaternion.Angle(prevHead, rig.Head.rotation), 8f, $"Head jump at Recall t={t:F2}");
+                    Assert.Less(Quaternion.Angle(prevUpperL, rig.UpperArmL.rotation), 15f, $"UpperArmL jump at Recall t={t:F2}");
+                    Assert.Less(Quaternion.Angle(prevLowerL, rig.LowerArmL.rotation), 18f, $"LowerArmL jump at Recall t={t:F2}");
+                    Assert.Less(Quaternion.Angle(prevHandL, rig.HandL.rotation), 22f, $"HandL jump at Recall t={t:F2}");
+                }
+                prevHips = rig.Hips.rotation;
+                prevHead = rig.Head.rotation;
+                prevUpperL = rig.UpperArmL.rotation;
+                prevLowerL = rig.LowerArmL.rotation;
+                prevHandL = rig.HandL.rotation;
+            }
+
+            // Iconic Pose 1 (t = 0.28): open palm raised beside face.
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var openPose = UnitViews.EvaluateVespaHarpoonRecallPose(0.28f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in openPose);
+            Assert.Greater(openPose.FingerOpen, 0.5f, "Pose 1 must open palm clearly");
+            Assert.Greater(rig.HandL.position.y, 1.45f, "Pose 1 hand must be raised beside face");
+            Assert.Greater(rig.HandL.position.z, 0.05f, "Pose 1 hand must sit forward toward target");
+
+            // Iconic Pose 2 (t = 0.44): sharp tight fist clench trigger.
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var clenchPose = UnitViews.EvaluateVespaHarpoonRecallPose(0.44f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in clenchPose);
+            Assert.Less(clenchPose.FingerOpen, -0.3f, "Pose 2 must clench fist tightly");
+
+            // Transitional Wide Leftward Sweep (t = 0.62): arm clears outside Vespa's left flank (-X) instead of cutting through torso.
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var sweepPose = UnitViews.EvaluateVespaHarpoonRecallPose(0.62f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in sweepPose);
+            Assert.Less(rig.HandL.position.x, -0.45f, $"Transitional sweep must swing arm cleanly left (-X), got {rig.HandL.position}");
+
+            // Seamless Recall (t = 1) -> Catch (u = 0) handoff (no abrupt body/arm pop!).
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var recallEnd = UnitViews.EvaluateVespaHarpoonRecallPose(1f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in recallEnd);
+            var endHips = rig.Hips.rotation;
+            var endUpperL = rig.UpperArmL.rotation;
+
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var catchStart = UnitViews.EvaluateVespaHarpoonCatchPose(0f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in catchStart);
+            Assert.Less(Quaternion.Angle(endHips, rig.Hips.rotation), 6f, "Recall->Catch hips handoff must be seamless");
+            Assert.Less(Quaternion.Angle(endUpperL, rig.UpperArmL.rotation), 10f, "Recall->Catch arm handoff must be seamless");
+
+            // Short-range early catch blend keeps harpoon gripped immediately while blending body smoothly from Recall.
+            var midRecall = UnitViews.EvaluateVespaHarpoonRecallPose(0.35f);
+            var earlyBlend0 = UnitViews.BlendVespaHarpoonCatchEntry(midRecall, catchStart, 0f);
+            var earlyBlend1 = UnitViews.BlendVespaHarpoonCatchEntry(midRecall, catchStart, 1f);
+            Assert.AreEqual(midRecall.HipsEuler.y, earlyBlend0.HipsEuler.y, 1e-4f);
+            Assert.AreEqual(1f, earlyBlend0.HarpoonHandWeight, 1e-4f, "Harpoon must lock into HandL immediately on frame 0 of Catch");
+            Assert.AreEqual(catchStart.HipsEuler.y, earlyBlend1.HipsEuler.y, 1e-4f);
+
+            // Sample dense frames across Catch + Recovery (0..1) and verify smoothness.
+            for (int s = 0; s <= Steps; s++)
+            {
+                float u = s / (float)Steps;
+                idleClip.SampleAnimation(vespaInstance, 0f);
+                var pose = UnitViews.EvaluateVespaHarpoonCatchPose(u);
+                UnitViews.ApplyVespaHarpoonPose(rig, in pose);
+
+                if (katanaStartsStowed)
+                {
+                    var curKatLocal = katanaAnchor.InverseTransformPoint(rig.Katana.position);
+                    Assert.Less(Vector3.Distance(baseKatanaLocal, curKatLocal), 0.005f, $"Stowed katana drifted during Catch u={u:F2}");
+                }
+                if (s > 0)
+                {
+                    Assert.Less(Quaternion.Angle(prevHips, rig.Hips.rotation), 8f, $"Hips jump at Catch u={u:F2}");
+                    Assert.Less(Quaternion.Angle(prevHead, rig.Head.rotation), 10f, $"Head jump at Catch u={u:F2}");
+                    Assert.Less(Quaternion.Angle(prevUpperL, rig.UpperArmL.rotation), 16f, $"UpperArmL jump at Catch u={u:F2}");
+                    Assert.Less(Quaternion.Angle(prevLowerL, rig.LowerArmL.rotation), 18f, $"LowerArmL jump at Catch u={u:F2}");
+                }
+                prevHips = rig.Hips.rotation;
+                prevHead = rig.Head.rotation;
+                prevUpperL = rig.UpperArmL.rotation;
+                prevLowerL = rig.LowerArmL.rotation;
+            }
+
+            // Iconic Pose 3 (Catch u = 0.20): sideways stance, gaze over right shoulder, left arm straight back (-Z), harpoon blade pointing -Z.
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var holdPose = UnitViews.EvaluateVespaHarpoonCatchPose(0.20f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in holdPose);
+            Assert.AreEqual(-76f, holdPose.HipsEuler.y, 0.5f);
+            Assert.AreEqual(70f, holdPose.NeckEuler.y + holdPose.HeadEuler.y, 0.5f);
+            Assert.Less(rig.HandL.position.z, -0.45f, "Pose 3 left hand must extend straight behind Vespa (-Z)");
+            Assert.Greater(Vector3.Dot(rig.Harpoon.right, Vector3.back), 0.99f, "Caught harpoon blade (+X) must point straight along -Z");
+
+            // Recovery end (Catch u = 1.00): 100% neutral rest matching base clip with zero pop back to Idle.
+            idleClip.SampleAnimation(vespaInstance, 0f);
+            var restPose = UnitViews.EvaluateVespaHarpoonCatchPose(1f);
+            UnitViews.ApplyVespaHarpoonPose(rig, in restPose);
+            for (int i = 0; i < vespaBones.Length; i++)
+            {
+                Assert.Less(Quaternion.Angle(baseRot[i], vespaBones[i].localRotation), 0.1f,
+                    $"Recovery end rotation mismatch on {vespaBones[i].name}");
+                Assert.Less(Vector3.Distance(basePos[i], vespaBones[i].localPosition), 0.001f,
+                    $"Recovery end position mismatch on {vespaBones[i].name}");
+            }
+        }
+
+        [Test]
+        public void VespaHarpoonReturnPose_AllowedAcrossIdleRunAttack_BlockedOnlyDuringSkills()
+        {
+            var sim = new Simulation();
+            var vespa = SpawnTestVespa(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new System.Numerics.Vector2(200f, 0f), 4000f, 300f);
+
+            // Allowed in idle, walking/running, auto-attacking, and lingering R throw tail.
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false));
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_walk", 0f));
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_walk1", 0f));
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_attack_poke", 0.40f));
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_attack_thrash", 0.40f));
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_jump", 0.12f));
+
+            // Blocked when hidden or stunned.
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: true));
+            sim.ApplyModifier<StunModifier>(vespa, enemy, 0.5f, isDirect: true);
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false));
+            for (int i = 0; i < 35; i++) sim.Step();
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false));
+
+            // Blocked while actively casting E and during E's follow-through clip.
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(3, enemy.Position)));
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false), "Blocked while casting E");
+            for (int i = 0; i < 8; i++) sim.Step();
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_slash_attack", 0.20f),
+                "Blocked during active E slash follow-through");
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_slash_attack", 0f),
+                "Allowed once E slash follow-through finishes");
+
+            // Blocked while dashing Q and during Q's short dash recovery clip, then allowed once auto-attacking.
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(0, enemy.Position)));
+            for (int i = 0; i < 6; i++) sim.Step();
+            Assert.IsNotNull(vespa.Dash);
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false), "Blocked while dashing Q");
+            for (int i = 0; i < 25; i++) sim.Step();
+            Assert.IsNull(vespa.Dash);
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_attack_thrash", 0.08f),
+                "Blocked during Q dash RecoveryLock");
+
+            // Blocked during W dash & pending delayed poke, and during W poke clip.
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(2, enemy.Position)));
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false), "Blocked during W dash");
+            for (int i = 0; i < 12; i++) sim.Step();
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_jump_pierce", 0.15f),
+                "Blocked during W poke animation");
+            for (int i = 0; i < 25; i++) sim.Step();
+
+            // Allowed while running with F Lightning Fast buff (not casting, not in flurry).
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(8, vespa.Position)));
+            Assert.IsFalse(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false), "Blocked during F cast windup");
+            for (int i = 0; i < 65; i++) sim.Step();
+            Assert.IsTrue(VespaF.Of(vespa)?.BuffActive == true);
+            Assert.IsFalse(VespaF.Of(vespa)?.FlurryActive == true);
+            Assert.IsTrue(UnitViews.CanPlayVespaHarpoonPose(vespa, hidden: false, "lancer2_walk1", 0f),
+                "Allowed while sprinting under F Lightning Fast buff");
+        }
+
+        [Test]
+        public void VespaHarpoonReturnPose_MoveOverlay_PreservesRunningLegsAndPosesCleanlyOnWalkClips()
+        {
+            Assert.IsNotNull(vespaAnim);
+            vespaInstance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            var rig = UnitViews.BuildVespaComboPoseRig(vespaInstance.transform);
+
+            foreach (var clipName in new[] { "lancer2_walk", "lancer2_walk1" })
+            {
+                var clip = vespaAnim[clipName]?.clip;
+                Assert.IsNotNull(clip, $"Missing clip {clipName}");
+                float sampleTime = clip.length * 0.25f;
+
+                clip.SampleAnimation(vespaInstance, sampleTime);
+                var baseRot = vespaBones.Select(b => b.localRotation).ToArray();
+                var basePos = vespaBones.Select(b => b.localPosition).ToArray();
+                var baseHipsRot = rig.Hips.rotation;
+                var baseLegUL = rig.UpperLegL.rotation;
+                var baseLegLL = rig.LowerLegL.rotation;
+                var baseLegUR = rig.UpperLegR.rotation;
+                var baseLegLR = rig.LowerLegR.rotation;
+
+                // Recall & Catch with moveBlend = 1: hips & legs stay 100% locked to the walk clip with smooth upper-body motion.
+                const int Steps = 50;
+                Quaternion prevUpperL = default, prevLowerL = default, prevHead = default;
+                for (int s = 0; s <= Steps; s++)
+                {
+                    float t = s / (float)Steps;
+                    clip.SampleAnimation(vespaInstance, sampleTime);
+                    var pose = UnitViews.EvaluateVespaHarpoonRecallPose(t);
+                    UnitViews.ApplyVespaHarpoonPose(rig, in pose, moveBlend: 1f);
+
+                    Assert.Less(Quaternion.Angle(baseHipsRot, rig.Hips.rotation), 0.05f, $"{clipName} Recall hips twisted at t={t:F2}");
+                    Assert.Less(Quaternion.Angle(baseLegUL, rig.UpperLegL.rotation), 0.05f, $"{clipName} Recall UpperLegL disturbed");
+                    Assert.Less(Quaternion.Angle(baseLegLL, rig.LowerLegL.rotation), 0.05f, $"{clipName} Recall LowerLegL disturbed");
+                    Assert.Less(Quaternion.Angle(baseLegUR, rig.UpperLegR.rotation), 0.05f, $"{clipName} Recall UpperLegR disturbed");
+                    Assert.Less(Quaternion.Angle(baseLegLR, rig.LowerLegR.rotation), 0.05f, $"{clipName} Recall LowerLegR disturbed");
+                    if (s > 0)
+                    {
+                        Assert.Less(Quaternion.Angle(prevHead, rig.Head.rotation), 8f, $"{clipName} Recall head jump at t={t:F2}");
+                        Assert.Less(Quaternion.Angle(prevUpperL, rig.UpperArmL.rotation), 18f, $"{clipName} Recall UpperArmL jump at t={t:F2}");
+                        Assert.Less(Quaternion.Angle(prevLowerL, rig.LowerArmL.rotation), 20f, $"{clipName} Recall LowerArmL jump at t={t:F2}");
+                    }
+                    prevHead = rig.Head.rotation;
+                    prevUpperL = rig.UpperArmL.rotation;
+                    prevLowerL = rig.LowerArmL.rotation;
+                }
+
+                // Iconic Catch hold while running: harpoon blade razor-straight along -Z, left hand behind back.
+                clip.SampleAnimation(vespaInstance, sampleTime);
+                var holdPose = UnitViews.EvaluateVespaHarpoonCatchPose(0.20f);
+                UnitViews.ApplyVespaHarpoonPose(rig, in holdPose, moveBlend: 1f);
+                Assert.Greater(Vector3.Dot(rig.Harpoon.right, Vector3.back), 0.99f, $"{clipName} caught harpoon blade must point -Z");
+                Assert.Less(rig.HandL.position.z, rig.Chest.position.z - 0.20f, $"{clipName} caught hand must trail behind torso");
+
+                // Behind-back stow while running: HandL stays near/behind back (never clips low under stomach).
+                clip.SampleAnimation(vespaInstance, sampleTime);
+                var stowPose = UnitViews.EvaluateVespaHarpoonCatchPose(0.72f);
+                UnitViews.ApplyVespaHarpoonPose(rig, in stowPose, moveBlend: 1f);
+                Assert.Greater(rig.HandL.position.y, rig.Chest.position.y - 0.12f,
+                    $"{clipName} stow hand dropped too low under chest: {rig.HandL.position} vs chest {rig.Chest.position}");
+
+                // Recovery end (u = 1.0) on walk clip: exact match to base walk frame (zero pop!).
+                clip.SampleAnimation(vespaInstance, sampleTime);
+                var restPose = UnitViews.EvaluateVespaHarpoonCatchPose(1f);
+                UnitViews.ApplyVespaHarpoonPose(rig, in restPose, moveBlend: 1f);
+                for (int i = 0; i < vespaBones.Length; i++)
+                {
+                    Assert.Less(Quaternion.Angle(baseRot[i], vespaBones[i].localRotation), 0.1f,
+                        $"{clipName} recovery end rotation mismatch on {vespaBones[i].name}");
+                    Assert.Less(Vector3.Distance(basePos[i], vespaBones[i].localPosition), 0.001f,
+                        $"{clipName} recovery end position mismatch on {vespaBones[i].name}");
+                }
+            }
         }
     }
 }

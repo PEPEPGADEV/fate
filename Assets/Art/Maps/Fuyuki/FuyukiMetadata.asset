@@ -77,8 +77,6 @@ MonoBehaviour:
   - {x: 7295.885, y: 4032.0347, z: 384}
   - {x: 7231.885, y: 4224.0347, z: 384}
   - {x: 7359.885, y: 3968.035, z: 384}
-  HasSecretShop: 1
-  SecretShop: {x: 1800, y: 1600}
   OverrideCaptureZone: 0
   CaptureZoneCenter: {x: 0, y: 0}
   NavHeader:

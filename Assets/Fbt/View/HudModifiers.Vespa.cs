@@ -46,7 +46,7 @@ namespace Fbt.View
         {
             if (unit == null || !(VespaF.Of(unit) is VespaF vf) || !vf.HasFreePathing(unit))
                 return;
-            var icon = ItemVisual.IconOf(ItemId.VespaRelic);
+            var icon = AbilityVisual.VespaLightningFastIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "vespa-f-phase",
@@ -58,7 +58,7 @@ namespace Fbt.View
                 Fraction = vf.BuffDuration > 0f ? Mathf.Clamp01(vf.BuffRemaining / vf.BuffDuration) : -1f,
                 Title = "Сквозной бег",
                 Description = !includeTooltipText ? null
-                    : "Distortion detective: во время Lightning Fast Веспа свободно пробегает сквозь стены, здания и возвышенности.",
+                    : "Maximize speed: во время Lightning Fast Веспа свободно пробегает сквозь стены, здания и возвышенности.",
             });
         }
 
@@ -66,9 +66,33 @@ namespace Fbt.View
         {
             int capped = Mathf.Min(tremor.Stacks, tremor.MaxStacks);
             float burstStun = capped * tremor.StunPerStack;
-            bool hemorrhage = tremor.Caster != null && tremor.Caster.HasItem(ItemId.VespaRelic);
+            bool hemorrhage = VespaTalents.HasBeesting(tremor.Caster);
+            bool reverb = VespaTalents.HasWaspsting(tremor.Caster);
             var icon = AbilityVisual.VespaTremorIconFor(tremor);
-            int bonusBleed = hemorrhage ? (int)System.MathF.Floor(capped * ItemCatalog.VespaRelicBleedTremorBurstRatio + 1e-4f) : 0;
+            var passive = VespaD.Of(tremor.Caster);
+            float bleedRatio = passive != null ? passive.BleedTremorBurstRatio : ItemCatalog.VespaRelicBleedTremorBurstRatio;
+            int bonusBleed = hemorrhage ? (int)System.MathF.Floor(capped * bleedRatio + 1e-4f) : 0;
+            float ampPct = tremor.IncomingDamageAmpPercent;
+            float statDrop = reverb ? capped * (passive != null ? passive.WaspstingStatReductionPerStack : VespaTalents.WaspstingStatReductionPerStack) : 0f;
+            float statDur = passive != null ? passive.WaspstingStatDebuffDuration : VespaTalents.WaspstingStatDebuffDuration;
+
+            string title = hemorrhage && reverb ? "Amplitude Entanglement"
+                : reverb ? "Tremor - Reverb"
+                : hemorrhage ? "Tremor - Hemorrhage"
+                : "Тремор";
+            string desc = null;
+            if (includeTooltipText)
+            {
+                if (hemorrhage && reverb)
+                    desc = $"Совмещение Tremor - Hemorrhage и Tremor - Reverb. Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Получаемый урон увеличен на +{ampPct:0.#}%. При Tremor Burst оглушает на {burstStun:0.0} с, накладывает +{bonusBleed} Кровотечения и снижает все статы на −{statDrop:0.#} на {statDur:0.#} с.";
+                else if (reverb)
+                    desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Увеличивает получаемый целью урон на +{ampPct:0.#}%. При Tremor Burst оглушает цель на {burstStun:0.0} с и снижает все атрибуты (СИЛ/ЛОВ/ИНТ) на −{statDrop:0.#} на {statDur:0.#} с.";
+                else if (hemorrhage)
+                    desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. При Tremor Burst поглощается, оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак) и дополнительно накладывает +{bonusBleed} Кровотечения (половина взорванного Тремора).";
+                else
+                    desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Сам по себе не действует; при Tremor Burst поглощается и оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак).";
+            }
+
             return new HudBuffInfo
             {
                 Key = "vespa-tremor",
@@ -78,11 +102,27 @@ namespace Fbt.View
                 Badge = FormatTimes(tremor.Stacks),
                 Remaining = tremor.Remaining,
                 Fraction = tremor.TotalDuration > 0f ? Mathf.Clamp01(tremor.Remaining / tremor.TotalDuration) : -1f,
-                Title = hemorrhage ? "Tremor - Hemorrhage" : "Тремор",
+                Title = title,
+                Description = desc,
+            };
+        }
+
+        static HudBuffInfo MakeVespaReverbDebuff(TremorReverbDebuffModifier reverb, int instanceIndex, bool includeTooltipText)
+        {
+            int drop = Mathf.RoundToInt(reverb.StatReduction);
+            var icon = AbilityVisual.VespaTremorReverbIcon;
+            return new HudBuffInfo
+            {
+                Key = $"vespa-reverb-debuff-{instanceIndex}",
+                Kind = HudBuffKind.Debuff,
+                Icon = icon,
+                Glyph = icon == null ? "РЕВ" : null,
+                Badge = $"-{drop}",
+                Remaining = reverb.Remaining,
+                Fraction = reverb.TotalDuration > 0f ? Mathf.Clamp01(reverb.Remaining / reverb.TotalDuration) : -1f,
+                Title = "Tremor - Reverb (ослабление)",
                 Description = !includeTooltipText ? null
-                    : hemorrhage
-                        ? $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. При Tremor Burst поглощается, оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак) и дополнительно накладывает +{bonusBleed} Кровотечения (половина взорванного Тремора)."
-                        : $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Сам по себе не действует; при Tremor Burst поглощается и оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак).",
+                    : $"Снижает Силу, Ловкость и Интеллект на −{reverb.StatReduction:0.#} ({reverb.Stacks} взорванных стаков × {reverb.StatReductionPerStack:0.#}). Складывается с другими взрывами независимо.",
             };
         }
 

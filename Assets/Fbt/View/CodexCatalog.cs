@@ -383,7 +383,7 @@ namespace Fbt.View
                     }
                     break;
                 case VespaW vw:
-                    node.Tags.Add(new CodexTag($"До {vw.MaxCharges} зарядов", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"До {vw.EffectiveMaxCharges(unit)} зарядов", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Сбрасывает КД E", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Щит при рывке", CodexTagKind.Neutral));
                     break;
@@ -400,13 +400,11 @@ namespace Fbt.View
                 case VespaD:
                     node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
                     node.Tags.Add(new CodexTag("Тремор → стан при Tremor Burst", CodexTagKind.Synergy));
-                    if (withRelic) node.Tags.Add(new CodexTag("Реликвия: +Кровотечение с Тремором и Burst", CodexTagKind.Relic));
                     break;
                 case VespaF vf:
                     node.Tags.Add(new CodexTag($"Скорость {vf.FixedMoveSpeed:0} (иммунитет к замедлению)", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag($"От {vf.MinTriggerStacks} стаков: серия рывков LVL {vf.CombatLevel}", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"За {vf.MaxStacks} ударов: доп. урон + Tremor Burst", CodexTagKind.Combo));
-                    if (withRelic) node.Tags.Add(new CodexTag("Реликвия: бег сквозь стены и рельеф", CodexTagKind.Relic));
                     break;
                 case VespaT vt:
                     node.Tags.Add(new CodexTag("Tremor Burst", CodexTagKind.Synergy));
@@ -417,6 +415,21 @@ namespace Fbt.View
                         ret.Tags.Add(new CodexTag("Tremor Burst + урон по линии", CodexTagKind.Synergy));
                         node.Children.Add(ret);
                     }
+                    break;
+                case VespaGuard vg:
+                    node.Tags.Add(new CodexTag("Талант: Cautious movement", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Щит {vg.DefenseAngle:0}° · отражает снаряды", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Заблокированный урон → заряд Shin", CodexTagKind.Synergy));
+                    if (vg.Recast != null)
+                    {
+                        var recast = CreateNode(vg.Recast, unit, -1, "T → T", $"РЕКАСТ · отскок назад на {vg.BackstepDistance:0}", CodexLinkKind.Recast);
+                        node.Children.Add(recast);
+                    }
+                    break;
+                case VespaCombo:
+                    node.RequiresRelic = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Tremor Burst + казнь", CodexTagKind.Combo));
                     break;
             }
         }

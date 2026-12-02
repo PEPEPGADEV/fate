@@ -389,6 +389,7 @@ namespace Fbt.View
             DisposeSharedMangAssets();
             DisposeSharedShinAssets();
             DisposeSharedRendSpaceAssets();
+            DisposeSharedHarpoonHandAssets();
             DisposeSelectionRing();
         }
 

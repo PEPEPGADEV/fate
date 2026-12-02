@@ -65,8 +65,23 @@ namespace Fbt.Core
         public bool BuffActive => BuffRemaining > 1e-4f;
         public bool FlurryActive => RemainingPasses > 0 || FlurryTargetId >= 0 || PassPauseRemaining > 1e-4f;
         public bool HasFreePathing(Unit caster) =>
-            BuffActive && caster != null && caster.HasItem(ItemId.VespaRelic);
+            BuffActive && VespaTalents.HasMaximizeSpeed(caster);
         public bool CanBlink(Unit caster) => false;
+        bool flurryHitDealt;
+
+        internal static bool HitDealtSkillDamage(Simulation sim, Unit caster, Unit target, float dealt, float rawAmount) =>
+            sim.IsAuthority
+                ? dealt > 0f
+                : rawAmount > 0f && caster != null && caster.OutgoingDamageMultiplier > 0f
+                    && sim.CanHitEnemy(caster, target, isDirect: true);
+
+        internal static void OnSkillDamageDealt(Unit caster)
+        {
+            if (!VespaTalents.HasMaximizeSpeed(caster)) return;
+            var f = Of(caster);
+            if (f != null && f.CooldownRemaining > 0f)
+                f.CooldownRemaining = Math.Max(0f, f.CooldownRemaining - VespaTalents.MaximizeSpeedCooldownReduction);
+        }
 
         public static VespaF Of(Unit unit)
         {
@@ -142,6 +157,7 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryHitDealt = false;
 
             if (sim.IsAuthority)
             {
@@ -368,11 +384,20 @@ namespace Fbt.Core
                 CancelFlurry();
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (target.Id == FlurryTargetId)
                 flurryTargetPos = target.Position;
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            float raw = caster.Agility * DamageMultiplier;
+            float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (!flurryHitDealt && HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            {
+                flurryHitDealt = true;
+                OnSkillDamageDealt(caster);
+            }
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
         }
 
@@ -396,10 +421,17 @@ namespace Fbt.Core
                         if (Vector2.DistanceSquared(caster.Position, seen) <= maxRange * maxRange)
                         {
                             var dir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
-                            var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen);
+                            float rawFin = caster.Agility * FinisherDamageMultiplier;
+                            var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
+                                blockedDamage: sim.EstimateHitDamage(caster, target, rawFin, magical: true));
                             if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                             {
-                                sim.ApplyMagicalDamage(caster, target, caster.Agility * FinisherDamageMultiplier);
+                                float dealtFin = sim.ApplyMagicalDamage(caster, target, rawFin);
+                                if (!flurryHitDealt && HitDealtSkillDamage(sim, caster, target, dealtFin, rawFin))
+                                {
+                                    flurryHitDealt = true;
+                                    OnSkillDamageDealt(caster);
+                                }
                                 VespaD.TriggerTremorBurst(sim, caster, target);
                                 LastFinisherTick = sim.Tick;
                                 LastFinisherTargetId = target.Id;
@@ -452,6 +484,7 @@ namespace Fbt.Core
             WasMoving = false;
             HasMovedOnce = false;
             HasLastPos = false;
+            flurryHitDealt = false;
             if (caster != null)
                 caster.modifiers.RemoveAll(m => m is LightningFastModifier);
         }
@@ -465,6 +498,7 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryHitDealt = false;
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => CancelFlurry();
@@ -490,7 +524,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             BuffActive || Stacks > 0 || BlinkChargesRemaining > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
-            || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
+            || flurryHitDealt || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -499,7 +533,7 @@ namespace Fbt.Core
             w.Write(BlinkChargesRemaining);
             w.Write(DistanceAccum);
             w.Write(StandTime);
-            byte flags = (byte)((WasMoving ? 1 : 0) | (HasMovedOnce ? 2 : 0) | (HasLastPos ? 4 : 0));
+            byte flags = (byte)((WasMoving ? 1 : 0) | (HasMovedOnce ? 2 : 0) | (HasLastPos ? 4 : 0) | (flurryHitDealt ? 8 : 0));
             w.Write(flags);
             w.Write(LastPos.X);
             w.Write(LastPos.Y);
@@ -536,6 +570,7 @@ namespace Fbt.Core
             WasMoving = (flags & 1) != 0;
             HasMovedOnce = (flags & 2) != 0;
             HasLastPos = (flags & 4) != 0;
+            flurryHitDealt = (flags & 8) != 0;
             LastPos = new Vector2(r.ReadSingle(), r.ReadSingle());
             TotalPasses = r.ReadInt32();
             CompletedPasses = r.ReadInt32();
@@ -591,6 +626,7 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryHitDealt = false;
             LastPassStart = default;
             LastPassDir = default;
             LastPassTick = -1;

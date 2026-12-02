@@ -59,52 +59,50 @@ namespace Fbt.View.Tests
             Assert.AreEqual(TalentCatalog.YellowCount, yellowCount);
             Assert.AreEqual(TalentCatalog.RedCount, redCount);
 
-            // Initial state: 0..7 white nodes reachable without currency; 8..13 locked.
-            for (int i = 0; i < 8; i++)
-                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-no-currency"), $"White node {i} should start state-no-currency.");
-            for (int i = 8; i < 14; i++)
-                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-locked"), $"Upper node {i} should start state-locked.");
+            // Initial state: no prerequisites — all 14 nodes start state-no-currency until currency is granted.
+            for (int i = 0; i < 14; i++)
+                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-no-currency"), $"Node {i} should start state-no-currency.");
 
-            // Grant 1 White currency -> 0..7 become available.
+            // Grant 1 White currency -> 0..7 become available, 8..13 stay state-no-currency.
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.White, 1));
             panel.Update(sim, hero);
             Assert.AreEqual("Белая: 1", root.Q<Label>("talent-curr-white-label").text);
             Assert.IsTrue(root.Q("talent-curr-white").ClassListContains("has-currency"));
             for (int i = 0; i < 8; i++)
                 Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-available"), $"White node {i} should become state-available.");
+            for (int i = 8; i < 14; i++)
+                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-no-currency"), $"Upper node {i} should remain state-no-currency.");
 
-            // Unlock node 0 -> node 0 unlocked, node 8 prereq met (state-no-currency), 9..13 stay locked.
+            // Unlock node 0 -> node 0 unlocked, remaining white nodes return to state-no-currency.
             Assert.IsTrue(sim.UnlockTalent(hero, 0));
             panel.Update(sim, hero);
             Assert.IsTrue(root.Q("talent-node-0").ClassListContains("state-unlocked"));
             Assert.AreEqual("✓", root.Q("talent-node-0").Q<Label>(className: "talent-node-badge").text);
-            for (int i = 1; i < 8; i++)
+            for (int i = 1; i < 14; i++)
                 Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-no-currency"));
-            Assert.IsTrue(root.Q("talent-node-8").ClassListContains("state-no-currency"));
-            for (int i = 9; i < 14; i++)
-                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-locked"));
 
-            // Grant 1 Yellow currency -> node 8 becomes available, 9..11 stay locked.
+            // Grant 1 Yellow currency -> all 4 Yellow nodes become available directly.
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Yellow, 1));
             panel.Update(sim, hero);
             Assert.AreEqual("Жёлтая: 1", root.Q<Label>("talent-curr-yellow-label").text);
-            Assert.IsTrue(root.Q("talent-node-8").ClassListContains("state-available"));
-            for (int i = 9; i <= 11; i++)
-                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-locked"));
+            for (int i = 8; i <= 11; i++)
+                Assert.IsTrue(root.Q($"talent-node-{i}").ClassListContains("state-available"));
 
-            // Unlock node 8 + grant 1 Red currency -> node 12 becomes available, node 13 stays locked.
+            // Unlock node 8 + grant 1 Red currency -> node 9 becomes state-excluded, both Red nodes become available.
             Assert.IsTrue(sim.UnlockTalent(hero, 8));
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Red, 1));
             panel.Update(sim, hero);
             Assert.AreEqual("Красная: 1", root.Q<Label>("talent-curr-red-label").text);
             Assert.IsTrue(root.Q("talent-node-8").ClassListContains("state-unlocked"));
+            Assert.IsTrue(root.Q("talent-node-9").ClassListContains("state-excluded"));
             Assert.IsTrue(root.Q("talent-node-12").ClassListContains("state-available"));
-            Assert.IsTrue(root.Q("talent-node-13").ClassListContains("state-locked"));
+            Assert.IsTrue(root.Q("talent-node-13").ClassListContains("state-available"));
 
-            // Unlock node 12 -> counters show 1 / 8, 1 / 4, 1 / 2 and subtitle shows 3 / 14.
+            // Unlock node 12 -> node 13 becomes state-excluded; counters show 1 / 8, 1 / 4, 1 / 2 and subtitle shows 3 / 14.
             Assert.IsTrue(sim.UnlockTalent(hero, 12));
             panel.Update(sim, hero);
             Assert.IsTrue(root.Q("talent-node-12").ClassListContains("state-unlocked"));
+            Assert.IsTrue(root.Q("talent-node-13").ClassListContains("state-excluded"));
             Assert.AreEqual("1 / 8", root.Q<Label>("talent-count-white").text);
             Assert.AreEqual("1 / 4", root.Q<Label>("talent-count-yellow").text);
             Assert.AreEqual("1 / 2", root.Q<Label>("talent-count-red").text);
@@ -139,14 +137,22 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Таланты", talentBtn.text);
             Assert.IsFalse(talentBtn.ClassListContains("highlight"));
 
-            // Red currency alone is not unlockable yet -> shows count but does not highlight.
+            // Red currency makes Red nodes immediately unlockable (no prerequisites) -> highlights button.
+            Assert.IsTrue(sim.AddTalentCurrency(own, TalentTier.Red, 1));
+            panel.Update(sim, own, own);
+            Assert.IsTrue(TalentCatalog.HasAnyUnlockable(own));
+            Assert.AreEqual("Таланты · 1", talentBtn.text);
+            Assert.IsTrue(talentBtn.ClassListContains("highlight"));
+
+            // Unlocking Red 12 excludes Red 13; another Red currency alone can no longer highlight.
+            Assert.IsTrue(sim.UnlockTalent(own, 12));
             Assert.IsTrue(sim.AddTalentCurrency(own, TalentTier.Red, 1));
             panel.Update(sim, own, own);
             Assert.IsFalse(TalentCatalog.HasAnyUnlockable(own));
             Assert.AreEqual("Таланты · 1", talentBtn.text);
             Assert.IsFalse(talentBtn.ClassListContains("highlight"));
 
-            // White currency makes White nodes unlockable -> highlights button.
+            // White currency makes White nodes unlockable -> highlights button again.
             Assert.IsTrue(sim.AddTalentCurrency(own, TalentTier.White, 1));
             panel.Update(sim, own, own);
             Assert.IsTrue(TalentCatalog.HasAnyUnlockable(own));
@@ -174,6 +180,96 @@ namespace Fbt.View.Tests
             panel.Update(sim, own, own);
             Assert.AreEqual(DisplayStyle.Flex, bottomRight.style.display.value);
             Assert.AreEqual(DisplayStyle.Flex, talentBtn.style.display.value);
+        }
+
+        [Test]
+        public void TalentTreePanel_VespaEmblemLayoutHasNonOverlappingNodesAndExclusionStates()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var vespa = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Vespa);
+
+            panel.Open();
+            panel.Update(sim, vespa);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"), "Vespa emblem layout should enable compact node styling.");
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Vespa emblem layout should render minimal marker pins with direct shape hit-testing.");
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Vespa));
+            Assert.IsFalse(TalentVisual.UsesEmblemHitTest(Loadouts.Ikki));
+
+            // Verify all 14 Vespa emblem marker pins sit cleanly inside stage bounds with zero overlap,
+            // and direct shape hit-testing hits every object (including wing tips & stinger tips away from pins).
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.VespaTree;
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Vespa talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode, $"Emblem marker pin {i} should pass pointer events to stage hit-test.");
+                var pos = TalentVisual.MapNodePosition(Loadouts.Vespa, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, pos), $"HitTest should resolve anchor of node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Vespa, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Node {i} overflows bottom edge.");
+            }
+            // Wing tips and stinger tips far from marker pins still hit their emblem objects; empty corner returns -1.
+            Assert.AreEqual(8, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.11f, 0.19f), stageW, stageH)));
+            Assert.AreEqual(9, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.27f, 0.11f), stageW, stageH)));
+            Assert.AreEqual(10, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.73f, 0.11f), stageW, stageH)));
+            Assert.AreEqual(11, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.89f, 0.19f), stageW, stageH)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.485f, 0.86f), stageW, stageH)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, TalentVisual.MapNodePosition(Loadouts.Vespa, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.515f, 0.86f), stageW, stageH)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Vespa, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Vespa talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Verify Vespa titles resolve to real talent names.
+            Assert.AreEqual("Beesting", TalentVisual.TitleOf(tree[VespaTalents.Beesting], Loadouts.Vespa));
+            Assert.AreEqual("Waspsting", TalentVisual.TitleOf(tree[VespaTalents.Waspsting], Loadouts.Vespa));
+            Assert.AreEqual("Maximize speed", TalentVisual.TitleOf(tree[VespaTalents.MaximizeSpeed], Loadouts.Vespa));
+            Assert.AreEqual("Cautious movement", TalentVisual.TitleOf(tree[VespaTalents.CautiousMovement], Loadouts.Vespa));
+            Assert.AreEqual("Mang mastery", TalentVisual.TitleOf(tree[VespaTalents.MangMastery], Loadouts.Vespa));
+            Assert.AreEqual("Shin mastery", TalentVisual.TitleOf(tree[VespaTalents.ShinMastery], Loadouts.Vespa));
+            Assert.AreEqual("Higher speed movement", TalentVisual.TitleOf(tree[VespaTalents.HigherSpeedMovement], Loadouts.Vespa));
+            Assert.AreEqual("Harpoon of reverberation", TalentVisual.TitleOf(tree[VespaTalents.HarpoonOfReverberation], Loadouts.Vespa));
+            Assert.AreEqual("Relic", TalentVisual.TitleOf(tree[VespaTalents.Relic], Loadouts.Vespa));
+            Assert.AreEqual("Protection of heart", TalentVisual.TitleOf(tree[VespaTalents.ProtectionOfHeart], Loadouts.Vespa));
+            Assert.AreEqual("Perfect attunement", TalentVisual.TitleOf(tree[VespaTalents.PerfectAttunement], Loadouts.Vespa));
+            Assert.AreEqual("Instinct", TalentVisual.TitleOf(tree[VespaTalents.Instinct], Loadouts.Vespa));
+
+            // Grant currencies and verify both yellows on the same wing remain unlockable while Red stays exclusive.
+            Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.Beesting));      // Left outer wing -> 9 stays available!
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.MaximizeSpeed)); // Right inner wing -> 11 stays available!
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.Red1));          // Left stinger -> excludes 13
+
+            panel.Update(sim, vespa);
+            foreach (int availYellowIdx in new[] { VespaTalents.Waspsting, VespaTalents.CautiousMovement })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Vespa sibling yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Vespa sibling yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q($"talent-node-{VespaTalents.Red2}");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Node 13 should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.IsFalse(excludedRed.ClassListContains("state-locked"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
         }
 
         [Test]

@@ -42,10 +42,25 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True if any living allied Sentry ward reveals <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
+        /// <summary>True if any living allied ability explicitly reveals <paramref name="target"/> with true sight (e.g. Vespa R Perfect attunement).</summary>
+        public bool HasTeamTargetReveal(Unit target, int viewerTeam)
+        {
+            if (target == null || !target.IsAlive) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a].RevealsTargetWithTrueSight(u, target)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>True if any living allied Sentry ward or true-sight reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
         public bool HasTrueSight(Unit target, int viewerTeam)
         {
             if (target == null) return false;
+            if (HasTeamTargetReveal(target, viewerTeam)) return true;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -73,7 +88,7 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
             if (target.Team == viewerTeam) return true;
-            bool selfRevealed = target.RevealsOwnerToEnemies;
+            bool selfRevealed = target.RevealsOwnerToEnemies || HasTeamTargetReveal(target, viewerTeam);
             bool fogBypass = selfRevealed || (target.Kind != UnitKind.Ward
                 && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
                 && HasTeamEnemyFogVision(viewerTeam));
@@ -279,7 +294,7 @@ namespace Fbt.Core
                 if (a is VespaW vw)
                 {
                     if (vw.ChargeRestoreRemaining > 0f) refreshed += vw.ChargeRestoreRemaining;
-                    vw.RefillCharges();
+                    vw.RefillCharges(hero);
                 }
             }
             for (int i = 0; i < hero.inventory.Length; i++)
@@ -351,6 +366,13 @@ namespace Fbt.Core
             LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, sourceItem: ItemId.FatePig);
             ConsumeItemCharge(hero, slot, ItemId.FatePig, ItemCatalog.FatePigCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.FatePig);
+        }
+
+        float EstimateItemProjectileHitDamage(Unit source, Projectile p, Unit target)
+        {
+            if (p.SourceItem != ItemId.PigBrick && p.SourceItem != ItemId.PigBrickPoint) return 0f;
+            var attacker = EffectiveProjectileAttacker(p, source);
+            return EstimateHitDamage(attacker, target, ItemCatalog.PigBrickDamage, magical: true);
         }
 
         void OnItemProjectileHit(Unit source, Projectile p, Unit target)

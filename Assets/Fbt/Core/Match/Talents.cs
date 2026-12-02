@@ -19,8 +19,9 @@ namespace Fbt.Core
         public readonly int[] Parents;
         public readonly float LayoutX;
         public readonly float LayoutY;
+        public readonly byte ExclusiveGroup;
 
-        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY)
+        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY, byte exclusiveGroup = 0)
         {
             Index = index;
             Id = id;
@@ -29,6 +30,7 @@ namespace Fbt.Core
             Parents = parents ?? Array.Empty<int>();
             LayoutX = layoutX;
             LayoutY = layoutY;
+            ExclusiveGroup = exclusiveGroup;
         }
     }
 
@@ -41,6 +43,11 @@ namespace Fbt.Core
         public const int MaxCurrency = 999;
         public const ushort ValidMask = (1 << TotalCount) - 1;
 
+        public const byte NoExclusiveGroup = 0;
+        public const byte LeftYellowGroup = 1;
+        public const byte RightYellowGroup = 2;
+        public const byte RedGroup = 3;
+
         public static readonly TalentNodeDef[] DefaultTree =
         {
             new TalentNodeDef(0, "white_1", TalentTier.White, 1, Array.Empty<int>(), 0.09f, 0.83f),
@@ -52,16 +59,47 @@ namespace Fbt.Core
             new TalentNodeDef(6, "white_7", TalentTier.White, 1, Array.Empty<int>(), 0.80f, 0.83f),
             new TalentNodeDef(7, "white_8", TalentTier.White, 1, Array.Empty<int>(), 0.91f, 0.83f),
 
-            new TalentNodeDef(8, "yellow_1", TalentTier.Yellow, 1, new[] { 0, 1 }, 0.145f, 0.50f),
-            new TalentNodeDef(9, "yellow_2", TalentTier.Yellow, 1, new[] { 2, 3 }, 0.365f, 0.50f),
-            new TalentNodeDef(10, "yellow_3", TalentTier.Yellow, 1, new[] { 4, 5 }, 0.635f, 0.50f),
-            new TalentNodeDef(11, "yellow_4", TalentTier.Yellow, 1, new[] { 6, 7 }, 0.855f, 0.50f),
+            new TalentNodeDef(8, "yellow_1", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.50f, LeftYellowGroup),
+            new TalentNodeDef(9, "yellow_2", TalentTier.Yellow, 1, Array.Empty<int>(), 0.365f, 0.50f, LeftYellowGroup),
+            new TalentNodeDef(10, "yellow_3", TalentTier.Yellow, 1, Array.Empty<int>(), 0.635f, 0.50f, RightYellowGroup),
+            new TalentNodeDef(11, "yellow_4", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.50f, RightYellowGroup),
 
-            new TalentNodeDef(12, "red_1", TalentTier.Red, 1, new[] { 8, 9 }, 0.255f, 0.17f),
-            new TalentNodeDef(13, "red_2", TalentTier.Red, 1, new[] { 10, 11 }, 0.745f, 0.17f),
+            new TalentNodeDef(12, "red_1", TalentTier.Red, 1, Array.Empty<int>(), 0.255f, 0.17f, RedGroup),
+            new TalentNodeDef(13, "red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
         };
 
-        public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) => DefaultTree;
+        /// <summary>
+        /// Vespa Crabro's emblem-shaped talent tree (coordinates in 0..1 square crest space):
+        /// 8 White nodes on the central crest/eyes, 4 Yellow nodes on the left/right wings (no per-wing exclusion,
+        /// allowing both yellow talents on the same wing simultaneously), and 2 Red nodes on the split stinger (1 total).
+        /// </summary>
+        public static readonly TalentNodeDef[] VespaTree =
+        {
+            // Left crest Whites (0..3): top horn, outer elbow, left eye, lower corner
+            new TalentNodeDef(VespaTalents.HigherSpeedMovement, "vespa_higher_speed_movement", TalentTier.White, 1, Array.Empty<int>(), 0.440f, 0.193f),
+            new TalentNodeDef(VespaTalents.HarpoonOfReverberation, "vespa_harpoon_of_reverberation", TalentTier.White, 1, Array.Empty<int>(), 0.333f, 0.333f),
+            new TalentNodeDef(VespaTalents.MangMastery, "vespa_mang_mastery", TalentTier.White, 1, Array.Empty<int>(), 0.455f, 0.462f),
+            new TalentNodeDef(VespaTalents.Relic, "vespa_relic", TalentTier.White, 1, Array.Empty<int>(), 0.384f, 0.590f),
+            // Right crest Whites (4..7): symmetric mirror
+            new TalentNodeDef(VespaTalents.ProtectionOfHeart, "vespa_protection_of_heart", TalentTier.White, 1, Array.Empty<int>(), 0.560f, 0.193f),
+            new TalentNodeDef(VespaTalents.PerfectAttunement, "vespa_perfect_attunement", TalentTier.White, 1, Array.Empty<int>(), 0.667f, 0.333f),
+            new TalentNodeDef(VespaTalents.ShinMastery, "vespa_shin_mastery", TalentTier.White, 1, Array.Empty<int>(), 0.545f, 0.462f),
+            new TalentNodeDef(VespaTalents.Instinct, "vespa_instinct", TalentTier.White, 1, Array.Empty<int>(), 0.616f, 0.590f),
+
+            // Left wing Yellows (8..9, both allowed): outer wing, inner wing
+            new TalentNodeDef(VespaTalents.Beesting, "vespa_beesting", TalentTier.Yellow, 1, Array.Empty<int>(), 0.184f, 0.264f, NoExclusiveGroup),
+            new TalentNodeDef(VespaTalents.Waspsting, "vespa_waspsting", TalentTier.Yellow, 1, Array.Empty<int>(), 0.282f, 0.188f, NoExclusiveGroup),
+            // Right wing Yellows (10..11, both allowed): inner wing, outer wing
+            new TalentNodeDef(VespaTalents.MaximizeSpeed, "vespa_maximize_speed", TalentTier.Yellow, 1, Array.Empty<int>(), 0.718f, 0.188f, NoExclusiveGroup),
+            new TalentNodeDef(VespaTalents.CautiousMovement, "vespa_cautious_movement", TalentTier.Yellow, 1, Array.Empty<int>(), 0.816f, 0.264f, NoExclusiveGroup),
+
+            // Split stinger Reds (12..13, pick 1): left blade, right blade
+            new TalentNodeDef(VespaTalents.Red1, "vespa_red_1", TalentTier.Red, 1, Array.Empty<int>(), 0.470f, 0.782f, RedGroup),
+            new TalentNodeDef(VespaTalents.Red2, "vespa_red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.530f, 0.782f, RedGroup),
+        };
+
+        public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
+            loadout == Loadouts.Vespa ? VespaTree : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
         {
@@ -87,11 +125,33 @@ namespace Fbt.Core
             return false;
         }
 
+        public static bool TryGetExcludedBy(string loadout, ushort unlockedMask, int nodeIndex, out int chosenIndex)
+        {
+            chosenIndex = -1;
+            if (!TryGetNode(loadout, nodeIndex, out var node)) return false;
+            if (node.ExclusiveGroup == NoExclusiveGroup || (unlockedMask & (1 << nodeIndex)) != 0) return false;
+            var tree = TreeForHero(loadout);
+            for (int i = 0; i < tree.Count; i++)
+            {
+                if (i == nodeIndex) continue;
+                if (tree[i].ExclusiveGroup == node.ExclusiveGroup && (unlockedMask & (1 << i)) != 0)
+                {
+                    chosenIndex = i;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static bool IsExcluded(string loadout, ushort unlockedMask, int nodeIndex) =>
+            TryGetExcludedBy(loadout, unlockedMask, nodeIndex, out _);
+
         public static bool CanUnlock(Unit hero, int nodeIndex)
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
             return !hero.HasTalent(nodeIndex)
+                && !IsExcluded(hero.Loadout, hero.TalentMask, nodeIndex)
                 && ArePrerequisitesMet(hero.Loadout, hero.TalentMask, nodeIndex)
                 && hero.GetTalentCurrency(node.Tier) >= node.Cost;
         }
@@ -144,7 +204,7 @@ namespace Fbt.Core
             if (!TalentCatalog.TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
             hero.SetTalentCurrency(node.Tier, hero.GetTalentCurrency(node.Tier) - node.Cost);
             hero.TalentMask |= (ushort)(1 << nodeIndex);
-            // shortcut: talent scaffold has no gameplay effects yet; apply node bonuses once hero talents are defined.
+            VespaTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -165,6 +225,7 @@ namespace Fbt.Core
                 }
             }
             hero.TalentMask = 0;
+            VespaTalents.OnTalentsChanged(this, hero, -1);
             return true;
         }
     }

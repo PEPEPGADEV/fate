@@ -6,15 +6,7 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        enum VespaHarpoonPoseMode : byte
-        {
-            None = 0,
-            Recall = 1,
-            Catch = 2,
-        }
-
         const float VespaHarpoonHeight = 1.05f;
-        const float VespaHarpoonCatchHoldDuration = 0.45f;
         const float VespaHarpoonNormalizedLength = 1.86f;
         static readonly Vector3 VespaHarpoonFlyingScale = new Vector3(2.4f, 2.4f, 1.55f);
         static readonly Vector3 VespaHarpoonImpaledScale = new Vector3(2.2f, 2.2f, 1.50f);
@@ -201,7 +193,6 @@ namespace Fbt.View
                     || prevHarpoonState == VespaHarpoonState.Impaled);
             vv.SeenHarpoonState = curHarpoonState;
 
-            bool comboActive = VespaCombo.Of(unit)?.Active == true;
             bool comboDetached = VespaCombo.Of(unit)?.HarpoonDetached == true;
             bool inHand = (t == null || curHarpoonState == VespaHarpoonState.InHand) && !comboDetached;
             if (vv.HarpoonRenderer != null)
@@ -271,116 +262,131 @@ namespace Fbt.View
                 }
             }
 
-            // Standing R2 Harpoon Recall ("Return to me.") -> Catch poses (breaks cleanly if Vespa moves, casts, or dashes).
-            bool canStandPose = !hidden && unit.IsAlive && !unit.IsStunned && unit.Casting == null
-                && unit.Dash == null && !comboActive && unitSpeed <= RunThreshold && unit.AttackSwingRemaining <= 0f;
+            // Harpoon Recall ("Return to me.") -> Catch -> Recovery poses: plays whenever Vespa is not busy with skills
+            // (full-body sideways stance when idle; upper-body & left-arm overlay when running or auto-attacking).
+            var hp = vv.HarpoonPose;
+            bool canHarpoonPose = CanPlayVespaHarpoonPose(unit, hidden, e.Clip, e.ActionRemaining);
+            bool isMoving = unitSpeed > RunThreshold;
+            bool isAttacking = unit.AttackSwingRemaining > 0f
+                || (e.ActionRemaining > 0f && (e.Clip == "attack_1" || e.Clip == "attack_2"
+                    || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"));
+            bool overlayMode = isMoving || isAttacking;
             bool r2JustExecuted = unit.LastExecuteAbility >= 0 && unit.LastExecuteAbility < unit.Abilities.Count
                 && unit.Abilities[unit.LastExecuteAbility] is VespaTReturn
                 && drawnWorld.Tick - unit.LastExecuteTick <= 4;
             bool r2Catch = caughtHarpoon && (prevHarpoonState == VespaHarpoonState.ReturningWithDamage
                 || (prevHarpoonState == VespaHarpoonState.Impaled && r2JustExecuted));
 
-            if (curHarpoonState == VespaHarpoonState.ReturningWithDamage && unit.IsAlive)
+            float remFlightSec = -1f;
+            if ((curHarpoonState == VespaHarpoonState.ReturningWithDamage
+                    || curHarpoonState == VespaHarpoonState.ReturningHarmless) && unit.IsAlive)
             {
-                Vector3 toHarpoon = activeProj != null
-                    ? WorldScale.ToWorld(activeProj.Position) - casterGround
-                    : (vv.HasLastImpaledPos ? vv.LastImpaledGroundPos - casterGround : casterRot * Vector3.forward);
-                toHarpoon.y = 0f;
-                if (toHarpoon.sqrMagnitude > 1e-4f)
+                if (overlayMode)
                 {
-                    vv.HarpoonPoseFacing = toHarpoon.normalized;
-                    vv.HasHarpoonPoseFacing = true;
-                }
-            }
-
-            if (r2Catch)
-            {
-                if (!hidden && unit.IsAlive && !unit.IsStunned)
-                    PlayVespaVoice(e, vv, VespaVoiceCatch, priority: 1);
-                if (canStandPose)
-                {
-                    vv.HarpoonPoseMode = VespaHarpoonPoseMode.Catch;
-                    vv.HarpoonPoseElapsed = 0f;
-                    vv.HarpoonCatchRemaining = VespaHarpoonCatchHoldDuration;
-                    if (!vv.HasHarpoonPoseFacing)
-                    {
-                        var fwd = casterRot * Vector3.forward;
-                        fwd.y = 0f;
-                        vv.HarpoonPoseFacing = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : Vector3.forward;
-                        vv.HasHarpoonPoseFacing = true;
-                    }
-                    e.ActionRemaining = 0f;
-                }
-                if (casterVisible)
-                {
-                    var catchFwd = vv.HasHarpoonPoseFacing ? vv.HarpoonPoseFacing : (casterRot * Vector3.forward);
-                    var catchDir = catchFwd.sqrMagnitude > 1e-4f ? catchFwd.normalized : Vector3.forward;
-                    var catchRot = Quaternion.LookRotation(-catchDir, Vector3.up);
-                    // Spawn catch flash behind Vespa's outstretched back hand along the incoming harpoon line (-catchDir).
-                    SpawnVespaLinearSlash(unit, casterGround + Vector3.up * 1.46f - catchDir * 0.65f, catchRot, 8, 1.35f);
-                }
-            }
-            else if (caughtHarpoon)
-            {
-                if (!hidden && unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.Dash == null)
-                {
-                    PlayVespaVoice(e, vv, VespaVoiceCatch, priority: 0);
-                    if (PlayFromStart(e, "lancer2_jump_end1", 1.6f * unit.TimeScale, unit.TimeScale))
-                    {
-                        e.ActionBaseRate = 1.6f;
-                        e.ActionRemaining = 0.28f;
-                        e.PlayOutRate = 1.6f;
-                    }
-                }
-                if (casterVisible)
-                    SpawnVespaLinearSlash(unit, HitPos(e, 1.1f), casterRot, 8, 1.25f);
-            }
-
-            bool harpoonPoseActing = false;
-            if (curHarpoonState == VespaHarpoonState.ReturningWithDamage && canStandPose)
-            {
-                if (vv.HarpoonPoseMode != VespaHarpoonPoseMode.Recall)
-                {
-                    vv.HarpoonPoseMode = VespaHarpoonPoseMode.Recall;
-                    vv.HarpoonPoseElapsed = 0f;
-                    vv.HarpoonClenchFxSpawned = false;
+                    var fwd = casterRot * Vector3.forward;
+                    fwd.y = 0f;
+                    if (fwd.sqrMagnitude > 1e-4f) { hp.Facing = fwd.normalized; hp.HasFacing = true; }
                 }
                 else
                 {
-                    vv.HarpoonPoseElapsed += frameDt * unit.TimeScale;
+                    Vector3 toHarpoon = activeProj != null
+                        ? WorldScale.ToWorld(activeProj.Position) - casterGround
+                        : (vv.HasLastImpaledPos ? vv.LastImpaledGroundPos - casterGround : casterRot * Vector3.forward);
+                    toHarpoon.y = 0f;
+                    if (toHarpoon.sqrMagnitude > 1e-4f)
+                    {
+                        hp.Facing = toHarpoon.normalized;
+                        hp.HasFacing = true;
+                    }
                 }
-                vv.HarpoonCatchRemaining = 0f;
-                e.ActionRemaining = 0f;
-                if (vv.HasHarpoonPoseFacing && e.Transform != null)
-                    e.Transform.rotation = Quaternion.LookRotation(vv.HarpoonPoseFacing, Vector3.up);
-                // Golden trigger spark on Vespa's clenched left fist right as he snaps his hand closed to yank the harpoon!
-                if (!vv.HarpoonClenchFxSpawned && vv.HarpoonPoseElapsed >= 0.06f && casterVisible)
+                if (activeProj != null && curHarpoonState == VespaHarpoonState.ReturningWithDamage)
                 {
-                    vv.HarpoonClenchFxSpawned = true;
-                    var fistPos = vv.ComboPoseRig?.HandL != null
-                        ? vv.ComboPoseRig.HandL.position
-                        : casterGround + Vector3.up * 1.72f + (e.Transform != null ? e.Transform.rotation * new Vector3(-0.32f, 0f, 0.35f) : Vector3.zero);
-                    SpawnVespaLinearSlash(unit, fistPos, e.Transform != null ? e.Transform.rotation : casterRot, 12, 0.72f);
+                    float returnSpeed = t != null && t.ReturnSpeed > 1f ? t.ReturnSpeed : 6000f;
+                    float projScale = activeProj.Clock.Scale > 0.01f ? activeProj.Clock.Scale : 1f;
+                    float simDist = System.Numerics.Vector2.Distance(unit.Position, activeProj.Position);
+                    remFlightSec = simDist / (returnSpeed * projScale);
                 }
-                SyncVespaHarpoonPoseClip(e);
-                harpoonPoseActing = true;
             }
-            else if (vv.HarpoonPoseMode == VespaHarpoonPoseMode.Catch && canStandPose && inHand && vv.HarpoonCatchRemaining > 0f)
+
+            if (caughtHarpoon)
             {
-                vv.HarpoonPoseElapsed += frameDt * unit.TimeScale;
-                vv.HarpoonCatchRemaining -= frameDt * unit.TimeScale;
-                e.ActionRemaining = 0f;
-                if (vv.HasHarpoonPoseFacing && e.Transform != null)
-                    e.Transform.rotation = Quaternion.LookRotation(vv.HarpoonPoseFacing, Vector3.up);
-                SyncVespaHarpoonPoseClip(e);
-                harpoonPoseActing = true;
+                if (!hidden && unit.IsAlive && !unit.IsStunned && (r2Catch || canHarpoonPose))
+                    PlayVespaVoice(e, vv, VespaVoiceCatch, priority: r2Catch ? 1 : 0);
+                if (canHarpoonPose)
+                {
+                    // Snapshot live pose at the exact moment of arrival so short/mid-range and harmless catches blend with zero pop.
+                    bool fromRecall = hp.Mode == VespaHarpoonPoseMode.Recall;
+                    float entryGap = fromRecall ? Mathf.Clamp01(1f - hp.RecallProgress) : 1f;
+                    hp.CatchEntryPose = hp.HasLastPose ? hp.LastPose : VespaHarpoonPose.Neutral;
+                    hp.CatchBlendDuration = Mathf.Lerp(0.035f, 0.11f, entryGap);
+                    if (!fromRecall) hp.MoveBlend = overlayMode ? 1f : 0f;
+                    hp.Mode = VespaHarpoonPoseMode.Catch;
+                    hp.Elapsed = 0f;
+                    hp.CatchRemaining = VespaHarpoonCatchDuration;
+                    hp.CatchFxPending = casterVisible;
+                    if (!hp.HasFacing || overlayMode)
+                    {
+                        var fwd = casterRot * Vector3.forward;
+                        fwd.y = 0f;
+                        hp.Facing = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : Vector3.forward;
+                        hp.HasFacing = true;
+                    }
+                    if (!overlayMode || e.Clip == "lancer2_jump")
+                        e.ActionRemaining = 0f;
+                }
+                else if (casterVisible)
+                {
+                    var catchFwd = hp.HasFacing ? hp.Facing : (casterRot * Vector3.forward);
+                    var catchDir = catchFwd.sqrMagnitude > 1e-4f ? catchFwd.normalized : Vector3.forward;
+                    var catchRot = Quaternion.LookRotation(-catchDir, Vector3.up);
+                    SpawnVespaLinearSlash(unit, casterGround + Vector3.up * 1.46f - catchDir * 0.65f, catchRot, 8, 1.35f);
+                }
             }
-            else if (vv.HarpoonPoseMode != VespaHarpoonPoseMode.None)
+
+            bool harpoonPoseActing = false;
+            float poseDt = frameDt * unit.TimeScale;
+            float targetMoveBlend = overlayMode ? 1f : 0f;
+            float moveBlendStep = poseDt > 0f ? poseDt / 0.14f : 1f;
+            if (curHarpoonState == VespaHarpoonState.ReturningWithDamage && canHarpoonPose)
             {
-                vv.HarpoonPoseMode = VespaHarpoonPoseMode.None;
-                vv.HarpoonCatchRemaining = 0f;
-                vv.HarpoonPoseElapsed = 0f;
-                vv.HarpoonClenchFxSpawned = false;
+                if (hp.Mode != VespaHarpoonPoseMode.Recall)
+                {
+                    hp.Mode = VespaHarpoonPoseMode.Recall;
+                    hp.Elapsed = 0f;
+                    hp.RecallProgress = 0f;
+                    hp.MoveBlend = targetMoveBlend;
+                    hp.ClenchFxSpawned = false;
+                    hp.CatchFxPending = false;
+                    hp.HasLastPose = false;
+                }
+                else
+                {
+                    hp.Elapsed += poseDt;
+                    hp.MoveBlend = Mathf.MoveTowards(hp.MoveBlend, targetMoveBlend, moveBlendStep);
+                }
+
+                // Distance-adaptive normalized Recall progress (0..1): finishes all transitional frames cleanly at every range.
+                float totalEst = remFlightSec >= 0f ? Mathf.Max(0.14f, hp.Elapsed + remFlightSec) : 0.26f;
+                float targetP = Mathf.Clamp01(hp.Elapsed / totalEst);
+                float maxStep = poseDt / 0.13f;
+                float minStep = poseDt / 0.45f;
+                hp.RecallProgress = Mathf.Clamp01(Mathf.Max(
+                    hp.RecallProgress + minStep * 0.25f,
+                    Mathf.MoveTowards(hp.RecallProgress, targetP, maxStep)));
+
+                hp.CatchRemaining = 0f;
+                harpoonPoseActing = ApplyHarpoonPoseStandingOrOverlay(e, hp, unit.TimeScale, casterRot, poseDt, overlayMode);
+            }
+            else if (hp.Mode == VespaHarpoonPoseMode.Catch && canHarpoonPose && inHand && hp.CatchRemaining > 0f)
+            {
+                hp.Elapsed += poseDt;
+                hp.CatchRemaining -= poseDt;
+                hp.MoveBlend = Mathf.MoveTowards(hp.MoveBlend, targetMoveBlend, moveBlendStep);
+                harpoonPoseActing = ApplyHarpoonPoseStandingOrOverlay(e, hp, unit.TimeScale, casterRot, poseDt, overlayMode);
+            }
+            else if (hp.Mode != VespaHarpoonPoseMode.None)
+            {
+                hp.Reset(hideRig: true);
             }
 
             if (showWorldHarpoon && vespaHarpoonModel != null)
@@ -484,155 +490,226 @@ namespace Fbt.View
             return harpoonPoseActing;
         }
 
-        static void SyncVespaHarpoonPoseClip(Entry e)
+        static bool ApplyHarpoonPoseStandingOrOverlay(
+            Entry e, VespaHarpoonPoseState hp, float unitTimeScale, Quaternion casterRot, float poseDt, bool overlayMode)
+        {
+            if (!overlayMode)
+            {
+                e.ActionRemaining = 0f;
+                if (hp.HasFacing && e.Transform != null)
+                {
+                    var targetRot = Quaternion.LookRotation(hp.Facing, Vector3.up);
+                    float turnT = poseDt > 0f ? 1f - Mathf.Exp(-26f * poseDt) : 1f;
+                    e.Transform.rotation = Quaternion.Slerp(e.Transform.rotation, targetRot, turnT);
+                }
+                SyncVespaHarpoonPoseClip(e, unitTimeScale);
+                return true;
+            }
+            if (e.Clip == "lancer2_jump") e.ActionRemaining = 0f;
+            var fwd = casterRot * Vector3.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude > 1e-4f) { hp.Facing = fwd.normalized; hp.HasFacing = true; }
+            return false;
+        }
+
+        static void SyncVespaHarpoonPoseClip(Entry e, float unitTimeScale)
         {
             if (e.Animation == null) return;
             string resolved = ResolveClip(e.Animation, "lancer2_idle_true");
             if (resolved == null) return;
-            if (e.Clip != resolved || !e.Animation.IsPlaying(resolved))
-            {
-                e.Clip = resolved;
-                e.Animation.Play(resolved, PlayMode.StopAll);
-            }
             var st = e.Animation[resolved];
             if (st != null)
             {
-                st.wrapMode = WrapMode.ClampForever;
+                st.wrapMode = WrapMode.Loop;
                 st.speed = 0f;
                 st.time = 0f;
+            }
+            if (e.Clip != resolved || !e.Animation.IsPlaying(resolved))
+            {
+                float fade = !string.IsNullOrEmpty(e.Clip) ? ViewClock.ScaledCrossFade(0.08f, unitTimeScale) : 0f;
+                e.Clip = resolved;
+                if (fade > 0f) e.Animation.CrossFade(resolved, fade);
+                else e.Animation.Play(resolved, PlayMode.StopAll);
+            }
+            if (st != null)
                 e.Bodygroups?.ApplyAt(st.clip, 0f);
+        }
+
+        sealed class VespaHarpoonHandRig
+        {
+            public GameObject Root;
+            public Transform StarGlint;
+            public Transform EnergyRing;
+            public Transform[] Motes;
+            public bool Visible;
+        }
+
+        static Mesh harpoonHandRingMesh;
+
+        static void DisposeSharedHarpoonHandAssets()
+        {
+            if (harpoonHandRingMesh != null) { Destroy(harpoonHandRingMesh); harpoonHandRingMesh = null; }
+        }
+
+        static void HideVespaHarpoonHandRig(VespaHarpoonPoseState st)
+        {
+            if (st?.HandRig != null && st.HandRig.Visible)
+            {
+                st.HandRig.Visible = false;
+                if (st.HandRig.Root != null) st.HandRig.Root.SetActive(false);
             }
         }
 
-        static void ApplyVespaHarpoonReturnPose(VespaComboPoseRig r, VespaHarpoonPoseMode mode, float elapsed, float catchRemaining)
+        static void CleanupVespaHarpoonPose(VespaLoadoutView vv)
         {
-            if (r == null || r.Root == null || mode == VespaHarpoonPoseMode.None) return;
-            var rr = r.Root.rotation;
-            var fwd = rr * Vector3.forward; // +Z = toward enemy / incoming harpoon origin
-            var up = rr * Vector3.up;
-            var right = rr * Vector3.right;
-
-            if (mode == VespaHarpoonPoseMode.Recall)
+            if (vv?.HarpoonPose == null) return;
+            var rig = vv.HarpoonPose.HandRig;
+            if (rig != null)
             {
-                // Phase 1 (0..0.06s): raise left hand OPEN beside face ("Return to me.").
-                // Phase 2 (0.06..0.14s): sharp single FIST CLENCH trigger yanking the harpoon out of the enemy!
-                // Phase 3 (0.14..0.26s): smoothly pivot shoulder sideways (-76 deg) & sweep left arm behind (-Z) to receive.
-                float raiseT = Mathf.Clamp01(elapsed / 0.06f);
-                float raiseEase = 1f - (1f - raiseT) * (1f - raiseT);
-                float clenchT = Mathf.Clamp01((elapsed - 0.055f) / 0.055f);
-                float clenchEase = clenchT * clenchT * (3f - 2f * clenchT);
-                float prepT = Mathf.Clamp01((elapsed - 0.14f) / 0.12f);
-                float prepEase = prepT * prepT * (3f - 2f * prepT);
-
-                if (prepEase > 0.001f)
-                    RotateInRootSpace(r.Hips, r.Root, 0f, -76f * prepEase, 0f);
-
-                float torsoYaw = Mathf.Lerp(-6f - 4f * clenchEase, 0f, prepEase) * raiseEase;
-                float chestYaw = Mathf.Lerp(-8f - 4f * clenchEase, 0f, prepEase) * raiseEase;
-                float headYaw = Mathf.Lerp((14f + 8f * clenchEase) * raiseEase, 70f, prepEase);
-                RotateInRootSpace(r.Spine, r.Root, 0f, torsoYaw, 0f);
-                RotateInRootSpace(r.Chest, r.Root, (-2f - clenchEase) * (1f - prepEase) * raiseEase, chestYaw, 0f);
-                RotateInRootSpace(r.Head, r.Root, -2f * raiseEase, headYaw, 0f);
-
-                var openUpper = new Vector3(-0.62f, -0.08f, 0.78f).normalized;
-                var clenchUpper = new Vector3(-0.56f, -0.14f, 0.82f).normalized;
-                var backUpper = new Vector3(-0.08f, 0.04f, -0.99f).normalized;
-
-                var openLower = new Vector3(-0.26f, 0.80f, 0.54f).normalized;
-                var clenchLower = new Vector3(-0.16f, 0.88f, 0.45f).normalized;
-                var backLower = new Vector3(-0.03f, 0.02f, -0.998f).normalized;
-
-                var openHand = new Vector3(-0.18f, 0.86f, 0.47f).normalized;
-                var clenchHand = new Vector3(-0.10f, 0.90f, 0.42f).normalized;
-                var backHand = Vector3.back;
-
-                var uDir = Vector3.Slerp(Vector3.Slerp(openUpper, clenchUpper, clenchEase), backUpper, prepEase);
-                var lDir = Vector3.Slerp(Vector3.Slerp(openLower, clenchLower, clenchEase), backLower, prepEase);
-                var hDir = Vector3.Slerp(Vector3.Slerp(openHand, clenchHand, clenchEase), backHand, prepEase);
-
-                AimBoneUp(r.UpperArmL, rr * uDir, raiseEase);
-                AimBoneUp(r.LowerArmL, rr * lDir, raiseEase);
-                AimBoneUp(r.HandL, rr * hDir, raiseEase);
-                if (prepEase < 0.999f)
-                    RotateInRootSpace(r.HandL, r.Root, 0f, Mathf.Lerp(-35f, -25f, clenchEase) * (1f - prepEase) * raiseEase, 0f);
-
-                // Finger pose: open palm (+0.55) -> sharp tight fist clench (-0.35) on trigger!
-                // (In lancer2_idle_true hand.L starts semi-curled: +angle around hand.L.right opens palm, -angle curls into fist.)
-                float fistWeight = Mathf.Lerp(0.55f, -0.35f, clenchEase);
-                ApplyLeftHandFist(r, fistWeight);
-
-                BillowCoat(r, Mathf.Lerp(12f + 6f * clenchEase, 18f, prepEase) * raiseEase);
+                if (rig.Root != null) Destroy(rig.Root);
+                vv.HarpoonPose.HandRig = null;
             }
-            else if (mode == VespaHarpoonPoseMode.Catch)
-            {
-                // Sideways shoulder stance (-76 deg yaw): right shoulder toward enemy (+Z), head calmly glancing
-                // over right shoulder at enemy (+Z), left arm stretched straight horizontally BEHIND him (-Z)
-                // catching the flying harpoon mid-air with the blade pointing cleanly away along -Z!
-                float snap = Mathf.Clamp01(elapsed / 0.06f);
-                float snapEase = 1f - (1f - snap) * (1f - snap);
-                float holdFrac = Mathf.Clamp01(catchRemaining / VespaHarpoonCatchHoldDuration);
-
-                RotateInRootSpace(r.Hips, r.Root, 0f, -76f, 0f);
-                RotateInRootSpace(r.Head, r.Root, -2f, 70f, 0f);
-
-                var uDir = Vector3.Slerp(new Vector3(-0.35f, 0.06f, -0.93f).normalized, new Vector3(-0.08f, 0.04f, -0.99f).normalized, snapEase);
-                var lDir = Vector3.Slerp(new Vector3(-0.14f, 0.10f, -0.98f).normalized, new Vector3(-0.03f, 0.02f, -0.998f).normalized, snapEase);
-                AimBoneUp(r.UpperArmL, rr * uDir, 1f);
-                AimBoneUp(r.LowerArmL, rr * lDir, 1f);
-                AimBoneUp(r.HandL, -fwd, 1f);
-
-                // Tightly grip the harpoon shaft in left fist!
-                ApplyLeftHandFist(r, -0.32f);
-
-                if (r.Harpoon != null && r.HandL != null)
-                {
-                    // Harpoon flew along -Z (from enemy +Z past Vespa to behind him -Z): blade (+X) points straight along -Z!
-                    r.Harpoon.position = r.HandL.position + fwd * 0.14f - up * 0.025f;
-                    r.Harpoon.rotation = Quaternion.LookRotation(right, up);
-                }
-
-                float coatAngle = Mathf.Lerp(16f, 24f, holdFrac);
-                RotateInRootSpace(r.CoatL0, r.Root, coatAngle, 0f, -coatAngle * 0.6f);
-                RotateInRootSpace(r.CoatL1, r.Root, coatAngle * 0.5f, 0f, -coatAngle * 0.25f);
-                RotateInRootSpace(r.CoatR0, r.Root, coatAngle, 0f, coatAngle * 0.6f);
-                RotateInRootSpace(r.CoatR1, r.Root, coatAngle * 0.5f, 0f, coatAngle * 0.25f);
-            }
+            vv.HarpoonPose.Reset(hideRig: false);
         }
 
-        static void ApplyLeftHandFist(VespaComboPoseRig r, float openAmount)
+        static VespaHarpoonHandRig EnsureVespaHarpoonHandRig(Entry e, VespaHarpoonPoseState st)
         {
-            if (r?.HandL == null || Mathf.Abs(openAmount) < 0.01f) return;
-            // Verified on vespa.fbx: +angle around hand.L.right opens the semi-curled idle hand flat,
-            // while -angle curls fingers tightly inward into a closed fist.
-            var curlAxis = r.HandL.right;
-            if (r.LeftFingers != null)
+            if (st.HandRig != null) return st.HandRig;
+            if (e?.Transform == null || !EnsureRendSpaceAssets()) return null;
+            if (harpoonHandRingMesh == null)
+                harpoonHandRingMesh = BuildMangTorusMesh(1f, 0.09f, 24, 8);
+
+            var root = new GameObject("VespaHarpoonHandFx");
+            root.transform.SetParent(e.Transform, false);
+
+            var star = new GameObject("PalmStarGlint").transform;
+            star.SetParent(root.transform, false);
+            AddRendQuad(star, "Core", rendGlintMesh, rendHotMat, Quaternion.identity, Vector3.one);
+            AddRendQuad(star, "Halo", rendGlintMesh, rendGoldMat, Quaternion.Euler(0f, 0f, 45f), Vector3.one * 0.72f);
+
+            var ring = new GameObject("PalmEnergyRing").transform;
+            ring.SetParent(root.transform, false);
+            AddRendQuad(ring, "Torus", harpoonHandRingMesh, rendGoldMat, Quaternion.Euler(0f, 90f, 0f), Vector3.one);
+
+            var motes = new Transform[VespaHarpoonHandMoteCount];
+            for (int i = 0; i < VespaHarpoonHandMoteCount; i++)
             {
-                for (int i = 0; i < r.LeftFingers.Length; i++)
-                {
-                    var f = r.LeftFingers[i];
-                    if (f == null) continue;
-                    string n = f.name;
-                    float baseDeg = n.Contains("intermediate") ? 88f : (n.Contains("distal") ? 68f : 76f);
-                    f.rotation = Quaternion.AngleAxis(baseDeg * openAmount, curlAxis) * f.rotation;
-                }
+                var mote = new GameObject($"Spark_{i}").transform;
+                mote.SetParent(root.transform, false);
+                AddRendQuad(mote, "Glint", rendGlintMesh, (i % 2 == 0) ? rendHotMat : rendGoldMat, Quaternion.identity, Vector3.one);
+                motes[i] = mote;
             }
-            if (r.LeftThumb != null && openAmount < 0f)
-            {
-                var thumbAxis = r.HandL.forward;
-                for (int i = 0; i < r.LeftThumb.Length; i++)
-                {
-                    var t = r.LeftThumb[i];
-                    if (t != null) t.rotation = Quaternion.AngleAxis(-42f * openAmount, thumbAxis) * t.rotation;
-                }
-            }
+
+            root.SetActive(false);
+            st.HandRig = new VespaHarpoonHandRig { Root = root, StarGlint = star, EnergyRing = ring, Motes = motes };
+            return st.HandRig;
         }
 
-        static void AimBoneUp(Transform bone, Vector3 desiredWorldDir, float weight)
+        static void UpdateVespaHarpoonHandRig(Entry e, VespaHarpoonPoseState st, VespaComboPoseRig rig)
         {
-            if (bone == null || weight <= 0.001f || desiredWorldDir.sqrMagnitude < 1e-6f) return;
-            var delta = Quaternion.FromToRotation(bone.up, desiredWorldDir.normalized);
-            if (weight < 0.999f) delta = Quaternion.Slerp(Quaternion.identity, delta, weight);
-            bone.rotation = delta * bone.rotation;
+            var handRig = EnsureVespaHarpoonHandRig(e, st);
+            if (handRig == null || rig.HandL == null) return;
+
+            var cam = Camera.main;
+            var camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            var fwd = rig.Root.rotation * Vector3.forward;
+            Vector3 palmPos = rig.HandL.position + rig.HandL.up * 0.06f;
+
+            float starScale = 0f, ringRadius = 0f, moteRadius = 0f, moteScale = 0f;
+            float spinDeg = st.Elapsed * 220f;
+            Quaternion ringRot = Quaternion.LookRotation(fwd, Vector3.up);
+
+            if (st.Mode == VespaHarpoonPoseMode.Recall)
+            {
+                float p = st.RecallProgress;
+                if (p < VespaHarpoonClenchTriggerT)
+                {
+                    // Phase A: Summoning gather — golden star blooms & ring/motes converge inward into Vespa's open palm!
+                    float gather = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((p - 0.06f) / (VespaHarpoonClenchTriggerT - 0.06f)));
+                    starScale = Mathf.Lerp(0.06f, 0.36f, gather) * (0.90f + 0.14f * Mathf.Sin(st.Elapsed * 38f));
+                    ringRadius = Mathf.Lerp(0.32f, 0.09f, gather);
+                    moteRadius = Mathf.Lerp(0.38f, 0.07f, gather);
+                    moteScale = Mathf.Lerp(0.04f, 0.095f, gather);
+                    ringRot = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(0f, 0f, spinDeg);
+                }
+                else
+                {
+                    // Phase B: Sharp clench trigger flash -> expanding shock ring + lingering catch-ready golden ember.
+                    float burst = Mathf.Clamp01((p - VespaHarpoonClenchTriggerT) / 0.28f);
+                    float flash = Mathf.Pow(1f - burst, 1.8f);
+                    float readyPulse = 0.14f * (0.85f + 0.15f * Mathf.Sin(st.Elapsed * 32f));
+                    starScale = Mathf.Max(readyPulse, 0.56f * flash);
+                    ringRadius = burst < 0.98f ? Mathf.Lerp(0.08f, 0.44f, 1f - (1f - burst) * (1f - burst)) * (1f - burst * 0.85f) : 0f;
+                    moteRadius = Mathf.Lerp(0.06f, 0.42f, burst);
+                    moteScale = 0.105f * flash;
+                    ringRot = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(0f, 0f, -spinDeg * 1.4f);
+                }
+            }
+            else if (st.Mode == VespaHarpoonPoseMode.Catch)
+            {
+                // Phase C: Crisp catch shockwave flash right on HandL as harpoon locks into his fist, fading cleanly away.
+                float k = Mathf.Clamp01(st.Elapsed / 0.24f);
+                if (k < 0.99f)
+                {
+                    float decay = Mathf.Pow(1f - k, 2.0f);
+                    float expand = 1f - (1f - k) * (1f - k);
+                    starScale = 0.64f * decay;
+                    ringRadius = Mathf.Lerp(0.11f, 0.50f, expand) * (1f - k * 0.78f);
+                    moteRadius = Mathf.Lerp(0.08f, 0.46f, expand);
+                    moteScale = 0.11f * decay;
+                    ringRot = Quaternion.LookRotation(-fwd, Vector3.up) * Quaternion.Euler(0f, 0f, spinDeg * 1.6f);
+                }
+            }
+
+            if (starScale <= 0.01f && ringRadius <= 0.01f && moteScale <= 0.005f)
+            {
+                HideVespaHarpoonHandRig(st);
+                return;
+            }
+
+            if (!handRig.Visible) { handRig.Visible = true; handRig.Root.SetActive(true); }
+            handRig.Root.transform.SetPositionAndRotation(palmPos, Quaternion.identity);
+
+            if (handRig.StarGlint != null)
+            {
+                bool showStar = starScale > 0.01f;
+                if (handRig.StarGlint.gameObject.activeSelf != showStar) handRig.StarGlint.gameObject.SetActive(showStar);
+                if (showStar)
+                {
+                    handRig.StarGlint.rotation = camRot * Quaternion.Euler(0f, 0f, spinDeg * 0.45f);
+                    handRig.StarGlint.localScale = Vector3.one * starScale;
+                }
+            }
+            if (handRig.EnergyRing != null)
+            {
+                bool showRing = ringRadius > 0.01f;
+                if (handRig.EnergyRing.gameObject.activeSelf != showRing) handRig.EnergyRing.gameObject.SetActive(showRing);
+                if (showRing)
+                {
+                    handRig.EnergyRing.rotation = ringRot;
+                    handRig.EnergyRing.localScale = Vector3.one * ringRadius;
+                }
+            }
+            if (handRig.Motes != null)
+            {
+                bool showMotes = moteScale > 0.005f;
+                var basisRight = ringRot * Vector3.right;
+                var basisUp = ringRot * Vector3.up;
+                var basisFwd = ringRot * Vector3.forward;
+                for (int i = 0; i < handRig.Motes.Length; i++)
+                {
+                    var mote = handRig.Motes[i];
+                    if (mote == null) continue;
+                    if (mote.gameObject.activeSelf != showMotes) mote.gameObject.SetActive(showMotes);
+                    if (!showMotes) continue;
+
+                    float ang = (i * (Mathf.PI * 2f / VespaHarpoonHandMoteCount)) + st.Elapsed * 9.5f;
+                    float zJitter = Mathf.Sin(ang * 2f + i) * moteRadius * 0.25f;
+                    mote.position = palmPos + (basisRight * Mathf.Cos(ang) + basisUp * Mathf.Sin(ang)) * moteRadius + basisFwd * zJitter;
+                    mote.rotation = camRot * Quaternion.Euler(0f, 0f, spinDeg + i * 37f);
+                    mote.localScale = Vector3.one * (moteScale * (0.80f + 0.35f * ((i % 2 == 0) ? 1f : 0.7f)));
+                }
+            }
         }
 
         static void SyncVespaSpeedLine(VespaLoadoutView vv, Entry e, bool active, Vector3 worldPos)

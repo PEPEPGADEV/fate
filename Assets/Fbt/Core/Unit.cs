@@ -345,7 +345,7 @@ namespace Fbt.Core
             {
                 float v = BaseStrength;
                 foreach (var m in modifiers) v += m.StrengthBonus;
-                return v;
+                return Math.Max(0f, v);
             }
         }
         /// <summary>Dota base agility (hero attribute).</summary>
@@ -357,7 +357,7 @@ namespace Fbt.Core
             {
                 float agility = BaseAgility;
                 foreach (var m in modifiers) agility += m.AgilityBonus;
-                return agility;
+                return Math.Max(0f, agility);
             }
         }
         /// <summary>Intelligence with modifier bonuses; scales intelligence-based Master abilities (Kiritsugu, Rin).</summary>
@@ -367,7 +367,7 @@ namespace Fbt.Core
             {
                 float v = BaseIntelligence;
                 foreach (var m in modifiers) v += m.IntelligenceBonus;
-                return v;
+                return Math.Max(0f, v);
             }
         }
         /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
@@ -496,6 +496,48 @@ namespace Fbt.Core
                 foreach (var m in modifiers) pct += m.IncomingDamageReductionPercent;
                 return Math.Clamp(pct / 100f, 0f, 0.9f);
             }
+        }
+
+        public float IncomingDamageMultiplier
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.IncomingDamageAmpPercent;
+                return Math.Max(0f, 1f + pct / 100f);
+            }
+        }
+
+        public float Barrier
+        {
+            get
+            {
+                float total = 0f;
+                foreach (var m in modifiers) total += m.BarrierAmount;
+                return Math.Max(0f, total);
+            }
+        }
+
+        public float MaxBarrier
+        {
+            get
+            {
+                float total = 0f;
+                foreach (var m in modifiers) total += m.BarrierMaxAmount;
+                return Math.Max(0f, total);
+            }
+        }
+
+        internal float AbsorbBarrierDamage(float amount)
+        {
+            if (!(amount > 0f)) return 0f;
+            float remaining = amount;
+            for (int i = 0; i < modifiers.Count && remaining > 1e-4f; i++)
+            {
+                float absorbed = modifiers[i].AbsorbBarrier(remaining);
+                if (absorbed > 0f) remaining -= absorbed;
+            }
+            return amount - remaining;
         }
 
         public float ResourceGainMultiplier

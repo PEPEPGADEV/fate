@@ -14,10 +14,74 @@ MOBA HUD (`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`
 F10 dummy & hitboxes (`TrainingDummyState`, `GameNet.ShowHitboxes`), `.fbtmodel.json`/`.vmdl` FBX import
 (`VmdlModelImporter`), Source 2 `.vpcf` & classic WC3 `.mdx` VFX (`VfxPlayer`, `MdxInstance`, `Wc3RibbonStrip.cs`,
 `Wc3MdxImporter`), Windows delta launcher (`ReleasePublisherWindow`, `Tools/Launcher/publish-release.ps1`),
-and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`: 864/864 green).
+and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-02)
 
+- **Vespa Crabro** T skill **Cautious Movement** (`VespaGuard.cs`, `VespaGuardRecast`, `ParryKind.ReflectProjectiles`,
+  `SimulationCombat.cs`, `SimulationDash.cs`, `SimulationProjectile.cs`, `VespaD.cs`, `VespaTalents.cs`,
+  `Loadouts.cs`, `vespa_abilities.kv.txt`, `UnitViews.VespaGuardPose.cs`, `AbilityVisuals.Vespa.cs`,
+  `HudModifiers.cs`, `TalentVisuals.Vespa.cs`, `CodexCatalog.cs`, `vespa_guard.png`, `vespa_hex_shield.mdx.bytes`,
+  `vespa_hex_wall.png`, `vespa_hex_glow.png`, `VespaTalentTests`, `VespaGuardPresentationTests`): unlocked by
+  `VespaTalents.CautiousMovement` (slot T hidden until learned); `0` s castpoint, `20` s cooldown; up to `3` s
+  defensive stance with a `180°` frontal LVL 3 shield (dynamically upgraded to LVL 4 via `ShinModifier`) that
+  reflects projectiles and blocks attacks/dashes; blocked and reflected damage feeds `VespaD` Shin charge without
+  draining active Shin; Recast T cancels the stance and leaps `600` units backward over terrain
+  (`DashTerrainMode.PassThroughAndSettle`, `VespaGuard.BackstepJumpHeight`; no backstep if pierced, stunned,
+  or expired); includes procedural sideways Limbus-style guard pose (gripping sheathed katana in scabbard
+  with harpoon stowed on back) and 180° frontal yellow-black geodesic dome shield VFX.
+- **Vespa Crabro** talent system & relic rework (`VespaTalents.cs`, `VespaModifiers.cs`, `Talents.cs`,
+  `TalentCatalog.VespaTree`, `VespaD.cs`, `Vespa.cs`, `VespaET.cs`, `VespaF.cs`, `VespaCombo.cs`,
+  `SimulationMatch.cs`, `SimulationCombat.cs`, `SimulationItems.cs`, `Unit.cs`, `Modifier.cs`,
+  `TalentVisuals.Vespa.cs`, `AbilityVisuals.Vespa.cs`, `HudModifiers.Vespa.cs`, `FogOfWarView.cs`,
+  `HudChrome.cs`, `UnitBars.cs`, `HeroPanel.cs`, `CodexCatalog.cs`, `ItemVisuals.cs`,
+  `vespa_tremor_reverb.png`, `vespa_tremor_entangled.png`, `VespaTalentTests`): reworked `ItemId.VespaRelic` to unlock `VespaCombo`
+  and grant `+1` Yellow / `+1` Red talent currency with no other passive bonuses; lifted wing-level
+  Yellow mutual exclusion on `TalentCatalog.VespaTree` (allowing both Yellow talents of one wing);
+  implemented 4 Yellow talents (`VespaTalents.Beesting` with `9` s `VespaBleedModifier`,
+  `VespaTalents.Waspsting` with **Tremor - Reverb** `+2%` damage amp via `Unit.IncomingDamageMultiplier`
+  and independent stacking `TremorReverbDebuffModifier`, combined as **Amplitude Entanglement** when both are learned, `VespaTalents.MaximizeSpeed` with `VespaF`
+  free pathing and once-per-damaging-skill `-1` s `VespaF` CD reduction, and `VespaTalents.CautiousMovement`
+  placeholder) and 8 White talents (`VespaTalents.MangMastery` `+10`/`+20` AGI after zeroing baseline
+  Mang AGI, `VespaTalents.ShinMastery` `+10%` DR / `+30` MS, `VespaTalents.HigherSpeedMovement` raising
+  `VespaW` from new baseline `3` to `4` charges, `VespaTalents.HarpoonOfReverberation`, `VespaTalents.Relic`,
+  `VespaTalents.ProtectionOfHeart` `20%` MaxHealth `Unit.Barrier` on `ShinModifier` with HUD shield overlay,
+  `VespaTalents.PerfectAttunement` impaled true-sight reveal via `Simulation.HasTeamTargetReveal` & `FogOfWarView`,
+  and `VespaTalents.Instinct` Shin stun cleanse / same-tick stun guard).
+- Ground dashes pass through small obstacles while stopping at buildings & cliffs (`MapNavGrid.Dash.cs`,
+  `MapNavGrid.NavDashPassable`, `MapNavGrid.TraceDashSegment`, `MapNavGrid.SettleDashPosition`,
+  `SimulationDash.cs`, `Modifier.cs`, `UnitViews.Vespa.cs`, `FuyukiNavBaker`, `fuyuki.nav.bytes`,
+  `DashSmallObstacleTests`): baked `MapNavGrid.NavDashPassable` for small street props (`vending_machines`,
+  `jp_cars`, `o_harincity_*` poles/signs, central bridge flowerbeds, park/courtyard/quay benches,
+  lanterns, planters, school/graveyard props) plus automatic small-island
+  classification (standalone trees, tiny pillars/curb specks) with full `MapNavGrid.MaxStepHeight`
+  cliff protection; ground dashes (including Vespa Q/Q2/E2/W and matching Vespa dash VFX) fly cleanly
+  through small objects and settle out via `MapNavGrid.SettleDashPosition` if ending inside one, while
+  houses/buildings, retaining walls, cliffs, and map borders remain solid.
+- **Vespa Crabro** emblem talent tree & per-wing/capstone mutual exclusion (`Talents.cs`,
+  `TalentNodeDef.ExclusiveGroup`, `TalentCatalog.VespaTree`, `TalentCatalog.IsExcluded`,
+  `TalentCatalog.TryGetExcludedBy`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentTreePanel`,
+  `GameHud.uss`, `TalentTests`, `TalentPresentationTests`): removed prerequisite chains so any
+  non-excluded talent unlocks directly with matching tier currency while enforcing mutual exclusion
+  across both `TalentCatalog.DefaultTree` and `TalentCatalog.VespaTree` (at most 1 Yellow per
+  left/right wing pair and 1 Red total, with `state-excluded` visual lockout and reset refund),
+  extracted `TalentVisual` into hero-extensible partials (`TalentVisuals.cs` + `TalentVisuals.Vespa.cs`)
+  keeping `TalentTreePanel.cs` hero-agnostic, and rendered Vespa's hornet crest emblem procedurally in
+  `Painter2D` as 14 directly hoverable/clickable logo objects (4 faceted wings, 6 frame segments, 2
+  glowing eyes, 2 crimson-gold split stinger blades via `TalentVisual.HitTestCustomStage`) with tiny
+  minimal marker pins (`.emblem-pins`) and post-factum energy conduits that ignite between unlocked nodes.
+- **Vespa Crabro** R2 (`VespaTReturn`) smooth multi-keyframe animation & in-hand VFX
+  (`UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.Vespa.cs`,
+  `UnitViews.VespaCombo.cs`, `UnitViews.cs`, `VespaPresentationTests`): expanded the 3 standing
+  R2 poses into 7 Recall + 8 Catch/Recovery keyposes evaluated via monotone cubic Hermite (PCHIP)
+  splines (elbow-lead lift, open palm, fist clench yank, wide leftward arm sweep without torso
+  clipping, sideways pivot, impact recoil, iconic rear-catch hold, shaft-anchored behind-back stow,
+  and smooth unwind back to idle with `Animation.CrossFade`), enabled across idle, running/sprint,
+  auto-attacks, and harmless returns whenever Vespa is not busy with skills
+  (`UnitViews.CanPlayVespaHarpoonPose`, smooth upper-body overlay preserving live walk/sprint legs
+  and head gaze), added distance-adaptive recall timing + seamless early-catch
+  pose handoff (`UnitViews.BlendVespaHarpoonCatchEntry`), and moved the in-hand golden palm glint,
+  converging/expanding energy ring, 6 sparks, and clench/catch flashes into post-pose `LateUpdate`.
 - Narrowed project test policy (`AGENTS.md`, `.agents/rules/tests.md`, `.agents/skills/handoff/SKILL.md`,
   `docs/DECISIONS.md`, `README.md`): write new EditMode tests only for critical logic (netcode/snapshot
   sync, prediction, core combat/tick-order invariants, `MapNavGrid`/FoW geometry, complex multi-phase
@@ -128,7 +192,6 @@ Nothing.
 
 ## Open threads, in order
 
-1. Play Mode & MPPM visual/feel check: Vespa G **Rend Space** combo (global sound, fog reveal, harpoon overshoot/catch, poses, screen shear, 3D decapitation on kill/dummy), unified Ikki sword & F-hand ribbons + restored Fuyuki shadows, Kiritsugu bullet vs Zenitsu dash + clash/pierce callouts, `GameNet.RequestReturnToDraft` & QuickPlay 1v1 join, Fog of War, and first NeoDex FBX hero import.
-2. Polish **Vespa R2** (`VespaTReturn`, `UnitViews.VespaHarpoon.cs`): finish the in-hand particle effect on R2 and add more animation frames/keyposes for the harpoon return animation.
-3. Replace/rework **Vespa F** (`VespaF` — Lightning Fast) VFX visuals (placeholder recolored WC3 effects need visual overhaul).
-4. Port next hero (Nanaya) or remaining Ikki book particles when requested; tune 1280×720 HUD spacing if needed.
+1. Play Mode & MPPM visual/feel check: Vespa Crabro talents & relic currency grant (both Yellows in a wing, `vespa_tremor_reverb.png` icon, `VespaTalents.ProtectionOfHeart` barrier overlay on `UnitBars`/`HeroPanel`, `VespaTalents.PerfectAttunement` fog/invis reveal, `VespaTalents.Instinct` stun cleanse), Vespa R2 (`VespaTReturn`) smooth multi-keyframe recall/catch/recovery animation & in-hand golden palm FX (across close, mid, and max range), Vespa G **Rend Space** combo (global sound, fog reveal, harpoon overshoot/catch, poses, screen shear, 3D decapitation on kill/dummy), unified Ikki sword & F-hand ribbons + restored Fuyuki shadows, Kiritsugu bullet vs Zenitsu dash + clash/pierce callouts, `GameNet.RequestReturnToDraft` & QuickPlay 1v1 join, Fog of War, and first NeoDex FBX hero import.
+2. Replace/rework **Vespa F** (`VespaF` — Lightning Fast) VFX visuals (placeholder recolored WC3 effects need visual overhaul).
+3. Port next hero (Nanaya) or remaining Ikki book particles when requested; tune 1280×720 HUD spacing if needed.

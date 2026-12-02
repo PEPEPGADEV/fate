@@ -98,6 +98,9 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             float dealt = sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
@@ -253,7 +256,8 @@ namespace Fbt.Core
 
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
             var seen = sim.SeenPosition(caster, victim);
-            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), faceDir, caster.Position, canParry: false, out _, seen);
+            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), faceDir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, caster.Agility * DamageMultiplier, magical: true));
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * DamageMultiplier);
@@ -364,7 +368,8 @@ namespace Fbt.Core
             if (Vector2.Distance(caster.Position, seen) > LeashRange) return;
             var strikeDir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
             Simulation.Face(caster, strikeDir, instant: true);
-            var defense = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen);
+            var defense = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, caster.Agility * DamageMultiplier, magical: true));
             if (defense == DefenseResult.Blocked || defense == DefenseResult.Parried) return;
             sim.ApplyMagicalDamage(caster, victim, caster.Agility * DamageMultiplier);
             if (victim.IsAlive)
@@ -462,6 +467,9 @@ namespace Fbt.Core
             caster.Knockback = null;
             sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
         }
+
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -660,7 +668,8 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, victim);
                 var strikeDir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
                 Simulation.Face(caster, strikeDir, instant: true);
-                var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen);
+                var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
+                    blockedDamage: sim.EstimateHitDamage(caster, victim, caster.Agility * StrikeDamageMultiplier, magical: true));
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * StrikeDamageMultiplier);

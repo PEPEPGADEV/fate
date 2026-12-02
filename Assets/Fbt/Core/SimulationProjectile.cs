@@ -405,8 +405,17 @@ namespace Fbt.Core
                     || (!p.Params.DirectOnly && target.IsDirectOnly)) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * Progress(at);
-                var result = ResolveDefense(target, p.Params.Level, p.Direction, contact, canParry: true, out var normal, at);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at);
                 if (p.PendingEnd != null) break;
+                if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
+                {
+                    float blockedDmg = 0f;
+                    if (p.SourceItem != ItemId.None)
+                        blockedDmg = EstimateItemProjectileHitDamage(source, p, target);
+                    else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                        blockedDmg = source.abilities[p.AbilityIndex].EstimateProjectileHitDamage(this, source, p, target);
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried);
+                }
                 if (result == DefenseResult.Parried)
                 {
                     p.Position = contact;

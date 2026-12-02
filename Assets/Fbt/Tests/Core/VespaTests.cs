@@ -68,7 +68,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f, v.MagicResistance, 1e-4f);
 
             var slots = Loadouts.Slots(Loadouts.Vespa);
-            CollectionAssert.AreEqual(new[] { 0, 2, 3, 6, 5, 8, -1, 9 }, slots.ToArray());
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, 6, 5, 8, 10, 9 }, slots.ToArray());
             Assert.IsInstanceOf<VespaQ>(v.Abilities[0]);
             Assert.IsInstanceOf<VespaQRecast>(v.Abilities[1]);
             Assert.IsInstanceOf<VespaW>(v.Abilities[2]);
@@ -79,6 +79,9 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<VespaTReturn>(v.Abilities[7]);
             Assert.IsInstanceOf<VespaF>(v.Abilities[8]);
             Assert.IsInstanceOf<VespaCombo>(v.Abilities[9]);
+            Assert.IsInstanceOf<VespaGuard>(v.Abilities[10]);
+            Assert.IsInstanceOf<VespaGuardRecast>(v.Abilities[11]);
+            Assert.IsFalse(sim.IsSlotVisible(v, 10), "T slot (VespaGuard) stays hidden until Cautious Movement talent is learned.");
         }
 
         [Test]
@@ -154,12 +157,12 @@ namespace Fbt.Core.Tests
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = Dummy(1, 450f, 0f);
             var w = (VespaW)v.Abilities[2];
-            Assert.AreEqual((4, 4), w.SlotCounter(v));
+            Assert.AreEqual((3, 3), w.SlotCounter(v));
 
             // Cast W toward x=500 -> clamps to 375 over 0.3s, LVL 1 shield active during dash.
             Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(500f, 0f))));
             Assert.IsNotNull(v.Dash);
-            Assert.AreEqual((3, 4), w.SlotCounter(v));
+            Assert.AreEqual((2, 3), w.SlotCounter(v));
             Assert.AreEqual(0.5f, w.CooldownRemaining, 1e-3f);
             var shield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
             Assert.IsNotNull(shield);
@@ -183,8 +186,8 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(enemy.IsStunned, "W does not stun/root");
             Assert.AreEqual(0f, v.LockRemaining, 1e-5f);
 
-            // Drain remaining 3 charges respecting 0.5s cast cooldown and verify charge restore over 4s.
-            for (int c = 0; c < 3; c++)
+            // Drain remaining 2 charges respecting 0.5s cast cooldown and verify charge restore over 4s.
+            for (int c = 0; c < 2; c++)
             {
                 Run(0.55);
                 Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(100f, 0f))));
@@ -590,7 +593,7 @@ namespace Fbt.Core.Tests
             var mv = mirror.GetUnit(0);
             var me = mirror.GetUnit(1);
             Assert.IsTrue(((VespaQ)mv.Abilities[0]).RecastOpen);
-            Assert.AreEqual(3, VespaW.Of(mv).Charges);
+            Assert.AreEqual(2, VespaW.Of(mv).Charges);
             Assert.AreEqual(1, VespaE.Of(mv).HarpoonStacks);
             Assert.AreEqual(1, YellowHarpoonModifier.Of(mv)?.Stacks);
             Assert.AreEqual(4, TremorModifier.Of(me)?.Stacks);
@@ -919,7 +922,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.IsNull(ShinModifier.Of(v));
 
-            // Reaching 1000 activates Shin (+10% DR, +50 MS, +1 W/E2 shield LVL) + 1st Mang (+10 AGI, +1 all skill LVLs).
+            // Reaching 1000 activates Shin (+10% DR, +50 MS, +1 W/E2 shield LVL) + 1st Mang (+1 all skill LVLs; 0 baseline AGI without Mang mastery).
             sim.ApplyDamage(v, enemy, 300f); // clamps at 1000 -> ShinActive
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
@@ -927,7 +930,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ResourceBarStyle.ShinActive, bar.Style);
             Assert.IsNotNull(ShinModifier.Of(v));
             Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
-            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
             Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 2
@@ -972,13 +975,13 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(ShinModifier.Of(mirror.GetUnit(0)));
             Assert.AreEqual(d.ShinCharge, VespaD.Of(mirror.GetUnit(0)).ShinCharge, 1e-3f);
 
-            // Draining Shin bar to 0 removes Shin and grants 2nd Mang (+20 AGI, +2 all LVLs, base speed restored).
+            // Draining Shin bar to 0 removes Shin and grants 2nd Mang (+2 all LVLs, 0 baseline AGI, base speed restored).
             sim.ApplyDamage(enemy, v, 700f); // 630 taken >= remaining 500 -> reaches 0
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
             Assert.AreEqual(0f, d.ShinCharge, 1e-3f);
             Assert.IsNull(ShinModifier.Of(v));
             Assert.AreEqual(2, MangModifier.Of(v)?.Stacks);
-            Assert.AreEqual(baseAgi + 20f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0f, v.IncomingDamageReduction, 1e-4f);
             Assert.AreEqual(3, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 3
@@ -1012,7 +1015,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
             Assert.IsNotNull(ShinModifier.Of(v), "Shin must activate immediately when 2nd Mang drops out of combat");
             Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
-            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
             Assert.AreEqual(2, w.EffectiveDefenseLevel(v));

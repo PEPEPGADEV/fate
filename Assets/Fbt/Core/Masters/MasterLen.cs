@@ -207,6 +207,16 @@ namespace Fbt.Core
             if (caster.Dash == null) MasterCore.ReturnToHolding(sim, caster);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (Stage != LenDashStage.CatDash || FirstHit) return 0f;
+            var dream = LenDream.Of(caster);
+            var hero = sim.GetHero(caster);
+            return dream != null && hero != null
+                ? sim.EstimateHitDamage(hero, target, hero.Agility * dream.DashAgiMultiplier, magical: true)
+                : 0f;
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Stage != LenDashStage.CatDash || FirstHit) return;
@@ -362,6 +372,15 @@ namespace Fbt.Core
                 TargetUnitId = -1,
             };
             return sim.LaunchProjectile(master, this, Direction, 0f, 99999f, TrapLifetime, p, origin: position);
+        }
+
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            var dream = LenDream.Of(source);
+            var hero = sim.GetHero(source);
+            return dream != null && hero != null
+                ? sim.EstimateHitDamage(hero, target, hero.Agility * dream.CloneAgiMultiplier, magical: true)
+                : 0f;
         }
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)

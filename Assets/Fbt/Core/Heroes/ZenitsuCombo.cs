@@ -483,6 +483,9 @@ namespace Fbt.Core
         }
         internal override bool IsDirectOnlyActive(Unit caster) =>
             caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this;
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             float raw = caster.Agility * DamageMultiplier;

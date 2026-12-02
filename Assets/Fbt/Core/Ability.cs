@@ -128,6 +128,21 @@ namespace Fbt.Core
         /// <summary>A knockback started by this ability hit impassable terrain.</summary>
         protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) { }
 
+        /// <summary>A defense this ability gave its caster was pierced and broken by a higher-LVL attack.</summary>
+        protected internal virtual void OnDefensePierced(Simulation sim, Unit caster) { }
+
+        /// <summary>A defense this ability gave its caster was dispelled or ended externally.</summary>
+        protected internal virtual void OnDefenseEnded(Simulation sim, Unit caster) { }
+
+        /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
+        protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
+
+        /// <summary>Estimated damage a dash hit from this ability would deal to <paramref name="target"/> (used when blocked/parried by a shield).</summary>
+        protected internal virtual float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) => 0f;
+
+        /// <summary>Estimated damage a projectile hit from this ability would deal to <paramref name="target"/> (used when blocked/reflected by a shield).</summary>
+        protected internal virtual float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) => 0f;
+
         /// <summary>True when this ability has non-default state that must travel in snapshots.</summary>
         internal virtual bool HasSnapshotState => false;
         internal virtual void WriteState(System.IO.BinaryWriter w) { }
@@ -159,6 +174,7 @@ namespace Fbt.Core
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
         internal virtual bool RevealsOwnerToEnemiesActive(Unit caster) => false;
+        internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target) => false;
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
@@ -208,6 +224,7 @@ namespace Fbt.Core
         public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
         public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
         public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;
+        internal virtual bool IsHiddenSlot(Unit caster) => false;
         public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Simulation.CanAct(caster) && IsReady && CanCast(sim, caster);

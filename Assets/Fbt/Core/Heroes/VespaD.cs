@@ -28,13 +28,28 @@ namespace Fbt.Core
         public float ShinDamageReductionPercent { get; private set; } = 10f;
         public float ShinMoveSpeedBonus { get; private set; } = 50f;
         public int ShinShieldLevelBonus { get; private set; } = 1;
-        public float MangAgilityPerStack { get; private set; } = 10f;
+        public float MangAgilityPerStack { get; private set; } = 0f;
         public float DualMangOutOfCombatTime { get; private set; } = 8f;
+        public float MangMasteryFirstAgi { get; private set; } = VespaTalents.MangMasteryFirstStackAgi;
+        public float MangMasterySecondAgi { get; private set; } = VespaTalents.MangMasterySecondStackAgi;
+        public float ShinMasteryDrBonus { get; private set; } = VespaTalents.ShinMasteryBonusDrPercent;
+        public float ShinMasteryMsBonus { get; private set; } = VespaTalents.ShinMasteryBonusMoveSpeed;
+        public float ShinBarrierMaxHpPercent { get; private set; } = VespaTalents.ProtectionOfHeartBarrierPercent;
+        public float BleedDuration { get; private set; } = 9f;
+        public int BleedMaxStacks { get; private set; } = 10;
+        public float BleedAgiMultiplier { get; private set; } = 0.2f;
+        public int BleedStackDecay { get; private set; } = 2;
+        public float BleedTremorBurstRatio { get; private set; } = 0.5f;
+        public float WaspstingDamageAmpPerStack { get; private set; } = VespaTalents.WaspstingDamageAmpPerStack;
+        public float WaspstingStatReductionPerStack { get; private set; } = VespaTalents.WaspstingStatReductionPerStack;
+        public float WaspstingStatDebuffDuration { get; private set; } = VespaTalents.WaspstingStatDebuffDuration;
 
         public VespaShinPhase ShinPhase { get; private set; } = VespaShinPhase.Charging;
         public float ShinCharge { get; private set; }
         public int MangStacks { get; private set; }
         public float OutOfCombatTime { get; private set; }
+        public bool ShinBarrierGranted { get; private set; }
+        public long LastShinActivateTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public int LastBurstTargetId { get; private set; } = -1;
 
@@ -75,17 +90,49 @@ namespace Fbt.Core
                 ShinDamageReductionPercent = Math.Clamp(Kv1.Float(values, "shin_damage_reduction_pct", 10f), 0f, 90f),
                 ShinMoveSpeedBonus = Math.Max(0f, Kv1.Float(values, "shin_move_speed_bonus", 50f)),
                 ShinShieldLevelBonus = Math.Max(0, (int)Kv1.Float(values, "shin_shield_level_bonus", 1f)),
-                MangAgilityPerStack = Math.Max(0f, Kv1.Float(values, "mang_agility_per_stack", 10f)),
+                MangAgilityPerStack = Math.Max(0f, Kv1.Float(values, "mang_agility_per_stack", 0f)),
                 DualMangOutOfCombatTime = Math.Max(0.1f, Kv1.Float(values, "dual_mang_out_of_combat_time", 8f)),
+                MangMasteryFirstAgi = Math.Max(0f, Kv1.Float(values, "mang_mastery_agility_1", VespaTalents.MangMasteryFirstStackAgi)),
+                MangMasterySecondAgi = Math.Max(0f, Kv1.Float(values, "mang_mastery_agility_2", VespaTalents.MangMasterySecondStackAgi)),
+                ShinMasteryDrBonus = Math.Clamp(Kv1.Float(values, "shin_mastery_damage_reduction_pct", VespaTalents.ShinMasteryBonusDrPercent), 0f, 90f),
+                ShinMasteryMsBonus = Math.Max(0f, Kv1.Float(values, "shin_mastery_move_speed_bonus", VespaTalents.ShinMasteryBonusMoveSpeed)),
+                ShinBarrierMaxHpPercent = Math.Clamp(Kv1.Float(values, "shin_barrier_max_hp_pct", VespaTalents.ProtectionOfHeartBarrierPercent), 0f, 100f),
+                BleedDuration = Math.Max(0.1f, Kv1.Float(values, "bleed_duration", 9f)),
+                BleedMaxStacks = Math.Max(1, (int)Kv1.Float(values, "bleed_max_stacks", 10f)),
+                BleedAgiMultiplier = Math.Max(0f, Kv1.Float(values, "bleed_agi_multiplier", 0.2f)),
+                BleedStackDecay = Math.Max(1, (int)Kv1.Float(values, "bleed_stack_decay", 2f)),
+                BleedTremorBurstRatio = Math.Clamp(Kv1.Float(values, "bleed_tremor_burst_ratio", 0.5f), 0f, 5f),
+                WaspstingDamageAmpPerStack = Math.Clamp(Kv1.Float(values, "waspsting_damage_amp_per_stack", VespaTalents.WaspstingDamageAmpPerStack), 0f, 50f),
+                WaspstingStatReductionPerStack = Math.Clamp(Kv1.Float(values, "waspsting_stat_reduction_per_stack", VespaTalents.WaspstingStatReductionPerStack), 0f, 50f),
+                WaspstingStatDebuffDuration = Math.Max(0.1f, Kv1.Float(values, "waspsting_stat_debuff_duration", VespaTalents.WaspstingStatDebuffDuration)),
             };
         }
 
-        void EnterShinActive()
+        internal static bool ShouldBlockSameTickStun(Simulation sim, Unit target) =>
+            sim != null && VespaTalents.HasInstinct(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
+
+        static void CleanseDispellableStuns(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+            {
+                var m = caster.modifiers[i];
+                if (!m.Stuns || !m.CanDispel(strong: false, buffs: false, debuffs: true)) continue;
+                caster.modifiers.RemoveAt(i);
+                m.OnDispelled(sim, caster);
+            }
+        }
+
+        void EnterShinActive(Simulation sim, Unit caster)
         {
             ShinPhase = VespaShinPhase.ShinActive;
             ShinCharge = ShinMax;
             if (MangStacks < 1) MangStacks = 1;
             OutOfCombatTime = 0f;
+            ShinBarrierGranted = false;
+            LastShinActivateTick = sim?.Tick ?? -1;
+            if (VespaTalents.HasInstinct(caster))
+                CleanseDispellableStuns(sim, caster);
         }
 
         void EnterDualMang()
@@ -94,7 +141,10 @@ namespace Fbt.Core
             ShinCharge = 0f;
             MangStacks = 2;
             OutOfCombatTime = 0f;
+            ShinBarrierGranted = false;
         }
+
+        internal void SyncTalents(Simulation sim, Unit caster) => SyncShinAndMangModifiers(sim, caster);
 
         void SyncShinAndMangModifiers(Simulation sim, Unit caster)
         {
@@ -104,24 +154,47 @@ namespace Fbt.Core
             if (!wantShin)
             {
                 if (shin != null) caster.modifiers.Remove(shin);
-            }
-            else if (shin != null)
-            {
-                shin.DamageReductionPercent = ShinDamageReductionPercent;
-                shin.MoveSpeedFlatBonus = ShinMoveSpeedBonus;
-                shin.ShieldLevelBonus = ShinShieldLevelBonus;
+                ShinBarrierGranted = false;
             }
             else
             {
-                caster.modifiers.Add(new ShinModifier
+                float effDr = Math.Clamp(ShinDamageReductionPercent + (VespaTalents.HasShinMastery(caster) ? ShinMasteryDrBonus : 0f), 0f, 90f);
+                float effMs = ShinMoveSpeedBonus + (VespaTalents.HasShinMastery(caster) ? ShinMasteryMsBonus : 0f);
+                bool hasBarrierTalent = VespaTalents.HasProtectionOfHeart(caster);
+                if (shin != null)
                 {
-                    Parent = caster,
-                    Caster = caster,
-                    Remaining = 1f,
-                    DamageReductionPercent = ShinDamageReductionPercent,
-                    MoveSpeedFlatBonus = ShinMoveSpeedBonus,
-                    ShieldLevelBonus = ShinShieldLevelBonus,
-                });
+                    shin.DamageReductionPercent = effDr;
+                    shin.MoveSpeedFlatBonus = effMs;
+                    shin.ShieldLevelBonus = ShinShieldLevelBonus;
+                    if (hasBarrierTalent && !ShinBarrierGranted)
+                    {
+                        float barrier = Math.Max(0f, caster.MaxHealth * (ShinBarrierMaxHpPercent / 100f));
+                        shin.Barrier = barrier;
+                        shin.BarrierMax = barrier;
+                        ShinBarrierGranted = true;
+                    }
+                    else if (!hasBarrierTalent && (shin.Barrier > 0f || shin.BarrierMax > 0f))
+                    {
+                        shin.Barrier = 0f;
+                        shin.BarrierMax = 0f;
+                    }
+                }
+                else
+                {
+                    float barrier = hasBarrierTalent ? Math.Max(0f, caster.MaxHealth * (ShinBarrierMaxHpPercent / 100f)) : 0f;
+                    if (hasBarrierTalent) ShinBarrierGranted = true;
+                    caster.modifiers.Add(new ShinModifier
+                    {
+                        Parent = caster,
+                        Caster = caster,
+                        Remaining = 1f,
+                        DamageReductionPercent = effDr,
+                        MoveSpeedFlatBonus = effMs,
+                        ShieldLevelBonus = ShinShieldLevelBonus,
+                        Barrier = barrier,
+                        BarrierMax = barrier,
+                    });
+                }
             }
 
             int wantMang = caster.IsAlive ? Math.Clamp(MangStacks, 0, 2) : 0;
@@ -130,21 +203,27 @@ namespace Fbt.Core
             {
                 if (mang != null) caster.modifiers.Remove(mang);
             }
-            else if (mang != null)
-            {
-                mang.Stacks = wantMang;
-                mang.AgilityPerStack = MangAgilityPerStack;
-            }
             else
             {
-                caster.modifiers.Add(new MangModifier
+                float agiBonus = VespaTalents.HasMangMastery(caster)
+                    ? (wantMang >= 2 ? MangMasterySecondAgi : MangMasteryFirstAgi)
+                    : wantMang * MangAgilityPerStack;
+                if (mang != null)
                 {
-                    Parent = caster,
-                    Caster = caster,
-                    Remaining = 1f,
-                    Stacks = wantMang,
-                    AgilityPerStack = MangAgilityPerStack,
-                });
+                    mang.Stacks = wantMang;
+                    mang.AgilityBonusAmount = agiBonus;
+                }
+                else
+                {
+                    caster.modifiers.Add(new MangModifier
+                    {
+                        Parent = caster,
+                        Caster = caster,
+                        Remaining = 1f,
+                        Stacks = wantMang,
+                        AgilityBonusAmount = agiBonus,
+                    });
+                }
             }
         }
 
@@ -154,6 +233,8 @@ namespace Fbt.Core
             ShinCharge = 0f;
             MangStacks = 0;
             OutOfCombatTime = 0f;
+            ShinBarrierGranted = false;
+            LastShinActivateTick = -1;
             SyncShinAndMangModifiers(sim, caster);
         }
 
@@ -191,7 +272,7 @@ namespace Fbt.Core
                 });
             }
 
-            if (caster.HasItem(ItemId.VespaRelic))
+            if (VespaTalents.HasBeesting(caster))
                 ApplyBleed(sim, caster, target, stacks);
         }
 
@@ -200,10 +281,11 @@ namespace Fbt.Core
             if (!sim.IsAuthority || stacks <= 0 || caster == null || !sim.CanHitEnemy(caster, target, isDirect: true))
                 return;
 
-            float duration = ItemCatalog.VespaRelicBleedDuration;
-            int maxStacks = ItemCatalog.VespaRelicBleedMaxStacks;
-            float agiMult = ItemCatalog.VespaRelicBleedAgiMultiplier;
-            int stackDecay = ItemCatalog.VespaRelicBleedStackDecay;
+            var passive = Of(caster);
+            float duration = passive != null ? passive.BleedDuration : ItemCatalog.VespaRelicBleedDuration;
+            int maxStacks = passive != null ? passive.BleedMaxStacks : ItemCatalog.VespaRelicBleedMaxStacks;
+            float agiMult = passive != null ? passive.BleedAgiMultiplier : ItemCatalog.VespaRelicBleedAgiMultiplier;
+            int stackDecay = passive != null ? passive.BleedStackDecay : ItemCatalog.VespaRelicBleedStackDecay;
 
             var existing = VespaBleedModifier.Of(target);
             if (existing != null)
@@ -243,14 +325,34 @@ namespace Fbt.Core
             if (stun > 0f)
                 sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: true);
 
-            if (caster != null && caster.HasItem(ItemId.VespaRelic) && target.IsAlive)
+            var passive = Of(caster);
+            if (target.IsAlive && VespaTalents.HasBeesting(caster))
             {
-                int bonusBleed = (int)MathF.Floor(stacks * ItemCatalog.VespaRelicBleedTremorBurstRatio + 1e-4f);
+                float ratio = passive != null ? passive.BleedTremorBurstRatio : ItemCatalog.VespaRelicBleedTremorBurstRatio;
+                int bonusBleed = (int)MathF.Floor(stacks * ratio + 1e-4f);
                 if (bonusBleed > 0)
                     ApplyBleed(sim, caster, target, bonusBleed);
             }
 
-            if (Of(caster) is VespaD passive)
+            if (target.IsAlive && VespaTalents.HasWaspsting(caster))
+            {
+                float statPerStack = passive != null ? passive.WaspstingStatReductionPerStack : VespaTalents.WaspstingStatReductionPerStack;
+                float debuffDur = passive != null ? passive.WaspstingStatDebuffDuration : VespaTalents.WaspstingStatDebuffDuration;
+                if (statPerStack > 0f && debuffDur > 0f)
+                {
+                    target.modifiers.Add(new TremorReverbDebuffModifier
+                    {
+                        Parent = target,
+                        Caster = caster,
+                        Remaining = debuffDur,
+                        Stacks = stacks,
+                        StatReductionPerStack = statPerStack,
+                        TotalDuration = debuffDur,
+                    });
+                }
+            }
+
+            if (passive != null)
             {
                 passive.LastBurstTick = sim.Tick;
                 passive.LastBurstTargetId = target.Id;
@@ -267,7 +369,7 @@ namespace Fbt.Core
             if (ShinPhase == VespaShinPhase.Charging)
             {
                 ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
-                if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive();
+                if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive(sim, owner);
             }
             else if (ShinPhase == VespaShinPhase.ShinActive)
             {
@@ -277,6 +379,18 @@ namespace Fbt.Core
             SyncShinAndMangModifiers(sim, owner);
         }
 
+        internal void AddShinChargeFromBlockedDamage(Simulation sim, Unit owner, float damage)
+        {
+            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
+            OutOfCombatTime = 0f;
+            if (ShinPhase == VespaShinPhase.Charging)
+            {
+                ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
+                if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive(sim, owner);
+                SyncShinAndMangModifiers(sim, owner);
+            }
+        }
+
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
@@ -284,7 +398,7 @@ namespace Fbt.Core
             if (ShinPhase == VespaShinPhase.Charging)
             {
                 ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
-                if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive();
+                if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive(sim, owner);
             }
             else if (ShinPhase == VespaShinPhase.ShinActive)
             {
@@ -303,7 +417,7 @@ namespace Fbt.Core
                 if (OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
                 {
                     MangStacks = 1;
-                    EnterShinActive();
+                    EnterShinActive(sim, caster);
                 }
             }
             SyncShinAndMangModifiers(sim, caster);
@@ -319,6 +433,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             ShinPhase != VespaShinPhase.Charging || ShinCharge > 0f || MangStacks > 0 || OutOfCombatTime > 0f
+            || ShinBarrierGranted || LastShinActivateTick >= 0
             || LastBurstTick >= 0 || LastBurstTargetId >= 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -327,6 +442,8 @@ namespace Fbt.Core
             w.Write(ShinCharge);
             w.Write(MangStacks);
             w.Write(OutOfCombatTime);
+            w.Write(ShinBarrierGranted);
+            w.Write(LastShinActivateTick);
             w.Write(LastBurstTick);
             w.Write(LastBurstTargetId);
         }
@@ -337,12 +454,15 @@ namespace Fbt.Core
             ShinCharge = r.ReadSingle();
             MangStacks = r.ReadInt32();
             OutOfCombatTime = r.ReadSingle();
+            ShinBarrierGranted = r.ReadBoolean();
+            LastShinActivateTick = r.ReadInt64();
             LastBurstTick = r.ReadInt64();
             LastBurstTargetId = r.ReadInt32();
             if (phaseByte > (byte)VespaShinPhase.DualMang
                 || !(ShinCharge >= 0f && ShinCharge <= ShinMax + 1f)
                 || MangStacks < 0 || MangStacks > 2
                 || !(OutOfCombatTime >= 0f && OutOfCombatTime <= 60f)
+                || LastShinActivateTick < -1 || LastShinActivateTick > sim.Tick
                 || LastBurstTick < -1 || LastBurstTick > sim.Tick
                 || LastBurstTargetId < -1
                 || (LastBurstTargetId >= 0 && sim.GetUnit(LastBurstTargetId) == null))
@@ -356,13 +476,15 @@ namespace Fbt.Core
             ShinCharge = 0f;
             MangStacks = 0;
             OutOfCombatTime = 0f;
+            ShinBarrierGranted = false;
+            LastShinActivateTick = -1;
             LastBurstTick = -1;
             LastBurstTargetId = -1;
         }
     }
 
     /// <summary>
-    /// Vespa personal relic Bleed debuff: lasts 5s (refreshed on re-application, max 10 stacks).
+    /// Vespa Beesting talent Bleed debuff: lasts 9s (refreshed on re-application, max 10 stacks).
     /// Every skill cast by the afflicted unit deals 0.2 * Vespa Agility * Stacks magical damage
     /// and reduces Stacks by 2.
     /// </summary>
@@ -370,7 +492,7 @@ namespace Fbt.Core
     {
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 10;
-        public float TotalDuration { get; internal set; } = 5f;
+        public float TotalDuration { get; internal set; } = 9f;
         public float AgiMultiplier { get; internal set; } = 0.2f;
         public int StackDecay { get; internal set; } = 2;
 

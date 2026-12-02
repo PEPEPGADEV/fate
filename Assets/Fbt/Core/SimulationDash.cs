@@ -95,7 +95,7 @@ namespace Fbt.Core
             if (step <= 1e-4f || dir.LengthSquared() <= 1e-6f) return pos;
             dir = Vector2.Normalize(dir);
             var desired = pos + dir * step;
-            if (nav == null || !nav.IsLoaded || nav.TraceSegment(pos, desired, out var safe))
+            if (nav == null || !nav.IsLoaded || nav.TraceDashSegment(pos, desired, out var safe))
                 return desired;
 
             float moved = Vector2.Distance(pos, safe);
@@ -127,7 +127,7 @@ namespace Fbt.Core
             {
                 if (delta.LengthSquared() <= 1e-6f) return;
                 var cand = pos + delta;
-                var end = nav.TraceSegment(pos, cand, out var s) ? cand : s;
+                var end = nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
                 float d2 = Vector2.DistanceSquared(pos, end);
                 if (d2 > bestDistSq) { bestDistSq = d2; best = end; }
             }
@@ -136,7 +136,7 @@ namespace Fbt.Core
             {
                 float proj = MathF.Max(0f, Vector2.Dot(probeDir, dir));
                 var cand = pos + probeDir * (rem * proj);
-                end = nav.TraceSegment(pos, cand, out var s) ? cand : s;
+                end = nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
                 return Vector2.DistanceSquared(pos, end);
             }
         }
@@ -208,7 +208,7 @@ namespace Fbt.Core
             var dir = distance > 1e-4f ? to / distance : (unit.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX);
             var desired = arrived ? dash.Destination : unit.Position + dir * step;
             if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(dash)
-                && !Nav.TraceSegment(unit.Position, desired, out var safe))
+                && !Nav.TraceDashSegment(unit.Position, desired, out var safe))
             {
                 if (SlidesAlongTerrainDuringDash(dash))
                 {
@@ -239,7 +239,7 @@ namespace Fbt.Core
                 bool reached = distance - remaining < 1f;
                 float step = reached ? distance : remaining;
                 var desired = reached ? dash.Destination : (distance > 1e-4f ? from + delta / distance * step : from);
-                if (checkNav && !Nav.TraceSegment(from, desired, out var safe))
+                if (checkNav && !Nav.TraceDashSegment(from, desired, out var safe))
                 {
                     unit.Position = safe;
                     float safeDist = Vector2.Distance(from, safe);
@@ -605,7 +605,14 @@ namespace Fbt.Core
 
                 var contact = from + delta * Progress(at);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
-                var result = ResolveDefense(target, p.Level, travel, contact, canParry: true, out var normal, at);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at);
+                if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
+                {
+                    float blockedDmg = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count
+                        ? unit.abilities[dash.AbilityIndex].EstimateDashHitDamage(this, unit, dash, target)
+                        : 0f;
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried);
+                }
                 if (result == DefenseResult.Parried)
                 {
                     PlaceAtContact(unit, p, from, to, at);
@@ -713,8 +720,13 @@ namespace Fbt.Core
             var dash = unit.Dash;
             if (dash == null) return;
             unit.Dash = null;
-            if (Nav != null && Nav.IsLoaded && dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle)
-                unit.Position = SettleOnNav(unit.Position, dash.StartZone, dash.StartComponent);
+            if (Nav != null && Nav.IsLoaded)
+            {
+                if (dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle)
+                    unit.Position = SettleOnNav(unit.Position, dash.StartZone, dash.StartComponent);
+                else if (dash.Params.TerrainMode != DashTerrainMode.PassThrough)
+                    unit.Position = Nav.SettleDashPosition(unit.Position, dash.From, dash.StartZone, dash.StartComponent);
+            }
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
             if (unit.Dash == null) SettleUnit(unit);

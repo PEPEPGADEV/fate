@@ -788,7 +788,7 @@ Button:active { background-color: rgb(26, 30, 44); }
 
 /* Talent Tree Modal Overlay */
 .talent-overlay { display: none; background-color: rgba(6, 8, 13, 0.78); }
-.talent-window { width: 880px; height: 560px; max-width: 94%; max-height: 88%; padding: 16px 20px; flex-direction: column; }
+.talent-window { width: 920px; height: 640px; max-width: 94%; max-height: 92%; padding: 14px 20px; flex-direction: column; }
 .talent-header { flex-direction: row; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 10px; border-bottom-width: 1px; border-bottom-color: rgb(43, 48, 60); flex-shrink: 0; }
 .talent-header-left { flex-direction: column; flex-shrink: 1; }
 .talent-title { font-size: 18px; -unity-font-style: bold; letter-spacing: 1.8px; color: rgb(255, 226, 143); padding: 0; margin: 0; }
@@ -838,7 +838,19 @@ Button:active { background-color: rgb(26, 30, 44); }
 .talent-node.tier-red .talent-node-glyph { font-size: 20px; }
 .talent-node-badge { position: absolute; bottom: 4px; padding: 0 5px; height: 14px; border-radius: 7px; background-color: rgba(8, 10, 16, 0.88); border-width: 1px; border-color: rgb(58, 65, 82); font-size: 9px; -unity-font-style: bold; color: rgb(167, 174, 189); -unity-text-align: middle-center; }
 
+.compact-nodes .talent-node { border-radius: 6px; }
+.compact-nodes .talent-node.tier-yellow { border-radius: 8px; }
+.compact-nodes .talent-node.tier-red { border-radius: 8px; }
+.compact-nodes .talent-node-pip { top: 3px; width: 5px; height: 5px; }
+.compact-nodes .talent-node-glyph { font-size: 12px; margin-top: 0; margin-bottom: 4px; }
+.compact-nodes .talent-node.tier-yellow .talent-node-glyph { font-size: 13px; }
+.compact-nodes .talent-node.tier-red .talent-node-glyph { font-size: 13px; }
+.compact-nodes .talent-node-badge { bottom: 2px; padding: 0 4px; height: 12px; border-radius: 6px; font-size: 8px; }
+
 .talent-node.state-locked { opacity: 0.44; background-color: rgb(14, 17, 24); border-color: rgb(42, 47, 60); }
+.talent-node.state-excluded { opacity: 0.34; background-color: rgb(14, 12, 16); border-color: rgb(62, 44, 48); }
+.talent-node.state-excluded .talent-node-glyph { color: rgb(120, 106, 112); }
+.talent-node.state-excluded .talent-node-badge { background-color: rgba(42, 16, 20, 0.90); border-color: rgb(132, 54, 62); color: rgb(214, 118, 122); }
 .talent-node.state-no-currency { opacity: 0.80; background-color: rgb(22, 26, 36); border-color: rgb(74, 82, 100); }
 .talent-node.tier-white.state-no-currency { border-color: rgba(232, 236, 244, 0.42); }
 .talent-node.tier-yellow.state-no-currency { border-color: rgba(245, 201, 92, 0.42); }
@@ -859,6 +871,12 @@ Button:active { background-color: rgb(26, 30, 44); }
 .talent-node.state-unlocked .talent-node-badge { background-color: rgb(26, 52, 34); border-color: rgb(95, 220, 112); color: rgb(150, 244, 164); }
 .talent-node:hover, .talent-node.hovered { border-color: rgb(255, 244, 204); scale: 1.06 1.06; }
 .talent-node.rejected { border-color: rgb(255, 86, 92); background-color: rgb(88, 22, 28); }
+
+/* Emblem-mode marker gems are drawn directly via Painter2D for exact concentric symmetry; hide DOM nodes completely. */
+.emblem-pins .talent-node { display: none; visibility: hidden; background-color: transparent; border-width: 0; }
+.emblem-pins .talent-node-pip,
+.emblem-pins .talent-node-glyph,
+.emblem-pins .talent-node-badge { display: none; }
 
 .talent-detail-bar { height: 94px; flex-shrink: 0; padding: 10px 14px; background-color: rgba(11, 13, 20, 0.94); border-width: 1px; border-color: rgb(43, 48, 60); border-radius: 7px; flex-direction: column; justify-content: center; }
 .talent-detail-head { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }

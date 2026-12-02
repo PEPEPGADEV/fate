@@ -177,6 +177,8 @@ namespace Fbt.View
                 Core.VespaF _ => VespaF,
                 Core.VespaT _ => VespaT,
                 Core.VespaTReturn _ => VespaTReturn,
+                Core.VespaGuard _ => VespaGuard,
+                Core.VespaGuardRecast _ => VespaGuardRecast,
                 Core.VespaCombo _ => VespaCombo,
                 Core.LiShuwenQ _ => LiShuwenQ,
                 Core.LiShuwenQRecast _ => LiShuwenQRecast,
@@ -223,6 +225,8 @@ namespace Fbt.View
         public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
         {
             shown = world.ActiveForm(unit, index);
+            if (shown is Core.VespaF && VespaTalents.HasMaximizeSpeed(unit))
+                return VespaFMaximizeSpeed;
             return For(shown);
         }
 

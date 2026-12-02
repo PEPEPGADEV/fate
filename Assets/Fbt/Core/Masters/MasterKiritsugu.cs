@@ -209,6 +209,20 @@ namespace Fbt.Core
             }
         }
 
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            var hero = sim.GetHero(source);
+            if (hero == null || target == null) return 0f;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
+                return sim.EstimateHitDamage(attackerHero, target, target.MaxHealth, magical: false);
+            float dmg = sim.EstimateHitDamage(attackerHero, target, hero.Intelligence * IntMultiplier, magical: true);
+            if (source.MasterUpgraded)
+                dmg += sim.EstimateHitDamage(attackerHero, target, target.MaxHealth * (UpgradedMaxHealthPct / 100f), magical: false);
+            return dmg;
+        }
+
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var hero = sim.GetHero(source);

@@ -1,0 +1,69 @@
+using System;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Vespa Crabro talent node indices, constants, and synchronization hooks for <see cref="TalentCatalog.VespaTree"/>.
+    /// </summary>
+    public static class VespaTalents
+    {
+        // White talents (0..7): Left edge (0,1,3), Right edge (4,5,7), Eyes (2,6)
+        public const int HigherSpeedMovement = 0;
+        public const int HarpoonOfReverberation = 1;
+        public const int MangMastery = 2;
+        public const int Relic = 3;
+        public const int ProtectionOfHeart = 4;
+        public const int PerfectAttunement = 5;
+        public const int ShinMastery = 6;
+        public const int Instinct = 7;
+
+        // Yellow talents (8..11): Left wing (8,9), Right wing (10,11) — no per-wing exclusion
+        public const int Beesting = 8;
+        public const int Waspsting = 9;
+        public const int MaximizeSpeed = 10;
+        public const int CautiousMovement = 11;
+
+        // Red talents (12..13): Split stinger (1 of 2)
+        public const int Red1 = 12;
+        public const int Red2 = 13;
+
+        // Gameplay tuning defaults (KV-backed values live on VespaD where applicable)
+        public const int HigherSpeedBonusCharges = 1;
+        public const int HarpoonReverbBonusTremor = 2;
+        public const float RelicAgiPerTremor = 0.3f;
+        public const float MaximizeSpeedCooldownReduction = 1.0f;
+        public const float ShinMasteryBonusDrPercent = 10f;
+        public const float ShinMasteryBonusMoveSpeed = 30f;
+        public const float ProtectionOfHeartBarrierPercent = 20f;
+        public const float MangMasteryFirstStackAgi = 10f;
+        public const float MangMasterySecondStackAgi = 20f;
+        public const float WaspstingDamageAmpPerStack = 2f;
+        public const float WaspstingStatReductionPerStack = 2f;
+        public const float WaspstingStatDebuffDuration = 9f;
+
+        public static bool Has(Unit unit, int index) =>
+            unit != null && unit.Loadout == Loadouts.Vespa && unit.HasTalent(index);
+
+        public static bool HasHigherSpeedMovement(Unit unit) => Has(unit, HigherSpeedMovement);
+        public static bool HasHarpoonOfReverberation(Unit unit) => Has(unit, HarpoonOfReverberation);
+        public static bool HasMangMastery(Unit unit) => Has(unit, MangMastery);
+        public static bool HasRelic(Unit unit) => Has(unit, Relic);
+        public static bool HasProtectionOfHeart(Unit unit) => Has(unit, ProtectionOfHeart);
+        public static bool HasPerfectAttunement(Unit unit) => Has(unit, PerfectAttunement);
+        public static bool HasShinMastery(Unit unit) => Has(unit, ShinMastery);
+        public static bool HasInstinct(Unit unit) => Has(unit, Instinct);
+        public static bool HasBeesting(Unit unit) => Has(unit, Beesting);
+        public static bool HasWaspsting(Unit unit) => Has(unit, Waspsting);
+        public static bool HasMaximizeSpeed(Unit unit) => Has(unit, MaximizeSpeed);
+        public static bool HasCautiousMovement(Unit unit) => Has(unit, CautiousMovement);
+
+        internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
+        {
+            if (hero == null || hero.Loadout != Loadouts.Vespa) return;
+            VespaW.Of(hero)?.SyncMaxCharges(hero, grantBonusCharge: unlockedNodeIndex == HigherSpeedMovement);
+            VespaD.Of(hero)?.SyncTalents(sim, hero);
+            if (!HasCautiousMovement(hero))
+                VespaGuard.Of(hero)?.CancelActive(sim, hero);
+        }
+    }
+}

@@ -184,6 +184,17 @@ namespace Fbt.Core
             MasterCore.ReturnWhenFree(caster);
         }
 
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            var hero = sim.GetHero(source);
+            if (hero == null || target == null) return 0f;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            bool isStone = MathF.Abs(projectile.Params.Radius - StonesRadius) < 0.5f;
+            float mult = isStone ? StonesIntMultiplier : IntMultiplier;
+            return sim.EstimateHitDamage(attackerHero, target, hero.Intelligence * mult, magical: true);
+        }
+
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var hero = sim.GetHero(source);

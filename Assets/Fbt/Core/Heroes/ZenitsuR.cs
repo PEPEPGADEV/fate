@@ -93,6 +93,13 @@ namespace Fbt.Core
             sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return 0f;
+            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
+            return sim.EstimateHitDamage(caster, target, caster.Agility * multiplier, magical: ChargeProgress < 1f);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return;

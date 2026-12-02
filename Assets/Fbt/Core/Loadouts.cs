@@ -59,8 +59,8 @@ namespace Fbt.Core
         static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
         // New skills are appended to preserve existing input indexes.
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
-        // Q(0), W(2), E(3), R(6), D(5), F(8), T(-1), G(9); hidden recasts at 1, 4, 7.
-        static readonly int[] VespaSlots = { 0, 2, 3, 6, 5, 8, -1, 9 };
+        // Q(0), W(2), E(3), R(6), D(5), F(8), T(10), G(9); hidden recasts at 1, 4, 7, 11.
+        static readonly int[] VespaSlots = { 0, 2, 3, 6, 5, 8, 10, 9 };
         // Q(0), W(1), E(2), R(3), D(5), F(4); hidden Q recast at 6.
         static readonly int[] LiShuwenSlots = { 0, 1, 2, 3, 5, 4, -1, -1 };
         // Q W E [skip R] D F + passive Provision & ManaRestore.
@@ -155,6 +155,10 @@ namespace Fbt.Core
                     vt.ReturnAbility.CastFrom = vt;
                     unit.AddAbility(VespaF.FromData());
                     unit.AddAbility(VespaCombo.FromData());
+                    var vg = unit.AddAbility(VespaGuard.FromData());
+                    vg.Recast = unit.AddAbility(VespaGuardRecast.FromData());
+                    vg.Recast.Primary = vg;
+                    vg.Recast.CastFrom = vg;
                     return;
                 case LiShuwen:
                     var lq = unit.AddAbility(LiShuwenQ.FromData());

@@ -36,8 +36,6 @@ namespace Fbt.Core.Tests
 
             int white = 0, yellow = 0, red = 0;
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            var whiteParentsUsed = new HashSet<int>();
-            var yellowParentsUsed = new HashSet<int>();
 
             for (int i = 0; i < tree.Length; i++)
             {
@@ -46,6 +44,7 @@ namespace Fbt.Core.Tests
                 Assert.IsFalse(string.IsNullOrEmpty(node.Id));
                 Assert.IsTrue(ids.Add(node.Id), $"Duplicate node id {node.Id}");
                 Assert.AreEqual(1, node.Cost);
+                Assert.AreEqual(0, node.Parents.Length, $"Node {i} should have no prerequisite parents.");
                 Assert.Greater(node.LayoutX, 0f);
                 Assert.Less(node.LayoutX, 1f);
                 Assert.Greater(node.LayoutY, 0f);
@@ -57,25 +56,15 @@ namespace Fbt.Core.Tests
                 {
                     case TalentTier.White:
                         white++;
-                        Assert.AreEqual(0, node.Parents.Length);
+                        Assert.AreEqual(TalentCatalog.NoExclusiveGroup, node.ExclusiveGroup);
                         break;
                     case TalentTier.Yellow:
                         yellow++;
-                        Assert.AreEqual(2, node.Parents.Length);
-                        foreach (int p in node.Parents)
-                        {
-                            Assert.AreEqual(TalentTier.White, tree[p].Tier);
-                            Assert.IsTrue(whiteParentsUsed.Add(p), $"White parent {p} reused across Yellow nodes");
-                        }
+                        Assert.AreEqual(i < 10 ? TalentCatalog.LeftYellowGroup : TalentCatalog.RightYellowGroup, node.ExclusiveGroup);
                         break;
                     case TalentTier.Red:
                         red++;
-                        Assert.AreEqual(2, node.Parents.Length);
-                        foreach (int p in node.Parents)
-                        {
-                            Assert.AreEqual(TalentTier.Yellow, tree[p].Tier);
-                            Assert.IsTrue(yellowParentsUsed.Add(p), $"Yellow parent {p} reused across Red nodes");
-                        }
+                        Assert.AreEqual(TalentCatalog.RedGroup, node.ExclusiveGroup);
                         break;
                 }
             }
@@ -83,15 +72,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(TalentCatalog.WhiteCount, white);
             Assert.AreEqual(TalentCatalog.YellowCount, yellow);
             Assert.AreEqual(TalentCatalog.RedCount, red);
-            Assert.AreEqual(TalentCatalog.WhiteCount, whiteParentsUsed.Count);
-            Assert.AreEqual(TalentCatalog.YellowCount, yellowParentsUsed.Count);
             Assert.IsFalse(TalentCatalog.TryGetNode(Loadouts.Proto, -1, out _));
             Assert.IsFalse(TalentCatalog.TryGetNode(Loadouts.Proto, TalentCatalog.TotalCount, out _));
             Assert.AreEqual(0, new TalentNodeDef(0, "test", TalentTier.White, 1, null, 0.5f, 0.5f).Parents.Length);
         }
 
         [Test]
-        public void UnlockTalent_EnforcesTierCurrencyAndParentPrerequisites()
+        public void UnlockTalent_EnforcesTierCurrencyWithoutPrerequisites()
         {
             var sim = new Simulation();
             var hero = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
@@ -107,19 +94,31 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.AddTalentCurrency(hero, TalentTier.White, -3));
             Assert.IsFalse(sim.AddTalentCurrency(hero, (TalentTier)9, 1));
 
-            // Yellow/Red currency alone cannot unlock White or parentless-blocked higher tiers.
+            // Yellow/Red currency unlocks Yellow/Red directly without needing White prerequisites, but not White.
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Yellow, 2));
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Red, 2));
             Assert.IsFalse(TalentCatalog.CanUnlock(hero, 0));
-            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 8));
-            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 12));
-            Assert.IsFalse(TalentCatalog.HasAnyUnlockable(hero));
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, 8));
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, 12));
+            Assert.IsTrue(TalentCatalog.HasAnyUnlockable(hero));
             Assert.IsFalse(sim.UnlockTalent(hero, 0));
-            Assert.IsFalse(sim.UnlockTalent(hero, 8));
+
+            // Unlock Red 12 directly (with 0 Whites and 0 Yellows) -> succeeds and excludes Red 13.
+            Assert.IsTrue(sim.UnlockTalent(hero, 12));
+            Assert.IsTrue(hero.HasTalent(12));
+            Assert.AreEqual(1, hero.RedTalentCurrency);
+            Assert.IsFalse(sim.UnlockTalent(hero, 13));
+            Assert.AreEqual(1, hero.RedTalentCurrency);
+
+            // Unlock Yellow 8 directly -> succeeds and excludes Yellow 9.
+            Assert.IsTrue(sim.UnlockTalent(hero, 8));
+            Assert.IsTrue(hero.HasTalent(8));
+            Assert.AreEqual(1, hero.YellowTalentCurrency);
+            Assert.IsFalse(sim.UnlockTalent(hero, 9));
+            Assert.AreEqual(1, hero.YellowTalentCurrency);
 
             // White currency unlocks White node 0; duplicate unlock fails without spending currency.
             Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.White, 2));
-            Assert.IsTrue(TalentCatalog.HasAnyUnlockable(hero));
             Assert.IsTrue(TalentCatalog.CanUnlock(hero, 0));
             Assert.IsTrue(sim.UnlockTalent(hero, 0));
             Assert.IsTrue(hero.HasTalent(0));
@@ -128,24 +127,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, hero.WhiteTalentCurrency);
             Assert.IsFalse(sim.UnlockTalent(hero, 0));
             Assert.AreEqual(1, hero.WhiteTalentCurrency);
-
-            // White 0 satisfies Yellow 8 (parents 0,1) but NOT Yellow 9 (parents 2,3).
-            Assert.IsTrue(TalentCatalog.ArePrerequisitesMet(hero.Loadout, hero.TalentMask, 8));
-            Assert.IsFalse(TalentCatalog.ArePrerequisitesMet(hero.Loadout, hero.TalentMask, 9));
-            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 9));
-            Assert.IsFalse(sim.UnlockTalent(hero, 9));
-            Assert.IsTrue(TalentCatalog.CanUnlock(hero, 8));
-            Assert.IsTrue(sim.UnlockTalent(hero, 8));
-            Assert.IsTrue(hero.HasTalent(8));
-            Assert.AreEqual(1, hero.YellowTalentCurrency);
-
-            // Yellow 8 satisfies Red 12 (parents 8,9) but NOT Red 13 (parents 10,11).
-            Assert.IsTrue(TalentCatalog.ArePrerequisitesMet(hero.Loadout, hero.TalentMask, 12));
-            Assert.IsFalse(TalentCatalog.ArePrerequisitesMet(hero.Loadout, hero.TalentMask, 13));
-            Assert.IsFalse(sim.UnlockTalent(hero, 13));
-            Assert.IsTrue(sim.UnlockTalent(hero, 12));
-            Assert.IsTrue(hero.HasTalent(12));
-            Assert.AreEqual(1, hero.RedTalentCurrency);
 
             Assert.AreEqual(1, TalentCatalog.CountUnlocked(hero.TalentMask, TalentTier.White));
             Assert.AreEqual(1, TalentCatalog.CountUnlocked(hero.TalentMask, TalentTier.Yellow));
@@ -304,6 +285,159 @@ namespace Fbt.Core.Tests
                 BinaryPrimitives.WriteUInt16LittleEndian(badCurrency.AsSpan(flagsOffset + fieldOffset, 2), (ushort)(TalentCatalog.MaxCurrency + 1));
                 Assert.Throws<InvalidDataException>(() => Restore(new Simulation(isAuthority: false), badCurrency));
             }
+        }
+
+        [Test]
+        public void VespaTree_HasSymmetricEmblemLayoutAndExclusiveGroups()
+        {
+            var tree = TalentCatalog.VespaTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Vespa));
+            Assert.AreEqual(TalentCatalog.TotalCount, tree.Length);
+
+            int white = 0, yellow = 0, red = 0;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = tree[i];
+                Assert.AreEqual(i, node.Index);
+                Assert.IsTrue(ids.Add(node.Id), $"Duplicate node id {node.Id}");
+                Assert.AreEqual(1, node.Cost);
+                Assert.AreEqual(0, node.Parents.Length, $"Vespa node {i} should have no prerequisite parents.");
+                Assert.Greater(node.LayoutX, 0f);
+                Assert.Less(node.LayoutX, 1f);
+                Assert.Greater(node.LayoutY, 0f);
+                Assert.Less(node.LayoutY, 1f);
+
+                switch (node.Tier)
+                {
+                    case TalentTier.White:
+                        white++;
+                        Assert.AreEqual(TalentCatalog.NoExclusiveGroup, node.ExclusiveGroup);
+                        break;
+                    case TalentTier.Yellow:
+                        yellow++;
+                        Assert.AreEqual(TalentCatalog.NoExclusiveGroup, node.ExclusiveGroup, "Vespa yellow wing talents allow taking both on the same wing.");
+                        break;
+                    case TalentTier.Red:
+                        red++;
+                        Assert.AreEqual(TalentCatalog.RedGroup, node.ExclusiveGroup);
+                        break;
+                }
+            }
+
+            Assert.AreEqual(TalentCatalog.WhiteCount, white);
+            Assert.AreEqual(TalentCatalog.YellowCount, yellow);
+            Assert.AreEqual(TalentCatalog.RedCount, red);
+
+            // Mirror symmetry around x = 0.5 for every left/right pair on the crest.
+            int[,] mirrorPairs = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }, { 8, 11 }, { 9, 10 }, { 12, 13 } };
+            for (int r = 0; r < mirrorPairs.GetLength(0); r++)
+            {
+                var l = tree[mirrorPairs[r, 0]];
+                var ri = tree[mirrorPairs[r, 1]];
+                Assert.AreEqual(1f, l.LayoutX + ri.LayoutX, 1e-4f, $"Pair {l.Index}/{ri.Index} should mirror X.");
+                Assert.AreEqual(l.LayoutY, ri.LayoutY, 1e-4f, $"Pair {l.Index}/{ri.Index} should share Y.");
+            }
+        }
+
+        [Test]
+        public void UnlockTalent_VespaAllowsBothYellowsPerWing_WhileEnforcingSingleRedExclusion()
+        {
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Vespa);
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.White, 8));
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Red, 2));
+
+            // All 8 White talents are non-exclusive.
+            for (int i = 0; i < 8; i++) Assert.IsTrue(sim.UnlockTalent(hero, i));
+            Assert.AreEqual(0, hero.WhiteTalentCurrency);
+
+            // Both Left wing Yellows (Beesting + Waspsting) can be unlocked simultaneously!
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Beesting));
+            Assert.IsFalse(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.Waspsting));
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, VespaTalents.Waspsting));
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Waspsting));
+
+            // Both Right wing Yellows (Maximize speed + Cautious movement) can also be unlocked simultaneously!
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.MaximizeSpeed));
+            Assert.IsFalse(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.CautiousMovement));
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, VespaTalents.CautiousMovement));
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.CautiousMovement));
+            Assert.AreEqual(0, hero.YellowTalentCurrency);
+
+            // Red stinger remains 1 of 2 mutually exclusive.
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Red1));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.Red2));
+            Assert.IsFalse(sim.UnlockTalent(hero, VespaTalents.Red2));
+            Assert.AreEqual(1, hero.RedTalentCurrency);
+            Assert.IsFalse(TalentCatalog.HasAnyUnlockable(hero));
+
+            // Reset clears Red exclusion and refunds all spent currencies.
+            Assert.IsTrue(sim.ResetTalents(hero, refundCurrency: true));
+            Assert.AreEqual(8, hero.WhiteTalentCurrency);
+            Assert.AreEqual(4, hero.YellowTalentCurrency);
+            Assert.AreEqual(2, hero.RedTalentCurrency);
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Red2));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.Red1));
+        }
+
+        [TestCase(Loadouts.Ikki)]
+        public void UnlockTalent_EnforcesPerWingYellowAndSingleRedMutualExclusion(string loadout)
+        {
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, Vector2.Zero, 1000f, 300f, loadout);
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.White, 8));
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(hero, TalentTier.Red, 2));
+
+            // All 8 White talents are non-exclusive and can all be learned.
+            for (int i = 0; i < 8; i++) Assert.IsTrue(sim.UnlockTalent(hero, i));
+            Assert.AreEqual(0, hero.WhiteTalentCurrency);
+
+            // Left wing Yellow: choosing 8 locks out 9, without blocking right wing 10/11.
+            Assert.IsTrue(sim.UnlockTalent(hero, 8));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 9));
+            Assert.IsTrue(TalentCatalog.TryGetExcludedBy(loadout, hero.TalentMask, 9, out int chosenLeft));
+            Assert.AreEqual(8, chosenLeft);
+            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 9));
+            Assert.IsFalse(sim.UnlockTalent(hero, 9));
+            Assert.AreEqual(3, hero.YellowTalentCurrency);
+
+            // Right wing Yellow: 10 and 11 are still available; choosing 11 locks out 10.
+            Assert.IsFalse(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 10));
+            Assert.IsFalse(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 11));
+            Assert.IsTrue(sim.UnlockTalent(hero, 11));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 10));
+            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 10));
+            Assert.IsFalse(sim.UnlockTalent(hero, 10));
+            Assert.AreEqual(2, hero.YellowTalentCurrency);
+
+            // Red capstone: both 12 and 13 are reachable; choosing 12 locks out 13.
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, 12));
+            Assert.IsTrue(TalentCatalog.CanUnlock(hero, 13));
+            Assert.IsTrue(sim.UnlockTalent(hero, 12));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 13));
+            Assert.IsTrue(TalentCatalog.TryGetExcludedBy(loadout, hero.TalentMask, 13, out int chosenRed));
+            Assert.AreEqual(12, chosenRed);
+            Assert.IsFalse(TalentCatalog.CanUnlock(hero, 13));
+            Assert.IsFalse(sim.UnlockTalent(hero, 13));
+            Assert.AreEqual(1, hero.RedTalentCurrency);
+            Assert.IsFalse(TalentCatalog.HasAnyUnlockable(hero));
+
+            // Resetting talents clears exclusions so the alternate wing/stinger talents can be picked.
+            Assert.IsTrue(sim.ResetTalents(hero, refundCurrency: true));
+            Assert.IsFalse(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 9));
+            Assert.IsFalse(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 10));
+            Assert.IsFalse(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 13));
+            for (int i = 0; i < 8; i++) Assert.IsTrue(sim.UnlockTalent(hero, i));
+            Assert.IsTrue(sim.UnlockTalent(hero, 9));
+            Assert.IsTrue(sim.UnlockTalent(hero, 10));
+            Assert.IsTrue(sim.UnlockTalent(hero, 13));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 8));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 11));
+            Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 12));
         }
     }
 }

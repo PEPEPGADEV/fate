@@ -39,6 +39,8 @@ namespace Fbt.Tools
             public float MinNy;
             public bool IsPassage;
             public bool IsStair;
+            public bool IsSmallObstacle;
+            public bool SplitLowSmallObstacle;
         }
 
         [MenuItem("Fbt/Map/Bake Nav & Heights from Scene")]
@@ -89,6 +91,7 @@ namespace Fbt.Tools
             int ncells = navW * navH;
             var waterMask = new byte[ncells];
             var blockedArena = new byte[ncells];
+            var smallBlockedArena = new byte[ncells];
             var blockedAotk = new byte[ncells];
             var blockedUbw = new byte[ncells];
 
@@ -169,13 +172,20 @@ namespace Fbt.Tools
             foreach (var e in arenaBlockMeshes)
             {
                 if (e.OnlySurface != -2)
-                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena);
+                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid,
+                        e.IsSmallObstacle ? smallBlockedArena : blockedArena,
+                        lowSmallBlocked: e.SplitLowSmallObstacle ? smallBlockedArena : null);
             }
             foreach (var e in arenaBlockMeshes)
             {
                 if (e.OnlySurface == -2)
-                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedArena, addedStairCorridor);
+                    RasterizeObstacles(e.Filter, e.OnlySurface, e.MinTriH, e.LoPad, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid,
+                        e.IsSmallObstacle ? smallBlockedArena : blockedArena, addedStairCorridor,
+                        lowSmallBlocked: e.SplitLowSmallObstacle ? smallBlockedArena : null);
             }
+            var allBlockedArena = new byte[ncells];
+            for (int i = 0; i < ncells; i++)
+                if (blockedArena[i] != 0 || smallBlockedArena[i] != 0) allBlockedArena[i] = 1;
             foreach (var e in aotkBlock)
                 RasterizeObstacles(e.Filter, -1, 0f, ObstacleLow, ox, oy, navW, navH, cell, hw, hh, hcell, hgrid, blockedAotk);
             foreach (var e in ubwBlock)
@@ -198,9 +208,13 @@ namespace Fbt.Tools
                 ? new Vector2(meta.LeftSpawns[0].x, meta.LeftSpawns[0].y)
                 : new Vector2(-5266.7f, 594.7f);
 
-            var arenaCands = BuildCandidates(arenaWalk, blockedArena, waterMask, ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false,
+            var arenaCands = BuildCandidates(arenaWalk, allBlockedArena, waterMask, ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false,
                 passageH, stairH, blockBareSlopes: true);
             var arenaIsland = FloodIsland(arenaCands, arenaSeed, ox, oy, navW, navH, cell, hw, hgrid);
+
+            var arenaCandsNoSmall = BuildCandidates(arenaWalk, blockedArena, waterMask, ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false,
+                passageH, stairH, blockBareSlopes: true);
+            var arenaIslandNoSmall = FloodIsland(arenaCandsNoSmall, arenaSeed, ox, oy, navW, navH, cell, hw, hgrid);
 
             var aotkCands = BuildCandidates(aotkWalk, blockedAotk, Array.Empty<byte>(), ox, oy, navW, navH, cell, hw, hgrid, rawHhit, false);
             var aotkIsland = FloodIsland(aotkCands, new Vector2(288f, -4504f), ox, oy, navW, navH, cell, hw, hgrid);
@@ -210,12 +224,17 @@ namespace Fbt.Tools
 
             var treeMask = BuildTreeMask(map.Trees, ox, oy, navW, navH, cell);
 
-            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0, sightBlockedCells = 0;
+            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0, sightBlockedCells = 0, dashPassableCells = 0;
             for (int idx = 0; idx < ncells; idx++)
             {
                 if (arenaIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneArena; flags[idx] = MapNavGrid.NavWalkable; arenaCells++; }
                 else if (aotkIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneAotk; flags[idx] = MapNavGrid.NavWalkable; aotkCells++; }
                 else if (ubwIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneUbw; flags[idx] = MapNavGrid.NavWalkable; ubwCells++; }
+                if ((flags[idx] & MapNavGrid.NavWalkable) == 0 && arenaIslandNoSmall[idx] == 1)
+                {
+                    flags[idx] |= MapNavGrid.NavDashPassable;
+                    dashPassableCells++;
+                }
                 if ((flags[idx] & MapNavGrid.NavWalkable) == 0
                     && (sightBlockedArena[idx] == 1 || sightBlockedAotk[idx] == 1 || sightBlockedUbw[idx] == 1))
                 {
@@ -240,7 +259,7 @@ namespace Fbt.Tools
             map.ReloadNav();
             EditorUtility.SetDirty(map);
 
-            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, sightBlocked={sightBlockedCells}), aotk={aotkCells}, ubw={ubwCells}");
+            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, sightBlocked={sightBlockedCells}, dashPassable={dashPassableCells}), aotk={aotkCells}, ubw={ubwCells}");
             return true;
         }
 
@@ -303,7 +322,7 @@ namespace Fbt.Tools
                 else if (!IsIgnoredArenaMesh(nm))
                 {
                     float loPad = nm.StartsWith("o_unnamed_7226_7_hammer_mesh_2", StringComparison.Ordinal) ? 6f : ObstacleLow;
-                    block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad });
+                    block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad, IsSmallObstacle = IsSmallDashObstacleMesh(nm) });
                 }
             }
         }
@@ -382,7 +401,7 @@ namespace Fbt.Tools
                 string nm = mf.gameObject.name;
                 if (nm == "poles_and_wires") continue;
                 float loPad = nm == "o_jp_ryuudou_gate" ? 24f : ObstacleLow;
-                block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad });
+                block.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = loPad, IsSmallObstacle = IsSmallDashObstacleMesh(nm) });
             }
         }
 
@@ -429,10 +448,43 @@ namespace Fbt.Tools
                     water?.Add(new MeshEntry { Filter = mf, OnlySurface = -1 });
                     break;
                 case MapSurfaceKind.Obstacle:
-                    block?.Add(new MeshEntry { Filter = mf, OnlySurface = -1, LoPad = ObstacleLow });
+                    string obsName = mf.gameObject.name;
+                    block?.Add(new MeshEntry
+                    {
+                        Filter = mf,
+                        OnlySurface = -1,
+                        LoPad = ObstacleLow,
+                        IsSmallObstacle = IsSmallDashObstacleMesh(obsName),
+                        SplitLowSmallObstacle = obsName == "sr_upper_walls" || obsName == "sr_rail_posts",
+                    });
                     break;
             }
         }
+
+        static bool IsSmallDashObstacleMesh(string nm) =>
+            nm == "vending_machines"
+            || nm == "jp_cars"
+            || nm.StartsWith("o_harincity_", StringComparison.Ordinal)
+            || nm.StartsWith("o_unnamed_7226_7_hammer_mesh_2", StringComparison.Ordinal)
+            || nm == "NorthParkGraniteObs"
+            || nm == "NorthParkTimberObs"
+            || nm == "RyuudouCourtyardGraniteObs"
+            || nm == "RyuudouCourtyardStoneObs"
+            || nm == "RyuudouCourtyardWoodObs"
+            || nm == "RyuudouBronzeAndIron"
+            || nm == "GraveyardCentralMemorial"
+            || nm == "EmiyaCourtyardStone"
+            || nm == "SWRailPlinths"
+            || nm == "SchoolAthleticGoalsAndBars"
+            || nm == "GraveyardMonuments"
+            || nm == "SWParkNoticeKiosk"
+            || nm == "NEPortCargoWood"
+            || nm == "o_jp_ryuudou_gate"
+            || nm == "o_jp_miyama_arcade"
+            || nm.StartsWith("m_urn001_", StringComparison.Ordinal)
+            || nm.StartsWith("o_statue005_", StringComparison.Ordinal)
+            || nm.StartsWith("m_shop_set_seat001_", StringComparison.Ordinal)
+            || nm.StartsWith("o_gravestones001_", StringComparison.Ordinal);
 
         static bool IsArenaBaseGround(string nm) =>
             nm == "m_road_asphalt"

@@ -219,6 +219,8 @@ namespace Fbt.Core
                     }
                 }
             }
+
+            BuildDashNavigationCaches();
         }
 
 

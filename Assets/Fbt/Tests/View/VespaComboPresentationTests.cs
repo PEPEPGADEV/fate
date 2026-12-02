@@ -31,7 +31,7 @@ namespace Fbt.View.Tests
             var vis = AbilityVisual.For(combo);
             Assert.IsNotNull(vis);
             Assert.AreEqual("Rend Space", vis.Title);
-            Assert.IsFalse(string.IsNullOrEmpty(vis.Icon));
+            Assert.AreEqual("Hud/vespa_g", vis.Icon);
             Assert.IsNotNull(Resources.Load<Texture2D>(vis.Icon), $"Missing HUD icon {vis.Icon}");
             string desc = vis.DescribeWithUnit?.Invoke(combo, v);
             Assert.IsFalse(string.IsNullOrEmpty(desc));

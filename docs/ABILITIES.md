@@ -567,9 +567,9 @@ their original playback rate.
   `+50` move speed via `Modifier.MoveSpeedBonus`, `+1` shield LVL on `VespaW` and `VespaEStinger`,
   and `1` stack of `MangModifier`; enveloped in flowing yellow-orange `Fbt/ShinAura` via
   `UnitViews.VespaShin.cs`). While `VespaShinPhase.ShinActive`, the bar drains `-50` per hit landed
-  and `1:1` from incoming damage; exhausting the bar removes `ShinModifier` and grants the 2nd
-  `MangModifier` stack (`+10` AGI and `+1` `Modifier.CombatLevelBonus` per stack on Vespa's
-  attacking skills, with `Modifier.DefenseLevelBonus` = `0` so shield LVL scales from Shin only;
+  and `1:1` from incoming damage (including damage absorbed by barrier); exhausting the bar removes `ShinModifier` and grants the 2nd
+  `MangModifier` stack (`+1` `Modifier.CombatLevelBonus` per stack on Vespa's
+  attacking skills, with `0` baseline AGI bonus and `Modifier.DefenseLevelBonus` = `0` so shield LVL scales from Shin only;
   rendered as `1–2` volumetric glowing rings `Fbt/MangRing` via `UnitViews.VespaMang.cs` on the
   active weapon during attacks/casts). Staying out of combat for `8` s drops the 2nd Mang stack
   back to `1`, immediately refills the Shin bar to `1000`, and re-activates `ShinModifier`.
@@ -577,8 +577,8 @@ their original playback rate.
   cooldown starting on Q1, LVL 1 `800`-unit `DashTerrainMode.Stop` dash (`3200` speed) damaging all enemies
   in line (`2.5 × AGI`) and applying `+1` Tremor; opens a `3` s recast window. Q2 is instant
   and dashes `800` in the exact opposite direction (`-VespaQ.SavedDirection`) regardless of cursor.
-- **W — High Speed Movement** (`VespaW`): instant (`0` s cast), `0.5` s cooldown, `4` charges
-  (`4` s recharge per charge, also ticks while dead). Dashes up to `375` over `0.3` s under a
+- **W — High Speed Movement** (`VespaW`): instant (`0` s cast), `0.5` s cooldown, `3` base charges
+  (`4` with `VespaTalents.HigherSpeedMovement`; `4` s recharge per charge, also ticks while dead). Dashes up to `375` over `0.3` s under a
   `360°` LVL 1 `DefenseModifier` (`ParryKind.None`, removed when the dash finishes), then
   `0.1` s later thrusts the closest enemy within `450` (LVL 1, `2.0 × AGI` + `1` Tremor;
   no root or control lock; rapid W recasts preserve/flush the pending poke so unstunned W always
@@ -612,16 +612,46 @@ their original playback rate.
   known position).
 - **Personal Relic (`ItemId.VespaRelic`, `item_vespa_relic` — Distortion detective)**: purchased at the Base Shop for
   `10000` gold (soulbound, non-sellable/non-droppable, same economy rules as `ItemId.IkkiRelic` and
-  `ItemId.ZenitsuRelic`; unlocks `VespaCombo` in rounds). Grants unobstructed free pathing
-  (`Unit.HasFreePathing`, `VespaF.HasFreePathing`) during `VespaF` so Vespa runs straight through
-  walls, buildings, trees, and cliffs inside the active zone (settling onto walkable ground on end),
-  upgrades Tremor visually and by
-  title to **Tremor - Hemorrhage** (`vespa_tremor_hemorrhage.png` in `HudModifiers` and `UnitBars`),
-  and causes every Tremor application (`VespaD.ApplyTremor`) to also apply `VespaBleedModifier` (`5` s refreshed duration,
-  max `10` stacks, dispellable debuff, shown both in `HudModifiers` and as an overhead badge in `UnitBars`). Whenever an afflicted enemy starts casting any skill, Bleed
-  deals `0.2 × Vespa AGI × stacks` magical damage, emits `SimEventKind.ItemEffect` (`ItemId.VespaRelic`)
-  with the WC3 blood spray `vespa_bleed.mdx`, and reduces stacks by `2` (removing the debuff at `<= 0`). Detonating Tremor via
-  `VespaD.TriggerTremorBurst` applies additional Bleed equal to `floor(stacks / 2)`.
+  `ItemId.ZenitsuRelic`). Unlocks `VespaCombo` in rounds and grants `+1` Yellow (`Unit.YellowTalentCurrency`)
+  and `+1` Red (`Unit.RedTalentCurrency`) talent currency upon acquisition; provides no other passive bonuses
+  (Bleed and `VespaF` free pathing live in Vespa's Yellow talents).
+- **Talents (`VespaTalents`, `TalentCatalog.VespaTree`)**: both Yellow talents on the same wing may be learned
+  simultaneously (`TalentCatalog.NoExclusiveGroup` on nodes `8..11`); only Red capstones (`12..13`) remain mutually exclusive.
+  - **Yellow (Left Wing) — Beesting** (`VespaTalents.Beesting`): converts Tremor to **Tremor - Hemorrhage**
+    (`vespa_tremor_hemorrhage.png`); every Tremor application also applies `VespaBleedModifier` (`9` s refreshed,
+    max `10` stacks, dispellable; enemy skill casts deal `0.2 × Vespa AGI × stacks` magical damage, emit
+    `SimEventKind.ItemEffect` with `vespa_bleed.mdx`, and decay stacks by `2`); `VespaD.TriggerTremorBurst` adds
+    `floor(stacks / 2)` bonus Bleed.
+  - **Yellow (Left Wing) — Waspsting** (`VespaTalents.Waspsting`): converts Tremor to **Tremor - Reverb**
+    (`vespa_tremor_reverb.png`); increases incoming damage taken by `+2%` per stack (`Unit.IncomingDamageMultiplier`);
+    `VespaD.TriggerTremorBurst` applies an independent `9` s `TremorReverbDebuffModifier` reducing STR/AGI/INT by `2`
+    per detonated stack (stacks independently, stats clamp at `0`). Taking both **Beesting** and **Waspsting** merges
+    Tremor visually and by title into **Amplitude Entanglement** (`vespa_tremor_entangled.png`).
+  - **Yellow (Right Wing) — Maximize speed** (`VespaTalents.MaximizeSpeed`): grants unobstructed free pathing
+    (`Unit.HasFreePathing`, `VespaF.HasFreePathing`) during `VespaF` and reduces `VespaF` cooldown by `1` s once per
+    damaging skill cast/use (`VespaF.OnSkillDamageDealt`, ignoring multi-target repeats, blocked/0-damage hits, and
+    status procs like Bleed).
+  - **Yellow (Right Wing) — Cautious movement** (`VespaTalents.CautiousMovement`): unlocks **T — Cautious Movement**
+    (`VespaGuard`, `VespaGuardRecast`; slot hidden via `Ability.IsHiddenSlot` until unlocked): `0` s castpoint, `20` s
+    cooldown; snaps facing toward cursor and enters an up-to-`3` s defensive stance with a `180°` frontal LVL 3 shield
+    (`ParryKind.ReflectProjectiles`: reflects projectiles back while blocking attacks/dashes; upgrades dynamically to
+    LVL 4 whenever `ShinModifier` is active). Blocked/reflected damage feeds `VespaD` Shin charging without draining
+    active Shin. Recasting T cancels the stance and leaps backward `600` units over terrain (`DashParams.KeepFacing`,
+    `DashTerrainMode.PassThroughAndSettle`, parabolic jump arc `140` u);
+    pierce (`Ability.OnDefensePierced`), stun, dispel, or `3` s expiry ends the stance without a backstep. Rendered with
+    a Limbus-style vertical-katana guard pose (`UnitViews.VespaGuardPose.cs`) and a yellow-black hexagonal shield wall
+    (`war3mapimported/vespa_hex_shield.mdx`).
+  - **White (Eyes & Sides)**: **Mang mastery** (`VespaTalents.MangMastery`, `+10` / `+20` AGI at 1st / 2nd Mang),
+    **Shin mastery** (`VespaTalents.ShinMastery`, `+10%` DR and `+30` MS during Shin),
+    **Higher speed movement** (`VespaTalents.HigherSpeedMovement`, `+1` `VespaW` charge from `3` to `4`),
+    **Harpoon of reverberation** (`VespaTalents.HarpoonOfReverberation`, `+2` Tremor on R and R2 before burst),
+    **Relic** (`VespaTalents.Relic`, `+0.3 × AGI` magical damage per detonated Tremor stack on R2),
+    **Protection of heart** (`VespaTalents.ProtectionOfHeart`, `20%` MaxHealth all-damage barrier on `ShinModifier`
+    at Shin activation, displayed in `UnitBars`/`HeroPanel`, never refilling until Shin drains fully and reactivates),
+    **Perfect attunement** (`VespaTalents.PerfectAttunement`, impaled `VespaT` grants vision and true sight through fog
+    and invisibility via `Simulation.HasTeamTargetReveal` and `FogOfWarView`),
+    **Instinct** (`VespaTalents.Instinct`, Shin activation cleanses normal dispellable stuns and blocks same-tick normal stuns,
+    never breaking strong unpurgable combo holds like `VespaComboHoldModifier`).
 - **G — Rend Space** (`VespaCombo`, `VespaComboHoldModifier`): combo ability (index `9` on `Loadouts.Vespa`,
   unlocked in rounds by `ItemId.VespaRelic`), `0.65` s anchored cast, `120` s cooldown starting on cast start.
   Automatically reclaims `VespaT` if flying/impaled, plays a global 2D audio warning across the map, and

@@ -139,7 +139,7 @@ namespace Fbt.View
         readonly ItemSlot[] seenInspectInventory = new ItemSlot[ItemCatalog.MainSlotCount];
         int displayedUnitId = -1;
 
-        int shownHp = -1, shownMaxHp = -1;
+        int shownHp = -1, shownMaxHp = -1, shownBarrier = -1;
         bool shownInfiniteHp;
         float damageTrailFraction = 1f;
         float peakLockDuration;
@@ -339,7 +339,7 @@ namespace Fbt.View
                 HideTooltip();
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
-                shownHp = shownMaxHp = -1;
+                shownHp = shownMaxHp = shownBarrier = -1;
                 shownInfiniteHp = false;
                 shownStatusKind = -1;
                 shownGold = shownGrailShards = shownTalentCurrency = -1;
@@ -524,7 +524,8 @@ namespace Fbt.View
             {
                 if (!hasSeenInspectData)
                 {
-                    shownHp = shownMaxHp = -1;
+                    shownHp = shownMaxHp = shownBarrier = -1;
+                    shownInfiniteHp = false;
                     healthLabel.text = "В ТУМАНЕ";
                     healthBar.SetFill(0f, 0f);
                 }
@@ -546,15 +547,18 @@ namespace Fbt.View
             int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
             int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
             bool infiniteHp = world != null && unit != null && world.Dummy.IsInfiniteHpTarget(world, unit);
+            int barrier = unit != null ? Mathf.CeilToInt(unit.Barrier) : 0;
             float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
+            float barrierFraction = max > 0 && unit != null ? Mathf.Clamp01(unit.Barrier / unit.MaxHealth) : 0f;
 
-            if (hp != shownHp || max != shownMaxHp || infiniteHp != shownInfiniteHp)
+            if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
             {
                 if (shownMaxHp != max) healthBar.SetHealthTicks(max);
                 shownHp = hp;
                 shownMaxHp = max;
+                shownBarrier = barrier;
                 shownInfiniteHp = infiniteHp;
-                healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max, infiniteHp);
+                healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max, barrier, infiniteHp);
                 healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             }
 
@@ -563,7 +567,7 @@ namespace Fbt.View
             else if (world == null || !world.Paused)
                 damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
 
-            healthBar.SetFill(hpFraction, damageTrailFraction);
+            healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction);
 
             var s = StateBadge(unit, out bool danger, out bool buffed);
             if (s != shownState)
@@ -613,9 +617,13 @@ namespace Fbt.View
                 statusBar.style.display = DisplayStyle.None;
             }
 
-            static string deadText(Unit u, int h, int m, bool inf) =>
+            static string deadText(Unit u, int h, int m, int b, bool inf) =>
                 u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed ? $"ПОВЕРЖЕН  (1 / {m})"
-                : u.IsAlive ? (inf ? $"{h} / {m}  ∞" : $"{h} / {m}") : $"ПОГИБ  (0 / {m})";
+                : u.IsAlive
+                    ? (b > 0
+                        ? (inf ? $"{h} (+{b}) / {m}  ∞" : $"{h} (+{b}) / {m}")
+                        : (inf ? $"{h} / {m}  ∞" : $"{h} / {m}"))
+                    : $"ПОГИБ  (0 / {m})";
         }
 
         void UpdateStats(Unit unit, Unit heroRef)
@@ -661,6 +669,7 @@ namespace Fbt.View
                     shownAgiBonus = bonusAgi;
                     statAgi.text = totalAgi.ToString();
                     statAgi.EnableInClassList("buffed", bonusAgi > 0);
+                    statAgi.EnableInClassList("debuffed", bonusAgi < 0);
                 }
 
                 int baseStr = Mathf.RoundToInt(attrUnit.BaseStrength);
@@ -672,6 +681,7 @@ namespace Fbt.View
                     shownStrBonus = bonusStr;
                     statStr.text = totalStr.ToString();
                     statStr.EnableInClassList("buffed", bonusStr > 0);
+                    statStr.EnableInClassList("debuffed", bonusStr < 0);
                 }
 
                 int baseIntel = Mathf.RoundToInt(attrUnit.BaseIntelligence);
@@ -683,6 +693,7 @@ namespace Fbt.View
                     shownIntBonus = bonusIntel;
                     statInt.text = totalIntel.ToString();
                     statInt.EnableInClassList("buffed", bonusIntel > 0);
+                    statInt.EnableInClassList("debuffed", bonusIntel < 0);
                 }
             }
 

@@ -109,6 +109,14 @@ namespace Fbt.Core
 
         protected bool LastHitCanDisplace { get; private set; }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (dash == null || MaxSpeed <= MinSpeed) return 0f;
+            float progress = (dash.Speed - MinSpeed) / (MaxSpeed - MinSpeed);
+            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * progress + DamageBonus(dash);
+            return sim.EstimateHitDamage(caster, target, caster.Agility * multiplier, magical: progress < 1f);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             var dash = caster.Dash;

@@ -166,6 +166,15 @@ namespace Fbt.Core
             else sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (Stage == ThunderDanceStage.Passes)
+                return sim.EstimateHitDamage(caster, target, caster.Agility * InitialDamage, magical: ChargeProgress < 1f);
+            if (Stage != ThunderDanceStage.Final) return 0f;
+            float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
+            return sim.EstimateHitDamage(caster, target, caster.Agility * mult, magical: ChargeProgress < 1f);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Stage == ThunderDanceStage.Passes)

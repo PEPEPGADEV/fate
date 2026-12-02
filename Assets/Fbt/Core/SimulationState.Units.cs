@@ -222,6 +222,7 @@ namespace Fbt.Core
                 w.Write(d.Elapsed);
                 d.Clock.Write(w);
                 w.Write(d.Parried);
+                w.Write(d.DealtSkillDamage);
                 w.Write(d.IgnoreId);
                 w.Write(d.TargetUnitId);
                 if (d.TargetUnitId >= 0) w.Write(d.TargetStopDistance);
@@ -567,6 +568,7 @@ namespace Fbt.Core
                     float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
                     var clock = AttackClock.Read(r, this, nextAttackId);
                     bool parried = r.ReadBoolean();
+                    bool dealtSkillDamage = r.ReadBoolean();
                     int ignore = r.ReadInt32();
                     if (ignore != -1 && GetUnit(ignore) == null) throw new InvalidDataException("Bad dash ignore.");
                     int targetId = r.ReadInt32();
@@ -580,6 +582,7 @@ namespace Fbt.Core
                     dash.StartComponent = startComp;
                     dash.Clock = clock;
                     dash.Parried = parried;
+                    dash.DealtSkillDamage = dealtSkillDamage;
                     dash.IgnoreId = ignore;
                     dash.TargetUnitId = targetId;
                     dash.TargetStopDistance = targetStopDistance;

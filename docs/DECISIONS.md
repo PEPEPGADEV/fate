@@ -327,8 +327,8 @@ entry. Read before re-opening a settled question.
     damage hooks (`Simulation.ApplyDamage`). At `1000`, activates non-dispellable `ShinModifier`
     (`+10%` `Unit.IncomingDamageReduction`, `+50` `Modifier.MoveSpeedBonus`, `+1` shield LVL on
     `VespaW.EffectiveDefenseLevel` and `VespaEStinger.EffectiveDefenseLevel`) plus `1` stack of
-    `MangModifier` (`+10` AGI and `+1` `Modifier.CombatLevelBonus` per stack, scaling Q/W/E to
-    LVL 2/3 and T/F to LVL 3/4). While Shin is active the bar drains `-50` per hit dealt and `1:1`
+    `MangModifier` (`+1` `Modifier.CombatLevelBonus` per stack, scaling Q/W/E to LVL 2/3 and R/F to
+    LVL 3/4; baseline Mang Agility moved into `VespaTalents.MangMastery` on 2026-12-02). While Shin is active the bar drains `-50` per hit dealt and `1:1`
     from damage received; hitting `0` swaps Shin for the 2nd Mang stack (`VespaShinPhase.DualMang`).
     After `8` s out of combat, Vespa drops the 2nd Mang stack (retaining the 1st Mang) and
     immediately restores a full `1000`-charge `VespaShinPhase.ShinActive` (`ShinModifier` active)
@@ -370,6 +370,25 @@ entry. Read before re-opening a settled question.
     `vespa.fbx`, and universal skinned-mesh head-bone extraction (`UnitViews.ResolveHeadBone` /
     `UnitViews.ExtractSeveredHeadMeshes`) that severs and launches the victim's actual 3D head on lethal kills
     (staying headless across the full death animation until respawn) and Training Dummy hits.
+- 2026-12-02 — Vespa R2 (`VespaTReturn`) smooth multi-keyframe procedural animation & in-hand VFX
+  (`UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaHarpoon.cs`, `VespaPresentationTests`):
+  - Replaced the 3-pose linear/stepped R2 recall/catch snaps with 7 Recall + 8 Catch/Recovery
+    keyposes sampled via monotone cubic Hermite (PCHIP) splines across hips, spine, chest, neck,
+    head, shoulders, left arm, fingers, and coat (keeping right-hand katana & legs grounded in
+    `lancer2_idle_true`), adding elbow-lead lift, wide leftward `-X` arm sweep (preventing torso
+    clipping), impact recoil peak, and a shaft-anchored behind-back stow + zero-pop unwind back into
+    `lancer2_idle_true` / `lancer2_idle` via `Animation.CrossFade`.
+  - Distance-adaptive normalized recall progress (`VespaT.ReturnSpeed`) paired with live pose
+    capture (`UnitViews.BlendVespaHarpoonCatchEntry`) eliminates short/mid-range catch teleports.
+  - Added a post-pose `LateUpdate` in-hand golden summoning/clench particle rig (4-point star
+    glint, converging/expanding torus ring, 6 orbiting sparks) plus exact-position `hand.L` clench
+    and catch flashes. (Rejected: fixed-time 3-pose ramps and pre-pose `Update()` fist VFX.)
+  - Always plays harpoon recall & catch poses whenever Vespa is not busy with skills
+    (`UnitViews.CanPlayVespaHarpoonPose` / `UnitViews.IsVespaSkillBusy`, including idle, running,
+    `VespaF` sprint, auto-attacks, and `VespaHarpoonState.ReturningHarmless` catches): idle uses
+    the full-body sideways stance (`lancer2_idle_true`), while moving/auto-attacking smoothly blends
+    (`moveBlend`) into an upper-body & left-arm overlay on top of the live walk/sprint/attack clip
+    with zero hip/leg twist, matched head counter-yaw, and forward-lean behind-back stow alignment.
 - 2026-12-01 — Split `Modifier.DefenseLevelBonus` (`Unit.DefenseLevelBonus`,
   `Simulation.BoostDefenseLevel`) from `Modifier.CombatLevelBonus` so `MangModifier` raises
   attacking ability LVLs only (`DefenseLevelBonus => 0`) while `ShinModifier.ShieldLevelBonus`
@@ -461,6 +480,49 @@ entry. Read before re-opening a settled question.
     from `HeroPanel` (with F10 sandbox currency/reset buttons in `MatchMenu` kept clickable while
     the tree is open). (Rejected: hardcoding tree layout in View or adding unrequested hotkey/mutual
     exclusion before talent mechanics exist.)
+- 2026-12-02 — Vespa Crabro emblem talent tree & Vespa talent mechanics (`Talents.cs`,
+  `TalentCatalog.VespaTree`, `VespaTalents.cs`, `VespaModifiers.cs`, `TalentNodeDef.ExclusiveGroup`,
+  `TalentCatalog.IsExcluded`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentTreePanel`,
+  `GameHud.uss`, `VespaTalentTests`):
+  - **Free tier unlocks & mutual exclusion**: removed parent prerequisite chains on both
+    `TalentCatalog.DefaultTree` and `TalentCatalog.VespaTree` (tier currency alone gates tiers).
+    `TalentCatalog.DefaultTree` keeps `TalentCatalog.LeftYellowGroup`, `TalentCatalog.RightYellowGroup`,
+    and `TalentCatalog.RedGroup`; `TalentCatalog.VespaTree` allows unlocking both Yellow talents of the
+    same wing simultaneously (`TalentCatalog.NoExclusiveGroup` on nodes `8..11`) while keeping
+    `TalentCatalog.RedGroup` on the 2 Red capstones (`12..13`). `ItemId.VespaRelic` grants `+1` Yellow
+    and `+1` Red talent currency on acquisition and unlocks `VespaCombo`, with no other passive bonuses
+    (old Bleed and `VespaF` free-pathing moved to `VespaTalents.Beesting` and `VespaTalents.MaximizeSpeed`).
+  - **Vespa talent tuning & edge-case contracts**:
+    - `VespaTalents.Beesting` raises `VespaBleedModifier` duration to `9` s (matching Tremor);
+      `VespaTalents.Waspsting` converts Tremor to **Tremor - Reverb** (`vespa_tremor_reverb.png`,
+      `+2%` incoming damage per stack via `Unit.IncomingDamageMultiplier`) and spawns independent
+      `9` s `TremorReverbDebuffModifier` instances (`-2` STR/AGI/INT per bursted stack, KV
+      `waspsting_stat_debuff_duration`, stats clamped `>= 0`). Unlocking both `VespaTalents.Beesting`
+      and `VespaTalents.Waspsting` renders Tremor as **Amplitude Entanglement** (`vespa_tremor_entangled.png`)
+      in `HudModifiers` and `UnitBars`.
+    - `VespaTalents.MangMastery` grants `+10` total AGI at 1 Mang and `+20` total AGI at 2 Mang
+      (`mang_mastery_agility_1` / `mang_mastery_agility_2` in `vespa_abilities.kv.txt`, replacing
+      the removed baseline Mang AGI; baseline `VespaW.MaxCharges` lowered `4 -> 3` with
+      `VespaTalents.HigherSpeedMovement` raising `VespaW.EffectiveMaxCharges` to `4`).
+    - `VespaTalents.ProtectionOfHeart` stores a `20%` `Unit.MaxHealth` all-damage barrier on
+      `ShinModifier` (`Unit.Barrier`, absorbed before HP in `Simulation.ApplyDamage` while still
+      draining Shin `1:1`), guarded by serialized `VespaD.ShinBarrierGranted` so resetting/re-unlocking
+      mid-Shin cannot refill it until Shin drops completely and reactivates.
+    - `VespaTalents.Instinct` dispels normal `Modifier.Stuns` modifiers on `VespaShinPhase.ShinActive`
+      entry and blocks same-tick dispellable stuns (`VespaD.ShouldBlockSameTickStun`) when incoming
+      damage+stun activates Shin, while leaving strong unpurgable holds (`VespaComboHoldModifier`) intact.
+    - `VespaTalents.PerfectAttunement` hooks `Ability.RevealsTargetWithTrueSight` into
+      `Simulation.HasTeamTargetReveal` (`Simulation.HasTrueSight`, `Simulation.IsVisibleToTeam`,
+      `FogOfWarView`) so an impaled enemy is revealed across fog and invisibility.
+  - **Emblem-shaped interactive canvas & post-factum conduits**: kept `TalentTreePanel.cs` hero-agnostic
+    by moving `TalentVisual` into `TalentVisuals.cs` + `TalentVisuals.Vespa.cs` with aspect-preserving
+    node mapping (`TalentVisual.MapNodePosition`), direct polygon hit-testing
+    (`TalentVisual.HitTestCustomStage` / `TalentVisual.UsesEmblemHitTest`), tiny unobtrusive marker pins
+    (`.emblem-pins`), and a custom `Painter2D` Vespa hornet crest (`TalentVisual.DrawCustomStage`) split
+    into 14 directly hoverable/clickable logo parts (4 faceted wings, 6 frame segments, 2 hornet eyes,
+    2 split stinger blades) plus post-factum conduit paths traced strictly along the crest geometry that
+    ignite together once both connected talents are learned. (Rejected: prerequisite-gated DAG locks,
+    wing-level yellow exclusion on Vespa, large opaque squares covering the logo, or importing a static raster JPG.)
 
 ## Networking
 
@@ -888,3 +950,38 @@ entry. Read before re-opening a settled question.
     in front of the struck enemy for a LVL 1 magical strike with `0.45 s` stun (`cc` clip, `qqqqq.mdx.bytes`
     chest VFX, `LiShuwen/K-UW-FHit.wav`, camera shake), while a stun mid-backdash cancels the teleport.
     (Rejected: instant blink without backdash, or cool-white R silhouettes on the K-BW backdash trail.)
+- 2026-12-02 — Ground dashes pass through small obstacles while stopping at buildings & cliffs
+  (`MapNavGrid`, `MapNavGrid.Dash.cs`, `MapNavGrid.NavDashPassable`, `MapNavGrid.TraceDashSegment`,
+  `MapNavGrid.SettleDashPosition`, `SimulationDash.cs`, `FuyukiNavBaker`, `UnitViews.Vespa.cs`,
+  `DashSmallObstacleTests`):
+  - Keep normal walking and pathfinding (`MapNavGrid.TraceSegment`) unchanged so heroes still walk
+    around street poles, vending machines, standalone trees, and low street props, while dashes
+    (`DashTerrainMode.Stop` / `DashTerrainMode.Slide`, plus Vespa dash VFX clamping in
+    `UnitViews.Vespa.cs`) sweep `MapNavGrid.TraceDashSegment` against a precomputed dash step mask.
+  - `FuyukiNavBaker` separates small street props (`vending_machines`, `jp_cars`, `o_harincity_*`,
+    central bridge flowerbeds, park/courtyard benches, lanterns, planters & low quay props,
+    goals/monuments/kiosks/arch pillars) from solid structures and stamps
+    `MapNavGrid.NavDashPassable` (bit 3 in FNAV v1 `flags`) only where removing small props alone
+    yields flat connected `MapNavGrid.ZoneArena` ground, so even vending machines flush against
+    house walls stay dash-passable without weakening the house wall behind them.
+  - `MapNavGrid` also auto-classifies small isolated flat interior islands (`<= MapNavGrid.SmallObstacleMaxCells`
+    and `<= MapNavGrid.SmallObstacleMaxSpan`, plus standalone `MapNavGrid.NavTree` trunks) while
+    preserving `MapNavGrid.MaxStepHeight` cliff protection on every step, and `SimulationDash.cs`
+    settles dashes that end inside a small obstacle via `MapNavGrid.SettleDashPosition` (verifying
+    `MapNavGrid.TraceDashSegment` so settling never teleports across a building wall or cliff).
+    (Rejected: deleting small props from walking nav, which would let units walk through vending
+    machines and poles; rejected: pure post-hoc island sizing alone, which merged 6 of 9 Fuyuki
+    vending machines into adjacent buildings.)
+- 2026-12-02 — Vespa T (`VespaGuard`, `VespaGuardRecast`) projectile-only reflection, blocked-damage
+  Shin feeding, and yellow-black hexagonal barrier (`ParryKind.ReflectProjectiles`,
+  `Ability.EstimateDashHitDamage`, `Ability.EstimateProjectileHitDamage`, `UnitViews.VespaGuardPose.cs`,
+  `war3mapimported/vespa_hex_shield.mdx`):
+  - Added append-only `ParryKind.ReflectProjectiles` (`3`) so `VespaGuard` reflects frontal projectiles
+    while stopping/blocking dashes and AoE/melee attacks without bouncing dashing enemies, and exposed
+    side-effect-free damage estimation hooks (`Simulation.EstimateHitDamage`) queried only when a defense
+    blocks/parries so `VespaD.AddShinChargeFromBlockedDamage` charges Shin without draining active Shin.
+  - Rebuilt `ak_six1.mdx` into `war3mapimported/vespa_hex_shield.mdx` with `MdxFilterMode.Blend` on the
+    main hex wall (`vespa_hex_wall.png`, obsidian-black translucent cells + golden edges) and
+    `MdxFilterMode.Additive` on the pulsing accent hexes (`vespa_hex_glow.png`), because pure additive
+    blending cannot render black panels. (Rejected: tinting additive `SIX.blp` yellow alone, which drops
+    all black cells to transparent.)

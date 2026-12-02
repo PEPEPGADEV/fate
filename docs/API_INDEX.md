@@ -211,9 +211,12 @@ const float CliffSightHeight = 118f
 const int HeaderSize = 40
 const int MaxMoveWaypoints = 64
 const float MaxStepHeight = 48f
+const byte NavDashPassable = 8
 const byte NavSightBlocked = 4
 const byte NavTree = 2
 const byte NavWalkable = 1
+const int SmallObstacleMaxCells = 8
+const int SmallObstacleMaxSpan = 4
 const byte ZoneAotk = 2
 const byte ZoneArena = 1
 const byte ZoneOutside = 0
@@ -236,7 +239,10 @@ bool HasLineOfSight(Vector2 from, Vector2 to)
 bool HasSightBlocker(float x, float y)
 bool HasTree(float x, float y)
 bool IsBlocked(float x, float y)
+bool IsCellDashTraversable(int col, int row)
 bool IsCellTraversable(int col, int row)
+bool IsDashTraversable(float x, float y)
+bool IsDashTraversablePoint(float x, float y)
 bool IsExterior(float x, float y, byte zone)
 bool IsTraversable(float x, float y)
 bool IsTraversableInZone(float x, float y, byte requiredZone)
@@ -245,8 +251,10 @@ bool LineFree(Vector2 from, Vector2 to)
 Vector2 NearestFree(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = 0)
 Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
+Vector2 SettleDashPosition(Vector2 pos, Vector2 fallbackFrom, byte requiredZone = 0, ushort requiredComponent = 0)
 void StampCircleMask(Vector2 center, float radius, byte[] mask, float featherUnits = 96f)
 void StampSightMask(Vector2 viewerPos, float radius, byte[] mask, float featherUnits = 96f)
+bool TraceDashSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
 bool TryLoadBytes(ReadOnlySpan<byte> data, out string error)
@@ -257,12 +265,15 @@ byte ZoneId(float x, float y)
 ### Modifier
 ```csharp
 float AgilityBonus { get; }
+float BarrierAmount { get; }
+float BarrierMaxAmount { get; }
 bool BlocksActions { get; }
 int CombatLevelBonus { get; }
 int DefenseLevelBonus { get; }
 bool DisablesHealing { get; }
 bool DisablesPassives { get; }
 bool Disarms { get; }
+float IncomingDamageAmpPercent { get; }
 float IncomingDamageReductionPercent { get; }
 bool InfiniteDuration { get; }
 float IntelligenceBonus { get; }
@@ -387,6 +398,7 @@ bool GiveHeroRelic(Unit hero)
 bool HasLenOrderCancel(Unit unit)
 bool HasTeamEnemyFogVision(int viewerTeam)
 bool HasTeamSight(Vector2 point, int viewerTeam)
+bool HasTeamTargetReveal(Unit target, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
 bool HasUnitCollision(Unit unit)
 float Heal(Unit target, float amount)
@@ -412,7 +424,7 @@ void ResetFirstRoundForMatchStart()
 void ResetOncePerRound(Unit hero)
 bool ResetTalents(Unit hero, bool refundCurrency = true)
 void ResolveBlackMarketAuction()
-DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null)
+DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f)
 void RestartRound()
 void RestoreTrainingUnits()
 Vector2 SeenPosition(Unit attacker, Unit target)
@@ -442,10 +454,15 @@ void WriteState(BinaryWriter w, bool includeHistory = true)
 ### TalentCatalog
 ```csharp
 static readonly TalentNodeDef[] DefaultTree
+const byte LeftYellowGroup = 1
 const int MaxCurrency = 999
+const byte NoExclusiveGroup = 0
 const int RedCount = 2
+const byte RedGroup = 3
+const byte RightYellowGroup = 2
 const int TotalCount = 14
 const ushort ValidMask = 16383
+static readonly TalentNodeDef[] VespaTree
 const int WhiteCount = 8
 const int YellowCount = 4
 static bool ArePrerequisitesMet(string loadout, ushort unlockedMask, int nodeIndex)
@@ -453,7 +470,9 @@ static bool CanUnlock(Unit hero, int nodeIndex)
 static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null)
 static int CountUnlockedTotal(ushort unlockedMask, string loadout = null)
 static bool HasAnyUnlockable(Unit hero)
+static bool IsExcluded(string loadout, ushort unlockedMask, int nodeIndex)
 static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout)
+static bool TryGetExcludedBy(string loadout, ushort unlockedMask, int nodeIndex, out int chosenIndex)
 static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
 ```
 
@@ -476,6 +495,7 @@ float Agility { get; }
 bool AreMasterAbilitiesRevoked { get; }
 bool ArePassivesDisabled { get; }
 bool AreSealsRevoked { get; }
+float Barrier { get; }
 float BaseTimeScale { get; set; }
 int BufferedOrderCount { get; }
 IReadOnlyList<Order> BufferedOrders { get; }
@@ -490,6 +510,7 @@ bool HasPendingCast { get; }
 bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
+float IncomingDamageMultiplier { get; }
 float IncomingDamageReduction { get; }
 float Intelligence { get; }
 ReadOnlySpan<ItemSlot> Inventory { get; }
@@ -506,6 +527,7 @@ bool IsProtected { get; }
 bool IsSilenced { get; }
 bool IsStunned { get; }
 bool IsTargetable { get; }
+float MaxBarrier { get; }
 float MaxStunRemaining { get; }
 IReadOnlyList<Modifier> Modifiers { get; }
 Vector2? MoveTarget { get; }

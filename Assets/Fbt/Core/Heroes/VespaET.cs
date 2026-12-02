@@ -102,6 +102,7 @@ namespace Fbt.Core
             float minDot = MathF.Cos(HitAngle * MathF.PI / 360f);
             float damage = caster.Agility * DamageMultiplier;
             int level = EffectiveCombatLevel(caster);
+            bool dealtAny = false;
 
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -114,12 +115,17 @@ namespace Fbt.Core
                 if (dist > 1e-4f && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
 
                 var strikeDir = dist > 1e-4f ? offset / dist : dir;
-                var def = sim.ResolveDefense(u, level, strikeDir, caster.Position, canParry: false, out _, seen);
+                var def = sim.ResolveDefense(u, level, strikeDir, caster.Position, canParry: false, out _, seen,
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true));
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                sim.ApplyMagicalDamage(caster, u, damage);
+                float dealt = sim.ApplyMagicalDamage(caster, u, damage);
+                if (!dealtAny && VespaF.HitDealtSkillDamage(sim, caster, u, dealt, damage))
+                    dealtAny = true;
                 VespaD.ApplyTremor(sim, caster, u, TremorStacks);
             }
+            if (dealtAny)
+                VespaF.OnSkillDamageDealt(caster);
 
             if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f)
                 sim.ApplyKnockback(caster, caster, dir, ForwardStep, ForwardStepDuration, height: 0f, isDirect: false);
@@ -275,9 +281,18 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            float raw = caster.Agility * DamageMultiplier;
+            float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            {
+                caster.Dash.DealtSkillDamage = true;
+                VespaF.OnSkillDamageDealt(caster);
+            }
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
             VespaD.TriggerTremorBurst(sim, caster, target);
         }
@@ -321,6 +336,7 @@ namespace Fbt.Core
         public int ImpaledTargetId { get; private set; } = -1;
         public float ImpaleRemaining { get; private set; }
         public Vector2 ImpaleDirection { get; private set; }
+        bool returnHitDealt;
 
         public static VespaT Of(Unit unit)
         {
@@ -387,6 +403,11 @@ namespace Fbt.Core
             return false;
         }
 
+        internal override bool RevealsTargetWithTrueSight(Unit owner, Unit target) =>
+            State == VespaHarpoonState.Impaled
+            && target != null && ImpaledTargetId == target.Id
+            && VespaTalents.HasPerfectAttunement(owner);
+
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
@@ -407,6 +428,18 @@ namespace Fbt.Core
             ImpaledTargetId = -1;
             ImpaleRemaining = 0f;
             ImpaleDirection = dir;
+            returnHitDealt = false;
+        }
+
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            if (projectile == null || projectile.Id != ActiveProjectileId) return 0f;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            if (State == VespaHarpoonState.FlyingOut)
+                return sim.EstimateHitDamage(attacker, target, source.Agility * ThrowDamageMultiplier, magical: true);
+            if (State == VespaHarpoonState.ReturningWithDamage)
+                return sim.EstimateHitDamage(attacker, target, source.Agility * ReturnDamageMultiplier, magical: true);
+            return 0f;
         }
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
@@ -416,8 +449,12 @@ namespace Fbt.Core
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
             if (State == VespaHarpoonState.FlyingOut)
             {
-                sim.ApplyMagicalDamage(attacker, target, source.Agility * ThrowDamageMultiplier);
-                VespaD.ApplyTremor(sim, attacker, target, TremorStacks);
+                float raw = source.Agility * ThrowDamageMultiplier;
+                float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
+                if (!projectile.Parried && VespaF.HitDealtSkillDamage(sim, attacker, target, dealt, raw))
+                    VespaF.OnSkillDamageDealt(attacker);
+                int tremorToApply = TremorStacks + (VespaTalents.HasHarpoonOfReverberation(attacker) ? VespaTalents.HarpoonReverbBonusTremor : 0);
+                VespaD.ApplyTremor(sim, attacker, target, tremorToApply);
                 VespaD.TriggerTremorBurst(sim, attacker, target);
                 if (!projectile.Parried && target.IsAlive)
                 {
@@ -432,7 +469,13 @@ namespace Fbt.Core
             }
             else if (State == VespaHarpoonState.ReturningWithDamage)
             {
-                sim.ApplyMagicalDamage(attacker, target, source.Agility * ReturnDamageMultiplier);
+                float raw = source.Agility * ReturnDamageMultiplier;
+                float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
+                if (!returnHitDealt && !projectile.Parried && VespaF.HitDealtSkillDamage(sim, attacker, target, dealt, raw))
+                {
+                    returnHitDealt = true;
+                    VespaF.OnSkillDamageDealt(attacker);
+                }
                 VespaD.ApplyTremor(sim, attacker, target, TremorStacks);
             }
         }
@@ -452,16 +495,35 @@ namespace Fbt.Core
                 return;
             }
 
+            returnHitDealt = false;
             var origin = victim.Position;
             if (withDamage && sim.CanHitEnemy(caster, victim, isDirect: false))
             {
                 var seen = sim.SeenPosition(caster, victim);
                 var strikeDir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
-                var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen);
+                int tremorToApply = TremorStacks + (VespaTalents.HasHarpoonOfReverberation(caster) ? VespaTalents.HarpoonReverbBonusTremor : 0);
+                float totalMult = ReturnDamageMultiplier;
+                if (VespaTalents.HasRelic(caster))
+                {
+                    int preStacks = TremorModifier.Of(victim)?.Stacks ?? 0;
+                    int addedStacks = caster.ArePassivesDisabled ? 0 : tremorToApply;
+                    int maxStacks = VespaD.Of(caster)?.MaxTremorStacks ?? 10;
+                    int burstStacks = Math.Min(maxStacks, preStacks + addedStacks);
+                    if (burstStacks > 0)
+                        totalMult += burstStacks * VespaTalents.RelicAgiPerTremor;
+                }
+                float raw = caster.Agility * totalMult;
+                var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
+                    blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    sim.ApplyMagicalDamage(caster, victim, caster.Agility * ReturnDamageMultiplier);
-                    VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
+                    float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+                    if (VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
+                    {
+                        returnHitDealt = true;
+                        VespaF.OnSkillDamageDealt(caster);
+                    }
+                    VespaD.ApplyTremor(sim, caster, victim, tremorToApply);
                     VespaD.TriggerTremorBurst(sim, caster, victim);
                 }
             }
@@ -565,11 +627,12 @@ namespace Fbt.Core
             ImpaledTargetId = -1;
             ImpaleRemaining = 0f;
             ImpaleDirection = default;
+            returnHitDealt = false;
         }
 
         internal override bool HasSnapshotState =>
             State != VespaHarpoonState.InHand || ActiveProjectileId >= 0 || ImpaledTargetId >= 0
-            || ImpaleRemaining > 0f || ImpaleDirection != default;
+            || ImpaleRemaining > 0f || ImpaleDirection != default || returnHitDealt;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -579,6 +642,7 @@ namespace Fbt.Core
             w.Write(ImpaleRemaining);
             w.Write(ImpaleDirection.X);
             w.Write(ImpaleDirection.Y);
+            w.Write(returnHitDealt);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -589,6 +653,7 @@ namespace Fbt.Core
             ImpaleRemaining = r.ReadSingle();
             float dx = r.ReadSingle();
             float dy = r.ReadSingle();
+            returnHitDealt = r.ReadBoolean();
             if (stateByte > (byte)VespaHarpoonState.ReturningHarmless
                 || ActiveProjectileId < -1
                 || ImpaledTargetId < -1 || (ImpaledTargetId >= 0 && sim.GetUnit(ImpaledTargetId) == null)

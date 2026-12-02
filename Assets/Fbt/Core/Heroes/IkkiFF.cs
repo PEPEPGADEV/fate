@@ -78,6 +78,9 @@ namespace Fbt.Core
             SequenceId++;
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f, magical: true);
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             hitTargetIds.Add(target.Id);

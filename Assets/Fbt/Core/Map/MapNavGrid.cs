@@ -16,6 +16,9 @@ namespace Fbt.Core
         public const byte NavWalkable = 1;
         public const byte NavTree = 2;
         public const byte NavSightBlocked = 4;
+        public const byte NavDashPassable = 8;
+        public const int SmallObstacleMaxCells = 8;
+        public const int SmallObstacleMaxSpan = 4;
         public const byte ZoneOutside = 0;
         public const byte ZoneArena = 1;
         public const byte ZoneAotk = 2;
@@ -205,43 +208,13 @@ namespace Fbt.Core
 
         public bool IsWalkablePoint(float x, float y) => IsTraversableInZone(x, y, ZoneOutside);
 
-        public bool IsTraversableInZone(float x, float y, byte requiredZone)
-        {
-            if (!IsLoaded) return true;
-            CellOf(x, y, out int col, out int row);
-            if (!IsCellTraversable(col, row)) return false;
-            int idx = row * Width + col;
-            byte zone = zones[idx];
-            if (zone == ZoneOutside) return false;
-            if (requiredZone != ZoneOutside && zone != requiredZone) return false;
+        public bool IsTraversableInZone(float x, float y, byte requiredZone) =>
+            IsPointTraversableInMode(x, y, requiredZone, forDash: false);
 
-            float cx0 = OriginX + col * Cell;
-            float cy0 = OriginY + row * Cell;
-            float cx1 = cx0 + Cell;
-            float cy1 = cy0 + Cell;
-            float margin = WallMargin - 0.02f;
-            byte mask = stepMask[idx];
+        public Vector2 ClampPointInCell(int col, int row, Vector2 pos) =>
+            ClampPointInCellMode(col, row, pos, forDash: false);
 
-            if ((mask & (1 << 1)) == 0 && x < cx0 + margin) return false;
-            if ((mask & (1 << 0)) == 0 && x > cx1 - margin) return false;
-            if ((mask & (1 << 3)) == 0 && y < cy0 + margin) return false;
-            if ((mask & (1 << 2)) == 0 && y > cy1 - margin) return false;
-
-            float marginSq = margin * margin;
-            if ((mask & (1 << 7)) == 0 && DistSq(x, y, cx0, cy0) < marginSq) return false;
-            if ((mask & (1 << 5)) == 0 && DistSq(x, y, cx1, cy0) < marginSq) return false;
-            if ((mask & (1 << 6)) == 0 && DistSq(x, y, cx0, cy1) < marginSq) return false;
-            if ((mask & (1 << 4)) == 0 && DistSq(x, y, cx1, cy1) < marginSq) return false;
-            return true;
-        }
-
-        static float DistSq(float ax, float ay, float bx, float by)
-        {
-            float dx = ax - bx, dy = ay - by;
-            return dx * dx + dy * dy;
-        }
-
-        public Vector2 ClampPointInCell(int col, int row, Vector2 pos)
+        Vector2 ClampPointInCellMode(int col, int row, Vector2 pos, bool forDash)
         {
             if (!IsLoaded) return pos;
             const float EdgeEps = 1e-3f;
@@ -250,7 +223,7 @@ namespace Fbt.Core
             float cx1 = cx0 + Cell;
             float cy1 = cy0 + Cell;
             float m = WallMargin;
-            byte mask = stepMask[row * Width + col];
+            byte mask = (forDash ? dashStepMask : stepMask)[row * Width + col];
 
             float xMin = (mask & (1 << 1)) != 0 ? cx0 + EdgeEps : cx0 + m;
             float xMax = (mask & (1 << 0)) != 0 ? cx1 - EdgeEps : cx1 - m;
@@ -512,25 +485,25 @@ namespace Fbt.Core
         }
 
         public bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree) =>
-            TraceSegmentCore(from, to, WallMargin - 0.02f, 0f, out lastFree);
+            TraceSegmentCore(from, to, WallMargin - 0.02f, 0f, forDash: false, out lastFree);
 
         internal bool LineFreeForPath(Vector2 from, Vector2 to) =>
-            TraceSegmentCore(from, to, WallMargin - 1e-3f, 0.35f, out _);
+            TraceSegmentCore(from, to, WallMargin - 1e-3f, 0.35f, forDash: false, out _);
 
         public bool LineFree(Vector2 from, Vector2 to) => TraceSegment(from, to, out _);
 
-        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, out Vector2 lastFree)
+        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, bool forDash, out Vector2 lastFree)
         {
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
-            if (!IsWalkablePoint(from.X, from.Y))
+            if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash))
             {
                 CellOf(from.X, from.Y, out int fc, out int fr);
-                if (IsCellTraversable(fc, fr) && zones[fr * Width + fc] != ZoneOutside)
-                    from = ClampPointInCell(fc, fr, from);
+                if (IsCellTraversableInMode(fc, fr, forDash))
+                    from = ClampPointInCellMode(fc, fr, from, forDash);
                 else { lastFree = from; return false; }
             }
-            if (!IsWalkablePoint(from.X, from.Y)) { lastFree = from; return false; }
+            if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash)) { lastFree = from; return false; }
             if (!TryClipSegmentToBox(from, to, OriginX - Cell, OriginY - Cell,
                 OriginX + (Width + 1) * Cell, OriginY + (Height + 1) * Cell, out _, out to))
             {
@@ -544,7 +517,8 @@ namespace Fbt.Core
             float distSq = delta.LengthSquared();
             if (distSq <= 1e-8f)
             {
-                bool ok = ((col == endCol && row == endRow) || CanStepCells(col, row, endCol, endRow)) && IsWalkablePoint(to.X, to.Y);
+                bool ok = ((col == endCol && row == endRow) || CanStepCellsInMode(col, row, endCol, endRow, forDash))
+                    && IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash);
                 lastFree = ok ? to : from;
                 return ok;
             }
@@ -560,6 +534,7 @@ namespace Fbt.Core
                 : (stepY < 0 ? MathF.Max(0f, (OriginY + row * Cell - from.Y) / delta.Y) : float.PositiveInfinity);
             float tDeltaY = stepY != 0 ? MathF.Abs(Cell / delta.Y) : float.PositiveInfinity;
 
+            byte[] activeMask = forDash ? dashStepMask : stepMask;
             float tEnter = 0f;
             int maxIters = Math.Abs(endCol - col) + Math.Abs(endRow - row) + 8;
             for (int iter = 0; iter < maxIters; iter++)
@@ -567,24 +542,25 @@ namespace Fbt.Core
                 bool inEndCell = col == endCol && row == endRow;
                 float tNext = MathF.Min(tMaxX, tMaxY);
                 float tExit = inEndCell ? 1f : MathF.Min(1f, tNext);
-                byte mask = stepMask[row * Width + col];
+                byte mask = activeMask[row * Width + col];
 
                 if (mask != 0xFF && TryClipSegmentInCell(
                     col, row, mask, from, to, delta, distSq, tEnter, tExit, inEndCell, wallMargin, cornerBuffer, out float hitT))
                 {
-                    lastFree = SafePointAlong(from, delta, tEnter, hitT, backoffT);
+                    lastFree = SafePointAlong(from, delta, tEnter, hitT, backoffT, forDash);
                     return false;
                 }
                 if (inEndCell)
                 {
-                    if (IsWalkablePoint(to.X, to.Y)) { lastFree = to; return true; }
-                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT);
+                    if (IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash)) { lastFree = to; return true; }
+                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT, forDash);
                     return false;
                 }
                 if (tNext >= 1f)
                 {
-                    if (CanStepCells(col, row, endCol, endRow) && IsWalkablePoint(to.X, to.Y)) { lastFree = to; return true; }
-                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT);
+                    if (CanStepCellsInMode(col, row, endCol, endRow, forDash) && IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash))
+                    { lastFree = to; return true; }
+                    lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT, forDash);
                     return false;
                 }
 
@@ -602,15 +578,15 @@ namespace Fbt.Core
                     nextRow += stepY; tMaxY += tDeltaY;
                 }
 
-                if (!CanStepCells(col, row, nextCol, nextRow))
+                if (!CanStepCellsInMode(col, row, nextCol, nextRow, forDash))
                 {
-                    lastFree = SafePointAlong(from, delta, tEnter, tNext, backoffT);
+                    lastFree = SafePointAlong(from, delta, tEnter, tNext, backoffT, forDash);
                     return false;
                 }
                 col = nextCol; row = nextRow; tEnter = tNext;
             }
 
-            lastFree = SafePointAlong(from, delta, tEnter, tEnter, backoffT);
+            lastFree = SafePointAlong(from, delta, tEnter, tEnter, backoffT, forDash);
             return false;
         }
 
@@ -703,12 +679,12 @@ namespace Fbt.Core
             }
         }
 
-        Vector2 SafePointAlong(Vector2 from, Vector2 delta, float tEnter, float hitT, float backoffT)
+        Vector2 SafePointAlong(Vector2 from, Vector2 delta, float tEnter, float hitT, float backoffT, bool forDash)
         {
             var pt = from + delta * MathF.Max(0f, hitT - backoffT);
-            if (IsWalkablePoint(pt.X, pt.Y)) return pt;
+            if (IsPointTraversableInMode(pt.X, pt.Y, ZoneOutside, forDash)) return pt;
             var prev = from + delta * MathF.Max(0f, tEnter - backoffT);
-            return IsWalkablePoint(prev.X, prev.Y) ? prev : from;
+            return IsPointTraversableInMode(prev.X, prev.Y, ZoneOutside, forDash) ? prev : from;
         }
 
         static bool TryClipSegmentToBox(Vector2 from, Vector2 to, float minX, float minY, float maxX, float maxY,
