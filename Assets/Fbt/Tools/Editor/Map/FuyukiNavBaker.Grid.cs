@@ -429,8 +429,33 @@ namespace Fbt.Tools
                     if (span > maxSpan) continue;
                     if (blockBareSlopes && pSub < 2 && avgH >= BareSlopeMinHeight)
                     {
-                        float offLevel = Mathf.Abs(avgH - Mathf.Round(avgH / 128f) * 128f);
-                        if (span > MaxBareTerrainSpan || offLevel > MaxBareTerrainOffLevel) continue;
+                        if (pSub == 1 && passageH != null)
+                        {
+                            // A diagonal sidewalk/road curb puts 1 passage subcell next to 3 flat bare-terrain subcells;
+                            // test bare-slope flatness only on the bare subcells so the curb step isn't mistaken for a cliff.
+                            float bareMin = float.MaxValue, bareMax = float.MinValue, bareSum = 0f;
+                            int bareCount = 0;
+                            for (int dr = 0; dr < 2; dr++)
+                            for (int dc = 0; dc < 2; dc++)
+                            {
+                                int si = (hr + dr) * hw + (hc + dc);
+                                if (passageH[si] != 0) continue;
+                                float sh = hgrid[si];
+                                if (sh < bareMin) bareMin = sh;
+                                if (sh > bareMax) bareMax = sh;
+                                bareSum += sh;
+                                bareCount++;
+                            }
+                            float bareAvg = bareSum / bareCount;
+                            float bareSpan = bareMax - bareMin;
+                            float bareOffLevel = Mathf.Abs(bareAvg - Mathf.Round(bareAvg / 128f) * 128f);
+                            if (bareSpan > MaxBareTerrainSpan || bareOffLevel > MaxBareTerrainOffLevel) continue;
+                        }
+                        else
+                        {
+                            float offLevel = Mathf.Abs(avgH - Mathf.Round(avgH / 128f) * 128f);
+                            if (span > MaxBareTerrainSpan || offLevel > MaxBareTerrainOffLevel) continue;
+                        }
                     }
                     if (checkWater && hasWater && waterMask[idx] != 0 && avgH < WaterMaxWalkZ) continue;
                     cands[idx] = 1;

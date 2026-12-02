@@ -266,16 +266,7 @@ namespace Fbt.Tools
                         Vector3 c = ftnTf.TransformPoint((verts[tris[t]] + verts[tris[t + 1]] + verts[tris[t + 2]]) * (1f / 3f));
                         float dx = c.x - FountainCenter.x, dz = c.z - FountainCenter.y;
                         float r = Mathf.Sqrt(dx * dx + dz * dz);
-                        if (r >= 2.85f)
-                        {
-                            float ang = Mathf.Atan2(dz, dx) * Mathf.Rad2Deg;
-                            if (ang < 0f) ang += 360f;
-                            bool isTinyBench = (ang >= 0f && ang <= 32f)
-                                || (ang >= 88f && ang <= 122f)
-                                || (ang >= 178f && ang <= 212f)
-                                || (ang >= 268f && ang <= 302f);
-                            if (isTinyBench) continue;
-                        }
+                        if (r >= 2.78f) continue;
                         kept.Add(tris[t]); kept.Add(tris[t + 1]); kept.Add(tris[t + 2]);
                     }
                     dst.SetTriangles(kept, s);

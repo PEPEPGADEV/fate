@@ -426,9 +426,11 @@ namespace Fbt.Tools
 
         static bool IsExcludedSightBlockerName(string nm) =>
             nm.StartsWith("o_light_pole", StringComparison.Ordinal)
+            || nm.StartsWith("o_harincity_", StringComparison.Ordinal)
             || nm.StartsWith("o_jp_fountain", StringComparison.Ordinal)
             || nm.StartsWith("o_jp_arch_bridge", StringComparison.Ordinal)
             || nm.StartsWith("o_jp_ryuudou_gate", StringComparison.Ordinal)
+            || nm.StartsWith("o_jp_miyama_arcade", StringComparison.Ordinal)
             || nm.StartsWith("o_ubw_gear", StringComparison.Ordinal)
             || nm.StartsWith("o_unnamed_7226_7_hammer_mesh_2", StringComparison.Ordinal)
             || nm.StartsWith("o_unnamed_7226_7_hammer_mesh_4", StringComparison.Ordinal)
@@ -479,6 +481,8 @@ namespace Fbt.Tools
             || nm == "GraveyardMonuments"
             || nm == "SWParkNoticeKiosk"
             || nm == "NEPortCargoWood"
+            || nm == "SouthFountainLampPlinths"
+            || nm.StartsWith("SouthPlaygroundObs_", StringComparison.Ordinal)
             || nm == "o_jp_ryuudou_gate"
             || nm == "o_jp_miyama_arcade"
             || nm.StartsWith("m_urn001_", StringComparison.Ordinal)
