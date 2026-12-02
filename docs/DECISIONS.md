@@ -325,8 +325,8 @@ entry. Read before re-opening a settled question.
   - **Shin & Mang cycle (`VespaD`)**: `0..1000` resource bar (`ResourceBarStyle.Shin` /
     `ResourceBarStyle.ShinActive`) fills `1:1` from all damage dealt and taken via `Ability`
     damage hooks (`Simulation.ApplyDamage`). At `1000`, activates non-dispellable `ShinModifier`
-    (`+10%` `Unit.IncomingDamageReduction`, `+50` `Modifier.MoveSpeedBonus`, `+1` shield LVL on
-    `VespaW.EffectiveDefenseLevel` and `VespaEStinger.EffectiveDefenseLevel`) plus `1` stack of
+    (`+10%` `Unit.IncomingDamageReduction`, `+50` `Modifier.MoveSpeedBonus`, optional `+1` shield LVL
+    moved into `VespaTalents.Hwando` on 2026-12-03) plus `1` stack of
     `MangModifier` (`+1` `Modifier.CombatLevelBonus` per stack, scaling Q/W/E to LVL 2/3 and R/F to
     LVL 3/4; baseline Mang Agility moved into `VespaTalents.MangMastery` on 2026-12-02). While Shin is active the bar drains `-50` per hit dealt and `1:1`
     from damage received; hitting `0` swaps Shin for the 2nd Mang stack (`VespaShinPhase.DualMang`).
@@ -993,3 +993,15 @@ entry. Read before re-opening a settled question.
     `MdxFilterMode.Additive` on the pulsing accent hexes (`vespa_hex_glow.png`), because pure additive
     blending cannot render black panels. (Rejected: tinting additive `SIX.blp` yellow alone, which drops
     all black cells to transparent.)
+- 2026-12-03 — Vespa Red talent **Hwando** (`VespaTalents.Hwando`, `VespaHwandoD`, `Ability.HasActiveForm`,
+  `Ability.IgnoresStunDuringCast`, `Ability.IgnoresStunDuringDash`, `Ability.TryPreventLethalDamage`,
+  `Ability.OnTargetSavedFromDeath`, `Simulation.IsEffectivelyStunned`, `VespaHwandoTests`):
+  - Added `Ability.HasActiveForm` so passive slot D (`VespaD`) cleanly swaps to active `VespaHwandoD`
+    (or `VespaTDash` under `VespaTalents.GungnirMastery`) without changing `Unit.Abilities` slot routing,
+    and added generic `Ability.IgnoresStunDuringCast`/`Ability.IgnoresStunDuringDash` (for `VespaEStinger`
+    stun-through-cast/dash) and `Ability.TryPreventLethalDamage`/`Ability.OnTargetSavedFromDeath` hooks in
+    `SimulationCombat.cs` so once-per-round death-save clamps HP to `1` and cancels queued enemy follow-up
+    hits (`IkkiT`, `ZenitsuD`) cleanly without leaking Vespa logic into Core combat.
+  - Lowered baseline `VespaEStinger` and `VespaGuard` to LVL 2 and moved `ShinModifier.ShieldLevelBonus`
+    (`+1`) into `VespaTalents.Hwando`, while adding a LVL 1 cast shield (`VespaTalents.InstinctR1ShieldLevel`)
+    on `VespaT` under `VespaTalents.Instinct`.

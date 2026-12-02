@@ -95,7 +95,7 @@ namespace Fbt.Core
 
             // Split stinger Reds (12..13, pick 1): left blade, right blade
             new TalentNodeDef(VespaTalents.GungnirMastery, "vespa_gungnir_mastery", TalentTier.Red, 1, Array.Empty<int>(), 0.470f, 0.782f, RedGroup),
-            new TalentNodeDef(VespaTalents.Red2, "vespa_red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.530f, 0.782f, RedGroup),
+            new TalentNodeDef(VespaTalents.Hwando, "vespa_hwando", TalentTier.Red, 1, Array.Empty<int>(), 0.530f, 0.782f, RedGroup),
         };
 
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>

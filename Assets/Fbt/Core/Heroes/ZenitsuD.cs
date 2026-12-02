@@ -29,6 +29,7 @@ namespace Fbt.Core
         bool oncePerRound;
         readonly List<int> marks = new List<int>();
         readonly List<int> burstTargets = new List<int>();
+        readonly List<int> finisherScratch = new List<int>();
 
         public static ZenitsuD Of(Unit unit) =>
             unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuD)unit.Abilities[1] : null;
@@ -81,6 +82,7 @@ namespace Fbt.Core
         internal void MarkTarget(Unit caster, Unit target, float charge)
         {
             if (caster != null && caster.ArePassivesDisabled) return;
+            if (target == null || target.IsProtected || target.IsComboProtected) return;
             if (charge >= MarkMinCharge - 1e-4f && !marks.Contains(target.Id)) marks.Add(target.Id);
         }
 
@@ -104,9 +106,13 @@ namespace Fbt.Core
             Finishing = false;
             if (caster.ArePassivesDisabled) { marks.Clear(); return false; }
             burstTargets.Clear();
+            finisherScratch.Clear();
+            finisherScratch.AddRange(marks);
+            marks.Clear();
             LastBurstTick = sim.Tick;
-            foreach (int id in marks)
+            for (int i = 0; i < finisherScratch.Count; i++)
             {
+                int id = finisherScratch[i];
                 var target = sim.GetUnit(id);
                 if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected || target.IsDirectOnly) continue;
                 burstTargets.Add(id);
@@ -116,7 +122,7 @@ namespace Fbt.Core
                 if (sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddCharge(gain);
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             }
-            marks.Clear();
+            finisherScratch.Clear();
             return false;
         }
 
@@ -136,6 +142,7 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFinisher(caster);
         internal override void ResetRoundUsage() => Used = false;
         internal override void OnEnemyStrongDispelled(Unit dispelledTarget) => RemoveMark(dispelledTarget.Id);
+        internal override void OnTargetSavedFromDeath(Unit savedTarget) => RemoveMark(savedTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);

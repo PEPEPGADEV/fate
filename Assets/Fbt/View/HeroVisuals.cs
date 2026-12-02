@@ -239,6 +239,7 @@ namespace Fbt.View
                 AbilityVisual.VespaFSlashMdx,
                 AbilityVisual.VespaFStrikeMdx,
                 AbilityVisual.VespaSpearLightningMdx,
+                AbilityVisual.VespaHwandoSlashWaveMdx,
             },
         };
         static readonly HeroVisual LiShuwen = new HeroVisual

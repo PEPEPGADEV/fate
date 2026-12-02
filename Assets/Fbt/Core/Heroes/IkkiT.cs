@@ -146,7 +146,7 @@ namespace Fbt.Core
             {
                 firstHitIds.Add(target.Id);
                 sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
-                if (!target.IsAlive) continue;
+                if (!target.IsAlive || target.IsProtected || target.IsComboProtected) continue;
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
                 next.Targets.Add(target.Id);
             }
@@ -161,15 +161,16 @@ namespace Fbt.Core
                 var hit = pending[i]; hit.Remaining -= Simulation.TickDt * caster.TimeScale;
                 if (hit.Remaining > 0.0001f) { i++; continue; }
                 if (!hitThisTick) { secondHitIds.Clear(); SecondHitEvent++; hitThisTick = true; }
-                foreach (int id in hit.Targets)
+                pending.RemoveAt(i);
+                for (int t = 0; t < hit.Targets.Count; t++)
                 {
+                    int id = hit.Targets[t];
                     var target = sim.GetUnit(id);
                     if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly || target.IsComboProtected) continue;
                     secondHitIds.Add(id);
                     sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }
-                pending.RemoveAt(i);
             }
         }
 
@@ -195,6 +196,15 @@ namespace Fbt.Core
             pending.Clear();
         }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
+        internal override void OnTargetSavedFromDeath(Unit savedTarget)
+        {
+            if (savedTarget == null) return;
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                pending[i].Targets.Remove(savedTarget.Id);
+                if (pending[i].Targets.Count == 0) pending.RemoveAt(i);
+            }
+        }
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;

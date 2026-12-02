@@ -297,14 +297,29 @@ namespace Fbt.Core
         public float StrikeDelay { get; private set; } = 0.1f;
         public float DamageMultiplier { get; private set; } = 2f;
         public int TremorStacks { get; private set; } = 1;
+        public float HwandoSlashStartDelay { get; private set; } = VespaTalents.HwandoWSlashStartDelay;
+        public float HwandoSlashInterval { get; private set; } = VespaTalents.HwandoWSlashInterval;
+        public float HwandoSlashStun { get; private set; } = VespaTalents.HwandoWSlashStun;
+        public float HwandoFollowMaxDistance { get; private set; } = VespaTalents.HwandoWFollowMaxDistance;
+        public float HwandoFollowSpeed { get; private set; } = VespaTalents.HwandoWFollowSpeed;
 
         public int Charges { get; private set; } = 3;
         public float ChargeRestoreRemaining { get; private set; }
         public int PendingStrikeTargetId { get; private set; } = -1;
         public float PendingStrikeRemaining { get; private set; }
+        public int FlurryChargesToSpend { get; private set; }
+        public int FlurryTargetId { get; private set; } = -1;
+        public int FlurryRemainingHits { get; private set; }
+        public int FlurryTotalHits { get; private set; }
+        public float FlurryTimer { get; private set; }
+        bool flurryReducedF;
+        public bool FlurryActive => FlurryRemainingHits > 0 && FlurryTargetId >= 0;
         public long LastPokeStartTick { get; private set; } = -1;
         public long LastPokeHitTick { get; private set; } = -1;
         public int LastPokeHitTargetId { get; private set; } = -1;
+        public long LastSlashTick { get; private set; } = -1;
+        public int LastSlashTargetId { get; private set; } = -1;
+        public int LastSlashIndex { get; private set; } = -1;
 
         public static VespaW Of(Unit unit)
         {
@@ -337,6 +352,11 @@ namespace Fbt.Core
                 StrikeDelay = Kv1.Float(values, "strike_delay", 0.1f),
                 DamageMultiplier = Kv1.Float(values, "damage_multiplier", 2f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
+                HwandoSlashStartDelay = Math.Max(0.01f, Kv1.Float(values, "hwando_slash_start_delay", VespaTalents.HwandoWSlashStartDelay)),
+                HwandoSlashInterval = Math.Max(0.02f, Kv1.Float(values, "hwando_slash_interval", VespaTalents.HwandoWSlashInterval)),
+                HwandoSlashStun = Math.Max(0f, Kv1.Float(values, "hwando_slash_stun", VespaTalents.HwandoWSlashStun)),
+                HwandoFollowMaxDistance = Math.Max(100f, Kv1.Float(values, "hwando_follow_max_distance", VespaTalents.HwandoWFollowMaxDistance)),
+                HwandoFollowSpeed = Math.Max(200f, Kv1.Float(values, "hwando_follow_speed", VespaTalents.HwandoWFollowSpeed)),
             };
         }
 
@@ -350,21 +370,32 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
+        internal override bool BlocksActions(Unit caster) => FlurryActive;
+        internal override bool BlocksOrder(Unit caster, Order order) => FlurryActive;
         public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown => ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, ChargeRestoreTime) : (0f, 0f);
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => Charges > 0;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => Charges > 0 && !FlurryActive;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             int max = EffectiveMaxCharges(caster);
+            bool hwando = VespaTalents.HasHwando(caster);
             if (sim.Wtf)
             {
+                FlurryChargesToSpend = hwando ? max : 0;
                 Charges = max;
                 ChargeRestoreRemaining = 0f;
             }
+            else if (hwando)
+            {
+                FlurryChargesToSpend = Math.Max(1, Charges);
+                if (Charges >= max) ChargeRestoreRemaining = ChargeRestoreTime;
+                Charges = 0;
+            }
             else
             {
+                FlurryChargesToSpend = 0;
                 if (Charges >= max) ChargeRestoreRemaining = ChargeRestoreTime;
                 Charges = Math.Max(0, Charges - 1);
             }
@@ -397,15 +428,51 @@ namespace Fbt.Core
         {
             sim.RemoveDefense(caster, this);
             if ((reason != DashEnd.Completed && reason != DashEnd.Duration) || !caster.IsAlive || caster.IsStunned)
+            {
+                FlurryChargesToSpend = 0;
                 return;
+            }
+
+            int spend = FlurryChargesToSpend;
+            FlurryChargesToSpend = 0;
+
+            if (VespaTalents.HasHwando(caster) && spend > 0)
+            {
+                var flurryTarget = FindClosestEnemy(sim, caster, StrikeSearchRadius);
+                if (flurryTarget == null) return;
+
+                var fDir = Simulation.SafeDirection(caster.Position, sim.SeenPosition(caster, flurryTarget), caster.Facing, out _);
+                Simulation.Face(caster, fDir, instant: true);
+                caster.MoveTarget = null;
+                caster.ClearPendingItem();
+                caster.ClearPendingCast();
+                FlurryTargetId = flurryTarget.Id;
+                FlurryRemainingHits = spend;
+                FlurryTotalHits = spend;
+                FlurryTimer = HwandoSlashStartDelay;
+                flurryReducedF = false;
+                return;
+            }
 
             // If a rapid recast finished another W dash before the previous 0.1s strike landed (e.g. wall stop in WTF),
             // deliver the pending strike immediately so unstunned W never drops damage.
             if (PendingStrikeTargetId >= 0)
                 ResolvePendingStrike(sim, caster);
 
+            var closest = FindClosestEnemy(sim, caster, StrikeSearchRadius);
+            if (closest == null) return;
+
+            var dir = Simulation.SafeDirection(caster.Position, sim.SeenPosition(caster, closest), caster.Facing, out _);
+            Simulation.Face(caster, dir, instant: true);
+            PendingStrikeTargetId = closest.Id;
+            PendingStrikeRemaining = StrikeDelay;
+            LastPokeStartTick = sim.Tick;
+        }
+
+        static Unit FindClosestEnemy(Simulation sim, Unit caster, float searchRadius)
+        {
             Unit closest = null;
-            float bestDistSq = StrikeSearchRadius * StrikeSearchRadius;
+            float bestDistSq = searchRadius * searchRadius;
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
@@ -417,19 +484,14 @@ namespace Fbt.Core
                     closest = u;
                 }
             }
-            if (closest == null) return;
-
-            var dir = Simulation.SafeDirection(caster.Position, sim.SeenPosition(caster, closest), caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
-            PendingStrikeTargetId = closest.Id;
-            PendingStrikeRemaining = StrikeDelay;
-            LastPokeStartTick = sim.Tick;
+            return closest;
         }
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
         {
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            ClearFlurryState();
             StepCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
         }
 
@@ -449,6 +511,99 @@ namespace Fbt.Core
             if (PendingStrikeRemaining > 1e-4f) return;
 
             ResolvePendingStrike(sim, caster);
+        }
+
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
+        {
+            if (!FlurryActive) return false;
+            if (!caster.IsAlive || caster.IsStunned || !VespaTalents.HasHwando(caster))
+            {
+                CancelHwandoFlurry(sim, caster);
+                return false;
+            }
+
+            var target = sim.GetUnit(FlurryTargetId);
+            if (target == null || !sim.CanHitEnemy(caster, target, isDirect: false))
+            {
+                CancelHwandoFlurry(sim, caster);
+                return false;
+            }
+
+            float dist = Vector2.Distance(caster.Position, target.Position);
+            if (dist > HwandoFollowMaxDistance)
+            {
+                CancelHwandoFlurry(sim, caster);
+                return false;
+            }
+
+            const float meleeStandOff = 130f;
+            var toTarget = Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out _);
+            if (dist > meleeStandOff)
+            {
+                float moveStep = Math.Min(dist - meleeStandOff, HwandoFollowSpeed * dt);
+                if (moveStep > 1e-3f)
+                {
+                    caster.Position = sim.Nav != null && sim.Nav.IsLoaded
+                        ? Simulation.SlideStep(sim.Nav, caster.Position, toTarget, moveStep)
+                        : caster.Position + toTarget * moveStep;
+                }
+            }
+            Simulation.Face(caster, toTarget, instant: true);
+
+            FlurryTimer -= dt;
+            if (FlurryTimer > 1e-4f) return true;
+
+            DeliverHwandoSlash(sim, caster, target);
+            FlurryRemainingHits--;
+            if (FlurryRemainingHits > 0 && target.IsAlive && sim.CanHitEnemy(caster, target, isDirect: false))
+                FlurryTimer = HwandoSlashInterval;
+            else
+                CancelHwandoFlurry(sim, caster);
+            return true;
+        }
+
+        void DeliverHwandoSlash(Simulation sim, Unit caster, Unit victim)
+        {
+            var victimPos = sim.SeenPosition(caster, victim);
+            var strikeDir = Simulation.SafeDirection(caster.Position, victimPos, caster.Facing, out _);
+            Simulation.Face(caster, strikeDir, instant: true);
+
+            LastSlashIndex = Math.Max(0, FlurryTotalHits - FlurryRemainingHits);
+            LastSlashTick = sim.Tick;
+            LastSlashTargetId = victim.Id;
+
+            float raw = caster.Agility * DamageMultiplier;
+            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, victimPos,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
+
+            float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (!flurryReducedF && VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
+            {
+                flurryReducedF = true;
+                VespaF.OnSkillDamageDealt(caster);
+            }
+            VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
+            if (victim.IsAlive && HwandoSlashStun > 0f)
+                sim.ApplyModifier<StunModifier>(victim, caster, HwandoSlashStun, isDirect: true);
+        }
+
+        void ClearFlurryState()
+        {
+            FlurryChargesToSpend = 0;
+            FlurryTargetId = -1;
+            FlurryRemainingHits = 0;
+            FlurryTotalHits = 0;
+            FlurryTimer = 0f;
+            flurryReducedF = false;
+        }
+
+        internal void CancelHwandoFlurry(Simulation sim, Unit caster)
+        {
+            bool wasActive = FlurryActive;
+            ClearFlurryState();
+            if (wasActive && sim?.Nav != null && sim.Nav.IsLoaded && caster != null && caster.IsAlive)
+                caster.Position = sim.Nav.SettleDashPosition(caster.Position, caster.Position);
         }
 
         void ResolvePendingStrike(Simulation sim, Unit caster)
@@ -529,6 +684,7 @@ namespace Fbt.Core
         {
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            CancelHwandoFlurry(sim, caster);
             sim.RemoveDefense(caster, this);
         }
 
@@ -536,6 +692,7 @@ namespace Fbt.Core
         {
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            ClearFlurryState();
             sim.RemoveDefense(caster, this);
         }
 
@@ -543,6 +700,7 @@ namespace Fbt.Core
         {
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            CancelHwandoFlurry(sim, caster);
             sim.RemoveDefense(caster, this);
         }
 
@@ -555,7 +713,8 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             Charges != MaxCharges || ChargeRestoreRemaining > 0f || PendingStrikeTargetId >= 0
-            || LastPokeStartTick >= 0 || LastPokeHitTick >= 0;
+            || FlurryChargesToSpend > 0 || FlurryActive || flurryReducedF
+            || LastPokeStartTick >= 0 || LastPokeHitTick >= 0 || LastSlashTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -563,9 +722,18 @@ namespace Fbt.Core
             w.Write(ChargeRestoreRemaining);
             w.Write(PendingStrikeTargetId);
             w.Write(PendingStrikeRemaining);
+            w.Write(FlurryChargesToSpend);
+            w.Write(FlurryTargetId);
+            w.Write(FlurryRemainingHits);
+            w.Write(FlurryTotalHits);
+            w.Write(FlurryTimer);
+            w.Write(flurryReducedF);
             w.Write(LastPokeStartTick);
             w.Write(LastPokeHitTick);
             w.Write(LastPokeHitTargetId);
+            w.Write(LastSlashTick);
+            w.Write(LastSlashTargetId);
+            w.Write(LastSlashIndex);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -574,16 +742,34 @@ namespace Fbt.Core
             ChargeRestoreRemaining = r.ReadSingle();
             PendingStrikeTargetId = r.ReadInt32();
             PendingStrikeRemaining = r.ReadSingle();
+            FlurryChargesToSpend = r.ReadInt32();
+            FlurryTargetId = r.ReadInt32();
+            FlurryRemainingHits = r.ReadInt32();
+            FlurryTotalHits = r.ReadInt32();
+            FlurryTimer = r.ReadSingle();
+            flurryReducedF = r.ReadBoolean();
             LastPokeStartTick = r.ReadInt64();
             LastPokeHitTick = r.ReadInt64();
             LastPokeHitTargetId = r.ReadInt32();
-            if (Charges < 0 || Charges > EffectiveMaxCharges(caster)
+            LastSlashTick = r.ReadInt64();
+            LastSlashTargetId = r.ReadInt32();
+            LastSlashIndex = r.ReadInt32();
+            int max = EffectiveMaxCharges(caster);
+            if (Charges < 0 || Charges > max
                 || !(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f)
                 || PendingStrikeTargetId < -1 || (PendingStrikeTargetId >= 0 && sim.GetUnit(PendingStrikeTargetId) == null)
                 || !(PendingStrikeRemaining >= 0f && PendingStrikeRemaining <= 10f)
+                || FlurryChargesToSpend < 0 || FlurryChargesToSpend > max + 4
+                || FlurryTargetId < -1 || (FlurryTargetId >= 0 && sim.GetUnit(FlurryTargetId) == null)
+                || FlurryRemainingHits < 0 || FlurryRemainingHits > max + 4
+                || FlurryTotalHits < 0 || FlurryTotalHits > max + 4
+                || !(FlurryTimer >= 0f && FlurryTimer <= 10f)
                 || LastPokeStartTick < -1 || LastPokeStartTick > sim.Tick
                 || LastPokeHitTick < -1 || LastPokeHitTick > sim.Tick
-                || LastPokeHitTargetId < -1 || (LastPokeHitTargetId >= 0 && sim.GetUnit(LastPokeHitTargetId) == null))
+                || LastPokeHitTargetId < -1 || (LastPokeHitTargetId >= 0 && sim.GetUnit(LastPokeHitTargetId) == null)
+                || LastSlashTick < -1 || LastSlashTick > sim.Tick
+                || LastSlashTargetId < -1 || (LastSlashTargetId >= 0 && sim.GetUnit(LastSlashTargetId) == null)
+                || LastSlashIndex < -1 || LastSlashIndex > max + 4)
                 throw new InvalidDataException("Bad VespaW state.");
         }
 
@@ -593,9 +779,13 @@ namespace Fbt.Core
             ChargeRestoreRemaining = 0f;
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
+            ClearFlurryState();
             LastPokeStartTick = -1;
             LastPokeHitTick = -1;
             LastPokeHitTargetId = -1;
+            LastSlashTick = -1;
+            LastSlashTargetId = -1;
+            LastSlashIndex = -1;
         }
     }
 }

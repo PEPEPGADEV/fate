@@ -564,7 +564,7 @@ their original playback rate.
   `0..1000` bar under HP): fills `1:1` from all damage dealt and received (scaled by
   `Unit.ResourceGainMultiplier`, e.g. `IlyasvielBlessingModifier`); at `1000` activates
   non-dispellable `ShinModifier` (`+10%` incoming damage reduction via `Unit.IncomingDamageReduction`,
-  `+50` move speed via `Modifier.MoveSpeedBonus`, `+1` shield LVL on `VespaW` and `VespaEStinger`,
+  `+50` move speed via `Modifier.MoveSpeedBonus`, optional `+1` shield LVL with `VespaTalents.Hwando`,
   and `1` stack of `MangModifier`; enveloped in flowing yellow-orange `Fbt/ShinAura` via
   `UnitViews.VespaShin.cs`). While `VespaShinPhase.ShinActive`, the bar drains `-50` per hit landed
   and `1:1` from incoming damage (including damage absorbed by barrier); exhausting the bar removes `ShinModifier` and grants the 2nd
@@ -588,7 +588,7 @@ their original playback rate.
   `VespaW`, or `VespaT` executes). Strikes a `220°` wide frontal arc (`360` radius, LVL 1,
   `2.2 × AGI` + `1` Tremor), nudges Vespa `90` forward, and grants `1` `YellowHarpoonModifier` stack (`3` s, refreshed).
   At `3` stacks, `VespaE` swaps to `VespaEStinger` (`0.5` s prep granting a `360°` LVL 2 shield,
-  then consuming stacks on dash launch into a `600`-unit LVL 3 piercing dash dealing `4.5 × AGI`,
+  then consuming stacks on dash launch into a `600`-unit LVL 2 piercing dash dealing `4.5 × AGI`,
   applying `5` Tremor, and immediately calling `VespaD.TriggerTremorBurst`).
 - **R — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `20` s
   cooldown, LVL 2 projectile up to `1500` at `4200` speed (`3.0 × AGI` + `1` Tremor + immediate
@@ -633,14 +633,23 @@ their original playback rate.
     status procs like Bleed).
   - **Yellow (Right Wing) — Cautious movement** (`VespaTalents.CautiousMovement`): unlocks **T — Cautious Movement**
     (`VespaGuard`, `VespaGuardRecast`; slot hidden via `Ability.IsHiddenSlot` until unlocked): `0` s castpoint, `20` s
-    cooldown; snaps facing toward cursor and enters an up-to-`3` s defensive stance with a `180°` frontal LVL 3 shield
+    cooldown; snaps facing toward cursor and enters an up-to-`3` s defensive stance with a `180°` frontal LVL 2 shield
     (`ParryKind.ReflectProjectiles`: reflects projectiles back while blocking attacks/dashes; upgrades dynamically to
-    LVL 4 whenever `ShinModifier` is active). Blocked/reflected damage feeds `VespaD` Shin charging without draining
+    LVL 3 whenever `ShinModifier` is active with `VespaTalents.Hwando`). Blocked/reflected damage feeds `VespaD` Shin charging without draining
     active Shin. Recasting T cancels the stance and leaps backward `600` units over terrain (`DashParams.KeepFacing`,
     `DashTerrainMode.PassThroughAndSettle`, parabolic jump arc `140` u);
     pierce (`Ability.OnDefensePierced`), stun, dispel, or `3` s expiry ends the stance without a backstep. Rendered with
     a Limbus-style vertical-katana guard pose (`UnitViews.VespaGuardPose.cs`) and a yellow-black hexagonal shield wall
     (`war3mapimported/vespa_hex_shield.mdx`).
+  - **Red (Split Stinger, pick 1) — Gungnir Mastery** (`VespaTalents.GungnirMastery`): lowers `VespaT` base cooldown
+    to `10` s (`-1` s per hit down to `6` s), consumes `VespaQ` recast, and swaps D to `VespaTDash` to dash directly
+    to an impaled harpoon target.
+  - **Red (Split Stinger, pick 1) — Hwando** (`VespaTalents.Hwando`): unlocks active D `VespaHwandoD` (`0.15` s cast,
+    `25` s CD, `0.28` s 360° LVL 3 reflect spin pushing back `420` u and stunning `0.5` s within `380` u), turns `VespaW`
+    into a multi-charge tracking katana flurry, reworks `VespaE` into a `0.45` s / `10` s CD LVL 2 melee stun/knockback
+    + `1050`-range piercing slash wave (`6.0 × AGI`, `+3` Tremor), grants `VespaEStinger` normal-stun immunity during
+    cast and dash (`Ability.IgnoresStunDuringCast` / `Ability.IgnoresStunDuringDash`), restores `+1` `ShinModifier.ShieldLevelBonus`,
+    adds `20%` Shin lifesteal, and grants a once-per-round lethal-damage death save (`1` HP + `0.3` s protection).
   - **White (Eyes & Sides)**: **Mang mastery** (`VespaTalents.MangMastery`, `+10` / `+20` AGI at 1st / 2nd Mang),
     **Shin mastery** (`VespaTalents.ShinMastery`, `+10%` DR and `+30` MS during Shin),
     **Higher speed movement** (`VespaTalents.HigherSpeedMovement`, `+1` `VespaW` charge from `3` to `4`),
@@ -651,7 +660,7 @@ their original playback rate.
     **Perfect attunement** (`VespaTalents.PerfectAttunement`, impaled `VespaT` grants vision and true sight through fog
     and invisibility via `Simulation.HasTeamTargetReveal` and `FogOfWarView`),
     **Instinct** (`VespaTalents.Instinct`, Shin activation cleanses normal dispellable stuns and blocks same-tick normal stuns,
-    never breaking strong unpurgable combo holds like `VespaComboHoldModifier`).
+    never breaking strong unpurgable combo holds like `VespaComboHoldModifier`, and adds a LVL 1 cast shield on `VespaT`).
 - **G — Rend Space** (`VespaCombo`, `VespaComboHoldModifier`): combo ability (index `9` on `Loadouts.Vespa`,
   unlocked in rounds by `ItemId.VespaRelic`), `0.65` s anchored cast, `120` s cooldown starting on cast start.
   Automatically reclaims `VespaT` if flying/impaled, plays a global 2D audio warning across the map, and

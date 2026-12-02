@@ -10,6 +10,8 @@ namespace Fbt.View
         {
             public long SeenPokeStartTick = -1;
             public long SeenPokeHitTick = -1;
+            public long SeenWSlashTick = -1;
+            public long SeenDeathSaveTick = -1;
             public long SeenBurstTick = -1;
             public long SeenFMoveBurstTick = -1;
             public long SeenFPassTick = -1;
@@ -20,8 +22,13 @@ namespace Fbt.View
             public long SeenComboRendCutTick = -1;
             public long SeenComboRendTick = -1;
             public long SeenGuardBlockTick = -1;
+            public long SeenHwandoDHitTick = -1;
+            public long SeenHwandoDReflectTick = -1;
             public VespaComboStage SeenComboStage = VespaComboStage.None;
             public readonly VespaGuardPoseState GuardPose = new VespaGuardPoseState();
+            public readonly VespaHwandoPoseState HwandoPose = new VespaHwandoPoseState();
+            public VfxPlayer.BladeRibbon HwandoBladeRibbon;
+            public Transform HwandoBladeBase, HwandoBladeTip;
             public VfxPlayer.Effect GuardHexShieldFx;
             public AudioSource ComboGlobalAudio;
             public GameObject ComboGlintObj;
@@ -37,6 +44,7 @@ namespace Fbt.View
             public readonly List<Material> HarpoonMaterials = new List<Material>();
             public VfxPlayer.Effect CastRiftFx;
             public VfxPlayer.Effect ShieldFx;
+            public VfxPlayer.Effect R1ShieldFx;
             public VfxPlayer.Effect DashTrailFx;
             public VfxPlayer.Effect HarpoonOutlineFx;
             public VfxPlayer.Effect HarpoonTrailFx;
@@ -66,7 +74,10 @@ namespace Fbt.View
                 var w = VespaW.Of(unit);
                 SeenPokeStartTick = w?.LastPokeStartTick ?? -1;
                 SeenPokeHitTick = w?.LastPokeHitTick ?? -1;
-                SeenBurstTick = VespaD.Of(unit)?.LastBurstTick ?? -1;
+                SeenWSlashTick = w?.LastSlashTick ?? -1;
+                var d = VespaD.Of(unit);
+                SeenDeathSaveTick = d?.LastDeathSaveTick ?? -1;
+                SeenBurstTick = d?.LastBurstTick ?? -1;
                 MarkVespaVoiceSeen(this, unit);
                 var f = VespaF.Of(unit);
                 SeenFMoveBurstTick = f?.LastMoveBurstTick ?? -1;
@@ -79,8 +90,12 @@ namespace Fbt.View
                 SeenComboRendCutTick = vc?.LastRendSpaceCutTick ?? -1;
                 SeenComboRendTick = vc?.LastRendSpaceTick ?? -1;
                 SeenGuardBlockTick = VespaGuard.Of(unit)?.LastBlockTick ?? -1;
+                var hd = VespaHwandoD.Of(unit);
+                SeenHwandoDHitTick = hd?.LastHitTick ?? -1;
+                SeenHwandoDReflectTick = hd?.LastReflectTick ?? -1;
                 SeenComboStage = vc?.Stage ?? VespaComboStage.None;
                 GuardPose.Reset();
+                HwandoPose.Reset();
                 ComboAfterimageAccum = 0f;
                 ComboCamSide = 0;
                 SeenExecuteSeq = unit.ExecuteSeq;
@@ -99,6 +114,7 @@ namespace Fbt.View
             {
                 ReleaseFx(ref CastRiftFx, destroy);
                 ReleaseFx(ref ShieldFx, destroy);
+                ReleaseFx(ref R1ShieldFx, destroy);
                 ReleaseFx(ref GuardHexShieldFx, destroy);
                 ReleaseFx(ref DashTrailFx, destroy);
                 ReleaseFx(ref HarpoonOutlineFx, destroy);
@@ -108,6 +124,11 @@ namespace Fbt.View
                 {
                     FSpeedLine.emitting = false;
                     if (destroy) FSpeedLine.Clear();
+                }
+                if (HwandoBladeRibbon != null)
+                {
+                    HwandoBladeRibbon.Emitting = false;
+                    if (destroy) HwandoBladeRibbon.Clear();
                 }
                 if (destroy) { HideMangRig(this); HideShinRig(this); StopVespaVoice(this); HideComboGlint(this); HideVespaHarpoonHandRig(HarpoonPose); }
             }
@@ -150,6 +171,9 @@ namespace Fbt.View
                 HarpoonRendererSearched = false;
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
                 CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this); CleanupVespaCombo(this); CleanupVespaHarpoonPose(this);
+                if (HwandoBladeRibbon != null) { HwandoBladeRibbon.Destroy(); HwandoBladeRibbon = null; }
+                if (HwandoBladeBase != null) { Destroy(HwandoBladeBase.gameObject); HwandoBladeBase = null; }
+                if (HwandoBladeTip != null) { Destroy(HwandoBladeTip.gameObject); HwandoBladeTip = null; }
             }
         }
 
@@ -189,6 +213,8 @@ namespace Fbt.View
             if (vc != null && vc.Active) return true;
             var vg = VespaGuard.Of(unit);
             if (vg != null && vg.StanceActive) return true;
+            var vhd = VespaHwandoD.Of(unit);
+            if (vhd != null && vhd.SpinActive) return true;
 
             long lastCombatTick = System.Math.Max(
                 System.Math.Max(unit.LastDamagedTick, unit.LastAttackTick),
@@ -196,7 +222,9 @@ namespace Fbt.View
                     System.Math.Max(unit.LastCastTick, unit.LastExecuteTick),
                     System.Math.Max(unit.LastDashEndTick, unit.LastParriedTick)));
             var w = VespaW.Of(unit);
+            if (w != null && w.FlurryActive) return true;
             if (w != null && w.LastPokeHitTick > lastCombatTick) lastCombatTick = w.LastPokeHitTick;
+            if (w != null && w.LastSlashTick > lastCombatTick) lastCombatTick = w.LastSlashTick;
             var d = VespaD.Of(unit);
             if (d != null && d.LastBurstTick > lastCombatTick) lastCombatTick = d.LastBurstTick;
 
@@ -271,6 +299,7 @@ namespace Fbt.View
             || VespaGuard.Of(unit)?.StanceActive == true
             || VespaCombo.Of(unit)?.Active == true
             || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
+            || VespaW.Of(unit)?.FlurryActive == true
             || LiShuwenR.Of(unit)?.Active == true
             || LiShuwenF.Of(unit)?.Active == true
             || ZenitsuR.Of(unit)?.Sequencing == true
@@ -441,15 +470,30 @@ namespace Fbt.View
                     endSim = safeEnd;
                 var slashGround = WorldScale.ToWorld(endSim);
 
-                // Wide yellow lightning circular slash matching 360u / 220-deg cleave + horizontal linear accent.
-                var circ = VfxPlayer.Play(AbilityVisual.VespaCircularSlashMdx, slashGround, strikeRot);
-                if (circ != null)
+                if (VespaTalents.HasHwando(unit))
                 {
-                    circ.Scale = 1.85f;
-                    circ.BindClock(unit.Id);
+                    vv.HwandoPose.TriggerSlash();
+                    var circ = VfxPlayer.Play(AbilityVisual.VespaCircularSlashMdx, slashGround, strikeRot);
+                    if (circ != null)
+                    {
+                        circ.Scale = 2.65f;
+                        circ.BindClock(unit.Id);
+                    }
+                    SpawnVespaLinearSlash(unit, slashGround + strikeDir * 1.85f + Vector3.up * 0.95f, strikeRot, 8, 2.35f);
+                    PlaySound(e, PickVespaSlashSound(vv));
                 }
-                SpawnVespaLinearSlash(unit, slashGround + strikeDir * 1.45f + Vector3.up * 1.05f, strikeRot, 8, 1.75f);
-                PlaySound(e, PickVespaSlashSound(vv));
+                else
+                {
+                    // Wide yellow lightning circular slash matching 360u / 220-deg cleave + horizontal linear accent.
+                    var circ = VfxPlayer.Play(AbilityVisual.VespaCircularSlashMdx, slashGround, strikeRot);
+                    if (circ != null)
+                    {
+                        circ.Scale = 1.85f;
+                        circ.BindClock(unit.Id);
+                    }
+                    SpawnVespaLinearSlash(unit, slashGround + strikeDir * 1.45f + Vector3.up * 1.05f, strikeRot, 8, 1.75f);
+                    PlaySound(e, PickVespaSlashSound(vv));
+                }
             }
             else if (ab is VespaQ || ab is VespaQRecast)
             {
@@ -475,6 +519,13 @@ namespace Fbt.View
                 // Crisp small wind-ring + speed-streak dash effect aligned to the actual terrain slope.
                 SpawnVespaMdx(unit, AbilityVisual.VespaWDashMdx, startPos + slopeFwd * Mathf.Min(0.45f, dashLen * 0.25f),
                     slopeRot, 0.42f, 1.35f, 0.62f);
+            }
+            else if (ab is VespaHwandoD hd)
+            {
+                vv.HwandoPose.TriggerDSpin(hd.SpinDuration);
+                SpawnVespaMdx(unit, AbilityVisual.VespaHwandoDSpinMdx, ground, rot, 1.12f, 1.65f, 1.05f);
+                PlaySound(e, PickVespaSlashSound(vv));
+                PlaySound(e, "Vespa/vespa_w_dash", 0.78f);
             }
             else if (ab is VespaEStinger || ab is VespaTDash)
             {
@@ -523,6 +574,8 @@ namespace Fbt.View
             bool shieldActive = casterVisible && unit.Casting is VespaEStinger;
             SyncLoopEffect(ref vv.ShieldFx, shieldActive, AbilityVisual.VespaShieldEffect, unit.Id,
                 casterGround, casterRot, destroyOnEnd: true);
+
+            ShowVespaHwandoVisuals(e, vv, unit, usePredicted, ownShake, hidden, casterVisible, casterGround, casterRot);
 
             // E2 Stinger & Gungnir D-dash blazing golden spear trail during the piercing dash.
             bool dashTrailActive = casterVisible && (e2Dashing || tDashing);
@@ -736,9 +789,12 @@ namespace Fbt.View
             // 6. T Cautious Movement defensive guard stance + yellow-black hexagon shield wall.
             bool guardActing = ShowVespaGuard(e, vv, unit, usePredicted, hidden, casterVisible, casterGround, casterRot);
 
+            // 6b. Hwando E grounded heavy draw-and-cleave pose.
+            bool hwandoEActing = ShowVespaHwandoEPose(e, vv, unit, casterVisible);
+
             // 7. G Rend Space combo staging, global audio, slashes, 3D rift shards, screen shear & decapitation.
             bool comboActing = ShowVespaCombo(e, entryIndex, vv, drawnWorld, unit, usePredicted, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
-            return comboActing || guardActing || harpoonPoseActing;
+            return comboActing || guardActing || hwandoEActing || harpoonPoseActing;
         }
 
         void ShowVespaAfterimages(Entry e, int entryIndex, Unit unit, bool hidden)

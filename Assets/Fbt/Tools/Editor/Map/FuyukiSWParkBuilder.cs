@@ -25,6 +25,7 @@ namespace Fbt.Tools
         public const string RiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset";
         public const string CityDressMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/CityDress_meshes.asset";
 
+        internal const string StepsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_077.mat";
         internal const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
         internal const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
         internal const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
@@ -77,6 +78,7 @@ namespace Fbt.Tools
             public Dictionary<string, Mesh> TrimmedArena;
             public Mesh RetainingWalls;
             public Mesh RetainingCoping;
+            public Mesh FrontStairCornerSteps;
             public Mesh FencePlinths;
             public Mesh FenceBars;
             public Mesh Handrails;
@@ -92,6 +94,7 @@ namespace Fbt.Tools
         [MenuItem("Fbt/Map/Rebuild SW Pocket Park")]
         public static void RebuildAll()
         {
+            var stepsMat = AssetDatabase.LoadAssetAtPath<Material>(StepsMatPath);
             var wallMat = AssetDatabase.LoadAssetAtPath<Material>(WallMatPath);
             var copingMat = AssetDatabase.LoadAssetAtPath<Material>(CopingMatPath);
             var ironMat = AssetDatabase.LoadAssetAtPath<Material>(IronMatPath);
@@ -104,7 +107,7 @@ namespace Fbt.Tools
             var woodMat = FuyukiDistrictUtils.EnsureMaterial(ParkWoodMatPath, new Color(0.46f, 0.30f, 0.18f), 0f, 0.25f);
             var courtMat = EnsureCourtMaterial();
 
-            if (wallMat == null || copingMat == null || ironMat == null || stoneMat == null || glowMat == null
+            if (stepsMat == null || wallMat == null || copingMat == null || ironMat == null || stoneMat == null || glowMat == null
                 || railPostMat == null || railBarMat == null || handrailMat == null || whiteMat == null)
             {
                 Debug.LogError("FuyukiSWParkBuilder: missing base materials.");
@@ -165,17 +168,18 @@ namespace Fbt.Tools
                 railPostGen.ToMesh("swpark_rail_plinths"),
             };
 
-            // 4. SW road geometry, utility poles/wires, and school campus & sports court
+            // 4. SW road geometry, utility poles/wires, vending machines, and school campus & sports court
             var roadMeshes = BuildSWCorrectedRoadMeshes(parkMeshes);
             var polesMesh = BuildSWConnectedPolesAndWires(parkMeshes);
+            var vendingMesh = BuildSWRelocatedVendingMachines(parkMeshes);
             var schoolResult = BuildSchoolCampusAndSportsCourt(parkMeshes, in lamps, lightPositions);
             CollectUniqueSchoolMeshes(parkMeshes, in schoolResult);
 
             // 5. Wire ArenaBase, CityDress, Relief, Trees, and StreetLamps prefabs
             WireArenaBasePrefab(parkMeshes, roadMeshes, in schoolResult,
                 wallMat, copingMat, ironMat, stoneMat, woodMat, glowMat, railPostMat, railBarMat, whiteMat, courtMat);
-            WireCityDressPrefab(polesMesh);
-            WireReliefPrefab(in schoolResult, wallMat, copingMat, railPostMat, railBarMat, handrailMat);
+            WireCityDressPrefab(polesMesh, vendingMesh);
+            WireReliefPrefab(in schoolResult, stepsMat, wallMat, copingMat, railPostMat, railBarMat, handrailMat);
             UpdateParkTrees();
             FuyukiDistrictUtils.UpdateNightLights(
                 StreetLampsPrefabPath, "SWParkLights", "SWParkLamp",
@@ -189,7 +193,7 @@ namespace Fbt.Tools
         static void CollectUniqueSchoolMeshes(List<Mesh> parkMeshes, in SchoolCampusResult s)
         {
             void Add(Mesh m) { if (m != null && !parkMeshes.Contains(m)) parkMeshes.Add(m); }
-            Add(s.RetainingWalls); Add(s.RetainingCoping);
+            Add(s.RetainingWalls); Add(s.RetainingCoping); Add(s.FrontStairCornerSteps);
             Add(s.FencePlinths); Add(s.FenceBars); Add(s.Handrails);
             Add(s.CourtSurface); Add(s.CourtMarkings); Add(s.CourtGoalsAndBars);
             Add(s.CampusWood); Add(s.CampusStone);
@@ -281,23 +285,29 @@ namespace Fbt.Tools
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
-        static void WireCityDressPrefab(Mesh polesMesh)
+        static void WireCityDressPrefab(Mesh polesMesh, Mesh vendingMesh)
         {
-            if (polesMesh == null) return;
+            if (polesMesh == null && vendingMesh == null) return;
             var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
             try
             {
-                var t = FuyukiDistrictUtils.FindChildByName(root.transform, "poles_and_wires");
-                if (t != null && t.TryGetComponent<MeshFilter>(out var mf))
+                bool dirty = false;
+                if (polesMesh != null)
                 {
-                    mf.sharedMesh = polesMesh;
-                    PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
+                    var t = FuyukiDistrictUtils.FindChildByName(root.transform, "poles_and_wires");
+                    if (t != null && t.TryGetComponent<MeshFilter>(out var mf)) { mf.sharedMesh = polesMesh; dirty = true; }
                 }
+                if (vendingMesh != null)
+                {
+                    var t = FuyukiDistrictUtils.FindChildByName(root.transform, "vending_machines");
+                    if (t != null && t.TryGetComponent<MeshFilter>(out var mf)) { mf.sharedMesh = vendingMesh; dirty = true; }
+                }
+                if (dirty) PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
-        static void WireReliefPrefab(in SchoolCampusResult s, Material wallMat, Material copingMat, Material railPostMat, Material railBarMat, Material handrailMat)
+        static void WireReliefPrefab(in SchoolCampusResult s, Material stepsMat, Material wallMat, Material copingMat, Material railPostMat, Material railBarMat, Material handrailMat)
         {
             var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
             try
@@ -310,6 +320,7 @@ namespace Fbt.Tools
                 group.transform.SetParent(fuyukiRelief, false);
                 if (s.RetainingWalls != null) FuyukiDistrictUtils.AddNode(group.transform, "SchoolRetainingWalls", s.RetainingWalls, wallMat, MapSurfaceKind.Obstacle, false);
                 if (s.RetainingCoping != null) FuyukiDistrictUtils.AddNode(group.transform, "SchoolRetainingCoping", s.RetainingCoping, copingMat, MapSurfaceKind.Ignored, false);
+                if (s.FrontStairCornerSteps != null) FuyukiDistrictUtils.AddNode(group.transform, "steps_school_ne", s.FrontStairCornerSteps, stepsMat, MapSurfaceKind.Auto, false);
                 if (s.FencePlinths != null) FuyukiDistrictUtils.AddNode(group.transform, "SchoolFencePlinths", s.FencePlinths, railPostMat, MapSurfaceKind.Obstacle, false);
                 if (s.FenceBars != null) FuyukiDistrictUtils.AddNode(group.transform, "SchoolFenceBars", s.FenceBars, railBarMat, MapSurfaceKind.Obstacle, false);
                 if (s.Handrails != null) FuyukiDistrictUtils.AddNode(group.transform, "SchoolStairHandrails", s.Handrails, handrailMat, MapSurfaceKind.Ignored, false);

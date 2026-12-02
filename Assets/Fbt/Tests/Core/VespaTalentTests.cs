@@ -402,11 +402,11 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Instinct_ShinActivationCleansesNormalAndSameTickStun_ButNotStrongComboHold()
+        public void Hwando_ShinActivationCleansesNormalAndSameTickStun_ButNotStrongComboHold()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnIkki(1, 250f, 0f, mr: 0f);
-            Unlock(v, VespaTalents.Instinct);
+            Unlock(v, VespaTalents.Hwando);
 
             // Case 1: Already stunned when damage fills Shin to 1000 -> stun immediately cleansed!
             sim.ApplyDamage(enemy, v, 900f);
@@ -414,7 +414,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(v.IsStunned);
             sim.ApplyDamage(enemy, v, 150f);
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
-            Assert.IsFalse(v.IsStunned, "Instinct must cleanse existing normal stun on Shin activation");
+            Assert.IsFalse(v.IsStunned, "Hwando must cleanse existing normal stun on Shin activation");
 
             // Case 2: Same-tick damage + stun (like Pig Brick / Ikki Q) that activates Shin -> stun blocked!
             sim.RestoreTrainingUnits();
@@ -422,21 +422,21 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(enemy, v, 100f); // activates Shin on current tick
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
             sim.ApplyModifier<StunModifier>(v, enemy, 1.5f); // same-tick stun from the triggering attack
-            Assert.IsFalse(v.IsStunned, "Instinct must also prevent the triggering hit's same-tick stun");
+            Assert.IsFalse(v.IsStunned, "Hwando must also prevent the triggering hit's same-tick stun");
 
             // Next tick: normal stuns work again.
             sim.Step();
             sim.ApplyModifier<StunModifier>(v, enemy, 0.5f);
             Assert.IsTrue(v.IsStunned, "Normal stuns after activation tick still stun Vespa");
 
-            // Case 3: Strong unpurgable combo hold (VespaComboHoldModifier) is NOT cleansed by Instinct!
+            // Case 3: Strong unpurgable combo hold (VespaComboHoldModifier) is NOT cleansed by Hwando!
             sim.RestoreTrainingUnits();
             sim.ApplyDamage(enemy, v, 900f);
             v.modifiers.Add(new VespaComboHoldModifier { Parent = v, Caster = enemy, SourceUnitId = enemy.Id, Remaining = 3f });
             Assert.IsTrue(v.IsStunned);
             sim.ApplyDamage(enemy, v, 150f);
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
-            Assert.IsTrue(v.IsStunned, "Instinct must NOT break strong unpurgable combo stuns");
+            Assert.IsTrue(v.IsStunned, "Hwando must NOT break strong unpurgable combo stuns");
         }
 
         [Test]
@@ -449,7 +449,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, guard.CastTime, 1e-4f);
             Assert.AreEqual(20f, guard.Cooldown, 1e-4f);
             Assert.AreEqual(3f, guard.StanceDuration, 1e-4f);
-            Assert.AreEqual(3, guard.DefenseLevel);
+            Assert.AreEqual(2, guard.DefenseLevel);
             Assert.AreEqual(180f, guard.DefenseAngle, 1e-4f);
             Assert.AreEqual(600f, guard.BackstepDistance, 1e-4f);
 
@@ -473,7 +473,7 @@ namespace Fbt.Core.Tests
 
             var def = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(m => !m.Persistent);
             Assert.IsNotNull(def);
-            Assert.AreEqual(3, def.Level);
+            Assert.AreEqual(2, def.Level);
             Assert.AreEqual(180f, def.Angle, 1e-4f);
             Assert.AreEqual(ParryKind.ReflectProjectiles, def.Parry);
 
@@ -524,16 +524,16 @@ namespace Fbt.Core.Tests
             float enemyHpBefore = enemy.Health;
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(6, v.Position)));
             Run(0.5);
-            Assert.IsTrue(guard.StanceActive, "Blocking/reflecting LVL <= 3 keeps guard stance active");
+            Assert.IsTrue(guard.StanceActive, "Blocking/reflecting LVL <= 2 keeps guard stance active");
             Assert.Less(enemy.Health, enemyHpBefore, "Reflected harpoon projectile must fly back and hit enemy");
             Assert.AreEqual(v.MaxHealth, v.Health, 1e-3f, "Vespa must take 0 damage from reflected projectile");
 
-            // 2. Frontal LVL 3 dash is BLOCKED (stopped, NOT parried/reflected).
+            // 2. Frontal LVL 2 dash is BLOCKED (stopped, NOT parried/reflected).
             var dasher = sim.Spawn(1, new Vector2(220f, 0f), 2000f, 300f, Loadouts.Proto);
             var ld = (LinearDash)dasher.Abilities[0];
             ld.Damage = 250f;
             var dp = DashParams.Default(80f);
-            dp.Level = 3;
+            dp.Level = 2;
             sim.StartDash(dasher, ld, new Vector2(-200f, 0f), 1200f, dp);
             Run(0.35);
             Assert.IsNull(dasher.Dash);
@@ -554,12 +554,12 @@ namespace Fbt.Core.Tests
             Assert.IsNull(v.Dash, "Getting stunned must NOT trigger backstep");
             Assert.IsFalse(sim.Apply(v, Order.Cast(tIndex, enemy.Position)), "Recast T after stun must not backstep");
 
-            // 5. Higher-LVL attack (LVL 4 vs LVL 3 base shield) pierces shield and breaks stance with NO backstep.
+            // 5. Higher-LVL attack (LVL 3 vs LVL 2 base shield) pierces shield and breaks stance with NO backstep.
             Run(0.6); // stun expires
             sim.Wtf = true;
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, new Vector2(300f, 0f))));
             Assert.IsTrue(guard.StanceActive);
-            var pierceRes = sim.ResolveDefense(v, attackLevel: 4, travel: new Vector2(-1f, 0f), attackPosition: new Vector2(100f, 0f), canParry: true, out _);
+            var pierceRes = sim.ResolveDefense(v, attackLevel: 3, travel: new Vector2(-1f, 0f), attackPosition: new Vector2(100f, 0f), canParry: true, out _);
             Assert.AreEqual(DefenseResult.Pierced, pierceRes);
             Assert.IsFalse(guard.StanceActive, "Being pierced must immediately break guard stance");
             Assert.IsNull(v.Dash, "Being pierced must NOT trigger backstep");
@@ -578,9 +578,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.AreEqual(0f, d.ShinCharge, 1e-4f);
 
-            // Enter guard at 0 Shin -> LVL 3 shield.
+            // Enter guard at 0 Shin -> LVL 2 shield.
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, enemy.Position)));
-            Assert.AreEqual(3, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level);
+            Assert.AreEqual(2, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level);
 
             // 1. Block enemy frontal Vespa E attack -> blocked damage charges Shin!
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, v.Position)));
@@ -594,28 +594,29 @@ namespace Fbt.Core.Tests
             Run(0.45);
             Assert.Greater(d.ShinCharge, shinAfterAttack, "Reflected projectile damage must charge Shin");
 
-            // 3. Fill remaining Shin by blocking a heavy LVL 3 dash -> triggers Shin mid-stance AND upgrades T shield LVL 3 -> LVL 4!
+            // 3. Fill remaining Shin by blocking a heavy LVL 2 dash -> triggers Shin mid-stance AND (with Hwando) upgrades T shield LVL 2 -> LVL 3!
+            Unlock(v, VespaTalents.Hwando);
             var heavy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
             var ld = (LinearDash)heavy.Abilities[0];
             ld.Damage = 900f;
             var dp = DashParams.Default(80f);
-            dp.Level = 3;
+            dp.Level = 2;
             sim.StartDash(heavy, ld, new Vector2(-150f, 0f), 1200f, dp);
             Run(0.25);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase, "Blocked damage reaching 1000 must activate Shin");
             Assert.AreEqual(1000f, d.ShinCharge, 1e-3f);
-            Assert.AreEqual(4, guard.EffectiveDefenseLevel(v), "Shin must upgrade T shield to LVL 4");
-            Assert.AreEqual(4, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level, "Active T DefenseModifier must upgrade to LVL 4 immediately when Shin activates");
+            Assert.AreEqual(3, guard.EffectiveDefenseLevel(v), "Shin must upgrade T shield to LVL 3");
+            Assert.AreEqual(3, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level, "Active T DefenseModifier must upgrade to LVL 3 immediately when Shin activates");
 
-            // 4. While Shin is active: blocking a LVL 4 attack succeeds AND must NOT drain ShinCharge!
-            var lvl4 = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
-            var ld4 = (LinearDash)lvl4.Abilities[0];
-            ld4.Damage = 400f;
-            var dp4 = DashParams.Default(80f);
-            dp4.Level = 4;
-            sim.StartDash(lvl4, ld4, new Vector2(-150f, 0f), 1200f, dp4);
+            // 4. While Shin is active: blocking a LVL 3 attack succeeds AND must NOT drain ShinCharge!
+            var lvl3 = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
+            var ld3 = (LinearDash)lvl3.Abilities[0];
+            ld3.Damage = 400f;
+            var dp3 = DashParams.Default(80f);
+            dp3.Level = 3;
+            sim.StartDash(lvl3, ld3, new Vector2(-150f, 0f), 1200f, dp3);
             Run(0.25);
-            Assert.AreEqual(DashEnd.Blocked, lvl4.LastDashEnd, "Shin-upgraded T shield must block LVL 4 attacks");
+            Assert.AreEqual(DashEnd.Blocked, lvl3.LastDashEnd, "Shin-upgraded T shield must block LVL 3 attacks");
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1000f, d.ShinCharge, 1e-3f, "Blocked damage must NOT drain active Shin");
 

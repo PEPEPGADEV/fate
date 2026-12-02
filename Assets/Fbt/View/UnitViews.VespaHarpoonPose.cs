@@ -331,9 +331,10 @@ namespace Fbt.View
             if (unit == null) return false;
             if (unit.Casting != null || unit.Dash != null) return true;
             if (VespaGuard.Of(unit)?.StanceActive == true) return true;
+            if (VespaHwandoD.Of(unit)?.SpinActive == true) return true;
             if (VespaCombo.Of(unit)?.Active == true) return true;
             if (VespaF.Of(unit)?.FlurryActive == true) return true;
-            if (VespaW.Of(unit)?.PendingStrikeTargetId >= 0) return true;
+            if (VespaW.Of(unit) is VespaW vw && (vw.PendingStrikeTargetId >= 0 || vw.FlurryActive)) return true;
             return false;
         }
 

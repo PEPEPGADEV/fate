@@ -92,6 +92,10 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public int EffectiveCastDefenseLevel(Unit caster) =>
+            VespaTalents.HasInstinct(caster)
+                ? Simulation.BoostDefenseLevel(caster, VespaTalents.InstinctR1ShieldLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0))
+                : 0;
         public override float EffectiveCooldown(Unit caster) => VespaTalents.HasGungnirMastery(caster) ? GungnirCooldown : Cooldown;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => ProjectileRange;
@@ -237,10 +241,16 @@ namespace Fbt.Core
             var aim = caster.CastTarget.Unit is Unit u && u.IsAlive ? u.Position : caster.CastTarget.Point;
             var dir = Simulation.SafeDirection(caster.Position, aim, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
+            int shieldLevel = EffectiveCastDefenseLevel(caster);
+            if (shieldLevel > 0)
+                sim.ApplyDefense(caster, caster, shieldLevel, CastTimeFor(caster), 360f, ParryKind.None, source: this);
         }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            sim.RemoveDefense(caster, this);
             VespaE.ResetCooldown(caster);
             bool gungnir = VespaTalents.HasGungnirMastery(caster);
             Unit trackedTarget = gungnir && target.Unit != null && sim.CanHitEnemy(caster, target.Unit, isDirect: true)

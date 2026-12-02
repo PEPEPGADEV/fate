@@ -25,9 +25,9 @@ namespace Fbt.Core
 
         // Red talents (12..13): Split stinger (1 of 2)
         public const int GungnirMastery = 12;
-        public const int Red2 = 13;
+        public const int Hwando = 13;
 
-        // Gameplay tuning defaults (KV-backed values live on VespaD / VespaT where applicable)
+        // Gameplay tuning defaults (KV-backed values live on VespaD / VespaT / VespaW / VespaE where applicable)
         public const int HigherSpeedBonusCharges = 1;
         public const int HarpoonReverbBonusTremor = 2;
         public const float RelicAgiPerTremor = 0.3f;
@@ -43,6 +43,25 @@ namespace Fbt.Core
         public const float GungnirBaseCooldown = 10f;
         public const float GungnirHitCooldownReduction = 1f;
         public const float GungnirMinCooldown = 6f;
+        public const int InstinctR1ShieldLevel = 1;
+        public const float HwandoShinLifestealPercent = 20f;
+        public const float HwandoDeathSaveDuration = 0.3f;
+        public const float HwandoWSlashStartDelay = 0.06f;
+        public const float HwandoWSlashInterval = 0.15f;
+        public const float HwandoWSlashStun = 0.18f;
+        public const float HwandoWFollowMaxDistance = 500f;
+        public const float HwandoWFollowSpeed = 1600f;
+        public const int HwandoECombatLevel = 2;
+        public const float HwandoECastTime = 0.45f;
+        public const float HwandoECooldown = 10f;
+        public const float HwandoEDamageMultiplier = 6.0f;
+        public const float HwandoEWaveRange = 1050f;
+        public const float HwandoEWaveSpeed = 2850f;
+        public const float HwandoEWaveRadius = 320f;
+        public const int HwandoETremorStacks = 3;
+        public const float HwandoEMeleeStun = 0.3f;
+        public const float HwandoEMeleeKnockback = 160f;
+        public const float HwandoEMeleeKnockbackDuration = 0.15f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Vespa && unit.HasTalent(index);
@@ -60,11 +79,18 @@ namespace Fbt.Core
         public static bool HasMaximizeSpeed(Unit unit) => Has(unit, MaximizeSpeed);
         public static bool HasCautiousMovement(Unit unit) => Has(unit, CautiousMovement);
         public static bool HasGungnirMastery(Unit unit) => Has(unit, GungnirMastery);
+        public static bool HasHwando(Unit unit) => Has(unit, Hwando);
 
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
         {
             if (hero == null || hero.Loadout != Loadouts.Vespa) return;
-            VespaW.Of(hero)?.SyncMaxCharges(hero, grantBonusCharge: unlockedNodeIndex == HigherSpeedMovement);
+            var w = VespaW.Of(hero);
+            w?.SyncMaxCharges(hero, grantBonusCharge: unlockedNodeIndex == HigherSpeedMovement);
+            if (!HasHwando(hero))
+            {
+                w?.CancelHwandoFlurry(sim, hero);
+                VespaHwandoD.Of(hero)?.CancelActive(sim, hero);
+            }
             VespaD.Of(hero)?.SyncTalents(sim, hero);
             if (!HasCautiousMovement(hero))
                 VespaGuard.Of(hero)?.CancelActive(sim, hero);

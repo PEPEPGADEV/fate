@@ -71,6 +71,11 @@
 			"strike_delay"			"0.1"
 			"damage_multiplier"		"2.0"
 			"tremor_stacks"			"1"
+			"hwando_slash_start_delay" "0.06"
+			"hwando_slash_interval"	"0.15"
+			"hwando_slash_stun"		"0.18"
+			"hwando_follow_max_distance" "500"
+			"hwando_follow_speed"	"1600"
 		}
 	}
 	"vespa_e"
@@ -96,12 +101,23 @@
 			"harpoon_stack_duration" "3.0"
 			"harpoon_max_stacks"	"3"
 			"tremor_stacks"			"1"
+			"hwando_combat_level"	"2"
+			"hwando_cast_time"		"0.45"
+			"hwando_cooldown"		"10.0"
+			"hwando_damage_multiplier" "6.0"
+			"hwando_wave_range"		"1050"
+			"hwando_wave_speed"		"2850"
+			"hwando_wave_radius"	"320"
+			"hwando_tremor_stacks"	"3"
+			"hwando_melee_stun"		"0.3"
+			"hwando_melee_knockback" "160"
+			"hwando_melee_knockback_duration" "0.15"
 		}
 	}
 	"vespa_e_stinger"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"3"
+		"CombatLevel"				"2"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -154,6 +170,8 @@
 			"waspsting_damage_amp_per_stack" "2.0"
 			"waspsting_stat_reduction_per_stack" "2.0"
 			"waspsting_stat_debuff_duration" "9.0"
+			"hwando_shin_lifesteal_pct"		"20"
+			"hwando_death_save_duration"	"0.3"
 		}
 	}
 	"vespa_t"
@@ -294,7 +312,7 @@
 	"vespa_guard"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"3"
+		"CombatLevel"				"2"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityCastRange"			"99999"
@@ -306,7 +324,7 @@
 			"custom_cast_time"		"0.0"
 			"custom_cooldown"		"20.0"
 			"stance_duration"		"3.0"
-			"defense_level"			"3"
+			"defense_level"			"2"
 			"defense_angle"			"180"
 			"backstep_distance"		"600"
 			"backstep_speed"		"2400"
@@ -326,6 +344,29 @@
 		{
 			"custom_cast_time"		"0.0"
 			"custom_cooldown"		"0.0"
+		}
+	}
+	"vespa_d_hwando"
+	{
+		"BaseClass"					"ability_lua"
+		"CombatLevel"				"3"
+		"MaxLevel"					"1"
+		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastPoint"			"0.0"
+		"AbilityCooldown"			"0.0"
+		"AbilityManaCost"			"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.15"
+			"custom_cooldown"		"25.0"
+			"defense_level"			"3"
+			"defense_angle"			"360"
+			"spin_duration"			"0.28"
+			"radius"				"380"
+			"knockback_distance"	"420"
+			"knockback_duration"	"0.28"
+			"knockback_height"		"40"
+			"stun_duration"			"0.5"
 		}
 	}
 }

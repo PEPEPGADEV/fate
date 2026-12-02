@@ -369,8 +369,8 @@ namespace Fbt.Core.Tests
 
             // Red stinger remains 1 of 2 mutually exclusive.
             Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.GungnirMastery));
-            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.Red2));
-            Assert.IsFalse(sim.UnlockTalent(hero, VespaTalents.Red2));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.Hwando));
+            Assert.IsFalse(sim.UnlockTalent(hero, VespaTalents.Hwando));
             Assert.AreEqual(1, hero.RedTalentCurrency);
             Assert.IsFalse(TalentCatalog.HasAnyUnlockable(hero));
 
@@ -379,7 +379,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(8, hero.WhiteTalentCurrency);
             Assert.AreEqual(4, hero.YellowTalentCurrency);
             Assert.AreEqual(2, hero.RedTalentCurrency);
-            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Red2));
+            Assert.IsTrue(sim.UnlockTalent(hero, VespaTalents.Hwando));
             Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.GungnirMastery));
         }
 

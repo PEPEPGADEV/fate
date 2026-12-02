@@ -583,6 +583,8 @@ namespace Fbt.View
                     var spawnDir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                     var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
                     var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
+                    if (fx != null && visual != null && visual.ProjectileScale > 0f && visual.ProjectileScale != 1f)
+                        fx.Scale = visual.ProjectileScale;
                     fx?.BindClock(p.SourceId, p.Clock.Scale);
                     if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
                         fx.Hidden = !visionWorld.HasTeamSight(p.Position, ownTeam);
@@ -619,9 +621,16 @@ namespace Fbt.View
                 view.LastPos = pos;
                 view.LastRot = rot;
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
-                view.Effect.SetControlPoint(3, pos, rot);
-                view.Effect.SetControlPoint(1, cp1, Quaternion.identity);
-                VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
+                if (view.Effect.Mdx != null)
+                {
+                    view.Effect.SetControlPoint(0, pos, rot);
+                }
+                else
+                {
+                    view.Effect.SetControlPoint(3, pos, rot);
+                    view.Effect.SetControlPoint(1, cp1, Quaternion.identity);
+                    VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
+                }
             }
             deadProjectiles.Clear();
             foreach (var kv in projectileViews)
@@ -691,8 +700,14 @@ namespace Fbt.View
 
         static float Fade(Entry e) => e.Fades != null && e.Clip != null ? e.Fades.FadeOut(e.Clip) : CrossFade;
 
-        static AbilityVisual Visual(Unit unit, int index) =>
-            index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], CombatBoostModifier.Of(unit) != null) : null;
+        static AbilityVisual Visual(Unit unit, int index)
+        {
+            if (index < 0 || index >= unit.Abilities.Count) return null;
+            var ab = unit.Abilities[index];
+            if (ab is Core.VespaE && VespaTalents.HasHwando(unit))
+                return AbilityVisual.VespaEHwando;
+            return AbilityVisual.For(ab, CombatBoostModifier.Of(unit) != null);
+        }
 
         static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {

@@ -154,18 +154,22 @@ namespace Fbt.Tools
                     bool inMiyamaCommercial = InRect(wx, wz, -35.5f, -8.5f, 13.5f, 33.8f) && h >= 2.35f;
                     // Diagonal road corridor plaza & shop strip
                     bool inMiyamaMidStrip = InRect(wx, wz, -44.5f, -24.0f, 14.0f, 26.0f) && h >= 2.35f;
-                    // School courtyard & back passage on 3.84m plateau
-                    bool inSchoolPlateau = (InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f) || InRect(wx, wz, -43.48f, -36.68f, 15.55f, 26.36f)) && h >= 3.40f;
+                    // School courtyard & back passage on 3.84m plateau (including triangular plaza above diagonal stairs)
+                    bool inSchoolPlateau = IsInSchoolPlateau(wx, wz, h);
 
-                    if ((inMiyamaCommercial || inMiyamaMidStrip || inSchoolPlateau) && !embankment[idx])
+                    if (inSchoolPlateau)
                     {
                         paved[idx] = true;
-                        if (inSchoolPlateau)
-                            style[idx] = StyleGranite;
-                        else if (InRect(wx, wz, -27.5f, -9.5f, 19.0f, 31.5f))
-                            style[idx] = StyleUrbanDark;
-                        else
-                            style[idx] = StyleConcrete;
+                        style[idx] = StyleGranite;
+                        dirt[idx] = false;
+                        pebbles[idx] = false;
+                    }
+                    else if ((inMiyamaCommercial || inMiyamaMidStrip) && !embankment[idx])
+                    {
+                        paved[idx] = true;
+                        style[idx] = InRect(wx, wz, -27.5f, -9.5f, 19.0f, 31.5f)
+                            ? StyleUrbanDark
+                            : StyleConcrete;
                     }
 
                     // North-of-School 2.56m paved court/stair approach & west park stair landing
@@ -309,7 +313,7 @@ namespace Fbt.Tools
                     float h = reliefH[row + px];
                     bool inGraveyardAlley = InRect(wx, wz, 60.2f, 80.5f, -15.6f, 11.2f) && paved[row + px];
                     bool inSWPark = InRect(wx, wz, -61.00f, -46.80f, -15.60f, -11.95f) && paved[row + px];
-                    bool inSchoolProt = ((InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f) || InRect(wx, wz, -43.48f, -36.68f, 15.55f, 26.36f)) && h >= 3.40f
+                    bool inSchoolProt = (IsInSchoolPlateau(wx, wz, h)
                         || ((InRect(wx, wz, -63.40f, -58.40f, 19.60f, 25.40f) || InRect(wx, wz, -70.40f, -68.60f, 8.20f, 11.48f)) && h >= 2.35f && h < 3.10f)) && paved[row + px];
                     bool inNWTerrace = (InRect(wx, wz, -65.2f, -30.42f, 45.1f, 72.5f) || InRect(wx, wz, -23.5f, 35.8f, -16.4f, 16.8f)) && paved[row + px];
                     bool inEmiyaProt = (InRect(wx, wz, -80.30f, -67.60f, 60.20f, 71.20f) || InRect(wx, wz, -67.80f, -64.80f, 62.75f, 67.6f)) && paved[row + px];
@@ -539,6 +543,10 @@ namespace Fbt.Tools
             float v = -dx * 0.0351f + dz * 0.9994f;
             return Mathf.Abs(u) <= 2.48f && Mathf.Abs(v) <= 2.66f;
         }
+
+        static bool IsInSchoolPlateau(float wx, float wz, float h) =>
+            h >= 3.40f && (InRect(wx, wz, -65.80f, -43.48f, -1.48f, 19.56f)
+                || InRect(wx, wz, -43.48f, -36.68f, 10.20f, 26.36f));
 
         static bool InRect(float x, float z, float xMin, float xMax, float zMin, float zMax) => x >= xMin && x <= xMax && z >= zMin && z <= zMax;
 

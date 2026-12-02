@@ -43,25 +43,35 @@ namespace Fbt.Core
         public float WaspstingDamageAmpPerStack { get; private set; } = VespaTalents.WaspstingDamageAmpPerStack;
         public float WaspstingStatReductionPerStack { get; private set; } = VespaTalents.WaspstingStatReductionPerStack;
         public float WaspstingStatDebuffDuration { get; private set; } = VespaTalents.WaspstingStatDebuffDuration;
+        public float HwandoShinLifestealPercent { get; private set; } = VespaTalents.HwandoShinLifestealPercent;
+        public float HwandoDeathSaveDuration { get; private set; } = VespaTalents.HwandoDeathSaveDuration;
 
         public VespaShinPhase ShinPhase { get; private set; } = VespaShinPhase.Charging;
         public float ShinCharge { get; private set; }
         public int MangStacks { get; private set; }
         public float OutOfCombatTime { get; private set; }
         public bool ShinBarrierGranted { get; private set; }
+        public bool DeathSaveUsed { get; private set; }
+        public long LastDeathSaveTick { get; private set; } = -1;
         public long LastShinActivateTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public int LastBurstTargetId { get; private set; } = -1;
 
         public VespaTDash HarpoonDash { get; internal set; }
+        public VespaHwandoD HwandoActive { get; internal set; }
 
         public override bool IsPassive => true;
+        internal override bool HasActiveForm => true;
 
-        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
-            HarpoonDash != null && VespaTalents.HasGungnirMastery(caster)
-            && VespaT.Of(caster) is VespaT t && t.CanOfferDash(sim)
-                ? HarpoonDash
-                : this;
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster)
+        {
+            if (HarpoonDash != null && VespaTalents.HasGungnirMastery(caster)
+                && VespaT.Of(caster) is VespaT t && t.CanOfferDash(sim))
+                return HarpoonDash;
+            if (HwandoActive != null && VespaTalents.HasHwando(caster))
+                return HwandoActive;
+            return this;
+        }
         public float DualMangDecayRemaining => ShinPhase == VespaShinPhase.DualMang
             ? Math.Max(0f, DualMangOutOfCombatTime - OutOfCombatTime)
             : 0f;
@@ -113,11 +123,13 @@ namespace Fbt.Core
                 WaspstingDamageAmpPerStack = Math.Clamp(Kv1.Float(values, "waspsting_damage_amp_per_stack", VespaTalents.WaspstingDamageAmpPerStack), 0f, 50f),
                 WaspstingStatReductionPerStack = Math.Clamp(Kv1.Float(values, "waspsting_stat_reduction_per_stack", VespaTalents.WaspstingStatReductionPerStack), 0f, 50f),
                 WaspstingStatDebuffDuration = Math.Max(0.1f, Kv1.Float(values, "waspsting_stat_debuff_duration", VespaTalents.WaspstingStatDebuffDuration)),
+                HwandoShinLifestealPercent = Math.Clamp(Kv1.Float(values, "hwando_shin_lifesteal_pct", VespaTalents.HwandoShinLifestealPercent), 0f, 100f),
+                HwandoDeathSaveDuration = Math.Clamp(Kv1.Float(values, "hwando_death_save_duration", VespaTalents.HwandoDeathSaveDuration), 0.05f, 5f),
             };
         }
 
         internal static bool ShouldBlockSameTickStun(Simulation sim, Unit target) =>
-            sim != null && VespaTalents.HasInstinct(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
+            sim != null && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
 
         static void CleanseDispellableStuns(Simulation sim, Unit caster)
         {
@@ -139,7 +151,7 @@ namespace Fbt.Core
             OutOfCombatTime = 0f;
             ShinBarrierGranted = false;
             LastShinActivateTick = sim?.Tick ?? -1;
-            if (VespaTalents.HasInstinct(caster))
+            if (VespaTalents.HasHwando(caster))
                 CleanseDispellableStuns(sim, caster);
         }
 
@@ -168,12 +180,13 @@ namespace Fbt.Core
             {
                 float effDr = Math.Clamp(ShinDamageReductionPercent + (VespaTalents.HasShinMastery(caster) ? ShinMasteryDrBonus : 0f), 0f, 90f);
                 float effMs = ShinMoveSpeedBonus + (VespaTalents.HasShinMastery(caster) ? ShinMasteryMsBonus : 0f);
+                int effShieldBonus = VespaTalents.HasHwando(caster) ? ShinShieldLevelBonus : 0;
                 bool hasBarrierTalent = VespaTalents.HasProtectionOfHeart(caster);
                 if (shin != null)
                 {
                     shin.DamageReductionPercent = effDr;
                     shin.MoveSpeedFlatBonus = effMs;
-                    shin.ShieldLevelBonus = ShinShieldLevelBonus;
+                    shin.ShieldLevelBonus = effShieldBonus;
                     if (hasBarrierTalent && !ShinBarrierGranted)
                     {
                         float barrier = Math.Max(0f, caster.MaxHealth * (ShinBarrierMaxHpPercent / 100f));
@@ -198,7 +211,7 @@ namespace Fbt.Core
                         Remaining = 1f,
                         DamageReductionPercent = effDr,
                         MoveSpeedFlatBonus = effMs,
-                        ShieldLevelBonus = ShinShieldLevelBonus,
+                        ShieldLevelBonus = effShieldBonus,
                         Barrier = barrier,
                         BarrierMax = barrier,
                     });
@@ -370,16 +383,31 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 
+        internal override bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source)
+        {
+            if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return false;
+            if (!VespaTalents.HasHwando(owner) || DeathSaveUsed || owner.ArePassivesDisabled) return false;
+
+            DeathSaveUsed = true;
+            LastDeathSaveTick = sim.Tick;
+            var prot = sim.ApplyModifier<ProtectionModifier>(owner, owner, HwandoDeathSaveDuration, isDirect: true);
+            if (prot != null) prot.TotalDuration = HwandoDeathSaveDuration;
+            return true;
+        }
+
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
             OutOfCombatTime = 0f;
+            bool wasShinActive = ShinPhase == VespaShinPhase.ShinActive;
+            if (wasShinActive && VespaTalents.HasHwando(owner) && HwandoShinLifestealPercent > 0f)
+                sim.Heal(owner, damage * (HwandoShinLifestealPercent / 100f));
             if (ShinPhase == VespaShinPhase.Charging)
             {
                 ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
                 if (ShinCharge >= ShinMax - 1e-4f) EnterShinActive(sim, owner);
             }
-            else if (ShinPhase == VespaShinPhase.ShinActive)
+            else if (wasShinActive)
             {
                 ShinCharge = Math.Max(0f, ShinCharge - ShinHitDrain);
                 if (ShinCharge <= 1e-4f) EnterDualMang();
@@ -431,6 +459,8 @@ namespace Fbt.Core
             SyncShinAndMangModifiers(sim, caster);
         }
 
+        internal override void ResetRoundUsage() => DeathSaveUsed = false;
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearShinAndMang(sim, caster);
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
@@ -441,7 +471,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             ShinPhase != VespaShinPhase.Charging || ShinCharge > 0f || MangStacks > 0 || OutOfCombatTime > 0f
-            || ShinBarrierGranted || LastShinActivateTick >= 0
+            || ShinBarrierGranted || DeathSaveUsed || LastDeathSaveTick >= 0 || LastShinActivateTick >= 0
             || LastBurstTick >= 0 || LastBurstTargetId >= 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -451,6 +481,8 @@ namespace Fbt.Core
             w.Write(MangStacks);
             w.Write(OutOfCombatTime);
             w.Write(ShinBarrierGranted);
+            w.Write(DeathSaveUsed);
+            w.Write(LastDeathSaveTick);
             w.Write(LastShinActivateTick);
             w.Write(LastBurstTick);
             w.Write(LastBurstTargetId);
@@ -463,6 +495,8 @@ namespace Fbt.Core
             MangStacks = r.ReadInt32();
             OutOfCombatTime = r.ReadSingle();
             ShinBarrierGranted = r.ReadBoolean();
+            DeathSaveUsed = r.ReadBoolean();
+            LastDeathSaveTick = r.ReadInt64();
             LastShinActivateTick = r.ReadInt64();
             LastBurstTick = r.ReadInt64();
             LastBurstTargetId = r.ReadInt32();
@@ -470,6 +504,7 @@ namespace Fbt.Core
                 || !(ShinCharge >= 0f && ShinCharge <= ShinMax + 1f)
                 || MangStacks < 0 || MangStacks > 2
                 || !(OutOfCombatTime >= 0f && OutOfCombatTime <= 60f)
+                || LastDeathSaveTick < -1 || LastDeathSaveTick > sim.Tick
                 || LastShinActivateTick < -1 || LastShinActivateTick > sim.Tick
                 || LastBurstTick < -1 || LastBurstTick > sim.Tick
                 || LastBurstTargetId < -1
@@ -485,6 +520,8 @@ namespace Fbt.Core
             MangStacks = 0;
             OutOfCombatTime = 0f;
             ShinBarrierGranted = false;
+            DeathSaveUsed = false;
+            LastDeathSaveTick = -1;
             LastShinActivateTick = -1;
             LastBurstTick = -1;
             LastBurstTargetId = -1;

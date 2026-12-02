@@ -29,6 +29,8 @@ namespace Fbt.View
         internal const string VespaFStrikeMdx = "war3mapimported/vespa_f_strike_yellow.mdx";
         internal const string VespaSpearLightningMdx = "war3mapimported/vespa_spear_lightning_yellow.mdx";
         internal const string VespaHexShieldMdx = "war3mapimported/vespa_hex_shield.mdx";
+        internal const string VespaHwandoSlashWaveMdx = "war3mapimported/vespa_hwando_slash_wave.mdx";
+        internal const string VespaHwandoDSpinMdx = "war3mapimported/vespa_hwando_d_spin_yellow.mdx";
 
         static readonly AbilityVisual VespaQ = new AbilityVisual
         {
@@ -92,10 +94,15 @@ namespace Fbt.View
             if (a is not Core.VespaW w) return null;
             int defLvl = w.EffectiveDefenseLevel(u);
             int maxCharges = w.EffectiveMaxCharges(u);
-            string baseText = $"Рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}. " +
-                              $"Затем через {w.StrikeDelay:0.##} с бьёт ближайшего врага в радиусе {w.StrikeSearchRadius:0} (LVL {w.EffectiveCombatLevel(u)}) " +
-                              $"на {w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)} и накладывает +{w.TremorStacks} Тремора. " +
-                              $"До {maxCharges} зарядов, восстановление заряда {w.ChargeRestoreTime:0.#} с.";
+            string baseText = VespaTalents.HasHwando(u)
+                ? $"Hwando: тратит все текущие заряды, совершает рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}, " +
+                  $"после чего разрубает ближайшего врага в радиусе {w.StrikeSearchRadius:0} мечом по разу за каждый потраченный заряд (LVL {w.EffectiveCombatLevel(u)}): " +
+                  $"{w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)}, +{w.TremorStacks} Тремора и стан {w.HwandoSlashStun:0.##} с за удар (преследует до {w.HwandoFollowMaxDistance:0}). " +
+                  $"До {maxCharges} зарядов, восстановление {w.ChargeRestoreTime:0.#} с."
+                : $"Рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}. " +
+                  $"Затем через {w.StrikeDelay:0.##} с бьёт ближайшего врага в радиусе {w.StrikeSearchRadius:0} (LVL {w.EffectiveCombatLevel(u)}) " +
+                  $"на {w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)} и накладывает +{w.TremorStacks} Тремора. " +
+                  $"До {maxCharges} зарядов, восстановление заряда {w.ChargeRestoreTime:0.#} с.";
             if (u != null && w.Charges < maxCharges)
                 baseText += $" Сейчас зарядов: {w.Charges}/{maxCharges} (след. через {w.ChargeRestoreRemaining:0.0} с).";
             return baseText;
@@ -110,14 +117,35 @@ namespace Fbt.View
             CastFreezeAt = 0.03f,
             CastFreezeDuration = 0.05f,
             Tail = 0.33f,
+            ProjectileEffect = VespaHwandoSlashWaveMdx,
+            ProjectileHeight = 90f,
+            ProjectileScale = 2.0f,
+            ProjectileStopOnDestroy = true,
             Describe = a => DescribeVespaE(a, null),
             DescribeWithUnit = DescribeVespaE,
         };
+        internal static readonly AbilityVisual VespaEHwando = VespaE.With(v =>
+        {
+            // Grounded coil -> explosive horizontal cleave is driven procedurally in UnitViews.VespaHwandoPose.cs
+            // (avoids the 3.5m vertical jump in lancer2_slash_attack).
+            v.Clip = null;
+            v.CastFreezeAt = -1f;
+            v.CastFreezeDuration = 0f;
+            v.Tail = 0f;
+            v.TailRate = -1f;
+            v.Shake = 6.0f;
+            v.ShakeSeconds = 0.20f;
+        });
         static string DescribeVespaE(Ability a, Unit u) => a is Core.VespaE e
-            ? $"Широкий рубящий удар в дуге {e.HitAngle:0}° радиусом {e.HitRadius:0} (LVL {e.EffectiveCombatLevel(u)}): " +
-              $"{e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)} и +{e.TremorStacks} Тремора. " +
-              $"Перезарядка сбрасывается после применения Q, W или R. Даёт стак The Yellow Harpoon на {e.HarpoonStackDuration:0.#} с; " +
-              $"при {e.HarpoonMaxStacks} стаках заменяется на Yellow Apic Stinger."
+            ? (VespaTalents.HasHwando(u)
+                ? $"Hwando: мощный медленный удар ({e.HwandoCastTime:0.##} с каст, КД {e.HwandoCooldown:0.#} с, не сбрасывается от Q/W/R, LVL {e.EffectiveCombatLevel(u)}): " +
+                  $"рубит мечом перед собой ({e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)}, +{e.TremorStacks} Тремор, стан {e.HwandoMeleeStun:0.##} с и отталкивание на {e.HwandoMeleeKnockback:0}) и отдельно посылает вперёд широкую волну разреза на {e.HwandoWaveRange:0} " +
+                  $"({e.HwandoDamageMultiplier:0.##} × ЛОВ{Dmg(u, e.HwandoDamageMultiplier)}, +{e.HwandoTremorStacks} Тремора — врага вблизи заденут оба удара). " +
+                  $"Сразу открывает рекаст Yellow Apic Stinger (E2) на {e.HarpoonStackDuration:0.#} с."
+                : $"Широкий рубящий удар в дуге {e.HitAngle:0}° радиусом {e.HitRadius:0} (LVL {e.EffectiveCombatLevel(u)}): " +
+                  $"{e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)} и +{e.TremorStacks} Тремора. " +
+                  $"Перезарядка сбрасывается после применения Q, W или R. Даёт стак The Yellow Harpoon на {e.HarpoonStackDuration:0.#} с; " +
+                  $"при {e.HarpoonMaxStacks} стаках заменяется на Yellow Apic Stinger.")
             : null;
 
         static readonly AbilityVisual VespaEStinger = new AbilityVisual
@@ -145,6 +173,8 @@ namespace Fbt.View
                           $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst.";
             if (VespaTalents.HasGungnirMastery(u))
                 text += " Gungnir mastery: оставляет копьё в первой задетой цели (доступны рывок через D и возврат через R2).";
+            if (VespaTalents.HasHwando(u))
+                text += " Hwando: игнорирует обычные оглушения во время каста и рывка (остаток стана сработает после рывка; нельзя нажать в стане).";
             return text;
         }
 
@@ -155,24 +185,46 @@ namespace Fbt.View
             Describe = a => DescribeVespaD(a, null),
             DescribeWithUnit = DescribeVespaD,
         };
+        static readonly AbilityVisual VespaHwandoD = new AbilityVisual
+        {
+            Icon = "Hud/vespa_d",
+            Title = "Whirling Deflect",
+            Clip = null,
+            Shake = 4.8f,
+            ShakeSeconds = 0.15f,
+            Describe = a => DescribeVespaHwandoD(a, null),
+            DescribeWithUnit = DescribeVespaHwandoD,
+        };
+        static string DescribeVespaHwandoD(Ability a, Unit u)
+        {
+            if (a is not Core.VespaHwandoD hd) return null;
+            int defLvl = hd.EffectiveDefenseLevel(u);
+            string active = $"Активно (Hwando): после короткой подготовки ({hd.CastTime:0.##} с) Веспа прокручивается на месте ({hd.SpinDuration:0.##} с) " +
+                            $"с круговой защитой LVL {defLvl}, отбивает все вражеские снаряды в радиусе {hd.Radius:0}, " +
+                            $"расталкивает всех врагов вокруг себя на {hd.KnockbackDistance:0} и оглушает всех задетых на {hd.StunDuration:0.##} с.";
+            string passive = hd.Primary != null ? DescribeVespaD(hd.Primary, u) : null;
+            return string.IsNullOrEmpty(passive) ? active : $"{active}\n\n{passive}";
+        }
         static string DescribeVespaD(Ability a, Unit u)
         {
             if (a is not Core.VespaD d) return null;
             float shinDr = d.ShinDamageReductionPercent + (VespaTalents.HasShinMastery(u) ? d.ShinMasteryDrBonus : 0f);
             float shinMs = d.ShinMoveSpeedBonus + (VespaTalents.HasShinMastery(u) ? d.ShinMasteryMsBonus : 0f);
+            bool hwando = VespaTalents.HasHwando(u);
             string mangText = VespaTalents.HasMangMastery(u)
-                ? $"Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; уровень щитов усиливает только Shin). Mang mastery: +{d.MangMasteryFirstAgi:0} ловкости за 1-й Манг и +{d.MangMasterySecondAgi:0} ловкости за 2-й Манг. "
-                : "Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; уровень щитов усиливает только Shin). ";
+                ? $"Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; не усиливает щиты). Mang mastery: +{d.MangMasteryFirstAgi:0} ловкости за 1-й Манг и +{d.MangMasterySecondAgi:0} ловкости за 2-й Манг. "
+                : "Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; не усиливает щиты). ";
             string text = $"Пассивно — Тремор: навыки Веспы накладывают Тремор на {d.TremorDuration:0.#} с (до {d.MaxTremorStacks} стаков, обновляется); " +
               $"Tremor Burst поглощает стаки и оглушает цель на {d.StunPerStack:0.##} с за стак.\n" +
               $"Shin (心): полоса до {d.ShinMax:0} заполняется 1:1 от всего нанесённого и полученного урона. " +
-              $"При заполнении активируется Shin: +{shinDr:0}% к защите, +{shinMs:0} к скорости бега, " +
-              $"1 стак Манг и +{d.ShinShieldLevelBonus} LVL к щитам W, E2 и T" +
+              $"При заполнении активируется Shin: +{shinDr:0}% к защите, +{shinMs:0} к скорости бега, 1 стак Манг" +
+              (hwando ? $", +{d.ShinShieldLevelBonus} LVL к щитам, {d.HwandoShinLifestealPercent:0}% лечение от урона, снятие обычного стана" : "") +
               (VespaTalents.HasProtectionOfHeart(u) ? $", барьер на {d.ShinBarrierMaxHpPercent:0}% макс. ХП" : "") +
-              (VespaTalents.HasInstinct(u) ? ", снятие обычного стана" : "") +
               $". Пока Shin активен, полоса не заполняется и тратится на {d.ShinHitDrain:0} за каждое попадание по врагу и 1:1 от полученного урона.\n" +
               mangText +
               $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; без боя в течение {d.DualMangOutOfCombatTime:0.#} с 2-й Манг спадает, полоса Shin мгновенно заполняется до {d.ShinMax:0} и снова активируется эффект Shin.";
+            if (hwando)
+                text += $"\nHwando: 1 раз за раунд при получении смертельного урона остаётся с 1 ХП и получает неуязвимость на {d.HwandoDeathSaveDuration:0.#} с.";
             bool hasBeesting = VespaTalents.HasBeesting(u);
             bool hasWaspsting = VespaTalents.HasWaspsting(u);
             if (hasBeesting && hasWaspsting)
@@ -247,6 +299,8 @@ namespace Fbt.View
                 text += $" Relic: возврат R2" + (VespaTalents.HasGungnirMastery(u) ? " и рывок D наносят" : " наносит") + $" доп. {VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ за каждый взорванный стак Тремора.";
             if (VespaTalents.HasPerfectAttunement(u))
                 text += " Perfect attunement: воткнутый во врага гарпун даёт обзор на цель (сквозь невидимость).";
+            if (VespaTalents.HasInstinct(u))
+                text += $" Instinct: на время каста ({t.CastTime:0.##} с) даёт круговой щит LVL {t.EffectiveCastDefenseLevel(u)}.";
             return text;
         }
 

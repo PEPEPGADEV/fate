@@ -164,6 +164,10 @@ namespace Fbt.Core
                     vtd.CastFrom = vd;
                     vt.DashAbility = vtd;
                     vd.HarpoonDash = vtd;
+                    var vhd = unit.AddAbility(VespaHwandoD.FromData());
+                    vhd.Primary = vd;
+                    vhd.CastFrom = vd;
+                    vd.HwandoActive = vhd;
                     return;
                 case LiShuwen:
                     var lq = unit.AddAbility(LiShuwenQ.FromData());

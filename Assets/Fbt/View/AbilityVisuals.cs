@@ -60,6 +60,7 @@ namespace Fbt.View
         /// <summary>Drawn on each projectile this ability launches (Lua particle_name: CP0/CP3 position, CP1 ahead, CP2 speed).</summary>
         public string ProjectileEffect;
         public float ProjectileHeight;
+        public float ProjectileScale = 1f;
         public bool ProjectileStopOnDestroy;
         /// <summary>Sets the effect's control points beyond CP0 (position and facing).</summary>
         public System.Action<VfxPlayer.Effect, Unit> SetControlPoints;
@@ -174,6 +175,7 @@ namespace Fbt.View
                 Core.VespaE _ => VespaE,
                 Core.VespaEStinger _ => VespaEStinger,
                 Core.VespaD _ => VespaD,
+                Core.VespaHwandoD _ => VespaHwandoD,
                 Core.VespaF _ => VespaF,
                 Core.VespaT _ => VespaT,
                 Core.VespaTReturn _ => VespaTReturn,
@@ -228,6 +230,8 @@ namespace Fbt.View
             shown = world.ActiveForm(unit, index);
             if (shown is Core.VespaF && VespaTalents.HasMaximizeSpeed(unit))
                 return VespaFMaximizeSpeed;
+            if (shown is Core.VespaE && VespaTalents.HasHwando(unit))
+                return VespaEHwando;
             return For(shown);
         }
 

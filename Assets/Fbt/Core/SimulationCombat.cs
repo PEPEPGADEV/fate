@@ -397,8 +397,43 @@ namespace Fbt.Core
             bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
             float absorbed = target.AbsorbBarrierDamage(amount);
             float remaining = Math.Max(0f, amount - absorbed);
-            float hpDealt = infiniteHp ? remaining : Math.Min(remaining, target.Health);
-            target.Health = infiniteHp ? Math.Max(1f, target.Health - remaining) : target.Health - hpDealt;
+            bool lethalSaved = false;
+            if (!infiniteHp && remaining >= target.Health)
+            {
+                for (int i = 0; i < target.abilities.Count; i++)
+                {
+                    if (target.abilities[i].TryPreventLethalDamage(this, target, source))
+                    {
+                        lethalSaved = true;
+                        break;
+                    }
+                }
+                if (lethalSaved)
+                {
+                    for (int u = 0; u < units.Count; u++)
+                    {
+                        if (units[u].Team == target.Team) continue;
+                        for (int a = 0; a < units[u].abilities.Count; a++)
+                            units[u].abilities[a].OnTargetSavedFromDeath(target);
+                    }
+                }
+            }
+            float hpDealt;
+            if (infiniteHp)
+            {
+                hpDealt = remaining;
+                target.Health = Math.Max(1f, target.Health - remaining);
+            }
+            else if (lethalSaved)
+            {
+                hpDealt = Math.Max(0f, target.Health - 1f);
+                target.Health = 1f;
+            }
+            else
+            {
+                hpDealt = Math.Min(remaining, target.Health);
+                target.Health -= hpDealt;
+            }
             float dealt = absorbed + hpDealt;
             if (dealt > 0f)
             {

@@ -588,6 +588,10 @@ namespace Fbt.View
                 {
                     HideVespaHarpoonHandRig(vv.HarpoonPose);
                 }
+                else if (StepVespaHwandoEPose(e, vv, unit))
+                {
+                    HideVespaHarpoonHandRig(vv.HarpoonPose);
+                }
                 else
                 {
                     StepVespaHarpoonReturnPoseAndFx(e, vv, unit);

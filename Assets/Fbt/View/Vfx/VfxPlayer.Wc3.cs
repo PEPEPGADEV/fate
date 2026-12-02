@@ -41,6 +41,7 @@ namespace Fbt.View
             public float TimeScale = 1f;
             public Action<BladeRibbon> BeforeStep;
             public bool IsAlive => !Destroyed;
+            public Color Color { set => Trail.Color = new Num.Vector4(value.r, value.g, value.b, value.a); }
 
             internal BladeRibbon(Wc3RibbonTrail trail, Transform bladeBase, Transform bladeTip, float baseLerp, float tipLerp)
             {

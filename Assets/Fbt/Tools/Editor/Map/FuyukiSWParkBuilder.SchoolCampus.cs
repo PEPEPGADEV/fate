@@ -29,10 +29,16 @@ namespace Fbt.Tools
         const float SchoolCopeH = 0.065f;
         const float SchoolFenceY = SchoolWallTop + SchoolCopeH; // 3.910m
 
+        static bool IsExtendedFrontStairNECorner(float wx, float wz) =>
+            wx > -38.80f && wx <= -36.68f && wz >= 14.50f && wz <= 17.70f
+            && (wx - wz) > -54.34f && (wx - wz) <= -51.34f
+            && ((wx + 36.577f) * 1.033f + (wz - 14.766f) * 1.983f) > -0.15f;
+
         static bool IsNativeFrontSchoolStairs(float wx, float wz) =>
             (wx >= -59.55f && wx <= -53.65f && wz >= -2.40f && wz <= 0.25f)
             || (wx >= -54.25f && wx <= -36.50f && wz >= -2.40f && wz <= 15.85f
-                && (wx - wz) >= -54.30f && (wx - wz) <= -51.38f);
+                && (wx - wz) >= -54.30f && (wx - wz) <= -51.38f
+                && !IsExtendedFrontStairNECorner(wx, wz));
 
         public static void ApplySchoolAndSWHeightShaping(float wx, float wz, ref float y)
         {
@@ -86,7 +92,15 @@ namespace Fbt.Tools
                 y = SchoolY;
                 return;
             }
-            if (wx > -43.56f && wx <= -36.84f && wz >= 15.60f && wz <= 26.20f && !((wx - wz) > -51.38f && wz < 15.90f))
+            // 2a. Carve Relief cleanly beneath the extended NE diagonal school stair corner
+            if (IsExtendedFrontStairNECorner(wx, wz))
+            {
+                float t = Mathf.InverseLerp(-51.343f, -54.020f, wx - wz);
+                y = Mathf.Lerp(2.8865f, SchoolY, t) - 0.24f;
+                return;
+            }
+
+            if (wx > -43.56f && wx <= -36.84f && wz >= 10.20f && wz <= 26.20f && (wx - wz) <= -54.34f)
             {
                 y = SchoolY;
                 return;
@@ -118,8 +132,8 @@ namespace Fbt.Tools
                 y = TerracesY;
                 return;
             }
-            // Keep Relief cleanly below 2.83m pink sidewalk behind Konbini/Zakkyo
-            if (wx >= -36.60f && wx <= -35.40f && wz >= 15.20f && wz <= 27.80f)
+            // Keep Relief cleanly below 2.83m pink sidewalk behind Konbini/Zakkyo & NE stair cheek
+            if (wx >= -36.60f && wx <= -35.40f && wz >= 14.50f && wz <= 27.80f)
             {
                 if (y > 2.76f) y = 2.76f;
                 return;
@@ -138,6 +152,7 @@ namespace Fbt.Tools
         {
             var wallGen = new MeshGen();
             var copingGen = new MeshGen();
+            var stepsGen = new MeshGen();
             var plinthGen = new MeshGen();
             var barGen = new MeshGen();
             var handrailGen = new MeshGen();
@@ -149,15 +164,19 @@ namespace Fbt.Tools
             var frameGen = new MeshGen();
             var glowGen = new MeshGen();
 
-            BuildRetainingWallsAndStairs(wallGen, copingGen, handrailGen);
+            BuildRetainingWallsAndStairs(wallGen, copingGen, handrailGen, stepsGen);
             BuildPerimeterFencesAndLamps(plinthGen, barGen, frameGen, glowGen, in lamps, lightPositions);
             BuildAthleticCourtAndProps(courtGen, markGen, goalsGen, woodGen, stoneGen);
+
+            var frontStairCorner = stepsGen.ToMesh("sw_school_front_stair_ne");
+            frontStairCorner.uv = null; // Match native steps_0 (no UVs) so lit_077 shades identically without seam
 
             var result = new SchoolCampusResult
             {
                 TrimmedArena = null,
                 RetainingWalls = wallGen.ToMesh("sw_school_retaining_walls"),
                 RetainingCoping = copingGen.ToMesh("sw_school_retaining_coping"),
+                FrontStairCornerSteps = frontStairCorner,
                 FencePlinths = plinthGen.ToMesh("sw_school_fence_plinths"),
                 FenceBars = barGen.ToMesh("sw_school_fence_bars"),
                 Handrails = handrailGen.ToMesh("sw_school_handrails"),
@@ -172,6 +191,7 @@ namespace Fbt.Tools
 
             allMeshes.Add(result.RetainingWalls);
             allMeshes.Add(result.RetainingCoping);
+            allMeshes.Add(result.FrontStairCornerSteps);
             allMeshes.Add(result.FencePlinths);
             allMeshes.Add(result.FenceBars);
             allMeshes.Add(result.Handrails);
@@ -185,7 +205,7 @@ namespace Fbt.Tools
             return result;
         }
 
-        static void BuildRetainingWallsAndStairs(MeshGen wallGen, MeshGen copingGen, MeshGen handrailGen)
+        static void BuildRetainingWallsAndStairs(MeshGen wallGen, MeshGen copingGen, MeshGen handrailGen, MeshGen stepsGen)
         {
             const float Thick = 0.48f;
             const float CopeW = 0.56f;
@@ -213,7 +233,7 @@ namespace Fbt.Tools
                 new Vector2(-43.44f, 19.60f),
                 new Vector2(-43.44f, 26.32f),
                 new Vector2(-36.72f, 26.32f),
-                new Vector2(-36.72f, 15.68f),
+                new Vector2(-36.72f, 17.64f),
             };
 
             foreach (var seg in new[] { southSW, westNW, northKonbini })
@@ -222,10 +242,14 @@ namespace Fbt.Tools
                 copingGen.AddMiteredCopingRun(seg, SchoolWallTop, SchoolCopeH, CopeW);
             }
 
-            // NE steps_0 wing spandrel into Konbini east retaining wall
-            wallGen.AddSlopedWingBlock(
-                new Vector2(-36.58f, 14.80f), new Vector2(-36.72f, 15.68f),
-                yBot: 2.30f, yTop0: 2.86f, yTop1: SchoolWallTop, width: 0.44f, copingGen);
+            // Straight collinear NE sloped cheek wall along X = -36.72 flanking the extended diagonal stairs
+            wallGen.AddSlopedSpandrel(
+                new Vector2(-36.72f, 14.62f), new Vector2(-36.72f, 17.64f),
+                yBot: SchoolWallBot, yTop0: 2.91f, yTop1: SchoolWallTop,
+                width: Thick, copingGen, copeH: SchoolCopeH, copeOverhang: 0.04f);
+
+            // Extend the diagonal steps_0 treads flush into the X = -36.72 east cheek wall
+            BuildFrontStairNEExtension(stepsGen);
 
             // Cheek/wing walls for Stair_10_SchoolBack
             wallGen.AddSlopedWingBlock(new Vector2(-61.96f, 22.48f), new Vector2(-61.96f, 19.60f), SchoolWallBot, 2.62f, SchoolWallTop, 0.38f, copingGen);
@@ -253,12 +277,46 @@ namespace Fbt.Tools
                 (new Vector3(-58.84f, SchoolFenceY, 19.60f), new Vector3(-43.44f, SchoolFenceY, 19.60f), new[] { 0.24f, 7.70f, 15.10f }),
                 (new Vector3(-43.44f, SchoolFenceY, 19.60f), new Vector3(-43.44f, SchoolFenceY, 26.32f), new[] { 3.36f }),
                 (new Vector3(-43.44f, SchoolFenceY, 26.32f), new Vector3(-36.72f, SchoolFenceY, 26.32f), new[] { 3.36f }),
-                (new Vector3(-36.72f, SchoolFenceY, 26.32f), new Vector3(-36.72f, SchoolFenceY, 15.84f), new[] { 5.24f }),
+                (new Vector3(-36.72f, SchoolFenceY, 26.32f), new Vector3(-36.72f, SchoolFenceY, 17.64f), new[] { 4.34f }),
             };
 
             foreach (var r in runs)
             {
                 AddNorthCanalFenceRun(plinthGen, barGen, frameGen, glowGen, r.from, r.to, r.lamps, in lamps, lightPositions);
+            }
+        }
+
+        static void BuildFrontStairNEExtension(MeshGen stepsGen)
+        {
+            const float XEnd = -36.62f; // 14 cm inside the X in [-36.96, -36.48] east cheek wall
+            const float Y0 = 2.8865f;
+            const float Rise = (SchoolY - Y0) / 16f;
+            const float D0 = -51.343f;
+            const float StepD = 0.16725f;
+            Vector3 riserN = new Vector3(0.7071068f, 0f, -0.7071068f);
+
+            for (int k = 1; k <= 16; k++)
+            {
+                float yTop = Y0 + k * Rise;
+                float yPrev = Y0 + (k - 1) * Rise - 0.02f;
+                float dFront = D0 - k * StepD;
+                float dBack = k < 16 ? D0 - (k + 1) * StepD : -54.359f;
+
+                float xFrontOld = -36.577f - k * 0.1100f;
+                float xBackOld = k < 16 ? -36.577f - (k + 1) * 0.1100f : -38.560f;
+
+                Vector3 pFrontSW = new Vector3(xFrontOld, yTop, xFrontOld - dFront);
+                Vector3 pBackSW = new Vector3(xBackOld, yTop, xBackOld - dBack);
+                Vector3 pFrontNE = new Vector3(XEnd, yTop, XEnd - dFront);
+                Vector3 pBackNE = new Vector3(XEnd, yTop, XEnd - dBack);
+
+                // Tread (flush with steps_0)
+                stepsGen.AddQuad(pFrontSW, pBackSW, pBackNE, pFrontNE, Vector3.up);
+
+                // Riser (facing SE)
+                Vector3 rBotSW = new Vector3(xFrontOld, yPrev, xFrontOld - dFront);
+                Vector3 rBotNE = new Vector3(XEnd, yPrev, XEnd - dFront);
+                stepsGen.AddQuad(rBotSW, pFrontSW, pFrontNE, rBotNE, riserN);
             }
         }
 

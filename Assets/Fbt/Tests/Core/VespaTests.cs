@@ -351,8 +351,8 @@ namespace Fbt.Core.Tests
 
             var target = Dummy(1, v.Position.X + 350f, 0f);
 
-            // Give target a LVL 2 shield facing Vespa; E2 (LVL 3) must pierce it!
-            sim.ApplyDefense(target, target, 2, 5f, 360f, ParryKind.None);
+            // Give target a LVL 1 shield facing Vespa; E2 (LVL 2) must pierce it!
+            sim.ApplyDefense(target, target, 1, 5f, 360f, ParryKind.None);
             // Put 2 Tremor stacks manually before E2, so E2's +5 yields 7 stacks -> 1.4s stun.
             VespaD.ApplyTremor(sim, v, target, 2);
 
@@ -372,7 +372,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, e.HarpoonStacks, "Yellow Harpoon stacks are consumed when E2 dash launches");
             Assert.IsNull(YellowHarpoonModifier.Of(v));
             Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "prep shield cleared on dash launch");
-            Assert.AreEqual(3, v.Dash.Params.Level);
+            Assert.AreEqual(2, v.Dash.Params.Level);
 
             for (int tick = 0; tick < 20 && TremorModifier.Of(target) != null; tick++) sim.Step();
             Assert.IsNull(TremorModifier.Of(target), "immediate Tremor Burst consumes all Tremor stacks");
@@ -922,7 +922,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.IsNull(ShinModifier.Of(v));
 
-            // Reaching 1000 activates Shin (+10% DR, +50 MS, +1 W/E2 shield LVL) + 1st Mang (+1 all skill LVLs; 0 baseline AGI without Mang mastery).
+            // Reaching 1000 activates Shin (+10% DR, +50 MS; no baseline shield LVL bonus without Hwando) + 1st Mang (+1 all skill LVLs; 0 baseline AGI without Mang mastery).
             sim.ApplyDamage(v, enemy, 300f); // clamps at 1000 -> ShinActive
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
@@ -936,22 +936,22 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 2
             Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 2
             Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 2
-            Assert.AreEqual(4, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 4
+            Assert.AreEqual(3, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 3 (base 2 + Mang 1)
             Assert.AreEqual(3, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 3
             Assert.AreEqual(3, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 3
-            Assert.AreEqual(2, w.EffectiveDefenseLevel(v), "W shield: base 1 + Shin 1 = LVL 2 (Mang does not boost defense)");
-            Assert.AreEqual(3, e2.EffectiveDefenseLevel(v), "E2 shield: base 2 + Shin 1 = LVL 3 (Mang does not boost defense)");
+            Assert.AreEqual(1, w.EffectiveDefenseLevel(v), "Baseline Shin without Hwando does not boost W shield LVL");
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v), "Baseline Shin without Hwando does not boost E2 shield LVL");
 
             // Non-dispellable even under strong dispel.
             sim.Dispel(v, strong: true, buffs: true, debuffs: false);
             Assert.IsNotNull(ShinModifier.Of(v));
             Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
 
-            // Casting W under Shin actually grants a LVL 2 DefenseModifier shield (not LVL 3).
+            // Casting W under baseline Shin grants a LVL 1 DefenseModifier shield.
             Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(100f, 0f))));
             var wShield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
             Assert.IsNotNull(wShield);
-            Assert.AreEqual(2, wShield.Level);
+            Assert.AreEqual(1, wShield.Level);
             Run(0.35);
 
             // While Shin is active: bar does NOT fill; each hit dealt drains -50, incoming damage drains 1:1 (after 10% DR).
@@ -987,7 +987,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 3
             Assert.AreEqual(3, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 3
             Assert.AreEqual(3, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 3
-            Assert.AreEqual(5, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 5
+            Assert.AreEqual(4, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 4 (base 2 + Mang 2)
             Assert.AreEqual(4, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 4
             Assert.AreEqual(4, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 4
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v), "DualMang without Shin keeps base W shield LVL 1");
@@ -1018,8 +1018,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
-            Assert.AreEqual(2, w.EffectiveDefenseLevel(v));
-            Assert.AreEqual(3, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
 
             // Restored Shin drains normally on hit (-50).
             sim.ApplyDamage(v, enemy, 200f);

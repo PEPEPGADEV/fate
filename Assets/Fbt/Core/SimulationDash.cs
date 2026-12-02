@@ -281,7 +281,7 @@ namespace Fbt.Core
                 var u = units[i];
                 var d = u.Dash;
                 if (d != null && d.Params.Level > 0 && d.PendingEnd == null
-                    && u.IsAlive && !u.IsStunned && !u.IsHiddenByItem
+                    && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenByItem
                     && (!u.IsComboProtected || AllowsComboDash(u, d)))
                     clashAttacks.Add(new MovingAttack(false, i, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
             }
@@ -369,7 +369,7 @@ namespace Fbt.Core
             var u = units[m.Index];
             team = u.Team;
             level = u.Dash?.Params.Level ?? 0;
-            return u.IsAlive && !u.IsStunned && u.Dash != null && u.Dash.PendingEnd == null;
+            return u.IsAlive && !IsEffectivelyStunned(u) && u.Dash != null && u.Dash.PendingEnd == null;
         }
 
         float? AttackContactTime(MovingAttack a, MovingAttack b)
@@ -541,7 +541,7 @@ namespace Fbt.Core
                 if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
                 if (!(d.Moved || d.PendingEnd != null)) continue;
                 if (d.PendingEnd is DashEnd end) { EndDash(u, end); continue; }
-                if (u.IsStunned)
+                if (IsEffectivelyStunned(u))
                 {
                     if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);
                     continue;
@@ -560,7 +560,7 @@ namespace Fbt.Core
                 }
                 if (u.Dash != d) continue;
                 if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
-                if (u.IsStunned)
+                if (IsEffectivelyStunned(u))
                 {
                     if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);
                     continue;
@@ -636,7 +636,7 @@ namespace Fbt.Core
                 if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target);
                 if (unit.Dash != dash) return true;
                 if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return true; }
-                if (!unit.IsAlive || unit.IsStunned) return true;
+                if (!unit.IsAlive || IsEffectivelyStunned(unit)) return true;
             }
             return false;
 

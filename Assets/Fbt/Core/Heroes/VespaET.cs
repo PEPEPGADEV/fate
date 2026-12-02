@@ -23,10 +23,22 @@ namespace Fbt.Core
         public float HarpoonStackDuration { get; private set; } = 3f;
         public int HarpoonMaxStacks { get; private set; } = 3;
         public int TremorStacks { get; private set; } = 1;
+        public int HwandoCombatLevel { get; private set; } = VespaTalents.HwandoECombatLevel;
+        public float HwandoCastTime { get; private set; } = VespaTalents.HwandoECastTime;
+        public float HwandoCooldown { get; private set; } = VespaTalents.HwandoECooldown;
+        public float HwandoDamageMultiplier { get; private set; } = VespaTalents.HwandoEDamageMultiplier;
+        public float HwandoWaveRange { get; private set; } = VespaTalents.HwandoEWaveRange;
+        public float HwandoWaveSpeed { get; private set; } = VespaTalents.HwandoEWaveSpeed;
+        public float HwandoWaveRadius { get; private set; } = VespaTalents.HwandoEWaveRadius;
+        public int HwandoTremorStacks { get; private set; } = VespaTalents.HwandoETremorStacks;
+        public float HwandoMeleeStun { get; private set; } = VespaTalents.HwandoEMeleeStun;
+        public float HwandoMeleeKnockback { get; private set; } = VespaTalents.HwandoEMeleeKnockback;
+        public float HwandoMeleeKnockbackDuration { get; private set; } = VespaTalents.HwandoEMeleeKnockbackDuration;
         public VespaEStinger Stinger { get; internal set; }
 
         public int HarpoonStacks { get; private set; }
         public float HarpoonStacksRemaining { get; private set; }
+        int lastWaveReducedProjId = -1;
 
         public static VespaE Of(Unit unit)
         {
@@ -40,6 +52,7 @@ namespace Fbt.Core
 
         public static void ResetCooldown(Unit caster)
         {
+            if (VespaTalents.HasHwando(caster)) return;
             if (Of(caster) is VespaE e)
                 e.CooldownRemaining = 0f;
         }
@@ -61,13 +74,29 @@ namespace Fbt.Core
                 HarpoonStackDuration = Kv1.Float(values, "harpoon_stack_duration", 3f),
                 HarpoonMaxStacks = Math.Max(1, (int)Kv1.Float(values, "harpoon_max_stacks", 3f)),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
+                HwandoCombatLevel = Math.Max(1, (int)Kv1.Float(values, "hwando_combat_level", VespaTalents.HwandoECombatLevel)),
+                HwandoCastTime = Math.Max(0.05f, Kv1.Float(values, "hwando_cast_time", VespaTalents.HwandoECastTime)),
+                HwandoCooldown = Math.Max(0f, Kv1.Float(values, "hwando_cooldown", VespaTalents.HwandoECooldown)),
+                HwandoDamageMultiplier = Math.Max(0f, Kv1.Float(values, "hwando_damage_multiplier", VespaTalents.HwandoEDamageMultiplier)),
+                HwandoWaveRange = Math.Max(100f, Kv1.Float(values, "hwando_wave_range", VespaTalents.HwandoEWaveRange)),
+                HwandoWaveSpeed = Math.Max(100f, Kv1.Float(values, "hwando_wave_speed", VespaTalents.HwandoEWaveSpeed)),
+                HwandoWaveRadius = Math.Max(20f, Kv1.Float(values, "hwando_wave_radius", VespaTalents.HwandoEWaveRadius)),
+                HwandoTremorStacks = Math.Max(1, (int)Kv1.Float(values, "hwando_tremor_stacks", VespaTalents.HwandoETremorStacks)),
+                HwandoMeleeStun = Math.Max(0f, Kv1.Float(values, "hwando_melee_stun", VespaTalents.HwandoEMeleeStun)),
+                HwandoMeleeKnockback = Math.Max(0f, Kv1.Float(values, "hwando_melee_knockback", VespaTalents.HwandoEMeleeKnockback)),
+                HwandoMeleeKnockbackDuration = Math.Max(0.01f, Kv1.Float(values, "hwando_melee_knockback_duration", VespaTalents.HwandoEMeleeKnockbackDuration)),
             };
         }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) =>
+            Simulation.BoostCombatLevel(caster, VespaTalents.HasHwando(caster) ? HwandoCombatLevel : CombatLevel);
+        public override float CastTimeFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCastTime : CastTime;
+        protected override float MinCastTime => Math.Min(CastTime, HwandoCastTime);
+        public override float EffectiveCooldown(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCooldown : Cooldown;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
+        public override float RangeHintFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoWaveRange : HitRadius;
         public override float AreaHint => HitRadius;
         public override bool AimOnHudClick => true;
 
@@ -98,6 +127,69 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
+
+            if (VespaTalents.HasHwando(caster))
+            {
+                // 1. Direct melee cleave slash (LVL 2) right in front of Vespa.
+                float hwandoMinDot = MathF.Cos(HitAngle * MathF.PI / 360f);
+                float meleeDamage = caster.Agility * DamageMultiplier;
+                int hwandoLevel = EffectiveCombatLevel(caster);
+                bool meleeDealtAny = false;
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var u = sim.Units[i];
+                    if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
+                    var seen = sim.SeenPosition(caster, u);
+                    var offset = seen - caster.Position;
+                    float dist = offset.Length();
+                    if (dist > HitRadius) continue;
+                    if (dist > 1e-4f && Vector2.Dot(dir, offset) < dist * hwandoMinDot - 1e-6f) continue;
+
+                    var strikeDir = dist > 1e-4f ? offset / dist : dir;
+                    var def = sim.ResolveDefense(u, hwandoLevel, strikeDir, caster.Position, canParry: false, out _, seen,
+                        blockedDamage: sim.EstimateHitDamage(caster, u, meleeDamage, magical: true));
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    float dealt = sim.ApplyMagicalDamage(caster, u, meleeDamage);
+                    if (!meleeDealtAny && VespaF.HitDealtSkillDamage(sim, caster, u, dealt, meleeDamage))
+                        meleeDealtAny = true;
+                    VespaD.ApplyTremor(sim, caster, u, TremorStacks);
+                    if (u.IsAlive)
+                    {
+                        if (HwandoMeleeStun > 0f)
+                            sim.ApplyModifier<StunModifier>(u, caster, HwandoMeleeStun, isDirect: false);
+                        if (HwandoMeleeKnockback > 1e-3f && HwandoMeleeKnockbackDuration > 1e-4f)
+                            sim.ApplyKnockback(u, caster, strikeDir, HwandoMeleeKnockback, HwandoMeleeKnockbackDuration, height: 0f, isDirect: false);
+                    }
+                }
+                if (meleeDealtAny)
+                    VespaF.OnSkillDamageDealt(caster);
+
+                // 2. Separate wide piercing slash wave projectile (LVL 2, 6x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
+                var pp = ProjectileParams.Linear(HwandoWaveRadius, hwandoLevel, destroyOnHit: false, dieWithSource: false);
+                float duration = HwandoWaveSpeed > 0f ? HwandoWaveRange / HwandoWaveSpeed + 0.15f : 0.6f;
+                var proj = sim.LaunchProjectile(caster, this, dir, HwandoWaveSpeed, HwandoWaveRange, duration, pp);
+                if (meleeDealtAny && proj != null)
+                    lastWaveReducedProjId = proj.Id;
+
+                if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f)
+                    sim.ApplyKnockback(caster, caster, dir, ForwardStep, ForwardStepDuration, height: 0f, isDirect: false);
+
+                HarpoonStacks = HarpoonMaxStacks;
+                HarpoonStacksRemaining = HarpoonStackDuration;
+                if (sim.IsAuthority)
+                {
+                    var mod = sim.ApplyModifier<YellowHarpoonModifier>(caster, caster, HarpoonStackDuration, isDirect: true);
+                    if (mod != null)
+                    {
+                        mod.Stacks = HarpoonStacks;
+                        mod.MaxStacks = HarpoonMaxStacks;
+                        mod.TotalDuration = HarpoonStackDuration;
+                        mod.Remaining = HarpoonStackDuration;
+                    }
+                }
+                return;
+            }
 
             float minDot = MathF.Cos(HitAngle * MathF.PI / 360f);
             float damage = caster.Agility * DamageMultiplier;
@@ -145,6 +237,26 @@ namespace Fbt.Core
             }
         }
 
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            return sim.EstimateHitDamage(attacker, target, source.Agility * HwandoDamageMultiplier, magical: true);
+        }
+
+        protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            float raw = source.Agility * HwandoDamageMultiplier;
+            float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
+            if (!projectile.Parried && lastWaveReducedProjId != projectile.Id
+                && VespaF.HitDealtSkillDamage(sim, attacker, target, dealt, raw))
+            {
+                lastWaveReducedProjId = projectile.Id;
+                VespaF.OnSkillDamageDealt(attacker);
+            }
+            VespaD.ApplyTremor(sim, attacker, target, HwandoTremorStacks);
+        }
+
         internal void ConsumeStacks(Simulation sim, Unit caster)
         {
             HarpoonStacks = 0;
@@ -162,22 +274,29 @@ namespace Fbt.Core
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ConsumeStacks(sim, caster);
-        internal override void OnRoundReset(Simulation sim, Unit caster) => ConsumeStacks(sim, caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            ConsumeStacks(sim, caster);
+            lastWaveReducedProjId = -1;
+        }
 
-        internal override bool HasSnapshotState => HarpoonStacks > 0 || HarpoonStacksRemaining > 0f;
+        internal override bool HasSnapshotState => HarpoonStacks > 0 || HarpoonStacksRemaining > 0f || lastWaveReducedProjId >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(HarpoonStacks);
             w.Write(HarpoonStacksRemaining);
+            w.Write(lastWaveReducedProjId);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             HarpoonStacks = r.ReadInt32();
             HarpoonStacksRemaining = r.ReadSingle();
+            lastWaveReducedProjId = r.ReadInt32();
             if (HarpoonStacks < 0 || HarpoonStacks > HarpoonMaxStacks
-                || !(HarpoonStacksRemaining >= 0f && HarpoonStacksRemaining <= 60f))
+                || !(HarpoonStacksRemaining >= 0f && HarpoonStacksRemaining <= 60f)
+                || lastWaveReducedProjId < -1)
                 throw new InvalidDataException("Bad VespaE state.");
         }
 
@@ -185,19 +304,21 @@ namespace Fbt.Core
         {
             HarpoonStacks = 0;
             HarpoonStacksRemaining = 0f;
+            lastWaveReducedProjId = -1;
         }
     }
 
     /// <summary>
     /// Vespa E2 (vespa_e_stinger — Yellow Apic Stinger): replaces E at 3 Yellow Harpoon stacks.
-    /// 0.5s preparation grants a LVL 2 shield, then consumes stacks on dash launch and performs a 600-unit LVL 3
+    /// 0.5s preparation grants a LVL 2 shield, then consumes stacks on dash launch and performs a 600-unit LVL 2
     /// piercing spear dash dealing magical damage, applying 5 Tremor, and triggering Tremor Burst.
+    /// With Hwando talent, ignores normal stuns during cast and dash (remaining stun applies after dash).
     /// </summary>
     public sealed class VespaEStinger : Ability
     {
         public const string Name = "vespa_e_stinger";
 
-        public int CombatLevel { get; set; } = 3;
+        public int CombatLevel { get; set; } = 2;
         public int DefenseLevel { get; private set; } = 2;
         public float DefenseAngle { get; private set; } = 360f;
         public float DashDistance { get; private set; } = 600f;
@@ -215,7 +336,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaEStinger
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 3f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.5f),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 2f)),
@@ -236,6 +357,8 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
+        internal override bool IgnoresStunDuringCast(Unit caster) => VespaTalents.HasHwando(caster);
+        internal override bool IgnoresStunDuringDash(Unit caster, DashState dash) => VespaTalents.HasHwando(caster);
 
         public override (int current, int max) SlotCounter(Unit caster) =>
             caster?.Casting != this && Primary != null ? Primary.SlotCounter(caster) : (0, 0);

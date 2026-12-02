@@ -624,7 +624,7 @@ namespace Fbt.View
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                if (loadout == Loadouts.Ikki) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
+                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
             }
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
@@ -676,7 +676,9 @@ namespace Fbt.View
         {
             if (unit.Casting != null)
             {
-                var castVis = AbilityVisual.For(unit.Casting, CombatBoostModifier.Of(unit) != null);
+                var castVis = unit.Casting is Core.VespaE && VespaTalents.HasHwando(unit)
+                    ? AbilityVisual.VespaEHwando
+                    : AbilityVisual.For(unit.Casting, CombatBoostModifier.Of(unit) != null);
                 if (castVis != null && castVis.CastFreezeAt >= 0f && castVis.CastFreezeDuration > 0f)
                 {
                     float castElapsed = unit.Casting.CastTimeFor(unit) - unit.CastRemaining;

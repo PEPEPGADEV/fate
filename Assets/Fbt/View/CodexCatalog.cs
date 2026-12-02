@@ -398,9 +398,17 @@ namespace Fbt.View
                         node.Children.Add(stinger);
                     }
                     break;
-                case VespaD:
+                case VespaD vd:
                     node.Tags.Add(new CodexTag("Пассивно", CodexTagKind.Passive));
                     node.Tags.Add(new CodexTag("Тремор → стан при Tremor Burst", CodexTagKind.Synergy));
+                    if (vd.HwandoActive != null)
+                    {
+                        var act = CreateNode(vd.HwandoActive, unit, -1, "D", "Hwando · круговой отпор и отражение снарядов", CodexLinkKind.Recast);
+                        act.Tags.Add(new CodexTag("Талант: Hwando", CodexTagKind.Upgrade));
+                        act.Tags.Add(new CodexTag($"Щит LVL {vd.HwandoActive.DefenseLevel} · отражает снаряды", CodexTagKind.Synergy));
+                        act.Tags.Add(new CodexTag($"Отталкивание + стан {vd.HwandoActive.StunDuration:0.#} с", CodexTagKind.Synergy));
+                        node.Children.Add(act);
+                    }
                     break;
                 case VespaF vf:
                     node.Tags.Add(new CodexTag($"Скорость {vf.FixedMoveSpeed:0} (иммунитет к замедлению)", CodexTagKind.Neutral));

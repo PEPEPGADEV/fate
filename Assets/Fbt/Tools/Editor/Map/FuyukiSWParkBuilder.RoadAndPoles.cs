@@ -610,5 +610,71 @@ namespace Fbt.Tools
             int lastRing = baseVert + segs * sides;
             AddOrientedTri(lastRing, lastRing + 1, lastRing + 2, (centers[segs] - centers[segs - 1]).normalized);
         }
+
+        /// <summary>
+        /// Relocates the two vending machines that clipped into the NE corner of the front school stairs
+        /// cleanly onto the flat 3.84m Konbini plaza against the north fence facing south.
+        /// </summary>
+        internal static Mesh BuildSWRelocatedVendingMachines(List<Mesh> allMeshes)
+        {
+            var lib = FuyukiDistrictUtils.LoadAssetMeshLookup(CityDressMeshesPath);
+            if (!lib.TryGetValue("CityDress_m374", out var src) || src == null)
+            {
+                Debug.LogError("FuyukiSWParkBuilder: missing CityDress_m374 in CityDress_meshes.asset.");
+                return null;
+            }
+
+            var mesh = UnityEngine.Object.Instantiate(src);
+            mesh.name = "vending_machines_sw";
+
+            var verts = mesh.vertices;
+            var norms = mesh.normals;
+            var tangs = mesh.tangents;
+            bool hasNorm = norms != null && norms.Length == verts.Length;
+            bool hasTang = tangs != null && tangs.Length == verts.Length;
+
+            // Identify vertices belonging to the pair clipping at the NE school stair corner
+            var targetIdx = new List<int>();
+            Vector3 sum = Vector3.zero;
+            float minY = float.MaxValue;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                if (v.x >= -38.5f && v.x <= -35.5f && v.z >= 14.0f && v.z <= 16.5f)
+                {
+                    targetIdx.Add(i);
+                    sum += v;
+                    if (v.y < minY) minY = v.y;
+                }
+            }
+
+            if (targetIdx.Count > 0)
+            {
+                Vector3 srcPivot = new Vector3(sum.x / targetIdx.Count, minY, sum.z / targetIdx.Count);
+                Vector3 srcFwd = new Vector3(0.67f, 0f, -0.74f).normalized;
+                Quaternion rot = Quaternion.FromToRotation(srcFwd, Vector3.back);
+                Vector3 dstPivot = new Vector3(-44.95f, 3.84f, 19.08f);
+
+                for (int k = 0; k < targetIdx.Count; k++)
+                {
+                    int i = targetIdx[k];
+                    verts[i] = dstPivot + rot * (verts[i] - srcPivot);
+                    if (hasNorm) norms[i] = (rot * norms[i]).normalized;
+                    if (hasTang)
+                    {
+                        Vector3 tv = rot * new Vector3(tangs[i].x, tangs[i].y, tangs[i].z);
+                        tangs[i] = new Vector4(tv.x, tv.y, tv.z, tangs[i].w);
+                    }
+                }
+
+                mesh.vertices = verts;
+                if (hasNorm) mesh.normals = norms;
+                if (hasTang) mesh.tangents = tangs;
+                mesh.RecalculateBounds();
+            }
+
+            allMeshes.Add(mesh);
+            return mesh;
+        }
     }
 }

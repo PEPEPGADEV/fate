@@ -255,6 +255,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Perfect attunement", TalentVisual.TitleOf(tree[VespaTalents.PerfectAttunement], Loadouts.Vespa));
             Assert.AreEqual("Instinct", TalentVisual.TitleOf(tree[VespaTalents.Instinct], Loadouts.Vespa));
             Assert.AreEqual("Gungnir mastery", TalentVisual.TitleOf(tree[VespaTalents.GungnirMastery], Loadouts.Vespa));
+            Assert.AreEqual("Apic Flashburst Blade Art - Hwando", TalentVisual.TitleOf(tree[VespaTalents.Hwando], Loadouts.Vespa));
 
             // Grant currencies and verify both yellows on the same wing remain unlockable while Red stays exclusive.
             Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Yellow, 4));
@@ -270,7 +271,7 @@ namespace Fbt.View.Tests
                 Assert.IsFalse(el.ClassListContains("state-excluded"), $"Vespa sibling yellow {availYellowIdx} must NOT be excluded.");
                 Assert.IsTrue(el.ClassListContains("state-available"), $"Vespa sibling yellow {availYellowIdx} should remain state-available.");
             }
-            var excludedRed = root.Q($"talent-node-{VespaTalents.Red2}");
+            var excludedRed = root.Q($"talent-node-{VespaTalents.Hwando}");
             Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Node 13 should show state-excluded.");
             Assert.IsFalse(excludedRed.ClassListContains("state-available"));
             Assert.IsFalse(excludedRed.ClassListContains("state-locked"));

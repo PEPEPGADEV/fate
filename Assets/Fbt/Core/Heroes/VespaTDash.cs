@@ -257,10 +257,17 @@ namespace Fbt.Core
                 ResetToHand();
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearHarpoon(sim);
+        internal override void CancelActive(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            sim.RemoveDefense(caster, this);
+            ClearHarpoon(sim);
+        }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
+            sim.RemoveDefense(caster, this);
             ClearHarpoon(sim);
             gungnirCooldownReduced = 0f;
         }

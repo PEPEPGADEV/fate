@@ -58,8 +58,9 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
-        // Passive slots show cooldowns but never accept cast orders.
+        // Passive slots show cooldowns but never accept cast orders unless HasActiveForm swaps them to an active ability.
         public virtual bool IsPassive => false;
+        internal virtual bool HasActiveForm => false;
         // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
@@ -163,11 +164,14 @@ namespace Fbt.Core
         internal virtual bool NotifiesReactionOnComplete => false;
         internal virtual bool SuppressStartReaction(Unit caster, float castTime) => false;
         internal virtual bool AllowsDashWhileComboAnchored => false;
+        internal virtual bool IgnoresStunDuringCast(Unit caster) => false;
+        internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash) => false;
         internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash) => false;
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
         internal virtual bool BlocksTargetKnockback(Unit owner, Unit target) => false;
         internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget) { }
+        internal virtual void OnTargetSavedFromDeath(Unit savedTarget) { }
         internal virtual bool TicksCooldownWhileDead => false;
         internal virtual bool TicksOrdinaryCooldown => true;
         internal virtual float CastRateMultiplier(Unit caster) => 1f;
@@ -191,6 +195,7 @@ namespace Fbt.Core
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
+        internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;

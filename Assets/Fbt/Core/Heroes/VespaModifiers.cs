@@ -190,14 +190,14 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa Crabro Shin (心) buff: granted at 1000 Shin charge; grants incoming damage reduction,
-    /// flat move speed bonus, +1 shield combat level on W/E2, optional all-damage barrier (Protection of heart),
+    /// flat move speed bonus, optional +1 shield combat level on shields (Hwando talent), optional all-damage barrier (Protection of heart),
     /// and pairs with the first Mang stack.
     /// </summary>
     public sealed class ShinModifier : Modifier
     {
         public float DamageReductionPercent { get; internal set; } = 10f;
         public float MoveSpeedFlatBonus { get; internal set; } = 50f;
-        public int ShieldLevelBonus { get; internal set; } = 1;
+        public int ShieldLevelBonus { get; internal set; } = 0;
         public float Barrier { get; internal set; }
         public float BarrierMax { get; internal set; }
 

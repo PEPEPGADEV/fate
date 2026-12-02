@@ -516,6 +516,7 @@ namespace Fbt.View
                         var d = VespaD.Of(unit);
                         float frac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
                         int barrierVal = Mathf.CeilToInt(shin.Barrier);
+                        bool hwando = VespaTalents.HasHwando(unit);
                         results.Add(new HudBuffInfo
                         {
                             Key = "vespa-shin",
@@ -527,7 +528,10 @@ namespace Fbt.View
                             Fraction = frac,
                             Title = "Shin (心)",
                             Description = includeTooltipText
-                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}, щиты W, E2 и T +{shin.ShieldLevelBonus} LVL, активен 1 стак Манг."
+                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
+                                  + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
+                                  + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
+                                  + ", активен 1 стак Манг."
                                   + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
                                   + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
                                 : null,

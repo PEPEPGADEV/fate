@@ -754,7 +754,7 @@ namespace Fbt.Core
             float angle = r.ReadSingle();
             if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
                 || !IsFinite(point) || !float.IsFinite(angle)
-                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassive)))
+                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassive && !caster.Abilities[ability].HasActiveForm)))
                 || (target != -1 && sim.GetUnit(target) == null))
                 throw new InvalidDataException(errMsg);
             return new Order(kind, point, ability, target, angle);
