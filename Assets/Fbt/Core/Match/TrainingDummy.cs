@@ -60,6 +60,9 @@ namespace Fbt.Core
         public bool IsInfiniteHpTarget(Simulation sim, Unit unit) =>
             InfiniteHp && IsDummyHero(sim, unit);
 
+        public void ClearDummyDefense(Unit unit) =>
+            unit?.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.SourceAbility == -1 && !dm.Persistent);
+
         internal void RecordHit(Simulation sim, Unit attackerHero, Unit target, float dealt)
         {
             if (!Enabled || target == null || target.Kind != UnitKind.Hero || dealt <= 0f) return;

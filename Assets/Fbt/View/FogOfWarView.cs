@@ -46,8 +46,8 @@ namespace Fbt.View
         {
             public int Id;
             public Num.Vector2 Pos;
-            public float Radius;
-            public int Qx, Qy, Qr;
+            public VisionProfile Vision;
+            public int Qx, Qy, Qr, Qfr, Qfx, Qfy;
             public bool Unobstructed;
         }
 
@@ -384,19 +384,12 @@ namespace Fbt.View
             {
                 var u = units[i];
                 if (u == null || !u.IsAlive || u.IsHiddenByItem) continue;
-                float radius;
+                VisionProfile vision;
                 bool unobstructed;
                 if (u.Team == ownTeam)
                 {
-                    radius = u.Kind switch
-                    {
-                        UnitKind.Hero or UnitKind.Decoy => Simulation.HeroVisionRange,
-                        UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => Simulation.MasterVisionRange,
-                        UnitKind.Summon when u.Loadout != Loadouts.StrashilkaMine && u.Loadout != Loadouts.StrashilkaHunter => Simulation.MasterVisionRange,
-                        UnitKind.Ward when u.Loadout == Loadouts.WardObserver => Simulation.ObserverWardVisionRange,
-                        _ => 0f,
-                    };
-                    unobstructed = false;
+                    vision = world.GetUnitVision(u);
+                    unobstructed = vision.Unobstructed;
                 }
                 else
                 {
@@ -406,20 +399,23 @@ namespace Fbt.View
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
                         || (u.IsInvisible && !world.HasTrueSight(u, ownTeam))))
                         continue;
-                    radius = selfRevealed ? 360f : EnemyFogRevealRadius;
+                    vision = VisionProfile.Circle(selfRevealed ? 360f : EnemyFogRevealRadius);
                     unobstructed = true;
                 }
-                if (radius <= 0f) continue;
+                if (vision.MaxRadius <= 0f) continue;
                 var pos = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos) ? drawnPos : u.Position;
                 if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y)) continue;
                 curSources.Add(new VisionSource
                 {
                     Id = u.Id,
                     Pos = pos,
-                    Radius = radius,
+                    Vision = vision,
                     Qx = Mathf.RoundToInt(pos.X * 0.5f),
                     Qy = Mathf.RoundToInt(pos.Y * 0.5f),
-                    Qr = Mathf.RoundToInt(radius),
+                    Qr = Mathf.RoundToInt(vision.Radius),
+                    Qfr = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardRadius) : 0,
+                    Qfx = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.X * 256f) : 0,
+                    Qfy = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.Y * 256f) : 0,
                     Unobstructed = unobstructed,
                 });
             }
@@ -433,7 +429,8 @@ namespace Fbt.View
             {
                 var a = curSources[i];
                 var b = prevSources[i];
-                if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr || a.Unobstructed != b.Unobstructed)
+                if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr
+                    || a.Qfr != b.Qfr || a.Qfx != b.Qfx || a.Qfy != b.Qfy || a.Unobstructed != b.Unobstructed)
                     return false;
             }
             return true;
@@ -482,9 +479,16 @@ namespace Fbt.View
             for (int i = 0; i < curSources.Count; i++)
             {
                 var src = curSources[i];
-                if (src.Unobstructed) nav.StampCircleMask(src.Pos, src.Radius, targetMask, FeatherUnits);
-                else nav.StampSightMask(src.Pos, src.Radius, targetMask, FeatherUnits);
-                ExpandStampBounds(nav, src.Pos, src.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                if (src.Unobstructed && !src.Vision.IsDirectional)
+                {
+                    nav.StampCircleMask(src.Pos, src.Vision.Radius, targetMask, FeatherUnits);
+                    ExpandStampBounds(nav, src.Pos, src.Vision.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                }
+                else
+                {
+                    nav.StampSightMask(src.Pos, in src.Vision, targetMask, FeatherUnits);
+                    ExpandStampBounds(nav, src.Pos, in src.Vision, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                }
             }
 
             if (!fullClear)
@@ -511,6 +515,20 @@ namespace Fbt.View
             int c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((center.X + radius - nav.OriginX) / nav.Cell));
             int r0 = Math.Max(0, (int)MathF.Floor((center.Y - radius - nav.OriginY) / nav.Cell));
             int r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((center.Y + radius - nav.OriginY) / nav.Cell));
+            if (c0 > c1 || r0 > r1) return;
+            IncludeRect(ref hasRect, ref minC, ref minR, ref maxC, ref maxR, c0, r0, c1, r1);
+        }
+
+        static void ExpandStampBounds(
+            MapNavGrid nav, Num.Vector2 center, in VisionProfile vision,
+            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR)
+        {
+            if (vision.MaxRadius <= 0f || !float.IsFinite(vision.MaxRadius) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
+            vision.GetWorldBounds(center, out float minX, out float minY, out float maxX, out float maxY);
+            int c0 = Math.Max(0, (int)MathF.Floor((minX - nav.OriginX) / nav.Cell));
+            int c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((maxX - nav.OriginX) / nav.Cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((minY - nav.OriginY) / nav.Cell));
+            int r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((maxY - nav.OriginY) / nav.Cell));
             if (c0 > c1 || r0 > r1) return;
             IncludeRect(ref hasRect, ref minC, ref minR, ref maxC, ref maxR, c0, r0, c1, r1);
         }

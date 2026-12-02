@@ -21,7 +21,9 @@ namespace Fbt.View
         int armedSlot = -1;
         int armedItemSlot = -1;
         int releaseAimSlot = -1;
+        int releaseAimKeySlot = -1;
         int releaseAimItemSlot = -1;
+        int releaseAimItemKeySlot = -1;
         bool attackArmed;
         bool attackReleaseArmed;
         bool suppressRmbMoveUntilRelease;
@@ -61,7 +63,9 @@ namespace Fbt.View
             armedSlot = -1;
             armedItemSlot = -1;
             releaseAimSlot = -1;
+            releaseAimKeySlot = -1;
             releaseAimItemSlot = -1;
+            releaseAimItemKeySlot = -1;
             aimingW = -1;
             HoveredSlot = -1;
             HoveredItemSlot = -1;
@@ -135,6 +139,16 @@ namespace Fbt.View
             if (inspectedUnitId < 0) return false;
             SetInspectedUnit(-1);
             return true;
+        }
+
+        public void OnControlledHeroSwitched()
+        {
+            inspectedUnitId = -1;
+            controllingMaster = false;
+            ClearAimAndHoverState();
+            SyncCommandSelectionState();
+            if (views != null && CommandHeroId >= 0)
+                views.FlashOrderRing(CommandHeroId, isEnemy: false);
         }
 
         public void SetControllingMaster(bool value)
@@ -258,9 +272,13 @@ namespace Fbt.View
                 armedSlot = -1;
                 armedItemSlot = -1;
                 releaseAimSlot = -1;
+                releaseAimKeySlot = -1;
                 releaseAimItemSlot = -1;
+                releaseAimItemKeySlot = -1;
             }
 
+            var skillDisorient = LiShuwenDisorientModifier.Of(controlled);
+            var itemDisorient = LiShuwenDisorientModifier.Of(commandHero);
             var slots = Loadouts.Slots(controlled?.Loadout);
             var mousePos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
             var point = default(System.Numerics.Vector2);
@@ -270,7 +288,8 @@ namespace Fbt.View
             bool comboFlight = !forMaster && ZenitsuCombo.Of(commandHero)?.InFlight == true;
             var w = !forMaster && !comboFlight && commandHero?.Loadout == Loadouts.Zenitsu && world != null
                 ? world.ActiveForm(commandHero, slots[1]) as ZenitsuW : null;
-            bool releaseW = comboFlight || forMaster ? false : UpdateWAim(world, commandHero, w, settings, keyboard, mouse, worldInput, point);
+            int wKeySlot = skillDisorient != null ? skillDisorient.SkillKeyForSlot(1) : 1;
+            bool releaseW = comboFlight || forMaster ? false : UpdateWAim(world, commandHero, w, settings, keyboard, mouse, worldInput, point, wKeySlot);
 
             if (comboFlight)
             {
@@ -365,7 +384,7 @@ namespace Fbt.View
                     }
                 }
 
-                var wBind = settings.GetSlotBind(1);
+                var wBind = settings.GetSlotBind(wKeySlot);
                 bool skipWPress = !forMaster && w != null && commandHero.Casting != w && !wBind.IsEmpty
                     && !wBind.UsesWheel && settings.GetEffectiveSlotCastMode(1) == CastMode.QuickRelease;
 
@@ -374,27 +393,30 @@ namespace Fbt.View
 
                 if (releaseAimSlot >= 0)
                 {
-                    var heldBind = settings.GetSlotBind(releaseAimSlot);
+                    var heldBind = settings.GetSlotBind(releaseAimKeySlot >= 0 ? releaseAimKeySlot : releaseAimSlot);
                     if (heldBind.BaseWasReleasedThisFrame(keyboard, mouse))
                     {
                         int slot = releaseAimSlot;
                         releaseAimSlot = -1;
+                        releaseAimKeySlot = -1;
                         TryCastSlot(world, commandHero, controlled, slots, slot, castPoint, mousePos, comboFlight, forMaster);
                     }
                     else if (!IsBaseBindHeld(heldBind, keyboard, mouse))
                     {
                         releaseAimSlot = -1;
+                        releaseAimKeySlot = -1;
                     }
                 }
 
-                for (int i = 0; i < GameSettings.SlotCount; i++)
+                for (int keySlot = 0; keySlot < GameSettings.SlotCount; keySlot++)
                 {
-                    if (skipWPress && i == 1) continue;
-                    var bind = settings.GetSlotBind(i);
+                    var bind = settings.GetSlotBind(keySlot);
                     if (!bind.WasPressedThisFrame(keyboard, mouse)) continue;
                     if (bind.UsesWheel) ConsumedWheelThisFrame = true;
 
-                    if (i >= slots.Count || slots[i] < 0) continue;
+                    int i = skillDisorient != null ? skillDisorient.SkillSlotForKey(keySlot) : keySlot;
+                    if (skipWPress && i == 1) continue;
+                    if (i < 0 || i >= slots.Count || slots[i] < 0) continue;
                     int index = slots[i];
                     if (!world.IsSlotVisible(controlled, index)) continue;
 
@@ -410,7 +432,9 @@ namespace Fbt.View
                             armedSlot = armedSlot == i ? -1 : i;
                             armedItemSlot = -1;
                             releaseAimSlot = -1;
+                            releaseAimKeySlot = -1;
                             releaseAimItemSlot = -1;
+                            releaseAimItemKeySlot = -1;
                             attackArmed = false;
                             attackReleaseArmed = false;
                         }
@@ -420,9 +444,11 @@ namespace Fbt.View
                         if ((!forMaster && comboFlight && i == 0) || ValidateSlotBeforeAim(world, commandHero, controlled, index, active, i))
                         {
                             releaseAimSlot = i;
+                            releaseAimKeySlot = keySlot;
                             armedSlot = -1;
                             armedItemSlot = -1;
                             releaseAimItemSlot = -1;
+                            releaseAimItemKeySlot = -1;
                             attackArmed = false;
                             attackReleaseArmed = false;
                         }
@@ -431,35 +457,43 @@ namespace Fbt.View
                     {
                         armedItemSlot = -1;
                         releaseAimItemSlot = -1;
+                        releaseAimItemKeySlot = -1;
                         TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster);
                     }
                 }
 
                 if (releaseAimItemSlot >= 0)
                 {
-                    var heldItemBind = settings.GetItemBind(releaseAimItemSlot);
+                    var heldItemBind = settings.GetItemBind(releaseAimItemKeySlot >= 0 ? releaseAimItemKeySlot : releaseAimItemSlot);
                     if (heldItemBind.BaseWasReleasedThisFrame(keyboard, mouse))
                     {
                         int slot = releaseAimItemSlot;
                         releaseAimItemSlot = -1;
+                        releaseAimItemKeySlot = -1;
                         ExecuteTargetedItemSlot(world, commandHero, slot, castPoint, mousePos);
                     }
                     else if (!IsBaseBindHeld(heldItemBind, keyboard, mouse))
                     {
                         releaseAimItemSlot = -1;
+                        releaseAimItemKeySlot = -1;
                     }
                 }
 
-                for (int i = 0; i < GameSettings.ItemSlotCount; i++)
+                for (int keySlot = 0; keySlot < GameSettings.ItemSlotCount; keySlot++)
                 {
-                    var itemBind = settings.GetItemBind(i);
+                    var itemBind = settings.GetItemBind(keySlot);
                     if (!itemBind.WasPressedThisFrame(keyboard, mouse)) continue;
                     if (itemBind.UsesWheel) ConsumedWheelThisFrame = true;
-                    TriggerItemSlot(i, fromHudClick: false, castPoint, mousePos, itemBind);
+                    int actualItemSlot = itemDisorient != null ? itemDisorient.ItemSlotForKey(keySlot) : keySlot;
+                    TriggerItemSlot(actualItemSlot, fromHudClick: false, castPoint, mousePos, itemBind, keySlot);
                 }
             }
 
             UpdateOverlays(world, commandHero, controlled, slots, settings, mousePos, overWorld, worldInput, point);
+
+            bool steeringCast = combatActive && hasAimPoint && controlled.Casting != null && controlled.Casting.CanSteerCast;
+            if (steeringCast)
+                QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
 
             if (!worldInput || mouse == null) return;
 
@@ -507,7 +541,7 @@ namespace Fbt.View
             else
             {
                 bool rmbDown = mouse.rightButton.wasPressedThisFrame;
-                bool rmbHeld = settings.AutoRepeatRightMouse && mouse.rightButton.isPressed && !suppressRmbMoveUntilRelease;
+                bool rmbHeld = settings.AutoRepeatRightMouse && mouse.rightButton.isPressed && !suppressRmbMoveUntilRelease && !steeringCast;
                 if (rmbDown || rmbHeld)
                 {
                     bool hadAim = armedSlot >= 0 || armedItemSlot >= 0 || releaseAimSlot >= 0
@@ -592,7 +626,8 @@ namespace Fbt.View
 
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
-            bool boostBlinkReady = !forMaster && CombatBoostModifier.Of(commandHero)?.BlinkReady == true;
+            bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
+                || LiShuwenD.Of(commandHero)?.HasBlinkReady(commandHero) == true);
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
             {
@@ -605,9 +640,9 @@ namespace Fbt.View
         }
 
         internal void ClickItemSlot(int slot) =>
-            TriggerItemSlot(slot, fromHudClick: true, default, Vector2.zero, default);
+            TriggerItemSlot(slot, fromHudClick: true, default, Vector2.zero, default, slot);
 
-        void TriggerItemSlot(int slot, bool fromHudClick, System.Numerics.Vector2 point, Vector2 mousePos, InputBind bind)
+        void TriggerItemSlot(int slot, bool fromHudClick, System.Numerics.Vector2 point, Vector2 mousePos, InputBind bind, int keySlot)
         {
             var world = net != null ? net.Client?.World : null;
             var commandHero = ResolveCommandHero(world);
@@ -624,6 +659,7 @@ namespace Fbt.View
             {
                 armedItemSlot = -1;
                 releaseAimItemSlot = -1;
+                releaseAimItemKeySlot = -1;
                 QueueCommandOrder(Order.UseItem(slot));
                 return;
             }
@@ -632,8 +668,10 @@ namespace Fbt.View
             {
                 armedItemSlot = armedItemSlot == slot ? -1 : slot;
                 releaseAimItemSlot = -1;
+                releaseAimItemKeySlot = -1;
                 armedSlot = -1;
                 releaseAimSlot = -1;
+                releaseAimKeySlot = -1;
                 attackArmed = false;
                 attackReleaseArmed = false;
                 return;
@@ -641,15 +679,18 @@ namespace Fbt.View
             if (mode == CastMode.QuickRelease && !bind.UsesWheel)
             {
                 releaseAimItemSlot = slot;
+                releaseAimItemKeySlot = keySlot;
                 armedItemSlot = -1;
                 armedSlot = -1;
                 releaseAimSlot = -1;
+                releaseAimKeySlot = -1;
                 attackArmed = false;
                 attackReleaseArmed = false;
                 return;
             }
             armedItemSlot = -1;
             releaseAimItemSlot = -1;
+            releaseAimItemKeySlot = -1;
             ExecuteTargetedItemSlot(world, commandHero, slot, point, mousePos);
         }
 
@@ -742,19 +783,19 @@ namespace Fbt.View
             if (active.RequiresUnitTarget && caster.Casting != active)
             {
                 int target = TargetUnderCursor(world, commandHero, mousePos, caster.Id);
-                if (target < 0)
+                var unitTarget = target >= 0 ? world.GetUnit(target) : null;
+                if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
                 {
-                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
+                    QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
+                    if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
                     return;
                 }
-                var unitTarget = world.GetUnit(target);
-                if (unitTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
+                if (active.AllowsPointTarget(caster))
                 {
-                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
+                    QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
                     return;
                 }
-                QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
-                if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
+                NotifyRejected(slot, "НЕТ ЦЕЛИ");
                 return;
             }
 
@@ -787,7 +828,9 @@ namespace Fbt.View
             armedSlot = -1;
             armedItemSlot = -1;
             releaseAimSlot = -1;
+            releaseAimKeySlot = -1;
             releaseAimItemSlot = -1;
+            releaseAimItemKeySlot = -1;
             attackArmed = false;
             attackReleaseArmed = false;
             suppressRmbMoveUntilRelease = false;

@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
-    public sealed class LiShuwenTests
+    public sealed partial class LiShuwenTests
     {
         [OneTimeSetUp]
         public void LoadData() => TestData.EnsureNpcLoaded();
@@ -17,42 +17,52 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Q_Has1sCastPoint_ThenDashes750UnitsAndDamagesEnemy()
+        public void Q_Has08sCastPoint_StopsNearStruckEnemy_AndMissDashesFull750()
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Proto);
 
             var q = (LiShuwenQ)li.Abilities[0];
-            Assert.AreEqual(1.0f, q.CastTime, 1e-4f);
+            Assert.AreEqual(0.8f, q.CastTime, 1e-4f);
             Assert.AreEqual(750f, q.DashDistance, 1e-3f);
+            Assert.AreEqual(200f, q.HitOvershoot, 1e-3f);
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
             Assert.AreSame(q, li.Casting);
             Assert.AreEqual(1f, li.Facing.X, 1e-4f);
 
-            // Just before 1.0s castpoint: still casting, has not started dashing or moved.
-            int beforeTicks = (int)(q.CastTime / Simulation.TickDt);
+            // Just before 0.8s castpoint: still casting, has not started dashing or moved.
+            int beforeTicks = TestTime.Ticks(q.CastTime) - 1;
             for (int i = 0; i < beforeTicks; i++) sim.Step();
-            Assert.AreSame(q, li.Casting, "Should still be in crane stance cast before 1.0s");
+            Assert.AreSame(q, li.Casting, "Should still be in crane stance cast before 0.8s");
             Assert.IsNull(li.Dash);
             Assert.AreEqual(0f, li.Position.X, 1e-3f);
 
-            // Next tick crosses 1.0s castpoint -> dash launches.
+            // Next tick crosses 0.8s castpoint -> dash launches.
             sim.Step();
             Assert.IsNull(li.Casting);
             Assert.IsNotNull(li.Dash);
             Assert.AreEqual(0, li.Dash.AbilityIndex);
 
-            // Step until dash completes.
+            // Step until dash completes: stops shortly past the struck enemy (~400 + 200 = 600u), not full 750u.
             float startHp = enemy.Health;
             for (int i = 0; i < TestTime.Ticks(1f) && li.Dash != null; i++) sim.Step();
 
             Assert.IsNull(li.Dash);
-            Assert.AreEqual(750f, li.Position.X, 15f);
+            Assert.AreEqual(enemy.Position.X + q.HitOvershoot, li.Position.X, 15f, "Q hit must end dash shortly past the enemy");
+            Assert.Less(li.Position.X, 660f);
             Assert.AreEqual(0f, li.Position.Y, 1e-3f);
-            Assert.Less(enemy.Health, startHp, "Q dash should damage enemy along its 750u line");
+            Assert.Less(enemy.Health, startHp, "Q dash should damage enemy along its line");
             Assert.Greater(q.CooldownRemaining, 0f);
+
+            // A Q that hits nobody still travels the full 750 units.
+            var missSim = new Simulation();
+            var mLi = SpawnLiShuwen(missSim, 0, 0f, 0f);
+            Assert.IsTrue(missSim.Apply(mLi, Order.Cast(0, new Vector2(1000f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++) missSim.Step();
+            Assert.IsNull(mLi.Dash);
+            Assert.AreEqual(750f, mLi.Position.X, 15f);
         }
 
         [Test]
@@ -100,8 +110,8 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<LiShuwenQ>(mLi.Casting);
             Assert.AreEqual(li.CastRemaining, mLi.CastRemaining, 1e-4f);
 
-            // Mid-dash snapshot (after 1.0s castpoint).
-            for (int i = 0; i < TestTime.Ticks(0.8f); i++) server.Step();
+            // Mid-dash snapshot (after 0.8s castpoint).
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++) server.Step();
             Assert.IsNotNull(li.Dash);
             RoundTrip(server, mirror);
             mLi = mirror.GetUnit(li.Id);
@@ -114,10 +124,11 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
-            var farEnemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Proto);
-            var nearEnemy = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Proto);
-
             var w = (LiShuwenW)li.Abilities[1];
+            float nearX = System.MathF.Min(150f, w.CastRange - 15f);
+            var farEnemy = sim.Spawn(1, new Vector2(w.CastRange + 80f, 0f), 2000f, 300f, Loadouts.Proto);
+            var nearEnemy = sim.Spawn(1, new Vector2(nearX, 0f), 2000f, 300f, Loadouts.Proto);
+
             Assert.IsTrue(w.RequiresUnitTarget);
             Assert.AreEqual(0.2f, w.CastTime, 1e-4f);
 
@@ -141,19 +152,28 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(startHp, nearEnemy.Health, 1e-3f);
             Assert.IsFalse(nearEnemy.IsStunned);
 
-            // Next tick crosses 0.1s castpoint -> deals magical damage + stun + 350u knockback.
+            // Next tick crosses 0.2s castpoint -> deals magical damage + stun + 350u knockback + HitSeq.
+            float startMr = nearEnemy.MagicResistance;
             sim.Step();
             Assert.IsNull(li.Casting);
-            float expectedDamage = li.Agility * w.DamageMultiplier * (1f - nearEnemy.MagicResistance);
+            float expectedDamage = li.Agility * w.DamageMultiplier * (1f - startMr);
             Assert.AreEqual(startHp - expectedDamage, nearEnemy.Health, 1e-2f);
+            Assert.AreEqual(1, w.HitSeq);
+            Assert.AreEqual(nearEnemy.Id, w.HitTargetId);
             Assert.IsTrue(nearEnemy.IsStunned);
             Assert.IsNotNull(nearEnemy.Knockback);
             Assert.AreEqual(350f, w.KnockbackDistance, 1e-3f);
             Assert.Greater(w.CooldownRemaining, 0f);
 
+            var mirror = new Simulation(isAuthority: false);
+            RoundTrip(sim, mirror);
+            var mW = LiShuwenW.Of(mirror.GetUnit(li.Id));
+            Assert.AreEqual(1, mW.HitSeq);
+            Assert.AreEqual(nearEnemy.Id, mW.HitTargetId);
+
             for (int i = 0; i < TestTime.Ticks(1f) && nearEnemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(nearEnemy.Knockback);
-            Assert.AreEqual(200f + 350f, nearEnemy.Position.X, 5f);
+            Assert.AreEqual(nearX + w.KnockbackDistance, nearEnemy.Position.X, 5f);
         }
 
         [Test]
@@ -187,7 +207,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(enemy.Knockback);
             Assert.AreEqual(2, enemy.Knockback.SourceAbilityIndex);
 
-            float expectedDamage = li.Agility * e.DamageMultiplier * (1f - enemy.MagicResistance);
+            float expectedDamage = li.Agility * e.DamageMultiplier * (1f - enemy.BaseMagicResistance);
             Assert.AreEqual(startHp - expectedDamage, enemy.Health, 1e-2f);
 
             // Step until knockback finishes in open space.
@@ -277,7 +297,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(stun);
             Assert.AreEqual(e.WallStunDuration, stun.Remaining, 1e-3f);
 
-            float expectedTotal = li.Agility * (e.DamageMultiplier + e.WallDamageMultiplier) * (1f - enemy.MagicResistance);
+            float expectedTotal = ExpectedShreddedDamage(li, enemy.BaseMagicResistance, e.DamageMultiplier, e.WallDamageMultiplier);
             Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-2f);
         }
 
@@ -286,10 +306,11 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
-            var enemy = sim.Spawn(1, new Vector2(180f, 0f), 5000f, 300f, Loadouts.Proto);
+            var r = LiShuwenR.Of(li);
+            float startEnemyX = System.MathF.Min(150f, r.CastRange - 15f);
+            var enemy = sim.Spawn(1, new Vector2(startEnemyX, 0f), 5000f, 300f, Loadouts.Proto);
             Simulation.Face(enemy, Vector2.UnitX, instant: true);
 
-            var r = LiShuwenR.Of(li);
             Assert.IsNotNull(r);
             Assert.AreSame(li.Abilities[3], r);
             Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[5]);
@@ -316,7 +337,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(r.WaitingHit);
             Assert.AreEqual(1, r.StrikeSeq);
             Assert.Greater(li.Position.X, enemy.Position.X, "Phase 1 must teleport past enemy along cast direction");
-            Assert.AreEqual(180f + r.TeleportOffset, li.Position.X, 1e-2f);
+            Assert.AreEqual(startEnemyX + r.TeleportOffset, li.Position.X, 1e-2f);
             Assert.Less(li.Facing.X, -0.99f);
             Assert.AreEqual(sim.Tick, li.LastTeleportTick);
 
@@ -380,14 +401,16 @@ namespace Fbt.Core.Tests
             }
 
             // Phase 1 pushes enemy -3*knockback along -X; Phase 2 pushes enemy back +3*knockback along +X.
-            Assert.AreEqual(180f - 3f * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 5f,
+            Assert.AreEqual(startEnemyX - 3f * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 5f,
                 "Phase 1 should knock enemy back by 3 x strike knockback");
 
             for (int i = 0; i < TestTime.Ticks(0.3f) && enemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(enemy.Knockback);
-            Assert.AreEqual(180f, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x strike knockback");
+            Assert.AreEqual(startEnemyX, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x strike knockback");
 
-            float expectedTotal = 6f * li.Agility * r.StrikeDamageMultiplier * (1f - enemy.MagicResistance);
+            float expectedTotal = ExpectedShreddedDamage(li, enemy.BaseMagicResistance,
+                r.StrikeDamageMultiplier, r.StrikeDamageMultiplier, r.StrikeDamageMultiplier,
+                r.StrikeDamageMultiplier, r.StrikeDamageMultiplier, r.StrikeDamageMultiplier);
             Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-1f);
             Assert.Greater(r.CooldownRemaining, 0f);
 
@@ -403,7 +426,7 @@ namespace Fbt.Core.Tests
             // Verify across multiple casts that consecutive repeats never occur and all 5 anims appear.
             var multiSim = new Simulation { Wtf = true };
             var mLi = SpawnLiShuwen(multiSim, 0, 0f, 0f);
-            var mEnemy = multiSim.Spawn(1, new Vector2(180f, 0f), 100000f, 300f, Loadouts.Proto);
+            var mEnemy = multiSim.Spawn(1, new Vector2(startEnemyX, 0f), 100000f, 300f, Loadouts.Proto);
             var mR = LiShuwenR.Of(mLi);
             var seenAnims = new HashSet<int>();
             int prevGlobalAnim = -1;
@@ -412,7 +435,7 @@ namespace Fbt.Core.Tests
             {
                 for (int pad = 0; pad <= c; pad++) multiSim.Step();
                 mEnemy.Knockback = null;
-                mEnemy.Position = new Vector2(180f, 0f);
+                mEnemy.Position = new Vector2(startEnemyX, 0f);
                 mLi.Position = Vector2.Zero;
                 Simulation.Face(mEnemy, Vector2.UnitX, instant: true);
                 Assert.IsTrue(multiSim.Apply(mLi, Order.CastOn(3, mEnemy.Id, mEnemy.Position)));

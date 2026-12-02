@@ -17,14 +17,22 @@ namespace Fbt.Tools
             public string Assembly;
             public string Lookup;
             public string Display;
+            public bool IncludeInternal;
+            public bool IncludeExtensionHooks;
         }
 
         static readonly TypeSpec[] Specs =
         {
-            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Simulation", Display = "Simulation" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Simulation", Display = "Simulation", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Unit", Display = "Unit" },
-            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Ability", Display = "Ability" },
-            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Modifier", Display = "Modifier" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Ability", Display = "Ability", IncludeExtensionHooks = true },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Modifier", Display = "Modifier", IncludeExtensionHooks = true },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashParams", Display = "DashParams" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashState", Display = "DashState" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashTerrainMode", Display = "DashTerrainMode" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashEnd", Display = "DashEnd" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "SimEvent", Display = "SimEvent" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "SimEventKind", Display = "SimEventKind" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "MapNavGrid", Display = "MapNavGrid" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "NavPathfinder", Display = "NavPathfinder" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Loadouts", Display = "Loadouts" },
@@ -42,6 +50,9 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.View", Lookup = "VfxPlayer+Effect", Display = "VfxPlayer.Effect" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "FollowCamera", Display = "FollowCamera" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "UnitViews", Display = "UnitViews" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "PredictedEventFilter", Display = "PredictedEventFilter", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "HudChrome", Display = "HudChrome", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "HudModifiers", Display = "HudModifiers", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "MapWorld", Display = "MapWorld" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "MapSky", Display = "MapSky" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "GameSettings", Display = "GameSettings" },
@@ -102,7 +113,7 @@ namespace Fbt.Tools
                 .GroupBy(a => a.GetName().Name, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-            var sb = new StringBuilder(16 * 1024);
+            var sb = new StringBuilder(24 * 1024);
             sb.Append("# Public API Index\n\n");
             sb.Append("Auto-generated via `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`).\n");
             sb.Append("Verified against code by `DocsFreshnessTests.ApiIndex_IsUpToDate`.\n");
@@ -123,7 +134,7 @@ namespace Fbt.Tools
                 foreach (var spec in specsInAsm)
                 {
                     var type = ResolveType(types, spec);
-                    var lines = CollectMembers(type);
+                    var lines = CollectMembers(type, spec);
 
                     sb.Append("\n### ").Append(spec.Display).Append('\n');
                     sb.Append("```csharp\n");
@@ -174,32 +185,46 @@ namespace Fbt.Tools
             return match;
         }
 
-        static List<string> CollectMembers(Type type)
+        static List<string> CollectMembers(Type type, TypeSpec spec)
         {
-            var pub = CollectMembers(type, includeInternal: false);
-            if (pub.Count > 0 || type.IsPublic || type.IsNestedPublic) return pub;
-            return CollectMembers(type, includeInternal: true);
-        }
+            if (type.IsEnum)
+                return new List<string> { string.Join(", ", Enum.GetNames(type)) };
 
-        static List<string> CollectMembers(Type type, bool includeInternal)
-        {
+            bool allowInternal = spec.IncludeInternal || (!type.IsPublic && !type.IsNestedPublic);
+            bool allowHooks = spec.IncludeExtensionHooks;
             var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly
-                        | (includeInternal ? BindingFlags.NonPublic : 0);
+                        | ((allowInternal || allowHooks) ? BindingFlags.NonPublic : 0);
             var items = new List<(bool IsStatic, int KindOrder, string Name, int ParamCount, string Text)>();
 
-            static bool Visible(bool isPublic, bool isAssembly, bool allowInternal) =>
-                isPublic || (allowInternal && isAssembly);
-
-            if (!type.IsEnum)
+            static bool MethodVisible(MethodInfo m, bool includeInternal, bool includeHooks, out string accessPrefix)
             {
-                foreach (var field in type.GetFields(flags))
+                accessPrefix = string.Empty;
+                if (m.IsPublic) return true;
+                if (includeInternal && (m.IsAssembly || m.IsFamilyOrAssembly))
                 {
-                    if (!field.IsStatic) continue;
-                    if (!Visible(field.IsPublic, field.IsAssembly, includeInternal)) continue;
-                    if (field.IsSpecialName || field.Name == "value__") continue;
-                    if (field.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
-                    if (IsGeneratedWeaveName(field.Name)) continue;
+                    accessPrefix = m.IsFamilyOrAssembly ? "protected internal " : "internal ";
+                    return true;
+                }
+                if (includeHooks && (m.IsVirtual || m.IsAbstract))
+                {
+                    if (m.IsFamily) { accessPrefix = "protected "; return true; }
+                    if (m.IsFamilyOrAssembly) { accessPrefix = "protected internal "; return true; }
+                    if (m.IsAssembly) { accessPrefix = "internal "; return true; }
+                }
+                return false;
+            }
 
+            foreach (var field in type.GetFields(flags))
+            {
+                if (field.IsSpecialName || field.Name == "value__") continue;
+                if (field.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
+                if (IsGeneratedWeaveName(field.Name)) continue;
+
+                bool visible = field.IsPublic || (allowInternal && (field.IsAssembly || field.IsFamilyOrAssembly));
+                if (!visible) continue;
+
+                if (field.IsStatic)
+                {
                     if (field.IsLiteral && !field.IsInitOnly)
                     {
                         var sig = $"const {FormatType(field.FieldType)} {field.Name} = {FormatDefault(field.GetRawConstantValue(), field.FieldType)}";
@@ -211,39 +236,44 @@ namespace Fbt.Tools
                         items.Add((true, -1, field.Name, 0, sig));
                     }
                 }
+                else if (type.IsValueType && field.IsPublic)
+                {
+                    var ro = field.IsInitOnly ? "readonly " : string.Empty;
+                    items.Add((false, -1, field.Name, 0, $"{ro}{FormatType(field.FieldType)} {field.Name}"));
+                }
             }
 
             foreach (var prop in type.GetProperties(flags))
             {
                 if (prop.GetIndexParameters().Length > 0) continue;
                 var getter = prop.GetMethod;
-                if (getter == null || !Visible(getter.IsPublic, getter.IsAssembly, includeInternal)) continue;
+                if (getter == null || !MethodVisible(getter, allowInternal, allowHooks, out var accessPrefix)) continue;
                 if (getter.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsInheritedNoise(getter)) continue;
 
                 var setter = prop.SetMethod;
-                var setterVisible = setter != null && Visible(setter.IsPublic, setter.IsAssembly, includeInternal);
+                var setterVisible = setter != null && MethodVisible(setter, allowInternal, allowHooks, out _);
                 var accessor = setterVisible ? "{ get; set; }" : "{ get; }";
-                var prefix = getter.IsStatic ? "static " : string.Empty;
-                var sig = $"{prefix}{FormatType(prop.PropertyType)} {prop.Name} {accessor}";
+                var modPrefix = getter.IsStatic ? "static " : (allowHooks && getter.IsAbstract ? "abstract " : (allowHooks && getter.IsVirtual && !getter.IsFinal ? "virtual " : string.Empty));
+                var sig = $"{accessPrefix}{modPrefix}{FormatType(prop.PropertyType)} {prop.Name} {accessor}";
                 items.Add((getter.IsStatic, 0, prop.Name, 0, sig));
             }
 
             foreach (var method in type.GetMethods(flags))
             {
                 if (method.IsSpecialName) continue;
-                if (!Visible(method.IsPublic, method.IsAssembly, includeInternal)) continue;
+                if (!MethodVisible(method, allowInternal, allowHooks, out var accessPrefix)) continue;
                 if (method.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsGeneratedWeaveName(method.Name)) continue;
                 if (IsInheritedNoise(method)) continue;
 
-                var prefix = method.IsStatic ? "static " : string.Empty;
+                var modPrefix = method.IsStatic ? "static " : (allowHooks && method.IsAbstract ? "abstract " : (allowHooks && method.IsVirtual && !method.IsFinal ? "virtual " : string.Empty));
                 var genericArgs = method.IsGenericMethodDefinition
                     ? "<" + string.Join(", ", method.GetGenericArguments().Select(a => a.Name)) + ">"
                     : string.Empty;
                 var parms = method.GetParameters();
                 var paramText = string.Join(", ", parms.Select(FormatParameter));
-                var sig = $"{prefix}{FormatType(method.ReturnType)} {method.Name}{genericArgs}({paramText})";
+                var sig = $"{accessPrefix}{modPrefix}{FormatType(method.ReturnType)} {method.Name}{genericArgs}({paramText})";
                 items.Add((method.IsStatic, 1, method.Name, parms.Length, sig));
             }
 

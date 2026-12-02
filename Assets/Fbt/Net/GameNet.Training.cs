@@ -150,8 +150,8 @@ namespace Fbt.Net
 
         void SyncDummyControlledUnit()
         {
-            if (server != null && players.Count > 0 && (players[0].HomeUnit ?? players[0].Unit) is Unit home)
-                server.Dummy.ControlledUnitId = home.Id;
+            if (server != null && players.Count > 0 && (players[0].Unit ?? players[0].HomeUnit) is Unit controlled)
+                server.Dummy.ControlledUnitId = controlled.Id;
         }
 
         public bool TestNoTimeLimit
@@ -176,7 +176,9 @@ namespace Fbt.Net
 
         void SwitchTestHero(Player player, Unit unit)
         {
+            SelectedTestUnitId = -1;
             player.Unit = unit;
+            server.Dummy.ClearDummyDefense(unit);
             SyncDummyControlledUnit();
             RefreshTestControl(player);
         }

@@ -240,7 +240,18 @@ namespace Fbt.Core
                 return false;
             }
         }
-        public float MagicResistance { get; internal set; }
+        public float BaseMagicResistance { get; internal set; }
+        public float MagicResistance
+        {
+            get
+            {
+                float mr = BaseMagicResistance;
+                for (int i = 0; i < modifiers.Count; i++)
+                    mr += modifiers[i].MagicResistanceBonus;
+                return Math.Clamp(mr, -1f, 0.99f);
+            }
+            internal set => BaseMagicResistance = value;
+        }
         public float BaseStrength { get; set; }
         public float BaseIntelligence { get; set; }
         /// <summary>Base distance per simulated second.</summary>
@@ -580,12 +591,21 @@ namespace Fbt.Core
             }
         }
 
-        internal bool HasActionBlocker
+        internal bool HasModifierActionBlocker
         {
             get
             {
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].BlocksActions) return true;
+                return false;
+            }
+        }
+
+        internal bool HasActionBlocker
+        {
+            get
+            {
+                if (HasModifierActionBlocker) return true;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].BlocksActions(this)) return true;
                 return false;

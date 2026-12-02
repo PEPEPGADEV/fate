@@ -287,6 +287,7 @@ namespace Fbt.Vfx
             lastCamRight = camRight;
             lastCamUp = camUp;
             Matrix4x4[] nodeMats = nodeWorldMatrices;
+            Matrix4x4[] modelMats = nodeModelMatrices;
             if (Definition.HasBillboardedNodes && nodeWorldMatrices.Length > 0)
             {
                 int len = nodeWorldMatrices.Length;
@@ -296,12 +297,13 @@ namespace Fbt.Vfx
                     scratchModelMatrices = new Matrix4x4[Math.Max(len, 32)];
                 EvaluateNodesWithCamera(scratchNodeMatrices, scratchModelMatrices, negCamForward, camRight, camUp);
                 nodeMats = scratchNodeMatrices;
+                modelMats = scratchModelMatrices;
             }
 
             int firstDrawIndex = draws.Count;
             if (!stoppedLoopingWithoutDeath)
                 FillGeosets(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
-            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
+            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, modelMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
             FillRibbonEmitters(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
         }
 
@@ -321,25 +323,26 @@ namespace Fbt.Vfx
                 if (geosetAlpha <= 0.001f) continue;
 
                 Vector3 geosetColor = Vector3.One;
-                if (ga != null)
+                if (ga != null && ((ga.Flags & 2) != 0 || ga.ColorTrack != null))
                 {
-                    if (ga.ColorTrack != null)
-                    {
-                        if (!TryEvalVec3(ga.ColorTrack, out geosetColor))
-                            geosetColor = (ga.Flags & 2) != 0 ? ga.Color : Vector3.One;
-                    }
-                    else if ((ga.Flags & 2) != 0) geosetColor = ga.Color;
+                    Vector3 fallbackColor = (ga.Flags & 2) != 0 ? ga.Color : Vector3.One;
+                    geosetColor = ga.ColorTrack != null && TryEvalVec3(ga.ColorTrack, out var animColor) ? animColor : fallbackColor;
                 }
 
                 var mat = materials[geoset.MaterialId];
                 bool skinned = false;
+                bool flipWinding = false;
                 int vLen = geoset.Vertices.Length;
 
                 for (int lIdx = 0; lIdx < mat.Layers.Length; lIdx++)
                 {
                     var layer = mat.Layers[lIdx];
                     float layerAlpha = layer.AlphaTrack != null ? EvalFloat(layer.AlphaTrack, layer.Alpha) : layer.Alpha;
-                    float alpha = geosetAlpha * layerAlpha * Tint.W * effectAlpha;
+                    if (layerAlpha <= 0.001f) continue;
+                    bool isModulate = layer.FilterMode == MdxFilterMode.Modulate || layer.FilterMode == MdxFilterMode.Modulate2x;
+                    float combinedAlpha = geosetAlpha * layerAlpha;
+                    if (layer.FilterMode == MdxFilterMode.None && combinedAlpha <= 0.01f) continue;
+                    float alpha = (isModulate ? 1f : combinedAlpha) * Tint.W * effectAlpha;
                     if (alpha <= 0.001f) continue;
 
                     int texId = layer.TextureIdTrack != null ? EvalInt(layer.TextureIdTrack, layer.TextureId) : layer.TextureId;
@@ -348,7 +351,7 @@ namespace Fbt.Vfx
                     // shortcut: ReplaceableId team-color/team-glow procedural textures without an Image path are skipped; FBT duel VFX use explicit textures.
                     if (string.IsNullOrEmpty(tex.NormalizedStem)) continue;
 
-                    if (!skinned) { SkinGeoset(geoset, nodeMats, vLen); skinned = true; }
+                    if (!skinned) { flipWinding = SkinGeoset(geoset, nodeMats, vLen); skinned = true; }
 
                     bool hasUvAnim = TryBuildUvTransform(layer.TVertexAnimId, out var uvMat);
                     var uvSet = geoset.UvSets.Length > 0
@@ -361,18 +364,31 @@ namespace Fbt.Vfx
                     int startVert = vertexCount, dst = startVert;
                     var faces = geoset.Faces;
 
-                    // Reverse (i0, i1, i2) -> (i0, i2, i1) because Source->Unity (x, z, y) reflects handedness (det = -1).
-                    for (int f = 0; f + 2 < faces.Length; f += 3)
+                    // Reverse (i0, i1, i2) -> (i0, i2, i1) because Source->Unity (x, z, y) reflects handedness (det = -1),
+                    // unless the skinning bone transform itself has negative determinant (e.g. BillboardedLockX Z flip).
+                    if (flipWinding)
                     {
-                        WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
-                        WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
-                        WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
+                        for (int f = 0; f + 2 < faces.Length; f += 3)
+                        {
+                            WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
+                            WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
+                            WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
+                        }
+                    }
+                    else
+                    {
+                        for (int f = 0; f + 2 < faces.Length; f += 3)
+                        {
+                            WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
+                            WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
+                            WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
+                        }
                     }
                     vertexCount = dst;
                     AppendDraw(draws, firstDrawIndex, new Wc3DrawCommand
                     {
                         TexturePath = tex.NormalizedStem, TextureFlags = tex.Flags, FilterMode = layer.FilterMode,
-                        Shading = layer.Shading, FadeOpaque = NeedsOpaqueFade(layer.FilterMode, alpha),
+                        Shading = layer.Shading, IsEmitter = false,
                         PriorityPlane = mat.PriorityPlane, VertexStart = startVert, VertexCount = dst - startVert,
                     });
                 }
@@ -392,7 +408,7 @@ namespace Fbt.Vfx
         static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
             new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
 
-        void SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
+        bool SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
         {
             if (scratchPositions == null || scratchPositions.Length < vLen)
             {
@@ -436,6 +452,18 @@ namespace Fbt.Vfx
                     scratchNormals[v] = PMath.SafeNormalize(sumN, Vector3.UnitZ);
                 }
             }
+
+            int refBone = geoset.UniqueBones != null && geoset.UniqueBones.Length > 0 ? geoset.UniqueBones[0] : -1;
+            Matrix4x4 refMat = refBone >= 0 ? GetNodeMatrix(refBone, nodeMats) : instanceMatrix;
+            return MatrixDeterminant3x3(in refMat) < 0f;
+        }
+
+        static float MatrixDeterminant3x3(in Matrix4x4 m)
+        {
+            var r0 = new Vector3(m.M11, m.M12, m.M13);
+            var r1 = new Vector3(m.M21, m.M22, m.M23);
+            var r2 = new Vector3(m.M31, m.M32, m.M33);
+            return Vector3.Dot(r0, Vector3.Cross(r1, r2));
         }
 
         static Vector3 TransformNormalInverseTranspose(Vector3 n, in Matrix4x4 m)
@@ -465,10 +493,10 @@ namespace Fbt.Vfx
                 return true;
             }
             var center = new Vector3(0.5f, 0.5f, 0f);
-            uvMat = Matrix4x4.CreateTranslation(-center)
-                * Matrix4x4.CreateScale(hasS ? s : Vector3.One)
+            uvMat = Matrix4x4.CreateTranslation((hasT ? t : Vector3.Zero) - center)
                 * Matrix4x4.CreateFromQuaternion(hasR ? r : Quaternion.Identity)
-                * Matrix4x4.CreateTranslation(center + (hasT ? t : Vector3.Zero));
+                * Matrix4x4.CreateScale(hasS ? s : Vector3.One)
+                * Matrix4x4.CreateTranslation(center);
             return true;
         }
 
@@ -521,7 +549,8 @@ namespace Fbt.Vfx
                 Matrix4x4 parentModel = hasParent ? dstModel[node.ParentId] : Matrix4x4.Identity;
                 Vector3 parentPivot = hasParent ? nodes[node.ParentId].PivotPoint : Vector3.Zero;
                 Matrix4x4 effParentModel = ApplyInheritFlags(node.Flags, in parentModel, parentPivot, node.PivotPoint);
-                Matrix4x4 localMat = ComputeLocalNodeMatrix(node);
+                bool lockX = (node.Flags & MdxNodeFlags.BillboardedLockX) != 0;
+                Matrix4x4 localMat = ComputeLocalNodeMatrix(node, lockX);
                 Matrix4x4 modelMat = localMat * effParentModel;
                 Matrix4x4 effParentWorld = effParentModel * instanceMatrix;
                 Matrix4x4 m = localMat * effParentWorld;
@@ -529,15 +558,14 @@ namespace Fbt.Vfx
                 if ((node.Flags & (MdxNodeFlags.BillboardedLockX | MdxNodeFlags.BillboardedLockY | MdxNodeFlags.BillboardedLockZ)) != 0)
                 {
                     Vector3 worldPivot = Vector3.Transform(node.PivotPoint, m);
-                    bool lockX = (node.Flags & MdxNodeFlags.BillboardedLockX) != 0;
                     Vector3 localAxis = lockX ? Vector3.UnitX : (node.Flags & MdxNodeFlags.BillboardedLockY) != 0 ? Vector3.UnitY : Vector3.UnitZ;
                     Vector3 worldAxis = PMath.SafeNormalize(Vector3.TransformNormal(localAxis, m), Vector3.Zero);
                     if (worldAxis.LengthSquared() > 1e-12f)
                     {
-                        Vector3 rawFrom = Vector3.TransformNormal(lockX ? Vector3.UnitZ : Vector3.UnitX, m);
+                        // WC3 LockX negates local Z and rotates local +Y around +X toward negCamForward; LockY/LockZ rotate local +X toward negCamForward.
+                        Vector3 rawFrom = Vector3.TransformNormal(lockX ? Vector3.UnitY : Vector3.UnitX, m);
                         Vector3 fromDir = PMath.SafeNormalize(rawFrom - Vector3.Dot(rawFrom, worldAxis) * worldAxis, Vector3.Zero);
-                        Vector3 desired = lockX ? camUp : negCamForward;
-                        Vector3 proj = desired - Vector3.Dot(desired, worldAxis) * worldAxis;
+                        Vector3 proj = negCamForward - Vector3.Dot(negCamForward, worldAxis) * worldAxis;
                         if (fromDir.LengthSquared() > 1e-12f && proj.LengthSquared() > 1e-12f)
                         {
                             Vector3 targetDir = Vector3.Normalize(proj);
@@ -566,16 +594,18 @@ namespace Fbt.Vfx
             }
         }
 
-        Matrix4x4 ComputeLocalNodeMatrix(MdxNode node)
+        Matrix4x4 ComputeLocalNodeMatrix(MdxNode node, bool lockXFlipZ = false)
         {
             bool hasT = TryEvalVec3(node.Translation, out var t);
             bool hasR = TryEvalQuat(node.Rotation, out var r);
             bool hasS = TryEvalVec3(node.Scaling, out var s);
-            if (!hasT && !hasR && !hasS) return Matrix4x4.Identity;
-            if (!hasR && !hasS) return Matrix4x4.CreateTranslation(t);
+            if (!hasT && !hasR && !hasS && !lockXFlipZ) return Matrix4x4.Identity;
+            if (!hasR && !hasS && !lockXFlipZ) return Matrix4x4.CreateTranslation(t);
+            Vector3 scaleVec = hasS ? s : Vector3.One;
+            if (lockXFlipZ) scaleVec.Z = -scaleVec.Z;
             Vector3 p = node.PivotPoint;
             return Matrix4x4.CreateTranslation(-p)
-                * Matrix4x4.CreateScale(hasS ? s : Vector3.One)
+                * Matrix4x4.CreateScale(scaleVec)
                 * Matrix4x4.CreateFromQuaternion(hasR ? r : Quaternion.Identity)
                 * Matrix4x4.CreateTranslation(p + (hasT ? t : Vector3.Zero));
         }
@@ -730,9 +760,6 @@ namespace Fbt.Vfx
             Array.Resize(ref vertices, cap);
         }
 
-        static bool NeedsOpaqueFade(MdxFilterMode mode, float alpha) =>
-            alpha < 0.999f && (mode == MdxFilterMode.None || mode == MdxFilterMode.Transparent || mode == MdxFilterMode.AlphaKey);
-
         static void AppendDraw(List<Wc3DrawCommand> draws, int firstDrawIndex, in Wc3DrawCommand cmd)
         {
             if (cmd.VertexCount <= 0) return;
@@ -743,7 +770,7 @@ namespace Fbt.Vfx
                     && prev.PriorityPlane == cmd.PriorityPlane
                     && prev.FilterMode == cmd.FilterMode
                     && prev.Shading == cmd.Shading
-                    && prev.FadeOpaque == cmd.FadeOpaque
+                    && prev.IsEmitter == cmd.IsEmitter
                     && prev.TextureFlags == cmd.TextureFlags
                     && prev.TexturePath == cmd.TexturePath)
                 {

@@ -24,6 +24,7 @@ namespace Fbt.View
         public static string TitleOf(TalentNodeDef node, string loadout = null)
         {
             if (loadout == Loadouts.Vespa && TryGetVespaTitle(node, out var custom)) return custom;
+            if (loadout == Loadouts.LiShuwen && TryGetLiShuwenTitle(node, out var liCustom)) return liCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -47,6 +48,7 @@ namespace Fbt.View
         public static string DescriptionOf(TalentNodeDef node, string loadout = null)
         {
             if (loadout == Loadouts.Vespa && TryGetVespaDescription(node, out var custom)) return custom;
+            if (loadout == Loadouts.LiShuwen && TryGetLiShuwenDescription(node, out var liCustom)) return liCustom;
             return node.Tier switch
             {
                 TalentTier.Yellow => "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать только 1 в крыле).\nЗаготовка: игровой эффект будет добавлен позже.",
@@ -58,7 +60,7 @@ namespace Fbt.View
         public static string StageHint(string loadout = null, bool preview = false)
         {
             string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
-            return loadout == Loadouts.Vespa
+            return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen
                 ? $"Белые (8) — малые бонусы · Жёлтые (4, можно оба с одного крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}"
                 : $"Белые (8) — малые бонусы · Жёлтые (по 1 с каждого крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}";
         }

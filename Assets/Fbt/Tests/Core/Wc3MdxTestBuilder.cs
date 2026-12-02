@@ -79,26 +79,57 @@ namespace Fbt.Core.Tests
             int objectId, int parentId, uint flags, float lifeSpan, bool squirt, int filterMode, int textureId,
             float speed, float time, int rows, int cols, (byte a0, byte a1, byte a2) alphas,
             (float s0, float s1, float s2) scales, (int s, int e, int r) lifeUvAnim,
-            (int frame, float val)[] rateKeys, int rateGlobalSeqId = -1)
+            (int frame, float val)[] rateKeys, int rateGlobalSeqId = -1, int headOrTail = 0, float tailLength = 1f,
+            (int frame, float val)[] visKeys = null, int visLineType = 0, float emissionRate = 0f)
         {
             using var e = new MemoryStream();
             WriteNode(e, objectId, parentId, "pre2", flags, null, 1, null);
             WriteFloat(e, speed); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, 0f);
-            WriteFloat(e, lifeSpan); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, 0f);
-            WriteInt(e, filterMode); WriteInt(e, rows); WriteInt(e, cols); WriteInt(e, 0);
-            WriteFloat(e, 1f); WriteFloat(e, time);
+            WriteFloat(e, lifeSpan); WriteFloat(e, emissionRate); WriteFloat(e, 0f); WriteFloat(e, 0f);
+            WriteInt(e, filterMode); WriteInt(e, rows); WriteInt(e, cols); WriteInt(e, headOrTail);
+            WriteFloat(e, tailLength); WriteFloat(e, time);
             WriteVec3(e, Vector3.One); WriteVec3(e, Vector3.One); WriteVec3(e, Vector3.One);
             e.WriteByte(alphas.a0); e.WriteByte(alphas.a1); e.WriteByte(alphas.a2);
             WriteFloat(e, scales.s0); WriteFloat(e, scales.s1); WriteFloat(e, scales.s2);
             WriteUvAnim(e, lifeUvAnim); WriteUvAnim(e, lifeUvAnim);
             WriteUvAnim(e, (0, 0, 1)); WriteUvAnim(e, (0, 0, 1));
             WriteInt(e, textureId); WriteInt(e, squirt ? 1 : 0); WriteInt(e, 0); WriteInt(e, 0);
+            if (visKeys != null)
+            {
+                WriteAscii(e, "KP2V"); WriteInt(e, visKeys.Length); WriteInt(e, visLineType); WriteInt(e, -1);
+                foreach (var k in visKeys) { WriteInt(e, k.frame); WriteFloat(e, k.val); }
+            }
             if (rateKeys != null)
             {
                 WriteAscii(e, "KP2E"); WriteInt(e, rateKeys.Length); WriteInt(e, 0); WriteInt(e, rateGlobalSeqId);
                 foreach (var k in rateKeys) { WriteInt(e, k.frame); WriteFloat(e, k.val); }
             }
             AddSizedChunk("PRE2", e.ToArray());
+        }
+
+        public void AddXzQuadGeoset(int materialId, int boneId, float halfLenX, float halfHeightZ)
+        {
+            using var g = new MemoryStream();
+            WriteAscii(g, "VRTX"); WriteInt(g, 4);
+            WriteVec3(g, new Vector3(-halfLenX, 0f, halfHeightZ)); WriteVec3(g, new Vector3(-halfLenX, 0f, -halfHeightZ));
+            WriteVec3(g, new Vector3(halfLenX, 0f, halfHeightZ)); WriteVec3(g, new Vector3(halfLenX, 0f, -halfHeightZ));
+            WriteAscii(g, "NRMS"); WriteInt(g, 4);
+            for (int i = 0; i < 4; i++) WriteVec3(g, Vector3.UnitY);
+            WriteAscii(g, "PTYP"); WriteInt(g, 1); WriteInt(g, 4);
+            WriteAscii(g, "PCNT"); WriteInt(g, 1); WriteInt(g, 6);
+            WriteAscii(g, "PVTX"); WriteInt(g, 6);
+            foreach (ushort idx in new ushort[] { 0, 1, 2, 3, 2, 1 }) { g.WriteByte((byte)(idx & 0xFF)); g.WriteByte((byte)(idx >> 8)); }
+            WriteAscii(g, "GNDX"); WriteInt(g, 4);
+            for (int i = 0; i < 4; i++) g.WriteByte(0);
+            WriteAscii(g, "MTGC"); WriteInt(g, 1); WriteInt(g, 1);
+            WriteAscii(g, "MATS"); WriteInt(g, 1); WriteInt(g, boneId);
+            WriteInt(g, materialId); WriteInt(g, 0); WriteInt(g, 0);
+            WriteExtent(g, halfLenX * 2f, new Vector3(-halfLenX, -1f, -halfHeightZ), new Vector3(halfLenX, 1f, halfHeightZ));
+            WriteInt(g, 0);
+            WriteAscii(g, "UVAS"); WriteInt(g, 1); WriteAscii(g, "UVBS"); WriteInt(g, 4);
+            WriteFloat(g, 0f); WriteFloat(g, 0f); WriteFloat(g, 0f); WriteFloat(g, 1f);
+            WriteFloat(g, 1f); WriteFloat(g, 0f); WriteFloat(g, 1f); WriteFloat(g, 1f);
+            AddSizedChunk("GEOS", g.ToArray());
         }
 
         public void AddRibbColor(int objectId, float heightAbove, float heightBelow, float lifeSpan, int emissionRate, int materialId, Vector3 animColor)

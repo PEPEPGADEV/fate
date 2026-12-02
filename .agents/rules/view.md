@@ -5,38 +5,34 @@ globs: "**/Assets/Fbt/View/**"
 # Fbt.View rules
 
 - View reads Core state and never mutates it. Input leaves as `Order` via `GameNet.QueueOrder`.
-  Simulation ↔ Unity coordinates go only through `WorldScale` (100 u = 1 m, sim XY → Unity XZ).
+  Simulation ↔ Unity coordinates go only through `WorldScale` (100 u = 1 m, sim XY → Unity XZ;
+  `WorldScale.ToWorld` already samples `WorldScale.GroundY` — never re-wrap or call `WorldScale.GroundY` twice).
 - Draw own unit via `VisualSmoothing` (predicted) and non-local units via `ClientPrediction.RemoteWorld`
   (`ClientPrediction.World` + 1-tick `VisualSmoothing` on local host; 60 Hz `ClientPrediction.Remote` /
   `RemoteInterpolation.World` on remote clients). Only positional grabs (`ZenitsuE`, `HeraclesCharge`,
   `LiShuwenR`) smoothly blend remote pose onto predicted coordinates without switching state/event/HUD timelines.
-- HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`). Keep hero names out of HUD code (`HeroPanel`,
-  `GameHud`): slots come from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, numbers from
-  `Ability`. Ignore WASD directional focus moves during combat at the panel root while keeping menu/Tab/tooltips.
+- **Anti-duplication & clean boundaries**:
+  - Check `docs/API_INDEX.md` (`WorldScale`, `UnitViews`, `HudChrome`, `HudModifiers`, `PredictedEventFilter`,
+    `AbilityVisual`, `VfxPlayer`) and existing `UnitViews.Events.cs` helpers (`UnitViews.SyncLoopEffect`,
+    `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`)
+    before writing local helpers.
+  - Consume `SimEvent` (`PredictedEventFilter.IsTracked` for rollback-safe one-shots); never infer hits from
+    `Unit.LastDamagedTick` + distance or poll new per-ability `*Seq` / `Last*Tick` fields.
+  - Keep hero names/types out of shared HUD/View (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`): drive
+    slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, numbers/flags from `Ability`, and bespoke camera/rig hooks through `IUnitLoadoutView` or narrow role interfaces (`I*`).
+  - Put new hero views into dedicated `IUnitLoadoutView` classes; never dump hero or shared helpers into
+    another hero's or skill's `UnitViews.*.cs` partial file to bypass the ≤ 800-line cap (`DocsFreshnessTests`).
+- HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
-  Read FBX take metadata in OnPreprocessAnimation (not OnPreprocessModel) and verify clips move skinned bones.
-  For attachments, prefer exact vmdl parent name, then fallback to spaces in place of underscores.
-- Runtime hero translucency uses `Assets/Fbt/View/Resources/HeroTranslucent.shader` (UniversalFragmentPBR)
-  paired with whole-unit Pass 4 depth pre-pass in `HoverOutlineRenderFeature`; never fade live heroes
-  with `Fbt/ParticleModel` (`SampleSH * 0.4` tint shift) or per-mesh depth pre-pass (double-alpha geoset seams).
-  Two-sided hero materials (`.fbtmodel.json` twoSided or `.vmat` F_RENDER_BACKFACES 1) use
-  `Assets/Fbt/View/Resources/HeroLitTwoSided.shader` so backfaces flip normals cleanly.
-- Local slow motion uses scaled time for snapshot arrival and remote interpolation. Feel is checked by the
-  user in Multiplayer Play Mode with Latency Simulator; give a short checklist.
-- Animated particle attachments update in `VfxPlayer` LateUpdate before simulation; reading sword bones in
-  `UnitViews` Update lags Unity's pose by a frame. Play cues on the drawn timeline (`IkkiFF.HitTargetIds` for F-F).
-- Assign new model refs via `SerializedObject` after compile and save through Unity (no inline YAML comments).
+  Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.
+- Runtime hero translucency uses `Assets/Fbt/View/Resources/HeroTranslucent.shader` + whole-unit Pass 4 depth pre-pass
+  in `HoverOutlineRenderFeature` (never `Fbt/ParticleModel` or per-mesh depth pre-pass). Two-sided materials use
+  `Assets/Fbt/View/Resources/HeroLitTwoSided.shader`.
 - Keep `MonoBehaviour` primary filenames/GUIDs (`UnitViews.cs`, `VfxPlayer.cs`, `PlayerInput.cs`, `GameHud.cs`),
-  `[DefaultExecutionOrder]`, and `[SerializeField]` intact; split via `partial` files (≤ 800 lines, target ≤ 700)
-  and check `docs/API_INDEX.md` first.
-- Projectile VFX in `UnitViews.Events.cs` must use simulation speed (never fake CP2.x speeds) and steer CP1
-  via 5-sample median ground height + clamped lookahead with slope-scaled CP2 speed.
-- Bind every gameplay `VfxPlayer.Play` effect via `VfxPlayer.Effect.BindClock` (including one-shots and
-  `VfxPlayer.Effect.Stop` endcaps), use remaining unit-clock timers (`Entry.ActionRemaining`) instead of `Time.time`,
+  `[DefaultExecutionOrder]`, and `[SerializeField]` intact; assign new model refs via `SerializedObject` after compile.
+- Animated particle attachments update in `VfxPlayer` LateUpdate before simulation; reading sword bones in `UnitViews` Update lags a frame.
+- Projectile VFX in `UnitViews.Events.cs` use simulation speed and steer CP1 via 5-sample median ground height + slope-scaled CP2 speed.
+- Bind every gameplay `VfxPlayer.Play` effect via `VfxPlayer.Effect.BindClock`, use unit-clock timers (`Entry.ActionRemaining`) instead of `Time.time`,
   and keep 3D `AudioSource` + `AudioLowPassFilter` on child `"Audio"` so 2D `Entry.ComboMusic` is never muffled.
-- Gate dead/downed enemy inspection (`HeroPanel`, hiding live `Ability.ActiveForm` swaps and fogged hero items
-  when inspecting their visible Master, and blocking `FollowCamera.CenterOn` onto fogged enemies), `DuelTopBar`
-  round HP resets, `FogOfWarView` summon vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0),
-  and looping/trail/bone VFX destruction strictly on fog visibility.
-- Register new one-shot combat callout `SimEventKind`s in `PredictedEventFilter.IsTracked` so rollback tick
-  shifts never replay predicted callouts twice.
+- Gate dead/downed enemy inspection (`HeroPanel`, `FollowCamera.CenterOn`), `DuelTopBar` round HP resets, `FogOfWarView`
+  summon vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0), and looping/trail/bone VFX strictly on fog visibility.

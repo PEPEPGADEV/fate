@@ -64,6 +64,8 @@ namespace Fbt.Core
         // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
+        /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
+        public virtual bool AllowsPointTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
@@ -98,6 +100,9 @@ namespace Fbt.Core
         /// <summary>Extra cast condition beyond cooldown and control (Lua CaptureCustomCastContext returning nil).</summary>
         protected internal virtual bool CanCast(Simulation sim, Unit caster) => true;
 
+        /// <summary>False when a running cast loses its target or leash; cancels without spending cooldown.</summary>
+        protected internal virtual bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) => true;
+
         /// <summary>A dash started by this ability touched an enemy (once per enemy per dash).</summary>
         protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target) { }
 
@@ -115,6 +120,19 @@ namespace Fbt.Core
 
         /// <summary>The cast started (Lua OnCustomCastStarted), on both the server and the client mirror.</summary>
         protected internal virtual void OnCastStart(Simulation sim, Unit caster) { }
+
+        /// <summary>True when cursor aim orders (<see cref="OrderKind.Aim"/>) can steer this ability during its cast windup.</summary>
+        public virtual bool CanSteerCast => false;
+
+        /// <summary>Updates aim/facing during a steerable cast windup.</summary>
+        protected internal virtual bool OnCastAim(Simulation sim, Unit caster, Vector2 point) => false;
+
+        /// <summary>Overrides the owner's vision profile (e.g. narrowed surrounding + extended forward cone during a charge).</summary>
+        internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
+        {
+            profile = default;
+            return false;
+        }
 
         /// <summary>A stun ended the cast before completion (Lua OnCustomCastAbort).</summary>
         protected internal virtual void OnCastInterrupted(Simulation sim, Unit caster) { }
@@ -170,6 +188,10 @@ namespace Fbt.Core
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
         internal virtual bool BlocksTargetKnockback(Unit owner, Unit target) => false;
+        internal virtual void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong)
+        {
+            if (strong) OnEnemyStrongDispelled(dispelledTarget);
+        }
         internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget) { }
         internal virtual void OnTargetSavedFromDeath(Unit savedTarget) { }
         internal virtual bool TicksCooldownWhileDead => false;
@@ -205,6 +227,7 @@ namespace Fbt.Core
         public virtual int BaseCombatLevel => 0;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
         public virtual DamageKind DamageKind => DamageKind.None;
+        public virtual DamageKind DamageKindFor(Unit caster) => DamageKind;
         public virtual float RangeHint => 0f;
         public virtual float AreaHint => 0f;
         public virtual float RangeHintFor(Unit caster) => RangeHint;

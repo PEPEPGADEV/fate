@@ -43,6 +43,8 @@ namespace Fbt.Core
             }
             if (order.Kind == OrderKind.Stop)
                 return IssueStop(unit);
+            if (order.Kind == OrderKind.Aim)
+                return IssueCastAim(unit, order.Point);
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
                 && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
             {
@@ -93,6 +95,14 @@ namespace Fbt.Core
             }
         }
 
+        bool IssueCastAim(Unit unit, Vector2 point)
+        {
+            if (Paused || unit == null || !unit.IsAlive || unit.IsStunned
+                || unit.Casting == null || !unit.Casting.CanSteerCast)
+                return false;
+            return unit.Casting.OnCastAim(this, unit, point);
+        }
+
         public bool IssueStop(Unit unit)
         {
             if (Paused || unit == null || !unit.IsAlive) return false;
@@ -118,9 +128,9 @@ namespace Fbt.Core
 
         internal static bool CanBufferOrder(Unit unit)
         {
-            if (unit == null || !unit.IsAlive || unit.IsStunned || unit.HasActionBlocker) return false;
+            if (unit == null || !unit.IsAlive || unit.IsStunned || unit.HasModifierActionBlocker) return false;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked)) return false;
-            if (unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f) return false;
+            if (unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f && !unit.HasActionBlocker) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (!unit.abilities[i].AllowsOrderBuffering(unit)) return false;
             return true;
@@ -331,9 +341,9 @@ namespace Fbt.Core
                 return true;
             }
             if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
-            if (unit.HasActionBlocker) return false;
+            if (unit.HasModifierActionBlocker) return false;
             bool canCast = ability.IsReady && ability.CanCast(this, unit);
-            if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f)
+            if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
             {
                 CancelDashOnOrder(unit);
                 if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
@@ -437,6 +447,12 @@ namespace Fbt.Core
                 unit.ClearPendingCast();
                 return true;
             }
+            if (!Rounds.InBuyPhase && CanAct(unit) && LiShuwenD.Of(unit) is LiShuwenD liD && liD.TryRedBlink(this, unit, point))
+            {
+                unit.ClearPendingItem();
+                unit.ClearPendingCast();
+                return true;
+            }
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target, allowCancel);
@@ -525,6 +541,61 @@ namespace Fbt.Core
             if (ability == null) return;
             unit.Casting = null;
             Complete(unit, ability, unit.CastTarget);
+        }
+
+        void AbortInvalidCast(Unit unit, Ability ability, CastTarget target)
+        {
+            CancelCast(unit, startCooldown: false);
+            TryResumePendingCast(unit, ability, target);
+        }
+
+        void TryResumePendingCast(Unit unit, Ability ability, CastTarget target)
+        {
+            if (unit == null || ability == null || !(target.Unit is Unit targetUnit)) return;
+            float range = ability.UnitCastRange;
+            if (!ability.RequiresUnitTarget || range <= 0f) return;
+            if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced) return;
+            if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
+                return;
+            if (!ability.IsReady || !ability.CanCast(this, unit)) return;
+            var castTarget = CastTarget.On(targetUnit);
+            if (!ability.CanTarget(this, unit, castTarget)) return;
+            if (targetUnit.Team != unit.Team && (targetUnit.IsComboProtected || targetUnit.IsProtected || !IsVisibleToTeam(targetUnit, unit.Team)))
+                return;
+            if (Vector2.DistanceSquared(unit.Position, SeenPosition(unit, targetUnit)) <= range * range) return;
+            int abilityIndex = unit.abilities.IndexOf(ability);
+            if (abilityIndex < 0) return;
+            var pendingOrder = Order.CastOn(abilityIndex, targetUnit.Id, targetUnit.Position);
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].BlocksOrder(unit, pendingOrder)) return;
+            if (IssueMove(unit, targetUnit.Position) && unit.MoveTarget.HasValue)
+            {
+                unit.PendingCastAbilityIndex = abilityIndex;
+                unit.PendingCastTargetId = targetUnit.Id;
+            }
+        }
+
+        void Complete(Unit caster, Ability ability, CastTarget target)
+        {
+            if (!ability.CanCompleteCast(this, caster, target))
+            {
+                EmitEvent(caster.Id, SimEventKind.CastCancel, caster.abilities.IndexOf(ability));
+                ability.OnCastInterrupted(this, caster);
+                TryResumePendingCast(caster, ability, target);
+                return;
+            }
+            ability.ApplyCompleteCooldown(this, caster);
+            if (ability.NotifiesReactionOnComplete)
+            {
+                NotifyCastStarted(caster);
+                if (!caster.IsAlive || IsEffectivelyStunned(caster))
+                {
+                    ability.OnCastInterrupted(this, caster);
+                    return;
+                }
+            }
+            RecordCastExecute(caster, caster.abilities.IndexOf(ability));
+            ability.Execute(this, caster, target);
         }
 
         bool IsGoalOccupiedByBlockingUnit(Unit unit, Vector2 desired, Vector2 goal)

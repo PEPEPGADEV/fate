@@ -14,6 +14,24 @@ namespace Fbt.Core
         public const float MasterVisionRange = 1200f;
         public const float ObserverWardVisionRange = 1600f;
 
+        public VisionProfile GetUnitVision(Unit unit)
+        {
+            if (unit == null || !unit.IsAlive || unit.IsHiddenByItem) return default;
+            float baseRadius = unit.Kind switch
+            {
+                UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
+                UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
+                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
+                UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
+                _ => 0f,
+            };
+            if (baseRadius <= 0f) return default;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
+                    return modified;
+            return VisionProfile.Circle(baseRadius);
+        }
+
         public bool HasTeamSight(Vector2 point, int viewerTeam)
         {
             if (Nav == null || !Nav.IsLoaded) return true;
@@ -27,16 +45,9 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
-                float radius = u.Kind switch
-                {
-                    UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
-                    UnitKind.Master when u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                    UnitKind.Summon when u.Loadout != Loadouts.StrashilkaMine && u.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
-                    UnitKind.Ward when u.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
-                    _ => 0f,
-                };
-                if (radius > 0f && Vector2.DistanceSquared(u.Position, point) <= radius * radius
-                    && Nav.HasLineOfSight(u.Position, point))
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
+                    && (vision.Unobstructed || Nav.HasLineOfSight(u.Position, point)))
                     return true;
             }
             return false;

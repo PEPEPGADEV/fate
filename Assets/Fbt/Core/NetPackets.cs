@@ -66,7 +66,7 @@ namespace Fbt.Core
                 bool forMaster = (rawKind & MasterFlag) != 0;
                 bool noCancel = (rawKind & NoCancelFlag) != 0;
                 var kind = (OrderKind)(rawKind & KindMask);
-                if (kind > OrderKind.Stop || (kind == OrderKind.None && (forMaster || noCancel)) || (kind == OrderKind.Stop && noCancel))
+                if (kind > OrderKind.Aim || (kind == OrderKind.None && (forMaster || noCancel)) || (kind == OrderKind.Stop && noCancel))
                 {
                     into.Clear();
                     return false;

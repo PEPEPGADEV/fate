@@ -108,34 +108,22 @@ Shader "Fbt/Wc3Mdx"
             float4 frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target
             {
                 float4 tex = SampleMainTex(i.uv, (int)round(_WrapMode));
-                if (_AlphaClip > 0.0) clip(tex.a - _AlphaClip);
-
                 int filterMode = (int)round(_FilterMode);
                 float outAlpha = (_IgnoreTexAlpha > 0.5 ? 1.0 : tex.a) * i.color.a;
-                if (filterMode != 0 && outAlpha <= 0.001) discard;
+                if (_AlphaClip > 0.0) clip(outAlpha - _AlphaClip);
+                if ((filterMode == 5 || filterMode == 6) && tex.a * i.color.a < 0.02) discard;
+                if (filterMode > 1 && outAlpha <= 0.001) discard;
 
-                float3 baseRgb;
-                if (filterMode == 3 || filterMode == 4)
-                {
-                    // WC3 classic SD additive effects were authored for Gamma-space blending without sRGB^2.2 decode
-                    // or URP tonemapping; lift midtone texture energy and fade curve so soft tails do not vanish early.
-                    baseRgb = sqrt(max(tex.rgb, 0.0)) * i.color.rgb * 1.35;
-                    outAlpha = pow(saturate(outAlpha), 0.72);
-                }
-                else
-                {
-                    baseRgb = tex.rgb * i.color.rgb;
-                    if (filterMode == 2) outAlpha = pow(saturate(outAlpha), 0.72);
-                }
+                float3 baseRgb = tex.rgb * i.color.rgb;
 
                 if (_Unshaded < 0.5)
                 {
                     float3 worldNormal = normalize(i.normalWS) * (isFrontFace ? 1.0 : -1.0);
                     float3 lightDir = normalize(float3(0.3, 0.85, -0.4));
-                    baseRgb *= saturate(0.55 + 0.45 * dot(worldNormal, lightDir));
+                    baseRgb *= 0.70 + 0.30 * saturate(dot(worldNormal, lightDir));
                 }
 
-                if (filterMode == 0) return float4(baseRgb, _IgnoreTexAlpha > 0.5 ? outAlpha : 1.0);
+                if (filterMode <= 1) return float4(baseRgb, 1.0);
                 if (filterMode == 5) return float4(lerp(float3(1.0, 1.0, 1.0), baseRgb, outAlpha), outAlpha);
                 if (filterMode == 6)
                 {

@@ -61,8 +61,8 @@ namespace Fbt.Core
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 1, 4, 7, 8, 9 };
         // Q(0), W(2), E(3), D(5), F(8), R(6), T(10), G(9); hidden recasts at 1, 4, 7, 11, 12.
         static readonly int[] VespaSlots = { 0, 2, 3, 5, 8, 6, 10, 9 };
-        // Q(0), W(1), E(2), D(5), F(4), R(3); hidden Q recast at 6.
-        static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, -1, -1 };
+        // Q(0), W(1), E(2), D(5), F(4), R(3), T(-1), G(7); hidden Q recast at 6.
+        static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, -1, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
 
@@ -179,6 +179,7 @@ namespace Fbt.Core
                     lq.Recast = unit.AddAbility(LiShuwenQRecast.FromData());
                     lq.Recast.Primary = lq;
                     lq.Recast.CastFrom = lq;
+                    unit.AddAbility(LiShuwenCombo.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

@@ -79,7 +79,7 @@ namespace Fbt.Vfx
             Vector3 pivot = def.Node.PivotPoint;
             bottom = Vector3.Transform(new Vector3(pivot.X, pivot.Y - below, pivot.Z), emitterMat);
             top = Vector3.Transform(new Vector3(pivot.X, pivot.Y + above, pivot.Z), emitterMat);
-            spawnScale = ExtractMatrixScale(in emitterMat);
+            spawnScale = ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, nodeModelMatrices)) * scale;
         }
 
         int CountLiveEmitterItems()
@@ -134,7 +134,7 @@ namespace Fbt.Vfx
                 }
                 else if (EvalFloatForStep(def.VisibilityTrack, prevSeq, prevFrame, 1f) > 0f)
                 {
-                    float rate = EvalFloat(def.EmissionRateTrack, def.EmissionRate);
+                    float rate = EvalFloatForStep(def.EmissionRateTrack, prevSeq, prevFrame, def.EmissionRate);
                     if (rate > 0f) st.EmissionAccum += rate * activeDt;
                 }
 
@@ -243,8 +243,8 @@ namespace Fbt.Vfx
 
         LiveParticle SpawnParticle(MdxParticleEmitter2 def, in Matrix4x4 emitterMat)
         {
-            float width = EvalFloat(def.WidthTrack, def.Width) * 0.5f;
             float length = EvalFloat(def.LengthTrack, def.Length) * 0.5f;
+            float width = EvalFloat(def.WidthTrack, def.Width) * 0.5f;
             float speed = EvalFloat(def.SpeedTrack, def.Speed);
             float variation = EvalFloat(def.VariationTrack, def.Variation);
             float latRad = EvalFloat(def.LatitudeTrack, def.Latitude) * (MathF.PI / 180f);
@@ -253,8 +253,8 @@ namespace Fbt.Vfx
 
             Vector3 p = def.Node.PivotPoint;
             var localPos = new Vector3(
-                p.X + (width != 0f ? random.Between(-width, width) : 0f),
-                p.Y + (length != 0f ? random.Between(-length, length) : 0f),
+                p.X + (length != 0f ? random.Between(-length, length) : 0f),
+                p.Y + (width != 0f ? random.Between(-width, width) : 0f),
                 p.Z);
 
             Vector3 localVel;
@@ -279,7 +279,8 @@ namespace Fbt.Vfx
                     SpawnScale = 1f, SpawnUx = 1f, SpawnUy = 0f,
                 };
             }
-            float spawnScale = ExtractMatrixScale(in emitterMat);
+            float nodeScale = ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, nodeModelMatrices));
+            float spawnScale = nodeScale * scale;
             NormalizeXy(emitterMat.M11, emitterMat.M12, 1f, 0f, out float ux, out float uy);
             return new LiveParticle
             {
@@ -295,7 +296,7 @@ namespace Fbt.Vfx
 
         void FillParticleEmitters(
             in RenderView camera, Vector3 negCamForward, Vector3 camRight, Vector3 camUp,
-            Matrix4x4[] nodeMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount,
+            Matrix4x4[] nodeMats, Matrix4x4[] modelMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount,
             List<Wc3DrawCommand> draws, int firstDrawIndex)
         {
             var pre2Defs = Definition.ParticleEmitters2;
@@ -324,7 +325,7 @@ namespace Fbt.Vfx
 
                 bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeMats) : Matrix4x4.Identity;
-                float modelScale = modelSpace ? ExtractMatrixScale(in emitterMat) : 1f;
+                float modelScale = modelSpace ? ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, modelMats)) * scale : 1f;
 
                 int count = particles.Count;
                 bool sortFarZ = (def.Node.Flags & MdxNodeFlags.SortPrimsFarZ) != 0
@@ -404,7 +405,7 @@ namespace Fbt.Vfx
                 AppendDraw(draws, firstDrawIndex, new Wc3DrawCommand
                 {
                     TexturePath = tex.NormalizedStem, TextureFlags = tex.Flags, FilterMode = filterMode,
-                    Shading = shading, PriorityPlane = def.PriorityPlane, VertexStart = startVert, VertexCount = dst - startVert,
+                    Shading = shading, IsEmitter = true, PriorityPlane = def.PriorityPlane, VertexStart = startVert, VertexCount = dst - startVert,
                 });
             }
         }
@@ -437,6 +438,7 @@ namespace Fbt.Vfx
                     var layer = mat.Layers[lIdx];
                     bool isModulate = layer.FilterMode == MdxFilterMode.Modulate || layer.FilterMode == MdxFilterMode.Modulate2x;
                     float layerAlpha = layer.AlphaTrack != null ? EvalFloat(layer.AlphaTrack, layer.Alpha) : layer.Alpha;
+                    if (layerAlpha <= 0.001f) continue;
                     float alpha = (isModulate ? 1f : ribbAlpha * layerAlpha) * Tint.W * effectAlpha;
                     if (alpha <= 0.001f) continue;
 
@@ -446,18 +448,17 @@ namespace Fbt.Vfx
                     if (string.IsNullOrEmpty(tex.NormalizedStem)) continue;
 
                     bool hasUvAnim = TryBuildUvTransform(layer.TVertexAnimId, out var uvMat);
-                    bool useTailFade = layer.FilterMode == MdxFilterMode.Additive || layer.FilterMode == MdxFilterMode.AddAlpha;
                     int startVert = vertexCount;
                     int emitted = strip.FillGeometry(
                         def.LifeSpan, uBase, cellW, v0, v1, rgb, Math.Clamp(alpha, 0f, 1f),
-                        useTailEdgeFade: useTailFade, useCurvedArcs: false,
+                        useCurvedArcs: false,
                         hasUvAnim, in uvMat, ref vertices, ref vertexCount);
                     if (emitted <= 0) continue;
 
                     AppendDraw(draws, firstDrawIndex, new Wc3DrawCommand
                     {
                         TexturePath = tex.NormalizedStem, TextureFlags = tex.Flags, FilterMode = layer.FilterMode,
-                        Shading = layer.Shading | MdxShadingFlags.TwoSided, FadeOpaque = NeedsOpaqueFade(layer.FilterMode, alpha),
+                        Shading = layer.Shading | MdxShadingFlags.TwoSided, IsEmitter = true,
                         PriorityPlane = mat.PriorityPlane, VertexStart = startVert, VertexCount = emitted,
                     });
                 }
@@ -474,7 +475,7 @@ namespace Fbt.Vfx
                 var def = pre2Defs[e];
                 bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeWorldMatrices) : Matrix4x4.Identity;
-                float modelScale = modelSpace ? ExtractMatrixScale(in emitterMat) : 1f;
+                float modelScale = modelSpace ? ExtractMaxAxisScale(in emitterMat) : 1f;
                 float maxScale = MathF.Max(MathF.Abs(def.Scale0), MathF.Max(MathF.Abs(def.Scale1), MathF.Abs(def.Scale2)));
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -590,6 +591,14 @@ namespace Fbt.Vfx
             return (uint)objectId < (uint)nodes.Length && nodes[objectId] != null && (uint)objectId < (uint)nodeMats.Length
                 ? nodeMats[objectId]
                 : instanceMatrix;
+        }
+
+        Matrix4x4 GetNodeModelMatrix(int objectId, Matrix4x4[] modelMats)
+        {
+            var nodes = Definition.NodesById;
+            return (uint)objectId < (uint)nodes.Length && nodes[objectId] != null && (uint)objectId < (uint)modelMats.Length
+                ? modelMats[objectId]
+                : Matrix4x4.Identity;
         }
 
         static float ExtractMatrixScale(in Matrix4x4 m) =>

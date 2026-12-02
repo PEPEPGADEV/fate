@@ -70,12 +70,11 @@ namespace Fbt.Vfx
             if (baseAlpha <= 0.001f) return;
 
             int startVert = vertexCount;
-            bool useTailFade = FilterMode == MdxFilterMode.Additive || FilterMode == MdxFilterMode.AddAlpha;
             var rgb = new Vector3(Color.X, Color.Y, Color.Z);
             var identity = Matrix4x4.Identity;
             int emitted = strip.FillGeometry(
                 LifeSpan, 0f, 1f, 0f, 1f, rgb, baseAlpha,
-                useTailEdgeFade: useTailFade, useCurvedArcs: true,
+                useCurvedArcs: true,
                 hasUvAnim: false, in identity, ref vertices, ref vertexCount);
             if (emitted <= 0) return;
 
@@ -85,7 +84,7 @@ namespace Fbt.Vfx
                 TextureFlags = TextureFlags,
                 FilterMode = FilterMode,
                 Shading = Shading,
-                FadeOpaque = baseAlpha < 0.999f && (FilterMode == MdxFilterMode.None || FilterMode == MdxFilterMode.Transparent || FilterMode == MdxFilterMode.AlphaKey),
+                IsEmitter = true,
                 PriorityPlane = PriorityPlane,
                 VertexStart = startVert,
                 VertexCount = emitted,

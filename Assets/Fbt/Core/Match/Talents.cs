@@ -98,8 +98,34 @@ namespace Fbt.Core
             new TalentNodeDef(VespaTalents.Hwando, "vespa_hwando", TalentTier.Red, 1, Array.Empty<int>(), 0.530f, 0.782f, RedGroup),
         };
 
+        /// <summary>
+        /// Li Shuwen's talent tree: standard 14-node layout with unrestricted Yellow selection (allowing any combination
+        /// of Yellow talents simultaneously, matching VespaTree) and mutually exclusive Red capstones.
+        /// </summary>
+        public static readonly TalentNodeDef[] LiShuwenTree =
+        {
+            new TalentNodeDef(0, "li_shuwen_white_1", TalentTier.White, 1, Array.Empty<int>(), 0.09f, 0.83f),
+            new TalentNodeDef(1, "li_shuwen_white_2", TalentTier.White, 1, Array.Empty<int>(), 0.20f, 0.83f),
+            new TalentNodeDef(2, "li_shuwen_white_3", TalentTier.White, 1, Array.Empty<int>(), 0.31f, 0.83f),
+            new TalentNodeDef(3, "li_shuwen_white_4", TalentTier.White, 1, Array.Empty<int>(), 0.42f, 0.83f),
+            new TalentNodeDef(4, "li_shuwen_white_5", TalentTier.White, 1, Array.Empty<int>(), 0.58f, 0.83f),
+            new TalentNodeDef(5, "li_shuwen_white_6", TalentTier.White, 1, Array.Empty<int>(), 0.69f, 0.83f),
+            new TalentNodeDef(6, "li_shuwen_white_7", TalentTier.White, 1, Array.Empty<int>(), 0.80f, 0.83f),
+            new TalentNodeDef(7, "li_shuwen_white_8", TalentTier.White, 1, Array.Empty<int>(), 0.91f, 0.83f),
+
+            new TalentNodeDef(LiShuwenTalents.FlurryOfStrikes, "li_shuwen_flurry_of_strikes", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.TwinBarge, "li_shuwen_twin_barge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.365f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.PhantomAssault, "li_shuwen_phantom_assault", TalentTier.Yellow, 1, Array.Empty<int>(), 0.635f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.GhostLunge, "li_shuwen_ghost_lunge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.50f, NoExclusiveGroup),
+
+            new TalentNodeDef(LiShuwenTalents.LethalShadow, "li_shuwen_lethal_shadow", TalentTier.Red, 1, Array.Empty<int>(), 0.255f, 0.17f, RedGroup),
+            new TalentNodeDef(LiShuwenTalents.GrandmasterFlow, "li_shuwen_grandmaster_flow", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
-            loadout == Loadouts.Vespa ? VespaTree : DefaultTree;
+            loadout == Loadouts.Vespa ? VespaTree
+            : loadout == Loadouts.LiShuwen ? LiShuwenTree
+            : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
         {
@@ -205,6 +231,7 @@ namespace Fbt.Core
             hero.SetTalentCurrency(node.Tier, hero.GetTalentCurrency(node.Tier) - node.Cost);
             hero.TalentMask |= (ushort)(1 << nodeIndex);
             VespaTalents.OnTalentsChanged(this, hero, nodeIndex);
+            LiShuwenTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -226,6 +253,7 @@ namespace Fbt.Core
             }
             hero.TalentMask = 0;
             VespaTalents.OnTalentsChanged(this, hero, -1);
+            LiShuwenTalents.OnTalentsChanged(this, hero, -1);
             return true;
         }
     }

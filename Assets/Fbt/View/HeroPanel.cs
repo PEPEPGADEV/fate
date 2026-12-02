@@ -138,6 +138,7 @@ namespace Fbt.View
         int prevInspectMatchSeq = -1;
         readonly ItemSlot[] seenInspectInventory = new ItemSlot[ItemCatalog.MainSlotCount];
         int displayedUnitId = -1;
+        int shownDisorientKeySig = int.MinValue;
 
         int shownHp = -1, shownMaxHp = -1, shownBarrier = -1;
         bool shownInfiniteHp;
@@ -441,6 +442,8 @@ namespace Fbt.View
                         : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
                 UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect);
             }
+
+            SyncDisorientKeyLabels();
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
             if (comboSlot != null) UpdateComboBanner(comboSlot, now);

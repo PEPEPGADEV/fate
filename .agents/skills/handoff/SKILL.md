@@ -11,9 +11,9 @@ Work through the steps in order; skip a step only when nothing changed for it.
 1. **Facts from git.** Run `git status --short` and `git log --oneline -5`. Note what is
    uncommitted. Do not commit unless the user asked.
 
-2. **`docs/STATUS.md` — rewrite in full** (≤ 40 lines, keep its sections):
+2. **`docs/STATUS.md` — rewrite in full** (≤ 50 lines, enforced by `DocsFreshnessTests`; never `@`-inlined in `AGENTS.md`):
    - Where we are: roadmap step, what works, what the user has and has not verified.
-   - Last session: 2–5 bullets of what changed and what was tried and rejected.
+   - Last session: 2–5 concise bullets of what changed and what was tried and rejected (history lives in git).
    - Not committed: one line, from step 1.
    - Open threads, in order: concrete next actions, each one line.
    - Update the date in the header. Drop anything already done or no longer true.

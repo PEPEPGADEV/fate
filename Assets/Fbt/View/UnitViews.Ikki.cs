@@ -326,13 +326,17 @@ namespace Fbt.View
             }
         }
 
-        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration)
+        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = 1.60f)
         {
-            bool isBone = victim.HitLocation != null;
             var chestPos = HitPos(victim);
             var fx = SpawnTimed(effectPath, caster, victimId, victim.HitLocation, duration,
-                chestPos, victim.Transform.rotation, boneAttachment: isBone);
-            if (fx != null) { fx.SetSequence(0); fx.Stop(); }
+                chestPos, victim.Transform.rotation, positionOnly: true);
+            if (fx != null)
+            {
+                fx.Scale = scale;
+                fx.SetSequence(0);
+                fx.Stop();
+            }
         }
 
         void ShowHeavySlash(Entry e, int entryIndex, Unit unit, bool hidden, bool own)
@@ -530,7 +534,7 @@ namespace Fbt.View
             var fx = SpawnTimed(AbilityVisual.IkkiFCastHandEffect, unit, unit.Id, at, 1.8f, at.position, at.rotation, boneAttachment: isBone);
             if (fx != null)
             {
-                fx.Scale = 0.75f;
+                fx.Scale = 1.66f;
                 fx.Stop();
             }
             ik.IkkiFCastHand = fx;
@@ -649,7 +653,7 @@ namespace Fbt.View
                 if (fx != null)
                 {
                     fx.BindClock(unitId, dashScale);
-                    fx.Scale = 1f;
+                    fx.Scale = 1.66f;
                     fx.Attachment = at;
                     fx.AttachmentIsBone = isBone;
                 }

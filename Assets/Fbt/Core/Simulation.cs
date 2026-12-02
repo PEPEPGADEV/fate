@@ -325,6 +325,11 @@ namespace Fbt.Core
 
             if (unit.Casting != null)
             {
+                if (!unit.Casting.CanCompleteCast(this, unit, unit.CastTarget))
+                {
+                    AbortInvalidCast(unit, unit.Casting, unit.CastTarget);
+                    return;
+                }
                 float castDt = TickDt * unit.TimeScaleFor(TimeChannel.Cast) * unit.Casting.CastRateMultiplier(unit);
                 unit.CastRemaining -= castDt;
                 if (unit.CastRemaining <= Epsilon)
@@ -580,7 +585,18 @@ namespace Fbt.Core
             k.Elapsed += TickDt * owner.TimeScale;
             float progress = Math.Min(1f, k.Elapsed / k.Duration);
             var desired = k.Start + (k.End - k.Start) * progress;
-            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
+            if (k.PassThroughTerrain)
+            {
+                if (Nav != null && Nav.IsLoaded && k.StartZone != MapNavGrid.ZoneOutside
+                    && Nav.IsExterior(desired.X, desired.Y, k.StartZone))
+                {
+                    unit.Position = SettleOnNav(unit.Position, k.StartZone, k.StartComponent);
+                    unit.Knockback = null;
+                    SettleUnit(unit);
+                    return;
+                }
+            }
+            else if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
                 int abilityIndex = k.SourceAbilityIndex;
                 unit.Position = safe;
@@ -594,6 +610,8 @@ namespace Fbt.Core
             if (progress >= 1f - Epsilon)
             {
                 unit.Knockback = null;
+                if (k.PassThroughTerrain && Nav != null && Nav.IsLoaded)
+                    unit.Position = SettleOnNav(unit.Position, k.StartZone, k.StartComponent);
                 SettleUnit(unit);
             }
         }
@@ -725,22 +743,6 @@ namespace Fbt.Core
 
         internal static bool IsFinite(Vector2 v) =>
             !float.IsNaN(v.X) && !float.IsInfinity(v.X) && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y);
-
-        void Complete(Unit caster, Ability ability, CastTarget target)
-        {
-            ability.ApplyCompleteCooldown(this, caster);
-            if (ability.NotifiesReactionOnComplete)
-            {
-                NotifyCastStarted(caster);
-                if (!caster.IsAlive || IsEffectivelyStunned(caster))
-                {
-                    ability.OnCastInterrupted(this, caster);
-                    return;
-                }
-            }
-            RecordCastExecute(caster, caster.abilities.IndexOf(ability));
-            ability.Execute(this, caster, target);
-        }
 
         void Kill(Unit unit)
         {

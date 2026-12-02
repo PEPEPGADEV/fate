@@ -339,7 +339,7 @@ namespace Fbt.Vfx
 
         public int FillGeometry(
             float lifeSpan, float uBase, float cellW, float v0, float v1,
-            Vector3 rgb, float baseAlpha, bool useTailEdgeFade, bool useCurvedArcs,
+            Vector3 rgb, float baseAlpha, bool useCurvedArcs,
             bool hasUvAnim, in Matrix4x4 uvMat,
             ref Wc3Vertex[] vertices, ref int vertexCount)
         {
@@ -384,7 +384,7 @@ namespace Fbt.Vfx
                 if (steps == 1)
                 {
                     EmitQuad(ref vertices, ref dst, a.Top, a.Bottom, b.Top, b.Bottom,
-                        uA, uB, uBase, cellW, v0, v1, rgb, baseAlpha, useTailEdgeFade, hasUvAnim, in uvMat);
+                        uA, uB, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
                     continue;
                 }
 
@@ -398,7 +398,7 @@ namespace Fbt.Vfx
                 Vector3 nextT = hasNext ? segments[i + 2].Top : (useLiveNext ? liveTop : b.Top);
                 Vector3 nextB = hasNext ? segments[i + 2].Bottom : (useLiveNext ? liveBottom : b.Bottom);
                 EmitCurvedSpan(ref vertices, ref dst, prevT, a.Top, b.Top, nextT, prevB, a.Bottom, b.Bottom, nextB,
-                    uA, uB, steps, uBase, cellW, v0, v1, rgb, baseAlpha, useTailEdgeFade, hasUvAnim, in uvMat);
+                    uA, uB, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
             }
 
             if (hasTransientHead)
@@ -409,7 +409,7 @@ namespace Fbt.Vfx
                 if (steps == 1)
                 {
                     EmitQuad(ref vertices, ref dst, a.Top, a.Bottom, liveTop, liveBottom,
-                        uA, 0f, uBase, cellW, v0, v1, rgb, baseAlpha, useTailEdgeFade, hasUvAnim, in uvMat);
+                        uA, 0f, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
                 }
                 else
                 {
@@ -417,7 +417,7 @@ namespace Fbt.Vfx
                     Vector3 prevT = hasPrev ? segments[segCount - 2].Top : a.Top;
                     Vector3 prevB = hasPrev ? segments[segCount - 2].Bottom : a.Bottom;
                     EmitCurvedSpan(ref vertices, ref dst, prevT, a.Top, liveTop, liveTop, prevB, a.Bottom, liveBottom, liveBottom,
-                        uA, 0f, steps, uBase, cellW, v0, v1, rgb, baseAlpha, useTailEdgeFade, hasUvAnim, in uvMat);
+                        uA, 0f, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
                 }
             }
 
@@ -439,7 +439,7 @@ namespace Fbt.Vfx
             Vector3 p0T, Vector3 p1T, Vector3 p2T, Vector3 p3T,
             Vector3 p0B, Vector3 p1B, Vector3 p2B, Vector3 p3B,
             float uA, float uB, int steps, float uBase, float cellW, float v0, float v1,
-            Vector3 rgb, float baseAlpha, bool useTailEdgeFade, bool hasUvAnim, in Matrix4x4 uvMat)
+            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat)
         {
             Vector3 m1T = ClampedTangent(p0T, p1T, p2T);
             Vector3 m2T = ClampedTangent(p1T, p2T, p3T);
@@ -455,7 +455,7 @@ namespace Fbt.Vfx
                 Vector3 curB = s == steps ? p2B : PMath.Hermite(p1B, m1B, m2B, p2B, t);
                 float curU = uA + (uB - uA) * t;
                 EmitQuad(ref vertices, ref dst, prevT, prevB, curT, curB,
-                    prevU, curU, uBase, cellW, v0, v1, rgb, baseAlpha, useTailEdgeFade, hasUvAnim, in uvMat);
+                    prevU, curU, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
                 prevT = curT; prevB = curB; prevU = curU;
             }
         }
@@ -479,13 +479,10 @@ namespace Fbt.Vfx
             ref Wc3Vertex[] vertices, ref int dst,
             Vector3 s0Top, Vector3 s0Bot, Vector3 s1Top, Vector3 s1Bot,
             float normUOld, float normUNew, float uBase, float cellW, float v0, float v1,
-            Vector3 rgb, float baseAlpha, bool useTailEdgeFade, bool hasUvAnim, in Matrix4x4 uvMat)
+            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat)
         {
             Vector3 nrm = PMath.SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
-            float aOld = useTailEdgeFade ? baseAlpha * TailEdgeFade(normUOld) : baseAlpha;
-            float aNew = useTailEdgeFade ? baseAlpha * TailEdgeFade(normUNew) : baseAlpha;
-            var cOld = new Vector4(rgb, aOld);
-            var cNew = new Vector4(rgb, aNew);
+            var color = new Vector4(rgb, baseAlpha);
 
             float uLeft = uBase + normUOld * cellW;
             float uRight = uBase + normUNew * cellW;
@@ -501,10 +498,10 @@ namespace Fbt.Vfx
                 uvBR = TransformUv(uvBR, in uvMat);
             }
 
-            var vTL = new Wc3Vertex { Position = s0Top, Normal = nrm, Uv = uvTL, Color = cOld };
-            var vBL = new Wc3Vertex { Position = s0Bot, Normal = nrm, Uv = uvBL, Color = cOld };
-            var vTR = new Wc3Vertex { Position = s1Top, Normal = nrm, Uv = uvTR, Color = cNew };
-            var vBR = new Wc3Vertex { Position = s1Bot, Normal = nrm, Uv = uvBR, Color = cNew };
+            var vTL = new Wc3Vertex { Position = s0Top, Normal = nrm, Uv = uvTL, Color = color };
+            var vBL = new Wc3Vertex { Position = s0Bot, Normal = nrm, Uv = uvBL, Color = color };
+            var vTR = new Wc3Vertex { Position = s1Top, Normal = nrm, Uv = uvTR, Color = color };
+            var vBR = new Wc3Vertex { Position = s1Bot, Normal = nrm, Uv = uvBR, Color = color };
             // Reversed winding (0, 2, 1) and (2, 3, 1) for Unity reflection (x, z, y).
             vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL;
             vertices[dst++] = vTR; vertices[dst++] = vBR; vertices[dst++] = vBL;
@@ -512,13 +509,5 @@ namespace Fbt.Vfx
 
         static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
             new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
-
-        // Keep WC3's constant ribbon alpha across the body; taper only the last 15% so additive sqrt() never lifts 1/255 tail-edge noise.
-        internal static float TailEdgeFade(float u)
-        {
-            const float start = 0.85f;
-            if (u <= start) return 1f;
-            return Math.Clamp((1f - u) * (1f / (1f - start)), 0f, 1f);
-        }
     }
 }

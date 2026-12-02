@@ -222,30 +222,64 @@ namespace Fbt.View
             }
         }
 
+        void SyncDisorientKeyLabels()
+        {
+            var skillDis = !IsReadOnlyInspect ? LiShuwenDisorientModifier.Of(unit) : null;
+            var itemDis = !IsReadOnlyInspect ? LiShuwenDisorientModifier.Of(economyHero) : null;
+            int sig = 17;
+            sig = unchecked(sig * 31 + (unit?.Id ?? -1));
+            sig = unchecked(sig * 31 + (skillDis != null ? skillDis.HitSeq + 1 : 0));
+            sig = unchecked(sig * 31 + (economyHero?.Id ?? -1));
+            sig = unchecked(sig * 31 + (itemDis != null ? itemDis.HitSeq + 1 : 0));
+            if (sig == shownDisorientKeySig) return;
+            shownDisorientKeySig = sig;
+            RefreshKeyLabels();
+        }
+
+        int ResolveSkillKeySlot(int actualSlot)
+        {
+            if (IsReadOnlyInspect) return actualSlot;
+            var dis = LiShuwenDisorientModifier.Of(unit);
+            return dis != null ? dis.SkillKeyForSlot(actualSlot) : actualSlot;
+        }
+
+        int ResolveItemKeySlot(int actualSlot)
+        {
+            if (IsReadOnlyInspect) return actualSlot;
+            var dis = LiShuwenDisorientModifier.Of(economyHero);
+            return dis != null ? dis.ItemKeyForSlot(actualSlot) : actualSlot;
+        }
+
         public void RefreshKeyLabels()
         {
             for (int i = 0; i < slots.Count; i++)
             {
                 var slot = slots[i];
-                var label = FormatSlotKey(slot.SlotIndex);
+                int keySlot = ResolveSkillKeySlot(slot.SlotIndex);
+                var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
                 if (label != slot.Key) slot.Keycap.text = slot.Key = label;
+                slot.Keycap?.EnableInClassList("scrambled", keySlot != slot.SlotIndex);
             }
             for (int i = 0; i < masterSlots.Count; i++)
             {
                 var ms = masterSlots[i];
-                ms.Keycap.text = FormatSlotKey(ms.SlotIndex);
+                ms.Keycap.text = FormatKeyFromBind(GameSettings.Current.GetSlotBind(ms.SlotIndex));
             }
             if (comboSlot != null)
             {
-                var label = FormatSlotKey(comboSlot.SlotIndex);
+                int keySlot = ResolveSkillKeySlot(comboSlot.SlotIndex);
+                var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
+                comboKeycap?.EnableInClassList("scrambled", keySlot != comboSlot.SlotIndex);
             }
             for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
             {
                 var iv = itemSlotViews[i];
                 if (iv?.Keycap == null) continue;
-                var itemKey = FormatItemKey(i);
+                int keySlot = ResolveItemKeySlot(i);
+                var itemKey = FormatKeyFromBind(GameSettings.Current.GetItemBind(keySlot));
                 if (itemKey != iv.Keycap.text) iv.Keycap.text = itemKey;
+                iv.Keycap.EnableInClassList("scrambled", keySlot != i);
             }
             UpdateMasterCardKeyLabel(lastCardInMaster);
         }
@@ -260,17 +294,17 @@ namespace Fbt.View
             masterCardKey.text = string.IsNullOrEmpty(sw) ? "—" : sw;
         }
 
-        static string FormatItemKey(int slot)
+        static string FormatKeyFromBind(InputBind bind)
         {
-            string s = GameSettings.Current.GetItemBind(slot).FormatShort();
+            string s = bind.FormatShort();
             return string.IsNullOrEmpty(s) ? "—" : s;
         }
 
-        static string FormatSlotKey(int slot)
-        {
-            string s = GameSettings.Current.GetSlotBind(slot).FormatShort();
-            return string.IsNullOrEmpty(s) ? "—" : s;
-        }
+        string FormatItemKey(int slot) =>
+            FormatKeyFromBind(GameSettings.Current.GetItemBind(ResolveItemKeySlot(slot)));
+
+        string FormatSlotKey(int slot) =>
+            FormatKeyFromBind(GameSettings.Current.GetSlotBind(ResolveSkillKeySlot(slot)));
 
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
         {
@@ -338,7 +372,7 @@ namespace Fbt.View
             tooltipKey.text = ability.IsPassive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
             ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
 
-            var dmg = ability.DamageKind;
+            var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
             tooltipType.text = ability.IsPassive ? "Пассивная"
                 : dmg == DamageKind.Pure ? "Чистый урон"
                 : dmg == DamageKind.Magical ? "Магический урон"

@@ -54,11 +54,16 @@ namespace Fbt.Tools
         }
 
         [MenuItem("Fbt/VFX/Import WC3 Effects")]
-        public static void ImportAll()
+        public static void ImportAll() => RunImport(overwriteExisting: false);
+
+        [MenuItem("Fbt/VFX/Reimport WC3 Effects (Overwrite All)")]
+        public static void ReimportAllOverwrite() => RunImport(overwriteExisting: true);
+
+        public static void RunImport(bool overwriteExisting)
         {
             bool hasMap = Directory.Exists(MapDir);
             bool hasCasc = Directory.Exists(CascDir);
-            if (!hasMap && !hasCasc)
+            if (!hasMap && !hasCasc && !Directory.Exists(OutRoot))
             {
                 Debug.LogError($"WC3 VFX import: neither FBT_WC3_MAP ('{MapDir}') nor FBT_WC3_CASC ('{CascDir}') exists.");
                 return;
@@ -87,17 +92,32 @@ namespace Fbt.Tools
                     string mdxPath = mdxPaths[i];
                     EditorUtility.DisplayProgressBar("WC3 VFX import", mdxPath, 0.2f + 0.6f * (i / (float)Math.Max(1, mdxPaths.Count)));
 
-                    if (!TryResolveMdx(mdxPath, mapIndex, casc, out byte[] mdxBytes, out string mdxSource))
+                    string mdxStem = MdxPath.StripExtension(mdxPath);
+                    string mdxOutPath = $"{OutRoot}/{mdxStem}.mdx.bytes";
+                    byte[] mdxBytes;
+                    string mdxSource;
+                    if (!overwriteExisting && File.Exists(mdxOutPath))
+                    {
+                        mdxBytes = File.ReadAllBytes(mdxOutPath);
+                        mdxSource = $"Local ({mdxOutPath})";
+                    }
+                    else if (TryResolveMdx(mdxPath, mapIndex, casc, out mdxBytes, out mdxSource))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(mdxOutPath));
+                        File.WriteAllBytes(mdxOutPath, mdxBytes);
+                    }
+                    else if (File.Exists(mdxOutPath))
+                    {
+                        mdxBytes = File.ReadAllBytes(mdxOutPath);
+                        mdxSource = $"Local ({mdxOutPath})";
+                    }
+                    else
                     {
                         missingEffects.Add(mdxPath);
                         continue;
                     }
 
                     var def = MdxDefinition.Parse(mdxPath, mdxBytes);
-                    string mdxStem = MdxPath.StripExtension(mdxPath);
-                    string mdxOutPath = $"{OutRoot}/{mdxStem}.mdx.bytes";
-                    Directory.CreateDirectory(Path.GetDirectoryName(mdxOutPath));
-                    File.WriteAllBytes(mdxOutPath, mdxBytes);
 
                     var rec = new EffectRecord { Path = mdxPath, SourceLabel = mdxSource, Definition = def };
                     foreach (var tex in def.Textures)
@@ -115,10 +135,23 @@ namespace Fbt.Tools
 
                         if (!decodedTextures.TryGetValue(stem, out string texSource))
                         {
-                            if (TryExtractTexture(stem, mapIndex, casc, out texSource, out string pngPath, out string err))
+                            string existingPng = $"{OutRoot}/{stem}.png";
+                            if (!overwriteExisting && File.Exists(existingPng))
+                            {
+                                texSource = $"Local ({existingPng})";
+                                decodedTextures[stem] = texSource;
+                                writtenPngPaths.Add(existingPng);
+                            }
+                            else if (TryExtractTexture(stem, mapIndex, casc, out texSource, out string pngPath, out string err))
                             {
                                 decodedTextures[stem] = texSource;
                                 writtenPngPaths.Add(pngPath);
+                            }
+                            else if (File.Exists(existingPng))
+                            {
+                                texSource = $"Local ({existingPng})";
+                                decodedTextures[stem] = texSource;
+                                writtenPngPaths.Add(existingPng);
                             }
                             else
                             {
@@ -136,10 +169,21 @@ namespace Fbt.Tools
                 {
                     string stem = MdxPath.StripExtension(SeedTextures[i]);
                     if (string.IsNullOrEmpty(stem) || decodedTextures.ContainsKey(stem)) continue;
-                    if (TryExtractTexture(stem, mapIndex, casc, out string texSource, out string pngPath, out string err))
+                    string existingPng = $"{OutRoot}/{stem}.png";
+                    if (!overwriteExisting && File.Exists(existingPng))
+                    {
+                        decodedTextures[stem] = $"Local ({existingPng})";
+                        writtenPngPaths.Add(existingPng);
+                    }
+                    else if (TryExtractTexture(stem, mapIndex, casc, out string texSource, out string pngPath, out string err))
                     {
                         decodedTextures[stem] = texSource;
                         writtenPngPaths.Add(pngPath);
+                    }
+                    else if (File.Exists(existingPng))
+                    {
+                        decodedTextures[stem] = $"Local ({existingPng})";
+                        writtenPngPaths.Add(existingPng);
                     }
                     else
                     {

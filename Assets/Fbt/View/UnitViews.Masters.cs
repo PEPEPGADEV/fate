@@ -8,15 +8,17 @@ namespace Fbt.View
         sealed class MasterLoadoutView : IUnitLoadoutView
         {
             public Transform Gun, HandHit;
-            public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx, HeraclesChargeFx;
+            public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx;
             public int SeenSealQPreview, SeenSealQArrival, SeenSealW, SeenSealE, SeenSealD;
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
             public float KiritsuguHideRemaining;
             public int SeenRinStart, SeenRinShot, SeenRinStones, SeenRinHit;
             public int SeenRinAnimCycle = -1;
             public int SeenIlyaStart, SeenIlyaComplete;
-            public int SeenHeraclesSummon, SeenHeraclesRoar, SeenHeraclesSlam;
+            public int SeenHeraclesSummon, SeenHeraclesRoar, SeenHeraclesCharge, SeenHeraclesGrab, SeenHeraclesFollowup, SeenHeraclesSlam;
             public HeraclesStage SeenHeraclesStage;
+            public bool HeraclesFollowupRingSpawned;
+            public float HeraclesDragDustAccum;
             public int SeenLenSummon, SeenLenCatDash, SeenLenCatHit, SeenLenPause, SeenLenCarry, SeenLenTrapHit;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
@@ -44,11 +46,20 @@ namespace Fbt.View
                 SeenIlyaStart = ib?.CastStartEvent ?? 0;
                 SeenIlyaComplete = ib?.CompleteEvent ?? 0;
 
-                var hc = HeraclesCharge.Of(unit);
+                var hc = HeraclesCharge.Of(unit) ?? HeraclesCharge.Of(drawnWorld?.GetUnit(unit.OwnerUnitId));
                 SeenHeraclesSummon = hc?.SummonEvent ?? 0;
                 SeenHeraclesRoar = hc?.RoarEvent ?? 0;
+                SeenHeraclesCharge = hc?.ChargeEvent ?? 0;
+                SeenHeraclesGrab = hc?.GrabEvent ?? 0;
+                SeenHeraclesFollowup = hc?.FollowupStartEvent ?? 0;
                 SeenHeraclesSlam = hc?.SlamEvent ?? 0;
                 SeenHeraclesStage = hc?.Stage ?? HeraclesStage.None;
+                if (resetActive)
+                {
+                    HeraclesFollowupRingSpawned = hc != null && hc.Stage == HeraclesStage.FollowupSlam
+                        && hc.StageElapsed >= HeraclesCharge.FollowupRingTime;
+                    HeraclesDragDustAccum = 0f;
+                }
 
                 var ld = LenDream.Of(unit);
                 var lcd = LenCatDash.Of(unit);
@@ -66,7 +77,8 @@ namespace Fbt.View
                 IlyaCastFx?.Destroy(); IlyaCastFx = null;
                 HeraclesAppearFx?.Destroy(); HeraclesAppearFx = null;
                 HeraclesRoarFx?.Destroy(); HeraclesRoarFx = null;
-                HeraclesChargeFx?.Destroy(); HeraclesChargeFx = null;
+                HeraclesFollowupRingSpawned = false;
+                HeraclesDragDustAccum = 0f;
                 KiritsuguHideRemaining = 0f;
                 SeenRinAnimCycle = -1;
             }
@@ -115,7 +127,7 @@ namespace Fbt.View
         bool ShowMasterAndCompanions(Entry e, Simulation drawnWorld, Unit unit, bool localOwned, bool hidden, Unit viewer, float unitSpeed)
         {
             if (unit.Kind == UnitKind.Summon && unit.Loadout == Loadouts.HeraclesSummon)
-                return ShowHeraclesSummon(e, drawnWorld, unit, localOwned, hidden);
+                return ShowHeraclesSummon(e, drawnWorld, unit, localOwned, hidden, viewer);
             if (unit.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy)
                 return ShowHeroDecoy(e, drawnWorld, unit, hidden, unitSpeed);
             if (unit.Kind != UnitKind.Master) return false;
@@ -488,21 +500,114 @@ namespace Fbt.View
             return false;
         }
 
-        bool ShowHeraclesSummon(Entry e, Simulation drawnWorld, Unit heracles, bool localOwned, bool hidden)
+        const float HeraclesDragDustInterval = 0.04f;
+        const float HeraclesGroundVfxLift = 0.08f;
+
+        void SpawnHeraclesChargeStartFx(Entry e, Unit heracles)
+        {
+            float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+            var pos = e.Transform.position;
+            var rot = e.Transform.rotation;
+            var fwd = rot * Vector3.forward;
+
+            PlaySound(e, "Masters/Heracles/LTL-SC");
+            PlaySound(e, "Masters/Heracles/YR-E");
+
+            var dust = SpawnTimed(AbilityVisual.HeraclesDashDustEffect, heracles, -1, null, 1.55f, pos, rot);
+            if (dust != null) { dust.Scale = 1.10f; dust.SetSequence(0); }
+
+            var backPos = pos - fwd * (200f * wc3Meters);
+            backPos.y = WorldScale.GroundY(backPos.x, backPos.z) + HeraclesGroundVfxLift;
+
+            var cf = SpawnTimed(AbilityVisual.HeraclesDashBurstEffect, heracles, -1, null, 1.00f, backPos, rot);
+            if (cf != null) { cf.Scale = 0.80f; cf.SetSequence(0); }
+
+            var wave = SpawnTimed(AbilityVisual.HeraclesDashWaveEffect, heracles, -1, null, 3.00f, backPos, rot);
+            if (wave != null) { wave.Scale = 0.80f; wave.SetSequence(0); }
+
+            var ringPos = pos + Vector3.up * (85f * wc3Meters);
+            var ring = SpawnTimed(AbilityVisual.HeraclesDashRingEffect, heracles, -1, null, 0.65f, ringPos, rot * Quaternion.Euler(90f, 0f, 0f));
+            if (ring != null) { ring.Scale = 1.15f; ring.SetSequence(0); }
+        }
+
+        void SpawnHeraclesChestHit(Unit heracles, int targetId)
+        {
+            Entry victim = (uint)targetId < (uint)entries.Count ? entries[targetId] : null;
+            if (victim != null && !victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf)
+                SpawnWc3ChestEffect(AbilityVisual.HeraclesHitChestEffect, heracles, targetId, victim, 1.20f);
+        }
+
+        void SpawnHeraclesSlamChestHits(Simulation drawnWorld, Unit heracles, HeraclesCharge hc)
+        {
+            if (drawnWorld == null || hc == null) return;
+            float r2 = hc.AoeRadius * hc.AoeRadius;
+            var units = drawnWorld.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || !u.IsTargetable || u.Team == heracles.Team) continue;
+                if (System.Numerics.Vector2.DistanceSquared(u.Position, hc.HitPosition) > r2) continue;
+                SpawnHeraclesChestHit(heracles, u.Id);
+            }
+        }
+
+        void SpawnHeraclesFollowupSlamFx(Entry e, Simulation drawnWorld, Unit heracles, HeraclesCharge hc, Vector3 hitWorld, Quaternion rot)
+        {
+            PlaySound(e, "Masters/Heracles/YR-Hit4");
+            var groundPos = hitWorld + Vector3.up * HeraclesGroundVfxLift;
+            var crack = SpawnTimed(AbilityVisual.HeraclesSlamCrackEffect, heracles, -1, null, 3.55f, groundPos, rot);
+            if (crack != null) { crack.Scale = 2.23f; crack.SetSequence(0); }
+
+            var crater = SpawnTimed(AbilityVisual.HeraclesFollowupCraterEffect, heracles, -1, null, 5.50f, groundPos, rot);
+            if (crater != null) { crater.Scale = 1.55f; crater.SetSequence(0); }
+
+            SpawnHeraclesSlamChestHits(drawnWorld, heracles, hc);
+        }
+
+        void SpawnHeraclesRSlamFx(Entry e, Simulation drawnWorld, Unit heracles, HeraclesCharge hc, Vector3 hitWorld, Quaternion rot)
+        {
+            PlaySound(e, "Masters/Heracles/YR-Hit4");
+            var groundPos = hitWorld + Vector3.up * HeraclesGroundVfxLift;
+            var crack = SpawnTimed(AbilityVisual.HeraclesSlamCrackEffect, heracles, -1, null, 3.55f, groundPos, rot);
+            if (crack != null) { crack.Scale = 2.30f; crack.SetSequence(0); }
+
+            var sandy = SpawnTimed(AbilityVisual.HeraclesSlamSandyCrackEffect, heracles, -1, null, 5.10f, groundPos, rot);
+            if (sandy != null) { sandy.Scale = 1.65f; sandy.SetSequence(0); }
+
+            var crater = SpawnTimed(AbilityVisual.HeraclesFollowupCraterEffect, heracles, -1, null, 5.50f, groundPos, rot);
+            if (crater != null) { crater.Scale = 1.65f; crater.SetSequence(0); }
+
+            SpawnHeraclesSlamChestHits(drawnWorld, heracles, hc);
+        }
+
+        static Quaternion HeraclesFacingRot(System.Numerics.Vector2 facing, Quaternion fallback)
+        {
+            var v = new Vector3(facing.X, 0f, facing.Y);
+            return v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : fallback;
+        }
+
+        bool ShowHeraclesSummon(Entry e, Simulation drawnWorld, Unit heracles, bool localOwned, bool hidden, Unit viewer)
         {
             var mv = EnsureMaster(e);
             var master = drawnWorld.GetUnit(heracles.OwnerUnitId);
             var hc = HeraclesCharge.Of(master);
+            if (hc != null)
+            {
+                if (hc.RoarEvent < mv.SeenHeraclesRoar) mv.SeenHeraclesRoar = hc.RoarEvent;
+                if (hc.ChargeEvent < mv.SeenHeraclesCharge) mv.SeenHeraclesCharge = hc.ChargeEvent;
+                if (hc.GrabEvent < mv.SeenHeraclesGrab) mv.SeenHeraclesGrab = hc.GrabEvent;
+                if (hc.FollowupStartEvent < mv.SeenHeraclesFollowup) mv.SeenHeraclesFollowup = hc.FollowupStartEvent;
+                if (hc.SlamEvent < mv.SeenHeraclesSlam) mv.SeenHeraclesSlam = hc.SlamEvent;
+            }
             if (hc == null || !heracles.IsAlive || hc.Stage == HeraclesStage.None)
             {
                 mv.HeraclesAppearFx?.Destroy(); mv.HeraclesAppearFx = null;
                 mv.HeraclesRoarFx?.Destroy(); mv.HeraclesRoarFx = null;
-                mv.HeraclesChargeFx?.Destroy(); mv.HeraclesChargeFx = null;
                 mv.SeenHeraclesStage = HeraclesStage.None;
+                mv.HeraclesFollowupRingSpawned = false;
+                mv.HeraclesDragDustAccum = 0f;
                 return false;
             }
-            if (hc.RoarEvent < mv.SeenHeraclesRoar) mv.SeenHeraclesRoar = hc.RoarEvent;
-            if (hc.SlamEvent < mv.SeenHeraclesSlam) mv.SeenHeraclesSlam = hc.SlamEvent;
 
             if (hc.Stage == HeraclesStage.Appear)
             {
@@ -528,16 +633,13 @@ namespace Fbt.View
                 {
                     PlaySound(e, Random.Range(0, 2) == 0 ? "Masters/pupugus_rage_1" : "Masters/pupugus_rage_2");
                     PlayFromStart(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale, heracles.TimeScale);
-                    mv.HeraclesRoarFx?.Destroy();
-                    mv.HeraclesRoarFx = VfxPlayer.Play(AbilityVisual.HeraclesRoarEffect, e.Transform.position, e.Transform.rotation);
-                    mv.HeraclesRoarFx?.BindClock(heracles.Id);
                     if (localOwned) FollowCamera.Shake(16f, 0.8f);
                 }
             }
             if (hc.Stage == HeraclesStage.Roar)
             {
-                if (!hidden) mv.HeraclesRoarFx?.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-                else if (mv.HeraclesRoarFx != null) { mv.HeraclesRoarFx.Destroy(); mv.HeraclesRoarFx = null; }
+                SyncLoopEffect(ref mv.HeraclesRoarFx, !hidden, AbilityVisual.HeraclesRoarEffect, heracles.Id,
+                    e.Transform.position, e.Transform.rotation, destroyOnEnd: hidden);
                 Play(e, "spell_four", HeraclesCharge.RoarAnimRate * heracles.TimeScale, heracles.TimeScale);
                 mv.SeenHeraclesStage = hc.Stage;
                 return true;
@@ -549,6 +651,16 @@ namespace Fbt.View
                 mv.HeraclesRoarFx = null;
             }
 
+            if (hc.ChargeEvent > mv.SeenHeraclesCharge)
+            {
+                mv.SeenHeraclesCharge = hc.ChargeEvent;
+                if (!hidden)
+                {
+                    SpawnHeraclesChargeStartFx(e, heracles);
+                    PlayFromStart(e, "spell_two", heracles.TimeScale * (heracles.Dash?.Clock.Scale ?? 1f), heracles.TimeScale);
+                    if (localOwned) FollowCamera.Shake(6f, 0.35f);
+                }
+            }
             if (hc.Stage == HeraclesStage.Charge)
             {
                 Play(e, "spell_two", heracles.TimeScale * (heracles.Dash?.Clock.Scale ?? 1f), heracles.TimeScale);
@@ -556,44 +668,116 @@ namespace Fbt.View
                 return true;
             }
 
-            string slamClip = hc.Carried ? "spell_five" : "spell_three";
-            if (mv.SeenHeraclesStage != hc.Stage && hc.Stage == HeraclesStage.StrikeWindup)
+            if (hc.GrabEvent > mv.SeenHeraclesGrab)
             {
-                PlayFromStart(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale, heracles.TimeScale);
-                if (!hidden && hc.Carried)
+                mv.SeenHeraclesGrab = hc.GrabEvent;
+                mv.HeraclesDragDustAccum = 0f;
+                if (!hidden)
                 {
-                    mv.HeraclesChargeFx?.Destroy();
-                    mv.HeraclesChargeFx = VfxPlayer.Play(AbilityVisual.HeraclesChargeEffect, e.Transform.position, e.Transform.rotation);
-                    mv.HeraclesChargeFx?.BindClock(heracles.Id);
+                    PlaySound(e, "Masters/Heracles/YR-W3");
+                    PlaySound(e, "Items/Strashilka/K-UW-W2ZQ");
+                    SpawnHeraclesChestHit(heracles, hc.GrabbedUnitId);
+                    PlayFromStart(e, "spell_two", heracles.TimeScale, heracles.TimeScale);
                 }
             }
-            if (hc.Stage == HeraclesStage.StrikeWindup && !hidden && mv.HeraclesChargeFx != null)
-                mv.HeraclesChargeFx.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
-            else if (mv.HeraclesChargeFx != null)
+            if (hc.Stage == HeraclesStage.GrabDrag)
             {
-                if (hidden) mv.HeraclesChargeFx.Destroy();
-                else mv.HeraclesChargeFx.Stop();
-                mv.HeraclesChargeFx = null;
+                if (!hidden && hc.StageElapsed <= HeraclesCharge.GrabDragMoveDuration)
+                {
+                    mv.HeraclesDragDustAccum += frameDt * heracles.TimeScale;
+                    if (mv.HeraclesDragDustAccum >= HeraclesDragDustInterval)
+                    {
+                        mv.HeraclesDragDustAccum %= HeraclesDragDustInterval;
+                        Entry victim = hc.GrabOwned && (uint)hc.GrabbedUnitId < (uint)entries.Count ? entries[hc.GrabbedUnitId] : null;
+                        var dustPos = victim != null && victim.Transform != null
+                            ? victim.Transform.position
+                            : e.Transform.position + e.Transform.forward * (HeraclesCharge.GrabCarryOffset * WorldScale.MetersPerUnit);
+                        dustPos.y = WorldScale.GroundY(dustPos.x, dustPos.z);
+                        var dust = SpawnTimed(AbilityVisual.HeraclesDragDustEffect, heracles, -1, null, 2.10f, dustPos,
+                            Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                        if (dust != null) dust.Stop();
+                    }
+                }
+
+                Play(e, "spell_two", heracles.TimeScale, heracles.TimeScale);
+                mv.SeenHeraclesStage = hc.Stage;
+                return true;
             }
+
+            if (hc.FollowupStartEvent > mv.SeenHeraclesFollowup)
+            {
+                mv.SeenHeraclesFollowup = hc.FollowupStartEvent;
+                mv.HeraclesFollowupRingSpawned = false;
+                if (!hidden)
+                {
+                    PlaySound(e, "Masters/Heracles/YR-W3");
+                    PlayFromStart(e, "spell_five", heracles.TimeScale, heracles.TimeScale);
+                }
+            }
+            if (hc.Stage == HeraclesStage.FollowupSlam)
+            {
+                if (!mv.HeraclesFollowupRingSpawned && hc.StageElapsed >= HeraclesCharge.FollowupRingTime)
+                {
+                    mv.HeraclesFollowupRingSpawned = true;
+                    if (!hidden)
+                    {
+                        float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+                        var rot = HeraclesFacingRot(hc.EndFacing, e.Transform.rotation);
+                        var ringPos = e.Transform.position + Vector3.up * (10f * wc3Meters);
+                        var ring = SpawnTimed(AbilityVisual.HeraclesFollowupRingEffect, heracles, -1, null, 0.50f, ringPos, rot);
+                        if (ring != null) { ring.Scale = 4.10f; ring.SetSequence(0); }
+                    }
+                }
+
+                if (hc.SlamEvent > mv.SeenHeraclesSlam)
+                {
+                    mv.SeenHeraclesSlam = hc.SlamEvent;
+                    if (!hidden)
+                    {
+                        var hitWorld = GroundedSimToWorld(hc.HitPosition);
+                        var rot = HeraclesFacingRot(hc.EndFacing, e.Transform.rotation);
+                        SpawnHeraclesFollowupSlamFx(e, drawnWorld, heracles, hc, hitWorld, rot);
+                        if (localOwned || (viewer != null && hc.GrabbedUnitId == viewer.Id))
+                            FollowCamera.Shake(24f, 0.55f);
+                    }
+                }
+
+                float ewRate = hc.StageElapsed >= HeraclesCharge.FollowupSlamTime
+                    ? HeraclesCharge.GrabHitstopRate
+                    : hc.StageElapsed >= HeraclesCharge.FollowupFreezeStart && hc.StageElapsed < HeraclesCharge.FollowupFreezeEnd
+                        ? HeraclesCharge.FollowupFreezeRate
+                        : 1.0f;
+                float ewSpeed = ewRate * heracles.TimeScale;
+                if (e.Animation != null && e.Animation["spell_five"] != null)
+                {
+                    if (e.Clip != "spell_five") Play(e, "spell_five", ewSpeed, heracles.TimeScale);
+                    e.Animation["spell_five"].speed = ewSpeed;
+                }
+                mv.SeenHeraclesStage = hc.Stage;
+                return true;
+            }
+
+            const string plainSlamClip = "spell_three";
+            if (mv.SeenHeraclesStage != hc.Stage && hc.Stage == HeraclesStage.StrikeWindup)
+                PlayFromStart(e, plainSlamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale, heracles.TimeScale);
 
             if (hc.SlamEvent > mv.SeenHeraclesSlam)
             {
                 mv.SeenHeraclesSlam = hc.SlamEvent;
                 if (!hidden)
                 {
-                    PlaySound(e, "Masters/pupugus_hit");
-                    var hitWorld = !hc.Carried && mv.HandHit != null
-                        ? new Vector3(mv.HandHit.position.x, WorldScale.GroundY(mv.HandHit.position.x, mv.HandHit.position.z), mv.HandHit.position.z)
-                        : WorldScale.ToWorld(hc.HitPosition);
-                    SpawnTimed(AbilityVisual.HeraclesHitEffect, heracles, -1, null, 2f, hitWorld, Quaternion.identity);
-                    if (localOwned) FollowCamera.Shake(22f, 0.45f);
+                    var hitWorld = GroundedSimToWorld(hc.HitPosition);
+                    var rot = HeraclesFacingRot(hc.EndFacing, e.Transform.rotation);
+                    SpawnHeraclesRSlamFx(e, drawnWorld, heracles, hc, hitWorld, rot);
+                    if (localOwned) FollowCamera.Shake(20f, 0.50f);
                 }
             }
 
-            if (e.Animation != null && e.Animation[slamClip] != null)
+            float plainSpeed = (hc.Stage == HeraclesStage.Linger ? HeraclesCharge.GrabHitstopRate : HeraclesCharge.StrikeAnimRate) * heracles.TimeScale;
+            if (e.Animation != null && e.Animation[plainSlamClip] != null)
             {
-                if (e.Clip != slamClip) Play(e, slamClip, HeraclesCharge.StrikeAnimRate * heracles.TimeScale, heracles.TimeScale);
-                e.Animation[slamClip].speed = HeraclesCharge.StrikeAnimRate * heracles.TimeScale;
+                if (e.Clip != plainSlamClip) Play(e, plainSlamClip, plainSpeed, heracles.TimeScale);
+                e.Animation[plainSlamClip].speed = plainSpeed;
             }
             mv.SeenHeraclesStage = hc.Stage;
             return true;

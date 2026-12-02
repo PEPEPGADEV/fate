@@ -194,6 +194,7 @@ namespace Fbt.View
             HideTooltip();
             if (playerInput != null) playerInput.HoveredSlot = -1;
             loadout = newLoadout;
+            shownDisorientKeySig = int.MinValue;
             abilities.Clear();
             slots.Clear();
             comboSlot = null;

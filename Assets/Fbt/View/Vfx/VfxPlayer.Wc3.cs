@@ -59,7 +59,7 @@ namespace Fbt.View
 
         readonly Dictionary<MdxDefinition, Stack<MdxInstance>> mdxPool = new Dictionary<MdxDefinition, Stack<MdxInstance>>();
         readonly HashSet<MdxDefinition> precachedMdxDefs = new HashSet<MdxDefinition>();
-        readonly Dictionary<(byte, uint, bool), Material> wc3Materials = new Dictionary<(byte, uint, bool), Material>();
+        readonly Dictionary<(byte, uint), Material> wc3Materials = new Dictionary<(byte, uint), Material>();
         readonly List<Wc3DrawCommand> wc3Draws = new List<Wc3DrawCommand>(16);
         readonly List<(Wc3DrawCommand cmd, int index)> wc3SortedDraws = new List<(Wc3DrawCommand, int)>(16);
         readonly List<BladeRibbon> bladeRibbons = new List<BladeRibbon>(4);
@@ -212,7 +212,7 @@ namespace Fbt.View
                     wc3Draws.Clear();
                     mdx.Fill(in dummyView, 1f, ref wc3PrewarmVertices, ref vCount, wc3Draws);
                     for (int i = 0; i < wc3Draws.Count; i++)
-                        MaterialForWc3(wc3Draws[i].FilterMode, wc3Draws[i].Shading, wc3Draws[i].FadeOpaque);
+                        MaterialForWc3(wc3Draws[i].FilterMode, wc3Draws[i].Shading);
                     wc3Draws.Clear();
                 }
                 mdx.Reset(seed++);
@@ -282,7 +282,7 @@ namespace Fbt.View
             bool needsSort = false;
             for (int i = 1; i < cmdCount; i++)
             {
-                if (wc3Draws[i].PriorityPlane < wc3Draws[i - 1].PriorityPlane)
+                if (Wc3DrawCommand.CompareSortOrder(wc3Draws[i - 1], i - 1, wc3Draws[i], i) > 0)
                 {
                     needsSort = true;
                     break;
@@ -292,11 +292,7 @@ namespace Fbt.View
             {
                 wc3SortedDraws.Clear();
                 for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((wc3Draws[i], i));
-                wc3SortedDraws.Sort((a, b) =>
-                {
-                    int c = a.cmd.PriorityPlane.CompareTo(b.cmd.PriorityPlane);
-                    return c != 0 ? c : a.index.CompareTo(b.index);
-                });
+                wc3SortedDraws.Sort((a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index));
                 for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3SortedDraws[i].cmd);
             }
             else
@@ -319,7 +315,7 @@ namespace Fbt.View
                 if (tex == null) return;
             }
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
-            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, cmd.FadeOpaque);
+            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading);
             var block = GetOrCreateWc3Block(batch, tex, wrapMode);
             if (batch.Draws.Count > 0)
             {
@@ -374,11 +370,10 @@ namespace Fbt.View
             }
         }
 
-        Material MaterialForWc3(MdxFilterMode filterMode, MdxShadingFlags shading, bool fadeOpaque = false)
+        Material MaterialForWc3(MdxFilterMode filterMode, MdxShadingFlags shading)
         {
             var masked = shading & RelevantWc3Shading;
-            bool effectiveFade = fadeOpaque && (filterMode == MdxFilterMode.None || filterMode == MdxFilterMode.Transparent || filterMode == MdxFilterMode.AlphaKey);
-            var key = ((byte)filterMode, (uint)masked, effectiveFade);
+            var key = ((byte)filterMode, (uint)masked);
             if (wc3Materials.TryGetValue(key, out var m) && m != null) return m;
 
             BlendMode src, dst;
@@ -388,11 +383,10 @@ namespace Fbt.View
             switch (filterMode)
             {
                 case MdxFilterMode.None:
-                    if (effectiveFade) { src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = 0; ignoreTexAlpha = 1f; }
-                    else { src = BlendMode.One; dst = BlendMode.Zero; zWrite = 1; }
+                    src = BlendMode.One; dst = BlendMode.Zero; zWrite = 1;
                     break;
                 case MdxFilterMode.Transparent:
-                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = effectiveFade ? 0 : 1; alphaClip = 0.75f;
+                    src = BlendMode.One; dst = BlendMode.Zero; zWrite = 1; alphaClip = 0.75f;
                     break;
                 case MdxFilterMode.Blend:
                     src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha;
@@ -408,7 +402,7 @@ namespace Fbt.View
                     src = BlendMode.DstColor; dst = BlendMode.SrcColor; ignoreTexAlpha = 1f;
                     break;
                 case MdxFilterMode.AlphaKey:
-                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = effectiveFade ? 0 : 1; alphaClip = 0.83f;
+                    src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha; zWrite = 1; alphaClip = 0.75f;
                     break;
                 default:
                     src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha;
@@ -419,7 +413,7 @@ namespace Fbt.View
             int cull = (masked & MdxShadingFlags.TwoSided) != 0 ? 0 : 2;
             float unshaded = (masked & MdxShadingFlags.Unshaded) != 0 ? 1f : 0f;
 
-            m = new Material(wc3Shader) { name = $"VFX wc3 {filterMode} {(uint)masked}{(effectiveFade ? " fade" : "")}" };
+            m = new Material(wc3Shader) { name = $"VFX wc3 {filterMode} {(uint)masked}" };
             m.SetFloat("_SrcBlend", (float)src);
             m.SetFloat("_DstBlend", (float)dst);
             m.SetFloat("_ZWrite", zWrite);

@@ -507,7 +507,7 @@ namespace Fbt.Core.Tests
         {
             var q90 = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 0.5f);
 
-            // 1. Child pivot (20, 0, 0) with DontInheritRotation orbits around rotated parent to (0, 20, 0) without rotating its quad.
+            // 1. Child pivot (20, 0, 0) with DontInheritRotation (0x4) orbits around rotated parent to (0, 20, 0) without rotating its quad.
             var b = new MdxBuilder();
             b.AddVers(800);
             b.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
@@ -515,7 +515,7 @@ namespace Fbt.Core.Tests
             b.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
             b.AddQuadGeoset(0, 1, 5f, center: new Vector3(20f, 0f, 0f));
             b.AddBoneFull(0, -1, "parent", 256u, rotKeys: new[] { (0, q90) });
-            b.AddBoneFull(1, 0, "child", 256u | 2u); // DontInheritRotation
+            b.AddBoneFull(1, 0, "child", 256u | 4u); // DontInheritRotation
             b.AddPivots(Vector3.Zero, new Vector3(20f, 0f, 0f));
 
             var inst = new MdxInstance(MdxDefinition.Parse("orbit.mdx", b.Build()), seed: 1);
@@ -528,7 +528,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(15f, verts[0].Position.Y, 1e-3f); // 20 - 5
             Assert.AreEqual(5f, verts[0].Position.Z, 1e-3f);
 
-            // 2. Parent with negative scale (-2, 2, 2) + 90 deg Z: child with DontInheritScaling strips scale cleanly.
+            // 2. Parent with negative scale (-2, 2, 2) + 90 deg Z: child with DontInheritScaling (0x2) strips scale cleanly.
             var bNeg = new MdxBuilder();
             bNeg.AddVers(800);
             bNeg.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
@@ -536,7 +536,7 @@ namespace Fbt.Core.Tests
             bNeg.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
             bNeg.AddQuadGeoset(0, 1, 10f);
             bNeg.AddBoneFull(0, -1, "neg_parent", 256u, rotKeys: new[] { (0, q90) }, scaleKeys: new[] { (0, new Vector3(-2f, 2f, 2f)) });
-            bNeg.AddBoneFull(1, 0, "no_scale_child", 256u | 4u); // DontInheritScaling
+            bNeg.AddBoneFull(1, 0, "no_scale_child", 256u | 2u); // DontInheritScaling
             bNeg.AddPivots(Vector3.Zero, Vector3.Zero);
 
             var negInst = new MdxInstance(MdxDefinition.Parse("neg_no_scale.mdx", bNeg.Build()), seed: 1);
@@ -551,7 +551,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void FilterModeNone_SetsFadeOpaque_AndStaticAlphaFallback_AndInverseTransposeNormals()
+        public void FilterModeNone_StaysOpaqueAboveZeroAlpha_HidesWhenZero_AndInverseTransposeNormals()
         {
             var b = new MdxBuilder();
             b.AddVers(800);
@@ -561,18 +561,18 @@ namespace Fbt.Core.Tests
             b.AddTexs((0, "Textures\\Solid.blp", MdxTextureFlags.None));
             b.AddSingleLayerMaterial(MdxFilterMode.None, MdxShadingFlags.None, 0, -1, 1f);
             b.AddQuadGeoset(0, 0, 10f, new Vector3(0.70710678f, 0.70710678f, 0f));
-            // Static GEOA alpha = 0.4, KGAO key only in Death [2000..3000] -> Stand must fall back to 0.4 (not 1.0)!
-            b.AddGeosetAnim(0, 0.4f, 0, Vector3.One, alphaLineType: 1, alphaKeys: new[] { (2000, 1f, 0f, 0f) });
+            // Static GEOA alpha = 0.4, KGAO key = 0 only in Death [2000..3000] -> Stand stays opaque, Death hides batch.
+            b.AddGeosetAnim(0, 0.4f, 0, Vector3.One, alphaLineType: 1, alphaKeys: new[] { (2000, 0f, 0f, 0f) });
             b.AddBoneFull(0, -1, "scaled", 256u, scaleKeys: new[] { (0, new Vector3(4f, 1f, 1f)) });
             b.AddPivots(Vector3.Zero);
 
-            var inst = new MdxInstance(MdxDefinition.Parse("none_fade.mdx", b.Build()), seed: 1);
+            var inst = new MdxInstance(MdxDefinition.Parse("none_opaque.mdx", b.Build()), seed: 1);
             inst.Step(0.1f);
             Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
             inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
             Assert.AreEqual(1, draws.Count);
             Assert.AreEqual(MdxFilterMode.None, draws[0].FilterMode);
-            Assert.IsTrue(draws[0].FadeOpaque);
+            Assert.IsTrue(draws[0].IsOpaque);
             Assert.AreEqual(0.4f, verts[0].Color.W, 1e-3f);
 
             // Non-uniform scale (4, 1, 1) inverse-transpose maps normal (1,1,0)/sqrt2 -> normalize(0.25, 1, 0).
@@ -580,13 +580,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(expectedNrm.X, verts[0].Normal.X, 1e-3f);
             Assert.AreEqual(expectedNrm.Y, verts[0].Normal.Y, 1e-3f);
 
-            // In Death, KGAO = 1.0 -> FadeOpaque turns false.
+            // In Death, KGAO = 0.0 -> batch is skipped cleanly.
             inst.EndCap();
             inst.Step(0.05f);
             vCount = 0; draws.Clear();
             inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
-            Assert.IsFalse(draws[0].FadeOpaque);
-            Assert.AreEqual(1f, verts[0].Color.W, 1e-3f);
+            Assert.AreEqual(0, draws.Count);
         }
 
         [Test]
@@ -683,7 +682,7 @@ namespace Fbt.Core.Tests
             sole.Fill(1f, ref verts, ref vCount, draws);
             Assert.Greater(vCount, 0);
             Assert.AreEqual(1f, verts[0].Uv.X, 1e-3f);
-            Assert.AreEqual(0f, verts[0].Color.W, 1e-4f);
+            Assert.AreEqual(0.6f, verts[0].Color.W, 1e-4f);
             Assert.Greater(verts[0].Position.X, 0f);
             Assert.Less(verts[0].Position.X, 3f);
 
@@ -737,6 +736,73 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, draws.Count);
             Assert.AreEqual(MdxFilterMode.Modulate, draws[0].FilterMode);
             Assert.AreEqual(1f, verts[0].Color.W, 1e-4f);
+        }
+
+        [Test]
+        public void Wc3Spec_BillboardedLockX_Kp2vDontInterp_TailBillboarding_AndOpaqueFirstSortOrder()
+        {
+            // 1. BillboardedLockX (0x10): XZ-plane beam rotated +90 deg Z (North +Y) rotates around +X to face top-down camera (full 20u X span).
+            var bLockX = new MdxBuilder();
+            bLockX.AddVers(800);
+            bLockX.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bLockX.AddTexs((0, "Textures\\Bolt.blp", MdxTextureFlags.None));
+            bLockX.AddSingleLayerMaterial(MdxFilterMode.AddAlpha, MdxShadingFlags.Unshaded | MdxShadingFlags.TwoSided, 0, -1, 1f);
+            bLockX.AddXzQuadGeoset(0, 0, halfLenX: 50f, halfHeightZ: 10f);
+            bLockX.AddBone(0, -1, "lock_x", 256u | 16u); // Bone | BillboardedLockX
+            bLockX.AddPivots(Vector3.Zero);
+
+            var lockInst = new MdxInstance(MdxDefinition.Parse("lock_x.mdx", bLockX.Build()), seed: 1);
+            var northCp = new ControlPoint { Position = Vector3.Zero, Forward = Vector3.UnitY, Left = -Vector3.UnitX, Up = Vector3.UnitZ };
+            lockInst.SetTransform(in northCp);
+            lockInst.Step(0.05f);
+            // Pitched top-down camera looking North+Down: Forward = (0, +0.6, -0.8), Right = (+1, 0, 0), Up = (0, +0.8, +0.6).
+            var topDownCam = Wc3MdxTests.MakeCamera(new Vector3(0f, -600f, 800f), new Vector3(0f, 0.6f, -0.8f), Vector3.UnitX, new Vector3(0f, 0.8f, 0.6f));
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            lockInst.Fill(in topDownCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(6, vCount);
+            float minX = float.MaxValue, maxX = float.MinValue;
+            for (int i = 0; i < 6; i++)
+            {
+                if (verts[i].Position.X < minX) minX = verts[i].Position.X;
+                if (verts[i].Position.X > maxX) maxX = verts[i].Position.X;
+                Assert.AreEqual(1f, verts[i].Normal.Z, 1e-3f);
+            }
+            Assert.AreEqual(20f, maxX - minX, 1e-2f, "BillboardedLockX beam pointing North must rotate flat to face top-down camera");
+
+            // 2. KP2V stored with LineType=Linear(1) (0->0, 100->1) is forced to DontInterp (0 particles before 100ms, active after 100ms)
+            //    and XYQuad + EmitsTail still camera-billboards vertical +Z streaks around velocity.
+            var bVis = new MdxBuilder();
+            bVis.AddVers(800);
+            bVis.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bVis.AddTexs((0, "Textures\\Spark.blp", MdxTextureFlags.None));
+            bVis.AddPre2Full(0, parentId: -1, flags: 4096u | 1048576u, lifeSpan: 1f, squirt: false, filterMode: 1, textureId: 0,
+                speed: 100f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (10f, 10f, 10f),
+                lifeUvAnim: (0, 0, 1), rateKeys: null, headOrTail: 1, tailLength: 0.5f,
+                visKeys: new[] { (0, 0f), (100, 1f) }, visLineType: 1, emissionRate: 100f);
+            bVis.AddPivots(Vector3.Zero);
+
+            var visInst = new MdxInstance(MdxDefinition.Parse("kp2v_step.mdx", bVis.Build()), seed: 3);
+            visInst.Step(0.05f); // Frame 50ms < 100ms: step visibility must remain 0!
+            Assert.AreEqual(0, visInst.LiveParticleCount, "KP2V must use DontInterp step evaluation");
+            visInst.Step(0.07f); // Frame 120ms >= 100ms: emits vertical +Z tail particles
+            Assert.Greater(visInst.LiveParticleCount, 0);
+            vCount = 0; draws.Clear();
+            visInst.Fill(in topDownCam, 1f, ref verts, ref vCount, draws);
+            Assert.GreaterOrEqual(vCount, 6);
+            // Vertical +Z tail viewed from South (toCam along -Y/+Z) spans world X = [-10, +10] and Z != 0.
+            Assert.AreEqual(20f, MathF.Abs(verts[0].Position.X - verts[2].Position.X), 1e-2f);
+            Assert.Greater(MathF.Abs(verts[0].Position.Z - verts[1].Position.Z), 20f);
+
+            // 3. Draw sorting: Opaque (None/Transparent) always precedes Translucent regardless of PriorityPlane;
+            //    within equal PriorityPlane, Geoset Blend precedes Geoset AddAlpha, which precedes Emitters.
+            var emitterLowPrio = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = true, PriorityPlane = 0 };
+            var opaqueHighPrio = new Wc3DrawCommand { FilterMode = MdxFilterMode.None, IsEmitter = false, PriorityPlane = 5 };
+            var geoAddAlpha = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = false, PriorityPlane = 0 };
+            var geoBlend = new Wc3DrawCommand { FilterMode = MdxFilterMode.Blend, IsEmitter = false, PriorityPlane = 0 };
+
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in opaqueHighPrio, 3, in emitterLowPrio, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoBlend, 2, in geoAddAlpha, 1), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoAddAlpha, 1, in emitterLowPrio, 0), 0);
         }
     }
 }

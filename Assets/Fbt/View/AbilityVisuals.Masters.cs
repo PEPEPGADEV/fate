@@ -25,8 +25,18 @@ namespace Fbt.View
         public const string IlyaCompleteEffect = "particles/units/heroes/hero_obsidian_destroyer/obsidian_destroyer_loadout.vpcf";
         public const string HeraclesAppearEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_fire_appereance.vpcf";
         public const string HeraclesRoarEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_roar.vpcf";
-        public const string HeraclesChargeEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_ground_charge.vpcf";
-        public const string HeraclesHitEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_hit.vpcf";
+
+        // WC3 Heracles E (Trig_YR_E / Trig_YR_E_Duang) -> E-W (Trig_YR_W2_Duang) effects.
+        public const string HeraclesDashDustEffect = "war3mapimported/dustwindfaster3.mdx";
+        public const string HeraclesDashBurstEffect = "war3mapimported/cf.mdx";
+        public const string HeraclesDashWaveEffect = "war3mapimported/chongfeng2.mdx";
+        public const string HeraclesDashRingEffect = "war3mapimported/white-qiquan.mdx";
+        public const string HeraclesDragDustEffect = "abilities/weapons/ancientprotectormissile/ancientprotectormissile.mdx";
+        public const string HeraclesHitChestEffect = "war3mapimported/qqqqq.mdx";
+        public const string HeraclesSlamCrackEffect = "war3mapimported/fbt-dilie2.mdx";
+        public const string HeraclesSlamSandyCrackEffect = "war3mapimported/chushou_by_wood_effect_earth_sandycrack_2.mdx";
+        public const string HeraclesFollowupRingEffect = "war3mapimported/sprint_cast_base.mdx";
+        public const string HeraclesFollowupCraterEffect = "war3mapimported/fbt-dilie3.mdx";
 
         public const string LenDashEffect = "particles/main/masters/len/len_f/len_dash.vpcf";
         public const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf";
@@ -152,8 +162,8 @@ namespace Fbt.View
             RejectReason = (_, _, _, active) => active is HeraclesCharge hc && hc.Stage != HeraclesStage.None ? "УЖЕ АКТИВНО" : null,
             DescribeWithUnit = (a, _) => a is HeraclesCharge h
                 ? $"Призывает неуязвимого Геракла (1 печать, КД {h.Cooldown:0} с): {h.PulseCount} импульсов рёва по {h.PulseStrMultiplier:0.#} × СИЛ в радиусе {h.PulseRadius:0}, " +
-                  $"затем рывок LVL {h.CombatLevel} до {h.MaxDistance:0} с захватом первого врага и сокрушающий удар в радиусе {h.AoeRadius:0} на {h.StrMultiplier:0.#} × СИЛ " +
-                  $"(+{h.GrabBonusStrMultiplier:0.#} × СИЛ захваченному и стан {h.GrabStunDuration:0.#} с при захвате)."
+                  $"затем рывок LVL {h.CombatLevel} до {h.MaxDistance:0}. При захвате протаскивает врага и обрушивает сокрушающий удар на {h.StrMultiplier:0.#} × СИЛ в радиусе {h.AoeRadius:0} " +
+                  $"(+{h.GrabBonusStrMultiplier:0.#} × СИЛ захваченному и оглушение {h.GrabStunDuration:0.#} с); при промахе — удар по земле на {h.StrMultiplier:0.#} × СИЛ."
                 : null,
         };
 

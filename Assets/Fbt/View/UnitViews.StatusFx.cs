@@ -533,6 +533,7 @@ namespace Fbt.View
             VfxPlayer.ClearBoundEffects();
             smoothing.Clear();
             FollowCamera.ClearShake();
+            FollowCamera.ClearDisorient();
             foreach (var source in lightningPool) if (source != null) source.Stop();
             foreach (var v in ownProjectiles.Values) v.Effect?.Destroy();
             foreach (var v in remoteProjectiles.Values) v.Effect?.Destroy();

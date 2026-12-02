@@ -5,14 +5,19 @@
 		"CombatLevel"				"1"
 		"AbilityValues"
 		{
-			"custom_cast_time"		"1.0"
+			"custom_cast_time"		"0.8"
 			"custom_cooldown"		"6.0"
 			"dash_distance"			"750"
 			"dash_speed"			"2500"
 			"hit_radius"			"120"
 			"collision_radius"		"100"
+			"hit_overshoot"			"200"
 			"damage_multiplier"		"2.5"
 			"recast_window"			"3.0"
+			"vision_around_min"		"450"
+			"vision_forward_max"	"3600"
+			"vision_cone_half_angle"	"26"
+			"vision_cone_feather_angle"	"14"
 		}
 	}
 
@@ -27,7 +32,7 @@
 			"backdash_speed"		"3000"
 			"arrive_offset"			"100"
 			"damage_multiplier"		"1.8"
-			"stun_duration"			"0.45"
+			"stun_duration"			"0.65"
 		}
 	}
 
@@ -37,6 +42,16 @@
 		{
 			"stand_delay"			"0.5"
 			"heal_per_second"		"50"
+			"shred_stat_per_tick"	"1"
+			"shred_mr_percent_per_tick" "0.5"
+			"shred_duration"		"10.0"
+			"shred_max_stacks"		"50"
+			"red_blink_charges"		"2"
+			"red_blink_range"		"500"
+			"red2_meditation_cd_per_second" "0.5"
+			"red2_shred_stat_per_tick" "1.5"
+			"red2_shred_mr_percent_per_tick" "1.0"
+			"red2_multi_hit_ticks"	"3"
 		}
 	}
 
@@ -47,12 +62,27 @@
 		{
 			"custom_cast_time"		"0.2"
 			"custom_cooldown"		"5.0"
-			"cast_range"			"250"
-			"leash_range"			"350"
+			"cast_range"			"175"
+			"leash_range"			"550"
 			"damage_multiplier"		"2.8"
 			"stun_duration"			"0.35"
 			"knockback_distance"	"350"
 			"knockback_duration"	"0.25"
+			"wall_stun_duration"	"1.25"
+			"wall_damage_multiplier" "2.0"
+			"flurry_strikes"		"3"
+			"flurry_strike_windup"	"0.10"
+			"flurry_strike_interval" "0.175"
+			"flurry_strike_damage_multiplier" "0.85"
+			"flurry_strike_knockback_distance" "60"
+			"flurry_strike_knockback_duration" "0.08"
+			"flurry_strike_stun_duration" "0.28"
+			"flurry_finisher_windup" "0.20"
+			"flurry_finisher_damage_multiplier" "2.2"
+			"flurry_finisher_knockback_distance" "550"
+			"flurry_finisher_knockback_duration" "0.28"
+			"flurry_finisher_stun_duration" "0.65"
+			"flurry_leash_range"	"450"
 		}
 	}
 
@@ -66,7 +96,7 @@
 			"dash_distance"			"550"
 			"dash_speed"			"2200"
 			"hit_radius"			"120"
-			"hit_forward_radius"	"80"
+			"hit_forward_radius"	"120"
 			"collision_radius"		"100"
 			"damage_multiplier"		"2.2"
 			"knockback_distance"	"350"
@@ -83,7 +113,7 @@
 		{
 			"custom_cast_time"		"0.5"
 			"custom_cooldown"		"35.0"
-			"cast_range"			"200"
+			"cast_range"			"175"
 			"leash_range"			"400"
 			"teleport_offset"		"140"
 			"strikes_per_phase"		"3"
@@ -93,6 +123,12 @@
 			"strike_knockback_distance" "60"
 			"strike_knockback_duration" "0.08"
 			"strike_stun_duration"	"0.28"
+			"disorient_duration"	"2.5"
+			"disorient_step_degrees" "85"
+			"disorient_min_offset"	"70"
+			"glasses_range"			"1100"
+			"glasses_speed"			"1650"
+			"glasses_radius"		"95"
 		}
 	}
 
@@ -118,6 +154,25 @@
 			"tornado_push_speed"	"640"
 			"tornado_damage_multiplier" "4.0"
 			"tornado_stun_duration"	"0.35"
+		}
+	}
+
+	"li_shuwen_combo"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"2.5"
+			"custom_cooldown"		"120.0"
+			"dash_distance"			"1800"
+			"dash_speed"			"6000"
+			"hit_radius"			"140"
+			"collision_radius"		"120"
+			"damage_multiplier"		"14.0"
+			"stun_duration"			"1.5"
+			"knockback_distance"	"1400"
+			"knockback_duration"	"0.45"
+			"aim_lock_before_launch" "0.25"
 		}
 	}
 }

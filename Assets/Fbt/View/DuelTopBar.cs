@@ -336,15 +336,16 @@ namespace Fbt.View
             root.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
+                if (net != null && net.CanPreview && net.SelectTestHero(card.UnitId))
+                {
+                    e.StopPropagation();
+                    playerInput?.OnControlledHeroSwitched();
+                    return;
+                }
                 if (playerInput != null)
                 {
                     e.StopPropagation();
                     playerInput.InspectUnit(card.UnitId);
-                }
-                else if (net != null && net.CanPreview)
-                {
-                    e.StopPropagation();
-                    net.SelectTestHero(card.UnitId);
                 }
             });
 

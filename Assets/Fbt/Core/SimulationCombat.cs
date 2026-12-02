@@ -18,13 +18,13 @@ namespace Fbt.Core
                 target.modifiers.RemoveAt(i);
                 m.OnDispelled(this, target);
             }
-            if (debuffs && strong)
+            if (debuffs)
             {
                 for (int i = 0; i < units.Count; i++)
                 {
                     if (units[i].Team == target.Team) continue;
                     for (int a = 0; a < units[i].abilities.Count; a++)
-                        units[i].abilities[a].OnEnemyStrongDispelled(target);
+                        units[i].abilities[a].OnEnemyDispelled(units[i], target, strong);
                 }
             }
         }
@@ -53,7 +53,8 @@ namespace Fbt.Core
             return target.Health - before;
         }
 
-        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null)
+        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f,
+            bool isDirect = true, Ability source = null, bool passThroughTerrain = false)
         {
             if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target)) return;
@@ -62,7 +63,12 @@ namespace Fbt.Core
             float safeDist = distance > 0f ? distance : 0f;
             float safeHeight = height > 0f ? height : 0f;
             int sourceIdx = source != null && caster != null ? caster.abilities.IndexOf(source) : -1;
-            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration, caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx);
+            byte startZone = 0;
+            ushort startComp = 0;
+            if (passThroughTerrain && Nav != null && Nav.IsLoaded)
+                Nav.ResolveZoneAndComponent(target.Position, out startZone, out startComp);
+            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration,
+                caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp);
         }
 
         bool IsKnockbackBlocked(Unit target)

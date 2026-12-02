@@ -207,7 +207,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(hCharge, sim.ActiveForm(ilya, 0));
 
             var victim = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 300f);
-            var collateral = sim.Spawn(1, new Vector2(850f, 150f), 4000f, 300f);
+            var collateral = sim.Spawn(1, new Vector2(1150f, 150f), 4000f, 300f);
 
             Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
             Assert.AreEqual(9, ilya.MasterMana, "Heracles Q costs 1 mana even when Empowered");
@@ -224,19 +224,131 @@ namespace Fbt.Core.Tests
             Assert.Less(victim.Health, 4000f, "Roar pulses damaged nearby enemy");
             Assert.AreEqual(HeraclesStage.Charge, hCharge.Stage);
 
-            // Charge grabs victim and carries 120 ahead to destination (~800), then 0.75/0.9s windup -> 500 AoE slam.
-            Run(0.5);
+            // Charge grabs victim into 0.50s WC3 E GrabDrag -> directly into E-W FollowupSlam (slam at 0.80s).
+            Run(0.3);
             Assert.IsTrue(hCharge.Carried);
+            Assert.AreEqual(HeraclesStage.GrabDrag, hCharge.Stage);
             float hpBeforeSlam = victim.Health;
-            Run(1.0);
-            Assert.Greater(hCharge.SlamEvent, 0);
-            Assert.AreEqual(hpBeforeSlam - 60f * 5f, victim.Health, 0.5f, "Grabbed victim took (3 + 2) * STR slam");
-            Assert.AreEqual(4000f - 60f * 3f, collateral.Health, 0.5f, "Collateral enemy in 500 AoE took 3 * STR slam");
+
+            Run(0.4);
+            Assert.AreEqual(HeraclesStage.FollowupSlam, hCharge.Stage, "Transitioned directly from drag to E-W slam");
+            Assert.Greater(hCharge.FollowupStartEvent, 0);
+            Assert.AreEqual(hpBeforeSlam, victim.Health, 0.01f, "No primary slam damage during drag");
             Assert.IsTrue(victim.IsStunned);
 
-            Run(1.2);
+            Run(0.8);
+            Assert.Greater(hCharge.SlamEvent, 0, "E-W slam landed");
+            Assert.AreEqual(hpBeforeSlam - 60f * 5f, victim.Health, 0.5f, "E-W slam dealt full (3 + 2) * STR to grabbed victim");
+            Assert.AreEqual(4000f - 60f * 3f, collateral.Health, 0.5f, "Collateral enemy in 500 AoE took full 3 * STR");
+            Assert.IsTrue(victim.IsStunned);
+
+            Run(0.8);
             Assert.AreEqual(HeraclesStage.None, hCharge.Stage);
-            Assert.IsFalse(heracles.IsAlive, "Heracles despawned after linger");
+            Assert.IsFalse(heracles.IsAlive, "Heracles despawned after E-W followup");
+        }
+
+        [Test]
+        public void IlyasvielUpgradedQ_EscapedVictimSkipsGlobalSlamAndFollowup_AndParriedChargeDoesNotGrabAlly()
+        {
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
+            var (enemy, enemyMaster) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 220f);
+            IkkiD.Of(enemy).Radius = 0f;
+            hero.BaseStrength = 60f;
+            ilya.MasterUpgraded = true;
+            enemyMaster.MasterEmpowered = true; // Long-range Seal W escape
+
+            var hCharge = HeraclesCharge.Of(ilya);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.35);
+            Assert.AreEqual(HeraclesStage.GrabDrag, hCharge.Stage);
+            Assert.IsTrue(hCharge.GrabOwned);
+
+            // Victim blinks far away via Seal W mid-drag: must NOT eat global 1st slam or global 1.5s followup stun.
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(1, new Vector2(3000f, 1500f)).WithMaster()));
+            Assert.IsFalse(hCharge.GrabOwned);
+            float hpAfterEscape = enemy.Health;
+
+            Run(1.1);
+            Assert.AreEqual(hpAfterEscape, enemy.Health, 0.01f, "Escaped victim must not take 1st slam damage across the map");
+            Assert.IsFalse(enemy.IsStunned, "Escaped victim must not eat global followup entry stun");
+            Assert.AreEqual(HeraclesStage.None, hCharge.Stage, "Heracles despawns when grabbed victim escaped out of range");
+
+            // Parried charge must not grab Ilyasviel's own hero.
+            ClearCooldowns();
+            var parrier = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(parrier).Radius = 0f;
+            Assert.IsTrue(sim.Apply(parrier, Order.Cast(4, Vector2.Zero))); // Ikki F -> CombatBoost (+1 LVL)
+            Run(IkkiF.StanceTime + 0.05);
+            sim.ApplyModifier<IlyasvielBlessingModifier>(parrier, enemyMaster, 10f); // +1 LVL -> LVL 3 parry
+            Simulation.Face(parrier, -Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Run(hCharge.HoldTime + HeraclesCharge.RoarTime - 0.05);
+            Assert.IsTrue(sim.Apply(parrier, Order.Cast(1, Vector2.Zero))); // LVL 3 parry
+            Run(0.4);
+            Assert.AreNotEqual(hero.Id, hCharge.GrabbedUnitId, "Parried Heracles must never grab its own hero");
+            Assert.IsFalse(hero.IsStunned, "Parried Heracles must never stun its own hero");
+        }
+
+        [Test]
+        public void IlyasvielUpgradedQ_WallDragKeepsCarrySeparation_AndFollowupDoesNotTeleport()
+        {
+            // 32x16 grid @ 64u cells (0..2048 x 0..1024) with a solid vertical building wall at x >= 1152 (cols >= 18).
+            const int w = 32, h = 16;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[(w * 2) * (h * 2)];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                if (c < 18) { flags[idx] = MapNavGrid.NavWalkable; zones[idx] = MapNavGrid.ZoneArena; }
+                else { flags[idx] = 0; zones[idx] = MapNavGrid.ZoneOutside; }
+            }
+            sim.Nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, heights);
+
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel, team: 0, x: 400f);
+            hero.Position = new Vector2(400f, 512f);
+            ilya.Position = hero.Position;
+            ilya.MasterUpgraded = true;
+            var victim = sim.Spawn(1, new Vector2(820f, 512f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(victim).Radius = 0f;
+
+            var hCharge = HeraclesCharge.Of(ilya);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, victim.Position).WithMaster()));
+            Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.02);
+            var heracles = sim.GetUnit(hCharge.HeraclesUnitId);
+            Assert.IsNotNull(heracles);
+
+            // Step through Charge -> GrabDrag into the wall -> FollowupSlam; Heracles must never run into victim or teleport.
+            Vector2? posBeforeFollowup = null;
+            HeraclesStage prevStage = hCharge.Stage;
+            float minGrabSeparation = float.MaxValue;
+            for (int tick = 0; tick < 200; tick++)
+            {
+                sim.Step();
+                if (hCharge.Stage == HeraclesStage.GrabDrag)
+                {
+                    float sep = Vector2.Distance(heracles.Position, victim.Position);
+                    if (sep < minGrabSeparation) minGrabSeparation = sep;
+                    posBeforeFollowup = heracles.Position;
+                }
+                if (prevStage == HeraclesStage.GrabDrag && hCharge.Stage == HeraclesStage.FollowupSlam)
+                {
+                    Assert.IsTrue(posBeforeFollowup.HasValue);
+                    Assert.Less(Vector2.Distance(posBeforeFollowup.Value, heracles.Position), 5f,
+                        "Transition from GrabDrag to FollowupSlam must not teleport Heracles");
+                    Assert.Greater(Vector2.Dot(victim.Position - heracles.Position, hCharge.EndFacing), 150f,
+                        "Heracles must stay facing the victim in front of him after wall-stop");
+                }
+                prevStage = hCharge.Stage;
+                if (hCharge.Stage == HeraclesStage.None && tick > 20) break;
+            }
+
+            Assert.GreaterOrEqual(minGrabSeparation, HeraclesCharge.GrabCarryOffset - 10f,
+                "Heracles must stop at GrabCarryOffset behind a wall-pinned victim instead of running into them");
+            Assert.Greater(hCharge.FollowupStartEvent, 0);
+            Assert.Greater(hCharge.SlamEvent, 0);
         }
 
         [Test]

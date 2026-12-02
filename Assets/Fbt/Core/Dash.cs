@@ -136,7 +136,8 @@ namespace Fbt.Core
     /// </summary>
     public sealed class KnockbackState
     {
-        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f, int sourceAbilityIndex = -1)
+        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
+            int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0)
         {
             Start = start;
             End = end;
@@ -145,6 +146,9 @@ namespace Fbt.Core
             Elapsed = elapsed;
             Height = height;
             SourceAbilityIndex = sourceAbilityIndex;
+            PassThroughTerrain = passThroughTerrain;
+            StartZone = startZone;
+            StartComponent = startComponent;
         }
 
         public Vector2 Start { get; }
@@ -154,6 +158,9 @@ namespace Fbt.Core
         public float Elapsed { get; internal set; }
         public float Height { get; }
         public int SourceAbilityIndex { get; }
+        public bool PassThroughTerrain { get; }
+        public byte StartZone { get; }
+        public ushort StartComponent { get; }
 
         public float CurrentHeight
         {

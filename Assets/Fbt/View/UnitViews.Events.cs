@@ -260,7 +260,8 @@ namespace Fbt.View
                     }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
-                    if (unit.IsAlive && visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
+                    bool skipCastClip = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwStart && lwStart.Active;
+                    if (!skipCastClip && unit.IsAlive && visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
                     {
                         e.ActionBaseRate = visual.Rate;
                         e.ActionRemaining = unit.Abilities[ev.AbilityIndex].CastTimeFor(unit) + visual.Tail;
@@ -281,10 +282,15 @@ namespace Fbt.View
                         if (visual?.Effect != null) Spawn(e, unit, visual.Effect, visual.EffectFollows, visual.SetControlPoints, visual.EffectAhead);
                         if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                             ShowIkkiFExecute(e, unit);
-                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenE)
-                            ShowLiShuwenEExecute(e, unit);
+                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenE or Core.LiShuwenCombo)
+                        {
+                            bool isCombo = unit.Abilities[ev.AbilityIndex] is Core.LiShuwenCombo;
+                            ShowLiShuwenEExecute(e, unit, isCombo ? 1.35f : 1f);
+                            if (isCombo) ShowLiShuwenComboThrust(e, unit);
+                        }
                     }
-                    if (own && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
+                    bool skipExecShake = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwExec && lwExec.Active;
+                    if (own && !skipExecShake && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                     if (visual?.DashClip != null && unit.Dash != null)
                         StartDashClip(e, unit, visual);
                     else if (visual != null && visual.TailRate >= 0f && visual.Tail > 0f && e.Clip == visual.Clip
@@ -379,6 +385,7 @@ namespace Fbt.View
                             ShowIkkiBlink(e, unit, ev.Position);
                     }
                     ShowVespaBlink(e, unit, ev.Position, fromVisible, hidden);
+                    ShowLiShuwenBlink(e, unit.Id, unit, ev.Position, fromVisible, hidden);
                     break;
                 }
                 case SimEventKind.ItemUse:
@@ -467,6 +474,7 @@ namespace Fbt.View
         void SwitchControlledHero(ClientPrediction client)
         {
             boundUnitId = client.OwnUnitId;
+            FollowCamera.ClearDisorient();
             ReassignProjectiles(client.World, boundUnitId);
             for (int i = 0; i < entries.Count; i++)
             {

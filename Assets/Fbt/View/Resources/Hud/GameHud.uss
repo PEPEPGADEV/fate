@@ -200,6 +200,7 @@ Button:active { background-color: rgb(26, 30, 44); }
 .ability.spent .cooldown { font-size: 10px; color: rgb(195, 202, 216); }
 
 .keycap { position: absolute; left: 1px; top: 1px; min-width: 15px; height: 15px; padding: 0 3px; -unity-text-align: middle-center; background-color: rgba(8, 10, 18, 0.92); color: rgb(255, 226, 143); border-width: 1px; border-color: rgba(255, 226, 143, 0.5); border-radius: 2px; font-size: 10px; -unity-font-style: bold; }
+.keycap.scrambled { background-color: rgba(88, 18, 30, 0.96); color: rgb(255, 198, 128); border-color: rgb(245, 92, 106); }
 .ability.passive .keycap { display: none; }
 .slot-counter { display: none; position: absolute; right: 2px; bottom: 1px; padding: 0 3px; height: 14px; background-color: rgba(8, 10, 18, 0.88); border-width: 1px; border-color: rgba(169, 210, 255, 0.55); border-radius: 2px; color: rgb(169, 210, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
 .slot-charge-cd { display: none; position: absolute; right: 1px; top: 1px; min-width: 16px; height: 13px; padding: 0 3px; background-color: rgba(8, 10, 18, 0.92); border-width: 1px; border-color: rgba(108, 198, 255, 0.75); border-radius: 2px; color: rgb(142, 212, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }

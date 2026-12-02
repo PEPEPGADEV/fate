@@ -10,6 +10,7 @@ namespace Fbt.Core
         AttackMove,
         UseItem,
         Stop,
+        Aim,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -49,6 +50,7 @@ namespace Fbt.Core
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
+        public static Order Aim(Vector2 point) => new Order(OrderKind.Aim, point, -1);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel);
         public Order WithNoCancel(bool noCancel = true) =>
@@ -63,19 +65,19 @@ namespace Fbt.Core
     {
         public const int MaxDiscrete = 4;
         readonly System.Collections.Generic.Queue<Order> discrete = new System.Collections.Generic.Queue<Order>(MaxDiscrete);
-        Order continuousMove;
+        Order continuousOrder;
 
         public int PendingDiscreteCount => discrete.Count;
 
         public void Enqueue(Order order, bool continuous = false)
         {
             if (order.Kind == OrderKind.None) return;
-            if (continuous && order.Kind == OrderKind.Move)
+            if (continuous && (order.Kind == OrderKind.Move || order.Kind == OrderKind.Aim))
             {
-                continuousMove = order;
+                continuousOrder = order;
                 return;
             }
-            continuousMove = Order.None;
+            continuousOrder = Order.None;
             if (discrete.Count >= MaxDiscrete) discrete.Dequeue();
             discrete.Enqueue(order);
         }
@@ -84,18 +86,18 @@ namespace Fbt.Core
         {
             if (discrete.Count > 0)
             {
-                continuousMove = Order.None;
+                continuousOrder = Order.None;
                 return discrete.Dequeue();
             }
-            var move = continuousMove;
-            continuousMove = Order.None;
-            return move;
+            var cont = continuousOrder;
+            continuousOrder = Order.None;
+            return cont;
         }
 
         public void Clear()
         {
             discrete.Clear();
-            continuousMove = Order.None;
+            continuousOrder = Order.None;
         }
     }
 }

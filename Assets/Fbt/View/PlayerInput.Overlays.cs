@@ -86,6 +86,11 @@ namespace Fbt.View
                     hud.ShowRangeCircle(caster.Position, boost.TeleportRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
+                else if (caster.Kind == UnitKind.Hero && LiShuwenD.Of(caster) is LiShuwenD liD && liD.HasBlinkReady(caster))
+                {
+                    hud.ShowRangeCircle(caster.Position, liD.RedBlinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
+                    showedRange = true;
+                }
                 else if (caster.Kind == UnitKind.Master && caster.Loadout == Loadouts.Len
                     && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
                     && LenDream.Of(caster) is LenDream dream)
@@ -306,7 +311,7 @@ namespace Fbt.View
         }
 
         // First W chooses the cursor on key-up; a second press releases the charge.
-        bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point)
+        bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point, int wKeySlot = 1)
         {
             if (ability == null || !own.IsAlive || own.IsStunned)
             {
@@ -314,7 +319,7 @@ namespace Fbt.View
                 if (hud != null) hud.ClearDashRoute();
                 return false;
             }
-            var slotBind = settings.GetSlotBind(1);
+            var slotBind = settings.GetSlotBind(wKeySlot);
             bool charging = own.Casting == ability;
             bool normalArmed = armedSlot == 1;
             bool useReleaseAim = !slotBind.IsEmpty && !slotBind.UsesWheel && settings.GetEffectiveSlotCastMode(1) == CastMode.QuickRelease;

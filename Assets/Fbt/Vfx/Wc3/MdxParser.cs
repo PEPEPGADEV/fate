@@ -528,7 +528,7 @@ namespace Fbt.Vfx
                 {
                     Node = node,
                     Speed = r.ReadSingle(), Variation = r.ReadSingle(), Latitude = r.ReadSingle(), Gravity = r.ReadSingle(),
-                    LifeSpan = r.ReadSingle(), EmissionRate = r.ReadSingle(), Width = r.ReadSingle(), Length = r.ReadSingle(),
+                    LifeSpan = r.ReadSingle(), EmissionRate = r.ReadSingle(), Length = r.ReadSingle(), Width = r.ReadSingle(),
                     FilterMode = r.ReadInt32(), Rows = r.ReadInt32(), Columns = r.ReadInt32(),
                 };
                 int headOrTail = r.ReadInt32();
@@ -550,7 +550,7 @@ namespace Fbt.Vfx
                 {
                     switch (r.ReadTag())
                     {
-                        case "KP2V": e.VisibilityTrack = r.ReadFloatTrack(); break;
+                        case "KP2V": e.VisibilityTrack = r.ReadFloatTrack(); e.VisibilityTrack.LineType = MdxLineType.DontInterp; break;
                         case "KP2E": e.EmissionRateTrack = r.ReadFloatTrack(); break;
                         case "KP2W": e.WidthTrack = r.ReadFloatTrack(); break;
                         case "KP2N": e.LengthTrack = r.ReadFloatTrack(); break;
@@ -586,7 +586,7 @@ namespace Fbt.Vfx
                 {
                     switch (r.ReadTag())
                     {
-                        case "KRVS": e.VisibilityTrack = r.ReadFloatTrack(); break;
+                        case "KRVS": e.VisibilityTrack = r.ReadFloatTrack(); e.VisibilityTrack.LineType = MdxLineType.DontInterp; break;
                         case "KRHA": e.HeightAboveTrack = r.ReadFloatTrack(); break;
                         case "KRHB": e.HeightBelowTrack = r.ReadFloatTrack(); break;
                         case "KRAL": e.AlphaTrack = r.ReadFloatTrack(); break;

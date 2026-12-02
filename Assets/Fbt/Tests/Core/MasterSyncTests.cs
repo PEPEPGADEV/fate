@@ -213,5 +213,40 @@ namespace Fbt.Core.Tests
             }
             Assert.Less(Vector2.Distance(zen.Position, mZen.Position), 0.05f, "Authority and mirror end at identical Zenitsu position");
         }
+
+        [Test]
+        public void HeraclesCharge_GrabDragAndFollowupSlam_SnapshotRoundTripIsByteIdentical()
+        {
+            var server = new Simulation();
+            var hero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            hero.BaseStrength = 60f;
+            var ilya = server.SpawnMaster(hero, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = true;
+            var victim = server.Spawn(1, new Vector2(220f, 0f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(victim).Radius = 0f;
+            var hc = HeraclesCharge.Of(ilya);
+
+            Assert.IsTrue(server.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            for (int i = 0; i < Ticks(hc.HoldTime + HeraclesCharge.RoarTime + 0.35); i++) server.Step();
+            Assert.AreEqual(HeraclesStage.GrabDrag, hc.Stage);
+
+            var dragBytes = Snapshot(server);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, dragBytes);
+            CollectionAssert.AreEqual(dragBytes, Snapshot(mirror), "GrabDrag snapshot must round-trip byte-identically");
+
+            for (int i = 0; i < Ticks(0.55); i++)
+            {
+                server.Step();
+                mirror.Step();
+            }
+            Assert.AreEqual(HeraclesStage.FollowupSlam, hc.Stage);
+            Assert.AreEqual(HeraclesStage.FollowupSlam, HeraclesCharge.Of(mirror.GetUnit(ilya.Id)).Stage);
+
+            var followupBytes = Snapshot(server);
+            Restore(mirror, followupBytes);
+            CollectionAssert.AreEqual(followupBytes, Snapshot(mirror), "FollowupSlam snapshot must round-trip byte-identically");
+            Assert.AreEqual(victim.Health, mirror.GetUnit(victim.Id).Health, 0.05f);
+        }
     }
 }

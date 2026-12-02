@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 using Fbt.Core;
 using Fbt.Tools;
@@ -14,7 +15,9 @@ using UnityEngine;
 namespace Fbt.View.Tests
 {
     // The docs are the memory of future agent sessions. This keeps them honest: every
-    // backticked type, member, namespace, filename or repo path they name must exist in the code.
+    // backticked type, member, namespace, filename or repo path they name must exist in the code,
+    // rule/status budgets must stay below Antigravity's truncation cliff, and shared Core code
+    // must not accumulate new hero-specific couplings or unchecked God-files.
     [Category("AssetAudit")]
     public class DocsFreshnessTests
     {
@@ -40,11 +43,52 @@ namespace Fbt.View.Tests
             "System.Numerics",
         };
 
+        // Antigravity truncates any rule file past 24,000 bytes after expanding @[label](path) includes.
+        const int MaxExpandedAgentsRuleBytes = 16000;
+        const int MaxAgentsRuleLines = 120;
+        const int MaxExpandedLayerRuleBytes = 8000;
+        const int MaxLayerRuleLines = 60;
+        const int MaxStatusLines = 55;
+        const int MaxStatusBytes = 6500;
+        const int DefaultMaxSourceLines = 800;
+
+        // Ratchet for pre-existing >800-line non-test files: may shrink, never grow.
+        // Extract a dedicated class or cohesive helper — never dump code into another hero's partial file.
+        static readonly Dictionary<string, int> LegacySourceLineCaps = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Assets/Fbt/Core/SimulationDash.cs"] = 813,
+            ["Assets/Fbt/View/HudModifiers.cs"] = 823,
+            ["Assets/Fbt/View/PlayerInput.cs"] = 830,
+            ["Assets/Fbt/View/UnitBars.cs"] = 806,
+            ["Assets/Fbt/View/UnitViews.cs"] = 816,
+            ["Assets/Fbt/View/UnitViews.LiShuwen.cs"] = 880,
+            ["Assets/Fbt/View/UnitViews.Masters.cs"] = 820,
+            ["Assets/Fbt/View/UnitViews.StatusFx.cs"] = 825,
+            ["Assets/Fbt/View/UnitViews.Vespa.cs"] = 807,
+            ["Assets/Fbt/View/Vfx/VfxPlayer.cs"] = 828,
+        };
+
+        // Ratchet for legacy concrete-hero references in shared Fbt.Core files (outside Loadouts*/Talents*/Items*/ModifierTypes):
+        // may shrink, never grow. Use virtual hooks on Ability/Modifier or narrow I* role interfaces instead.
+        static readonly Dictionary<string, int> LegacySharedCoreHeroRefCaps = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Assets/Fbt/Core/AttackClock.cs"] = 2,
+            ["Assets/Fbt/Core/Simulation.cs"] = 5,
+            ["Assets/Fbt/Core/SimulationCombat.cs"] = 1,
+            ["Assets/Fbt/Core/SimulationOrders.cs"] = 2,
+            ["Assets/Fbt/Core/Unit.cs"] = 1,
+            ["Assets/Fbt/Core/Match/SimulationItems.cs"] = 3,
+        };
+
         static readonly Regex Frontmatter = new Regex(@"\A---\r?\n[\s\S]*?\r?\n---\r?\n", RegexOptions.Compiled);
         static readonly Regex Backticked = new Regex("`([^`\\n]+)`", RegexOptions.Compiled);
         static readonly Regex Identifier = new Regex(@"^[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*$", RegexOptions.Compiled);
         static readonly Regex RepoPath = new Regex(@"^(Assets|Packages|ProjectSettings|docs|\.agents)/[^*{}<>\s]+$", RegexOptions.Compiled);
         static readonly Regex BareSourceFile = new Regex(@"^[A-Za-z0-9_.]+\.(cs|shader|hlsl|uss|uxml|asmdef)$", RegexOptions.Compiled);
+        static readonly Regex RuleInclude = new Regex(@"@\[[^\]]*\]\(([^)]+)\)", RegexOptions.Compiled);
+        static readonly Regex TypeDeclaration = new Regex(@"\b(?:class|struct|enum|interface)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+        static readonly Regex CodeWord = new Regex(@"\b([A-Z][A-Za-z0-9_]*)\b", RegexOptions.Compiled);
+        static readonly Regex ModifierRegistryCall = new Regex(@"\bRegister<\w+>\s*\(\s*\)", RegexOptions.Compiled);
 
         const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic |
                                        BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
@@ -235,6 +279,277 @@ namespace Fbt.View.Tests
 
             var actual = File.ReadAllText(path).Replace("\r\n", "\n");
             Assert.AreEqual(expected, actual, "docs/API_INDEX.md is stale. Run menu: Fbt/Docs/Regenerate API Index.");
+        }
+
+        [Test]
+        public void RuleAndStatusBudgets_StayWithinLimits()
+        {
+            var agentsPath = Path.Combine(Root, "AGENTS.md");
+            string agentsRaw = File.ReadAllText(agentsPath);
+            int agentsLines = File.ReadAllLines(agentsPath).Length;
+            int agentsExpandedBytes = Encoding.UTF8.GetByteCount(ExpandRuleIncludes(agentsPath, agentsRaw));
+
+            foreach (Match inc in RuleInclude.Matches(StripBackticks(agentsRaw)))
+            {
+                string target = inc.Groups[1].Value;
+                Assert.IsFalse(target.IndexOf("STATUS.md", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "AGENTS.md must not @[...](docs/STATUS.md) inline: expanding STATUS.md pushes AGENTS.md past Antigravity's 24 KB rule limit and truncates instructions.");
+            }
+            Assert.LessOrEqual(agentsExpandedBytes, MaxExpandedAgentsRuleBytes,
+                $"AGENTS.md expanded size ({agentsExpandedBytes} B) exceeds {MaxExpandedAgentsRuleBytes} B safety cap (Antigravity truncates past 24,000 B).");
+            Assert.LessOrEqual(agentsLines, MaxAgentsRuleLines,
+                $"AGENTS.md has {agentsLines} lines (max {MaxAgentsRuleLines}). Keep AGENTS.md concise.");
+
+            var statusPath = Path.Combine(Root, "docs", "STATUS.md");
+            int statusLines = File.ReadAllLines(statusPath).Length;
+            int statusBytes = Encoding.UTF8.GetByteCount(File.ReadAllText(statusPath));
+            Assert.LessOrEqual(statusLines, MaxStatusLines,
+                $"docs/STATUS.md has {statusLines} lines (max {MaxStatusLines}). Rewrite 'Last session' concisely (2-5 bullets); history belongs in git.");
+            Assert.LessOrEqual(statusBytes, MaxStatusBytes,
+                $"docs/STATUS.md is {statusBytes} B (max {MaxStatusBytes} B). Keep STATUS.md a compact snapshot.");
+
+            var rulesDir = Path.Combine(Root, ".agents", "rules");
+            if (Directory.Exists(rulesDir))
+            {
+                var violations = new List<string>();
+                foreach (var rulePath in Directory.GetFiles(rulesDir, "*.md", SearchOption.AllDirectories))
+                {
+                    string rel = RelPath(rulePath);
+                    int lines = File.ReadAllLines(rulePath).Length;
+                    int bytes = Encoding.UTF8.GetByteCount(ExpandRuleIncludes(rulePath, File.ReadAllText(rulePath)));
+                    if (lines > MaxLayerRuleLines)
+                        violations.Add($"{rel}: {lines} lines (max {MaxLayerRuleLines})");
+                    if (bytes > MaxExpandedLayerRuleBytes)
+                        violations.Add($"{rel}: {bytes} B expanded (max {MaxExpandedLayerRuleBytes} B)");
+                }
+                Assert.IsEmpty(violations,
+                    "Layer rule files in .agents/rules/ exceeded their compactness budget:\n" + string.Join("\n", violations));
+            }
+        }
+
+        [Test]
+        public void SourceFiles_StayWithinLineLimit()
+        {
+            var fbtRoot = Path.Combine(Root, "Assets", "Fbt");
+            var testsPrefix = "Assets/Fbt/Tests/";
+            var violations = new List<string>();
+
+            foreach (var file in Directory.GetFiles(fbtRoot, "*.cs", SearchOption.AllDirectories))
+            {
+                string rel = RelPath(file);
+                if (rel.StartsWith(testsPrefix, StringComparison.Ordinal)) continue;
+
+                int lines = File.ReadAllLines(file).Length;
+                int cap = LegacySourceLineCaps.TryGetValue(rel, out int legacyCap) ? legacyCap : DefaultMaxSourceLines;
+                if (lines > cap)
+                    violations.Add($"{rel}: {lines} lines (cap {cap})");
+            }
+
+            Assert.IsEmpty(violations,
+                "Non-test C# files exceeded the line cap. Extract a dedicated class or cohesive shared helper — " +
+                "never dump hero or shared logic into another hero's partial file:\n" + string.Join("\n", violations));
+        }
+
+        [Test]
+        public void CoreSharedFiles_DoNotReferenceSpecificHeroes()
+        {
+            var coreDir = Path.Combine(Root, "Assets", "Fbt", "Core");
+            var heroesDir = Path.Combine(coreDir, "Heroes");
+            if (!Directory.Exists(heroesDir)) return;
+
+            var heroPrefixes = Loadouts.PlayableHeroes.Select(SnakeToPascal).OrderByDescending(s => s.Length).ToArray();
+            var sharedTypes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories))
+            {
+                if (file.StartsWith(heroesDir, StringComparison.OrdinalIgnoreCase)) continue;
+                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
+                foreach (Match m in TypeDeclaration.Matches(stripped))
+                    sharedTypes.Add(m.Groups[1].Value);
+            }
+
+            var heroTypes = new Dictionary<string, string>(StringComparer.Ordinal); // hero-prefixed typeName -> heroOwnerPrefix
+            foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
+            {
+                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
+                foreach (Match m in TypeDeclaration.Matches(stripped))
+                {
+                    string typeName = m.Groups[1].Value;
+                    string typeOwner = ResolveHeroOwner(typeName, heroPrefixes);
+                    if (!string.IsNullOrEmpty(typeOwner) && !sharedTypes.Contains(typeName))
+                        heroTypes[typeName] = typeOwner;
+                }
+            }
+
+            var loadoutHeroRef = new Regex(@"\bLoadouts\.(" + string.Join("|", heroPrefixes.Select(Regex.Escape)) + @")\b", RegexOptions.Compiled);
+
+            // 1. Zero cross-hero coupling inside Assets/Fbt/Core/Heroes/*.cs.
+            var crossHeroViolations = new List<string>();
+            foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
+            {
+                string rel = RelPath(file);
+                string owner = ResolveHeroOwner(Path.GetFileNameWithoutExtension(file), heroPrefixes);
+                if (string.IsNullOrEmpty(owner)) continue;
+
+                var lines = StripCommentsAndStringsKeepLines(File.ReadAllText(file));
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    foreach (Match m in CodeWord.Matches(lines[i]))
+                    {
+                        string tok = m.Groups[1].Value;
+                        if (heroTypes.TryGetValue(tok, out string tokOwner) && tokOwner != owner)
+                            crossHeroViolations.Add($"{rel}:{i + 1} ({owner}) references {tok} ({tokOwner})");
+                    }
+                    foreach (Match m in loadoutHeroRef.Matches(lines[i]))
+                    {
+                        string refOwner = m.Groups[1].Value;
+                        if (refOwner != owner)
+                            crossHeroViolations.Add($"{rel}:{i + 1} ({owner}) references Loadouts.{refOwner}");
+                    }
+                }
+            }
+            Assert.IsEmpty(crossHeroViolations,
+                "Hero files in Assets/Fbt/Core/Heroes/ must not directly couple to another hero's types or Loadouts key. " +
+                "Use virtual hooks on Ability/Modifier, shared status modifiers in Core, or narrow I* role interfaces:\n" +
+                string.Join("\n", crossHeroViolations));
+
+            // 2. Shared Fbt.Core files outside Loadouts*/Talents*/Items*/ModifierTypes must not add concrete hero references.
+            var sharedViolations = new List<string>();
+            foreach (var file in Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories))
+            {
+                if (file.StartsWith(heroesDir, StringComparison.OrdinalIgnoreCase)) continue;
+                string rel = RelPath(file);
+                string fileName = Path.GetFileName(file);
+                if (IsCoreHeroRegistryFile(rel, fileName))
+                    continue;
+
+                bool isModifierFile = rel.StartsWith("Assets/Fbt/Core/Modifier", StringComparison.Ordinal) && fileName.EndsWith(".cs", StringComparison.Ordinal);
+                var lines = StripCommentsAndStringsKeepLines(File.ReadAllText(file));
+                var hits = new List<string>();
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i];
+                    if (isModifierFile && ModifierRegistryCall.IsMatch(line)) continue;
+
+                    var lineRefs = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (Match m in CodeWord.Matches(line))
+                    {
+                        string tok = m.Groups[1].Value;
+                        if (heroTypes.ContainsKey(tok) && lineRefs.Add(tok))
+                            hits.Add($"{tok}@L{i + 1}");
+                    }
+                    foreach (Match m in loadoutHeroRef.Matches(line))
+                    {
+                        string refToken = "Loadouts." + m.Groups[1].Value;
+                        if (lineRefs.Add(refToken))
+                            hits.Add($"{refToken}@L{i + 1}");
+                    }
+                }
+
+                int cap = LegacySharedCoreHeroRefCaps.TryGetValue(rel, out int legacyCap) ? legacyCap : 0;
+                if (hits.Count > cap)
+                    sharedViolations.Add($"{rel}: {hits.Count} hero ref(s) > cap {cap} [{string.Join(", ", hits)}]");
+            }
+            Assert.IsEmpty(sharedViolations,
+                "Shared Fbt.Core files added direct references to concrete heroes. " +
+                "Use a mechanic-named virtual hook on Ability/Modifier or a narrow I* role interface instead:\n" +
+                string.Join("\n", sharedViolations));
+        }
+
+        static bool IsCoreHeroRegistryFile(string relPath, string fileName) =>
+            (relPath.StartsWith("Assets/Fbt/Core/Loadouts", StringComparison.Ordinal) && fileName.EndsWith(".cs", StringComparison.Ordinal))
+            || (relPath.StartsWith("Assets/Fbt/Core/Match/Talents", StringComparison.Ordinal) && fileName.EndsWith(".cs", StringComparison.Ordinal))
+            || (relPath.StartsWith("Assets/Fbt/Core/Match/Items", StringComparison.Ordinal) && fileName.EndsWith(".cs", StringComparison.Ordinal));
+
+        static string ExpandRuleIncludes(string filePath, string rawText)
+        {
+            string dir = Path.GetDirectoryName(filePath) ?? Root;
+            string withoutCodeSpans = StripBackticks(rawText);
+            var sb = new StringBuilder(rawText.Length + 1024);
+            int last = 0;
+            foreach (Match m in RuleInclude.Matches(withoutCodeSpans))
+            {
+                sb.Append(rawText, last, m.Index - last);
+                string includePath = Path.GetFullPath(Path.Combine(dir, m.Groups[1].Value));
+                if (File.Exists(includePath))
+                    sb.Append(File.ReadAllText(includePath));
+                else
+                    sb.Append(m.Value);
+                last = m.Index + m.Length;
+            }
+            sb.Append(rawText, last, rawText.Length - last);
+            return sb.ToString();
+        }
+
+        static string StripBackticks(string s) =>
+            Backticked.Replace(s, m => new string(' ', m.Length));
+
+        static string RelPath(string fullPath) =>
+            fullPath.Substring(Root.Length + 1).Replace('\\', '/');
+
+        static string SnakeToPascal(string snake) =>
+            string.Concat(snake.Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(part => char.ToUpperInvariant(part[0]) + part.Substring(1)));
+
+        static string ResolveHeroOwner(string fileStem, string[] heroPrefixes)
+        {
+            for (int i = 0; i < heroPrefixes.Length; i++)
+                if (fileStem.StartsWith(heroPrefixes[i], StringComparison.Ordinal))
+                    return heroPrefixes[i];
+            return string.Empty;
+        }
+
+        static string StripCommentsAndStrings(string code) =>
+            string.Join("\n", StripCommentsAndStringsKeepLines(code));
+
+        static string[] StripCommentsAndStringsKeepLines(string code)
+        {
+            var sb = new StringBuilder(code.Length);
+            bool inLineComment = false, inBlockComment = false, inString = false, inVerbatim = false, inChar = false;
+            for (int i = 0; i < code.Length; i++)
+            {
+                char c = code[i];
+                char next = i + 1 < code.Length ? code[i + 1] : '\0';
+
+                if (inLineComment)
+                {
+                    if (c == '\n') { inLineComment = false; sb.Append('\n'); }
+                    continue;
+                }
+                if (inBlockComment)
+                {
+                    if (c == '*' && next == '/') { inBlockComment = false; i++; continue; }
+                    if (c == '\n') sb.Append('\n');
+                    continue;
+                }
+                if (inVerbatim)
+                {
+                    if (c == '"' && next == '"') { i++; continue; }
+                    if (c == '"') { inVerbatim = false; continue; }
+                    if (c == '\n') sb.Append('\n');
+                    continue;
+                }
+                if (inString)
+                {
+                    if (c == '\\' && next != '\0') { i++; continue; }
+                    if (c == '"') inString = false;
+                    if (c == '\n') sb.Append('\n');
+                    continue;
+                }
+                if (inChar)
+                {
+                    if (c == '\\' && next != '\0') { i++; continue; }
+                    if (c == '\'') inChar = false;
+                    continue;
+                }
+
+                if (c == '/' && next == '/') { inLineComment = true; i++; continue; }
+                if (c == '/' && next == '*') { inBlockComment = true; i++; continue; }
+                if (c == '@' && next == '"') { inVerbatim = true; i++; sb.Append(' '); continue; }
+                if (c == '"') { inString = true; sb.Append(' '); continue; }
+                if (c == '\'') { inChar = true; sb.Append(' '); continue; }
+                sb.Append(c);
+            }
+            return sb.ToString().Replace("\r\n", "\n").Split('\n');
         }
     }
 }

@@ -65,13 +65,19 @@ namespace Fbt.View
                 set
                 {
                     effectScale = value;
-                    if (Mdx != null) Mdx.Scale = value * Wc3UnitScale;
+                    if (!Destroyed && Mdx != null) Mdx.Scale = value * Wc3UnitScale;
                 }
             }
 
             public void SetSequence(int index)
             {
                 if (!Destroyed && Mdx != null) Mdx.SetSequence(index);
+            }
+
+            public void SetTint(Color color)
+            {
+                if (!Destroyed && Mdx != null)
+                    Mdx.Tint = new Num.Vector4(color.r, color.g, color.b, color.a);
             }
 
             /// <summary>Moves a control point (Unity entity space: +Z forward, +Y up); the model bound to it stays.</summary>

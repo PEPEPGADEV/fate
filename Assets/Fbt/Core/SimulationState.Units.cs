@@ -26,7 +26,7 @@ namespace Fbt.Core
             w.Write(u.BaseStrength);
             w.Write(u.BaseAgility);
             w.Write(u.BaseIntelligence);
-            w.Write(u.MagicResistance);
+            w.Write(u.BaseMagicResistance);
             w.Write(u.MasterUnitId);
             if (u.Kind == UnitKind.Hero)
             {
@@ -153,6 +153,12 @@ namespace Fbt.Core
                 w.Write(k.Elapsed);
                 w.Write(k.Height);
                 w.Write(k.SourceAbilityIndex);
+                w.Write(k.PassThroughTerrain);
+                if (k.PassThroughTerrain)
+                {
+                    w.Write(k.StartZone);
+                    w.Write(k.StartComponent);
+                }
             }
 
             w.Write(u.MoveTarget.HasValue);
@@ -452,19 +458,24 @@ namespace Fbt.Core
                 float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
                 float height = ReadFiniteNonNegative(r, "knockback height");
                 int sourceAbility = r.ReadInt32();
+                bool passThrough = r.ReadBoolean();
+                byte kbZone = passThrough ? r.ReadByte() : (byte)0;
+                ushort kbComp = passThrough ? r.ReadUInt16() : (ushort)0;
                 var kbOwner = GetUnit(owner);
                 if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f
-                    || kbOwner == null || sourceAbility < -1 || sourceAbility >= kbOwner.abilities.Count)
+                    || kbOwner == null || sourceAbility < -1 || sourceAbility >= kbOwner.abilities.Count
+                    || (passThrough && kbZone > MapNavGrid.ZoneUbw))
                 {
                     u.Knockback = null;
                     throw new InvalidDataException("Bad knockback.");
                 }
                 if (u.Knockback is KnockbackState kb && kb.Start == start && kb.End == end
                     && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height
-                    && kb.SourceAbilityIndex == sourceAbility)
+                    && kb.SourceAbilityIndex == sourceAbility && kb.PassThroughTerrain == passThrough
+                    && kb.StartZone == kbZone && kb.StartComponent == kbComp)
                     kb.Elapsed = elapsed;
                 else
-                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility);
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp);
             }
             else
             {

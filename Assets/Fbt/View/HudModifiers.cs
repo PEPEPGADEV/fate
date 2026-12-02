@@ -498,6 +498,42 @@ namespace Fbt.View
                         results.Add(MakeVespaReverbDebuff(reverbDebuff, reverbDebuffIdx++, includeTooltipText));
                         break;
                     }
+                    case LiShuwenDisorientModifier disorient:
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "li-shuwen-disorient",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "ДЕЗОР",
+                            Badge = $"{disorient.Remaining:0.0}",
+                            Remaining = disorient.Remaining,
+                            Fraction = disorient.TotalDuration > 0.001f ? Mathf.Clamp01(disorient.Remaining / disorient.TotalDuration) : -1f,
+                            Title = "Дезориентация",
+                            Description = includeTooltipText
+                                ? "Каждый удар Удар без второго шанса (R) разворачивает камеру цели и случайно перемешивает раскладку её скиллов и предметов."
+                                : null,
+                        });
+                        break;
+                    }
+                    case LiShuwenShredModifier shred when shred.Stacks > 0:
+                    {
+                        float statLoss = shred.TotalStatReduction;
+                        float mrLossPct = shred.TotalMagicResistReduction * 100f;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "li-shuwen-shred",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "ИСТОЩ",
+                            Badge = $"×{shred.Stacks}",
+                            Remaining = shred.Remaining,
+                            Fraction = shred.TotalDuration > 0.001f ? Mathf.Clamp01(shred.Remaining / shred.TotalDuration) : -1f,
+                            Title = "Истощение ци",
+                            Description = includeTooltipText
+                                ? $"Пассивка Ли Шувэня (D): -{statLoss:0.##} ко всем характеристикам и -{mrLossPct:0.#}% маг. защиты ({shred.Stacks} стак.)."
+                                : null,
+                        });
+                        break;
+                    }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
                     {
                         addedYellowHarpoon = true;
@@ -577,24 +613,51 @@ namespace Fbt.View
                     vespaF.BuffRemaining, vespaF.BuffDuration, includeTooltipText));
                 AddVespaFPhaseBuff(unit, results, includeTooltipText);
             }
-            if (LiShuwenD.Of(unit) is LiShuwenD liD && liD.IsMeditating)
+            if (LiShuwenD.Of(unit) is LiShuwenD liD)
             {
-                var dVis = AbilityVisual.For(liD);
-                var icon = dVis?.IconTexture;
-                results.Add(new HudBuffInfo
+                if (liD.IsMeditating)
                 {
-                    Key = "li-shuwen-meditation",
-                    Kind = HudBuffKind.Buff,
-                    Icon = icon,
-                    Glyph = icon == null ? "МЕД" : null,
-                    Badge = Mathf.Approximately(liD.HealPerSecond, 50f) ? "+50/с" : $"+{Mathf.RoundToInt(liD.HealPerSecond)}/с",
-                    Remaining = 0f,
-                    Fraction = -1f,
-                    Title = dVis?.Title ?? "Медитация",
-                    Description = includeTooltipText
-                        ? $"Ли Шувэнь неподвижен и восстанавливает {liD.HealPerSecond:0} HP/с."
-                        : null,
-                });
+                    var dVis = AbilityVisual.For(liD);
+                    var icon = dVis?.IconTexture;
+                    bool empoweredMed = LiShuwenTalents.HasGrandmasterFlow(unit);
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "li-shuwen-meditation",
+                        Kind = HudBuffKind.Buff,
+                        Icon = icon,
+                        Glyph = icon == null ? "МЕД" : null,
+                        Badge = empoweredMed
+                            ? $"+{Mathf.RoundToInt(liD.HealPerSecond)}/-КД"
+                            : (Mathf.Approximately(liD.HealPerSecond, 50f) ? "+50/с" : $"+{Mathf.RoundToInt(liD.HealPerSecond)}/с"),
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = dVis?.Title ?? "Медитация",
+                        Description = includeTooltipText
+                            ? (empoweredMed
+                                ? $"Ли Шувэнь неподвижен: восстанавливает {liD.HealPerSecond:0} HP/с и {liD.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо)."
+                                : $"Ли Шувэнь неподвижен и восстанавливает {liD.HealPerSecond:0} HP/с.")
+                            : null,
+                    });
+                }
+                else if (LiShuwenTalents.HasLethalShadow(unit))
+                {
+                    var dVis = AbilityVisual.For(liD);
+                    var icon = dVis?.IconTexture;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "li-shuwen-red-blink",
+                        Kind = liD.BlinkCharges > 0 ? HudBuffKind.Ready : HudBuffKind.Cooldown,
+                        Icon = icon,
+                        Glyph = icon == null ? "БЛИНК" : null,
+                        Badge = $"{liD.BlinkCharges}/{liD.RedBlinkMaxCharges}",
+                        Remaining = 0f,
+                        Fraction = liD.RedBlinkMaxCharges > 0 ? Mathf.Clamp01((float)liD.BlinkCharges / liD.RedBlinkMaxCharges) : -1f,
+                        Title = "Смертельная тень",
+                        Description = includeTooltipText
+                            ? $"Блинки по атаке-перемещению: {liD.BlinkCharges}/{liD.RedBlinkMaxCharges} (дальность {liD.RedBlinkRange:0}). Попадание скиллом восстанавливает 1 заряд. Все скиллы LVL 1, чистый урон, ×2 в спину."
+                            : null,
+                    });
+                }
             }
 
             if (unit.Kind == UnitKind.Master)

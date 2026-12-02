@@ -7,17 +7,65 @@ namespace Fbt.View
     {
         sealed class LiShuwenLoadoutView : IUnitLoadoutView
         {
+            public int SeenWStrikeSeq;
+            public int SeenWHitSeq;
+            public int SeenWWallHitSeq;
+            public float WStrikeFollowRate = 0.45f;
             public int SeenEHitSeq;
             public int SeenEWallHitSeq;
+            public int SeenECloneCastSeq;
+            public int SeenECloneLaunchSeq;
+            public int SeenECloneHitSeq;
+            public int SeenECloneEndSeq;
+            public LiShuwenECloneRig ECloneRig;
+            public LiShuwenECloneStage ECloneLastStage;
+            public float ECloneClipTime;
+            public float ECloneAlpha;
+            public float ECloneHoldRemaining;
+            public float ECloneFadeRemaining;
+            public float ECloneAfterimageAccum = -1f;
+            public Vector3 ECloneRenderPos;
+            public Quaternion ECloneRenderRot = Quaternion.identity;
+            public bool ECloneHasPos;
             public int SeenQRecastTeleportSeq;
             public int SeenQRecastHitSeq;
             public int SeenStrikeSeq;
             public int SeenHitSeq;
+            public int SeenGlassesThrowSeq;
+            public bool GlassesThrowWhipStarted;
+            public bool GlassesBindingsSearched;
+            public Renderer[] FaceGlassesRenderers;
+            public Renderer[] PocketGlassesRenderers;
+            public Transform LeftHandBone;
+            public bool HideFaceGlasses;
+            public bool HidePocketGlasses;
+            public GameObject HandGlasses;
+            public GameObject FlyingGlasses;
+            public Transform FlyingGlassesSpinPivot;
+            public VfxPlayer.BladeRibbon FlyingGlassesRibbonLeft;
+            public VfxPlayer.BladeRibbon FlyingGlassesRibbonRight;
+            public int LastFlyingProjectileId = -1;
+            public string CastClip = "wuerda";
             public int SeenFStanceSeq;
             public int SeenFProcSeq;
             public int SeenFStrikeSeq;
             public int SeenFBurstSeq;
             public int SeenFTornadoSeq;
+            public int SeenComboHitSeq;
+            public float ComboAfterimageAccum = -1f;
+            public VfxPlayer.Effect ComboGatherFx;
+            public VfxPlayer.Effect ComboTakeoffFx;
+            public VfxPlayer.Effect ComboDragonAuraFx;
+            public VfxPlayer.Effect ComboDragonDashFx;
+            public VfxPlayer.Effect MeditationAuraFx;
+            public float MeditationAuraAlpha;
+            public Vector3 MeditationAuraPos;
+            public float ComboDragonDashLinger;
+            public float ComboDragonDashAlpha;
+            public Vector3 ComboDragonDashPos;
+            public Vector3 ComboDragonDashDir = Vector3.forward;
+            public Quaternion ComboDragonDashRot = Quaternion.identity;
+            public bool ComboDragonDashStopped;
             public int LastTargetId = -1;
             public int LastFTargetId = -1;
             public int LastStrikeIndex;
@@ -34,9 +82,20 @@ namespace Fbt.View
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
+                var wAb = LiShuwenW.Of(unit);
+                SeenWStrikeSeq = wAb?.StrikeSeq ?? 0;
+                SeenWHitSeq = wAb?.HitSeq ?? 0;
+                SeenWWallHitSeq = wAb?.WallHitSeq ?? 0;
                 var eAb = LiShuwenE.Of(unit);
                 SeenEHitSeq = eAb?.HitSeq ?? 0;
                 SeenEWallHitSeq = eAb?.WallHitSeq ?? 0;
+                SeenECloneCastSeq = eAb?.CloneCastSeq ?? 0;
+                SeenECloneLaunchSeq = eAb?.CloneLaunchSeq ?? 0;
+                SeenECloneHitSeq = eAb?.CloneHitSeq ?? 0;
+                SeenECloneEndSeq = eAb?.CloneEndSeq ?? 0;
+                ECloneLastStage = eAb?.CloneStage ?? LiShuwenECloneStage.None;
+                ECloneAfterimageAccum = -1f;
+                if (resetActive) HideEClone();
                 var q2 = LiShuwenQRecast.Of(unit);
                 SeenQRecastTeleportSeq = q2?.TeleportSeq ?? 0;
                 SeenQRecastHitSeq = q2?.HitSeq ?? 0;
@@ -45,8 +104,21 @@ namespace Fbt.View
                 var r = LiShuwenR.Of(unit);
                 SeenStrikeSeq = r?.StrikeSeq ?? 0;
                 SeenHitSeq = r?.HitSeq ?? 0;
+                SeenGlassesThrowSeq = r?.GlassesThrowSeq ?? 0;
+                GlassesThrowWhipStarted = false;
                 LastTargetId = r != null && r.TargetId >= 0 ? r.TargetId : -1;
                 LastStrikeIndex = r != null && r.Active ? r.StrikeIndex : 0;
+                if (resetActive)
+                {
+                    HideFaceGlasses = false;
+                    HidePocketGlasses = false;
+                    LastFlyingProjectileId = -1;
+                    if (HandGlasses != null && HandGlasses.activeSelf) HandGlasses.SetActive(false);
+                    if (FlyingGlassesRibbonLeft != null) { FlyingGlassesRibbonLeft.Emitting = false; FlyingGlassesRibbonLeft.Clear(); }
+                    if (FlyingGlassesRibbonRight != null) { FlyingGlassesRibbonRight.Emitting = false; FlyingGlassesRibbonRight.Clear(); }
+                    if (FlyingGlasses != null && FlyingGlasses.activeSelf)
+                        FlyingGlasses.SetActive(false);
+                }
                 var f = LiShuwenF.Of(unit);
                 SeenFStanceSeq = f?.StanceSeq ?? 0;
                 SeenFProcSeq = f?.ProcSeq ?? 0;
@@ -54,14 +126,111 @@ namespace Fbt.View
                 SeenFBurstSeq = f?.BurstSeq ?? 0;
                 SeenFTornadoSeq = f?.TornadoSeq ?? 0;
                 LastFTargetId = f != null && f.TargetId >= 0 ? f.TargetId : -1;
+                var combo = LiShuwenCombo.Of(unit);
+                SeenComboHitSeq = combo?.HitSeq ?? 0;
+                ComboAfterimageAccum = -1f;
+                if (resetActive)
+                {
+                    StopComboChargeFx(destroy: true);
+                    StopComboDragonDashFx();
+                    StopMeditationAuraFx(destroy: true);
+                }
                 HasCastPose = false;
             }
 
-            public void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed) { }
+            public void StopComboChargeFx(bool destroy, bool destroyDragon = false)
+            {
+                if (ComboGatherFx != null)
+                {
+                    if (ComboGatherFx.IsAlive)
+                    {
+                        if (destroy) ComboGatherFx.Destroy();
+                        else ComboGatherFx.Stop();
+                    }
+                    ComboGatherFx = null;
+                }
+                if (ComboTakeoffFx != null)
+                {
+                    if (ComboTakeoffFx.IsAlive)
+                    {
+                        if (destroy) ComboTakeoffFx.Destroy();
+                        else ComboTakeoffFx.Stop();
+                    }
+                    ComboTakeoffFx = null;
+                }
+                if (ComboDragonAuraFx != null)
+                {
+                    if (ComboDragonAuraFx.IsAlive)
+                    {
+                        if (destroy || destroyDragon) ComboDragonAuraFx.Destroy();
+                        else ComboDragonAuraFx.Stop();
+                    }
+                    ComboDragonAuraFx = null;
+                }
+            }
+
+            public void StopComboDragonDashFx()
+            {
+                if (ComboDragonDashFx != null)
+                {
+                    if (ComboDragonDashFx.IsAlive) ComboDragonDashFx.Destroy();
+                    ComboDragonDashFx = null;
+                }
+                ComboDragonDashLinger = 0f;
+                ComboDragonDashAlpha = 0f;
+                ComboDragonDashStopped = false;
+            }
+
+            public void StopMeditationAuraFx(bool destroy)
+            {
+                if (MeditationAuraFx != null)
+                {
+                    if (MeditationAuraFx.IsAlive)
+                    {
+                        if (destroy) MeditationAuraFx.Destroy();
+                        else MeditationAuraFx.Stop();
+                    }
+                    MeditationAuraFx = null;
+                }
+                MeditationAuraAlpha = 0f;
+            }
+
+            public void HideEClone()
+            {
+                ECloneHoldRemaining = 0f;
+                ECloneFadeRemaining = 0f;
+                ECloneAlpha = 0f;
+                ECloneHasPos = false;
+                if (ECloneRig?.Root != null && ECloneRig.Root.activeSelf)
+                    ECloneRig.Root.SetActive(false);
+            }
+
+            public void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed)
+            {
+                StopComboChargeFx(destroy: true);
+                StopComboDragonDashFx();
+                StopMeditationAuraFx(destroy: true);
+                if (ECloneRig?.Root != null)
+                {
+                    if (Application.isPlaying) Destroy(ECloneRig.Root);
+                    else DestroyImmediate(ECloneRig.Root);
+                }
+                ECloneRig = null;
+                DestroyRuntimeObject(ref HandGlasses);
+                if (FlyingGlassesRibbonLeft != null) { FlyingGlassesRibbonLeft.Destroy(); FlyingGlassesRibbonLeft = null; }
+                if (FlyingGlassesRibbonRight != null) { FlyingGlassesRibbonRight.Destroy(); FlyingGlassesRibbonRight = null; }
+                DestroyRuntimeObject(ref FlyingGlasses);
+                FlyingGlassesSpinPivot = null;
+            }
         }
 
         const float LiShuwenEKnockbackTrailInterval = 0.03f;
         const float LiShuwenQRecastAfterimageInterval = 0.03f;
+        const float LiShuwenComboAfterimageInterval = 0.025f;
+        const float LiShuwenMeditationAuraScale = 1.52f;
+        const float LiShuwenMeditationFadeInSeconds = 0.40f;
+        const float LiShuwenMeditationFadeOutSeconds = 0.35f;
+        internal const float LiShuwenComboThrustClipTime = 8.20f;
         internal const string LiShuwenQRecastStrikeClip = "cc";
         internal const string LiShuwenQRecastHitSound = "LiShuwen/K-UW-FHit";
         // Matches WC3 K-BW D (Trig_K_UW_DActions Ghost_Pak: RGB 255/255/255, alpha 100/255, no glow).
@@ -69,49 +238,58 @@ namespace Fbt.View
         internal static readonly Color LiShuwenQRecastAfterimageGlow = Color.clear;
         internal const string LiShuwenEHitSound = "LiShuwen/K-UW-HitDuang";
         internal const string LiShuwenFProcSound = "LiShuwen/K-UW-DHB";
+        internal const string LiShuwenFHitSound = "LiShuwen/K-UW-FHit";
 
-        void ShowLiShuwenEExecute(Entry e, Unit unit)
+        void ShowLiShuwenEExecuteAt(Unit unit, Vector3 pos, Quaternion rot, float scaleMult = 1f)
+        {
+            var dust = SpawnTimed(AbilityVisual.LiShuwenEDashDustEffect, unit, -1, null, 1.55f, pos, rot);
+            if (dust != null) { dust.Scale = 1.10f * scaleMult; dust.SetSequence(0); }
+
+            var burst = SpawnTimed(AbilityVisual.LiShuwenEDashBurstEffect, unit, -1, null, 0.50f, pos, rot);
+            if (burst != null) { burst.Scale = 1.10f * scaleMult; burst.SetSequence(0); }
+        }
+
+        void ShowLiShuwenEExecute(Entry e, Unit unit, float scaleMult = 1f)
         {
             if (e.Transform == null) return;
             var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
             var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing) : e.Transform.rotation;
-            var pos = e.Transform.position;
-
-            var dust = SpawnTimed(AbilityVisual.LiShuwenEDashDustEffect, unit, -1, null, 1.55f, pos, rot);
-            if (dust != null) { dust.Scale = 1.10f; dust.SetSequence(0); }
-
-            var burst = SpawnTimed(AbilityVisual.LiShuwenEDashBurstEffect, unit, -1, null, 0.50f, pos, rot);
-            if (burst != null) { burst.Scale = 1.10f; burst.SetSequence(0); }
+            ShowLiShuwenEExecuteAt(unit, e.Transform.position, rot, scaleMult);
         }
 
-        void SpawnLiShuwenEHit(Entry casterEntry, Unit caster, int targetId)
+        void SpawnLiShuwenEHitAt(Entry soundEntry, Unit caster, Vector3 originPos, Vector3 dir, int targetId, float scaleMult = 1f)
         {
-            if (casterEntry.Transform == null) return;
             float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
-            var facing = new Vector3(caster.Facing.X, 0f, caster.Facing.Y);
-            var dir = facing.sqrMagnitude > 1e-6f ? facing.normalized : casterEntry.Transform.forward;
-            var backRot = Quaternion.LookRotation(-dir);
+            var normDir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            var backRot = Quaternion.LookRotation(-normDir);
 
-            var ahead = casterEntry.Transform.position + dir * (50f * wc3Meters);
+            var ahead = originPos + normDir * (50f * wc3Meters);
             ahead.y = WorldScale.GroundY(ahead.x, ahead.z);
 
-            var nituPos = ahead + dir * (30f * WorldScale.MetersPerUnit);
+            var nituPos = ahead + normDir * (30f * WorldScale.MetersPerUnit);
             nituPos.y = WorldScale.GroundY(nituPos.x, nituPos.z);
 
             // nitu.mdx extends along -X in model space, so backRot aims the ground wave forward along the knockback.
             var nitu = SpawnTimed(AbilityVisual.LiShuwenEHitNituEffect, caster, -1, null, 1.50f, nituPos, backRot);
-            if (nitu != null) { nitu.Scale = 1.45f; nitu.SetSequence(0); }
+            if (nitu != null) { nitu.Scale = 1.45f * scaleMult; nitu.SetSequence(0); }
 
             var stomp = SpawnTimed(AbilityVisual.LiShuwenEHitStompEffect, caster, -1, null, 2.55f, ahead, backRot);
-            if (stomp != null) { stomp.Scale = 1.55f; stomp.SetSequence(0); }
+            if (stomp != null) { stomp.Scale = 1.55f * scaleMult; stomp.SetSequence(0); }
 
-            if ((uint)targetId < (uint)entries.Count)
-            {
-                var victim = entries[targetId];
-                if (!victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf)
-                    SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f);
-            }
-            PlaySound(casterEntry, LiShuwenEHitSound);
+            Entry victim = (uint)targetId < (uint)entries.Count ? entries[targetId] : null;
+            bool victimVisible = victim != null && !victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf;
+            if (victimVisible)
+                SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f, 1.60f * scaleMult);
+            if (soundEntry != null) PlaySound(soundEntry, LiShuwenEHitSound);
+            else if (victimVisible) PlaySound(victim, LiShuwenEHitSound);
+        }
+
+        void SpawnLiShuwenEHit(Entry casterEntry, Unit caster, int targetId, float scaleMult = 1f)
+        {
+            if (casterEntry.Transform == null) return;
+            var facing = new Vector3(caster.Facing.X, 0f, caster.Facing.Y);
+            var dir = facing.sqrMagnitude > 1e-6f ? facing.normalized : casterEntry.Transform.forward;
+            SpawnLiShuwenEHitAt(casterEntry, caster, casterEntry.Transform.position, dir, targetId, scaleMult);
         }
 
         void SpawnLiShuwenEWallHit(Simulation drawnWorld, Unit caster, int targetId)
@@ -143,7 +321,7 @@ namespace Fbt.View
             {
                 owner = drawnWorld.GetUnit(kb.ClockOwnerId);
                 active = owner != null && kb.SourceAbilityIndex < owner.Abilities.Count
-                    && owner.Abilities[kb.SourceAbilityIndex] is LiShuwenE;
+                    && owner.Abilities[kb.SourceAbilityIndex] is LiShuwenW or LiShuwenE or LiShuwenCombo;
             }
             if (!active)
             {
@@ -294,21 +472,96 @@ namespace Fbt.View
         static bool IsLiShuwenRPaired(LiShuwenR ownLiR, Unit ownUnit, Unit predicted) =>
             (ownLiR != null && ownLiR.Active && ownLiR.TargetId == predicted.Id)
             || (LiShuwenR.Of(predicted) is LiShuwenR casterLiR && casterLiR.Active && casterLiR.TargetId == ownUnit.Id)
+            || (LiShuwenW.Of(ownUnit) is LiShuwenW ownLiW && ownLiW.Active && ownLiW.TargetId == predicted.Id)
+            || (LiShuwenW.Of(predicted) is LiShuwenW casterLiW && casterLiW.Active && casterLiW.TargetId == ownUnit.Id)
             || (LiShuwenF.Of(ownUnit) is LiShuwenF ownLiF && ownLiF.Stage >= LiShuwenFStage.Windup && ownLiF.TargetId == predicted.Id)
             || (LiShuwenF.Of(predicted) is LiShuwenF casterLiF && casterLiF.Stage >= LiShuwenFStage.Windup && casterLiF.TargetId == ownUnit.Id);
 
-        bool ShowLiShuwen(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own)
+        void ShowLiShuwenBlink(Entry e, int entryIndex, Unit unit, System.Numerics.Vector2 fromPos, bool fromVisible, bool hidden)
         {
+            if (unit.Loadout != Loadouts.LiShuwen) return;
+            if (!hidden) PlaySound(e, LiShuwenFProcSound);
+            else if (fromVisible) PlayPositionalSound(LiShuwenFProcSound, WorldScale.ToWorld(fromPos), unit.TimeScale, unit.Id);
+            if (fromVisible && e.Transform != null)
+            {
+                var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
+                var pos = WorldScale.ToWorld(fromPos);
+                pos.y = WorldScale.GroundY(pos.x, pos.z);
+                var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing) : e.Transform.rotation;
+                string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "stand";
+                float clipTime = e.Animation != null && e.Animation[clip] is AnimationState st ? st.time : 0f;
+                SpawnIkkiAfterimage(prefab, pos, rot, clip, clipTime, entryIndex, unit.TimeScale,
+                    animRate: 0f, freezeDuration: 0f, startAlpha: 0.48f, fadeDelay: 0.16f, fadeDuration: 0.20f,
+                    tint: LiShuwenQRecastAfterimageTint, glow: LiShuwenQRecastAfterimageGlow);
+            }
+        }
+
+        bool ShowLiShuwen(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer, float interpT)
+        {
+            var dAb = LiShuwenD.Of(unit);
             var q2 = LiShuwenQRecast.Of(unit);
+            var wAb = LiShuwenW.Of(unit);
             var eAb = LiShuwenE.Of(unit);
             var r = LiShuwenR.Of(unit);
             var f = LiShuwenF.Of(unit);
-            if (q2 == null && eAb == null && r == null && f == null) return false;
+            var combo = LiShuwenCombo.Of(unit);
+            if (dAb == null && q2 == null && wAb == null && eAb == null && r == null && f == null && combo == null) return false;
 
             if (!(e.LoadoutView is LiShuwenLoadoutView lv))
             {
                 lv = new LiShuwenLoadoutView();
                 e.LoadoutView = lv;
+            }
+
+            bool wantMeditationAura = dAb != null && dAb.IsMeditating && unit.IsAlive && !hidden && !e.MeshHidden && e.Transform != null;
+            if (wantMeditationAura)
+            {
+                var auraPos = e.Transform.position;
+                auraPos.y = WorldScale.GroundY(auraPos.x, auraPos.z);
+                lv.MeditationAuraPos = auraPos;
+                if (lv.MeditationAuraFx == null || !lv.MeditationAuraFx.IsAlive)
+                {
+                    lv.MeditationAuraFx = VfxPlayer.Play(AbilityVisual.LiShuwenMeditationAuraEffect, auraPos, Quaternion.identity);
+                    if (lv.MeditationAuraFx != null)
+                    {
+                        lv.MeditationAuraFx.BindClock(unit.Id);
+                        lv.MeditationAuraFx.SetSequence(0);
+                    }
+                    lv.MeditationAuraAlpha = 0f;
+                }
+                if (lv.MeditationAuraFx != null)
+                {
+                    float dt = frameDt * unit.TimeScale;
+                    lv.MeditationAuraAlpha = Mathf.MoveTowards(lv.MeditationAuraAlpha, 1f, dt / LiShuwenMeditationFadeInSeconds);
+                    float eased = Mathf.SmoothStep(0f, 1f, lv.MeditationAuraAlpha);
+                    lv.MeditationAuraFx.SetControlPoint(0, auraPos, Quaternion.identity);
+                    lv.MeditationAuraFx.Scale = LiShuwenMeditationAuraScale * Mathf.Lerp(0.84f, 1f, eased);
+                    lv.MeditationAuraFx.SetTint(new Color(1f, 1f, 1f, eased));
+                }
+            }
+            else if (lv.MeditationAuraFx != null)
+            {
+                if (hidden || !unit.IsAlive || !lv.MeditationAuraFx.IsAlive)
+                {
+                    lv.StopMeditationAuraFx(destroy: true);
+                }
+                else
+                {
+                    float dt = frameDt * unit.TimeScale;
+                    lv.MeditationAuraAlpha = Mathf.MoveTowards(lv.MeditationAuraAlpha, 0f, dt / LiShuwenMeditationFadeOutSeconds);
+                    if (lv.MeditationAuraAlpha <= 0.005f)
+                    {
+                        lv.StopMeditationAuraFx(destroy: true);
+                    }
+                    else
+                    {
+                        float eased = Mathf.SmoothStep(0f, 1f, lv.MeditationAuraAlpha);
+                        lv.MeditationAuraFx.SetControlPoint(0, lv.MeditationAuraPos, Quaternion.identity);
+                        lv.MeditationAuraFx.Scale = LiShuwenMeditationAuraScale * Mathf.Lerp(0.88f, 1f, eased);
+                        lv.MeditationAuraFx.SetTint(new Color(1f, 1f, 1f, eased));
+                    }
+                }
             }
 
             if (q2 != null)
@@ -393,6 +646,10 @@ namespace Fbt.View
                 }
             }
 
+            bool acting = false;
+            if (wAb != null)
+                acting |= ShowLiShuwenW(e, entryIndex, lv, drawnWorld, unit, wAb, usePredicted, hidden, own);
+
             if (eAb != null)
             {
                 if (eAb.HitSeq == 0 || (!usePredicted && eAb.HitSeq < lv.SeenEHitSeq))
@@ -410,17 +667,21 @@ namespace Fbt.View
                     lv.SeenEWallHitSeq = eAb.WallHitSeq;
                     SpawnLiShuwenEWallHit(drawnWorld, unit, eAb.WallHitTargetId);
                 }
+
+                ShowLiShuwenEClone(e, entryIndex, lv, unit, eAb, usePredicted, hidden, own);
             }
 
-            bool acting = false;
             if (r != null)
             {
-                if (unit.Casting == r)
+                acting |= ShowLiShuwenGlassesThrow(e, lv, drawnWorld, unit, r, usePredicted, hidden, viewer, interpT);
+
+                if (unit.Casting == r && !r.IsCastingGlassesThrow(unit))
                 {
                     if (!hidden && e.Transform != null)
                     {
                         lv.LastPos = e.Transform.position;
                         lv.LastRot = e.Transform.rotation;
+                        lv.CastClip = "wuerda";
                         lv.CastClipTime = e.Animation != null && e.Animation["wuerda"] is AnimationState ws ? ws.time : 0.70f;
                         lv.HasCastPose = true;
                     }
@@ -444,7 +705,8 @@ namespace Fbt.View
                         if (unit.IsAlive && !hidden)
                         {
                             var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
-                            SpawnIkkiAfterimage(prefab, lv.LastPos, lv.LastRot, "wuerda", lv.CastClipTime, entryIndex, unit.TimeScale,
+                            string depClip = !string.IsNullOrEmpty(lv.CastClip) ? lv.CastClip : "wuerda";
+                            SpawnIkkiAfterimage(prefab, lv.LastPos, lv.LastRot, depClip, lv.CastClipTime, entryIndex, unit.TimeScale,
                                 animRate: 0f, freezeDuration: 0f, startAlpha: 0.56f, fadeDelay: 0.06f, fadeDuration: 0.42f,
                                 tint: LiShuwenAfterimageTint, glow: LiShuwenAfterimageGlow);
                         }
@@ -488,9 +750,9 @@ namespace Fbt.View
                     lv.SeenHitSeq = r.HitSeq;
                     int hitStrikeIndex = r.Active ? r.StrikeIndex : lv.LastStrikeIndex;
                     bool volleyFinisher = !r.Active || (r.StrikesPerPhase > 0 && (hitStrikeIndex + 1) % r.StrikesPerPhase == 0);
+                    int targetId = r.TargetId >= 0 ? r.TargetId : lv.LastTargetId;
                     if (!hidden)
                     {
-                        int targetId = r.TargetId >= 0 ? r.TargetId : lv.LastTargetId;
                         Entry targetEntry = targetId >= 0 && targetId < entries.Count ? entries[targetId] : null;
                         if (targetEntry != null && !targetEntry.HiddenByFog && targetEntry.Transform != null && targetEntry.Transform.gameObject.activeSelf)
                             SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, targetId, targetEntry, 1.20f);
@@ -499,9 +761,11 @@ namespace Fbt.View
                     }
                     if (own && !hidden)
                         FollowCamera.Shake(volleyFinisher ? 9.0f : 5.0f, volleyFinisher ? 0.18f : 0.10f);
+                    else if (targetId == boundUnitId && LiShuwenTalents.HasPhantomAssault(unit))
+                        FollowCamera.Shake(volleyFinisher ? 7.0f : 4.0f, volleyFinisher ? 0.14f : 0.08f);
                 }
 
-                if (!r.Active && unit.Casting != r) lv.HasCastPose = false;
+                if (!r.Active && unit.Casting != r && r.ActiveProjectileId < 0) lv.HasCastPose = false;
 
                 if (r.Active && unit.IsAlive)
                 {
@@ -516,6 +780,7 @@ namespace Fbt.View
             }
 
             if (f != null) acting |= ShowLiShuwenF(e, lv, unit, f, usePredicted, hidden, own);
+            if (combo != null) ShowLiShuwenCombo(e, entryIndex, lv, unit, combo, usePredicted, hidden, own);
             return acting;
         }
 
@@ -586,8 +851,8 @@ namespace Fbt.View
                 bool victimVisible = targetEntry != null && !targetEntry.HiddenByFog && targetEntry.Transform != null && targetEntry.Transform.gameObject.activeSelf;
                 if (victimVisible)
                     SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, targetId, targetEntry, 1.25f);
-                if (!hidden) PlaySound(e, "LiShuwen/K-UW-FHit");
-                else if (victimVisible) PlaySound(targetEntry, "LiShuwen/K-UW-FHit");
+                if (!hidden) PlaySound(e, LiShuwenFHitSound);
+                else if (victimVisible) PlaySound(targetEntry, LiShuwenFHitSound);
                 if (own && !hidden) FollowCamera.Shake(10.0f, 0.22f);
             }
 

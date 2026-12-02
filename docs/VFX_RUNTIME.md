@@ -160,9 +160,11 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 
 ## Warcraft 3 Classic MDX (`Assets/Fbt/Vfx/Wc3`, `Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`)
 
-- **Import (`Fbt/VFX/Import WC3 Effects`)**: `Wc3MdxImporter` discovers `.mdx` paths declared on
-  `AbilityVisual` and `UnitViews` (plus seeded paths and standalone `Wc3MdxImporter.SeedTextures`),
-  resolves models and textures from FBT_WC3_MAP (exact relative path, then map root /
+- **Import (`Fbt/VFX/Import WC3 Effects` & `Fbt/VFX/Reimport WC3 Effects (Overwrite All)`)**:
+  `Wc3MdxImporter` (`Wc3MdxImporter.RunImport`) discovers `.mdx` paths declared on `AbilityVisual`
+  and `UnitViews` (plus seeded paths and standalone `Wc3MdxImporter.SeedTextures`), preserves
+  in-repo customized `.mdx.bytes`/`.png` assets by default (`overwriteExisting: false`) while
+  resolving missing models and textures from FBT_WC3_MAP (exact relative path, then map root /
   `war3mapImported` overrides) and local Reforged classic CASC (FBT_WC3_CASC via `Wc3CascReader`
   mounting `war3.w3mod` TVFS + BLTE), decodes `.blp`/`.dds`/`.tga` via `Wc3BlpDecoder` to `.png`
   (imported by `Wc3VfxTexturePostprocessor` with `alphaIsTransparency = false`) under
@@ -170,26 +172,29 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   and texture closure in `Assets/Art/VfxWc3/wc3_coverage.txt`.
 - **Runtime (`MdxDefinition`, `MdxParser`, `MdxTrack.cs`, `MdxInstance`, `MdxInstance.Emitters.cs`, `MdxPath`, `Wc3RibbonStrip.cs`, `Wc3RibbonTrail.cs`)**: pure C# in Source/WC3
   space (`100 u = 1 m`, Z up, X forward). Evaluates sequence-scoped keyframes with strict
-  `[StartFrame, EndFrame]` isolation, stable duplicate-frame ordering, hemisphere-aligned SQUAD
-  quaternions, global sequences, birth → stand → death transitions (`MdxInstance.EndCap`),
-  pivot-origin node hierarchies (`DontInherit*` with child-pivot orbit and negative-scale
-  decomposition), billboarded and axis-locked nodes (lock flags take precedence; cached camera
-  basis feeds `MdxInstance.Step` emission), multi-bone geoset skinning with inverse-transpose
-  normals and reversed triangle winding `(i0, i2, i1)`, geoset-anim alpha (static fallback) and
-  RGB color, texture-anim UV transforms, `Wc3DrawCommand.FadeOpaque` for fading
-  `MdxFilterMode.None`/`MdxFilterMode.Transparent`/`MdxFilterMode.AlphaKey` layers, 3-segment
-  particle emitters (head/tail/both, spawn-locked xy-quad, model-space, squirt bursts, flipbooks),
-  and unified `Wc3RibbonStrip.cs` age-mapped ribbon trails (shared by `MdxInstance` and
-  `Wc3RibbonTrail`) with sliding tail cutoff, live-head commit, teleport/blink strip breaks
-  (`MdxInstance.BreakRibbons`), stationary pause anchors, tail-edge fade on additive modes, and
-  stationary gravity emission.
+  `[StartFrame, EndFrame]` isolation, forced step (DontInterp) evaluation on emitter visibility
+  tracks (KP2V, KRVS), stable duplicate-frame ordering, hemisphere-aligned SQUAD quaternions,
+  global sequences, birth → stand → death transitions (`MdxInstance.EndCap`), pivot-origin node
+  hierarchies (`DontInherit*` with `0x2` scaling vs `0x4` rotation, child-pivot orbit, and
+  negative-scale decomposition), billboarded and axis-locked nodes (including WC3 X-locked
+  `scale.Z *= -1` + `+Y → negCamForward`; cached camera basis feeds `MdxInstance.Step` emission),
+  multi-bone geoset skinning with inverse-transpose normals and handedness-aware triangle winding,
+  geoset-anim alpha (static fallback) and RGB / KGAC BGR color, texture-anim UV transforms
+  (`Translation → Rotation → Scale` around `(0.5, 0.5)`), 3-segment particle emitters
+  (head/tail/both, camera-billboarded tails, spawn-locked xy-quad heads, model-space, squirt bursts,
+  flipbooks), and unified `Wc3RibbonStrip.cs` age-mapped ribbon trails (shared by `MdxInstance` and
+  `Wc3RibbonTrail`) with constant WC3 vertex alpha, sliding tail cutoff, live-head commit,
+  teleport/blink strip breaks (`MdxInstance.BreakRibbons`), stationary pause anchors, and stationary
+  gravity emission.
 - **View (`VfxLibrary.Mdx`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`)**:
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s scaled by
   `VfxPlayer.Wc3UnitScale` (`0.65f`), steps them on the worker pool, streams `Wc3Vertex` triangles
   into `VfxPlayer.CameraBatch.Wc3Buffer`, and issues procedural draws in `VfxRenderFeature` sorted
-  by camera distance and `Wc3DrawCommand.PriorityPlane` with Gamma-to-Linear/tonemapping
-  compensation on additive and alpha-blended modes. `Wc3RibbonTrail` and
-  `VfxPlayer.CreateBladeRibbon` drive live model-attached WC3 weapon ribbons (such as Ikki's
+  by `Wc3DrawCommand.CompareSortOrder` (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit
+  cutout with `ZWrite = 1` first, then translucent geoset layers ordered by `(PriorityPlane,
+  FilterMode)` before `Wc3DrawCommand.IsEmitter` draws) using faithful `tex.rgb * color.rgb` Linear
+  blending and `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. `Wc3RibbonTrail`
+  and `VfxPlayer.CreateBladeRibbon` drive live model-attached WC3 weapon ribbons (such as Ikki's
   `htyh2222.mdx` RibbonBlur1 sword trail) in Phase 2 through the same pass.
 
 ## Known Limits

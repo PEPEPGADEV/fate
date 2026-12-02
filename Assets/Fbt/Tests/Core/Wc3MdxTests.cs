@@ -390,7 +390,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual("textures/ribbonblur1", draws[0].TexturePath);
             Assert.AreEqual(MdxFilterMode.Additive, draws[0].FilterMode);
             Assert.GreaterOrEqual(vCount, 24);
-            // Ribbon keeps WC3 constant alpha 0.6 across u <= 0.85 (tail edge fades to 0 at u = 1).
+            // Ribbon keeps WC3 constant vertex alpha 0.6 across the entire strip (u = 0..1).
             Assert.AreEqual(0.6f, verts[vCount - 2].Color.W, 1e-4f);
             Assert.AreEqual(0.6f, verts[0].Color.W, 1e-4f);
             // Oldest quad has U_old > U_new; newest edge is at U = 0 (bright blade head).
@@ -486,7 +486,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, draws.Count);
             Assert.Greater(vCount, 0);
             Assert.AreEqual(1f, verts[0].Uv.X, 1e-4f);
-            Assert.AreEqual(0f, verts[0].Color.W, 1e-4f);
+            Assert.AreEqual(0.6f, verts[0].Color.W, 1e-4f);
             Assert.Greater(verts[0].Position.X, 50f);
             Assert.Less(verts[0].Position.X, 120f);
 

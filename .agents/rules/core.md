@@ -21,25 +21,21 @@ globs: "**/Assets/Fbt/Core/**"
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
+- **Extension & anti-duplication**:
+  - Check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `SimEventKind`) first.
+  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must NEVER
+    reference concrete hero classes (`Ikki*`, `Zenitsu*`, `Vespa*`, `LiShuwen*`) or cross-couple heroes (`DocsFreshnessTests` enforced).
+    Put reusable combat contracts on `Ability`/`Modifier` (named by mechanic, never per-skill) and use narrow role interfaces (`I*`) for rare 1–2-skill mechanics instead of bloating `Ability.cs` with one-off virtual flags.
+  - For one-shot View cues, emit `SimEvent` (`Simulation.EmitEvent`) instead of adding serialized `*Seq` or `Last*Tick` counters.
+  - Split large classes via `partial` or dedicated types; keep `.cs` files ≤ 800 lines (target ≤ 700).
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
   modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,
   clashes, projectile/dash ends, `Ability.FollowAfterDashes`, round, training dummy, history. Changing order changes gameplay: add a test.
 - Ability hooks run on the client mirror too: any state change outside authority-only helpers must be deterministic.
-- Notify T of cast start after registering it but before start hook/effect; T's delayed second hits
-  survive cancellation/death and tick outside StepUnit.
-- F-F windup sets slow immunity at dash creation before D checks it; windup interruption preserves F,
-  every strike-stage end spends F, and its miss hold ticks while stunned.
-- Check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `MapNavGrid`, `ItemCatalog`, `RoundState`)
-  before adding helpers. Split large classes into `partial` files (`SimulationOrders.cs`,
-  `SimulationCombat.cs`, `SimulationMasters.cs`); keep `.cs` files ≤ 800 lines (target ≤ 700).
-- Dash direct-only checks (`Unit.IsDirectOnly`) must clear on `DashEnd.Collide` (keeping `DashEnd.Parried`
-  for deflecting dashes) so winning projectiles hit clashed dashers on the same tick.
-- Never call `Simulation.Spawn` when `!Simulation.IsAuthority` (mirrors must wait for server snapshots or
-  `Simulation.ReadState` fails with bad unit count); clear `Unit.BufferedOrders` on loadout/round resets.
-  Zenitsu + Master Len charge-cancel-refund is an intentional synergy.
-- Equal-LVL collisions emit `SimEventKind.AttackClash`; higher-LVL defeating lower-LVL emits
-  `SimEventKind.DefensePierced` (never `SimEventKind.AttackClash`).
-- Strong-dispelling the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing` (or
-  `Simulation.ReadState` rejects the snapshot); `Unit.ArePassivesDisabled` (Kiritsugu break) must gate
-  passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`).
+  Never call `Simulation.Spawn` when `!Simulation.IsAuthority`; clear `Unit.BufferedOrders` on loadout/round resets.
+- Combat & status invariants:
+  - Notify `IkkiT` of cast start before start hook/effect (delayed second hits tick outside StepUnit); `IkkiFF` windup sets slow immunity before `IkkiD` checks it, preserves F on windup interrupt, and ticks miss hold while stunned.
+  - Clear `Unit.IsDirectOnly` on `DashEnd.Collide` (keeping `DashEnd.Parried` for deflecting dashes) so winning projectiles hit clashed dashers same-tick.
+  - Equal-LVL collisions emit `SimEventKind.AttackClash`; higher-LVL defeating lower-LVL emits `SimEventKind.DefensePierced`.
+  - Strong-dispelling the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing`; `Unit.ArePassivesDisabled` gates passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`). Zenitsu + Len charge-cancel-refund is intentional.

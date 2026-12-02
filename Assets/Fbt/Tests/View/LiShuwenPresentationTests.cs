@@ -55,8 +55,8 @@ namespace Fbt.View.Tests
             Assert.IsTrue(vis.DashContinuesClip);
             Assert.IsFalse(string.IsNullOrEmpty(vis.GetDescription(q, li)));
 
-            // Reaches peak crane stance at 0.90s (frame ~10.4 = 0.345s) and holds frozen through the 1.0s castpoint.
-            Assert.AreEqual(0.90f, vis.CastFreezeAt, 1e-4f);
+            // Reaches peak crane stance at 0.72s (frame ~10.4 = 0.345s) and holds frozen through the 0.8s castpoint.
+            Assert.AreEqual(0.72f, vis.CastFreezeAt, 1e-4f);
             Assert.GreaterOrEqual(vis.CastFreezeAt + vis.CastFreezeDuration, q.CastTime);
             float stanceReachedClipTime = vis.CastFreezeAt * vis.Rate;
             Assert.GreaterOrEqual(stanceReachedClipTime, 0.30f);

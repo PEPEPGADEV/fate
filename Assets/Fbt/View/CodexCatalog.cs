@@ -442,6 +442,9 @@ namespace Fbt.View
                         node.Children.Add(recast);
                     }
                     break;
+                case LiShuwenF:
+                    node.Tags.Add(new CodexTag("Талант: Совершенство ци", CodexTagKind.Upgrade));
+                    break;
                 case VespaCombo:
                     node.RequiresRelic = true;
                     node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));

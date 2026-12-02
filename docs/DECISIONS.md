@@ -25,16 +25,21 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — The agent makes design decisions and edits the roadmap itself,
   asking only when unsure or when a choice is hard to undo. VFX design (step 5)
   needs agreement.
-- 2026-11-08 — Knowledge for future agent sessions lives in the repo, one place
-  per fact: code and EditMode tests (`Fbt.Core.Tests`, `Fbt.View.Tests`),
-  `@`[docs/STATUS.md](docs/STATUS.md) imported in [AGENTS.md](../AGENTS.md), `.agents/rules`
-  (`*.md` files with `trigger: glob` frontmatter), `docs/ARCHITECTURE.md`,
-  `docs/API_INDEX.md`, `docs/VFX_RUNTIME.md`, `docs/ABILITIES.md`, this file, and
-  explicit `git status --short` checks (replacing an earlier session-start git
-  hook and single-assembly test assumption). `/handoff` refreshes them;
-  `DocsFreshnessTests` fails when docs name missing code or paths. (Agent
-  auto-memory: outside the repo. Vector DB / RAG: retrieval misses on grep-sized
-  docs. Raw chats: decisions mixed with discarded options.)
+- 2026-11-08 (updated 2026-12-03) — Knowledge for future agent sessions lives in
+  the repo, one place per fact: code and EditMode tests (`Fbt.Core.Tests`,
+  `Fbt.View.Tests`), `docs/STATUS.md` (read explicitly at task start and kept ≤ 50
+  lines — never `@`-inlined in `AGENTS.md`), `.agents/rules` (`*.md` files with
+  `trigger: glob` frontmatter, also read explicitly before planning/subagents),
+  `docs/ARCHITECTURE.md`, `docs/API_INDEX.md` (`ApiIndexGenerator` including
+  `Ability`/`Modifier` extension hooks and `Simulation`/`HudChrome`/`PredictedEventFilter`
+  facades), `docs/VFX_RUNTIME.md`, `docs/ABILITIES.md`, this file, and explicit
+  `git status --short` checks. `/handoff` refreshes them; `DocsFreshnessTests`
+  verifies backticked identifiers/paths, `docs/API_INDEX.md` freshness, expanded rule
+  and `docs/STATUS.md` size caps, `.cs` line caps, and shared-`Fbt.Core` hero isolation.
+  (Rejected: `@[docs/STATUS.md]` inside `AGENTS.md` — Antigravity's 24 KB per-rule cap
+  truncated all rules below line 9 once `STATUS.md` grew, and inline changelogs primed
+  agents to copy ad-hoc `*Seq`/partial workarounds; rejected: agent auto-memory, vector
+  RAG, or raw chat history.)
 - 2026-12-02 — Split EditMode tests into `Fbt.Core.Tests` (pure Core/Vfx/Nav/KV
   simulation) and `Fbt.View.Tests` (View/Tools/HUD/FBX/`DocsFreshnessTests`)
   using direct assembly references instead of `AppDomain` string reflection, and
@@ -666,24 +671,34 @@ entry. Read before re-opening a settled question.
     (`htyh2222.mdx` `bone_weapon` RIBB, `MdxFilterMode.Additive`,
     `attach_sword`..`attach_sword1` on `spell_channel_two`/`spell_channel_three`/`new_3`,
     `0.25 s` lifespan).
-- 2026-12-01 — Unified WC3 ribbon core & MDX runtime fixes (`Wc3RibbonStrip.cs`, `Wc3RibbonTrail`,
-  `MdxInstance`, `MdxInstance.Emitters.cs`, `VfxPlayer.Wc3.cs`, `UnitViews.Ikki.cs`,
+- 2026-12-03 — Unified WC3 ribbon core & faithful WC3 Classic SD rendering (`Wc3RibbonStrip.cs`,
+  `Wc3RibbonTrail`, `MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxInstance.Emitters.cs`,
+  `VfxPlayer.Wc3.cs`, `Wc3MdxImporter`, `UnitViews.Ikki.cs`, `UnitViews.Masters.cs`,
   `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `Wc3MdxSpecTests`):
   - Merged `Wc3RibbonTrail` and `MdxInstance` ribbon simulation onto shared `Wc3RibbonStrip.cs`
-    (sliding tail cutoff incl. sole-segment live head, live-head commit on stop, teleport +
-    `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` breaks incl. Ikki F palm ribbons,
-    stationary pause anchors without UV compression, curved Hermite live-head stability; rejected
-    keeping two diverging ribbon simulators).
-  - Replaced full-length linear `(1 - u)` vertex fade with tail-edge-only `0.85..1.0` fade on
-    `MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` (matching WC3's constant-alpha texture
-    gradient while still suppressing `sqrt()` 1/255 tail-edge noise; rejected removing the shader's
-    `sqrt()`/`pow(0.72)` lift curves because current additive visuals are preferred).
-  - Added `Wc3DrawCommand.FadeOpaque` for fading `MdxFilterMode.None`/`MdxFilterMode.Transparent`/
-    `MdxFilterMode.AlphaKey`, fixed `DontInherit*` child-pivot orbit & negative-scale decomposition,
-    cached-camera billboard `MdxInstance.Step` & lock precedence, inverse-transpose skinned normals,
-    spawn-locked XY-quads, and moved Ikki sword ribbon `VfxPlayer.BladeRibbon.Emitting`/symmetric
-    `VfxPlayer.BladeRibbon.TimeScale` evaluation into post-animation `VfxPlayer.BladeRibbon.BeforeStep`
-    (`LateUpdate`, crossfade weight gated).
+    (constant WC3 vertex alpha across `u = 0..1`, sliding tail cutoff incl. sole-segment live head,
+    live-head commit on stop, teleport + `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons`
+    breaks incl. Ikki F palm ribbons, stationary pause anchors without UV compression, curved
+    Hermite live-head stability, post-animation `VfxPlayer.BladeRibbon.BeforeStep` sword sampling;
+    rejected keeping two diverging ribbon simulators, full-length `(1 - u)` double-fade, and
+    `0.85..1.0` tail-edge fade once additive `sqrt()` noise amplification was removed).
+  - Match authoritative WC3 Classic SD / `mdx-m3-viewer` rendering & MDX spec: direct
+    `tex.rgb * color.rgb` Linear blending with `SrcAlpha, One` on `MdxFilterMode.Additive` /
+    `MdxFilterMode.AddAlpha`, `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`,
+    1-bit cutout (`Blend One Zero`, depth write on, `alphaClip = 0.75`) on `MdxFilterMode.Transparent`,
+    `Wc3DrawCommand.CompareSortOrder` (`Wc3DrawCommand.IsOpaque` before translucent, then
+    `(PriorityPlane, FilterMode)` with geosets before `Wc3DrawCommand.IsEmitter`), forced step
+    (DontInterp) evaluation on KP2V/KRVS visibility tracks, `0x2` scaling vs `0x4` rotation on
+    `DontInherit*`, WC3 X-locked billboarding (`scale.Z *= -1` + `+Y → negCamForward` with
+    negative-determinant winding preservation), camera-billboarded tail particles regardless of
+    xy-quad flag, upright `positionOnly: true` hero chest hits in `UnitViews.Ikki.cs` (`1.60×` hero
+    scale) and `1.66×` Ikki F hand effects, and non-destructive `Wc3MdxImporter.RunImport`
+    (`overwriteExisting: false` by default so custom Vespa/Li Shuwen `.mdx.bytes`/`.png` edits are
+    preserved while missing WC3 textures extract cleanly). (Rejected earlier `sqrt(tex.rgb) * 1.35` /
+    `pow(alpha, 0.72)` lift: amplified `2/255` JPEG noise to `52/255` sRGB boxes on `alpha = 255`
+    additive textures and blew out URP Bloom `threshold = 0.8` + Neutral tonemap; rejected opaque
+    fade-out: broke depth write on closed 3D meshes and cutout erosion; rejected non-uniform height
+    scale & xy-quad tail flattening.)
 - 2026-11-29 — Unified presentation time scaling (`ViewClock`,
   `VfxPlayer.UnitClockResolver`, `Effect.BindClock`, `SceneModelObject.UnitTimeScale`,
   `UnitViews.PlayOut`, `ViewClock.ScaledCrossFade`, `ViewClock.ApplyBulletTimeAudio`,
@@ -993,6 +1008,23 @@ entry. Read before re-opening a settled question.
     `MdxFilterMode.Additive` on the pulsing accent hexes (`vespa_hex_glow.png`), because pure additive
     blending cannot render black panels. (Rejected: tinting additive `SIX.blp` yellow alone, which drops
     all black cells to transparent.)
+- 2026-12-02 — Cancel unit-targeted casts without cooldown & resume chase on leash break (`Ability.CanCompleteCast`,
+  `Simulation.cs`, `SimulationOrders.cs`, `LiShuwenW`, `LiShuwenR`):
+  - Check `Ability.CanCompleteCast` each cast tick in `Simulation.StepUnit` and before spending cooldown in
+    `Simulation.Complete`; when `LiShuwenW` or `LiShuwenR` loses target validity, visibility, or
+    `LiShuwenW.LeashRange`/`LiShuwenR.LeashRange` during its castpoint (such as buffering `LiShuwenW` during
+    `LiShuwenE` while knockback pushes the enemy past `350` u), abort via `Simulation.CancelCast`
+    (`startCooldown: false`) so no cooldown or execute effects are spent while stun interruptions keep paying
+    cooldown. If the target is still valid and visible outside `Ability.UnitCastRange` (leash break only),
+    resume chase-to-cast (`Unit.PendingCastAbilityIndex` / `Unit.PendingCastTargetId`) to match Dota 2's
+    motion-buffer behavior; if target/visibility is lost, drop the order cleanly. (Rejected: silently
+    returning inside `Ability.Execute` after `Ability.ApplyCompleteCooldown`, or dropping the order when a
+    visible enemy is merely knocked out of leash range.)
+  - Allow order buffering (`Simulation.CanBufferOrder`, `SimulationOrders.cs`) during ability-driven action
+    locks that do not set `Ability.BlocksOrder` (`LiShuwenR.Active`, `LiShuwenF.Active`) by splitting
+    `Unit.HasModifierActionBlocker` from `Unit.HasActionBlocker` and keeping buffered orders across
+    `LiShuwenR` teleports and `LiShuwenF` stance start (still blocking buffering on modifier locks such as
+    `VespaComboHoldModifier`, and still clearing stale pre-proc orders on `LiShuwenF` counter teleport).
 - 2026-12-03 — Vespa Red talent **Hwando** (`VespaTalents.Hwando`, `VespaHwandoD`, `Ability.HasActiveForm`,
   `Ability.IgnoresStunDuringCast`, `Ability.IgnoresStunDuringDash`, `Ability.TryPreventLethalDamage`,
   `Ability.OnTargetSavedFromDeath`, `Simulation.IsEffectivelyStunned`, `VespaHwandoTests`):

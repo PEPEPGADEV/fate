@@ -10,6 +10,8 @@ namespace Fbt.Core
         Appear,
         Roar,
         Charge,
+        GrabDrag,
+        FollowupSlam,
         StrikeWindup,
         Linger,
     }
@@ -115,20 +117,42 @@ namespace Fbt.Core
 
     /// <summary>
     /// Ilyasviel Upgraded Q: Heracles' Charge (player_support_ilyasviel_upgraded_q) — spawns invulnerable Heracles
-    /// (0.75 s fire appear -> 1.0 s 10-pulse roar -> LVL 3 grab charge -> 500 AoE slam + 1.0 s linger).
+    /// (0.75 s fire appear -> 1.0 s 10-pulse roar -> LVL 3 grab charge -> on grab, 0.50 s WC3 E drag -> E-W charged slam;
+    /// on miss, WC3 R ground slam: 0.40 s windup + 0.40 s hitstop).
     /// </summary>
     public sealed class HeraclesCharge : MasterAbilityBase
     {
         public const string Name = "player_support_ilyasviel_upgraded_q";
         public const float RoarTime = 1.0f;
         public const float RoarAnimRate = 0.9f;
-        public const float StrikeAnimRate = 0.9f;
-        public const float PlainStrikeDelay = 0.43f / StrikeAnimRate;
-        public const float GrabStrikeDelay = 0.75f / StrikeAnimRate;
-        public const float HeraclesLinger = 1.0f;
+        // Plain (no-grab) ground slam matches WC3 Heracles R (Trig_YR_R_Duang):
+        // spell_three @ 1.45x -> 0.40 s impact (+130 ahead) -> 0.10x hitstop until 0.80 s.
+        public const float StrikeAnimRate = 1.45f;
+        public const float PlainStrikeDelay = 0.40f;
+        public const float HeraclesLinger = 0.80f;
         public const float IlyaSummonLinger = 1.2f;
-        public const float CarryOffset = 120f;
-        public const float HitOffset = 100f;
+        public const float HitOffset = 130f;
+
+        // WC3 E drag (Trig_YR_E_Duang, 0.50 s) -> E-W charged slam (Trig_YR_W2_Duang).
+        // Carry offset matches FollowupSnapDistance (185u) and berserker_car's forward reach (~1.48m)
+        // so Heracles holds the victim cleanly in front without torso overlap or a transition teleport.
+        public const float GrabCarryOffset = 185f;
+        public const float ChargeForwardRadius = GrabCarryOffset - Simulation.HullRadius;
+        public const float GrabDragMoveDuration = 0.50f;
+        public const float GrabDragDuration = GrabDragMoveDuration;
+        public const float GrabInitialStun = 1.00f;
+        public const float GrabHitstopRate = 0.10f;
+        public const float FollowupSnapDistance = 185f;
+        public const float FollowupRealignTolerance = 25f;
+        public const float FollowupMaxRealignRange = 600f;
+        public const float FollowupEntryStun = 1.50f;
+        public const float FollowupRingTime = 0.26f;
+        public const float FollowupFreezeStart = 0.56f;
+        public const float FollowupFreezeEnd = 0.76f;
+        public const float FollowupFreezeRate = 0.01f;
+        public const float FollowupSlamTime = 0.80f;
+        public const float FollowupDuration = 1.40f;
+        public const float SlamForwardOffset = 70f;
 
         public int CombatLevel { get; set; } = 3;
         public float HoldTime { get; set; }
@@ -144,10 +168,12 @@ namespace Fbt.Core
         public float PulsePushDistance { get; set; }
 
         public HeraclesStage Stage { get; private set; }
+        public float StageElapsed { get; private set; }
         public float StageRemaining { get; private set; }
         public float LingerRemaining { get; private set; }
         public float PulseTimer { get; private set; }
         public int PulsesDone { get; private set; }
+        public bool StageSlamDone { get; private set; }
         public int HeraclesUnitId { get; private set; } = -1;
         public int GrabbedUnitId { get; private set; } = -1;
         public bool GrabOwned { get; private set; }
@@ -160,6 +186,9 @@ namespace Fbt.Core
         public Vector2 HitPosition { get; private set; }
         public int SummonEvent { get; private set; }
         public int RoarEvent { get; private set; }
+        public int ChargeEvent { get; private set; }
+        public int GrabEvent { get; private set; }
+        public int FollowupStartEvent { get; private set; }
         public int SlamEvent { get; private set; }
 
         public override bool RequiresHeroUnstunned => true;
@@ -236,10 +265,12 @@ namespace Fbt.Core
             GrabbedUnitId = -1;
             GrabOwned = false;
             Carried = false;
+            StageSlamDone = false;
             PulsesDone = 0;
             PulseTimer = 0f;
             LingerRemaining = 0f;
             Stage = HeraclesStage.Appear;
+            StageElapsed = 0f;
             StageRemaining = HoldTime;
             SummonEvent++;
         }
@@ -261,10 +292,12 @@ namespace Fbt.Core
 
             if (Stage == HeraclesStage.Appear)
             {
+                StageElapsed += masterDt;
                 StageRemaining -= masterDt;
                 if (StageRemaining <= 1e-4f)
                 {
                     Stage = HeraclesStage.Roar;
+                    StageElapsed = 0f;
                     StageRemaining = RoarTime;
                     PulsesDone = 0;
                     PulseTimer = 0f;
@@ -277,34 +310,76 @@ namespace Fbt.Core
             if (Stage == HeraclesStage.Roar)
             {
                 StepRoarPulses(sim, master, hero, heracles, masterDt);
+                StageElapsed += masterDt;
                 StageRemaining -= masterDt;
                 if (StageRemaining <= 1e-4f)
                 {
                     Stage = HeraclesStage.Charge;
+                    StageElapsed = 0f;
                     StageRemaining = 0f;
+                    ChargeEvent++;
                     var dashAbility = heracles.Abilities[0];
                     sim.StartDash(heracles, dashAbility, ChargeOrigin + ChargeDirection * ChargeDistance, Speed, new DashParams
                     {
                         Duration = ChargeDistance / Speed + 0.5f,
                         HitRadius = 96f,
-                        ForwardRadius = -1f,
+                        ForwardRadius = ChargeForwardRadius,
                         CollisionRadius = 96f,
                         Level = CombatLevel,
-                        StopOnHit = false,
+                        StopOnHit = true,
                     });
                     if (heracles.Dash == null) BeginPostCharge(sim, heracles);
                 }
                 return;
             }
 
+            if (Stage == HeraclesStage.GrabDrag)
+            {
+                float prevElapsed = StageElapsed;
+                StageElapsed += masterDt;
+                StageRemaining = Math.Max(0f, GrabDragDuration - StageElapsed);
+
+                if (prevElapsed < GrabDragMoveDuration - 1e-4f)
+                {
+                    float moveDt = Math.Min(masterDt, GrabDragMoveDuration - prevElapsed);
+                    bool finishingMove = StageElapsed >= GrabDragMoveDuration - 1e-4f;
+                    StepGrabDragPair(sim, heracles, Speed * moveDt, finishingMove);
+                }
+
+                if (StageElapsed >= GrabDragDuration - 1e-4f)
+                {
+                    GrabOwned = false;
+                    BeginFollowupOrDespawn(sim, hero, heracles);
+                }
+                return;
+            }
+
+            if (Stage == HeraclesStage.FollowupSlam)
+            {
+                StageElapsed += masterDt;
+                StageRemaining = Math.Max(0f, FollowupDuration - StageElapsed);
+
+                if (!StageSlamDone && StageElapsed >= FollowupSlamTime - 1e-4f)
+                {
+                    StageSlamDone = true;
+                    ExecuteFollowupSlam(sim, hero, heracles);
+                }
+
+                if (StageElapsed >= FollowupDuration - 1e-4f)
+                    Despawn(heracles);
+                return;
+            }
+
             if (Stage == HeraclesStage.StrikeWindup)
             {
+                StageElapsed += masterDt;
                 LingerRemaining = Math.Max(0f, LingerRemaining - masterDt);
                 StageRemaining -= masterDt;
                 if (StageRemaining <= 1e-4f)
                 {
-                    ExecuteSlam(sim, hero);
+                    ExecutePlainSlam(sim, hero);
                     Stage = HeraclesStage.Linger;
+                    StageElapsed = 0f;
                     StageRemaining = 0f;
                 }
                 if (LingerRemaining <= 1e-4f) Despawn(heracles);
@@ -313,6 +388,7 @@ namespace Fbt.Core
 
             if (Stage == HeraclesStage.Linger)
             {
+                StageElapsed += masterDt;
                 LingerRemaining -= masterDt;
                 if (LingerRemaining <= 1e-4f) Despawn(heracles);
             }
@@ -350,37 +426,100 @@ namespace Fbt.Core
             if (Stage != HeraclesStage.Charge || Carried) return;
             var master = sim.GetUnit(heracles.OwnerUnitId);
             var hero = sim.GetHero(master);
-            if (master == null || hero == null || !hero.IsAlive) return;
+            if (master == null || hero == null || !hero.IsAlive || victim == null || victim.Team == hero.Team) return;
 
             Carried = true;
             GrabbedUnitId = victim.Id;
-            float remDist = heracles.Dash != null ? Vector2.Distance(heracles.Position, heracles.Dash.Destination) : 0f;
-            sim.ApplyModifier<StunModifier>(victim, hero, remDist / Speed + GrabStrikeDelay + 0.1f);
-            if (!victim.IsAnchored)
+            EndFacing = MasterCore.SafeForward(heracles);
+            Simulation.Face(heracles, EndFacing, instant: true);
+            sim.ApplyModifier<StunModifier>(victim, hero, GrabInitialStun);
+            if (!victim.IsAnchored && !victim.IsProtected && !victim.IsComboProtected)
             {
                 sim.DisplaceUnit(victim, this);
                 sim.EndDash(victim, DashEnd.Interrupted);
                 victim.Knockback = null;
                 victim.MoveTarget = null;
                 GrabOwned = true;
+                SyncGrabbedVictimPosition(sim, heracles, settle: false, allowHeraclesBackoff: true);
             }
+
+            Stage = HeraclesStage.GrabDrag;
+            StageElapsed = 0f;
+            StageRemaining = GrabDragDuration;
+            StageSlamDone = false;
+            LingerRemaining = 0f;
+            GrabEvent++;
+            heracles.Dash = null;
+        }
+
+        static Vector2 MoveAlongNav(Simulation sim, Vector2 from, Vector2 desired, bool settle)
+        {
+            if (sim.Nav == null || !sim.Nav.IsLoaded) return sim.ClampBlink(from, desired);
+            var moved = sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
+            return settle ? sim.Nav.SettleDashPosition(moved, from) : moved;
+        }
+
+        void StepGrabDragPair(Simulation sim, Unit heracles, float step, bool finishingMove)
+        {
+            var victim = ResolveOwnedGrabVictim(sim);
+            if (victim == null)
+            {
+                var desired = heracles.Position + EndFacing * step;
+                heracles.Position = MoveAlongNav(sim, heracles.Position, desired, settle: finishingMove);
+                Simulation.Face(heracles, EndFacing, instant: true);
+                return;
+            }
+
+            // Trace the victim's leading edge first so Heracles stops cleanly at GrabCarryOffset
+            // behind a wall/building instead of running into the victim's body.
+            var frontDesired = heracles.Position + EndFacing * (GrabCarryOffset + step);
+            var frontReached = MoveAlongNav(sim, heracles.Position, frontDesired, settle: false);
+            float frontAdvance = MathF.Max(0f, Vector2.Dot(frontReached - heracles.Position, EndFacing) - GrabCarryOffset);
+            float advance = MathF.Min(step, frontAdvance);
+            if (advance > 1e-4f || finishingMove)
+                heracles.Position = MoveAlongNav(sim, heracles.Position, heracles.Position + EndFacing * advance, settle: finishingMove);
+
+            Simulation.Face(heracles, EndFacing, instant: true);
+            SyncGrabbedVictimPosition(sim, heracles, settle: finishingMove, allowHeraclesBackoff: finishingMove);
+        }
+
+        Unit ResolveOwnedGrabVictim(Simulation sim)
+        {
+            if (!GrabOwned) return null;
+            var victim = sim.GetUnit(GrabbedUnitId);
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable
+                || victim.IsProtected || victim.IsComboProtected || victim.IsAnchored)
+            {
+                GrabOwned = false;
+                return null;
+            }
+            return victim;
+        }
+
+        void SyncGrabbedVictimPosition(Simulation sim, Unit heracles, bool settle = false, bool allowHeraclesBackoff = false)
+        {
+            var victim = ResolveOwnedGrabVictim(sim);
+            if (victim == null) return;
+            var victimPos = MoveAlongNav(sim, heracles.Position, heracles.Position + EndFacing * GrabCarryOffset, settle);
+            victim.Position = victimPos;
+            if (allowHeraclesBackoff && Vector2.Dot(victimPos - heracles.Position, EndFacing) < GrabCarryOffset - 5f)
+                heracles.Position = MoveAlongNav(sim, victimPos, victimPos - EndFacing * GrabCarryOffset, settle);
         }
 
         internal override void FollowAfterDashes(Simulation sim, Unit master)
         {
-            if (Stage != HeraclesStage.Charge || !GrabOwned) return;
+            if ((Stage != HeraclesStage.Charge && Stage != HeraclesStage.GrabDrag) || !GrabOwned) return;
+            if (Stage == HeraclesStage.GrabDrag && StageElapsed > GrabDragMoveDuration + 1e-4f) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
-            var victim = sim.GetUnit(GrabbedUnitId);
-            if (heracles == null || victim == null || !victim.IsAlive || !victim.IsTargetable)
-            {
-                GrabOwned = false;
-                return;
-            }
-            victim.Position = sim.ClampBlink(heracles.Position, heracles.Position + MasterCore.SafeForward(heracles) * CarryOffset);
+            if (heracles == null) return;
+            SyncGrabbedVictimPosition(sim, heracles);
         }
 
-        internal void OnHeraclesDashFinish(Simulation sim, Unit heracles) =>
+        internal void OnHeraclesDashFinish(Simulation sim, Unit heracles)
+        {
+            if (Stage != HeraclesStage.Charge) return;
             BeginPostCharge(sim, heracles);
+        }
 
         void BeginPostCharge(Simulation sim, Unit heracles)
         {
@@ -388,28 +527,92 @@ namespace Fbt.Core
             EndCenter = heracles.Position;
             EndFacing = MasterCore.SafeForward(heracles);
             Stage = HeraclesStage.StrikeWindup;
-            StageRemaining = Carried ? GrabStrikeDelay : PlainStrikeDelay;
+            StageElapsed = 0f;
+            StageRemaining = PlainStrikeDelay;
+            StageSlamDone = false;
             LingerRemaining = HeraclesLinger;
         }
 
-        void ExecuteSlam(Simulation sim, Unit hero)
+        void RealignForFollowup(Simulation sim, Unit heracles, Unit victim)
         {
-            var grabbed = GrabbedUnitId >= 0 ? sim.GetUnit(GrabbedUnitId) : null;
-            HitPosition = Carried && grabbed != null && grabbed.IsAlive ? grabbed.Position : EndCenter + EndFacing * HitOffset;
+            var toVictim = victim.Position - heracles.Position;
+            float dist = toVictim.Length();
+            if (dist > 10f) EndFacing = toVictim / dist;
+            Simulation.Face(heracles, EndFacing, instant: true);
+
+            if (MathF.Abs(dist - FollowupSnapDistance) > FollowupRealignTolerance)
+            {
+                var snap = MoveAlongNav(sim, victim.Position, victim.Position - EndFacing * FollowupSnapDistance, settle: true);
+                if (Vector2.DistanceSquared(heracles.Position, snap) > 1f)
+                {
+                    MasterCore.SnapUnit(sim, heracles, snap);
+                    var after = victim.Position - heracles.Position;
+                    if (after.LengthSquared() > 100f) EndFacing = Vector2.Normalize(after);
+                    Simulation.Face(heracles, EndFacing, instant: true);
+                }
+            }
+        }
+
+        void BeginFollowupOrDespawn(Simulation sim, Unit hero, Unit heracles)
+        {
+            var victim = GrabbedUnitId >= 0 ? sim.GetUnit(GrabbedUnitId) : null;
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable
+                || victim.IsProtected || victim.IsComboProtected
+                || Vector2.Distance(heracles.Position, victim.Position) > FollowupMaxRealignRange)
+            {
+                Despawn(heracles);
+                return;
+            }
+
+            RealignForFollowup(sim, heracles, victim);
+            sim.ApplyModifier<StunModifier>(victim, hero, FollowupEntryStun);
+
+            Stage = HeraclesStage.FollowupSlam;
+            StageElapsed = 0f;
+            StageRemaining = FollowupDuration;
+            StageSlamDone = false;
+            FollowupStartEvent++;
+        }
+
+        void ExecuteFollowupSlam(Simulation sim, Unit hero, Unit heracles)
+        {
+            var victim = GrabbedUnitId >= 0 ? sim.GetUnit(GrabbedUnitId) : null;
+            if (victim != null && victim.IsAlive && victim.IsTargetable
+                && Vector2.Distance(heracles.Position, victim.Position) <= FollowupMaxRealignRange)
+            {
+                RealignForFollowup(sim, heracles, victim);
+            }
+
+            HitPosition = heracles.Position + EndFacing * SlamForwardOffset;
+            EndCenter = HitPosition;
             SlamEvent++;
             if (!hero.IsAlive) return;
 
+            ApplySlamAoe(sim, hero, HitPosition, 1f, GrabStunDuration);
+        }
+
+        void ExecutePlainSlam(Simulation sim, Unit hero)
+        {
+            HitPosition = EndCenter + EndFacing * HitOffset;
+            SlamEvent++;
+            if (!hero.IsAlive) return;
+
+            ApplySlamAoe(sim, hero, HitPosition, 1f, 0f);
+        }
+
+        void ApplySlamAoe(Simulation sim, Unit hero, Vector2 center, float share, float stunDuration)
+        {
             float r2 = AoeRadius * AoeRadius;
             float str = hero.Strength;
             foreach (var enemy in sim.Units)
             {
                 if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                 var seenPos = Carried && enemy.Id == GrabbedUnitId ? enemy.Position : sim.SeenPosition(hero, enemy);
-                if (Vector2.DistanceSquared(seenPos, EndCenter) > r2) continue;
-                float mult = StrMultiplier + (Carried && enemy.Id == GrabbedUnitId ? GrabBonusStrMultiplier : 0f);
+                if (Vector2.DistanceSquared(seenPos, center) > r2) continue;
+                float mult = (StrMultiplier + (Carried && enemy.Id == GrabbedUnitId ? GrabBonusStrMultiplier : 0f)) * share;
                 sim.ApplyMagicalDamage(hero, enemy, str * mult);
-                if (Carried && enemy.IsAlive && enemy.IsTargetable)
-                    sim.ApplyModifier<StunModifier>(enemy, hero, GrabStunDuration);
+                if (stunDuration > 0f && enemy.IsAlive && enemy.IsTargetable)
+                    sim.ApplyModifier<StunModifier>(enemy, hero, stunDuration);
             }
         }
 
@@ -422,25 +625,29 @@ namespace Fbt.Core
             }
             GrabOwned = false;
             Carried = false;
+            StageSlamDone = false;
             GrabbedUnitId = -1;
             Stage = HeraclesStage.None;
-            StageRemaining = LingerRemaining = PulseTimer = 0f;
+            StageElapsed = StageRemaining = LingerRemaining = PulseTimer = 0f;
             PulsesDone = 0;
         }
 
-        internal override bool HasSnapshotState => Stage != HeraclesStage.None || StageRemaining != 0f || LingerRemaining != 0f
-            || PulseTimer != 0f || PulsesDone != 0 || HeraclesUnitId != -1 || GrabbedUnitId != -1 || GrabOwned || Carried
+        internal override bool HasSnapshotState => Stage != HeraclesStage.None || StageElapsed != 0f || StageRemaining != 0f || LingerRemaining != 0f
+            || PulseTimer != 0f || PulsesDone != 0 || StageSlamDone || HeraclesUnitId != -1 || GrabbedUnitId != -1 || GrabOwned || Carried
             || ChargeOrigin != default || ChargeDirection != Vector2.UnitX || ChargeDistance != 0f
             || EndCenter != default || EndFacing != Vector2.UnitX || HitPosition != default
-            || SummonEvent != 0 || RoarEvent != 0 || SlamEvent != 0;
+            || SummonEvent != 0 || RoarEvent != 0 || ChargeEvent != 0 || GrabEvent != 0
+            || FollowupStartEvent != 0 || SlamEvent != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)Stage);
+            w.Write(StageElapsed);
             w.Write(StageRemaining);
             w.Write(LingerRemaining);
             w.Write(PulseTimer);
             w.Write((byte)PulsesDone);
+            w.Write(StageSlamDone);
             w.Write(HeraclesUnitId);
             w.Write(GrabbedUnitId);
             w.Write(GrabOwned);
@@ -453,16 +660,21 @@ namespace Fbt.Core
             w.Write(HitPosition.X); w.Write(HitPosition.Y);
             w.Write(SummonEvent);
             w.Write(RoarEvent);
+            w.Write(ChargeEvent);
+            w.Write(GrabEvent);
+            w.Write(FollowupStartEvent);
             w.Write(SlamEvent);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             Stage = (HeraclesStage)r.ReadByte();
+            StageElapsed = r.ReadSingle();
             StageRemaining = r.ReadSingle();
             LingerRemaining = r.ReadSingle();
             PulseTimer = r.ReadSingle();
             PulsesDone = r.ReadByte();
+            StageSlamDone = r.ReadBoolean();
             HeraclesUnitId = r.ReadInt32();
             GrabbedUnitId = r.ReadInt32();
             GrabOwned = r.ReadBoolean();
@@ -475,27 +687,35 @@ namespace Fbt.Core
             HitPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
             SummonEvent = r.ReadInt32();
             RoarEvent = r.ReadInt32();
+            ChargeEvent = r.ReadInt32();
+            GrabEvent = r.ReadInt32();
+            FollowupStartEvent = r.ReadInt32();
             SlamEvent = r.ReadInt32();
-            if (Stage > HeraclesStage.Linger || !float.IsFinite(StageRemaining) || !float.IsFinite(LingerRemaining) || !float.IsFinite(PulseTimer)
-                || PulsesDone > 32
+            if (Stage > HeraclesStage.Linger || !float.IsFinite(StageElapsed) || StageElapsed < 0f
+                || !float.IsFinite(StageRemaining) || StageRemaining < 0f
+                || !float.IsFinite(LingerRemaining) || LingerRemaining < 0f
+                || !float.IsFinite(PulseTimer) || PulsesDone > 32
                 || (HeraclesUnitId != -1 && sim.GetUnit(HeraclesUnitId) == null)
                 || (GrabbedUnitId != -1 && sim.GetUnit(GrabbedUnitId) == null)
-                || !Simulation.IsFinite(ChargeOrigin) || !Simulation.IsFinite(ChargeDirection) || !float.IsFinite(ChargeDistance)
+                || !Simulation.IsFinite(ChargeOrigin) || !Simulation.IsFinite(ChargeDirection)
+                || !float.IsFinite(ChargeDistance) || ChargeDistance < 0f
                 || !Simulation.IsFinite(EndCenter) || !Simulation.IsFinite(EndFacing) || !Simulation.IsFinite(HitPosition)
-                || SummonEvent < 0 || RoarEvent < 0 || SlamEvent < 0)
+                || SummonEvent < 0 || RoarEvent < 0 || ChargeEvent < 0 || GrabEvent < 0
+                || FollowupStartEvent < 0 || SlamEvent < 0)
                 throw new InvalidDataException("Bad Heracles charge state.");
         }
 
         internal override void ResetSnapshotState()
         {
             Stage = HeraclesStage.None;
-            StageRemaining = LingerRemaining = PulseTimer = ChargeDistance = 0f;
+            StageElapsed = StageRemaining = LingerRemaining = PulseTimer = ChargeDistance = 0f;
             PulsesDone = 0;
+            StageSlamDone = false;
             HeraclesUnitId = GrabbedUnitId = -1;
             GrabOwned = Carried = false;
             ChargeOrigin = EndCenter = HitPosition = default;
             ChargeDirection = EndFacing = Vector2.UnitX;
-            SummonEvent = RoarEvent = SlamEvent = 0;
+            SummonEvent = RoarEvent = ChargeEvent = GrabEvent = FollowupStartEvent = SlamEvent = 0;
         }
     }
 
@@ -504,6 +724,15 @@ namespace Fbt.Core
     {
         public override bool IsPassive => true;
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            var master = sim.GetUnit(caster.OwnerUnitId);
+            var hero = sim.GetHero(master);
+            var hc = HeraclesCharge.Of(master);
+            if (hero == null || hc == null) return 0f;
+            return sim.EstimateHitDamage(hero, target, hero.Strength * (hc.StrMultiplier + hc.GrabBonusStrMultiplier), magical: true);
+        }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
             HeraclesCharge.Of(sim.GetUnit(caster.OwnerUnitId))?.OnHeraclesDashHit(sim, caster, target);

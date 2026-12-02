@@ -3,6 +3,101 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public readonly struct VisionProfile
+    {
+        public readonly float Radius;
+        public readonly float ForwardRadius;
+        public readonly Vector2 ForwardDir;
+        public readonly float CosInner;
+        public readonly float CosOuter;
+        public readonly bool Unobstructed;
+
+        public VisionProfile(float radius, float forwardRadius = 0f, Vector2 forwardDir = default, float cosInner = 1f, float cosOuter = 1f, bool unobstructed = false)
+        {
+            Radius = radius;
+            ForwardRadius = forwardRadius;
+            ForwardDir = forwardDir;
+            CosInner = cosInner;
+            CosOuter = cosOuter;
+            Unobstructed = unobstructed;
+        }
+
+        public static VisionProfile Circle(float radius, bool unobstructed = false) =>
+            new VisionProfile(MathF.Max(0f, radius), unobstructed: unobstructed);
+
+        public static VisionProfile Directional(float aroundRadius, float forwardRadius, Vector2 forwardDir, float cosInner, float cosOuter, bool unobstructed = false)
+        {
+            float around = MathF.Max(0f, aroundRadius);
+            float lenSq = forwardDir.LengthSquared();
+            if (forwardRadius <= around + 1e-3f || lenSq <= 1e-6f)
+                return Circle(around, unobstructed);
+            var dir = MathF.Abs(lenSq - 1f) <= 1e-5f ? forwardDir : forwardDir / MathF.Sqrt(lenSq);
+            float inner = Math.Clamp(cosInner, -1f, 1f);
+            float outer = Math.Clamp(cosOuter, -1f, inner);
+            return new VisionProfile(around, forwardRadius, dir, inner, outer, unobstructed);
+        }
+
+        public bool IsDirectional => ForwardRadius > Radius + 1e-3f && ForwardDir.LengthSquared() > 1e-6f;
+        public float MaxRadius => MathF.Max(Radius, ForwardRadius);
+
+        public float RadiusForDelta(float dx, float dy, float dist)
+        {
+            if (!IsDirectional || dist <= 1e-5f) return Radius;
+            float cosA = (dx * ForwardDir.X + dy * ForwardDir.Y) / dist;
+            if (cosA <= CosOuter) return Radius;
+            if (cosA >= CosInner || CosInner - CosOuter <= 1e-5f) return ForwardRadius;
+            float t = (cosA - CosOuter) / (CosInner - CosOuter);
+            float smooth = t * t * (3f - 2f * t);
+            return Radius + (ForwardRadius - Radius) * smooth;
+        }
+
+        public bool Contains(Vector2 origin, Vector2 point)
+        {
+            float dx = point.X - origin.X;
+            float dy = point.Y - origin.Y;
+            float distSq = dx * dx + dy * dy;
+            if (!IsDirectional) return Radius > 0f && distSq <= Radius * Radius;
+            if (distSq <= Radius * Radius) return true;
+            if (distSq > ForwardRadius * ForwardRadius) return false;
+            float dist = MathF.Sqrt(distSq);
+            float r = RadiusForDelta(dx, dy, dist);
+            return dist <= r;
+        }
+
+        public void GetWorldBounds(Vector2 origin, out float minX, out float minY, out float maxX, out float maxY)
+        {
+            float around = MathF.Max(0f, Radius);
+            minX = origin.X - around;
+            maxX = origin.X + around;
+            minY = origin.Y - around;
+            maxY = origin.Y + around;
+            if (!IsDirectional) return;
+
+            float fwdR = ForwardRadius;
+            float fx = ForwardDir.X, fy = ForwardDir.Y;
+            float sinOuter = MathF.Sqrt(MathF.Max(0f, 1f - CosOuter * CosOuter));
+
+            float lx = origin.X + (fx * CosOuter - fy * sinOuter) * fwdR;
+            float ly = origin.Y + (fx * sinOuter + fy * CosOuter) * fwdR;
+            float rx = origin.X + (fx * CosOuter + fy * sinOuter) * fwdR;
+            float ry = origin.Y + (-fx * sinOuter + fy * CosOuter) * fwdR;
+
+            if (lx < minX) minX = lx;
+            if (lx > maxX) maxX = lx;
+            if (ly < minY) minY = ly;
+            if (ly > maxY) maxY = ly;
+            if (rx < minX) minX = rx;
+            if (rx > maxX) maxX = rx;
+            if (ry < minY) minY = ry;
+            if (ry > maxY) maxY = ry;
+
+            if (fx >= CosOuter) maxX = MathF.Max(maxX, origin.X + fwdR);
+            if (-fx >= CosOuter) minX = MathF.Min(minX, origin.X - fwdR);
+            if (fy >= CosOuter) maxY = MathF.Max(maxY, origin.Y + fwdR);
+            if (-fy >= CosOuter) minY = MathF.Min(minY, origin.Y - fwdR);
+        }
+    }
+
     public sealed partial class MapNavGrid
     {
         // Just below Fuyuki/Dota's 128-unit elevation tier so 128u cliffs block upward sight while ramps/bridges stay clear.
@@ -259,6 +354,202 @@ namespace Fbt.Core
 
                     int endIdx = rowOff + endCol;
                     if (peakVal <= mask[endIdx]) continue;
+
+                    float targetCellH = ch[endIdx];
+                    bool closeMelee = distSq <= 150f * 150f && MathF.Abs(targetCellH - viewerH) <= CliffSightHeight;
+                    if (!closeMelee && targetCellH > maxVisH) continue;
+
+                    if (startCol == endCol && startRow == endRow)
+                    {
+                        mask[endIdx] = peakVal;
+                        continue;
+                    }
+
+                    int rayMinC, rayMaxC, rayMinR, rayMaxR;
+                    int bMinC, bMaxC, bMinR, bMaxR;
+                    if (endRow >= startRow)
+                    {
+                        rayMinR = startRow;
+                        rayMaxR = endRow;
+                        if (endCol >= startCol)
+                        {
+                            rayMinC = startCol; rayMaxC = endCol;
+                            bMinC = q0MinC; bMaxC = q0MaxC; bMinR = q0MinR; bMaxR = q0MaxR;
+                        }
+                        else
+                        {
+                            rayMinC = endCol; rayMaxC = startCol;
+                            bMinC = q1MinC; bMaxC = q1MaxC; bMinR = q1MinR; bMaxR = q1MaxR;
+                        }
+                    }
+                    else
+                    {
+                        rayMinR = endRow;
+                        rayMaxR = startRow;
+                        if (endCol >= startCol)
+                        {
+                            rayMinC = startCol; rayMaxC = endCol;
+                            bMinC = q2MinC; bMaxC = q2MaxC; bMinR = q2MinR; bMaxR = q2MaxR;
+                        }
+                        else
+                        {
+                            rayMinC = endCol; rayMaxC = startCol;
+                            bMinC = q3MinC; bMaxC = q3MaxC; bMinR = q3MinR; bMaxR = q3MaxR;
+                        }
+                    }
+
+                    if (bMinC > bMaxC || rayMaxC < bMinC || rayMinC > bMaxC || rayMaxR < bMinR || rayMinR > bMaxR)
+                    {
+                        mask[endIdx] = peakVal;
+                        continue;
+                    }
+
+                    if (TraceSightCells(viewerPos, startCol, startRow, endCol, endRow, dx, dy, maxVisH, closeMelee, startInTree, checkTargetCell: false))
+                        mask[endIdx] = peakVal;
+                }
+            }
+        }
+
+        public void StampSightMask(Vector2 viewerPos, in VisionProfile vision, byte[] mask, float featherUnits = 96f)
+        {
+            if (!vision.IsDirectional)
+            {
+                if (vision.Unobstructed) StampCircleMask(viewerPos, vision.Radius, mask, featherUnits);
+                else StampSightMask(viewerPos, vision.Radius, mask, featherUnits);
+                return;
+            }
+
+            int w = Width, h = Height;
+            float maxR = vision.MaxRadius;
+            if (!IsLoaded || maxR <= 0f || !float.IsFinite(maxR)
+                || mask == null || mask.Length < w * h || (!vision.Unobstructed && cellHeights.Length < w * h) || !Simulation.IsFinite(viewerPos))
+                return;
+
+            CellOf(viewerPos.X, viewerPos.Y, out int startCol, out int startRow);
+            if (!vision.Unobstructed && (startCol < 0 || startRow < 0 || startCol >= w || startRow >= h))
+                return;
+
+            byte[] fl = flags;
+            float[] ch = cellHeights;
+            float ox = OriginX, oy = OriginY, cell = Cell;
+            bool unobstructed = vision.Unobstructed;
+            float viewerH = unobstructed ? 0f : GroundHeight(viewerPos.X, viewerPos.Y);
+            float maxVisH = viewerH + CliffSightHeight;
+            bool startInTree = !unobstructed && (fl[startRow * w + startCol] & NavTree) != 0;
+
+            float aroundR = MathF.Max(0f, vision.Radius);
+            float aroundRSq = aroundR * aroundR;
+            float maxRSq = maxR * maxR;
+            float feather = float.IsFinite(featherUnits) ? featherUnits : 0f;
+            var fwd = vision.ForwardDir;
+            float cosOuter = vision.CosOuter;
+
+            vision.GetWorldBounds(viewerPos, out float minX, out float minY, out float maxX, out float maxY);
+            int c0 = Math.Max(0, (int)MathF.Floor((minX - ox) / cell));
+            int c1 = Math.Min(w - 1, (int)MathF.Floor((maxX - ox) / cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((minY - oy) / cell));
+            int r1 = Math.Min(h - 1, (int)MathF.Floor((maxY - oy) / cell));
+            if (c0 > c1 || r0 > r1) return;
+
+            int q0MinC = int.MaxValue, q0MaxC = int.MinValue, q0MinR = int.MaxValue, q0MaxR = int.MinValue;
+            int q1MinC = int.MaxValue, q1MaxC = int.MinValue, q1MinR = int.MaxValue, q1MaxR = int.MinValue;
+            int q2MinC = int.MaxValue, q2MaxC = int.MinValue, q2MinR = int.MaxValue, q2MaxR = int.MinValue;
+            int q3MinC = int.MaxValue, q3MaxC = int.MinValue, q3MinR = int.MaxValue, q3MaxR = int.MinValue;
+
+            if (!unobstructed)
+            {
+                for (int r = r0; r <= r1; r++)
+                {
+                    int rowOff = r * w;
+                    bool nearRow = startInTree && Math.Abs(r - startRow) <= 1;
+                    for (int c = c0; c <= c1; c++)
+                    {
+                        if (c == startCol && r == startRow) continue;
+                        int idx = rowOff + c;
+                        byte f = fl[idx];
+                        bool blocks = (f & NavSightBlocked) != 0
+                            || ch[idx] > maxVisH
+                            || ((f & NavTree) != 0 && !(nearRow && Math.Abs(c - startCol) <= 1));
+                        if (!blocks) continue;
+
+                        if (r >= startRow)
+                        {
+                            if (c >= startCol)
+                            {
+                                if (c < q0MinC) q0MinC = c;
+                                if (c > q0MaxC) q0MaxC = c;
+                                if (r < q0MinR) q0MinR = r;
+                                if (r > q0MaxR) q0MaxR = r;
+                            }
+                            if (c <= startCol)
+                            {
+                                if (c < q1MinC) q1MinC = c;
+                                if (c > q1MaxC) q1MaxC = c;
+                                if (r < q1MinR) q1MinR = r;
+                                if (r > q1MaxR) q1MaxR = r;
+                            }
+                        }
+                        if (r <= startRow)
+                        {
+                            if (c >= startCol)
+                            {
+                                if (c < q2MinC) q2MinC = c;
+                                if (c > q2MaxC) q2MaxC = c;
+                                if (r < q2MinR) q2MinR = r;
+                                if (r > q2MaxR) q2MaxR = r;
+                            }
+                            if (c <= startCol)
+                            {
+                                if (c < q3MinC) q3MinC = c;
+                                if (c > q3MaxC) q3MaxC = c;
+                                if (r < q3MinR) q3MinR = r;
+                                if (r > q3MaxR) q3MaxR = r;
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (int endRow = r0; endRow <= r1; endRow++)
+            {
+                float cy = oy + (endRow + 0.5f) * cell;
+                float dy = cy - viewerPos.Y;
+                float dySq = dy * dy;
+                int rowOff = endRow * w;
+                for (int endCol = c0; endCol <= c1; endCol++)
+                {
+                    float cx = ox + (endCol + 0.5f) * cell;
+                    float dx = cx - viewerPos.X;
+                    float distSq = dx * dx + dySq;
+                    if (distSq > maxRSq) continue;
+
+                    float dist, effR;
+                    if (distSq > aroundRSq)
+                    {
+                        float dot = dx * fwd.X + dy * fwd.Y;
+                        if (cosOuter >= 0f && dot <= 0f) continue;
+                        dist = MathF.Sqrt(distSq);
+                        if (dot / dist <= cosOuter) continue;
+                        effR = vision.RadiusForDelta(dx, dy, dist);
+                        if (dist > effR) continue;
+                    }
+                    else
+                    {
+                        dist = MathF.Sqrt(distSq);
+                        effR = vision.RadiusForDelta(dx, dy, dist);
+                    }
+
+                    byte peakVal = (feather <= 0f || dist <= effR - feather)
+                        ? (byte)255
+                        : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / feather), 0, 255);
+
+                    int endIdx = rowOff + endCol;
+                    if (peakVal <= mask[endIdx]) continue;
+                    if (unobstructed)
+                    {
+                        mask[endIdx] = peakVal;
+                        continue;
+                    }
 
                     float targetCellH = ch[endIdx];
                     bool closeMelee = distSq <= 150f * 150f && MathF.Abs(targetCellH - viewerH) <= CliffSightHeight;

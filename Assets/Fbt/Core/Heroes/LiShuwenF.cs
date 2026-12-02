@@ -58,6 +58,7 @@ namespace Fbt.Core
         public Vector2 TornadoOrigin { get; private set; }
         public Vector2 TornadoDir { get; private set; }
         long procTick = -1;
+        bool blinkGranted;
 
         public const string Name = "li_shuwen_f";
 
@@ -99,8 +100,9 @@ namespace Fbt.Core
         }
 
         public override DamageKind DamageKind => DamageKind.Magical;
+        public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override float RangeHint => TornadoLength;
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -113,14 +115,15 @@ namespace Fbt.Core
             return -1f;
         }
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => Stage == LiShuwenFStage.None;
+        internal override bool IsHiddenSlot(Unit caster) => !LiShuwenTalents.HasGrandmasterFlow(caster);
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            LiShuwenTalents.HasGrandmasterFlow(caster) && Stage == LiShuwenFStage.None;
         internal override bool BlocksActions(Unit caster) => Stage != LiShuwenFStage.None;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             caster.MoveTarget = null;
-            caster.ClearBufferedOrders();
             Stage = LiShuwenFStage.Stance;
             Timer = StanceDuration;
             TargetId = -1;
@@ -161,6 +164,7 @@ namespace Fbt.Core
             TargetId = attacker.Id;
             StrikeDir = faceDir;
             procTick = sim.Tick;
+            blinkGranted = false;
             ProcSeq++;
             return true;
         }
@@ -216,7 +220,7 @@ namespace Fbt.Core
 
             Simulation.Face(caster, dir, instant: true);
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: sim.EstimateHitDamage(caster, victim, caster.Agility * StrikeDamageMultiplier, magical: true));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier));
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
             {
                 StopSequence(sim);
@@ -225,7 +229,9 @@ namespace Fbt.Core
 
             StrikeSeq++;
             StrikeDir = dir;
-            sim.ApplyMagicalDamage(caster, victim, caster.Agility * StrikeDamageMultiplier);
+            LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier,
+                out bool landed, grantBlink: !blinkGranted);
+            if (landed) blinkGranted = true;
             if (!victim.IsAlive)
             {
                 StopSequence(sim);
@@ -254,7 +260,9 @@ namespace Fbt.Core
 
             if (victim.IsAlive && sim.CanHitEnemy(caster, victim, isDirect: true))
             {
-                sim.ApplyMagicalDamage(caster, victim, caster.Agility * BurstDamageMultiplier);
+                LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier,
+                    out bool landed, grantBlink: !blinkGranted);
+                if (landed) blinkGranted = true;
                 if (victim.IsAlive)
                 {
                     if (TornadoStunDuration > 0f)
@@ -333,7 +341,11 @@ namespace Fbt.Core
                 if (perp > halfWidth + Simulation.HullRadius) continue;
 
                 if (tickDmg > 0f)
-                    sim.ApplyMagicalDamage(caster, enemy, tickDmg, isDirect: false);
+                {
+                    LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickDmg, out bool landed,
+                        isDirect: false, attackOrigin: TornadoOrigin, grantBlink: !blinkGranted);
+                    if (landed) blinkGranted = true;
+                }
                 if (!enemy.IsAlive) continue;
 
                 sim.ApplyModifier<StunModifier>(enemy, caster, TornadoTickStunDuration, isDirect: false);

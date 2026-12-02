@@ -172,10 +172,21 @@ namespace Fbt.View
         float pausedTickFrac;
         float frameDt;
 
+        internal struct DisorientCameraState
+        {
+            public bool Active;
+            public float YawDegrees;
+            public float LastStepDegrees;
+            public float Remaining;
+            public float TotalDuration;
+            public int HitSeq;
+        }
+
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
         public Vector3? RouteCamera { get; private set; }
         public ZenitsuCombo OwnCombo { get; private set; }
+        internal DisorientCameraState DisorientCamera { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
@@ -390,6 +401,7 @@ namespace Fbt.View
             DisposeSharedShinAssets();
             DisposeSharedRendSpaceAssets();
             DisposeSharedHarpoonHandAssets();
+            DisposeSharedLiShuwenGlassesAssets();
             DisposeSelectionRing();
         }
 
@@ -419,6 +431,7 @@ namespace Fbt.View
             Own = null;
             RouteCamera = null;
             OwnCombo = null;
+            DisorientCamera = default;
             BeginStatusFxFrame();
             if (client == null)
             {
@@ -449,6 +462,18 @@ namespace Fbt.View
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
+            if (ownUnit != null && ownUnit.IsAlive && LiShuwenDisorientModifier.Of(ownUnit) is LiShuwenDisorientModifier disorient)
+            {
+                DisorientCamera = new DisorientCameraState
+                {
+                    Active = true,
+                    YawDegrees = disorient.YawDegrees,
+                    LastStepDegrees = disorient.LastStepDegrees,
+                    Remaining = disorient.Remaining,
+                    TotalDuration = disorient.TotalDuration,
+                    HitSeq = disorient.HitSeq,
+                };
+            }
             ViewClock.OwnTimeScale = ownUnit?.TimeScale ?? world.GlobalTimeScale;
             bool localHost = client.IsLocalHost;
             var ownMaster = world.GetMaster(ownUnit);
@@ -467,6 +492,9 @@ namespace Fbt.View
                 bool pairedGrab = !localHost && !localOwned && ownUnit != null
                     && ((ownE != null && ownE.OwnTarget && ownE.TargetId == predicted.Id)
                         || (ownHeracles != null && ownHeracles.GrabOwned && ownHeracles.GrabbedUnitId == predicted.Id)
+                        || (predicted.Loadout == Loadouts.HeraclesSummon
+                            && HeraclesCharge.Of(world.GetUnit(predicted.OwnerUnitId)) is HeraclesCharge enemyHeracles
+                            && enemyHeracles.GrabOwned && enemyHeracles.GrabbedUnitId == ownUnit.Id)
                         || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id)
                         || IsLiShuwenRPaired(ownLiR, ownUnit, predicted));
                 bool usePredictedPose = useWorldState || pairedGrab;
@@ -643,7 +671,7 @@ namespace Fbt.View
                 ShowZenitsuT(e, unit, rollbackEvents, hidden);
                 zenitsuActing |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
                 bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
-                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit);
+                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
@@ -699,6 +727,7 @@ namespace Fbt.View
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
                 SyncVespaHandHarpoon(e, unit);
+                SyncLiShuwenGlassesRenderers(e, unit);
                 bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;

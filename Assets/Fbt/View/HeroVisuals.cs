@@ -180,8 +180,16 @@ namespace Fbt.View
                 AbilityVisual.IlyaCompleteEffect,
                 AbilityVisual.HeraclesAppearEffect,
                 AbilityVisual.HeraclesRoarEffect,
-                AbilityVisual.HeraclesChargeEffect,
-                AbilityVisual.HeraclesHitEffect,
+                AbilityVisual.HeraclesDashDustEffect,
+                AbilityVisual.HeraclesDashBurstEffect,
+                AbilityVisual.HeraclesDashWaveEffect,
+                AbilityVisual.HeraclesDashRingEffect,
+                AbilityVisual.HeraclesDragDustEffect,
+                AbilityVisual.HeraclesHitChestEffect,
+                AbilityVisual.HeraclesSlamCrackEffect,
+                AbilityVisual.HeraclesSlamSandyCrackEffect,
+                AbilityVisual.HeraclesFollowupRingEffect,
+                AbilityVisual.HeraclesFollowupCraterEffect,
             },
         };
         static readonly HeroVisual Len = new HeroVisual
@@ -240,6 +248,7 @@ namespace Fbt.View
                 AbilityVisual.VespaFStrikeMdx,
                 AbilityVisual.VespaSpearLightningMdx,
                 AbilityVisual.VespaHwandoSlashWaveMdx,
+                AbilityVisual.VespaHexShieldMdx,
             },
         };
         static readonly HeroVisual LiShuwen = new HeroVisual
@@ -263,6 +272,11 @@ namespace Fbt.View
                 AbilityVisual.LiShuwenEKnockbackTrailEffect,
                 AbilityVisual.LiShuwenFTornadoEffect,
                 AbilityVisual.LiShuwenFEmoteEffect,
+                AbilityVisual.LiShuwenMeditationAuraEffect,
+                AbilityVisual.LiShuwenComboGatherEffect,
+                AbilityVisual.LiShuwenComboDragonAuraEffect,
+                AbilityVisual.LiShuwenComboDragonDashEffect,
+                AbilityVisual.LiShuwenComboThrustEffect,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };

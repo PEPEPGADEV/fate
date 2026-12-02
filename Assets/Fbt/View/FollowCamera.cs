@@ -15,9 +15,23 @@ namespace Fbt.View
         Vector3 offset;
         Vector3 velocity;
         Vector3 basePosition;
-        Quaternion normalRotation, cinematicRotation;
+        Vector3 smoothedFocus;
+        float smoothedZoom, zoomVelocity;
+        bool hasSmoothedFocus;
+        Quaternion normalRotation, baseRotation, cinematicRotation;
         Vector3 cinematicPosition;
         bool wasCinematic, wasVespaSide;
+
+        const float DisorientSnapRate = 24f;
+        const float DisorientUnwindWindow = 0.60f;
+        const float DisorientFallbackUnwindRate = 10f;
+        static int disorientResetGen;
+        int seenDisorientResetGen;
+        int seenDisorientHitSeq;
+        float disorientYaw;
+        float disorientTargetYaw;
+        bool disorientWasUnwinding;
+        float disorientUnwindStartYaw;
 
         Vector3 focusPosition;
         internal Vector3 FocusPosition => focusPosition;
@@ -64,6 +78,8 @@ namespace Fbt.View
             shakeStepAccum = 0f;
         }
 
+        internal static void ClearDisorient() => disorientResetGen++;
+
         void Awake()
         {
             cam = GetComponent<Camera>();
@@ -72,7 +88,9 @@ namespace Fbt.View
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
             normalRotation = transform.rotation;
-            basePosition = offset * (DistancePercent / 100f);
+            baseRotation = normalRotation;
+            smoothedZoom = DistancePercent / 100f;
+            basePosition = offset * smoothedZoom;
             transform.position = basePosition;
         }
 
@@ -164,6 +182,12 @@ namespace Fbt.View
                 snapInitial = true;
             }
 
+            float camDt = Time.unscaledDeltaTime;
+            UpdateDisorientYaw(VfxPlayer.Paused ? 0f : camDt);
+            Quaternion disorientRot = Mathf.Abs(disorientYaw) > 0.001f
+                ? Quaternion.AngleAxis(disorientYaw, Vector3.up)
+                : Quaternion.identity;
+
             if (!uiBlocking && !follow && mouse != null && !IsMiddleMouseBound(settings))
             {
                 if (mouse.middleButton.wasPressedThisFrame && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
@@ -176,7 +200,7 @@ namespace Fbt.View
                     if (delta.sqrMagnitude > 0.0001f)
                     {
                         float dragScale = (DistancePercent / 100f) * 0.025f;
-                        focusPosition -= new Vector3(delta.x, 0f, delta.y) * dragScale;
+                        focusPosition -= disorientRot * (new Vector3(delta.x, 0f, delta.y) * dragScale);
                     }
                 }
             }
@@ -193,12 +217,12 @@ namespace Fbt.View
             {
                 var pan = ReadPanInput(kb, mouse, settings, hud);
                 if (pan.sqrMagnitude > 0f)
-                    focusPosition += pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * Time.unscaledDeltaTime);
+                    focusPosition += disorientRot * (pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt));
             }
 
             if (units.VespaSideCamera.Active)
             {
-                float sideDt = Time.unscaledDeltaTime;
+                float sideDt = camDt;
                 var sc = units.VespaSideCamera;
                 if (!wasVespaSide)
                 {
@@ -212,6 +236,8 @@ namespace Fbt.View
                     ? Quaternion.LookRotation(lookDir.normalized, Vector3.up)
                     : transform.rotation;
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, alpha);
+                baseRotation = transform.rotation;
+                hasSmoothedFocus = false;
 
                 float sideShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
                 if (shakeRemaining > 0f && sideShakeDt > 0f)
@@ -274,16 +300,18 @@ namespace Fbt.View
                 float progress = combo.Stage == Fbt.Core.ThunderComboStage.Cinematic
                     ? Mathf.SmoothStep(0f, 1f, 1f - combo.StageRemaining / Fbt.Core.ZenitsuCombo.CameraDuration) : 1f;
                 basePosition = Vector3.Lerp(cinematicPosition, targetPos, progress);
-                transform.SetPositionAndRotation(basePosition, Quaternion.Slerp(cinematicRotation, Quaternion.Euler(90f, 0f, 0f), progress));
+                baseRotation = Quaternion.Slerp(cinematicRotation, Quaternion.Euler(90f, 0f, 0f), progress);
+                transform.SetPositionAndRotation(basePosition, baseRotation);
                 velocity = Vector3.zero; wasCinematic = true;
+                hasSmoothedFocus = false;
                 return;
             }
             wasCinematic = false;
-            float camDt = Time.unscaledDeltaTime;
             float smooth = settings.CameraSmoothTime;
-            transform.rotation = smooth > 0.0001f
-                ? Quaternion.Slerp(transform.rotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
+            baseRotation = smooth > 0.0001f
+                ? Quaternion.Slerp(baseRotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
                 : normalRotation;
+            transform.rotation = disorientRot * baseRotation;
             if (MapWorld.Current != null)
             {
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
@@ -298,8 +326,28 @@ namespace Fbt.View
 
             Vector3 renderFocus = MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
             renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
-            if (snapInitial || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag) { basePosition = renderFocus + offset * (DistancePercent / 100f); velocity = Vector3.zero; }
-            else basePosition = Vector3.SmoothDamp(basePosition, renderFocus + offset * (DistancePercent / 100f), ref velocity, smooth, Mathf.Infinity, camDt);
+            float targetZoom = DistancePercent / 100f;
+            if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag)
+            {
+                smoothedFocus = renderFocus;
+                velocity = Vector3.zero;
+                if (snapInitial || !hasSmoothedFocus || smooth <= 0.0001f)
+                {
+                    smoothedZoom = targetZoom;
+                    zoomVelocity = 0f;
+                }
+                else
+                {
+                    smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, smooth, Mathf.Infinity, camDt);
+                }
+                hasSmoothedFocus = true;
+            }
+            else
+            {
+                smoothedFocus = Vector3.SmoothDamp(smoothedFocus, renderFocus, ref velocity, smooth, Mathf.Infinity, camDt);
+                smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, smooth, Mathf.Infinity, camDt);
+            }
+            basePosition = smoothedFocus + disorientRot * (offset * smoothedZoom);
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
             if (shakeRemaining > 0f && shakeDt > 0f)
             {
@@ -315,6 +363,63 @@ namespace Fbt.View
             transform.position = allowShake ? basePosition + shakeOffset : basePosition;
             if (MapWorld.Current != null)
                 MapWorld.Current.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
+        }
+
+        void UpdateDisorientYaw(float dt)
+        {
+            if (seenDisorientResetGen != disorientResetGen)
+            {
+                seenDisorientResetGen = disorientResetGen;
+                seenDisorientHitSeq = 0;
+                disorientYaw = 0f;
+                disorientTargetYaw = 0f;
+                disorientWasUnwinding = false;
+                disorientUnwindStartYaw = 0f;
+            }
+
+            var dc = units != null ? units.DisorientCamera : default;
+            if (dc.Active)
+            {
+                if (dc.HitSeq == 0 || dc.HitSeq < seenDisorientHitSeq)
+                    seenDisorientHitSeq = 0;
+                if (dc.HitSeq > seenDisorientHitSeq)
+                {
+                    int prevSeq = seenDisorientHitSeq;
+                    seenDisorientHitSeq = dc.HitSeq;
+                    disorientWasUnwinding = false;
+                    float rawNext = (prevSeq > 0 && dc.HitSeq == prevSeq + 1 ? disorientTargetYaw : disorientYaw) + dc.LastStepDegrees;
+                    disorientTargetYaw = rawNext + Mathf.DeltaAngle(rawNext, dc.YawDegrees);
+                }
+
+                float unwindWindow = Mathf.Min(DisorientUnwindWindow, dc.TotalDuration * 0.45f);
+                if (unwindWindow > 0.01f && dc.Remaining <= unwindWindow)
+                {
+                    if (!disorientWasUnwinding)
+                    {
+                        disorientWasUnwinding = true;
+                        disorientUnwindStartYaw = Mathf.DeltaAngle(0f, disorientYaw);
+                    }
+                    float t = 1f - Mathf.Clamp01(dc.Remaining / unwindWindow);
+                    disorientYaw = Mathf.Lerp(disorientUnwindStartYaw, 0f, Mathf.SmoothStep(0f, 1f, t));
+                }
+                else
+                {
+                    disorientWasUnwinding = false;
+                    if (dt > 0f)
+                        disorientYaw = Mathf.Lerp(disorientYaw, disorientTargetYaw, 1f - Mathf.Exp(-DisorientSnapRate * dt));
+                }
+                return;
+            }
+
+            seenDisorientHitSeq = 0;
+            disorientWasUnwinding = false;
+            if (Mathf.Abs(disorientYaw) > 0.001f && dt > 0f)
+            {
+                disorientYaw = Mathf.DeltaAngle(0f, disorientYaw);
+                disorientYaw = Mathf.Lerp(disorientYaw, 0f, 1f - Mathf.Exp(-DisorientFallbackUnwindRate * dt));
+                if (Mathf.Abs(disorientYaw) < 0.05f) disorientYaw = 0f;
+            }
+            disorientTargetYaw = disorientYaw;
         }
 
         static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud)

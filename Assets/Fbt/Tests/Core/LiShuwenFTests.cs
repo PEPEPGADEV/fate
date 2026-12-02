@@ -9,10 +9,16 @@ namespace Fbt.Core.Tests
         [OneTimeSetUp]
         public void LoadData() => TestData.EnsureNpcLoaded();
 
-        static Unit SpawnLiShuwen(Simulation sim, int team, float x, float y)
+        static Unit SpawnLiShuwen(Simulation sim, int team, float x, float y, bool unlockF = true)
         {
             var kv = HeroData.Hero(Loadouts.LiShuwenHero);
-            return sim.Spawn(team, new Vector2(x, y), Kv1.Float(kv, "StatusHealth"), Kv1.Float(kv, "MovementSpeed"), Loadouts.LiShuwen);
+            var u = sim.Spawn(team, new Vector2(x, y), Kv1.Float(kv, "StatusHealth"), Kv1.Float(kv, "MovementSpeed"), Loadouts.LiShuwen);
+            if (unlockF)
+            {
+                sim.AddTalentCurrency(u, TalentTier.Red, 1);
+                sim.UnlockTalent(u, LiShuwenTalents.GrandmasterFlow);
+            }
+            return u;
         }
 
         [Test]

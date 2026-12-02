@@ -24,6 +24,8 @@ namespace Fbt.Core
         /// <summary>Dota MODIFIER_PROPERTY_STATS_AGILITY_BONUS.</summary>
         public virtual float AgilityBonus => 0f;
         public virtual float IntelligenceBonus => 0f;
+        /// <summary>Additive magic resistance modifier (0.005 = +0.5% MR; negative reduces MR).</summary>
+        public virtual float MagicResistanceBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
         public virtual float MoveSpeedAbsolute => -1f;
         public virtual float MoveSpeedBonus => 0f;
@@ -613,6 +615,8 @@ namespace Fbt.Core
             Register<VespaBleedModifier>();
             Register<VespaComboHoldModifier>();
             Register<TremorReverbDebuffModifier>();
+            Register<LiShuwenDisorientModifier>();
+            Register<LiShuwenShredModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

@@ -73,10 +73,38 @@ namespace Fbt.Vfx
         public MdxTextureFlags TextureFlags;
         public MdxFilterMode FilterMode;
         public MdxShadingFlags Shading;
-        public bool FadeOpaque;             // True when None/Transparent/AlphaKey fades with alpha < 1 (disables ZWrite; None blends with vertex alpha)
+        public bool IsEmitter;              // True for PRE2/RIBB draws (sorted after geoset translucent layers at equal PriorityPlane)
         public int PriorityPlane;
         public int VertexStart;
         public int VertexCount;
+
+        public bool IsOpaque => !IsEmitter && FilterMode <= MdxFilterMode.Transparent;
+
+        public static int CompareSortOrder(in Wc3DrawCommand a, int indexA, in Wc3DrawCommand b, int indexB)
+        {
+            bool opA = a.IsOpaque, opB = b.IsOpaque;
+            if (opA != opB) return opA ? -1 : 1;
+            if (opA) return indexA.CompareTo(indexB);
+            int c = a.PriorityPlane.CompareTo(b.PriorityPlane);
+            if (c != 0) return c;
+            c = TranslucentSubOrder(in a).CompareTo(TranslucentSubOrder(in b));
+            return c != 0 ? c : indexA.CompareTo(indexB);
+        }
+
+        static int TranslucentSubOrder(in Wc3DrawCommand cmd)
+        {
+            if (cmd.IsEmitter) return 3;
+            return cmd.FilterMode switch
+            {
+                MdxFilterMode.Blend => 0,
+                MdxFilterMode.AlphaKey => 0,
+                MdxFilterMode.Additive => 1,
+                MdxFilterMode.AddAlpha => 1,
+                MdxFilterMode.Modulate => 2,
+                MdxFilterMode.Modulate2x => 2,
+                _ => 0,
+            };
+        }
     }
 
     public sealed class MdxSequence
@@ -196,8 +224,8 @@ namespace Fbt.Vfx
     {
         None = 0,
         DontInheritTranslation = 1,
-        DontInheritRotation = 2,
-        DontInheritScaling = 4,
+        DontInheritScaling = 2,
+        DontInheritRotation = 4,
         Billboarded = 8,
         BillboardedLockX = 16,
         BillboardedLockY = 32,
