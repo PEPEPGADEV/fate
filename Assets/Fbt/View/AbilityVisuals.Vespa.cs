@@ -48,9 +48,13 @@ namespace Fbt.View
             DescribeWithUnit = DescribeVespaQ,
         };
         static string DescribeVespaQ(Ability a, Unit u) => a is Core.VespaQ q
-            ? $"Рывок до {q.DashDistance:0} (не проходит сквозь стены), LVL {q.EffectiveCombatLevel(u)}, " +
-              $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора. " +
-              $"Открывает Double Chaincleave на {q.RecastWindow:0.#} с."
+            ? (VespaTalents.HasGungnirMastery(u)
+                ? $"Рывок до {q.DashDistance:0} (не проходит сквозь стены), LVL {q.EffectiveCombatLevel(u)}, " +
+                  $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора. " +
+                  "Gungnir mastery: без рекаста Q2; оставляет копьё в первой задетой цели (доступны рывок через D и возврат через R2)."
+                : $"Рывок до {q.DashDistance:0} (не проходит сквозь стены), LVL {q.EffectiveCombatLevel(u)}, " +
+                  $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора. " +
+                  $"Открывает Double Chaincleave на {q.RecastWindow:0.#} с.")
             : null;
 
         static readonly AbilityVisual VespaQRecast = new AbilityVisual
@@ -134,10 +138,15 @@ namespace Fbt.View
             Describe = a => DescribeVespaEStinger(a, null),
             DescribeWithUnit = DescribeVespaEStinger,
         };
-        static string DescribeVespaEStinger(Ability a, Unit u) => a is Core.VespaEStinger e2
-            ? $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.EffectiveDefenseLevel(u)}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
-              $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst."
-            : null;
+        static string DescribeVespaEStinger(Ability a, Unit u)
+        {
+            if (a is not Core.VespaEStinger e2) return null;
+            string text = $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.EffectiveDefenseLevel(u)}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
+                          $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst.";
+            if (VespaTalents.HasGungnirMastery(u))
+                text += " Gungnir mastery: оставляет копьё в первой задетой цели (доступны рывок через D и возврат через R2).";
+            return text;
+        }
 
         static readonly AbilityVisual VespaD = new AbilityVisual
         {
@@ -219,13 +228,25 @@ namespace Fbt.View
         {
             if (a is not Core.VespaT t) return null;
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
-            string text = $"Бросок гарпуна до {t.ProjectileRange:0} (LVL {t.EffectiveCombatLevel(u)}): {t.ThrowDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ThrowDamageMultiplier)}, " +
-                          $"+{tremor} Тремора, Tremor Burst и застревание в цели на {t.ImpaleDuration:0.#} с. " +
-                          $"Повторное нажатие в радиусе {t.ReturnMaxRange:0} вырывает гарпун (+{tremor} Тремора и Tremor Burst в цели) и наносит {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем на линии.";
+            string text;
+            if (VespaTalents.HasGungnirMastery(u))
+            {
+                text = $"Gungnir mastery: бросок гарпуна на {t.ProjectileRange:0} (LVL {t.EffectiveCombatLevel(u)}): {t.ThrowDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ThrowDamageMultiplier)}, " +
+                       $"+{tremor} Тремора и Tremor Burst. По земле — пробивает всех и втыкается в землю на {t.ImpaleDuration:0.#} с; по юниту — летит в цель и застревает в ней. " +
+                       $"КД {t.GungnirCooldown:0.#} с (−{t.GungnirHitCooldownReduction:0.#} с за каждую задетую цель броском и возвратом, минимум {t.GungnirMinCooldown:0.#} с). " +
+                       $"В радиусе {t.ReturnMaxRange:0} доступны: R2 — возврат копья ({t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора и Tremor Burst всем на пути) " +
+                       $"или D — быстрый рывок к копью (включая летящее!) с теми же эффектами.";
+            }
+            else
+            {
+                text = $"Бросок гарпуна до {t.ProjectileRange:0} (LVL {t.EffectiveCombatLevel(u)}): {t.ThrowDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ThrowDamageMultiplier)}, " +
+                       $"+{tremor} Тремора, Tremor Burst и застревание в цели на {t.ImpaleDuration:0.#} с. " +
+                       $"Повторное нажатие в радиусе {t.ReturnMaxRange:0} вырывает гарпун (+{tremor} Тремора и Tremor Burst в цели) и наносит {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем на линии.";
+            }
             if (VespaTalents.HasRelic(u))
-                text += $" Relic: R2 наносит доп. {VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ за каждый взорванный стак Тремора.";
+                text += $" Relic: возврат R2" + (VespaTalents.HasGungnirMastery(u) ? " и рывок D наносят" : " наносит") + $" доп. {VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ за каждый взорванный стак Тремора.";
             if (VespaTalents.HasPerfectAttunement(u))
-                text += " Perfect attunement: воткнутый гарпун даёт обзор на цель (сквозь невидимость).";
+                text += " Perfect attunement: воткнутый во врага гарпун даёт обзор на цель (сквозь невидимость).";
             return text;
         }
 
@@ -243,9 +264,37 @@ namespace Fbt.View
         {
             if (a is not Core.VespaTReturn tr || tr.Primary is not Core.VespaT t) return null;
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
-            string text = $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0}, накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
+            string text = VespaTalents.HasGungnirMastery(u)
+                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0}, пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
+                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0}, накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
             if (VespaTalents.HasRelic(u))
-                text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона по цели за каждый взорванный стак Тремора.";
+                text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
+            return text;
+        }
+
+        static readonly AbilityVisual VespaTDash = new AbilityVisual
+        {
+            Icon = "Hud/vespa_e2",
+            Title = "Gungnir Rush",
+            DashClip = "lancer2_gae_bolg_cast",
+            DashMinStartTime = 0.75f,
+            DashRate = 4.5f,
+            RecoveryLock = 0.10f,
+            RecoveryRate = 1.2f,
+            Shake = 6.0f,
+            ShakeSeconds = 0.22f,
+            DashSound = "Vespa/vespa_e2_dash",
+            Describe = a => DescribeVespaTDash(a, null),
+            DescribeWithUnit = DescribeVespaTDash,
+        };
+        static string DescribeVespaTDash(Ability a, Unit u)
+        {
+            if (a is not Core.VespaTDash td || td.Primary is not Core.VespaT t) return null;
+            int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
+            string text = $"Gungnir mastery: мгновенный рывок к летящему или воткнутому гарпуну в радиусе {t.ReturnMaxRange:0} (LVL {td.EffectiveCombatLevel(u)}, сквозь террейн), " +
+                          $"прорезающий всех врагов на пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с).";
+            if (VespaTalents.HasRelic(u))
+                text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
             return text;
         }
 

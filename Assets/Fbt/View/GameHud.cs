@@ -188,11 +188,16 @@ namespace Fbt.View
             settingsMenu = new SettingsMenu(root, settings, Camera.main);
             topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
+            talentTree = new TalentTreePanel(root, net);
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
                 settingsMenu.Show(true);
-            }, playerInput);
+            }, playerInput, openTalentPreview: loadout =>
+            {
+                hero?.HideTooltip();
+                talentTree?.OpenPreview(loadout);
+            });
             if (bmThemeSource == null)
             {
                 bmThemeSource = gameObject.AddComponent<AudioSource>();
@@ -206,7 +211,6 @@ namespace Fbt.View
                 bmSfxSource.playOnAwake = false;
             }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
-            talentTree = new TalentTreePanel(root, net);
             hero = new HeroPanel(
                 root,
                 playerInput,

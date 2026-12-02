@@ -51,7 +51,7 @@ namespace Fbt.View
             }
 
             float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
-            float cdTotal = ability is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(inspectedFogged ? null : unit) : ability.Cooldown;
+            float cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
             var (chargeRem, chargeTotal) = hideEnemyCd || inspectedFogged ? (0f, 0f) : ability.ChargeCooldown;
             bool chargeActive = chargeRem > 0f && chargeTotal > 0f;
             bool showingChargeAsMainCd = false;

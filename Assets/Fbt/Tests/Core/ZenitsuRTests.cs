@@ -60,7 +60,7 @@ namespace Fbt.Core.Tests
         public void ReserveThree_EnablesProtectedSeries_AndOnlyFirstInitialHit()
         {
             var first = Enemy(350f); var second = Enemy(600f);
-            Assert.AreEqual(7, Loadouts.Slots(Loadouts.Zenitsu)[3]);
+            Assert.AreEqual(7, Loadouts.Slots(Loadouts.Zenitsu)[5]);
             sim.Apply(caster, Order.Cast(1, East)); Run(0.4);
             sim.Apply(caster, Order.Cast(7, East));
             Assert.AreEqual(3f, caster.CastRemaining, 0.001f);

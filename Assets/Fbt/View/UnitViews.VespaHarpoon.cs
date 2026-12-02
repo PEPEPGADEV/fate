@@ -186,11 +186,16 @@ namespace Fbt.View
 
             var t = VespaT.Of(unit);
             var prevHarpoonState = vv.SeenHarpoonState;
+            int prevImpaledTargetId = vv.LastImpaledTargetId;
             var curHarpoonState = t?.State ?? VespaHarpoonState.InHand;
+            bool caughtFromDash = curHarpoonState == VespaHarpoonState.InHand
+                && prevHarpoonState == VespaHarpoonState.DashingTo;
             bool caughtHarpoon = curHarpoonState == VespaHarpoonState.InHand
                 && (prevHarpoonState == VespaHarpoonState.ReturningWithDamage
                     || prevHarpoonState == VespaHarpoonState.ReturningHarmless
-                    || prevHarpoonState == VespaHarpoonState.Impaled);
+                    || prevHarpoonState == VespaHarpoonState.Impaled
+                    || prevHarpoonState == VespaHarpoonState.Planted
+                    || prevHarpoonState == VespaHarpoonState.DashingTo);
             vv.SeenHarpoonState = curHarpoonState;
 
             bool comboDetached = VespaCombo.Of(unit)?.HarpoonDetached == true;
@@ -202,6 +207,8 @@ namespace Fbt.View
             }
 
             bool showWorldHarpoon = false;
+            bool plantedVisible = false;
+            Vector3 plantedGround = default;
             Vector3 worldPos = default;
             Quaternion worldRot = Quaternion.identity;
             Quaternion flatRot = Quaternion.identity;
@@ -209,13 +216,18 @@ namespace Fbt.View
             Entry impaledVictim = null;
             Projectile activeProj = null;
 
+            bool anchoredImpaled = t != null && (t.State == VespaHarpoonState.Impaled
+                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId >= 0 && t.ActiveProjectileId < 0));
+            bool anchoredPlanted = t != null && (t.State == VespaHarpoonState.Planted
+                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId < 0 && t.ActiveProjectileId < 0));
+
             if (unit.IsAlive && comboDetached && VespaCombo.Of(unit) is VespaCombo vc)
             {
                 ResolveVespaComboHarpoon(drawnWorld, unit, viewer, vc, out showWorldHarpoon, out worldPos, out worldRot, out flatRot, out harpoonScale, out activeProj);
             }
             else if (unit.IsAlive && t != null && !inHand)
             {
-                if (t.State == VespaHarpoonState.Impaled)
+                if (anchoredImpaled)
                 {
                     var victim = t.ImpaledTargetId >= 0 && t.ImpaledTargetId < entries.Count ? entries[t.ImpaledTargetId] : null;
                     if (victim != null && !victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf)
@@ -234,6 +246,26 @@ namespace Fbt.View
                         vv.LastImpaledTargetId = t.ImpaledTargetId;
                         vv.HasLastImpaledPos = true;
                         showWorldHarpoon = true;
+                    }
+                }
+                else if (anchoredPlanted)
+                {
+                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(t.PlantedPosition);
+                    if (visible)
+                    {
+                        plantedGround = WorldScale.ToWorld(t.PlantedPosition);
+                        var dir = new Vector3(t.ImpaleDirection.X, 0f, t.ImpaleDirection.Y);
+                        flatRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
+                        // Pitch steeply into the earth (+68 deg) so the spearhead buries into the ground with shaft towering upward.
+                        worldRot = flatRot * Quaternion.Euler(68f, 0f, 0f);
+                        worldPos = plantedGround + Vector3.up * 0.12f - (worldRot * Vector3.forward) * 1.15f;
+                        harpoonScale = VespaHarpoonImpaledScale;
+                        vv.LastImpaledPos = plantedGround + Vector3.up * 0.85f;
+                        vv.LastImpaledGroundPos = plantedGround;
+                        vv.LastImpaledTargetId = -1;
+                        vv.HasLastImpaledPos = true;
+                        showWorldHarpoon = true;
+                        plantedVisible = true;
                     }
                 }
                 else
@@ -275,7 +307,7 @@ namespace Fbt.View
                 && unit.Abilities[unit.LastExecuteAbility] is VespaTReturn
                 && drawnWorld.Tick - unit.LastExecuteTick <= 4;
             bool r2Catch = caughtHarpoon && (prevHarpoonState == VespaHarpoonState.ReturningWithDamage
-                || (prevHarpoonState == VespaHarpoonState.Impaled && r2JustExecuted));
+                || ((prevHarpoonState == VespaHarpoonState.Impaled || prevHarpoonState == VespaHarpoonState.Planted) && r2JustExecuted));
 
             float remFlightSec = -1f;
             if ((curHarpoonState == VespaHarpoonState.ReturningWithDamage
@@ -308,7 +340,17 @@ namespace Fbt.View
                 }
             }
 
-            if (caughtHarpoon)
+            if (caughtFromDash)
+            {
+                if (!hidden && unit.IsAlive && !unit.IsStunned)
+                    PlayVespaVoice(e, vv, VespaVoiceCatch, priority: 1);
+                if (casterVisible)
+                {
+                    PlaySound(e, "Vespa/vespa_r_rip");
+                    SpawnVespaCrossSlash(unit, HitPos(e, 1.0f), casterRot, 10, 14, 1.75f);
+                }
+            }
+            else if (caughtHarpoon)
             {
                 if (!hidden && unit.IsAlive && !unit.IsStunned && (r2Catch || canHarpoonPose))
                     PlayVespaVoice(e, vv, VespaVoiceCatch, priority: r2Catch ? 1 : 0);
@@ -402,10 +444,12 @@ namespace Fbt.View
                 vv.HarpoonWorldInstance.SetActive(false);
             }
 
-            // One-shot T / T2 transition VFX (clean launch slash, thrust impact + cracks, authentic crimson blood rip-out).
-            if (curHarpoonState != prevHarpoonState && unit.IsAlive)
+            // One-shot T / T2 transition VFX (clean launch slash, impale / ground plant cracks, rip-out FX).
+            bool harpoonStateChanged = curHarpoonState != prevHarpoonState;
+            bool impaleTargetSwitched = curHarpoonState == VespaHarpoonState.Impaled && t != null && t.ImpaledTargetId != prevImpaledTargetId;
+            if ((harpoonStateChanged || impaleTargetSwitched) && unit.IsAlive)
             {
-                if (curHarpoonState == VespaHarpoonState.FlyingOut && (showWorldHarpoon || casterVisible))
+                if (harpoonStateChanged && curHarpoonState == VespaHarpoonState.FlyingOut && (showWorldHarpoon || casterVisible))
                 {
                     var launchDir = showWorldHarpoon ? (flatRot * Vector3.forward) : (casterRot * Vector3.forward);
                     var launchOrigin = showWorldHarpoon ? worldPos : casterGround + Vector3.up * VespaHarpoonHeight;
@@ -423,35 +467,57 @@ namespace Fbt.View
                     SpawnVespaCrossSlash(unit, vHit, flatRot, 10, 14, 1.80f);
                     if (ownShake) FollowCamera.Shake(7.5f, 0.24f);
                 }
-                else if (curHarpoonState == VespaHarpoonState.ReturningWithDamage)
+                else if (harpoonStateChanged && curHarpoonState == VespaHarpoonState.Planted && plantedVisible)
+                {
+                    PlayPositionalSound("Vespa/vespa_r_hit", plantedGround, unit.TimeScale, unit.Id);
+                    SpawnVespaMdx(unit, AbilityVisual.VespaThrustImpactMdx, plantedGround + Vector3.up * 0.45f, flatRot, 0.72f, 1.15f, 0.85f);
+                    SpawnTimed(AbilityVisual.VespaSpearHitEffect, unit, -1, null, 2.4f, plantedGround, flatRot);
+                    SpawnTimed(AbilityVisual.VespaCracksEffect, unit, -1, null, 2.4f, plantedGround, Quaternion.identity);
+                    SpawnVespaCrossSlash(unit, plantedGround + Vector3.up * 0.65f, flatRot, 10, 14, 1.65f);
+                    if (ownShake) FollowCamera.Shake(5.5f, 0.18f);
+                }
+                else if (harpoonStateChanged && curHarpoonState == VespaHarpoonState.ReturningWithDamage)
                 {
                     if (vv.HasLastImpaledPos && (showWorldHarpoon || IsPointVisible(WorldScale.ToSim(vv.LastImpaledGroundPos))))
                     {
                         var pullDir = showWorldHarpoon ? (flatRot * Vector3.forward) : (casterGround - vv.LastImpaledGroundPos);
                         pullDir.y = 0f;
-                        SpawnVespaBlood(unit, vv.LastImpaledPos, pullDir, 2.2f);
+                        if (vv.LastImpaledTargetId >= 0)
+                        {
+                            SpawnVespaBlood(unit, vv.LastImpaledPos, pullDir, 2.2f);
+                            Entry ripVictim = vv.LastImpaledTargetId < entries.Count ? entries[vv.LastImpaledTargetId] : null;
+                            PlaySound(ripVictim ?? e, "Vespa/vespa_r_rip");
+                        }
+                        else
+                        {
+                            SpawnTimed(AbilityVisual.VespaCracksEffect, unit, -1, null, 1.8f, vv.LastImpaledGroundPos, Quaternion.identity);
+                            PlayPositionalSound("Vespa/vespa_r_rip", vv.LastImpaledGroundPos, unit.TimeScale, unit.Id);
+                        }
                         SpawnVespaCrossSlash(unit, vv.LastImpaledPos, flatRot, 11, 15, 1.85f);
-                        Entry ripVictim = vv.LastImpaledTargetId >= 0 && vv.LastImpaledTargetId < entries.Count
-                            ? entries[vv.LastImpaledTargetId] : null;
-                        PlaySound(ripVictim ?? e, "Vespa/vespa_r_rip");
                     }
                     if (casterVisible)
                         SpawnVespaLinearSlash(unit, HitPos(e, 1.15f), casterRot, 12, 1.30f);
                 }
             }
 
-            if (curHarpoonState != VespaHarpoonState.Impaled)
+            if (curHarpoonState != VespaHarpoonState.Impaled
+                && curHarpoonState != VespaHarpoonState.Planted
+                && curHarpoonState != VespaHarpoonState.DashingTo)
                 vv.HasLastImpaledPos = false;
 
             // Continuous flying spear VFX: gae_bolg_proj_outline (CP3) + huskar_burning_spear_trail (CP3).
-            bool flyingDamage = showWorldHarpoon && (comboDetached || curHarpoonState == VespaHarpoonState.FlyingOut || curHarpoonState == VespaHarpoonState.ReturningWithDamage);
+            bool flyingOutgoing = curHarpoonState == VespaHarpoonState.FlyingOut
+                || (curHarpoonState == VespaHarpoonState.DashingTo && t != null && t.ActiveProjectileId >= 0);
+            bool flyingDamage = showWorldHarpoon && (comboDetached || flyingOutgoing || curHarpoonState == VespaHarpoonState.ReturningWithDamage);
             bool flyingAny = flyingDamage || (showWorldHarpoon && curHarpoonState == VespaHarpoonState.ReturningHarmless);
+            bool lightningAny = flyingAny || (showWorldHarpoon && anchoredPlanted);
             float projClockMult = activeProj != null ? activeProj.Clock.Scale : 1f;
             bool destroyHarpoonFx = hidden || (activeProj != null && !showWorldHarpoon);
 
             if (curHarpoonState != prevHarpoonState && (curHarpoonState == VespaHarpoonState.FlyingOut
                 || curHarpoonState == VespaHarpoonState.ReturningWithDamage
-                || curHarpoonState == VespaHarpoonState.ReturningHarmless))
+                || curHarpoonState == VespaHarpoonState.ReturningHarmless
+                || curHarpoonState == VespaHarpoonState.Planted))
             {
                 if (vv.HarpoonOutlineFx != null) { if (destroyHarpoonFx) vv.HarpoonOutlineFx.Destroy(); else vv.HarpoonOutlineFx.Stop(); vv.HarpoonOutlineFx = null; }
                 if (vv.HarpoonTrailFx != null) { if (destroyHarpoonFx) vv.HarpoonTrailFx.Destroy(); else vv.HarpoonTrailFx.Stop(); vv.HarpoonTrailFx = null; }
@@ -482,8 +548,11 @@ namespace Fbt.View
                 vv.HarpoonTrailFx.ClockMultiplier = projClockMult;
             }
 
-            SyncLoopEffect(ref vv.HarpoonLightningFx, flyingAny, AbilityVisual.VespaSpearLightningMdx, unit.Id,
-                worldPos, flatRot, destroyOnEnd: destroyHarpoonFx, fx => fx.Scale = 0.85f);
+            var lightningPos = anchoredPlanted ? worldPos + (worldRot * Vector3.forward) * 0.35f : worldPos;
+            var lightningRot = anchoredPlanted ? worldRot : flatRot;
+            float lightningScale = anchoredPlanted ? 0.52f : 0.85f;
+            SyncLoopEffect(ref vv.HarpoonLightningFx, lightningAny, AbilityVisual.VespaSpearLightningMdx, unit.Id,
+                lightningPos, lightningRot, destroyOnEnd: destroyHarpoonFx, fx => fx.Scale = lightningScale);
             if (vv.HarpoonLightningFx != null && vv.HarpoonLightningFx.IsAlive)
                 vv.HarpoonLightningFx.ClockMultiplier = projClockMult;
 

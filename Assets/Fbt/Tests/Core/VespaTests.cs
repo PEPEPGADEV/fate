@@ -68,7 +68,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f, v.MagicResistance, 1e-4f);
 
             var slots = Loadouts.Slots(Loadouts.Vespa);
-            CollectionAssert.AreEqual(new[] { 0, 2, 3, 6, 5, 8, 10, 9 }, slots.ToArray());
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, 5, 8, 6, 10, 9 }, slots.ToArray());
             Assert.IsInstanceOf<VespaQ>(v.Abilities[0]);
             Assert.IsInstanceOf<VespaQRecast>(v.Abilities[1]);
             Assert.IsInstanceOf<VespaW>(v.Abilities[2]);

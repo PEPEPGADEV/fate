@@ -55,10 +55,13 @@ namespace Fbt.View
             };
         }
 
-        public static string StageHint(string loadout = null) =>
-            loadout == Loadouts.Vespa
-                ? "Белые (8) — малые бонусы · Жёлтые (4, можно оба с одного крыла) — механики · Красные (1 из 2) — ключевые изменения. ЛКМ — изучить."
-                : "Белые (8) — малые бонусы · Жёлтые (по 1 с каждого крыла) — механики · Красные (1 из 2) — ключевые изменения. ЛКМ — изучить.";
+        public static string StageHint(string loadout = null, bool preview = false)
+        {
+            string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
+            return loadout == Loadouts.Vespa
+                ? $"Белые (8) — малые бонусы · Жёлтые (4, можно оба с одного крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}"
+                : $"Белые (8) — малые бонусы · Жёлтые (по 1 с каждого крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}";
+        }
 
         public static Color TierColor(TalentTier tier) =>
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;

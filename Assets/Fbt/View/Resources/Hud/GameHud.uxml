@@ -53,7 +53,7 @@
             </ui:VisualElement>
             <ui:VisualElement name="controls-panel" class="controls-corner" picking-mode="Ignore">
                 <ui:Label text="ПКМ — Движение" class="controls-line" picking-mode="Ignore" />
-                <ui:Label name="controls-abilities" text="Q W E R D F T G — Способности" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-abilities" text="Q W E D F R T G — Способности" class="controls-line" picking-mode="Ignore" />
                 <ui:Label name="controls-attack" text="A + ЛКМ — Атака / Блинк" class="controls-line" picking-mode="Ignore" />
                 <ui:Label name="controls-switch" text="TAB — Герой / Мастер" class="controls-line" picking-mode="Ignore" />
             </ui:VisualElement>

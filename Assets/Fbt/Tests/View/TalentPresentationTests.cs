@@ -33,10 +33,14 @@ namespace Fbt.View.Tests
             var hudRoot = root.Q("hud-root");
             var overlay = root.Q("talent-tree-overlay");
             var lobby = root.Q("lobby");
+            var menu = root.Q("menu");
             Assert.IsNotNull(overlay);
             Assert.IsNotNull(lobby);
-            Assert.Less(hudRoot.IndexOf(overlay), hudRoot.IndexOf(lobby),
-                "Talent tree overlay must sit before #lobby so #menu (F10 drawer) remains above it.");
+            Assert.IsNotNull(menu);
+            Assert.Greater(hudRoot.IndexOf(overlay), hudRoot.IndexOf(lobby),
+                "Talent tree overlay must sit after #lobby so Codex/Draft talent preview renders above it.");
+            Assert.Less(hudRoot.IndexOf(overlay), hudRoot.IndexOf(menu),
+                "Talent tree overlay must sit before #menu so the F10 drawer remains above it in-match.");
 
             var sim = new Simulation();
             var hero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
@@ -250,13 +254,14 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Protection of heart", TalentVisual.TitleOf(tree[VespaTalents.ProtectionOfHeart], Loadouts.Vespa));
             Assert.AreEqual("Perfect attunement", TalentVisual.TitleOf(tree[VespaTalents.PerfectAttunement], Loadouts.Vespa));
             Assert.AreEqual("Instinct", TalentVisual.TitleOf(tree[VespaTalents.Instinct], Loadouts.Vespa));
+            Assert.AreEqual("Gungnir mastery", TalentVisual.TitleOf(tree[VespaTalents.GungnirMastery], Loadouts.Vespa));
 
             // Grant currencies and verify both yellows on the same wing remain unlockable while Red stays exclusive.
             Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Yellow, 4));
             Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.Beesting));      // Left outer wing -> 9 stays available!
             Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.MaximizeSpeed)); // Right inner wing -> 11 stays available!
-            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.Red1));          // Left stinger -> excludes 13
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.GungnirMastery)); // Left stinger -> excludes 13
 
             panel.Update(sim, vespa);
             foreach (int availYellowIdx in new[] { VespaTalents.Waspsting, VespaTalents.CautiousMovement })

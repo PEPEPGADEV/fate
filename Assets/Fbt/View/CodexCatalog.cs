@@ -210,10 +210,11 @@ namespace Fbt.View
                 }
             }
 
-            if (slotIndices.Count > 5 && slotIndices[5] >= 0 && slotIndices[5] < master.Abilities.Count)
+            const int masterUniqueSlot = 4;
+            if (slotIndices.Count > masterUniqueSlot && slotIndices[masterUniqueSlot] >= 0 && slotIndices[masterUniqueSlot] < master.Abilities.Count)
             {
-                var uniqueAb = master.Abilities[slotIndices[5]];
-                var uniqueNode = CreateNode(uniqueAb, master, 5);
+                var uniqueAb = master.Abilities[slotIndices[masterUniqueSlot]];
+                var uniqueNode = CreateNode(uniqueAb, master, masterUniqueSlot);
                 EnrichMasterUniqueNode(uniqueNode, uniqueAb, master, withUpgrade);
                 kit.PrimaryAbilities.Add(uniqueNode);
             }
@@ -223,7 +224,7 @@ namespace Fbt.View
                 int abIdx = slotIndices[slot];
                 if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
                 var ab = master.Abilities[abIdx];
-                if (ab is MasterProvisionPassive || slot == 5) continue;
+                if (ab is MasterProvisionPassive || slot == masterUniqueSlot) continue;
 
                 var sealNode = CreateNode(ab, master, slot);
                 EnrichMasterSealNode(sealNode, ab, master, withUpgrade, withEmpowered);
@@ -237,7 +238,7 @@ namespace Fbt.View
         {
             var vis = AbilityVisual.For(ab, boosted: false);
             int sealCost = ab is MasterAbilityBase mb ? mb.ManaCost(unit) : 0;
-            float cd = ab is MasterAbilityBase mbCd ? mbCd.EffectiveCooldown(unit) : ab.Cooldown;
+            float cd = ab.EffectiveCooldown(unit);
             return new CodexAbilityNode
             {
                 Ability = ab,
@@ -414,6 +415,13 @@ namespace Fbt.View
                         var ret = CreateNode(vt.ReturnAbility, unit, -1, "R → R", "РЕКАСТ · вырвать гарпун", CodexLinkKind.Recast);
                         ret.Tags.Add(new CodexTag("Tremor Burst + урон по линии", CodexTagKind.Synergy));
                         node.Children.Add(ret);
+                    }
+                    if (vt.DashAbility != null)
+                    {
+                        var dash = CreateNode(vt.DashAbility, unit, -1, "R → D", "Gungnir mastery · рывок к копью", CodexLinkKind.Recast);
+                        dash.Tags.Add(new CodexTag("Талант: Gungnir mastery", CodexTagKind.Upgrade));
+                        dash.Tags.Add(new CodexTag("Tremor Burst + бонусы R", CodexTagKind.Synergy));
+                        node.Children.Add(dash);
                     }
                     break;
                 case VespaGuard vg:

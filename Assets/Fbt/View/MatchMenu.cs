@@ -17,6 +17,7 @@ namespace Fbt.View
         readonly GameNet net;
         readonly UnitViews views;
         readonly PlayerInput playerInput;
+        readonly Action<string> openTalentPreview;
         readonly VisualElement lobby, lobbyPlayPanel, menu, tooltip;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
@@ -47,11 +48,12 @@ namespace Fbt.View
             (IsOpen && FocusedPanelElement is TextField)
             || (LobbyShown && IsLobbyTextFieldFocused());
 
-        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null)
+        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null, Action<string> openTalentPreview = null)
         {
             this.net = net;
             this.views = views;
             this.playerInput = playerInput;
+            this.openTalentPreview = openTalentPreview;
             lobby = root.Q("lobby");
             lobbyPlayPanel = root.Q("lobby-play-panel");
             menu = root.Q("menu");
@@ -110,7 +112,7 @@ namespace Fbt.View
             lobbyNavPlay = root.Q<Button>("lobby-nav-play");
             lobbyNavCodex = root.Q<Button>("lobby-nav-codex");
             if (lobbyPlayPanel?.parent != null)
-                codexPanel = new CodexPanel(lobbyPlayPanel.parent);
+                codexPanel = new CodexPanel(lobbyPlayPanel.parent, openTalentPreview);
             if (lobbyNavPlay != null) lobbyNavPlay.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(false); };
             if (lobbyNavCodex != null) lobbyNavCodex.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(true); };
             BindClick(root, "lobby-settings", () => openSettings?.Invoke());

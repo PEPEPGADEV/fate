@@ -47,6 +47,27 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void FuyukiRiverBankTerracedStairsArePassableWithoutOpeningRetainingWalls()
+        {
+            var nav = fuyukiNav;
+
+            // SW terraced river bank (straight section, 45° bend, and diagonal section) + NW/SE/NE + Upper West terrace
+            Assert.IsTrue(nav.LineFree(new Vec2(650f, 4000f), new Vec2(1200f, 4000f)), "SW river bank straight stairs must be passable across full width.");
+            Assert.IsTrue(nav.LineFree(new Vec2(600f, 3300f), new Vec2(920f, 4000f)), "SW river bank 45-degree bend must not have a phantom seam wall.");
+            Assert.IsTrue(nav.LineFree(new Vec2(350f, 3300f), new Vec2(700f, 3050f)), "SW river bank diagonal stairs top-to-water must be passable.");
+            Assert.IsTrue(nav.LineFree(new Vec2(700f, 6000f), new Vec2(1200f, 6000f)), "NW river bank stairs must be passable into river.");
+            Assert.IsTrue(nav.LineFree(new Vec2(1850f, 4000f), new Vec2(1300f, 4000f)), "SE river bank stairs must be passable into river.");
+            Assert.IsTrue(nav.LineFree(new Vec2(1850f, 6000f), new Vec2(1300f, 6000f)), "NE river bank stairs must be passable into river.");
+            Assert.IsTrue(nav.LineFree(new Vec2(-550f, 3040f), new Vec2(-100f, 3040f)), "Upper West terrace stairs mid-section must be passable.");
+
+            // Adjacent vertical concrete retaining walls must stay blocked
+            Assert.IsFalse(nav.LineFree(new Vec2(700f, 4600f), new Vec2(1200f, 4600f)), "SW north retaining wall must stay blocked.");
+            Assert.IsFalse(nav.LineFree(new Vec2(150f, 2900f), new Vec2(600f, 2900f)), "SW south retaining wall must stay blocked.");
+            Assert.IsFalse(nav.LineFree(new Vec2(-300f, 3650f), new Vec2(0f, 3650f)), "Upper West north retaining wall must stay blocked.");
+            Assert.IsFalse(nav.LineFree(new Vec2(700f, 6600f), new Vec2(1200f, 6600f)), "NW north retaining wall must stay blocked.");
+        }
+
+        [Test]
         [Category("Slow")]
         public void FuyukiRandomWalksAndHeldRmbNeverStick()
         {

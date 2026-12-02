@@ -48,7 +48,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(7, rin.MasterMana);
             Assert.AreSame(hero, sim.GetHero(rin));
             Assert.AreSame(rin, sim.GetMaster(hero));
-            CollectionAssert.AreEqual(new[] { 0, 1, 2, -1, 3, 4, 5, 6 }, Loadouts.Slots(Loadouts.Rin));
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4, -1, 5, 6 }, Loadouts.Slots(Loadouts.Rin));
 
             Assert.IsTrue(sim.TryGetResourceBar(rin, out var bar));
             Assert.AreEqual(ResourceBarStyle.Seals, bar.Style);

@@ -62,6 +62,7 @@ namespace Fbt.Core
         public virtual bool IsPassive => false;
         // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
+        public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
@@ -75,6 +76,9 @@ namespace Fbt.Core
         /// </summary>
         public long MinRecastTicks(float timeScale, bool wtf = false) =>
             timeScale > 0f ? (long)((MinCastTime + (wtf ? 0f : Cooldown)) / timeScale / Simulation.TickDt) : long.MaxValue;
+
+        /// <summary>Cooldown for this caster now (a talent or synergy may shorten it).</summary>
+        public virtual float EffectiveCooldown(Unit caster) => Cooldown;
 
         /// <summary>Cast time for this caster now (a buff may shorten it, as Ikki F does).</summary>
         public virtual float CastTimeFor(Unit caster) => CastTime;
@@ -116,11 +120,11 @@ namespace Fbt.Core
 
         protected internal virtual void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
         {
-            if (startCooldown) CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+            if (startCooldown) CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
         }
 
         protected internal virtual void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
-            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
+            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
 
         /// <summary>A defense this ability gave its caster parried an attack travelling along <paramref name="travel"/> (Lua on_parry).</summary>
         protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) { }
@@ -207,6 +211,7 @@ namespace Fbt.Core
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;
         public virtual bool AimOnHudClick => RequiresUnitTarget;
+        public virtual bool AimOnHudClickFor(Unit caster) => AimOnHudClick;
         public virtual bool CastCountsUp => false;
         public virtual float CastFraction(Unit caster)
         {

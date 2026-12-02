@@ -22,7 +22,7 @@ namespace Fbt.Core.Tests
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var f = LiShuwenF.Of(li);
             Assert.IsNotNull(f);
-            Assert.AreEqual(4, Loadouts.Slots(Loadouts.LiShuwen)[5], "LiShuwen F must sit in slot F (index 5)");
+            Assert.AreEqual(4, Loadouts.Slots(Loadouts.LiShuwen)[4], "LiShuwen F must sit in slot F (index 4)");
             Assert.AreEqual(1.0f, f.StanceDuration, 1e-4f);
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero)));

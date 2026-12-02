@@ -33,7 +33,7 @@ namespace Fbt.View
 
         public static readonly Key[] DefaultSlotKeys =
         {
-            Key.Q, Key.W, Key.E, Key.R, Key.D, Key.F, Key.T, Key.G
+            Key.Q, Key.W, Key.E, Key.D, Key.F, Key.R, Key.T, Key.G
         };
 
         public static readonly InputBind[] DefaultSlotBinds =
@@ -41,9 +41,9 @@ namespace Fbt.View
             InputBind.FromKey(Key.Q),
             InputBind.FromKey(Key.W),
             InputBind.FromKey(Key.E),
-            InputBind.FromKey(Key.R),
             InputBind.FromKey(Key.D),
             InputBind.FromKey(Key.F),
+            InputBind.FromKey(Key.R),
             InputBind.FromKey(Key.T),
             InputBind.FromKey(Key.G),
         };
@@ -76,6 +76,7 @@ namespace Fbt.View
         const string KeyCameraDistance = "Fbt.CameraDistancePercent";
 
         const string KeySlotPrefix = "Fbt.Bind.Slot";
+        const string KeySlotOrderDotaV1 = "Fbt.Bind.SlotOrderDotaV1";
         const string KeyAttackMove = "Fbt.Bind.AttackMove";
         const string KeyMatchMenu = "Fbt.Bind.MatchMenu";
         const string KeySwitchControl = "Fbt.Bind.SwitchControl";
@@ -98,6 +99,7 @@ namespace Fbt.View
 
         const string KeyDefaultCastMode = "Fbt.Input.DefaultCastMode";
         const string KeyRightClickCancelsAim = "Fbt.Input.RightClickCancelsAim";
+        const string KeyCancelActionOnlyWithStop = "Fbt.Input.CancelActionOnlyWithStop";
         const string KeyAutoRepeatRmb = "Fbt.Input.AutoRepeatRmb";
         const string KeyWheelZoom = "Fbt.Camera.WheelZoom";
 
@@ -189,6 +191,13 @@ namespace Fbt.View
         {
             get => rightClickCancelsAim;
             set => SetBool(ref rightClickCancelsAim, value, KeyRightClickCancelsAim);
+        }
+
+        bool cancelActionOnlyWithStop;
+        public bool CancelActionOnlyWithStop
+        {
+            get => cancelActionOnlyWithStop;
+            set => SetBool(ref cancelActionOnlyWithStop, value, KeyCancelActionOnlyWithStop);
         }
 
         bool autoRepeatRightMouse;

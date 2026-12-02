@@ -376,11 +376,17 @@ namespace Fbt.Tools
                 }
                 else if (nm == "jp_river_banks")
                 {
-                    if (mf.sharedMesh.subMeshCount > 9)
-                        walk.Add(new MeshEntry { Filter = mf, OnlySurface = 9, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
-                    if (mf.sharedMesh.subMeshCount > 11)
-                        walk.Add(new MeshEntry { Filter = mf, OnlySurface = 11, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
-                    block.Add(new MeshEntry { Filter = mf, OnlySurface = -2, MinTriH = 40f, LoPad = ObstacleLow });
+                    // Terraced river-bank steps (submeshes 0/3/5), upper west terrace (6/7 flat treads),
+                    // and embedded concrete staircases (9/11) are all walkable stair passages.
+                    int[] walkSubs = { 0, 3, 5, 6, 7, 9, 11 };
+                    foreach (int s in walkSubs)
+                    {
+                        if (mf.sharedMesh.subMeshCount > s)
+                            walk.Add(new MeshEntry { Filter = mf, OnlySurface = s, MinNy = 0.35f, MaxSrcZ = 4000f, IsPassage = true, IsStair = true });
+                    }
+                    // MinTriH = 50 ignores modular terrace under-skirts & water-edge skirts (46-47 u in submeshes 1/2/7/8)
+                    // while keeping all vertical concrete retaining walls (56-253 u in submeshes 12/13/17).
+                    block.Add(new MeshEntry { Filter = mf, OnlySurface = -2, MinTriH = 50f, LoPad = ObstacleLow });
                 }
             }
         }
@@ -482,6 +488,7 @@ namespace Fbt.Tools
             || nm == "SWParkNoticeKiosk"
             || nm == "NEPortCargoWood"
             || nm == "SouthFountainLampPlinths"
+            || nm.StartsWith("MatouCourtyardObs_", StringComparison.Ordinal)
             || nm.StartsWith("SouthPlaygroundObs_", StringComparison.Ordinal)
             || nm == "o_jp_ryuudou_gate"
             || nm == "o_jp_miyama_arcade"
@@ -598,9 +605,13 @@ namespace Fbt.Tools
                         if (l2 < -0.02f) continue;
                         float pz = z0 * l0 + z1 * l1 + z2 * l2;
                         int idx = rowOff + c;
+                        bool exposed = pz >= hgrid[idx] - 16f;
                         if (pz > hgrid[idx]) { hgrid[idx] = pz; hhit[idx] = 1; }
-                        if (passageH != null) passageH[idx] = 1;
-                        if (stairH != null) stairH[idx] = 1;
+                        if (exposed)
+                        {
+                            if (passageH != null) passageH[idx] = 1;
+                            if (stairH != null) stairH[idx] = 1;
+                        }
                     }
                 }
             }

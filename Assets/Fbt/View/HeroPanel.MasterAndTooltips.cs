@@ -213,7 +213,7 @@ namespace Fbt.View
                 ms.Keycap.style.display = passive ? DisplayStyle.None : DisplayStyle.Flex;
 
                 float rem = ab.CooldownRemaining;
-                float cdTotal = ab is MasterAbilityBase mb ? mb.EffectiveCooldown(master) : ab.Cooldown;
+                float cdTotal = ab.EffectiveCooldown(master);
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
                 ms.Root.EnableInClassList("cooling", rem > 0f);
@@ -358,7 +358,7 @@ namespace Fbt.View
             tooltipCast.text = castMeta;
             tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
 
-            float cd = ability is MasterAbilityBase mbEff ? mbEff.EffectiveCooldown(fogged ? null : targetUnit) : ability.Cooldown;
+            float cd = ability.EffectiveCooldown(fogged ? null : targetUnit);
             bool lockedByRelic = !fogged && ability.IsLocked(world, targetUnit);
             bool exhausted = !fogged && !lockedByRelic && !hideEnemyCd && ability.IsExhausted(world, targetUnit);
             string cdText = lockedByRelic ? "Нужна реликвия"

@@ -270,6 +270,7 @@ namespace Fbt.Core
             if (IsAuthority) return target.IsTargetable;
             if (!target.IsTargetable) return false;
             if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return true;
+            if (Dummy.IsInfiniteHpTarget(this, target)) return true;
             if (target.Kind == UnitKind.Master)
             {
                 float postHp = Math.Max(1f, preHitHealth - finalDamage);
@@ -277,7 +278,7 @@ namespace Fbt.Core
                     return MasterCoreAbility.Of(target)?.KeepsHealth == true && postHp > 1.0001f;
                 return target.MasterState == MasterState.Active && (postHp > 1.0001f || target.Loadout == Loadouts.Len);
             }
-            return preHitHealth > finalDamage;
+            return preHitHealth + target.Barrier > finalDamage;
         }
 
         /// <summary>Mirror-safe displacement check after a hit (false if a Master dropped into Downed or immovable LenLastStand).</summary>

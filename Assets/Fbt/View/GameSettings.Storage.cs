@@ -15,6 +15,40 @@ namespace Fbt.View
     {
         public void Load()
         {
+            if (getInt(KeySlotOrderDotaV1, 0) == 0)
+            {
+                bool hasLegacySlots = false;
+                for (int s = 3; s <= 5; s++)
+                {
+                    if (getString(KeySlotBindStrPrefix + s, null) != null
+                        || getInt(KeySlotPrefix + s, 0) != 0
+                        || getInt(KeySlotCastPrefix + s, 0) != 0)
+                    {
+                        hasLegacySlots = true;
+                        break;
+                    }
+                }
+                if (hasLegacySlots)
+                {
+                    // Migrate saved Q W E R D F T G binds/cast modes to Dota order Q W E D F R T G.
+                    var oldR = LoadLegacySlotBind(3, Key.R);
+                    var oldD = LoadLegacySlotBind(4, Key.D);
+                    var oldF = LoadLegacySlotBind(5, Key.F);
+                    int castR = getInt(KeySlotCastPrefix + 3, (int)CastMode.Inherit);
+                    int castD = getInt(KeySlotCastPrefix + 4, (int)CastMode.Inherit);
+                    int castF = getInt(KeySlotCastPrefix + 5, (int)CastMode.Inherit);
+
+                    PersistSlotBind(3, oldD);
+                    PersistSlotBind(4, oldF);
+                    PersistSlotBind(5, oldR);
+                    setInt(KeySlotCastPrefix + 3, castD);
+                    setInt(KeySlotCastPrefix + 4, castF);
+                    setInt(KeySlotCastPrefix + 5, castR);
+                }
+                setInt(KeySlotOrderDotaV1, 1);
+                saveStore();
+            }
+
             for (int i = 0; i < SlotCount; i++)
             {
                 string raw = getString(KeySlotBindStrPrefix + i, null);
@@ -55,6 +89,7 @@ namespace Fbt.View
 
             defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
             rightClickCancelsAim = getInt(KeyRightClickCancelsAim, 0) != 0;
+            cancelActionOnlyWithStop = getInt(KeyCancelActionOnlyWithStop, 0) != 0;
             autoRepeatRightMouse = getInt(KeyAutoRepeatRmb, 1) != 0;
             wheelCameraZoom = getInt(KeyWheelZoom, 1) != 0;
 
@@ -111,6 +146,15 @@ namespace Fbt.View
             postProcessing = getInt(KeyPostProcessing, 1) != 0;
         }
 
+        InputBind LoadLegacySlotBind(int slotIndex, Key legacyDefault)
+        {
+            string raw = getString(KeySlotBindStrPrefix + slotIndex, null);
+            if (raw != null && InputBind.TryParse(raw, out var parsed))
+                return parsed;
+            var loaded = (Key)getInt(KeySlotPrefix + slotIndex, (int)legacyDefault);
+            return IsBindableKey(loaded) ? InputBind.FromKey(loaded) : InputBind.FromKey(legacyDefault);
+        }
+
         InputBind LoadActionBind(string strKey, string legacyIntKey, Key legacyDefault, InputBind defaultBind)
         {
             string raw = getString(strKey, null);
@@ -153,6 +197,7 @@ namespace Fbt.View
                 case "control":
                     defaultCastMode = CastMode.Quick; setInt(KeyDefaultCastMode, (int)defaultCastMode);
                     rightClickCancelsAim = false; setInt(KeyRightClickCancelsAim, 0);
+                    cancelActionOnlyWithStop = false; setInt(KeyCancelActionOnlyWithStop, 0);
                     autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
                     break;
                 case "keys":

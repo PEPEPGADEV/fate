@@ -172,6 +172,7 @@ namespace Fbt.Core
             ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
 
         internal override bool BlocksOrder(Unit caster, Order order) => Releasing;
+        internal override bool AllowsOrderBuffering(Unit caster) => caster.Casting != this && !Releasing;
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepRelease(sim, caster, dt);
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {

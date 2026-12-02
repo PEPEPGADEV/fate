@@ -105,6 +105,81 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(decoded[1].Order.ForMaster);
         }
 
+        [Test]
+        public void NoCancelOrder_RoundTripsThroughInputPacket_AndRejectsInvalidStopFlag()
+        {
+            var frames = new List<InputFrame>
+            {
+                new InputFrame(1, Order.Move(new Vector2(100f, 200f)).WithNoCancel(), 10.0),
+                new InputFrame(2, Order.AttackMove(new Vector2(300f, -50f)).WithMaster().WithNoCancel(), 11.0),
+                new InputFrame(3, Order.Cast(0, new Vector2(400f, 0f)).WithNoCancel(), 12.0),
+                new InputFrame(4, Order.Stop().WithNoCancel(), 13.0),
+            };
+            Assert.IsFalse(frames[3].Order.NoCancel, "Stop never carries NoCancel");
+
+            var bytes = InputPacket.Write(frames);
+            var decoded = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(bytes, decoded));
+            Assert.AreEqual(4, decoded.Count);
+            Assert.IsTrue(decoded[0].Order.NoCancel);
+            Assert.IsFalse(decoded[0].Order.ForMaster);
+            Assert.IsTrue(decoded[1].Order.NoCancel);
+            Assert.IsTrue(decoded[1].Order.ForMaster);
+            Assert.IsTrue(decoded[2].Order.NoCancel);
+            Assert.IsFalse(decoded[3].Order.NoCancel);
+
+            // Wire validation rejects malformed Stop + NoCancel.
+            var malformed = InputPacket.Write(new List<InputFrame> { new InputFrame(5, Order.Stop(), 14.0) });
+            malformed[1 + 4] |= 0x40;
+            Assert.IsFalse(InputPacket.TryRead(malformed, decoded));
+        }
+
+        [Test]
+        public void NoCancelOrder_DoesNotCancelLenCastZenitsuFOrBookW_WhileStopStillCancels()
+        {
+            // 1. Master Len cast: NoCancel Move/AttackMove/Cast buffers instead of cancelling; Stop cancels with 0 CD.
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            sim.SpawnMaster(ikki, Loadouts.Len);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(200f, 0f))));
+            Assert.AreSame(ikki.Abilities[0], ikki.Casting);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f)).WithNoCancel()));
+            Assert.AreSame(ikki.Abilities[0], ikki.Casting, "NoCancel Move must not cancel Master Len cast");
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(300f, 0f)).WithNoCancel()));
+            Assert.AreSame(ikki.Abilities[0], ikki.Casting, "NoCancel Cast must not cancel Master Len cast");
+            Assert.AreEqual(2, ikki.BufferedOrderCount);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Stop()));
+            Assert.IsNull(ikki.Casting, "Stop still cancels Master Len cast");
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, "Len cancel keeps 0 cooldown");
+
+            // 2. Zenitsu F charge: NoCancel Move/AttackMove/other Cast (E = index 3) neither cancels nor buffers stale orders; Stop still cancels.
+            var zen = sim.Spawn(1, new Vector2(800f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, new Vector2(900f, 0f))));
+            Assert.IsInstanceOf<ZenitsuF>(zen.Casting);
+
+            Assert.IsFalse(sim.Apply(zen, Order.Move(new Vector2(0f, 500f)).WithNoCancel()));
+            Assert.IsFalse(sim.Apply(zen, Order.AttackMove(new Vector2(0f, 500f)).WithNoCancel()));
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(3, new Vector2(900f, 100f)).WithNoCancel()));
+            Assert.IsInstanceOf<ZenitsuF>(zen.Casting, "NoCancel orders must not cancel Zenitsu F");
+            Assert.AreEqual(0, zen.BufferedOrderCount, "Accidental clicks during Zenitsu F must not queue stale orders");
+
+            Assert.IsTrue(sim.Apply(zen, Order.Stop()));
+            Assert.IsNull(zen.Casting, "Stop still cancels Zenitsu F");
+
+            // 3. Ikki Book W dash: NoCancel Move/Cast does not cancel dash (buffers instead); Stop cancels dash.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, new Vector2(400f, 0f))));
+            Assert.IsNotNull(ikki.Dash);
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f)).WithNoCancel()));
+            Assert.IsNotNull(ikki.Dash, "NoCancel Move must not cancel Book W dash");
+            Assert.AreEqual(1, ikki.BufferedOrderCount);
+            Assert.IsTrue(sim.Apply(ikki, Order.Stop()));
+            Assert.IsNull(ikki.Dash, "Stop still cancels Book W dash");
+        }
+
         // ── 2. Unified 2-Slot Order Buffer ───────────────────────────────────
 
         [Test]

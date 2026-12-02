@@ -47,8 +47,12 @@ namespace Fbt.View
         public int HoveredItemSlot { get; internal set; } = -1;
         public bool ConsumedWheelThisFrame { get; private set; }
 
-        public void QueueCommandOrder(Order order, bool continuous = false) =>
+        public void QueueCommandOrder(Order order, bool continuous = false)
+        {
+            if (GameSettings.Current.CancelActionOnlyWithStop)
+                order = order.WithNoCancel();
             net?.QueueOrder(order, continuous, CanCommandInspected ? CommandHeroId : -1);
+        }
 
         void ClearAimAndHoverState()
         {
@@ -392,10 +396,11 @@ namespace Fbt.View
 
                     if (i >= slots.Count || slots[i] < 0) continue;
                     int index = slots[i];
-                    if (controlled.Abilities[index].IsPassive || !world.IsSlotVisible(controlled, index)) continue;
+                    if (!world.IsSlotVisible(controlled, index)) continue;
 
                     var active = world.ActiveForm(controlled, index);
-                    bool needsAim = (active.AimOnHudClick || active.RequiresUnitTarget) && controlled.Casting != active;
+                    if (active.IsPassive) continue;
+                    bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTarget) && controlled.Casting != active;
                     var mode = settings.GetEffectiveSlotCastMode(i);
 
                     if (needsAim && mode == CastMode.Normal)
@@ -680,13 +685,13 @@ namespace Fbt.View
             var slots = Loadouts.Slots(controlled.Loadout);
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
             int index = slots[slot];
-            if (controlled.Abilities[index].IsPassive) return;
             if (!world.IsSlotVisible(controlled, index)) return;
             var active = world.ActiveForm(controlled, index);
+            if (active.IsPassive) return;
 
             if (ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
-                if ((active.AimOnHudClick || active.RequiresUnitTarget) && controlled.Casting != active)
+                if ((active.AimOnHudClickFor(controlled) || active.RequiresUnitTarget) && controlled.Casting != active)
                 {
                     armedSlot = armedSlot == slot ? -1 : slot;
                     releaseAimSlot = -1;
@@ -712,13 +717,14 @@ namespace Fbt.View
         {
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
             int index = slots[slot];
-            if (caster.Abilities[index].IsPassive) return;
             if (!world.IsSlotVisible(caster, index)) return;
+
+            var active = world.ActiveForm(caster, index);
+            if (active.IsPassive) return;
 
             armedSlot = -1;
             releaseAimSlot = -1;
             attackArmed = false;
-            var active = world.ActiveForm(caster, index);
 
             if (!forMaster && comboFlight && slot == 0)
             {
@@ -750,6 +756,21 @@ namespace Fbt.View
                 QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
                 if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
                 return;
+            }
+
+            if (active.AllowsOptionalUnitTarget(caster) && caster.Casting != active)
+            {
+                int target = TargetUnderCursor(world, commandHero, mousePos, caster.Id);
+                var unitTarget = target >= 0 ? world.GetUnit(target) : null;
+                float range = active.RangeHintFor(caster);
+                if (unitTarget != null && unitTarget.Team != caster.Team
+                    && active.IsValidTarget(world, caster, CastTarget.On(unitTarget))
+                    && (range <= 0f || System.Numerics.Vector2.Distance(caster.Position, unitTarget.Position) <= range))
+                {
+                    QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
+                    if (views != null) views.FlashOrderRing(target, isEnemy: true);
+                    return;
+                }
             }
 
             QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));

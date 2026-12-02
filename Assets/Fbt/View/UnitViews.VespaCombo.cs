@@ -396,12 +396,10 @@ namespace Fbt.View
                 if (participant)
                     FollowCamera.Shake(13.5f, 0.36f);
 
-                // Real 3D model decapitation when lethal or on Training Dummy!
+                // Real 3D model decapitation strictly on lethal kills.
                 if (vc.LastRendSpaceLethal && victimEntry != null && victimUnit != null && effectVisible)
                 {
-                    bool isDummy = drawnWorld.Dummy.Enabled && victimUnit.Kind == UnitKind.Hero
-                        && victimUnit.Id != drawnWorld.Dummy.ControlledUnitId && victimUnit.Team != unit.Team;
-                    TriggerDecapitation(victimEntry, victimUnit, cutDir3, isDummy);
+                    TriggerDecapitation(victimEntry, victimUnit, cutDir3);
                 }
             }
 

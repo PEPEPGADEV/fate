@@ -12,23 +12,18 @@ namespace Fbt.View
             public int UnitId;
             public Transform HeadBone;
             public Vector3 OriginalScale;
-            public bool IsDummy;
             public bool SawDead;
             public float GraceRemaining;
-            public float RestoreRemaining;
             public float NeckSprayRemaining;
         }
 
         sealed class SeveredHeadInstance
         {
             public int UnitId;
-            public bool IsDummy;
             public GameObject Root;
             public readonly List<Mesh> OwnedMeshes = new List<Mesh>(4);
             public Vector3 Velocity;
             public Vector3 AngularVelocity;
-            public float Elapsed;
-            public float Lifetime;
             public int Bounces;
             public int ClockUnitId;
         }
@@ -36,6 +31,9 @@ namespace Fbt.View
         readonly Dictionary<int, DecapitatedUnitState> decapitatedUnits = new Dictionary<int, DecapitatedUnitState>(4);
         readonly List<int> decapCleanupScratch = new List<int>(4);
         readonly List<SeveredHeadInstance> severedHeads = new List<SeveredHeadInstance>(4);
+
+        static bool IsUnitDeadForDecapitation(Unit unit) =>
+            unit != null && (!unit.IsAlive || (unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed));
 
         internal static Transform ResolveHeadBone(Transform root, string loadout)
         {
@@ -46,6 +44,8 @@ namespace Fbt.View
                 Loadouts.Vespa => "head",
                 Loadouts.Zenitsu => "YDFBip001 Head25",
                 Loadouts.Ikki => "bone_005",
+                Loadouts.Kiritsugu => "bone_new30",
+                Loadouts.Len => "Bip001 Head",
                 _ => null,
             };
 
@@ -54,6 +54,11 @@ namespace Fbt.View
             {
                 for (int i = 0; i < all.Length; i++)
                     if (all[i].name == exactName) return all[i];
+                if (loadout == Loadouts.Len)
+                {
+                    for (int i = 0; i < all.Length; i++)
+                        if (all[i].name == "bone_009") return all[i];
+                }
             }
 
             // Generic fallback for Masters and future heroes: prefer a rigged bone containing "head" (not attachments/end).
@@ -64,6 +69,7 @@ namespace Fbt.View
                 if (n.IndexOf("head", StringComparison.OrdinalIgnoreCase) < 0) continue;
                 if (n.IndexOf("overhead", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 if (n.IndexOf("attach", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (n.EndsWith(" ref", StringComparison.OrdinalIgnoreCase)) continue;
                 if (n.EndsWith("_end", StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(n, "head", StringComparison.OrdinalIgnoreCase)) return all[i];
                 if (fallback == null) fallback = all[i];
@@ -217,13 +223,13 @@ namespace Fbt.View
             return results.Count > 0;
         }
 
-        void TriggerDecapitation(Entry victimEntry, Unit victimUnit, Vector3 cutDir, bool isDummy)
+        void TriggerDecapitation(Entry victimEntry, Unit victimUnit, Vector3 cutDir)
         {
             if (victimEntry?.Transform == null || victimUnit == null) return;
             var headBone = ResolveHeadBone(victimEntry.Transform, victimUnit.Loadout);
             if (headBone == null) return;
 
-            // Restore scale briefly if re-decapitating the dummy so the baked head has full scale!
+            // Restore scale briefly if re-decapitating the same unit so the baked head has full scale.
             if (decapitatedUnits.TryGetValue(victimUnit.Id, out var existing) && existing.HeadBone != null)
                 existing.HeadBone.localScale = existing.OriginalScale;
 
@@ -248,10 +254,7 @@ namespace Fbt.View
                 var inst = new SeveredHeadInstance
                 {
                     UnitId = victimUnit.Id,
-                    IsDummy = isDummy,
                     Root = root,
-                    Elapsed = 0f,
-                    Lifetime = isDummy ? 3.5f : float.PositiveInfinity,
                     Bounces = 0,
                     ClockUnitId = victimUnit.Id,
                 };
@@ -287,10 +290,8 @@ namespace Fbt.View
                 UnitId = victimUnit.Id,
                 HeadBone = headBone,
                 OriginalScale = originalScale,
-                IsDummy = isDummy,
-                SawDead = !victimUnit.IsAlive,
-                GraceRemaining = 1.2f,
-                RestoreRemaining = isDummy ? 3.5f : float.PositiveInfinity,
+                SawDead = IsUnitDeadForDecapitation(victimUnit),
+                GraceRemaining = 0.5f,
                 NeckSprayRemaining = 0.14f,
             };
 
@@ -310,23 +311,24 @@ namespace Fbt.View
                     var entry = id >= 0 && id < entries.Count ? entries[id] : null;
                     var unit = entry?.CurrentUnit;
 
+                    if (state.HeadBone == null && entry?.Transform != null && unit != null)
+                    {
+                        state.HeadBone = ResolveHeadBone(entry.Transform, unit.Loadout);
+                        if (state.HeadBone != null)
+                            state.OriginalScale = state.HeadBone.localScale;
+                    }
+
                     bool restore = entry == null || entry.Transform == null || state.HeadBone == null || unit == null;
                     if (!restore)
                     {
-                        if (state.IsDummy)
+                        if (IsUnitDeadForDecapitation(unit))
                         {
-                            if (!wasWorldPaused && frameDt > 0f)
-                                state.RestoreRemaining -= frameDt * ResolveUnitClock(id);
-                            if (state.RestoreRemaining <= 0f) restore = true;
-                        }
-                        else if (!unit.IsAlive)
-                        {
-                            // Victim is playing death animation / lying dead -> stay headless until actual respawn.
+                            // Victim is playing death animation / lying dead (or MasterState.Downed) -> stay headless until respawn/revive.
                             state.SawDead = true;
                         }
                         else if (state.SawDead)
                         {
-                            // Victim respawned or round reset after being dead -> restore head cleanly.
+                            // Victim respawned, Master revived, or round reset after being dead -> restore head cleanly.
                             restore = true;
                         }
                         else
@@ -371,13 +373,6 @@ namespace Fbt.View
                 if (wasWorldPaused || frameDt <= 0f) continue;
 
                 float dt = frameDt * ResolveUnitClock(h.ClockUnitId);
-                h.Elapsed += dt;
-                if (float.IsFinite(h.Lifetime) && h.Elapsed >= h.Lifetime)
-                {
-                    DisposeSeveredHead(h);
-                    severedHeads.RemoveAt(i);
-                    continue;
-                }
 
                 const float gravity = 15.0f;
                 const float headRadius = 0.14f;
@@ -411,17 +406,6 @@ namespace Fbt.View
 
                 bool visible = !FogOfWarView.IsActive || IsPointVisible(WorldScale.ToSim(pos));
                 if (h.Root.activeSelf != visible) h.Root.SetActive(visible);
-
-                // Smoothly shrink away only for timed dummy heads; real heroes' severed heads remain until respawn/round end.
-                if (float.IsFinite(h.Lifetime))
-                {
-                    float fadeStart = h.Lifetime - 0.45f;
-                    if (h.Elapsed > fadeStart)
-                    {
-                        float s = Mathf.Clamp01(1f - (h.Elapsed - fadeStart) / 0.45f);
-                        h.Root.transform.localScale = Vector3.one * s;
-                    }
-                }
             }
         }
 

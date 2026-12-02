@@ -295,7 +295,7 @@ namespace Fbt.Core.Tests
             var behind = sim.Spawn(1, new Vector2(-50f, 0f), 2000f, 300f);
 
             // New abilities preserve Q/W/D indexes and physical keys.
-            CollectionAssert.AreEqual(new[] { 0, 2, 3, 7, 1, 4, 8, 9 }, Loadouts.Slots(Loadouts.Zenitsu));
+            CollectionAssert.AreEqual(new[] { 0, 2, 3, 1, 4, 7, 8, 9 }, Loadouts.Slots(Loadouts.Zenitsu));
             Assert.AreEqual(11, zenitsu.Abilities.Count);
             Assert.AreEqual(72f, zenitsu.Agility);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));

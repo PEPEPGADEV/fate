@@ -209,7 +209,7 @@ namespace Fbt.Core
         public int ManaCost(Unit master) =>
             IsCommonSeal && master != null && master.MasterEmpowered ? Math.Max(0, BaseManaCost - 1) : BaseManaCost;
 
-        public float EffectiveCooldown(Unit master) =>
+        public override float EffectiveCooldown(Unit master) =>
             IsCommonSeal && master?.Loadout == Loadouts.Ilyasviel ? Cooldown * 0.5f : Cooldown;
 
         internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f) =>

@@ -672,8 +672,8 @@ their original playback rate.
   top-down camera). Renders a URP full-screen spatial
   shear/split pass (`HoverOutlineRenderFeature`, `HoverOutline.shader` Pass 5) for Vespa and the victim, 3D
   floating black-and-gold spatial rift shards (`UnitViews.VespaComboFx.cs`), custom procedural skeleton poses
-  (`UnitViews.VespaCombo.cs`), and real 3D model decapitation (`UnitViews.Decapitation.cs`) that persists through
-  the victim's entire death animation until respawn (and `3.5` s on the Training Dummy).
+  (`UnitViews.VespaCombo.cs`), and real 3D model decapitation (`UnitViews.Decapitation.cs`) strictly on lethal
+  kills, persisting through the victim's entire death animation until respawn.
 
 ## Masters and Command Seals
 

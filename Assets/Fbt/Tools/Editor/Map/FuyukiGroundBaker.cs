@@ -174,6 +174,16 @@ namespace Fbt.Tools
                         paved[idx] = true; style[idx] = StyleGranite; dirt[idx] = false; pebbles[idx] = false;
                     }
 
+                    // Tohsaka & House 24 triangular city block: unified StyleConcrete plaza up to sidewalks, neat lawn strictly inside Tohsaka's fence
+                    if (IsInTohsakaBlock(wx, wz, h) && !embankment[idx])
+                    {
+                        bool inYard = IsInTohsakaYardLawn(wx, wz);
+                        paved[idx] = !inYard;
+                        if (!inYard) style[idx] = StyleConcrete;
+                        dirt[idx] = false;
+                        pebbles[idx] = false;
+                    }
+
                     // Clean road/sidewalk under-paving in urban areas so ZERO green slivers leak at curbs
                     if (roadMask[idx] && (wx > 18.0f || (wx > -64.0f && wz > -12.0f && wz < 36.0f)))
                     {
@@ -308,11 +318,13 @@ namespace Fbt.Tools
                         || InRect(wx, wz, -0.8f, 0.6f, 68.3f, 71.3f)) && paved[row + px];
                     bool inNorthParkGrass = TryGetNorthParkSurface(wx, wz, out bool npPaved2, out _) && !npPaved2 && !paved[row + px];
                     bool inNEHardscape = TryGetNortheastHardscapeStyle(wx, wz, out _) && paved[row + px];
+                    bool inTohsakaBlock = IsInTohsakaBlock(wx, wz, h);
                     if (inGraveyardAlley || inSWPark || inSchoolProt || inNWTerrace || inEmiyaProt
-                        || inNorthParkAlley || inNEHardscape || IsRyuudouPaved(wx, wz, h))
+                        || inNorthParkAlley || inNEHardscape || IsRyuudouPaved(wx, wz, h)
+                        || (inTohsakaBlock && paved[row + px]))
                         protectedAlleys[row + px] = true;
                     if (InRect(wx, wz, 60.15f, 62.16f, -15.6f, -10.12f) || InRect(wx, wz, 60.15f, 67.32f, -6.48f, -3.72f)
-                        || inNorthParkGrass)
+                        || inNorthParkGrass || (inTohsakaBlock && IsInTohsakaYardLawn(wx, wz)))
                         protectedLawns[row + px] = true;
                 }
             }
@@ -513,6 +525,20 @@ namespace Fbt.Tools
             || InRect(wx, wz, -79.50f, -71.90f, 43.20f, 45.80f)
             || InRect(wx, wz, -74.32f, -72.08f, 43.92f, 60.60f)
             || (InRect(wx, wz, -74.32f, -64.40f, 56.40f, 58.40f) && h >= 4.75f);
+
+        static bool IsInTohsakaBlock(float wx, float wz, float h) =>
+            h >= 2.35f && h < 3.10f
+            && InRect(wx, wz, -40.50f, -23.00f, -3.20f, 8.50f)
+            && (wx - wz) >= -39.50f;
+
+        static bool IsInTohsakaYardLawn(float wx, float wz)
+        {
+            float dx = wx - (-27.885f);
+            float dz = wz - 0.785f;
+            float u = dx * 0.9994f + dz * 0.0336f;
+            float v = -dx * 0.0351f + dz * 0.9994f;
+            return Mathf.Abs(u) <= 2.48f && Mathf.Abs(v) <= 2.66f;
+        }
 
         static bool InRect(float x, float z, float xMin, float xMax, float zMin, float zMax) => x >= xMin && x <= xMax && z >= zMin && z <= zMax;
 

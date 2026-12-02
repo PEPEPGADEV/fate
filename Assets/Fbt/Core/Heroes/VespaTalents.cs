@@ -24,10 +24,10 @@ namespace Fbt.Core
         public const int CautiousMovement = 11;
 
         // Red talents (12..13): Split stinger (1 of 2)
-        public const int Red1 = 12;
+        public const int GungnirMastery = 12;
         public const int Red2 = 13;
 
-        // Gameplay tuning defaults (KV-backed values live on VespaD where applicable)
+        // Gameplay tuning defaults (KV-backed values live on VespaD / VespaT where applicable)
         public const int HigherSpeedBonusCharges = 1;
         public const int HarpoonReverbBonusTremor = 2;
         public const float RelicAgiPerTremor = 0.3f;
@@ -40,6 +40,9 @@ namespace Fbt.Core
         public const float WaspstingDamageAmpPerStack = 2f;
         public const float WaspstingStatReductionPerStack = 2f;
         public const float WaspstingStatDebuffDuration = 9f;
+        public const float GungnirBaseCooldown = 10f;
+        public const float GungnirHitCooldownReduction = 1f;
+        public const float GungnirMinCooldown = 6f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Vespa && unit.HasTalent(index);
@@ -56,6 +59,7 @@ namespace Fbt.Core
         public static bool HasWaspsting(Unit unit) => Has(unit, Waspsting);
         public static bool HasMaximizeSpeed(Unit unit) => Has(unit, MaximizeSpeed);
         public static bool HasCautiousMovement(Unit unit) => Has(unit, CautiousMovement);
+        public static bool HasGungnirMastery(Unit unit) => Has(unit, GungnirMastery);
 
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
         {
@@ -64,6 +68,9 @@ namespace Fbt.Core
             VespaD.Of(hero)?.SyncTalents(sim, hero);
             if (!HasCautiousMovement(hero))
                 VespaGuard.Of(hero)?.CancelActive(sim, hero);
+            if (HasGungnirMastery(hero))
+                VespaQ.Of(hero)?.ConsumeRecast();
+            VespaT.Of(hero)?.SyncGungnirTalent(sim, hero, unlockedNodeIndex == GungnirMastery);
         }
     }
 }

@@ -20,7 +20,8 @@ namespace Fbt.View
         readonly Label titleLabel, subtitleLabel, upgradeLabel;
         readonly ScrollView scrollView;
         readonly VisualElement bodyContainer;
-        Button relicToggleBtn, upgradeToggleBtn, empoweredToggleBtn;
+        readonly Action<string> onOpenTalents;
+        Button talentsBtn, relicToggleBtn, upgradeToggleBtn, empoweredToggleBtn;
 
         public VisualElement Root => root;
         public string CurrentLoadout { get; private set; }
@@ -29,8 +30,9 @@ namespace Fbt.View
         public bool PreviewMasterUpgrade { get; private set; }
         public bool PreviewEmpoweredSeals { get; private set; }
 
-        public KitInspectorView(bool compact = false)
+        public KitInspectorView(bool compact = false, Action<string> onOpenTalents = null)
         {
+            this.onOpenTalents = onOpenTalents;
             root = new VisualElement { name = compact ? "draft-kit-inspector" : "codex-kit-inspector" };
             root.AddToClassList("kit-root");
             if (compact) root.AddToClassList("compact");
@@ -60,9 +62,18 @@ namespace Fbt.View
 
             togglesRow = new VisualElement();
             togglesRow.AddToClassList("kit-toggles-row");
+            talentsBtn = CreatePreviewToggle("Таланты", () =>
+            {
+                if (!ShowingMaster && !string.IsNullOrEmpty(CurrentLoadout))
+                    this.onOpenTalents?.Invoke(CurrentLoadout);
+            });
+            talentsBtn.name = "kit-talents-btn";
+            talentsBtn.tooltip = "Открыть древо талантов героя";
+            talentsBtn.AddToClassList("kit-talents-btn");
             relicToggleBtn = CreatePreviewToggle("Реликвия", () => { PreviewRelic = !PreviewRelic; Refresh(); });
             upgradeToggleBtn = CreatePreviewToggle("Улучш. Мастер", () => { PreviewMasterUpgrade = !PreviewMasterUpgrade; Refresh(); });
             empoweredToggleBtn = CreatePreviewToggle("Усил. печати", () => { PreviewEmpoweredSeals = !PreviewEmpoweredSeals; Refresh(); });
+            togglesRow.Add(talentsBtn);
             togglesRow.Add(relicToggleBtn);
             togglesRow.Add(upgradeToggleBtn);
             togglesRow.Add(empoweredToggleBtn);
@@ -153,6 +164,7 @@ namespace Fbt.View
             HudChrome.BorderColor(portraitBox, accent);
 
             togglesRow.style.display = DisplayStyle.Flex;
+            talentsBtn.style.display = !ShowingMaster && onOpenTalents != null ? DisplayStyle.Flex : DisplayStyle.None;
             relicToggleBtn.style.display = !ShowingMaster && kit?.PersonalRelic != ItemId.None ? DisplayStyle.Flex : DisplayStyle.None;
             relicToggleBtn.EnableInClassList("active", PreviewRelic);
             upgradeToggleBtn.style.display = ShowingMaster ? DisplayStyle.Flex : DisplayStyle.None;

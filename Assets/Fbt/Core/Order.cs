@@ -24,8 +24,10 @@ namespace Fbt.Core
         public readonly float Angle;
         // Routes this command to the hero's paired Master support unit.
         public readonly bool ForMaster;
+        // When set (user setting: cancel actions only via Stop), this order must not cancel an active cast or dash.
+        public readonly bool NoCancel;
 
-        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false)
+        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false, bool noCancel = false)
         {
             Kind = kind;
             Point = point;
@@ -33,6 +35,7 @@ namespace Fbt.Core
             TargetUnitId = targetUnitId;
             Angle = angle;
             ForMaster = forMaster;
+            NoCancel = noCancel && kind != OrderKind.None && kind != OrderKind.Stop;
         }
 
         public static Order None => default;
@@ -47,7 +50,9 @@ namespace Fbt.Core
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
         public Order WithMaster(bool forMaster = true) =>
-            Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster);
+            Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel);
+        public Order WithNoCancel(bool noCancel = true) =>
+            Kind == OrderKind.None || Kind == OrderKind.Stop ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, ForMaster, noCancel);
     }
 
     /// <summary>

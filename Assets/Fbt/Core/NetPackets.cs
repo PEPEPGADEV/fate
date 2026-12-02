@@ -17,6 +17,8 @@ namespace Fbt.Core
         public const int MaxFrames = Simulation.TickRate / 4;
         const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4 + 8;
         const byte MasterFlag = 0x80;
+        const byte NoCancelFlag = 0x40;
+        const byte KindMask = 0x3F;
 
         /// <param name="frames">Oldest first; the last <see cref="MaxFrames"/> are written.</param>
         public static byte[] Write(IReadOnlyList<InputFrame> frames)
@@ -32,7 +34,11 @@ namespace Fbt.Core
                 var f = frames[i];
                 BinaryPrimitives.WriteUInt32LittleEndian(span.Slice(at, 4), f.Seq); at += 4;
                 byte kindByte = (byte)f.Order.Kind;
-                if (f.Order.ForMaster && f.Order.Kind != OrderKind.None) kindByte |= MasterFlag;
+                if (f.Order.Kind != OrderKind.None)
+                {
+                    if (f.Order.ForMaster) kindByte |= MasterFlag;
+                    if (f.Order.NoCancel && f.Order.Kind != OrderKind.Stop) kindByte |= NoCancelFlag;
+                }
                 span[at++] = kindByte;
                 BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.X)); at += 4;
                 BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.Y)); at += 4;
@@ -58,8 +64,9 @@ namespace Fbt.Core
                 uint seq = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 byte rawKind = span[at++];
                 bool forMaster = (rawKind & MasterFlag) != 0;
-                var kind = (OrderKind)(rawKind & ~MasterFlag);
-                if (kind > OrderKind.Stop || (kind == OrderKind.None && forMaster))
+                bool noCancel = (rawKind & NoCancelFlag) != 0;
+                var kind = (OrderKind)(rawKind & KindMask);
+                if (kind > OrderKind.Stop || (kind == OrderKind.None && (forMaster || noCancel)) || (kind == OrderKind.Stop && noCancel))
                 {
                     into.Clear();
                     return false;
@@ -70,7 +77,7 @@ namespace Fbt.Core
                 int target = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 float angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
                 double viewTick = BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(span.Slice(at, 8))); at += 8;
-                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster), viewTick));
+                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel), viewTick));
             }
             return true;
         }

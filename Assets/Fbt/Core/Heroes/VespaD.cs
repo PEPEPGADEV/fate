@@ -53,7 +53,15 @@ namespace Fbt.Core
         public long LastBurstTick { get; private set; } = -1;
         public int LastBurstTargetId { get; private set; } = -1;
 
+        public VespaTDash HarpoonDash { get; internal set; }
+
         public override bool IsPassive => true;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            HarpoonDash != null && VespaTalents.HasGungnirMastery(caster)
+            && VespaT.Of(caster) is VespaT t && t.CanOfferDash(sim)
+                ? HarpoonDash
+                : this;
         public float DualMangDecayRemaining => ShinPhase == VespaShinPhase.DualMang
             ? Math.Max(0f, DualMangOutOfCombatTime - OutOfCombatTime)
             : 0f;

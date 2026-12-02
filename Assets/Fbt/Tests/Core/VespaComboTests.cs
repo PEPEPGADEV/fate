@@ -214,6 +214,80 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void TrainingDummy_InfiniteHpOrSurviving_DoesNotDecapitateLivingTarget()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var dummy = SpawnTarget(1, 800f, 0f, hp: 900f, mr: 0.25f);
+            sim.Dummy.Enabled = true;
+            sim.Dummy.ControlledUnitId = v.Id;
+            sim.Dummy.InfiniteHp = true;
+            var combo = VespaCombo.Of(v);
+
+            sim.Apply(v, Order.Cast(9, dummy.Position));
+            StepSeconds(sim, 5.2f);
+
+            Assert.IsTrue(dummy.IsAlive, "InfiniteHp dummy must survive Rend Space");
+            Assert.IsFalse(combo.LastRendSpaceLethal, "Living InfiniteHp dummy must not be decapitated");
+
+            // Turning InfiniteHp off lets a lethal combo kill and decapitate normally.
+            sim.Dummy.InfiniteHp = false;
+            combo.CooldownRemaining = 0f;
+            dummy.Health = 900f;
+            sim.Apply(v, Order.Cast(9, dummy.Position));
+            StepSeconds(sim, 5.2f);
+
+            Assert.IsFalse(dummy.IsAlive, "Killable dummy should die to lethal Rend Space");
+            Assert.IsTrue(combo.LastRendSpaceLethal, "Lethal kill on dummy should trigger decapitation");
+        }
+
+        [Test]
+        public void MasterTarget_StaysAliveThroughSetupSlashes_AndDecapitatesWhenDownedByRendSpace()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            v.BaseAgility = 120f; // Setup hits alone exceed Master's 1000 HP if unclamped.
+            var enemyHero = SpawnTarget(1, 2200f, 0f, hp: 3000f);
+            var master = sim.SpawnMaster(enemyHero, Loadouts.Kiritsugu);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(800f, 0f)));
+            var combo = VespaCombo.Of(v);
+
+            sim.Apply(v, Order.Cast(9, master.Position));
+            bool sawFinisherWindup = false;
+            bool masterStayedActiveBeforeRend = true;
+            for (int i = 0; i < TestTime.Ticks(5.0f); i++)
+            {
+                sim.Step();
+                if (combo.Stage == VespaComboStage.FinisherWindup || combo.Stage == VespaComboStage.RendSpaceFreeze)
+                {
+                    if (combo.Stage == VespaComboStage.FinisherWindup) sawFinisherWindup = true;
+                    if (master.MasterState != MasterState.Active || master.Health <= 1.0001f)
+                        masterStayedActiveBeforeRend = false;
+                }
+                if (combo.Stage == VespaComboStage.RendSpaceHold) break;
+            }
+
+            Assert.IsTrue(sawFinisherWindup, "Combo on Master must reach FinisherWindup");
+            Assert.IsTrue(masterStayedActiveBeforeRend, "Setup slashes must keep Master Active (>1 HP) until Rend Space");
+            Assert.AreEqual(MasterState.Downed, master.MasterState, "Rend Space finisher must down the Master");
+            Assert.IsTrue(combo.LastRendSpaceLethal, "Downing a Master with Rend Space must trigger decapitation");
+            Assert.AreEqual(master.Id, combo.LastRendSpaceVictimId);
+
+            // Active Len enters LenLastStand instead of Downed -> must NOT decapitate while standing in Last Dream.
+            StepSeconds(sim, combo.RendHoldDuration + 0.05f);
+            combo.CooldownRemaining = 0f;
+            sim.SetMasterLoadout(master, Loadouts.Len);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, v.Position + new Vector2(600f, 0f)));
+            sim.Apply(v, Order.Cast(9, master.Position));
+            for (int i = 0; i < TestTime.Ticks(5.0f); i++)
+            {
+                sim.Step();
+                if (combo.Stage == VespaComboStage.RendSpaceHold) break;
+            }
+            Assert.AreEqual(VespaComboStage.RendSpaceHold, combo.Stage, "Combo on Len must reach RendSpaceHold");
+            Assert.AreEqual(MasterState.LenLastStand, master.MasterState, "Active Len should survive first lethal hit in Last Dream");
+            Assert.IsFalse(combo.LastRendSpaceLethal, "Standing Len in Last Dream must not be decapitated");
+        }
+
+        [Test]
         public void Snapshot_RoundTripsVespaComboAndHoldModifierMidSequence()
         {
             var v = SpawnVespa(0, 0f, 0f);

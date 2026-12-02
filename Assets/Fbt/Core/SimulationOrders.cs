@@ -53,19 +53,20 @@ namespace Fbt.Core
             }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, order)) return false;
+            bool allowCancel = !order.NoCancel;
             switch (order.Kind)
             {
                 case OrderKind.Move:
                     if (IsMasterWithDeadHero(unit)) return false;
-                    if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
+                    if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
                         return true;
                     }
-                    return IssueMove(unit, order.Point);
+                    return IssueMove(unit, order.Point, allowCancel);
                 case OrderKind.AttackMove:
                     if (IsMasterWithDeadHero(unit)) return false;
-                    if (!OrderCancelsCurrentAction(unit, null) && CanBufferOrder(unit))
+                    if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
                         return true;
@@ -73,17 +74,20 @@ namespace Fbt.Core
                     if (unit.Kind == UnitKind.Hero && order.TargetUnitId >= 0
                         && GetUnit(order.TargetUnitId) is Unit attackTarget
                         && IsValidAttackTarget(unit, attackTarget))
-                        return IssueAttackTarget(unit, attackTarget);
-                    return IssueAttackMove(unit, order.Point);
+                        return IssueAttackTarget(unit, attackTarget, allowCancel);
+                    return IssueAttackMove(unit, order.Point, allowCancel);
                 case OrderKind.Cast:
                     if (Rounds.InBuyPhase) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
-                    if (slotAbility.IsPassive) return false;
-                    return IssueCastInternal(unit, ActiveForm(unit, order.AbilityIndex),
+                    var activeAbility = ActiveForm(unit, order.AbilityIndex);
+                    if (activeAbility.IsPassive) return false;
+                    return IssueCastInternal(unit, activeAbility,
                         new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle),
-                        bufferOnBusy: !slotAbility.BypassesOrderBuffer, rawOrder: order);
+                        bufferOnBusy: !slotAbility.BypassesOrderBuffer && !activeAbility.BypassesOrderBuffer,
+                        rawOrder: order,
+                        allowCancel: allowCancel);
                 default:
                     return false;
             }
@@ -122,8 +126,9 @@ namespace Fbt.Core
             return true;
         }
 
-        bool OrderCancelsCurrentAction(Unit unit, Ability incomingCast)
+        bool OrderCancelsCurrentAction(Unit unit, Ability incomingCast, bool allowCancel = true)
         {
+            if (!allowCancel) return false;
             if (unit.Dash is DashState d && d.AbilityIndex >= 0 && unit.abilities[d.AbilityIndex].CancelsDashOnOrder(unit))
                 return true;
             if (unit.Casting != null && unit.Casting != incomingCast)
@@ -196,26 +201,29 @@ namespace Fbt.Core
             return unit.Casting != null && unit.Casting.CastFrom == slot ? unit.Casting : slot.ActiveForm(this, unit);
         }
 
-        public bool IssueMove(Unit unit, Vector2 point)
+        public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true)
         {
             if (Paused) return false;
             if (unit.Kind == UnitKind.Master
                 && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
                 return false;
+            if (allowCancel)
+            {
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: false);
+                }
+                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: true);
+                }
+                CancelDashOnOrder(unit);
+            }
+            if (!CanAct(unit)) return false;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
-            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
-            {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: false);
-            }
-            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
-            {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: true);
-            }
-            CancelDashOnOrder(unit);
-            if (!CanAct(unit)) return false;
             unit.ClearPendingItem();
             unit.ClearPendingCast();
             if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
@@ -301,7 +309,7 @@ namespace Fbt.Core
         public bool IssueCast(Unit unit, Ability ability, CastTarget target) =>
             IssueCastInternal(unit, ability, target, bufferOnBusy: false, rawOrder: Order.None);
 
-        bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder)
+        bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
             if (Paused || Rounds.InBuyPhase) return false;
             if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
@@ -325,7 +333,7 @@ namespace Fbt.Core
             if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasActionBlocker) return false;
             bool canCast = ability.IsReady && ability.CanCast(this, unit);
-            if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f)
+            if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f)
             {
                 CancelDashOnOrder(unit);
                 if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
@@ -406,20 +414,23 @@ namespace Fbt.Core
         /// Lua DOTA_UNIT_ORDER_ATTACK_MOVE: a unit under Ikki's Combat Boost blinks toward the point
         /// (AbilityOrderBuffer late consumer); otherwise engages the nearest visible enemy near the click or moves there.
         /// </summary>
-        public bool IssueAttackMove(Unit unit, Vector2 point)
+        public bool IssueAttackMove(Unit unit, Vector2 point, bool allowCancel = true)
         {
             if (Paused || IsMasterWithDeadHero(unit)) return false;
-            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+            if (allowCancel)
             {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: false);
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: false);
+                }
+                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+                {
+                    unit.ClearBufferedOrders();
+                    CancelCast(unit, startCooldown: true);
+                }
+                CancelDashOnOrder(unit);
             }
-            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
-            {
-                unit.ClearBufferedOrders();
-                CancelCast(unit, startCooldown: true);
-            }
-            CancelDashOnOrder(unit);
             if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point))
             {
                 unit.ClearPendingItem();
@@ -428,8 +439,8 @@ namespace Fbt.Core
             }
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
-                return IssueAttackTarget(unit, target);
-            return IssueMove(unit, point);
+                return IssueAttackTarget(unit, target, allowCancel);
+            return IssueMove(unit, point, allowCancel);
         }
 
         internal bool StepChaseMove(Unit unit, Vector2 goal)

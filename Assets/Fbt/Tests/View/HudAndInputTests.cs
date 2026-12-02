@@ -918,10 +918,12 @@ namespace Fbt.View.Tests
             Assert.AreEqual(1, vespaE.Children.Count);
             Assert.IsInstanceOf<VespaEStinger>(vespaE.Children[0].Ability);
             var vespaT = vespaBase.PrimaryAbilities.First(n => n.Ability is VespaT);
-            Assert.AreEqual(3, vespaT.SlotIndex);
-            Assert.AreEqual(1, vespaT.Children.Count);
+            Assert.AreEqual(5, vespaT.SlotIndex);
+            Assert.AreEqual(2, vespaT.Children.Count);
             Assert.IsInstanceOf<VespaTReturn>(vespaT.Children[0].Ability);
             Assert.AreEqual("R → R", vespaT.Children[0].KeyOverride);
+            Assert.IsInstanceOf<VespaTDash>(vespaT.Children[1].Ability);
+            Assert.AreEqual("R → D", vespaT.Children[1].KeyOverride);
 
             // Masters: seals, unique skills, Heracles Q upgrade (Ilya), Cat dash & Swap (Len), Zelretch (Rin).
             foreach (string master in Loadouts.PlayableMasters)

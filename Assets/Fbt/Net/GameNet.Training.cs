@@ -83,13 +83,7 @@ namespace Fbt.Net
         public bool RunSoloTest(Action<Simulation, Unit> action) =>
             action != null && RunSoloTest((sim, unit) => { action(sim, unit); return true; });
 
-        static string PickDefaultEnemyLoadout(string homeLoadout)
-        {
-            var playable = Loadouts.PlayableHeroes;
-            for (int i = 0; i < playable.Count; i++)
-                if (playable[i] != homeLoadout) return playable[i];
-            return playable.Count > 0 ? playable[0] : Loadouts.Ikki;
-        }
+        static string PickDefaultEnemyLoadout() => Loadouts.Zenitsu;
 
         Unit SpawnEnemyInFrontOf(Unit home, string loadout, string masterLoadout = null)
         {
@@ -117,7 +111,7 @@ namespace Fbt.Net
             server.Rounds.NoTimeLimit = true;
             SyncDummyControlledUnit();
             if (CountHeroes() < 2)
-                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(players[0].HomeUnit.Loadout), SelectedMaster);
+                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(), SelectedMaster);
             server.Dummy.Enabled = true;
             server.Dummy.InfiniteHp = true;
         }
@@ -148,7 +142,7 @@ namespace Fbt.Net
             if (!CanRunSoloTest()) return false;
             SyncDummyControlledUnit();
             if (enabled && CountHeroes() < 2 && players[0].HomeUnit != null)
-                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(players[0].HomeUnit.Loadout), SelectedMaster);
+                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(), SelectedMaster);
             server.Dummy.Enabled = enabled;
             RefreshTestControl(players[0]);
             return true;

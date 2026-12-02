@@ -341,7 +341,7 @@ entry. Read before re-opening a settled question.
     `UnitViews.IsVespaMangVisibleForClip`). Active Shin envelops Vespa in a procedural dual-shell
     upward-flowing yellow-orange flame aura (`Fbt/ShinAura`) with ground halo and rising golden motes.
 - 2026-12-01 — Moved Vespa's Harpoon Impalement (`VespaT` / `VespaTReturn`) from slot T (`6`) to
-  slot R (`3`) in `Loadouts.Slots` (`{ 0, 2, 3, 6, 5, 8, -1, 9 }`), keeping `Unit.Abilities`
+  slot R in `Loadouts.Slots` (now slot `5` under Dota `Q W E D F R T G` ordering), keeping `Unit.Abilities`
   indices (`6`/`7`) and `VespaT`/`VespaTReturn` type & KV names unchanged while updating HUD/Codex
   texts (`R → R`, `Q, W или R`) and `docs/ABILITIES.md`.
 - 2026-12-01 — Vespa **Rend Space** combo (`VespaCombo`, `VespaComboHoldModifier`, `UnitViews.VespaCombo.cs`,
@@ -717,6 +717,14 @@ entry. Read before re-opening a settled question.
 
 ## HUD, camera & controls
 
+- 2026-12-02 — Dota ability-slot ordering (`Q W E D F R T G` = slots `0..7`): moved D to slot `3`,
+  F to slot `4`, and R to slot `5` across `Loadouts.Slots`, `GameSettings.DefaultSlotKeys`,
+  `GameSettings.DefaultSlotBinds`, `GameSettings.GetSlotLabel`, `CodexCatalog.BuildMasterKit`, and
+  `GameHud.uxml`, with a one-time `PlayerPrefs` migration (`GameSettings.KeySlotOrderDotaV1`) that rotates
+  saved binds and per-slot `CastMode` values for slots `3..5` once without clobbering custom binds.
+  `Unit.Abilities` indices, `Ability.CastFrom`, `Ability.ActiveForm`, `Ability.OverrideSlotForm`,
+  and snapshot/order ability indices stay unchanged. (Earlier `Q W E R D F T G`: put R in the 4th
+  slot instead of the 6th Dota ultimate position.)
 - 2026-11-28 — Free camera by default (`FollowCamera`, `GameSettings.CameraLock` off,
   one-time `GameSettings.KeyCameraMobaV1` `PlayerPrefs` migration), `CursorLockMode.Confined`
   in active unlocked play, 20 px `GameSettings.DefaultEdgePanWidth` across uncaptured HUD

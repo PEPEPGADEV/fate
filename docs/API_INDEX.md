@@ -22,6 +22,8 @@ float RangeHint { get; }
 bool RequiresUnitTarget { get; }
 float UnitCastRange { get; }
 float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+bool AimOnHudClickFor(Unit caster)
+bool AllowsOptionalUnitTarget(Unit caster)
 Ability AltSlotAbility(Simulation sim, Unit caster)
 bool CanBypassCooldown(Unit caster)
 bool CanUseInCurrentState(Simulation sim, Unit caster)
@@ -29,6 +31,7 @@ float CastDisplayValue(Unit caster)
 float CastFraction(Unit caster)
 float CastTimeFor(Unit caster)
 int EffectiveCombatLevel(Unit caster)
+float EffectiveCooldown(Unit caster)
 bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
 bool HidesHud(Unit caster)
 bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
@@ -308,6 +311,7 @@ static Order Move(Vector2 point)
 static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
 Order WithMaster(bool forMaster = true)
+Order WithNoCancel(bool noCancel = true)
 ```
 
 ### RoundState
@@ -406,9 +410,9 @@ bool HidesHud(Unit unit)
 bool IsInBaseShop(Unit hero)
 bool IsSlotVisible(Unit unit, int abilityIndex)
 bool IsVisibleToTeam(Unit target, int viewerTeam)
-bool IssueAttackMove(Unit unit, Vector2 point)
+bool IssueAttackMove(Unit unit, Vector2 point, bool allowCancel = true)
 bool IssueCast(Unit unit, Ability ability, CastTarget target)
-bool IssueMove(Unit unit, Vector2 point)
+bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true)
 bool IssueStop(Unit unit)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
@@ -732,6 +736,7 @@ bool CameraLock { get; set; }
 bool CameraShake { get; set; }
 int CameraSmoothPercent { get; set; }
 float CameraSmoothTime { get; }
+bool CancelActionOnlyWithStop { get; set; }
 CastMode DefaultCastMode { get; set; }
 FullScreenMode DisplayMode { get; set; }
 bool EdgePan { get; set; }

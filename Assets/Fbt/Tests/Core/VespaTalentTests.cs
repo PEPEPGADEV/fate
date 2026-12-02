@@ -637,5 +637,334 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(guard.StanceRemaining, mGuard.StanceRemaining, 1e-4f);
             Assert.AreEqual(ParryKind.ReflectProjectiles, mVespa.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Parry);
         }
+
+        [Test]
+        public void GungnirMastery_RPiercesAndPlantsInGround_R2ReturnsWithBurstAndTalents_AndCooldownReducesToMin6s()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var e1 = SpawnIkki(1, 400f, 0f, mr: 0f);
+            var e2 = SpawnIkki(1, 900f, 0f, mr: 0f);
+            var e3 = SpawnIkki(1, 1200f, 300f, mr: 0f);
+            var t = VespaT.Of(v);
+            var f = VespaF.Of(v);
+
+            Unlock(v, VespaTalents.GungnirMastery);
+            Unlock(v, VespaTalents.HarpoonOfReverberation);
+            Unlock(v, VespaTalents.Relic);
+            Unlock(v, VespaTalents.MaximizeSpeed);
+
+            Assert.AreEqual(10f, t.EffectiveCooldown(v), 1e-4f);
+            f.CooldownRemaining = 15f;
+
+            // 1. Throw R along +X -> pierces e1 and e2 (both burst with 1+2=3 Tremor -> 0.6s stun),
+            //    reduces R CD from 10s by 2s (2 throw hits) and F CD by ONLY 1s, then plants in ground at x=1500.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
+            RunCeil(0.31);
+            Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
+            float cdAtLaunch = t.CooldownRemaining;
+            Assert.AreEqual(10f, cdAtLaunch, 0.1f);
+
+            for (int tick = 0; tick < 35 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
+            Assert.AreEqual(VespaHarpoonState.Planted, t.State, "Gungnir R must plant in ground instead of impaling enemy");
+            Assert.AreEqual(-1, t.ImpaledTargetId);
+            Assert.AreEqual(1500f, t.PlantedPosition.X, 10f);
+            Assert.AreEqual(0f, t.PlantedPosition.Y, 10f);
+            Assert.AreSame(t.ReturnAbility, sim.ActiveForm(v, 6), "Slot R swaps to R2 while planted");
+            Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5), "Slot D swaps to VespaTDash while planted");
+            Assert.IsTrue(e1.IsStunned, "e1 bursted on R throw");
+            Assert.Greater(e1.MaxStunRemaining, 0.25f, "e1 received 0.6s stun at x=400 (~0.32s remaining after spear plants at x=1500)");
+            Assert.IsTrue(e2.IsStunned, "e2 bursted on R throw");
+            Assert.Greater(e2.MaxStunRemaining, 0.35f, "e2 received 0.6s stun at x=900 (~0.45s remaining after spear plants at x=1500)");
+            Assert.AreEqual(2f, t.GungnirCooldownReduced, 1e-4f, "2 targets pierced on throw -> 2s R CD reduction");
+            Assert.AreEqual(15f - 1f, f.CooldownRemaining + 0.7f, 0.2f, "MaximizeSpeed reduces F CD only once per R throw");
+
+            // Snapshot round-trip while Planted preserves PlantedPosition, GungnirCooldownReduced, and D active slot.
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            var mv = mirror.GetUnit(v.Id);
+            var mt = VespaT.Of(mv);
+            Assert.AreEqual(VespaHarpoonState.Planted, mt.State);
+            Assert.AreEqual(t.PlantedPosition.X, mt.PlantedPosition.X, 1e-3f);
+            Assert.AreEqual(2f, mt.GungnirCooldownReduced, 1e-4f);
+            Assert.AreSame(mt.DashAbility, mirror.ActiveForm(mv, 5));
+
+            // 2. Move e3 onto the return line, stack 2 Tremor on e1, wait out stun, then cast R2:
+            //    All 3 enemies on the return line take Return damage + Relic bonus + HarpoonOfReverberation + Tremor Burst!
+            //    And 3 more hits (5 total hits) must cap R CD reduction at 4s (minimum 6s total cooldown).
+            Run(0.7);
+            e1.Health = e1.MaxHealth;
+            e2.Health = e2.MaxHealth;
+            e3.Health = e3.MaxHealth;
+            e3.Position = new Vector2(1200f, 0f);
+            VespaD.ApplyTremor(sim, v, e1, 2); // +3 (1+2 Reverb) = 5 bursted stacks -> 1.0s stun + 5 * 0.3 AGI Relic bonus!
+
+            float cdBeforeR2 = t.CooldownRemaining;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, Vector2.Zero)));
+            Assert.AreEqual(VespaHarpoonState.ReturningWithDamage, t.State);
+            Run(0.32);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+
+            float expectedE1 = v.Agility * (t.ReturnDamageMultiplier + 5f * VespaTalents.RelicAgiPerTremor);
+            float expectedE2 = v.Agility * (t.ReturnDamageMultiplier + 3f * VespaTalents.RelicAgiPerTremor);
+            Assert.AreEqual(e1.MaxHealth - expectedE1, e1.Health, 1e-2f, "e1 must receive Return + Relic(5) damage");
+            Assert.AreEqual(e2.MaxHealth - expectedE2, e2.Health, 1e-2f, "e2 must receive Return + Relic(3) damage");
+            Assert.AreEqual(e3.MaxHealth - expectedE2, e3.Health, 1e-2f, "e3 must receive Return + Relic(3) damage");
+            Assert.AreEqual(0.85f, e1.MaxStunRemaining, 0.08f, "e1 bursted on R2 return for 1.0s (~0.85s left after 0.18s return travel)");
+            Assert.IsTrue(e2.IsStunned, "e2 bursted on R2 return");
+            Assert.IsTrue(e3.IsStunned, "e3 bursted on R2 return");
+            Assert.AreEqual(4f, t.GungnirCooldownReduced, 1e-4f, "Total R CD reduction capped at 4s (min 6s total CD)");
+            Assert.AreEqual(cdBeforeR2 - 2f - 0.32f, t.CooldownRemaining, 0.12f, "Only 2s more reduced (2 + 2 = 4s cap)");
+        }
+
+        [Test]
+        public void GungnirMastery_DDashSlicesPathWithRTalentsAndBurst_AndPlantedExpiresHarmlessly()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var e1 = SpawnIkki(1, 450f, 300f, mr: 0f);
+            var e2 = SpawnIkki(1, 950f, 300f, mr: 0f);
+            var t = VespaT.Of(v);
+            var d = VespaD.Of(v);
+
+            Unlock(v, VespaTalents.GungnirMastery);
+            Unlock(v, VespaTalents.HarpoonOfReverberation);
+            Unlock(v, VespaTalents.Relic);
+
+            // Throw R empty along +X so it plants cleanly at (1500, 0) with 0 throw hits.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
+            RunCeil(0.31);
+            for (int tick = 0; tick < 35 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
+            Assert.AreEqual(VespaHarpoonState.Planted, t.State);
+            Assert.AreEqual(0f, t.GungnirCooldownReduced, 1e-4f);
+            Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5));
+
+            // Move both enemies onto the dash corridor and stack 3 Tremor on e1.
+            e1.Position = new Vector2(450f, 0f);
+            e2.Position = new Vector2(950f, 0f);
+            VespaD.ApplyTremor(sim, v, e1, 3); // +3 (1+2) = 6 bursted stacks -> 1.2s stun + 6 * 0.3 AGI Relic bonus!
+
+            // Cast D (ability index 5) -> dashes to planted harpoon at (1500, 0)!
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));
+            Assert.AreEqual(VespaHarpoonState.DashingTo, t.State);
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, v.Dash.Params.TerrainMode);
+            Assert.AreSame(d, sim.ActiveForm(v, 5), "Slot D reverts to passive while dashing to prevent double-cast");
+            Assert.AreSame(t, sim.ActiveForm(v, 6), "Slot R reverts while dashing to prevent double-cast");
+
+            // Mid-dash snapshot round-trip preserves DashingTo and PlantedPosition.
+            sim.Step();
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.AreEqual(VespaHarpoonState.DashingTo, VespaT.Of(mirror.GetUnit(v.Id)).State);
+
+            Run(0.35);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State, "Arriving at planted spear reclaims it");
+            Assert.AreEqual(1500f, v.Position.X, 15f);
+
+            float expectedE1 = v.Agility * (t.ReturnDamageMultiplier + 6f * VespaTalents.RelicAgiPerTremor);
+            float expectedE2 = v.Agility * (t.ReturnDamageMultiplier + 3f * VespaTalents.RelicAgiPerTremor);
+            Assert.AreEqual(e1.MaxHealth - expectedE1, e1.Health, 1e-2f, "D-dash applies Return + Relic(6) + Reverb");
+            Assert.AreEqual(e2.MaxHealth - expectedE2, e2.Health, 1e-2f, "D-dash applies Return + Relic(3) + Reverb");
+            Assert.IsTrue(e1.IsStunned, "D-dash triggers Tremor Burst on e1");
+            Assert.IsTrue(e2.IsStunned, "D-dash triggers Tremor Burst on e2");
+            Assert.AreEqual(2f, t.GungnirCooldownReduced, 1e-4f, "D-dash hits reduce R CD by 1s per target");
+
+            // Planted harpoon expiring after 5s returns harmlessly without damaging enemies.
+            t.CooldownRemaining = 0f;
+            v.Position = Vector2.Zero;
+            e1.Position = new Vector2(500f, 300f);
+            e2.Position = new Vector2(900f, 300f);
+            e1.Health = e1.MaxHealth;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
+            RunCeil(0.31);
+            for (int tick = 0; tick < 35 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
+            Assert.AreEqual(VespaHarpoonState.Planted, t.State);
+            e1.Position = new Vector2(500f, 0f);
+            Run(5.35);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.AreEqual(e1.MaxHealth, e1.Health, 1e-3f, "Expired planted harpoon must return harmlessly");
+        }
+
+        [Test]
+        public void GungnirMastery_QHasNoRecastAndImpalesFirstTarget_AndE2ImpalesFirstTarget()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var q = (VespaQ)v.Abilities[0];
+            var t = VespaT.Of(v);
+
+            Unlock(v, VespaTalents.GungnirMastery);
+
+            // 1. Q with Gungnir mastery does NOT open Q2 recast and leaves harpoon impaled in FIRST target hit!
+            var qFirst = SpawnIkki(1, 250f, 0f, mr: 0f);
+            var qSecond = SpawnIkki(1, 550f, 0f, mr: 0f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            RunCeil(0.45);
+            Assert.IsFalse(q.RecastOpen, "Gungnir mastery removes Q2 recast");
+            Assert.AreSame(q, sim.ActiveForm(v, 0), "Slot Q stays on VespaQ (no Q2)");
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State, "Gungnir Q must impale first hit target");
+            Assert.AreEqual(qFirst.Id, t.ImpaledTargetId, "Harpoon must stick in FIRST target hit by Q, not second");
+            Assert.AreSame(t.ReturnAbility, sim.ActiveForm(v, 6), "Slot R swaps to R2 for Q-impaled target");
+            Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5), "Slot D swaps to D-dash for Q-impaled target");
+
+            // Dash back to Q-impaled target via D -> overshoots 200 units behind qFirst (coming from +X -> lands at qFirst.X - 200)!
+            qFirst.Health = qFirst.MaxHealth;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));
+            Run(0.30);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.Less(qFirst.Health, qFirst.MaxHealth, "D-dash to Q-impaled target deals damage");
+            Assert.IsTrue(qFirst.IsStunned, "D-dash to Q-impaled target triggers Tremor Burst");
+            Assert.AreEqual(qFirst.Position.X - 200f, v.Position.X, 15f, "D-dash to impaled target overshoots 200u past them");
+            Assert.AreEqual(200f, Vector2.Distance(v.Position, qFirst.Position), 15f);
+
+            // Move Q targets away and test E2 impaling FIRST target even while R is on cooldown.
+            qFirst.Position = new Vector2(-2000f, 0f);
+            qSecond.Position = new Vector2(-2000f, 200f);
+            v.Position = Vector2.Zero;
+            t.CooldownRemaining = 8f;
+            for (int s = 0; s < 3; s++)
+            {
+                if (s > 0)
+                {
+                    Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(5f, 0f))));
+                    RunCeil(0.52);
+                }
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.11);
+            }
+            RunCeil(0.10);
+            Assert.AreSame(v.Abilities[4], sim.ActiveForm(v, 3));
+
+            var first = SpawnIkki(1, v.Position.X + 220f, 0f, mr: 0f);
+            var second = SpawnIkki(1, v.Position.X + 460f, 0f, mr: 0f);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
+            RunCeil(0.75);
+
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State, "E2 must leave harpoon impaled in first hit enemy");
+            Assert.AreEqual(first.Id, t.ImpaledTargetId, "Harpoon must stick in FIRST target hit, not second");
+            Assert.AreSame(t.ReturnAbility, sim.ActiveForm(v, 6), "Slot R swaps to R2 even while R is on CD");
+            Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5), "Slot D swaps to D-dash for E2-impaled target");
+
+            // Move first target away and dash to it via D -> passes through and lands 200u behind!
+            Run(1.2); // wait out E2 burst stun
+            first.Position = new Vector2(v.Position.X + 700f, 0f);
+            first.Health = first.MaxHealth;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));
+            Run(0.30);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.Less(first.Health, first.MaxHealth, "D-dash to E2-impaled target deals damage");
+            Assert.IsTrue(first.IsStunned, "D-dash to E2-impaled target triggers Tremor Burst");
+            Assert.AreEqual(first.Position.X + 200f, v.Position.X, 15f, "D-dash to E2-impaled target overshoots 200u behind");
+            Assert.AreEqual(200f, Vector2.Distance(v.Position, first.Position), 15f);
+
+            // Also verify R2 rip works on an E2-impaled target.
+            v.Position = Vector2.Zero;
+            sim.Wtf = true;
+            for (int s = 0; s < 3; s++)
+            {
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.15);
+            }
+            sim.Wtf = false;
+            first.Position = new Vector2(v.Position.X + 220f, 0f);
+            first.Health = first.MaxHealth;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(600f, 0f))));
+            RunCeil(0.75);
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State);
+            Assert.AreEqual(first.Id, t.ImpaledTargetId);
+
+            Run(1.2);
+            first.Health = first.MaxHealth;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, Vector2.Zero)));
+            Assert.Less(first.Health, first.MaxHealth, "R2 rip on E2-impaled target deals damage");
+            Assert.IsTrue(first.IsStunned, "R2 rip on E2-impaled target triggers Tremor Burst");
+            Assert.AreEqual(0.2f, first.MaxStunRemaining, 0.05f, "1 Tremor stack -> 0.2s burst stun");
+            Run(0.25);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+        }
+
+        [Test]
+        public void GungnirMastery_UnitTargetedRTracksEnemy_AndDCanChaseFlyingSpear()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var target = SpawnIkki(1, 900f, 0f, mr: 0f);
+            var t = VespaT.Of(v);
+
+            Assert.IsFalse(t.AllowsOptionalUnitTarget(v));
+            Unlock(v, VespaTalents.GungnirMastery);
+            Assert.IsTrue(t.AllowsOptionalUnitTarget(v));
+
+            // 1. Cast R targeting a UNIT -> spear homes onto moving enemy and impales them!
+            Assert.IsTrue(sim.Apply(v, Order.CastOn(6, target.Id, target.Position)));
+            RunCeil(0.31);
+            Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
+            Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5), "Slot D offers VespaTDash while spear is still flying");
+            // Sidestep target sharply during flight: tracking projectile must follow and hit!
+            target.Position = new Vector2(900f, 500f);
+            for (int tick = 0; tick < 40 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
+            Assert.AreEqual(VespaHarpoonState.Impaled, t.State, "Unit-targeted Gungnir R must impale the tracked unit");
+            Assert.AreEqual(target.Id, t.ImpaledTargetId);
+            Assert.AreEqual(target.MaxHealth - v.Agility * t.ThrowDamageMultiplier, target.Health, 1e-2f);
+            Assert.IsTrue(target.IsStunned);
+
+            // 2. Throw linear R, then IMMEDIATELY press D while spear is still flying!
+            //    Vespa chases the flying spear, both throw AND D-dash hit the enemy in line, and Vespa arrives at x=1500.
+            t.ClearHarpoon(sim);
+            t.CooldownRemaining = 0f;
+            v.Position = Vector2.Zero;
+            Run(0.5); // let stun clear
+            target.Position = new Vector2(700f, 0f);
+            target.Health = target.MaxHealth;
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
+            RunCeil(0.31);
+            Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
+            Assert.GreaterOrEqual(t.ActiveProjectileId, 0);
+
+            // Press D on tick 1 of flight!
+            sim.Step();
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)), "Must be able to cast D on still-flying harpoon");
+            Assert.AreEqual(VespaHarpoonState.DashingTo, t.State);
+            Assert.GreaterOrEqual(t.ActiveProjectileId, 0, "Flying spear must continue flying while Vespa chases it");
+            Assert.IsNotNull(v.Dash);
+
+            // Snapshot round-trip mid-chase preserves DashingTo + ActiveProjectileId.
+            sim.Step();
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.AreEqual(VespaHarpoonState.DashingTo, VespaT.Of(mirror.GetUnit(v.Id)).State);
+            Assert.AreEqual(t.ActiveProjectileId, VespaT.Of(mirror.GetUnit(v.Id)).ActiveProjectileId);
+
+            Run(0.55);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State, "Vespa catches spear after flying all the way behind it");
+            Assert.AreEqual(1500f, v.Position.X, 20f, "Vespa must fly all the way to the spear landing point, not stop early");
+            float expectedBoth = v.Agility * (t.ThrowDamageMultiplier + t.ReturnDamageMultiplier);
+            Assert.AreEqual(target.MaxHealth - expectedBoth, target.Health, 1e-2f, "Both flying spear AND chasing Vespa D-dash hit target");
+            Assert.AreEqual(2f, t.GungnirCooldownReduced, 1e-4f, "Throw hit + D-dash hit both reduce R CD (-2s)");
+
+            // 3. Unit-targeted R + immediate D chase mid-flight!
+            t.CooldownRemaining = 0f;
+            v.Position = Vector2.Zero;
+            Run(0.5);
+            target.Position = new Vector2(1000f, 0f);
+            target.Health = target.MaxHealth;
+
+            Assert.IsTrue(sim.Apply(v, Order.CastOn(6, target.Id, target.Position)));
+            RunCeil(0.31);
+            sim.Step();
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)), "D chases tracking spear too");
+            target.Position = new Vector2(1000f, 350f);
+            Run(0.50);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
+            Assert.AreEqual(target.MaxHealth - expectedBoth, target.Health, 1e-2f, "Tracking spear + chasing D-dash both hit moving target");
+            Assert.AreEqual(200f, Vector2.Distance(v.Position, target.Position), 20f, "D-dash chasing unit-targeted R overshoots 200u past target");
+            Assert.Greater(v.Position.X, target.Position.X, "Vespa exited behind the tracked target");
+        }
     }
 }

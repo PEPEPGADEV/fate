@@ -177,6 +177,7 @@ namespace Fbt.View
                 Core.VespaF _ => VespaF,
                 Core.VespaT _ => VespaT,
                 Core.VespaTReturn _ => VespaTReturn,
+                Core.VespaTDash _ => VespaTDash,
                 Core.VespaGuard _ => VespaGuard,
                 Core.VespaGuardRecast _ => VespaGuardRecast,
                 Core.VespaCombo _ => VespaCombo,

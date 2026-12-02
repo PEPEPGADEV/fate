@@ -25,6 +25,12 @@ namespace Fbt.View
                 v => settings.RightClickCancelsAim = v);
 
             AddToggleRow(
+                "Отмена действий только клавишей остановки",
+                "ПКМ и другие приказы не сбивают каст или прерываемый рывок — отменить их можно только кнопкой «Остановка (Stop)».",
+                settings.CancelActionOnlyWithStop,
+                v => settings.CancelActionOnlyWithStop = v);
+
+            AddToggleRow(
                 "Зажатая правая кнопка ведёт героя за курсором",
                 null,
                 settings.AutoRepeatRightMouse,

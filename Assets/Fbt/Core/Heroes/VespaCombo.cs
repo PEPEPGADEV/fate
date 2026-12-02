@@ -242,7 +242,7 @@ namespace Fbt.Core
             ApplyComboDamage(sim, source, target, source.Agility * ThrowDamageMultiplier, lethal: false);
             VespaD.ApplyTremor(sim, source, target, ThrowTremorStacks);
 
-            if (sim.IsAuthority && !target.IsAlive)
+            if (sim.IsAuthority && !IsVictimAliveForCombo(target))
             {
                 End(sim, source);
                 return;
@@ -303,7 +303,7 @@ namespace Fbt.Core
             var victim = VictimId >= 0 ? sim.GetUnit(VictimId) : null;
             if (Stage < VespaComboStage.RendSpaceHold)
             {
-                if (victim == null || (sim.IsAuthority && !victim.IsAlive))
+                if (victim == null || (sim.IsAuthority && !IsVictimAliveForCombo(victim)))
                 {
                     End(sim, caster);
                     return;
@@ -400,26 +400,30 @@ namespace Fbt.Core
             LastRendSpaceLethal = false;
         }
 
+        static bool IsVictimAliveForCombo(Unit victim) =>
+            victim != null && victim.IsAlive
+            && (victim.Kind != UnitKind.Master || victim.MasterState == MasterState.Active || victim.MasterState == MasterState.LenLastStand);
+
         void ResolveRendSpaceFinisher(Simulation sim, Unit caster, Unit victim)
         {
             var cutDir = LastRendSpaceDir.LengthSquared() > 1e-6f
                 ? LastRendSpaceDir
                 : Simulation.SafeDirection(StageStartPos, StageEndPos, ThrowDirection, out _);
             bool lethal = false;
-            if (victim != null && victim.IsAlive)
+            if (IsVictimAliveForCombo(victim))
             {
                 float raw = caster.Agility * FinisherDamageMultiplier;
                 float preHp = victim.Health;
                 float expectedFinal = raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction) * victim.IncomingDamageMultiplier;
                 ApplyComboDamage(sim, caster, victim, raw, lethal: true);
-                if (victim.IsAlive)
+                if (IsVictimAliveForCombo(victim))
                 {
                     VespaD.ApplyTremor(sim, caster, victim, FinisherTremorStacks);
                     VespaD.TriggerTremorBurst(sim, caster, victim);
                 }
-                bool isDummy = sim.Dummy.Enabled && victim.Kind == UnitKind.Hero
-                    && victim.Id != sim.Dummy.ControlledUnitId && victim.Team != caster.Team;
-                lethal = isDummy || (sim.IsAuthority ? !victim.IsAlive : !sim.SurvivedHit(caster, victim, preHp, expectedFinal));
+                lethal = sim.IsAuthority
+                    ? (!victim.IsAlive || (victim.Kind == UnitKind.Master && victim.MasterState == MasterState.Downed))
+                    : !sim.SurvivedHit(caster, victim, preHp, expectedFinal);
                 ClearComboHold(sim, caster, victim);
             }
 
@@ -445,10 +449,20 @@ namespace Fbt.Core
             sim.activeDamageAbilityCode = caster.abilities.IndexOf(this);
             try
             {
-                if (!lethal && target.Kind != UnitKind.Master && !sim.Dummy.IsInfiniteHpTarget(sim, target))
+                if (!lethal && !sim.Dummy.IsInfiniteHpTarget(sim, target))
                 {
                     float effScale = (1f - target.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - target.IncomingDamageReduction) * target.IncomingDamageMultiplier;
-                    float maxFinal = Math.Max(0f, target.Health + target.Barrier - 1f);
+                    float maxFinal;
+                    if (target.Kind == UnitKind.Master)
+                    {
+                        bool anyHitDowns = target.MasterState == MasterState.LenLastStand
+                            && MasterCoreAbility.Of(target)?.KeepsHealth != true;
+                        maxFinal = anyHitDowns ? 0f : Math.Max(0f, target.Health - 2f);
+                    }
+                    else
+                    {
+                        maxFinal = Math.Max(0f, target.Health + target.Barrier - 1f);
+                    }
                     rawAmount = effScale > 1e-5f ? Math.Min(rawAmount, maxFinal / effScale) : 0f;
                 }
                 if (rawAmount > 0f)

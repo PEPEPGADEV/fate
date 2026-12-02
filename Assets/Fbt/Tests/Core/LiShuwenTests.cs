@@ -292,7 +292,7 @@ namespace Fbt.Core.Tests
             var r = LiShuwenR.Of(li);
             Assert.IsNotNull(r);
             Assert.AreSame(li.Abilities[3], r);
-            Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[3]);
+            Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[5]);
             Assert.IsTrue(r.RequiresUnitTarget);
             Assert.AreEqual(0.5f, r.CastTime, 1e-4f);
             Assert.AreEqual(2, r.CombatLevel);
@@ -615,7 +615,7 @@ namespace Fbt.Core.Tests
             var slots = Loadouts.Slots(Loadouts.LiShuwen);
             var d = LiShuwenD.Of(li);
             Assert.IsNotNull(d);
-            Assert.AreSame(d, li.Abilities[slots[4]], "D slot must hold LiShuwenD passive");
+            Assert.AreSame(d, li.Abilities[slots[3]], "D slot must hold LiShuwenD passive");
             Assert.IsTrue(d.IsPassive);
             Assert.AreEqual(0.5f, d.StandDelay, 1e-4f);
             Assert.AreEqual(50f, d.HealPerSecond, 1e-4f);

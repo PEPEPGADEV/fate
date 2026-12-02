@@ -218,6 +218,8 @@ namespace Fbt.View
                 PlayVespaVoicePool(e, EnsureVespa(e), VespaVoiceE, priority: 0);
             else if (ab is VespaTReturn)
                 StopVespaVoice(EnsureVespa(e));
+            else if (ab is VespaTDash)
+                PlayVespaVoicePool(e, EnsureVespa(e), VespaVoiceQ2, priority: 1);
         }
 
         static void StepVespaPassiveVoice(Entry e, VespaLoadoutView vv, Unit unit, bool hidden)

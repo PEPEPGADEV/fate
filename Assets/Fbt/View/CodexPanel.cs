@@ -47,7 +47,7 @@ namespace Fbt.View
         public CodexTab ActiveTab => activeTab;
         public CodexItemsSubTab ActiveItemsSubTab => activeItemsSubTab;
 
-        public CodexPanel(VisualElement parent)
+        public CodexPanel(VisualElement parent, Action<string> onOpenTalents = null)
         {
             root = new VisualElement { name = "lobby-codex-panel", style = { display = DisplayStyle.None } };
             root.AddToClassList("lobby-play-panel");
@@ -59,7 +59,7 @@ namespace Fbt.View
             var titleCol = new VisualElement();
             var heading = new Label("СПРАВОЧНИК") { style = { marginBottom = 2 } };
             heading.AddToClassList("lobby-heading");
-            var sub = new Label("Умения Слуг, рекасты и комбо, навыки Мастеров, лавка и Чёрный рынок") { style = { fontSize = 12, color = HudTheme.Muted } };
+            var sub = new Label("Умения и таланты Слуг, рекасты и комбо, навыки Мастеров, лавка и Чёрный рынок") { style = { fontSize = 12, color = HudTheme.Muted } };
             titleCol.Add(heading);
             titleCol.Add(sub);
 
@@ -93,7 +93,7 @@ namespace Fbt.View
                 heroCards.Add((loadout, card));
                 heroStrip.Add(card);
             }
-            heroInspector = new KitInspectorView(compact: false);
+            heroInspector = new KitInspectorView(compact: false, onOpenTalents: onOpenTalents);
             heroesView.Add(heroStrip);
             heroesView.Add(heroInspector.Root);
 

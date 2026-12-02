@@ -81,7 +81,7 @@ namespace Fbt.Core
 
         public Vector2 Destination { get; internal set; }
         /// <summary>Distance per simulated second, on the unit's clock.</summary>
-        public float Speed { get; private set; }
+        public float Speed { get; internal set; }
         /// <summary>Index of the ability that receives hits, or -1.</summary>
         public int AbilityIndex { get; private set; }
         public DashParams Params { get; private set; }

@@ -87,7 +87,7 @@ namespace Fbt.Core
             return best;
         }
 
-        bool IssueAttackTarget(Unit hero, Unit target)
+        bool IssueAttackTarget(Unit hero, Unit target, bool allowCancel = true)
         {
             if (Paused || Rounds.InBuyPhase || hero == null) return false;
             if (hero.IsDisarmed)
@@ -98,16 +98,19 @@ namespace Fbt.Core
             }
             if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
                 return false;
-            CancelDashOnOrder(hero);
-            if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
+            if (allowCancel)
             {
-                hero.ClearBufferedOrders();
-                CancelCast(hero, startCooldown: false);
-            }
-            else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
-            {
-                hero.ClearBufferedOrders();
-                CancelCast(hero, startCooldown: true);
+                CancelDashOnOrder(hero);
+                if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
+                {
+                    hero.ClearBufferedOrders();
+                    CancelCast(hero, startCooldown: false);
+                }
+                else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
+                {
+                    hero.ClearBufferedOrders();
+                    CancelCast(hero, startCooldown: true);
+                }
             }
             if (!CanAct(hero)) return false;
             hero.ClearPendingItem();
@@ -126,7 +129,7 @@ namespace Fbt.Core
                 TryBeginOrStrikeTarget(hero, target);
                 return true;
             }
-            if (IssueMove(hero, target.Position))
+            if (IssueMove(hero, target.Position, allowCancel))
             {
                 hero.AttackWardId = target.Id;
                 return true;

@@ -25,6 +25,17 @@ namespace Fbt.Core
         public float RecastRemaining { get; private set; }
         public Vector2 SavedDirection { get; private set; }
         public bool RecastOpen => RecastRemaining > 1e-4f;
+        bool impaledThisDash;
+
+        public static VespaQ Of(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.Vespa && unit.Abilities.Count > 0 && unit.Abilities[0] is VespaQ q)
+                return q;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+                if (unit.Abilities[i] is VespaQ found) return found;
+            return null;
+        }
 
         public static VespaQ FromData()
         {
@@ -52,11 +63,11 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
-            RecastOpen && Recast != null ? Recast : this;
+            RecastOpen && Recast != null && !VespaTalents.HasGungnirMastery(caster) ? Recast : this;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
-            if (RecastOpen && RecastWindow > 0f)
+            if (RecastOpen && RecastWindow > 0f && !VespaTalents.HasGungnirMastery(caster))
             {
                 remainingSeconds = RecastRemaining;
                 return Math.Clamp(RecastRemaining / RecastWindow, 0f, 1f);
@@ -75,8 +86,16 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
-            SavedDirection = dir;
-            RecastRemaining = RecastWindow;
+            impaledThisDash = false;
+            if (VespaTalents.HasGungnirMastery(caster))
+            {
+                ConsumeRecast();
+            }
+            else
+            {
+                SavedDirection = dir;
+                RecastRemaining = RecastWindow;
+            }
             VespaE.ResetCooldown(caster);
             LaunchCleaveDash(sim, caster, this, dir, DashDistance, DashSpeed, HitRadius, CollisionRadius, EffectiveCombatLevel(caster));
         }
@@ -111,7 +130,17 @@ namespace Fbt.Core
                 VespaF.OnSkillDamageDealt(caster);
             }
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
+            if (!impaledThisDash && (caster.Dash == null || !caster.Dash.Parried)
+                && target.IsAlive && VespaTalents.HasGungnirMastery(caster)
+                && VespaT.Of(caster) is VespaT harpoon)
+            {
+                impaledThisDash = true;
+                harpoon.ImpaleFromExternal(sim, caster, target, Simulation.SafeForward(caster));
+            }
         }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
+            impaledThisDash = false;
 
         internal void ConsumeRecast()
         {
@@ -128,16 +157,28 @@ namespace Fbt.Core
             }
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ConsumeRecast();
-        internal override void OnRoundReset(Simulation sim, Unit caster) => ConsumeRecast();
+        internal override void CancelActive(Simulation sim, Unit caster) => impaledThisDash = false;
 
-        internal override bool HasSnapshotState => RecastRemaining > 0f || SavedDirection != default;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            impaledThisDash = false;
+            ConsumeRecast();
+        }
+
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            impaledThisDash = false;
+            ConsumeRecast();
+        }
+
+        internal override bool HasSnapshotState => RecastRemaining > 0f || SavedDirection != default || impaledThisDash;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(RecastRemaining);
             w.Write(SavedDirection.X);
             w.Write(SavedDirection.Y);
+            w.Write(impaledThisDash);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -145,13 +186,18 @@ namespace Fbt.Core
             RecastRemaining = r.ReadSingle();
             float dx = r.ReadSingle();
             float dy = r.ReadSingle();
+            impaledThisDash = r.ReadBoolean();
             if (!(RecastRemaining >= 0f && RecastRemaining <= 60f) || !float.IsFinite(dx) || !float.IsFinite(dy))
                 throw new InvalidDataException("Bad VespaQ state.");
             var v = new Vector2(dx, dy);
             SavedDirection = v.LengthSquared() > 1e-6f ? Vector2.Normalize(v) : default;
         }
 
-        internal override void ResetSnapshotState() => ConsumeRecast();
+        internal override void ResetSnapshotState()
+        {
+            impaledThisDash = false;
+            ConsumeRecast();
+        }
     }
 
     /// <summary>
@@ -194,7 +240,8 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => Primary != null && Primary.RecastOpen;
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            Primary != null && Primary.RecastOpen && !VespaTalents.HasGungnirMastery(caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

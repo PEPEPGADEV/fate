@@ -541,7 +541,11 @@ namespace Fbt.View
                 if (playerInput != null)
                     playerInput.QueueCommandOrder(Order.Move(simPos).WithMaster(playerInput.IsCommandingMaster));
                 else if (net != null)
-                    net.QueueOrder(Order.Move(simPos));
+                {
+                    var move = Order.Move(simPos);
+                    if (GameSettings.Current.CancelActionOnlyWithStop) move = move.WithNoCancel();
+                    net.QueueOrder(move);
+                }
                 onMoveOrder?.Invoke(simPos);
             }
         }

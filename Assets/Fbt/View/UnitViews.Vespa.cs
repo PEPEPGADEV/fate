@@ -266,7 +266,7 @@ namespace Fbt.View
 
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaF or LiShuwenQ or LiShuwenQRecast or LiShuwenE)
+                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaTDash or VespaF or LiShuwenQ or LiShuwenQRecast or LiShuwenE)
             || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo or LiShuwenQ or LiShuwenW or LiShuwenE or LiShuwenR
             || VespaGuard.Of(unit)?.StanceActive == true
             || VespaCombo.Of(unit)?.Active == true
@@ -476,12 +476,12 @@ namespace Fbt.View
                 SpawnVespaMdx(unit, AbilityVisual.VespaWDashMdx, startPos + slopeFwd * Mathf.Min(0.45f, dashLen * 0.25f),
                     slopeRot, 0.42f, 1.35f, 0.62f);
             }
-            else if (ab is VespaEStinger)
+            else if (ab is VespaEStinger || ab is VespaTDash)
             {
-                ResolveVespaDashLine(drawnWorld, unit, ground, fwd, 6.0f, VespaHarpoonHeight,
+                ResolveVespaDashLine(drawnWorld, unit, ground, fwd, ab is VespaTDash ? 10.0f : 6.0f, VespaHarpoonHeight,
                     out var startPos, out var endPos, out var slopeRot, out float dashLen);
                 var slopeFwd = slopeRot * Vector3.forward;
-                // All E2 beam layers share the exact same 3D start->end centerline above the terrain.
+                // All beam layers share the exact same 3D start->end centerline above the terrain.
                 if (dashLen >= 2.2f)
                     SpawnVespaPierceLine(unit, startPos, endPos, slopeRot, 1.4f);
                 SpawnVespaDashSlash(unit, startPos, endPos, slopeRot, 1.2f);
@@ -515,6 +515,8 @@ namespace Fbt.View
 
             bool e2Dashing = unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count
                 && unit.Abilities[unit.Dash.AbilityIndex] is VespaEStinger;
+            bool tDashing = unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count
+                && unit.Abilities[unit.Dash.AbilityIndex] is VespaTDash;
 
             // E2 only (no shield sphere on W). immunity_sphere_buff_red.vpcf already offsets +100u (+1.0m) up from CP0;
             // destroyOnEnd: true prevents its m_bEndCap Linken's-break orb (immunity_sphere_red) from detonating behind Vespa when she dashes.
@@ -522,8 +524,8 @@ namespace Fbt.View
             SyncLoopEffect(ref vv.ShieldFx, shieldActive, AbilityVisual.VespaShieldEffect, unit.Id,
                 casterGround, casterRot, destroyOnEnd: true);
 
-            // E2 Stinger blazing golden spear trail during the piercing dash.
-            bool dashTrailActive = casterVisible && e2Dashing;
+            // E2 Stinger & Gungnir D-dash blazing golden spear trail during the piercing dash.
+            bool dashTrailActive = casterVisible && (e2Dashing || tDashing);
             var dashTrailPos = casterGround + Vector3.up * VespaHarpoonHeight;
             bool spawnedDashTrail = SyncLoopEffect(ref vv.DashTrailFx, dashTrailActive, AbilityVisual.VespaSpearTrailEffect, unit.Id,
                 dashTrailPos, casterRot, destroyOnEnd: hidden);
@@ -647,7 +649,7 @@ namespace Fbt.View
             {
                 bool fFlurryDashVis = casterVisible && ((unit.Dash != null
                     && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[unit.Dash.AbilityIndex] is VespaF)
+                    && unit.Abilities[unit.Dash.AbilityIndex] is VespaF or VespaTDash)
                     || (combo != null && (combo.Stage == VespaComboStage.Pursuit
                         || combo.Stage == VespaComboStage.SlashDash
                         || combo.Stage == VespaComboStage.FinisherDash)));

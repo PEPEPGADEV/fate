@@ -520,7 +520,7 @@ namespace Fbt.Core.Tests
         public void Slots_ShowWhatTheirKeyCastsNow()
         {
             var ikki = Ikki(0);
-            CollectionAssert.AreEqual(new[] { 0, 1, 2, 5, 9, 4, 10, 12 }, Loadouts.Slots(Loadouts.Ikki), "Q W E R D F T G; E's recast has no key");
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 9, 4, 5, 10, 12 }, Loadouts.Slots(Loadouts.Ikki), "Q W E D F R T G; E's recast has no key");
             var e = (IkkiE)ikki.Abilities[2];
             Assert.AreSame(e, sim.ActiveForm(ikki, 2));
             sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));

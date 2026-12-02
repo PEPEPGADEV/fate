@@ -321,7 +321,7 @@ namespace Fbt.View
 
             inspectorBar.Add(draftInspectorHeading);
             inspectorBar.Add(draftInspectorToggleRow);
-            draftInspector = new KitInspectorView(compact: true);
+            draftInspector = new KitInspectorView(compact: true, onOpenTalents: openTalentPreview);
             inspectorCol.Add(inspectorBar);
             inspectorCol.Add(draftInspector.Root);
 

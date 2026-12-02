@@ -89,6 +89,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(3000, s.FreeCameraSpeed);
             Assert.AreEqual(true, s.AutoRepeatRightMouse);
             Assert.AreEqual(false, s.RightClickCancelsAim);
+            Assert.AreEqual(false, s.CancelActionOnlyWithStop);
             Assert.AreEqual(CastMode.Quick, s.DefaultCastMode);
             Assert.AreEqual(true, s.HoverHighlight);
             Assert.AreEqual(true, s.RangeOnHover);
@@ -112,6 +113,11 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
             Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
+
+            CollectionAssert.AreEqual(
+                new[] { Key.Q, Key.W, Key.E, Key.D, Key.F, Key.R, Key.T, Key.G },
+                s.SlotKeys,
+                "Default slot order must match Dota layout Q W E D F R T G");
 
             Assert.AreEqual("`", s.GetActionBind(ActionBinding.Scoreboard).FormatDisplay());
             Assert.AreEqual(6, GameSettings.ItemSlotCount);
@@ -230,6 +236,11 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
             Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
+
+            CollectionAssert.AreEqual(
+                new[] { Key.Q, Key.W, Key.E, Key.D, Key.F, Key.R, Key.T, Key.G },
+                s.SlotKeys,
+                "Default slot order must match Dota layout Q W E D F R T G");
             Assert.AreEqual("Space", s.GetActionBind(ActionBinding.CameraCenter).ToString());
             Assert.AreEqual(CastMode.Normal, s.AttackMoveCastMode);
             Assert.AreEqual(35, s.MasterVolumePercent);
@@ -242,6 +253,9 @@ namespace Fbt.View.Tests
             s.CameraLock = true;
             s.ResetTab("camera");
             Assert.AreEqual(false, s.CameraLock);
+            s.CancelActionOnlyWithStop = true;
+            s.ResetTab("control");
+            Assert.AreEqual(false, s.CancelActionOnlyWithStop);
             Assert.GreaterOrEqual(store.SaveCount, 1);
         }
 
@@ -260,6 +274,7 @@ namespace Fbt.View.Tests
 
             s.SfxVolumePercent = 45;
             s.ShowPerformanceStats = true;
+            s.CancelActionOnlyWithStop = true;
             s.RebindSlot(0, Key.Digit1);
 
             // Missing string key (null) falls back to default, while explicit empty string preserves unbind.
@@ -275,6 +290,7 @@ namespace Fbt.View.Tests
             var (reloaded, _) = CreateSettings(store.Data, store.Strings);
             Assert.AreEqual(45, reloaded.SfxVolumePercent);
             Assert.AreEqual(true, reloaded.ShowPerformanceStats);
+            Assert.AreEqual(true, reloaded.CancelActionOnlyWithStop);
             Assert.AreEqual(Key.Digit1, reloaded.GetSlotKey(0));
 
             // Reset restores defaults and saves.
@@ -282,6 +298,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(100, s.MasterVolumePercent);
             Assert.AreEqual(100, s.CameraDistancePercent);
             Assert.AreEqual(false, s.CameraLock);
+            Assert.AreEqual(false, s.CancelActionOnlyWithStop);
             Assert.AreEqual(Key.Q, s.GetSlotKey(0));
             Assert.AreEqual("Digit1", s.GetItemBind(0).ToString());
             Assert.GreaterOrEqual(store.SaveCount, 1);
@@ -459,6 +476,39 @@ namespace Fbt.View.Tests
             Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, false, false, true }));
             Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, true, true }));
             Assert.IsFalse((bool)shouldConfine.Invoke(null, new object[] { true, false, true, false, false }));
+        }
+
+        [Test]
+        public void SlotOrderDotaMigration_RotatesSavedSlotsAndCastModesOnce()
+        {
+            var (s, store) = CreateSettings(
+                seed: new Dictionary<string, int>
+                {
+                    ["Fbt.CastMode.Slot3"] = (int)CastMode.Normal,
+                    ["Fbt.CastMode.Slot4"] = (int)CastMode.QuickRelease,
+                },
+                stringSeed: new Dictionary<string, string>
+                {
+                    ["Fbt.BindStr.Slot3"] = "Space",
+                    ["Fbt.BindStr.Slot4"] = "D",
+                    ["Fbt.BindStr.Slot5"] = "",
+                });
+
+            Assert.AreEqual(1, store.GetInt("Fbt.Bind.SlotOrderDotaV1", 0));
+            Assert.AreEqual("D", s.GetSlotBind(3).ToString(), "Old D (slot 4) moves to slot 3");
+            Assert.AreEqual("", s.GetSlotBind(4).ToString(), "Old unbound F (slot 5) moves to slot 4");
+            Assert.AreEqual("Space", s.GetSlotBind(5).ToString(), "Old custom R (slot 3) moves to slot 5");
+            Assert.AreEqual(CastMode.QuickRelease, s.GetRawSlotCastMode(3));
+            Assert.AreEqual(CastMode.Inherit, s.GetRawSlotCastMode(4));
+            Assert.AreEqual(CastMode.Normal, s.GetRawSlotCastMode(5));
+
+            // Reloading after migration keeps the new order without rotating a second time.
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual("D", reloaded.GetSlotBind(3).ToString());
+            Assert.AreEqual("", reloaded.GetSlotBind(4).ToString());
+            Assert.AreEqual("Space", reloaded.GetSlotBind(5).ToString());
+            Assert.AreEqual(CastMode.QuickRelease, reloaded.GetRawSlotCastMode(3));
+            Assert.AreEqual(CastMode.Normal, reloaded.GetRawSlotCastMode(5));
         }
     }
 }

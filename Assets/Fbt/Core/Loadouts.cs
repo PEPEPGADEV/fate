@@ -55,16 +55,16 @@ namespace Fbt.Core
 
         static readonly int[] NoSlots = new int[0];
         static readonly int[] ProtoSlots = { 0 };
-        // Q W E R D F T G; hidden recasts keep their existing indexes.
-        static readonly int[] IkkiSlots = { 0, 1, 2, 5, 9, 4, 10, 12 };
+        // Q W E D F R T G (Dota layout); hidden recasts keep their existing ability indexes.
+        static readonly int[] IkkiSlots = { 0, 1, 2, 9, 4, 5, 10, 12 };
         // New skills are appended to preserve existing input indexes.
-        static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
-        // Q(0), W(2), E(3), R(6), D(5), F(8), T(10), G(9); hidden recasts at 1, 4, 7, 11.
-        static readonly int[] VespaSlots = { 0, 2, 3, 6, 5, 8, 10, 9 };
-        // Q(0), W(1), E(2), R(3), D(5), F(4); hidden Q recast at 6.
-        static readonly int[] LiShuwenSlots = { 0, 1, 2, 3, 5, 4, -1, -1 };
-        // Q W E [skip R] D F + passive Provision & ManaRestore.
-        static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
+        static readonly int[] ZenitsuSlots = { 0, 2, 3, 1, 4, 7, 8, 9 };
+        // Q(0), W(2), E(3), D(5), F(8), R(6), T(10), G(9); hidden recasts at 1, 4, 7, 11, 12.
+        static readonly int[] VespaSlots = { 0, 2, 3, 5, 8, 6, 10, 9 };
+        // Q(0), W(1), E(2), D(5), F(4), R(3); hidden Q recast at 6.
+        static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, -1, -1 };
+        // Q W E D F [skip R] + passive Provision & ManaRestore.
+        static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
 
         /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
         public static System.Collections.Generic.IReadOnlyList<int> Slots(string loadout) => loadout switch
@@ -148,7 +148,7 @@ namespace Fbt.Core
                     ve.Stinger = unit.AddAbility(VespaEStinger.FromData());
                     ve.Stinger.Primary = ve;
                     ve.Stinger.CastFrom = ve;
-                    unit.AddAbility(VespaD.FromData());
+                    var vd = unit.AddAbility(VespaD.FromData());
                     var vt = unit.AddAbility(VespaT.FromData());
                     vt.ReturnAbility = unit.AddAbility(VespaTReturn.FromData());
                     vt.ReturnAbility.Primary = vt;
@@ -159,6 +159,11 @@ namespace Fbt.Core
                     vg.Recast = unit.AddAbility(VespaGuardRecast.FromData());
                     vg.Recast.Primary = vg;
                     vg.Recast.CastFrom = vg;
+                    var vtd = unit.AddAbility(VespaTDash.FromData());
+                    vtd.Primary = vt;
+                    vtd.CastFrom = vd;
+                    vt.DashAbility = vtd;
+                    vd.HarpoonDash = vtd;
                     return;
                 case LiShuwen:
                     var lq = unit.AddAbility(LiShuwenQ.FromData());
