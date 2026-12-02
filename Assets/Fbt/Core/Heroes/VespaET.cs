@@ -413,7 +413,10 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            bool landed = VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw);
+            if (landed)
+                sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this), secondaryId: target.Id);
+            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && landed)
             {
                 caster.Dash.DealtSkillDamage = true;
                 VespaF.OnSkillDamageDealt(caster);

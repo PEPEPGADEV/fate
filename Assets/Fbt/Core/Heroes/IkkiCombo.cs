@@ -189,7 +189,7 @@ namespace Fbt.Core
     /// missing health, drains max HP once per second on Ikki's clock (non-lethal), disables healing, and
     /// removes Combat Boost on end.
     /// </summary>
-    public sealed class IkkiComboTimeSlowModifier : Modifier
+    public sealed class IkkiComboTimeSlowModifier : Modifier, IGlobalTimeSlowModifier
     {
         public int SourceAbility { get; internal set; }
         public float PinnedScale { get; internal set; } = 1f;
@@ -201,6 +201,8 @@ namespace Fbt.Core
         public float TotalDuration => Combo.BuffDuration;
         public int SlowPercentRounded => (int)MathF.Floor(SlowPercent + 0.5f);
         public float GlobalFactor => Math.Max(0.0001f, 1f - SlowPercent / 100f);
+        float IGlobalTimeSlowModifier.GlobalTimeFactor => GlobalFactor;
+        float IGlobalTimeSlowModifier.PinnedOwnerTimeScale => PinnedScale;
         public override bool DisablesHealing => true;
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)

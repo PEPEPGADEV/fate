@@ -18,6 +18,7 @@ namespace Fbt.Core
         HeroKilled,
         CastCancel,
         AttackClash,
+        DashHit,
     }
 
     /// <summary>

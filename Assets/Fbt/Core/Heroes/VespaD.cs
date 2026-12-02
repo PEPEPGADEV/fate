@@ -16,7 +16,7 @@ namespace Fbt.Core
     /// hits (-50) and damage taken (1:1) -> Dual Mang -> 8s out of combat drops 2nd Mang and
     /// immediately restores full 1000 Shin + Shin effect).
     /// </summary>
-    public sealed class VespaD : Ability
+    public sealed class VespaD : Ability, ISameTickStunGuardAbility
     {
         public const string Name = "vespa_d_passive";
 
@@ -130,6 +130,9 @@ namespace Fbt.Core
 
         internal static bool ShouldBlockSameTickStun(Simulation sim, Unit target) =>
             sim != null && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
+
+        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
+            stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true) && ShouldBlockSameTickStun(sim, target);
 
         static void CleanseDispellableStuns(Simulation sim, Unit caster)
         {
@@ -548,6 +551,8 @@ namespace Fbt.Core
             if (unit != null) foreach (var m in unit.modifiers) if (m is VespaBleedModifier b) return b;
             return null;
         }
+
+        internal override void OnParentSkillCast(Simulation sim, Unit parent) => TriggerOnSkillCast(sim, parent);
 
         internal void TriggerOnSkillCast(Simulation sim, Unit target)
         {

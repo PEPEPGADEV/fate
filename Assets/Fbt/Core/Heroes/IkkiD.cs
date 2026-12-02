@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
-    public sealed class IkkiD : Ability
+    public sealed class IkkiD : Ability, IAttackClockCaptor
     {
         public const string Name = "ikki_d_passive";
         public float Radius { get; set; }
@@ -22,17 +22,7 @@ namespace Fbt.Core
             SlowDuration = HeroData.Value(Name, "slow_duration"), Cooldown = HeroData.Value(Name, "custom_cooldown"),
         };
 
-        public static IkkiD Of(Unit unit)
-        {
-            if (unit == null) return null;
-            var list = unit.Abilities;
-            if (unit.Loadout == Loadouts.Ikki)
-                return list.Count > 9 ? list[9] as IkkiD : null;
-            if (unit.Loadout != null) return null;
-            for (int i = 0; i < list.Count; i++)
-                if (list[i] is IkkiD d) return d;
-            return null;
-        }
+        public static IkkiD Of(Unit unit) => unit?.FindAbility<IkkiD>();
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 

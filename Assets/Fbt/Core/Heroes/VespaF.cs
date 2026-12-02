@@ -66,6 +66,7 @@ namespace Fbt.Core
         public bool FlurryActive => RemainingPasses > 0 || FlurryTargetId >= 0 || PassPauseRemaining > 1e-4f;
         public bool HasFreePathing(Unit caster) =>
             BuffActive && VespaTalents.HasMaximizeSpeed(caster);
+        internal override bool GrantsFreePathingActive(Unit caster) => HasFreePathing(caster);
         public bool CanBlink(Unit caster) => false;
         bool flurryHitDealt;
 

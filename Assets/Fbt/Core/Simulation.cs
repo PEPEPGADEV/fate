@@ -83,6 +83,8 @@ namespace Fbt.Core
             Nav = nav;
         }
 
+        public const float DefaultArenaHalfSize = 1500f;
+
         internal Vector2 ClampBlink(Vector2 from, Vector2 desired) =>
             Nav != null && Nav.IsLoaded ? Nav.ClampBlink(from, desired) : desired;
 
@@ -94,8 +96,8 @@ namespace Fbt.Core
                 if (zone == MapNavGrid.ZoneOutside) zone = MapNavGrid.ZoneArena;
                 if (Nav.TryGetZoneWalkBounds(zone, out min, out max)) return;
             }
-            min = new Vector2(-ZenitsuCombo.ArenaHalfSize);
-            max = new Vector2(ZenitsuCombo.ArenaHalfSize);
+            min = new Vector2(-DefaultArenaHalfSize);
+            max = new Vector2(DefaultArenaHalfSize);
         }
 
         /// <summary>False on a client mirror: it predicts motion but never decides damage or modifiers.</summary>
@@ -112,16 +114,23 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!u.IsAlive) continue;
-                var slow = IkkiComboTimeSlowModifier.Of(u);
-                if (slow != null) global *= slow.GlobalFactor;
+                var slow = FindGlobalTimeSlow(u);
+                if (slow != null) global *= slow.GlobalTimeFactor;
             }
             GlobalTimeScale = Math.Max(0.0001f, global);
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                var slow = u.IsAlive ? IkkiComboTimeSlowModifier.Of(u) : null;
-                u.SetEffectiveTimeScale(slow != null ? slow.PinnedScale : u.BaseTimeScale * GlobalTimeScale);
+                var slow = u.IsAlive ? FindGlobalTimeSlow(u) : null;
+                u.SetEffectiveTimeScale(slow != null ? slow.PinnedOwnerTimeScale : u.BaseTimeScale * GlobalTimeScale);
             }
+        }
+
+        static IGlobalTimeSlowModifier FindGlobalTimeSlow(Unit unit)
+        {
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i] is IGlobalTimeSlowModifier slow) return slow;
+            return null;
         }
 
         /// <summary>
@@ -732,7 +741,7 @@ namespace Fbt.Core
                 {
                     a.CooldownRemaining = 0f;
                     a.ResetSnapshotState();
-                    if (a is VespaW vw) vw.RefillCharges(u);
+                    if (a is IChargeAbility charged) charged.RefillCharges(u);
                 }
                 ResetOncePerRound(u);
                 for (int s = 0; s < u.inventory.Length; s++)

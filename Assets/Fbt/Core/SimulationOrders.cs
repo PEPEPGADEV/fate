@@ -447,7 +447,7 @@ namespace Fbt.Core
                 unit.ClearPendingCast();
                 return true;
             }
-            if (!Rounds.InBuyPhase && CanAct(unit) && LiShuwenD.Of(unit) is LiShuwenD liD && liD.TryRedBlink(this, unit, point))
+            if (!Rounds.InBuyPhase && CanAct(unit) && TryAbilityAttackMoveBlink(unit, point))
             {
                 unit.ClearPendingItem();
                 unit.ClearPendingCast();
@@ -528,10 +528,19 @@ namespace Fbt.Core
             return false;
         }
 
+        bool TryAbilityAttackMoveBlink(Unit unit, Vector2 point)
+        {
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IAttackMoveBlinkAbility blink && blink.TryAttackMoveBlink(this, unit, point))
+                    return true;
+            return false;
+        }
+
         internal void TriggerBleedOnSkillCast(Unit unit)
         {
             if (!IsAuthority || unit == null || !unit.IsAlive) return;
-            VespaBleedModifier.Of(unit)?.TriggerOnSkillCast(this, unit);
+            for (int i = unit.modifiers.Count - 1; i >= 0 && unit.IsAlive; i--)
+                if (i < unit.modifiers.Count) unit.modifiers[i].OnParentSkillCast(this, unit);
         }
 
         /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>

@@ -68,7 +68,7 @@ namespace Fbt.Core
         }
 
         public static ZenitsuT FromData() => new ZenitsuT();
-        public static ZenitsuT Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuT)caster.Abilities[8] : null;
+        public static ZenitsuT Of(Unit caster) => caster?.FindAbility<ZenitsuT>();
         public override bool RequiresUnitTarget => true;
         public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;

@@ -53,10 +53,17 @@ namespace Fbt.Core
             return Remaining <= 1e-4f;
         }
         internal virtual void StepPostCooldown(Simulation sim, Unit unit) { }
+        internal virtual void OnParentSkillCast(Simulation sim, Unit parent) { }
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
         internal virtual void Read(BinaryReader r) { }
+    }
+
+    internal interface IGlobalTimeSlowModifier
+    {
+        float GlobalTimeFactor { get; }
+        float PinnedOwnerTimeScale { get; }
     }
 
     /// <summary>Blocks movement, orders and casts; interrupts the current cast or dash.</summary>

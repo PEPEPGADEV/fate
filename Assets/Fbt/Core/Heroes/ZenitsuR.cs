@@ -47,7 +47,7 @@ namespace Fbt.Core
         }
 
         public static ZenitsuR FromData() => new ZenitsuR();
-        public static ZenitsuR Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuR)caster.Abilities[7] : null;
+        public static ZenitsuR Of(Unit caster) => caster?.FindAbility<ZenitsuR>();
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;

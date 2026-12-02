@@ -282,7 +282,7 @@ namespace Fbt.Core
     /// Dashes up to 375 units over 0.3s with a LVL 1 shield, then after 0.1s thrusts the closest enemy within 450
     /// for magical damage + Tremor (no root, no lock, no sequence 3).
     /// </summary>
-    public sealed class VespaW : Ability
+    public sealed class VespaW : Ability, IChargeAbility
     {
         public const string Name = "vespa_w";
 
@@ -634,10 +634,12 @@ namespace Fbt.Core
             LastPokeHitTargetId = victim.Id;
         }
 
-        internal void RefillCharges(Unit caster = null)
+        public float RefillCharges(Unit caster = null)
         {
+            float restored = ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : 0f;
             Charges = EffectiveMaxCharges(caster);
             ChargeRestoreRemaining = 0f;
+            return restored;
         }
 
         internal void SyncMaxCharges(Unit caster, bool grantBonusCharge)

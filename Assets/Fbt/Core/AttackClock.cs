@@ -56,7 +56,7 @@ namespace Fbt.Core
             if (id <= 0 || id >= nextId || !(clock.Multiplier > 0f) || float.IsInfinity(clock.Multiplier)
                 || !(clock.SlowRemaining >= 0f) || float.IsInfinity(clock.SlowRemaining)
                 || !(clock.SlowFactor > 0f && clock.SlowFactor <= 1f)
-                || (clock.SlowOwnerId != -1 && IkkiD.Of(sim.GetUnit(clock.SlowOwnerId)) == null)
+                || (clock.SlowOwnerId != -1 && !HasAttackClockCaptor(sim.GetUnit(clock.SlowOwnerId)))
                 || (clock.SlowOwnerId == -1 ? clock.SlowRemaining != 0f || clock.SlowFactor != 1f : clock.SlowRemaining <= 0f))
                 throw new InvalidDataException("Bad attack clock.");
             int count = r.ReadInt32();
@@ -64,11 +64,20 @@ namespace Fbt.Core
             for (int i = 0; i < count; i++)
             {
                 int owner = r.ReadInt32();
-                if (IkkiD.Of(sim.GetUnit(owner)) == null || clock.capturedBy.Contains(owner)) throw new InvalidDataException("Bad attack capture owner.");
+                if (!HasAttackClockCaptor(sim.GetUnit(owner)) || clock.capturedBy.Contains(owner)) throw new InvalidDataException("Bad attack capture owner.");
                 clock.capturedBy.Add(owner);
             }
             if (clock.SlowOwnerId >= 0 && !clock.capturedBy.Contains(clock.SlowOwnerId)) throw new InvalidDataException("Missing attack capture owner.");
             return clock;
+        }
+
+        static bool HasAttackClockCaptor(Unit unit)
+        {
+            if (unit == null) return false;
+            var list = unit.Abilities;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is IAttackClockCaptor) return true;
+            return false;
         }
     }
 }

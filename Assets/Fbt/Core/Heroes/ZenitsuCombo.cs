@@ -12,7 +12,7 @@ namespace Fbt.Core
         public const float LaunchDuration = 1.5f, TeleportDuration = 0.3f, CameraDuration = 3f;
         public const float DashPrecastDuration = 0.25f, BlinkDuration = 0.3f, ReturnDuration = 0.1f, FallDuration = 1f;
         // shortcut: the prototype's Ground is a 3000-unit square; replace with map data when arenas exist.
-        public const float ArenaHalfSize = 1500f;
+        public const float ArenaHalfSize = Simulation.DefaultArenaHalfSize;
         public const float CameraDistance = ArenaHalfSize * 2f * (16000f / 16384f / 1.35f);
         public const float FlightHeight = CameraDistance * (15200f / 16000f);
         public float FlightDuration { get; }
@@ -76,7 +76,7 @@ namespace Fbt.Core
         }
 
         public static ZenitsuCombo FromData() => new ZenitsuCombo();
-        public static ZenitsuCombo Of(Unit unit) => unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuCombo)unit.Abilities[9] : null;
+        public static ZenitsuCombo Of(Unit unit) => unit?.FindAbility<ZenitsuCombo>();
         public override bool IsLocked(Simulation sim, Unit caster) =>
             sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.ZenitsuRelic));
         protected internal override bool CanCast(Simulation sim, Unit caster) =>

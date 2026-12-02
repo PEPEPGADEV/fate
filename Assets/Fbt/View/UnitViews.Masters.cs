@@ -580,11 +580,8 @@ namespace Fbt.View
             SpawnHeraclesSlamChestHits(drawnWorld, heracles, hc);
         }
 
-        static Quaternion HeraclesFacingRot(System.Numerics.Vector2 facing, Quaternion fallback)
-        {
-            var v = new Vector3(facing.X, 0f, facing.Y);
-            return v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : fallback;
-        }
+        static Quaternion HeraclesFacingRot(System.Numerics.Vector2 facing, Quaternion fallback) =>
+            WorldScale.ToRotation(facing, fallback);
 
         bool ShowHeraclesSummon(Entry e, Simulation drawnWorld, Unit heracles, bool localOwned, bool hidden, Unit viewer)
         {
@@ -734,7 +731,7 @@ namespace Fbt.View
                     mv.SeenHeraclesSlam = hc.SlamEvent;
                     if (!hidden)
                     {
-                        var hitWorld = GroundedSimToWorld(hc.HitPosition);
+                        var hitWorld = WorldScale.ToWorld(hc.HitPosition);
                         var rot = HeraclesFacingRot(hc.EndFacing, e.Transform.rotation);
                         SpawnHeraclesFollowupSlamFx(e, drawnWorld, heracles, hc, hitWorld, rot);
                         if (localOwned || (viewer != null && hc.GrabbedUnitId == viewer.Id))
@@ -766,7 +763,7 @@ namespace Fbt.View
                 mv.SeenHeraclesSlam = hc.SlamEvent;
                 if (!hidden)
                 {
-                    var hitWorld = GroundedSimToWorld(hc.HitPosition);
+                    var hitWorld = WorldScale.ToWorld(hc.HitPosition);
                     var rot = HeraclesFacingRot(hc.EndFacing, e.Transform.rotation);
                     SpawnHeraclesRSlamFx(e, drawnWorld, heracles, hc, hitWorld, rot);
                     if (localOwned) FollowCamera.Shake(20f, 0.50f);

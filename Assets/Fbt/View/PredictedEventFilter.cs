@@ -31,13 +31,17 @@ namespace Fbt.View
         {
             SimEventKind.Parry or SimEventKind.Blink
             or SimEventKind.DefenseBlocked or SimEventKind.DefenseParried or SimEventKind.DefensePierced or SimEventKind.AttackClash
-            or SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemEffect => true,
+            or SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemEffect
+            or SimEventKind.DashHit => true,
             _ => false,
         };
 
-        static int KeyOf(in SimEvent ev) =>
-            ev.Kind is SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemEffect
-                ? ev.AbilityIndex : -1;
+        static int KeyOf(in SimEvent ev) => ev.Kind switch
+        {
+            SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemEffect => ev.AbilityIndex,
+            SimEventKind.DashHit => (ev.AbilityIndex << 16) ^ (ev.SecondaryId & 0xFFFF),
+            _ => -1,
+        };
 
         static int ShiftWindow(SimEventKind kind) =>
             kind == SimEventKind.Parry ? ParryShiftWindowTicks : ShiftWindowTicks;

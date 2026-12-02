@@ -20,5 +20,11 @@ namespace Fbt.View
             new Vector3(p.X * MetersPerUnit, simHeight * MetersPerUnit, p.Y * MetersPerUnit);
 
         public static Vec2 ToSim(Vector3 p) => new Vec2(p.x / MetersPerUnit, p.z / MetersPerUnit);
+
+        public static Quaternion ToRotation(Vec2 dir, Quaternion fallback)
+        {
+            var v = new Vector3(dir.X, 0f, dir.Y);
+            return v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : fallback;
+        }
     }
 }

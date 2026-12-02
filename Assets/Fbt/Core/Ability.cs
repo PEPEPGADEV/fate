@@ -200,6 +200,7 @@ namespace Fbt.Core
         internal virtual bool AffectsUnitHeight => false;
         internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
+        internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
@@ -272,4 +273,29 @@ namespace Fbt.Core
             return false;
         }
     }
+
+    /// <summary>Role interface for charge-based abilities refreshed by round resets and Zelretch's Sword.</summary>
+    public interface IChargeAbility
+    {
+        float RefillCharges(Unit caster);
+    }
+
+    /// <summary>Role interface for passive/stored resources snapshotted and restored by Dante's Clock.</summary>
+    public interface IRewindableResourceAbility
+    {
+        float CaptureClockResource();
+        void RestoreClockResource(float saved);
+    }
+
+    internal interface ISameTickStunGuardAbility
+    {
+        bool BlocksSameTickStun(Simulation sim, Unit target, Modifier stun);
+    }
+
+    internal interface IAttackMoveBlinkAbility
+    {
+        bool TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point);
+    }
+
+    internal interface IAttackClockCaptor { }
 }

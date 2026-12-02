@@ -38,6 +38,8 @@ namespace Fbt.View
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
+            bool SnapsTurn(Unit unit) => false;
+            void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
         }
 
         sealed class Entry
@@ -590,8 +592,9 @@ namespace Fbt.View
                 bool rotChanged = false;
                 if (!worldPaused && unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
+                    EnsureLoadoutViewForUnit(e, unit);
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
-                    bool snapTurn = unit.Kind != UnitKind.Hero || NeedsHeroSnapTurn(unit);
+                    bool snapTurn = unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
                     var prevRot = e.Transform.rotation;
                     var nextRot = snapTurn ? rotation
                         : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * frameDt * unit.TimeScale);

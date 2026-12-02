@@ -302,11 +302,8 @@ namespace Fbt.Core
                     refreshed += a.CooldownRemaining;
                     a.CooldownRemaining = 0f;
                 }
-                if (a is VespaW vw)
-                {
-                    if (vw.ChargeRestoreRemaining > 0f) refreshed += vw.ChargeRestoreRemaining;
-                    vw.RefillCharges(hero);
-                }
+                if (a is IChargeAbility charged)
+                    refreshed += charged.RefillCharges(hero);
             }
             for (int i = 0; i < hero.inventory.Length; i++)
             {
@@ -613,7 +610,7 @@ namespace Fbt.Core
             {
                 hero.modifiers.RemoveAll(m => m is DanteClockModifier);
                 hero.RoundRevivePending = true;
-                var zd = ZenitsuD.Of(hero);
+                var rewindRes = FindRewindableResource(hero);
                 hero.modifiers.Add(new DanteClockModifier
                 {
                     Parent = hero,
@@ -621,11 +618,19 @@ namespace Fbt.Core
                     Remaining = duration,
                     TotalDuration = duration,
                     SavedHealth = hero.Health,
-                    SavedZenitsuCharge = zd != null ? zd.StoredCharge : -1f,
+                    SavedZenitsuCharge = rewindRes != null ? rewindRes.CaptureClockResource() : -1f,
                 });
             }
             StartItemCooldown(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DanteClock);
+        }
+
+        static IRewindableResourceAbility FindRewindableResource(Unit unit)
+        {
+            if (unit == null) return null;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IRewindableResourceAbility r) return r;
+            return null;
         }
 
         internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
@@ -648,8 +653,8 @@ namespace Fbt.Core
                 hero.ClearPendingCast();
             }
             hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
-            if (dante.SavedZenitsuCharge >= 0f && ZenitsuD.Of(hero) is ZenitsuD zd)
-                zd.StoredCharge = Math.Clamp(dante.SavedZenitsuCharge, 0f, zd.MaxCharge);
+            if (dante.SavedZenitsuCharge >= 0f)
+                FindRewindableResource(hero)?.RestoreClockResource(dante.SavedZenitsuCharge);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DanteClock, position: hero.Position);
         }
 

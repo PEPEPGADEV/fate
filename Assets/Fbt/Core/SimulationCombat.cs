@@ -337,11 +337,14 @@ namespace Fbt.Core
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
             if (modifier.Stuns)
             {
-                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target)
-                    || (modifier.CanDispel(strong: false, buffs: false, debuffs: true) && VespaD.ShouldBlockSameTickStun(this, target)))
+                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))
                     return null;
                 for (int i = 0; i < target.abilities.Count; i++)
-                    if (target.abilities[i].BlocksSameTickCounterHit(this, target)) return null;
+                {
+                    var a = target.abilities[i];
+                    if (a.BlocksSameTickCounterHit(this, target)) return null;
+                    if (a is ISameTickStunGuardAbility guard && guard.BlocksSameTickStun(this, target, modifier)) return null;
+                }
             }
             foreach (var m in target.modifiers)
             {

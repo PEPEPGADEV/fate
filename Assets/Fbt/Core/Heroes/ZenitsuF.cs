@@ -57,7 +57,7 @@ namespace Fbt.Core
         }
 
         public static ZenitsuF FromData() => new ZenitsuF();
-        public static ZenitsuF Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuF)caster.Abilities[4] : null;
+        public static ZenitsuF Of(Unit caster) => caster?.FindAbility<ZenitsuF>();
         public float GatheredCharge(Unit caster) => Math.Clamp(CastTime - caster.CastRemaining, 0f, MaxCharge);
         protected override float MinCastTime => CastTime - MaxCharge;
         internal override float CastRateMultiplier(Unit caster) => caster.ResourceGainMultiplier;

@@ -61,8 +61,6 @@ namespace Fbt.View
             public Vector3 LastImpaledGroundPos;
             public bool HasLastImpaledPos;
             public int LastImpaledTargetId = -1, LastSlashSoundIdx = -1;
-            public readonly HashSet<int> SeenE2HitIds = new HashSet<int>();
-            public long E2DashStartTick = -1;
             public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone;
             public bool WeaponBonesSearched;
             public MangRingRig MangRig;
@@ -105,9 +103,28 @@ namespace Fbt.View
                 HasLastSpeedLinePos = false;
                 AfterimageAccum = 0f;
                 AfterimageHasPos = false;
-                SeenE2HitIds.Clear();
-                E2DashStartTick = -1;
                 if (resetActive) StopActiveFx(destroy: true);
+            }
+
+            public bool SnapsTurn(Unit unit) =>
+                (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
+                    && unit.Abilities[dash.AbilityIndex] is VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaTDash or VespaF)
+                || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo
+                || VespaGuard.Of(unit)?.StanceActive == true
+                || VespaCombo.Of(unit)?.Active == true
+                || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
+                || VespaW.Of(unit)?.FlurryActive == true;
+
+            public void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+            {
+                if (ev.AbilityIndex < 0 || ev.AbilityIndex >= unit.Abilities.Count || !(unit.Abilities[ev.AbilityIndex] is VespaEStinger))
+                    return;
+                if ((uint)ev.SecondaryId >= (uint)owner.entries.Count) return;
+                var victim = owner.entries[ev.SecondaryId];
+                if (victim.HiddenByFog || victim.Transform == null || !victim.Transform.gameObject.activeSelf) return;
+                var casterRot = e.Transform != null ? e.Transform.rotation : WorldScale.ToRotation(unit.Facing, Quaternion.identity);
+                owner.SpawnVespaMdx(unit, AbilityVisual.VespaThrustImpactMdx, HitPos(victim, 0.95f), casterRot, 0.68f, 1.15f, 0.85f);
+                if (own) FollowCamera.Shake(7.5f, 0.24f);
             }
 
             public void StopActiveFx(bool destroy)
@@ -185,14 +202,8 @@ namespace Fbt.View
             return vv;
         }
 
-        static bool NewVespaEvent(long tick, bool usePredicted, ref long seen, int shiftWindowTicks = 6)
-        {
-            if (tick < seen) seen = tick;
-            if (tick <= seen) return false;
-            bool shifted = usePredicted && seen >= 0 && tick - seen < shiftWindowTicks;
-            seen = tick;
-            return !shifted;
-        }
+        static bool NewVespaEvent(long tick, bool usePredicted, ref long seen, int shiftWindowTicks = 6) =>
+            ConsumePredictedTick(tick, usePredicted, ref seen, shiftWindowTicks);
 
         internal const float VespaCombatIdleDuration = 4f;
 
@@ -291,20 +302,6 @@ namespace Fbt.View
                 e.ActionRemaining = float.PositiveInfinity;
             }
         }
-
-        internal static bool NeedsHeroSnapTurn(Unit unit) =>
-            (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaTDash or VespaF or LiShuwenQ or LiShuwenQRecast or LiShuwenE or LiShuwenCombo)
-            || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo or LiShuwenQ or LiShuwenW or LiShuwenE or LiShuwenR or LiShuwenCombo
-            || VespaGuard.Of(unit)?.StanceActive == true
-            || VespaCombo.Of(unit)?.Active == true
-            || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
-            || VespaW.Of(unit)?.FlurryActive == true
-            || LiShuwenW.Of(unit)?.Active == true
-            || LiShuwenR.Of(unit)?.Active == true
-            || LiShuwenF.Of(unit)?.Active == true
-            || ZenitsuR.Of(unit)?.Sequencing == true
-            || ZenitsuT.Of(unit)?.Sequencing == true;
 
         VfxPlayer.Effect SpawnVespaMdx(Unit unit, string path, Vector3 pos, Quaternion rot, float scale, float speedMult, float visibleDuration)
         {
@@ -442,11 +439,6 @@ namespace Fbt.View
             if (unit.LastExecuteAbility < 0 || unit.LastExecuteAbility >= unit.Abilities.Count) return;
 
             var ab = unit.Abilities[unit.LastExecuteAbility];
-            if (ab is VespaEStinger)
-            {
-                vv.SeenE2HitIds.Clear();
-                vv.E2DashStartTick = unit.LastExecuteTick;
-            }
             if (hidden || !unit.IsAlive || e.Transform == null) return;
             var ground = e.Transform.position;
             var rot = e.Transform.rotation;
@@ -655,24 +647,6 @@ namespace Fbt.View
                         SpawnVespaBlood(unit, HitPos(victim, 0.95f),
                             hitDir.sqrMagnitude > 1e-4f ? hitDir : casterRot * Vector3.forward, 1.2f);
                     }
-                }
-            }
-
-            // E2 Stinger hit thrust impact (yellow recolored WC3 thrust dash impact on every enemy pierced).
-            if ((e2Dashing || (unit.LastDashAbility >= 0 && unit.LastDashAbility < unit.Abilities.Count
-                && unit.Abilities[unit.LastDashAbility] is VespaEStinger && drawnWorld.Tick - unit.LastDashEndTick <= 2))
-                && vv.E2DashStartTick >= 0)
-            {
-                for (int i = 0; i < drawnWorld.Units.Count && i < entries.Count; i++)
-                {
-                    var other = drawnWorld.Units[i];
-                    if (other == null || other.Team == unit.Team || other.LastDamagedTick < vv.E2DashStartTick) continue;
-                    if (System.Numerics.Vector2.Distance(unit.Position, other.Position) > 320f) continue;
-                    if (!vv.SeenE2HitIds.Add(other.Id)) continue;
-                    var victim = entries[i];
-                    if (victim.HiddenByFog || victim.Transform == null || !victim.Transform.gameObject.activeSelf) continue;
-                    SpawnVespaMdx(unit, AbilityVisual.VespaThrustImpactMdx, HitPos(victim, 0.95f), casterRot, 0.68f, 1.15f, 0.85f);
-                    if (ownShake) FollowCamera.Shake(7.5f, 0.24f);
                 }
             }
 

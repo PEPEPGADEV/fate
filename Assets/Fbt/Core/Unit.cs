@@ -167,6 +167,20 @@ namespace Fbt.Core
             return -1;
         }
 
+        public T FindAbility<T>() where T : Ability
+        {
+            for (int i = 0; i < abilities.Count; i++)
+                if (abilities[i] is T found) return found;
+            return null;
+        }
+
+        public T FindModifier<T>() where T : Modifier
+        {
+            for (int i = 0; i < modifiers.Count; i++)
+                if (modifiers[i] is T found) return found;
+            return null;
+        }
+
         /// <summary>Key in <see cref="Loadouts"/>, or null.</summary>
         public string Loadout { get; private set; }
         internal void SetLoadout(string loadout) => Loadout = loadout;
@@ -177,7 +191,15 @@ namespace Fbt.Core
         public bool IsTargetable =>
             IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenByItem
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
-        public bool HasFreePathing => VespaF.Of(this)?.HasFreePathing(this) == true;
+        public bool HasFreePathing
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].GrantsFreePathingActive(this)) return true;
+                return false;
+            }
+        }
         public bool HasUnitCollision =>
             IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
             && !IsHiddenByItem && !IsComboProtected && !HasFreePathing;

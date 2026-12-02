@@ -19,10 +19,13 @@ and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-03)
 
-- **Agent rules, API index & tech-debt guardrails** (`AGENTS.md`, `docs/STATUS.md`, `.agents/rules`,
-  `ApiIndexGenerator`, `DocsFreshnessTests`): fixed 24 KB rule truncation by removing inline `@[docs/STATUS.md]`,
-  expanded `docs/API_INDEX.md` with `Ability`/`Modifier`/`Simulation` hooks & facades, and added rule-budget,
-  line-cap, and hero-prefix isolation tests.
+- **Agent rules, API index & tech-debt cleanup** (`AGENTS.md`, `docs/STATUS.md`, `.agents/rules`,
+  `ApiIndexGenerator`, `DocsFreshnessTests`, `Unit.FindAbility`, `Unit.FindModifier`, `SimEventKind.DashHit`,
+  `WorldScale.ToRotation`, `UnitViews.FxHelpers.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenF.cs`):
+  fixed 24 KB rule truncation, expanded `docs/API_INDEX.md` hooks/facades, eliminated all 14 concrete-hero
+  leaks in shared `Fbt.Core` via role interfaces (`IChargeAbility`, `IRewindableResourceAbility`,
+  `IAttackMoveBlinkAbility`), replaced `UnitViews.Vespa.cs` E2 hit-guessing & `UnitViews.NeedsHeroSnapTurn` chains with
+  `SimEventKind.DashHit` & `IUnitLoadoutView.SnapsTurn`, and consolidated duplicate View helpers.
 - **Vespa Crabro** Hwando & Gungnir Red talents, Dota `Q W E D F R T G` slot order & Fuyuki Matou/school polish
   (`VespaHwandoD`, `VespaTDash`, `VespaT`, `Order.NoCancel`, `FuyukiMatouBuilder`, `FuyukiSWParkBuilder`):
   added active D Hwando spin-reflect + W flurry + E wave + once-per-round death save, Gungnir harpoon dash,

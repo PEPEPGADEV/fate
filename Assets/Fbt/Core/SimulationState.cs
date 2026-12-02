@@ -52,7 +52,7 @@ namespace Fbt.Core
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
                 else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect
                     || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
-                else if (ev.Kind == SimEventKind.HeroKilled) w.Write((short)ev.SecondaryId);
+                else if (ev.Kind == SimEventKind.HeroKilled || ev.Kind == SimEventKind.DashHit) w.Write((short)ev.SecondaryId);
                 else if (ev.Kind == SimEventKind.CastStart || ev.Kind == SimEventKind.CastExecute) w.Write(ev.SecondaryId);
             }
 
@@ -195,7 +195,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.AttackClash)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.DashHit)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 int ability;
@@ -234,6 +234,12 @@ namespace Fbt.Core
                     secondaryId = r.ReadInt16();
                     if (secondaryId != -1 && (secondaryId < 0 || secondaryId >= units.Count))
                         throw new InvalidDataException("Bad event secondary unit.");
+                }
+                else if (kind == SimEventKind.DashHit)
+                {
+                    secondaryId = r.ReadInt16();
+                    if (secondaryId < 0 || secondaryId >= units.Count)
+                        throw new InvalidDataException("Bad event dash hit target.");
                 }
                 else if (kind == SimEventKind.CastStart || kind == SimEventKind.CastExecute)
                 {

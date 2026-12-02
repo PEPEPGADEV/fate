@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// With <see cref="LiShuwenTalents.LethalShadow"/> (Red #1), Meditation HP regen is replaced by 2 Attack-Move blinks
     /// that refresh whenever a skill lands.
     /// </summary>
-    public sealed class LiShuwenD : Ability
+    public sealed class LiShuwenD : Ability, IAttackMoveBlinkAbility
     {
         public const string Name = "li_shuwen_d_passive";
 
@@ -99,6 +99,9 @@ namespace Fbt.Core
             if (LiShuwenTalents.HasLethalShadow(caster) && BlinkCharges < RedBlinkMaxCharges)
                 BlinkCharges++;
         }
+
+        bool IAttackMoveBlinkAbility.TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point) =>
+            TryRedBlink(sim, caster, point);
 
         internal bool TryRedBlink(Simulation sim, Unit caster, Vector2 point)
         {

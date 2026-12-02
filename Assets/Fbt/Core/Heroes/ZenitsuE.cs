@@ -30,8 +30,7 @@ namespace Fbt.Core
         }
 
         public static ZenitsuE FromData() => new ZenitsuE();
-        public static ZenitsuE Of(Unit unit) =>
-            unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuE)unit.Abilities[3] : null;
+        public static ZenitsuE Of(Unit unit) => unit?.FindAbility<ZenitsuE>();
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;

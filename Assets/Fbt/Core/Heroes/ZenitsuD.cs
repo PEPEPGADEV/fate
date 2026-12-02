@@ -6,7 +6,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>The active reserve refill and the passive follow-up for charged dash hits.</summary>
-    public sealed class ZenitsuD : Ability
+    public sealed class ZenitsuD : Ability, IRewindableResourceAbility
     {
         public const float FinisherDelay = 0.6f;
         public const float FinisherRate = 0.75f;
@@ -31,8 +31,10 @@ namespace Fbt.Core
         readonly List<int> burstTargets = new List<int>();
         readonly List<int> finisherScratch = new List<int>();
 
-        public static ZenitsuD Of(Unit unit) =>
-            unit?.Loadout == Loadouts.Zenitsu ? (ZenitsuD)unit.Abilities[1] : null;
+        public static ZenitsuD Of(Unit unit) => unit?.FindAbility<ZenitsuD>();
+
+        float IRewindableResourceAbility.CaptureClockResource() => StoredCharge;
+        void IRewindableResourceAbility.RestoreClockResource(float saved) => StoredCharge = Math.Clamp(saved, 0f, MaxCharge);
 
         public static ZenitsuD FromData()
         {

@@ -85,6 +85,12 @@ namespace Fbt.View
                 ZenitsuEffect = null;
                 ZenitsuEffectPath = null;
             }
+
+            public bool SnapsTurn(Unit unit) =>
+                (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
+                    && unit.Abilities[dash.AbilityIndex] is ZenitsuW)
+                || ZenitsuR.Of(unit)?.Sequencing == true
+                || ZenitsuT.Of(unit)?.Sequencing == true;
         }
 
         static ZenitsuLoadoutView EnsureZenitsu(Entry e)
@@ -93,28 +99,6 @@ namespace Fbt.View
             zk = new ZenitsuLoadoutView();
             e.LoadoutView = zk;
             return zk;
-        }
-
-        const int MaxLightningVoices = 12;
-        const float ComboLightningVisualDuration = 0.9f;
-        readonly List<AudioSource> lightningPool = new List<AudioSource>();
-        readonly List<AudioLowPassFilter> lightningLowPassPool = new List<AudioLowPassFilter>();
-        readonly List<int> lightningOwners = new List<int>();
-        int nextLightningVoice;
-
-        AudioSource CreateLightningVoice()
-        {
-            var voiceGo = new GameObject("Combo lightning sound");
-            voiceGo.transform.SetParent(transform);
-            var source = AddAudioSource(voiceGo, spatial: true);
-            var lowPass = voiceGo.AddComponent<AudioLowPassFilter>();
-            lowPass.cutoffFrequency = 22000f;
-            lowPass.lowpassResonanceQ = 1.15f;
-            lowPass.enabled = false;
-            lightningPool.Add(source);
-            lightningLowPassPool.Add(lowPass);
-            lightningOwners.Add(-1);
-            return source;
         }
 
         void PrewarmZenitsuCombo()
@@ -133,29 +117,6 @@ namespace Fbt.View
             while (lightningPool.Count < MaxLightningVoices) CreateLightningVoice();
         }
 
-        void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1)
-        {
-            if (string.IsNullOrEmpty(clipPath)) return;
-            var clip = LoadClip(clipPath, defaultIkkiFolder: true);
-            if (clip == null) return;
-            int idx = -1;
-            for (int i = 0; i < lightningPool.Count; i++)
-                if (lightningPool[i] != null && !lightningPool[i].isPlaying) { idx = i; break; }
-            if (idx < 0)
-            {
-                if (lightningPool.Count < MaxLightningVoices) { CreateLightningVoice(); idx = lightningPool.Count - 1; }
-                else idx = nextLightningVoice++ % lightningPool.Count;
-            }
-            var source = lightningPool[idx];
-            lightningOwners[idx] = unitId;
-            source.transform.position = position;
-            source.volume = GameSettings.Current.SfxVolume;
-            ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale);
-            source.clip = clip;
-            source.Play();
-            if (wasWorldPaused) source.Pause();
-        }
-
         void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1) =>
             PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId);
 
@@ -168,14 +129,8 @@ namespace Fbt.View
         const string ZenitsuBreath = "particles/main/heroes/zenitsu/zenitsu_d/zen_breath.vpcf";
         const string ZenitsuBurst = "particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf";
 
-        static bool NewZenitsuEvent(long tick, bool usePredicted, ref long seen, int shiftWindowTicks = 6)
-        {
-            if (tick < seen) seen = tick;
-            if (tick <= seen) return false;
-            bool shifted = usePredicted && seen >= 0 && tick - seen < shiftWindowTicks;
-            seen = tick;
-            return !shifted;
-        }
+        static bool NewZenitsuEvent(long tick, bool usePredicted, ref long seen, int shiftWindowTicks = 6) =>
+            ConsumePredictedTick(tick, usePredicted, ref seen, shiftWindowTicks);
 
         bool ShowZenitsuFinisher(Entry e, Unit unit, bool usePredicted, bool hidden)
         {

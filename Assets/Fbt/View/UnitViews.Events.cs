@@ -134,15 +134,18 @@ namespace Fbt.View
             pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
         }
 
-        static void EnsureLoadoutViewForUnit(Entry e, Unit unit)
+        static IUnitLoadoutView CreateLoadoutViewForUnit(Unit unit)
         {
-            if (unit == null || e.LoadoutView != null) return;
-            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) e.LoadoutView = new IkkiLoadoutView();
-            else if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) e.LoadoutView = new ZenitsuLoadoutView();
-            else if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) e.LoadoutView = new VespaLoadoutView();
-            else if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) e.LoadoutView = new LiShuwenLoadoutView();
-            else if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) e.LoadoutView = new MasterLoadoutView();
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) return new IkkiLoadoutView();
+            if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) return new ZenitsuLoadoutView();
+            if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) return new VespaLoadoutView();
+            if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
+            if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
+            return null;
         }
+
+        static void EnsureLoadoutViewForUnit(Entry e, Unit unit) => e.LoadoutView ??= CreateLoadoutViewForUnit(unit);
 
         static void MarkSeen(Entry e, Simulation drawnWorld, Unit unit, bool resetActive = true)
         {
@@ -220,6 +223,7 @@ namespace Fbt.View
                         case SimEventKind.ItemUse:
                         case SimEventKind.RelicAcquired:
                         case SimEventKind.ItemEffect:
+                        case SimEventKind.DashHit:
                             if (e.PredictedEvents.TryConsume(in ev))
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
                             break;
@@ -457,6 +461,10 @@ namespace Fbt.View
                     }
                     break;
                 }
+                case SimEventKind.DashHit:
+                    EnsureLoadoutViewForUnit(e, unit);
+                    e.LoadoutView?.OnDashHit(this, e, unit, in ev, own, hidden);
+                    break;
             }
         }
 
