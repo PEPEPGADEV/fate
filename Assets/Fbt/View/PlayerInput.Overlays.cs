@@ -12,7 +12,7 @@ namespace Fbt.View
         static readonly Color EnemyHoverRing = new Color(0.98f, 0.30f, 0.26f, 0.90f);
         static readonly Color AllyHoverRing = new Color(0.34f, 0.92f, 0.48f, 0.88f);
 
-        void UpdateOverlays(Simulation world, Unit own, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
+        void UpdateOverlays(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
             GameSettings settings, Vector2 mousePos, bool overWorld, bool worldInput, System.Numerics.Vector2 point)
         {
             if (hud == null)
@@ -21,7 +21,7 @@ namespace Fbt.View
                 GameCursor.Apply(CursorState.Default);
                 return;
             }
-            if (world == null || own == null || caster == null || !own.IsAlive || hud.LobbyBlocking)
+            if (world == null || commandHero == null || caster == null || !commandHero.IsAlive || hud.LobbyBlocking)
             {
                 hud.ClearRangeCircle();
                 hud.ClearCursorRing();
@@ -34,13 +34,14 @@ namespace Fbt.View
             int aimSlot = armedSlot >= 0 ? armedSlot : releaseAimSlot;
             int aimItemSlot = armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
 
-            int hoveredId = overWorld ? HoverUnitUnderCursor(world, own, mousePos) : -1;
+            int hoveredId = overWorld ? HoverUnitUnderCursor(world, commandHero, mousePos) : -1;
             Unit hoveredShown = null;
             bool hoveredEnemy = false;
             if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
             {
-                hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.RemoteWorld : null, own, hoveredUnit, out _);
-                hoveredEnemy = hoveredShown.Team != own.Team;
+                var localOwn = net != null ? net.Client?.OwnUnit : commandHero;
+                hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.RemoteWorld : null, localOwn, hoveredUnit, out _);
+                hoveredEnemy = hoveredShown.Team != commandHero.Team;
             }
 
             GameCursor.Apply(GameCursor.ResolveState(
@@ -68,13 +69,13 @@ namespace Fbt.View
 
             // Range circle
             bool showedRange = false;
-            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !own.Inventory[aimItemSlot].IsEmpty)
+            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
-                var itemId = own.Inventory[aimItemSlot].Id;
+                var itemId = commandHero.Inventory[aimItemSlot].Id;
                 float range = ItemCatalog.CastRange(itemId);
                 if (range > 0f && settings.RangeOnAim)
                 {
-                    hud.ShowRangeCircle(own.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    hud.ShowRangeCircle(commandHero.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -94,12 +95,12 @@ namespace Fbt.View
                 }
             }
             else if (aimSlot < 0 && settings.RangeOnHover && HoveredItemSlot >= 0
-                && HoveredItemSlot < ItemCatalog.MainSlotCount && !own.Inventory[HoveredItemSlot].IsEmpty)
+                && HoveredItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[HoveredItemSlot].IsEmpty)
             {
-                float range = ItemCatalog.CastRange(own.Inventory[HoveredItemSlot].Id);
+                float range = ItemCatalog.CastRange(commandHero.Inventory[HoveredItemSlot].Id);
                 if (range > 0f)
                 {
-                    hud.ShowRangeCircle(own.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    hud.ShowRangeCircle(commandHero.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -116,7 +117,7 @@ namespace Fbt.View
                         var origin = active is ZenitsuRouteOrder ro && ro.Owner.Points.Count > 0
                             ? ro.Owner.Points[ro.Owner.Points.Count - 1]
                             : active.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
-                                ? own.Position
+                                ? commandHero.Position
                                 : caster.Position;
                         hud.ShowRangeCircle(origin, hint, new Color(0.45f, 0.86f, 1f, 0.52f));
                         showedRange = true;
@@ -126,9 +127,9 @@ namespace Fbt.View
             if (!showedRange) hud.ClearRangeCircle();
 
             // Cursor AoE ring
-            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !own.Inventory[aimItemSlot].IsEmpty)
+            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
-                float area = settings.AoeOnAim ? ItemCatalog.AreaHint(own.Inventory[aimItemSlot].Id) : 0f;
+                float area = settings.AoeOnAim ? ItemCatalog.AreaHint(commandHero.Inventory[aimItemSlot].Id) : 0f;
                 if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
                 else hud.ClearCursorRing();
             }
@@ -184,8 +185,8 @@ namespace Fbt.View
         int SelectUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
             PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true, preferEnemy: false);
 
-        int TargetUnderCursor(Vector2 cursor, int ownId) =>
-            PickUnitByRay(net != null ? net.Client?.World : null, net != null ? net.Client?.OwnUnit : null, cursor, excludeUnitId: ownId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
+        int TargetUnderCursor(Simulation world, Unit commandHero, Vector2 cursor, int excludeUnitId) =>
+            PickUnitByRay(world, commandHero, cursor, excludeUnitId: excludeUnitId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
             bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards,
@@ -376,5 +377,93 @@ namespace Fbt.View
             return control != null && control.isPressed;
         }
 
+        void NotifyRejected(int slot, string reason)
+        {
+            if (hud != null) hud.NotifySlotRejected(slot, reason);
+        }
+
+        bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot)
+        {
+            if (!hero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
+            var vis = AbilityVisual.For(active);
+            if (caster.Kind == UnitKind.Master)
+            {
+                if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
+                if (caster.IsStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+                if (caster.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+                if (active is MasterAbilityBase mb)
+                {
+                    if (mb.IsCommonSeal ? hero.AreSealsRevoked : hero.AreMasterAbilitiesRevoked)
+                    {
+                        NotifyRejected(slot, "ПЕЧАТИ БЛОКИРОВАНЫ");
+                        return false;
+                    }
+                    if (!mb.IsCommonSeal && caster.MasterState == MasterState.LenLastStand)
+                    {
+                        NotifyRejected(slot, "НЕДОСТУПНО");
+                        return false;
+                    }
+                    if (mb.RequiresHeroUnstunned && hero.IsStunned)
+                    {
+                        NotifyRejected(slot, "ГЕРОЙ ОГЛУШЁН");
+                        return false;
+                    }
+                    if (!active.IsReady)
+                    {
+                        NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
+                        return false;
+                    }
+                    if (!world.Wtf && caster.MasterMana < mb.ManaCost(caster))
+                    {
+                        NotifyRejected(slot, "НЕТ ПЕЧАТЕЙ");
+                        return false;
+                    }
+                }
+                string masterReason = vis?.RejectReason?.Invoke(world, hero, caster, active);
+                if (masterReason != null) { NotifyRejected(slot, masterReason); return false; }
+                return true;
+            }
+
+            if (hero.IsStunned && !active.CanUseWhileStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (hero.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            if (active.IsLocked(world, hero)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
+            if (active.IsExhausted(world, hero)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
+            if (!active.IsReady && !active.CanBypassCooldown(hero) && hero.Casting != active)
+            {
+                NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
+                return false;
+            }
+            string heroReason = vis?.RejectReason?.Invoke(world, hero, caster, active);
+            if (heroReason != null) { NotifyRejected(slot, heroReason); return false; }
+            return true;
+        }
+
+        void ValidateInspectedUnit(Simulation world, Unit own, Unit master)
+        {
+            if (inspectedUnitId < 0) return;
+            if (world == null || own == null || inspectedUnitId == own.Id || (master != null && inspectedUnitId == master.Id))
+            {
+                SetInspectedUnit(-1);
+                return;
+            }
+            var drawnSim = (net != null ? net.Client?.RemoteWorld : null) ?? world;
+            if (drawnSim.GetUnit(inspectedUnitId) == null)
+                SetInspectedUnit(-1);
+        }
+
+        bool CursorOnGround(Mouse mouse, out System.Numerics.Vector2 point)
+        {
+            if (mouse == null || cam == null) { point = default; return false; }
+            var ray = cam.ScreenPointToRay(mouse.position.ReadValue());
+            if (MapWorld.Current != null && MapWorld.Current.RayGround(ray, out point))
+                return true;
+            if (Ground.Raycast(ray, out float distance))
+            {
+                point = WorldScale.ToSim(ray.GetPoint(distance));
+                return true;
+            }
+            point = default;
+            return false;
+        }
     }
 }

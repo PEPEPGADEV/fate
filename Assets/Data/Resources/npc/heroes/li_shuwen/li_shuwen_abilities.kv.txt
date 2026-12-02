@@ -12,6 +12,31 @@
 			"hit_radius"			"120"
 			"collision_radius"		"100"
 			"damage_multiplier"		"2.5"
+			"recast_window"			"3.0"
+		}
+	}
+
+	"li_shuwen_q_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"0.0"
+			"backdash_distance"		"300"
+			"backdash_speed"		"3000"
+			"arrive_offset"			"100"
+			"damage_multiplier"		"1.8"
+			"stun_duration"			"0.45"
+		}
+	}
+
+	"li_shuwen_d_passive"
+	{
+		"AbilityValues"
+		{
+			"stand_delay"			"0.5"
+			"heal_per_second"		"50"
 		}
 	}
 
@@ -60,14 +85,39 @@
 			"custom_cooldown"		"35.0"
 			"cast_range"			"200"
 			"leash_range"			"400"
-			"teleport_offset"		"130"
+			"teleport_offset"		"140"
 			"strikes_per_phase"		"3"
 			"strike_windup"			"0.1"
 			"strike_interval"		"0.175"
 			"strike_damage_multiplier" "1.15"
-			"strike_knockback_distance" "45"
+			"strike_knockback_distance" "60"
 			"strike_knockback_duration" "0.08"
 			"strike_stun_duration"	"0.28"
+		}
+	}
+
+	"li_shuwen_f"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"20.0"
+			"stance_duration"		"1.0"
+			"behind_offset"			"120"
+			"strike_delay"			"0.30"
+			"burst_delay"			"0.60"
+			"strike_damage_multiplier" "2.5"
+			"burst_damage_multiplier" "3.5"
+			"burst_knockback_distance" "220"
+			"burst_knockback_duration" "0.10"
+			"tornado_delay"			"0.08"
+			"tornado_duration"		"1.0"
+			"tornado_length"		"820"
+			"tornado_width"			"220"
+			"tornado_push_speed"	"640"
+			"tornado_damage_multiplier" "4.0"
+			"tornado_stun_duration"	"0.35"
 		}
 	}
 }

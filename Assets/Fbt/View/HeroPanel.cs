@@ -127,6 +127,8 @@ namespace Fbt.View
         Unit economyHero;
         Unit unit;
         bool isInspecting;
+        bool isCommandingInspected;
+        bool IsReadOnlyInspect => isInspecting && !isCommandingInspected;
         bool inspectedFogged;
         bool inspectedHeroFogged;
         bool hasSeenInspectData;
@@ -138,6 +140,7 @@ namespace Fbt.View
         int displayedUnitId = -1;
 
         int shownHp = -1, shownMaxHp = -1;
+        bool shownInfiniteHp;
         float damageTrailFraction = 1f;
         float peakLockDuration;
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
@@ -224,14 +227,14 @@ namespace Fbt.View
                 comboBanner.tabIndex = 0;
                 comboBanner.RegisterCallback<PointerDownEvent>(e =>
                 {
-                    if (e.button != 0 || comboSlot == null || isInspecting) return;
+                    if (e.button != 0 || comboSlot == null || IsReadOnlyInspect) return;
                     e.StopPropagation();
                     if (this.playerInput != null) this.playerInput.ClickHudSlot(comboSlot.SlotIndex);
                 });
                 comboBanner.RegisterCallback<PointerEnterEvent>(_ =>
                 {
                     if (comboSlot == null) return;
-                    if (!isInspecting && this.playerInput != null) this.playerInput.HoveredSlot = comboSlot.SlotIndex;
+                    if (!IsReadOnlyInspect && this.playerInput != null) this.playerInput.HoveredSlot = comboSlot.SlotIndex;
                     OpenSlotTooltip(comboSlot, comboBanner);
                 });
                 comboBanner.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -299,12 +302,13 @@ namespace Fbt.View
             if (followCam != null) followCam.CenterOn(WorldScale.ToWorld(unit.Position));
         }
 
-        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true)
+        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true, bool canCommandInspected = false)
         {
             this.world = world;
             this.ownHero = ownHero;
             this.unit = unit;
             isInspecting = inspecting && unit != null;
+            isCommandingInspected = isInspecting && canCommandInspected;
             bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
             bool canPreview = net != null && net.CanPreview;
             inspectedFogged = isInspecting && !inspectedVisible;
@@ -336,6 +340,7 @@ namespace Fbt.View
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = -1;
+                shownInfiniteHp = false;
                 shownStatusKind = -1;
                 shownGold = shownGrailShards = shownTalentCurrency = -1;
                 shownTalentUnlockable = false;
@@ -378,7 +383,7 @@ namespace Fbt.View
             bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
-            deck.EnableInClassList("unavailable", !isInspecting && !minimalHud && unavailable);
+            deck.EnableInClassList("unavailable", !IsReadOnlyInspect && !minimalHud && unavailable);
             deck.EnableInClassList("dead", dead);
             if (!minimalHud)
             {
@@ -425,11 +430,16 @@ namespace Fbt.View
                     UpdateResourceBar(world, unit);
                     UpdateBuffBar(world, unit);
                 }
-                UpdateMasterCard(world, ownHero, isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
                 var econHero = isInspecting
                     ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
                     : ownHero;
-                UpdateEconomy(world, econHero, readOnly: isInspecting);
+                UpdateMasterCard(
+                    world,
+                    isCommandingInspected ? econHero : ownHero,
+                    isCommandingInspected
+                        ? unit
+                        : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
+                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect);
             }
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
@@ -535,14 +545,16 @@ namespace Fbt.View
 
             int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
             int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
+            bool infiniteHp = world != null && unit != null && world.Dummy.IsInfiniteHpTarget(world, unit);
             float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
 
-            if (hp != shownHp || max != shownMaxHp)
+            if (hp != shownHp || max != shownMaxHp || infiniteHp != shownInfiniteHp)
             {
                 if (shownMaxHp != max) healthBar.SetHealthTicks(max);
                 shownHp = hp;
                 shownMaxHp = max;
-                healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max);
+                shownInfiniteHp = infiniteHp;
+                healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max, infiniteHp);
                 healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             }
 
@@ -601,31 +613,9 @@ namespace Fbt.View
                 statusBar.style.display = DisplayStyle.None;
             }
 
-            static string deadText(Unit u, int h, int m) =>
+            static string deadText(Unit u, int h, int m, bool inf) =>
                 u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed ? $"ПОВЕРЖЕН  (1 / {m})"
-                : u.IsAlive ? $"{h} / {m}" : $"ПОГИБ  (0 / {m})";
-        }
-
-        static string StateBadge(Unit u, out bool danger, out bool buffed)
-        {
-            danger = false;
-            buffed = false;
-            if (u == null) return "ОЖИДАНИЕ";
-            if (!u.IsAlive) { danger = true; return "ПОГИБ"; }
-            if (u.Kind == UnitKind.Master)
-            {
-                if (u.MasterState == MasterState.Downed) { danger = true; return "ПОВЕРЖЕН"; }
-                if (u.MasterState == MasterState.LenLastStand) { buffed = true; return "СОН"; }
-                if (u.IsStunned) { danger = true; return "СТАН"; }
-                if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
-                if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
-                return u.MasterState == MasterState.Active ? "В БОЮ" : "В ЗАПАСЕ";
-            }
-            if (u.IsComboProtected || u.IsProtected) { buffed = true; return "НЕУЯЗВИМ"; }
-            if (u.IsStunned) { danger = true; return "СТАН"; }
-            if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
-            if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
-            return null;
+                : u.IsAlive ? (inf ? $"{h} / {m}  ∞" : $"{h} / {m}") : $"ПОГИБ  (0 / {m})";
         }
 
         void UpdateStats(Unit unit, Unit heroRef)

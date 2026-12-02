@@ -162,7 +162,8 @@ namespace Fbt.View
                 card.Root.EnableInClassList("dead", dead);
                 card.Root.EnableInClassList("fogged", fogged);
                 card.Root.EnableInClassList("stunned", !dead && !fogged && unit.IsStunned);
-                card.Root.EnableInClassList("selectable", canSelect && !dead && !isOwn);
+                bool canReturnToOwn = isOwn && playerInput != null && playerInput.InspectedUnitId >= 0;
+                card.Root.EnableInClassList("selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
 
                 float hpFrac = dead ? 0f
                     : fogged ? card.LastVisibleHp
@@ -334,16 +335,16 @@ namespace Fbt.View
 
             root.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button != 0 || net == null) return;
-                if (net.CanPreview)
-                {
-                    e.StopPropagation();
-                    net.SelectTestHero(card.UnitId);
-                }
-                else if (playerInput != null)
+                if (e.button != 0) return;
+                if (playerInput != null)
                 {
                     e.StopPropagation();
                     playerInput.InspectUnit(card.UnitId);
+                }
+                else if (net != null && net.CanPreview)
+                {
+                    e.StopPropagation();
+                    net.SelectTestHero(card.UnitId);
                 }
             });
 

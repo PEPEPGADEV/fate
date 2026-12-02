@@ -170,6 +170,8 @@ namespace Fbt.Core
         internal virtual void ResetRoundUsage() { }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
+        internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
+        internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;
         internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }

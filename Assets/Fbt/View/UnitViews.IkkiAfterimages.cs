@@ -96,10 +96,11 @@ namespace Fbt.View
             ApplyAfterimageAlpha(clone);
         }
 
-        void StepIkkiAfterimages(bool worldPaused = false)
+        internal void StepIkkiAfterimages(bool worldPaused = false, float dtOverride = -1f)
         {
-            if (lastAfterimageStepFrame == Time.frameCount) return;
+            if (dtOverride < 0f && lastAfterimageStepFrame == Time.frameCount) return;
             lastAfterimageStepFrame = Time.frameCount;
+            float baseDt = dtOverride >= 0f ? dtOverride : Time.deltaTime;
             for (int i = 0; i < ikkiAfterimagePool.Count; i++)
             {
                 var c = ikkiAfterimagePool[i];
@@ -118,7 +119,7 @@ namespace Fbt.View
                 if (worldPaused) continue;
 
                 float scale = c.OwnerEntryIndex >= 0 ? ResolveUnitClock(c.OwnerEntryIndex) : c.TimeScale * ViewClock.GlobalTimeScale;
-                float dt = Time.deltaTime * scale;
+                float dt = baseDt * scale;
                 if (c.FreezeRemaining > 0f)
                 {
                     float animStep = float.IsPositiveInfinity(c.FreezeRemaining) ? dt : Mathf.Min(dt, c.FreezeRemaining);
@@ -129,7 +130,9 @@ namespace Fbt.View
                 if (c.FadeDelay > 0f)
                 {
                     c.FadeDelay -= dt;
-                    continue;
+                    if (c.FadeDelay > 0f) continue;
+                    dt = -c.FadeDelay;
+                    c.FadeDelay = 0f;
                 }
                 c.Alpha -= c.FadePerSecond * dt;
                 if (c.Alpha <= 0.005f)

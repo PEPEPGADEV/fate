@@ -15,7 +15,7 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
   unsure or when a choice is hard to undo. VFX design (roadmap step 5) needs agreement first.
 - Before porting an ability's effects from Dota (.vpcf import, new particle classes), ask whether
   to port them or whether the user will make the particles in Unity themselves.
-- Visual and feel checks are the user's; logic is verified by tests. Give a short checklist for eyes.
+- Visual, feel, HUD, and presentation checks are the user's; write tests only for critical logic. Give a short checklist for eyes.
 - A port is finished before the user looks, not after. Read the whole reference (every field the
   source parses, every branch, the shader it feeds), then diff it against the port field by field
   and against real data files. Every field is either ported or a `shortcut:` named in the report.
@@ -43,7 +43,7 @@ Numbers live in data, behavior in C#. Read matching section of `docs/ARCHITECTUR
 ## Where knowledge lives (one place per fact)
 
 - At task start: if `docs/STATUS.md` is not expanded inline above, read it and run `git status --short`.
-- What code does: the code and its tests. A contract that can be a test should be one.
+- What code does: the code (plus tests for critical invariants).
 - Layer contracts and traps: `.agents/rules` (glob-triggered per layer; subagents must read theirs explicitly).
 - Systems as they are now: `docs/ARCHITECTURE.md`. Public API index: `docs/API_INDEX.md`.
   VFX runtime: `docs/VFX_RUNTIME.md`. Why: `docs/DECISIONS.md`. Plan: `docs/ROADMAP.md`.
@@ -56,7 +56,9 @@ Numbers live in data, behavior in C#. Read matching section of `docs/ARCHITECTUR
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here).
 - Check `docs/API_INDEX.md` and `docs/ARCHITECTURE.md` before writing helpers; extend existing facades.
 - Smallest change that solves the task; keep `.cs` files ≤ 800 lines (target ≤ 700 via `partial` splits).
-- Every new Core mechanic gets an EditMode test.
+- Write EditMode tests only for critical logic: netcode/snapshot sync, prediction, core combat/tick-order
+  invariants, nav/FoW geometry, and complex multi-step Core mechanics prone to silent regressions. Skip new
+  tests for View/HUD/VFX/animation presentation or trivial tweaks unless asked.
 - After finishing a feature, fix, or architectural/tool change, proactively update `docs/STATUS.md` and
   affected docs (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/VFX_RUNTIME.md`, `docs/ROADMAP.md`,
   `docs/ABILITIES.md`, `.agents/rules`) without waiting for `/handoff` (keep `/handoff` for full end-of-session
@@ -67,12 +69,12 @@ Numbers live in data, behavior in C#. Read matching section of `docs/ARCHITECTUR
 
 ## Unity editor: commands and traps
 
-- Two-tier tests (stop Play Mode first):
+- Targeted tests (stop Play Mode first):
   - During edits: batch script edits, run `refresh_unity` (`compile=request`, `scope=scripts`), check
-    `read_console`, then run only affected fixtures via `run_tests` (EditMode, `group_names=["..."]`) +
-    `get_test_job` (`wait_timeout=30`, `include_failed_tests=true`).
-  - Before finishing / `/handoff`: run full EditMode suite (`Fbt.Core.Tests` and `Fbt.View.Tests`;
-    run menu `Fbt/Docs/Regenerate API Index` first if public facades changed).
+    `read_console`, and run only directly affected fixtures (`run_tests` with `group_names=["..."]` +
+    `get_test_job`, `wait_timeout=30`, `include_failed_tests=true`). Skip test runs on pure View/VFX/HUD edits.
+  - Before finishing / `/handoff`: run affected critical fixtures + `DocsFreshnessTests` (run full
+    `Fbt.Core.Tests` when shared `Fbt.Core`/netcode plumbing changed; `Fbt/Docs/Regenerate API Index` if facades changed).
 - Never call `execute_code` (especially `Camera.Render`), `refresh_unity`, and `run_tests` in parallel
   in the same turn — concurrent shader compile + test runner crashes the editor natively.
 - Recompiling during Play Mode breaks FishNet sockets (`ObjectDisposedException`). Warn the user before

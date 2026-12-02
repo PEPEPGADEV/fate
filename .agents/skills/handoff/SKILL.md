@@ -39,8 +39,9 @@ Work through the steps in order; skip a step only when nothing changed for it.
 7. **`docs/ROADMAP.md`** — mark finished steps with the date; add or reorder steps if the
    plan changed.
 
-8. **Verify.** Run the full EditMode test suite (`Fbt.Core.Tests` and `Fbt.View.Tests`) through
-   the Unity MCP (stop Play Mode first). `DocsFreshnessTests` (in `Fbt.View.Tests`) must pass:
+8. **Verify.** Run `DocsFreshnessTests` (in `Fbt.View.Tests`) plus any critical fixtures affected
+   by this session through the Unity MCP (stop Play Mode first; run full `Fbt.Core.Tests` only if
+   shared `Fbt.Core`/netcode/snapshot plumbing changed). `DocsFreshnessTests` must pass:
    it fails when a doc names a missing type/member/filename/path or when `docs/API_INDEX.md` is
    stale (`DocsFreshnessTests.ApiIndex_IsUpToDate`). Fix the doc or regenerate the index, not the test.
 

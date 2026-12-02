@@ -6,7 +6,8 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Li Shuwen Q (li_shuwen_q): 1.0s crane-stance castpoint followed by a 750-unit piercing dash
-    /// (stops at walls), dealing magical damage to enemies along the line.
+    /// (stops at walls), dealing magical damage to enemies along the line and opening a 3s backdash-teleport
+    /// recast (<see cref="LiShuwenQRecast"/>) onto the struck enemy.
     /// </summary>
     public sealed class LiShuwenQ : Ability
     {
@@ -18,6 +19,22 @@ namespace Fbt.Core
         public float HitRadius { get; private set; }
         public float CollisionRadius { get; private set; }
         public float DamageMultiplier { get; private set; }
+        public float RecastWindow { get; private set; } = 3f;
+        public LiShuwenQRecast Recast { get; internal set; }
+
+        public float RecastRemaining { get; private set; }
+        public int RecastTargetId { get; private set; } = -1;
+        public bool RecastOpen => RecastRemaining > 1e-4f && RecastTargetId >= 0;
+
+        public static LiShuwenQ Of(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.LiShuwen && unit.Abilities.Count > 0 && unit.Abilities[0] is LiShuwenQ q)
+                return q;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+                if (unit.Abilities[i] is LiShuwenQ found) return found;
+            return null;
+        }
 
         public static LiShuwenQ FromData()
         {
@@ -33,6 +50,7 @@ namespace Fbt.Core
                 HitRadius = Kv1.Float(values, "hit_radius"),
                 CollisionRadius = Kv1.Float(values, "collision_radius"),
                 DamageMultiplier = Kv1.Float(values, "damage_multiplier"),
+                RecastWindow = Kv1.Float(values, "recast_window", 3f),
             };
         }
 
@@ -41,6 +59,20 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            RecastOpen && Recast != null ? Recast : this;
+
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (RecastOpen && RecastWindow > 0f)
+            {
+                remainingSeconds = RecastRemaining;
+                return Math.Clamp(RecastRemaining / RecastWindow, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -68,7 +100,205 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            float dealt = sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance;
+            if (!countered && target.IsAlive && RecastWindow > 0f)
+            {
+                RecastTargetId = target.Id;
+                RecastRemaining = RecastWindow;
+            }
+        }
+
+        internal void ConsumeRecast()
+        {
+            RecastRemaining = 0f;
+            RecastTargetId = -1;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (RecastRemaining <= 0f) return;
+            RecastRemaining -= dt;
+            var target = sim.GetUnit(RecastTargetId);
+            if (RecastRemaining <= 1e-4f || target == null || !target.IsAlive)
+                ConsumeRecast();
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ConsumeRecast();
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ConsumeRecast();
+        internal override void ResetSnapshotState() => ConsumeRecast();
+
+        internal override bool HasSnapshotState => RecastRemaining > 0f || RecastTargetId >= 0;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write(RecastRemaining);
+            w.Write(RecastTargetId);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            RecastRemaining = r.ReadSingle();
+            RecastTargetId = r.ReadInt32();
+            if (!(RecastRemaining >= 0f && RecastRemaining <= 60f)
+                || RecastTargetId < -1 || (RecastTargetId >= 0 && sim.GetUnit(RecastTargetId) == null))
+                throw new InvalidDataException("Bad LiShuwenQ state.");
+        }
+    }
+
+    /// <summary>
+    /// Li Shuwen Q recast (li_shuwen_q_recast): K-BW D-style backdash (300u backwards keeping facing at 3000 u/s),
+    /// then teleports in front of the Q-struck enemy facing them and lands a LVL 1 magical strike with stun.
+    /// </summary>
+    public sealed class LiShuwenQRecast : Ability
+    {
+        public const string Name = "li_shuwen_q_recast";
+
+        public int CombatLevel { get; set; } = 1;
+        public float BackdashDistance { get; private set; } = 300f;
+        public float BackdashSpeed { get; private set; } = 3000f;
+        public float ArriveOffset { get; private set; } = 100f;
+        public float DamageMultiplier { get; private set; } = 1.8f;
+        public float StunDuration { get; private set; } = 0.45f;
+        public LiShuwenQ Primary { get; internal set; }
+
+        public int PendingTargetId { get; private set; } = -1;
+        public int TeleportSeq { get; private set; }
+        public int HitSeq { get; private set; }
+        public int LastHitTargetId { get; private set; } = -1;
+
+        public static LiShuwenQRecast Of(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.LiShuwen && unit.Abilities.Count > 6 && unit.Abilities[6] is LiShuwenQRecast q2)
+                return q2;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+                if (unit.Abilities[i] is LiShuwenQRecast found) return found;
+            return null;
+        }
+
+        public static LiShuwenQRecast FromData()
+        {
+            var kv = HeroData.Ability(Name);
+            var values = Kv1.Block(kv, "AbilityValues");
+            return new LiShuwenQRecast
+            {
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CastTime = Kv1.Float(values, "custom_cast_time", 0f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 0f),
+                BackdashDistance = Kv1.Float(values, "backdash_distance", 300f),
+                BackdashSpeed = Kv1.Float(values, "backdash_speed", 3000f),
+                ArriveOffset = Kv1.Float(values, "arrive_offset", 100f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.8f),
+                StunDuration = Kv1.Float(values, "stun_duration", 0.45f),
+            };
+        }
+
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Magical;
+
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            Primary != null && Primary.RecastOpen
+            && sim.GetUnit(Primary.RecastTargetId) is Unit t
+            && t.IsAlive && t.IsTargetable && !t.IsHiddenByItem;
+
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (Primary != null) return Primary.ActiveWindowFraction(sim, caster, out remainingSeconds);
+            remainingSeconds = 0f;
+            return -1f;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            int targetId = Primary != null ? Primary.RecastTargetId : -1;
+            Primary?.ConsumeRecast();
+            var victim = sim.GetUnit(targetId);
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem) return;
+
+            PendingTargetId = targetId;
+            var backDir = -Simulation.SafeForward(caster);
+            var dp = new DashParams
+            {
+                Duration = BackdashSpeed > 0f ? BackdashDistance / BackdashSpeed + 0.05f : 0.15f,
+                Level = 0,
+                NoUnitHits = true,
+                KeepFacing = true,
+                TerrainMode = DashTerrainMode.Slide,
+            };
+            caster.Knockback = null;
+            sim.StartDash(caster, this, caster.Position + backDir * BackdashDistance, BackdashSpeed, dp);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            int targetId = PendingTargetId;
+            PendingTargetId = -1;
+            if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned) return;
+
+            var victim = sim.GetUnit(targetId);
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem) return;
+
+            var forward = Simulation.SafeForward(caster);
+            var desired = victim.Position - forward * ArriveOffset;
+            caster.Position = sim.FindClearSpace(caster, desired);
+            caster.LastTeleportTick = sim.Tick;
+            caster.MoveTarget = null;
+            caster.Knockback = null;
+            caster.ClearBufferedOrders();
+            var faceDir = Simulation.SafeDirection(caster.Position, victim.Position, forward, out _);
+            Simulation.Face(caster, faceDir, instant: true);
+            TeleportSeq++;
+
+            if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
+            var seen = sim.SeenPosition(caster, victim);
+            var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), faceDir, caster.Position, canParry: false, out _, seen);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
+
+            float dealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * DamageMultiplier);
+            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+            if (countered) return;
+
+            LastHitTargetId = victim.Id;
+            HitSeq++;
+            if (victim.IsAlive && StunDuration > 0f)
+                sim.ApplyModifier<StunModifier>(victim, caster, StunDuration);
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => PendingTargetId = -1;
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => PendingTargetId = -1;
+        internal override void CancelActive(Simulation sim, Unit caster) => PendingTargetId = -1;
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
+
+        internal override void ResetSnapshotState()
+        {
+            PendingTargetId = -1;
+            TeleportSeq = 0;
+            HitSeq = 0;
+            LastHitTargetId = -1;
+        }
+
+        internal override bool HasSnapshotState => PendingTargetId >= 0 || TeleportSeq != 0 || HitSeq != 0 || LastHitTargetId >= 0;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write(PendingTargetId);
+            w.Write(TeleportSeq);
+            w.Write(HitSeq);
+            w.Write(LastHitTargetId);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            PendingTargetId = r.ReadInt32();
+            TeleportSeq = r.ReadInt32();
+            HitSeq = r.ReadInt32();
+            LastHitTargetId = r.ReadInt32();
+            if (PendingTargetId < -1 || (PendingTargetId >= 0 && sim.GetUnit(PendingTargetId) == null)
+                || TeleportSeq < 0 || HitSeq < 0
+                || LastHitTargetId < -1 || (LastHitTargetId >= 0 && sim.GetUnit(LastHitTargetId) == null))
+                throw new InvalidDataException("Bad LiShuwenQRecast state.");
         }
     }
 
@@ -235,9 +465,11 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
+            float dealt = sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+            if (sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance)
+                return;
             HitTargetId = target.Id;
             HitSeq++;
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
             sim.ApplyKnockback(target, caster, Simulation.SafeForward(caster), KnockbackDistance, KnockbackDuration, height: 0f, isDirect: true, source: this);
         }
 
@@ -431,14 +663,18 @@ namespace Fbt.Core
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    HitSeq++;
-                    sim.ApplyMagicalDamage(caster, victim, caster.Agility * StrikeDamageMultiplier);
-                    if (victim.IsAlive)
+                    float dealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * StrikeDamageMultiplier);
+                    bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+                    if (!countered)
                     {
-                        if (StrikeStunDuration > 0f)
-                            sim.ApplyModifier<StunModifier>(victim, caster, StrikeStunDuration);
-                        if (StrikeKnockbackDistance > 0f && StrikeKnockbackDuration > 0f)
-                            sim.ApplyKnockback(victim, caster, strikeDir, StrikeKnockbackDistance, StrikeKnockbackDuration);
+                        HitSeq++;
+                        if (victim.IsAlive)
+                        {
+                            if (StrikeStunDuration > 0f)
+                                sim.ApplyModifier<StunModifier>(victim, caster, StrikeStunDuration);
+                            if (StrikeKnockbackDistance > 0f && StrikeKnockbackDuration > 0f)
+                                sim.ApplyKnockback(victim, caster, strikeDir, StrikeKnockbackDistance, StrikeKnockbackDuration);
+                        }
                     }
                 }
 

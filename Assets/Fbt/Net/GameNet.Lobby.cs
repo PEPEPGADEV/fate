@@ -167,6 +167,7 @@ namespace Fbt.Net
                 serverMatchEpoch++;
                 players.Clear();
                 disconnectedUnitIds.Clear();
+                ResetSoloTestSelection();
                 nextSlotIndex = 0;
                 lastBroadcastDraftSecond = -1;
                 CurrentLobbyPhase = QuickStartRequested ? LobbyPhase.InMatch : LobbyPhase.PreMatch;
@@ -179,6 +180,7 @@ namespace Fbt.Net
                 launchedFromLobby = false;
                 players.Clear();
                 disconnectedUnitIds.Clear();
+                ResetSoloTestSelection();
                 if (!startingSession && pendingStart == PendingStart.None)
                 {
                     QuickStartRequested = false;
@@ -246,7 +248,8 @@ namespace Fbt.Net
             if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
             {
                 hadRemotePeer = true;
-                if (server != null) { server.Rounds.UniversalShop = false; server.Dummy.Enabled = false; }
+                if (server != null) { server.Rounds.UniversalShop = false; server.Rounds.NoTimeLimit = false; server.Dummy.Enabled = false; }
+                ResetSoloTestSelection();
                 if (previewSpeed != 1f) PreviewSpeed = 1f;
                 ShowHitboxes = false;
                 foreach (var player in players)
@@ -364,11 +367,14 @@ namespace Fbt.Net
                 {
                     if (!server.Rounds.Enabled) StartServerMatch(buyTime: 0f);
                     server.Rounds.UniversalShop = CanPreview;
+                    server.Rounds.NoTimeLimit = CanPreview;
                     var unit = SpawnPlayerHero(0, 0, hero, master);
+                    Simulation.Face(unit, server.Rounds.SpawnOf(1) - unit.Position, instant: true);
                     var joined = CreateSlotPlayer(conn, clientToken, safeName, 0, hero, master, true, true, true, unit);
                     players.Add(joined);
                     SyncDummyControlledUnit();
                     server.StartRound();
+                    SetupDefaultSoloTraining();
                     BroadcastLobbyState();
                     SyncLocalHostFromServer(joined, isTickStep: false);
                     return;
@@ -391,6 +397,7 @@ namespace Fbt.Net
                 serverMatchEpoch++;
                 serverNetFrame = pausedNetFrame = 0;
                 disconnectedUnitIds.Clear();
+                ResetSoloTestSelection();
                 StartServerMatch(buyTime: 0f);
                 server.Rounds.UniversalShop = false;
 
@@ -512,6 +519,7 @@ namespace Fbt.Net
                     server.Paused = false;
                     server.PauseTeam = -1;
                     serverMatchEpoch++;
+                    soloUnitOrders.Clear();
                     for (int i = 0; i < players.Count; i++) players[i].Inputs = new ServerInputQueue();
                     server.Rematch();
                     SyncDummyControlledUnit();
@@ -522,6 +530,7 @@ namespace Fbt.Net
                     if (CurrentLobbyPhase != LobbyPhase.InMatch || !isHost) return;
                     players.RemoveAll(p => !p.Connected);
                     disconnectedUnitIds.Clear();
+                    ResetSoloTestSelection();
                     launchedFromLobby = false;
                     server = new Simulation(isAuthority: true, nav: ActiveNav);
                     serverMatchEpoch++;
@@ -568,6 +577,7 @@ namespace Fbt.Net
         void LaunchLobbyMatch(float buyTime)
         {
             launchedFromLobby = true;
+            ResetSoloTestSelection();
             server = new Simulation(isAuthority: true, nav: ActiveNav);
             serverMatchEpoch++;
             serverNetFrame = pausedNetFrame = 0;
@@ -589,6 +599,8 @@ namespace Fbt.Net
             SyncDummyControlledUnit();
             RebuildDisconnectedSetOnServer();
             server.StartRound();
+            if (CanPreview && players.Count == 1 && players[0].HomeUnit != null)
+                SetupDefaultSoloTraining();
             if (hasDisconnectedCombatant)
             {
                 server.Paused = true;

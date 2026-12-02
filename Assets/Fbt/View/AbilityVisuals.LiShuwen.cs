@@ -5,7 +5,6 @@ namespace Fbt.View
     public sealed partial class AbilityVisual
     {
         internal const string LiShuwenQDashEffect = "war3mapimported/li_shuwen_q_dash.mdx";
-        internal const string LiShuwenHitEffect = "war3mapimported/li_shuwen_hit.mdx";
         internal const string LiShuwenEDashDustEffect = "war3mapimported/dustwindfaster3.mdx";
         internal const string LiShuwenEDashBurstEffect = "war3mapimported/cf2.mdx";
         internal const string LiShuwenEHitNituEffect = "war3mapimported/nitu.mdx";
@@ -14,6 +13,8 @@ namespace Fbt.View
         internal const string LiShuwenEWallRingEffect = "war3mapimported/white-qiquan.mdx";
         internal const string LiShuwenEWallStompEffect = "war3mapimported/fuzzystomp.mdx";
         internal const string LiShuwenEKnockbackTrailEffect = "abilities/weapons/ancientprotectormissile/ancientprotectormissile.mdx";
+        internal const string LiShuwenFTornadoEffect = "war3mapimported/zk_ms_lj_h.mdx";
+        internal const string LiShuwenFEmoteEffect = "war3mapimported/bq-2.mdx";
 
         // qj clip (fbx frames 250..299, 30 fps, 1.633s):
         //   0.00..0.345s (frames 0..10.4) = rise into peak crane stance -> Rate 0.383 reaches peak at 0.90s of 1.0s cast
@@ -42,7 +43,38 @@ namespace Fbt.View
 
         static string DescribeLiShuwenQ(Ability a, Unit u) => a is Core.LiShuwenQ q
             ? $"Стойка цапли ({q.CastTime:0.##} с), затем пронзающий рывок на {q.DashDistance:0} (останавливается о стены), " +
-              $"LVL {q.EffectiveCombatLevel(u)}: {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} маг. урона врагам на линии."
+              $"LVL {q.EffectiveCombatLevel(u)}: {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} маг. урона врагам на линии. " +
+              $"При попадании открывает рекаст на {q.RecastWindow:0.##} с для бекдеша и телепорта к цели."
+            : null;
+
+        // zj clip (fbx frames 1450..1499, 30 fps, 1.633s): compact guarded crouch/backstep pose for K-BW-style backdash.
+        static readonly AbilityVisual LiShuwenQRecast = new AbilityVisual
+        {
+            Title = "Шаг к цели",
+            DashClip = "zj",
+            DashRate = 2.40f,
+            DashFreezeAt = 0.08f,
+            RecoveryLock = 0f,
+            PlayOutRate = -1f,
+            DashSound = "LiShuwen/K-UW-DHB",
+            Describe = a => DescribeLiShuwenQRecast(a, null),
+            DescribeWithUnit = DescribeLiShuwenQRecast,
+        };
+
+        static string DescribeLiShuwenQRecast(Ability a, Unit u) => a is Core.LiShuwenQRecast q2
+            ? $"Мгновенный бекдеш на {q2.BackdashDistance:0}, затем телепорт к поражённой Q цели и удар LVL {q2.EffectiveCombatLevel(u)}: " +
+              $"{q2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q2.DamageMultiplier)} маг. урона и оглушение на {q2.StunDuration:0.##} с."
+            : null;
+
+        static readonly AbilityVisual LiShuwenD = new AbilityVisual
+        {
+            Title = "Медитация",
+            Describe = a => DescribeLiShuwenD(a, null),
+            DescribeWithUnit = DescribeLiShuwenD,
+        };
+
+        static string DescribeLiShuwenD(Ability a, Unit u) => a is Core.LiShuwenD d
+            ? $"Пассивная способность: если Ли Шувэнь стоит неподвижно {d.StandDelay:0.##} с, входит в состояние медитации и восстанавливает {d.HealPerSecond:0} HP/с."
             : null;
 
         // attack_3 clip (fbx frames 920..961, 30 fps, 1.367s):
@@ -114,6 +146,25 @@ namespace Fbt.View
               $"(интервал {r.StrikeInterval:0.##} с), после чего телепорт на противоположную сторону и ещё {r.StrikesPerPhase} удара, " +
               $"LVL {r.EffectiveCombatLevel(u)}: каждый удар наносит {r.StrikeDamageMultiplier:0.##} × ЛОВ{Dmg(u, r.StrikeDamageMultiplier)} урона " +
               $"и отбрасывает на {r.StrikeKnockbackDistance:0}."
+            : null;
+
+        // sp clip (fbx frames 1260..1314, 30 fps, 1.800s): 0..0.60s drops into low Bajiquan guard, 0.60..1.40s holds guard, 1.40..1.80s recovers.
+        static readonly AbilityVisual LiShuwenF = new AbilityVisual
+        {
+            Title = "Ответный поток",
+            Clip = "sp",
+            Rate = 1.80f,
+            Tail = 0f,
+            PlayOutRate = -1f,
+            Describe = a => DescribeLiShuwenF(a, null),
+            DescribeWithUnit = DescribeLiShuwenF,
+        };
+
+        static string DescribeLiShuwenF(Ability a, Unit u) => a is Core.LiShuwenF f
+            ? $"Контрстойка на {f.StanceDuration:0.##} с. При получении вражеского урона гасит удар, телепортируется за спину атакующему " +
+              $"и через {f.StrikeDelay:0.##} с наносит удар LVL {f.EffectiveCombatLevel(u)} на {f.StrikeDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.StrikeDamageMultiplier)} " +
+              $"маг. урона, замораживая цель на {f.BurstDelay:0.##} с. Затем отталкивает цель ({f.BurstDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.BurstDamageMultiplier)}) " +
+              $"и выпускает перед собой чёрное торнадо на {f.TornadoDuration:0.##} с, толкающее всех врагов ({f.TornadoDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.TornadoDamageMultiplier)})."
             : null;
     }
 }

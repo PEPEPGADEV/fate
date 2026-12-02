@@ -379,13 +379,13 @@ namespace Fbt.Core.Tests
                         $"Interval before strike {i} should match KV");
             }
 
-            // Phase 1 pushes enemy -3*45u along -X; Phase 2 pushes enemy back +3*45u along +X.
+            // Phase 1 pushes enemy -3*knockback along -X; Phase 2 pushes enemy back +3*knockback along +X.
             Assert.AreEqual(180f - 3f * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 5f,
-                "Phase 1 should knock enemy back by 3 x 45u");
+                "Phase 1 should knock enemy back by 3 x strike knockback");
 
             for (int i = 0; i < TestTime.Ticks(0.3f) && enemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(enemy.Knockback);
-            Assert.AreEqual(180f, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x 45u");
+            Assert.AreEqual(180f, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x strike knockback");
 
             float expectedTotal = 6f * li.Agility * r.StrikeDamageMultiplier * (1f - enemy.MagicResistance);
             Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-1f);
@@ -603,6 +603,177 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(ikki.Dash, "Ikki Book E should automatically cast once within 800u");
             Assert.IsFalse(IkkiR.Of(ikki).Open);
             Assert.IsFalse(ikki.HasPendingCast);
+        }
+
+        [Test]
+        public void D_Meditation_Heals50PerSecondWhileStandingStill_AndBreaksOnActionOrBreak()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Proto);
+
+            var slots = Loadouts.Slots(Loadouts.LiShuwen);
+            var d = LiShuwenD.Of(li);
+            Assert.IsNotNull(d);
+            Assert.AreSame(d, li.Abilities[slots[4]], "D slot must hold LiShuwenD passive");
+            Assert.IsTrue(d.IsPassive);
+            Assert.AreEqual(0.5f, d.StandDelay, 1e-4f);
+            Assert.AreEqual(50f, d.HealPerSecond, 1e-4f);
+
+            // Damage Li Shuwen so healing is observable.
+            li.Health = 1000f;
+
+            // Before StandDelay (0.5s): not meditating yet, no heal.
+            for (int i = 0; i < TestTime.Ticks(0.4f); i++) sim.Step();
+            Assert.IsFalse(d.IsMeditating);
+            Assert.AreEqual(1000f, li.Health, 1e-3f);
+
+            // Cross 0.5s standstill -> enters Meditation and heals 50 HP/s.
+            for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
+            Assert.IsTrue(d.IsMeditating, "Should enter Meditation after standing still for 0.5s");
+
+            float hpAtStart = li.Health;
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
+            Assert.AreEqual(hpAtStart + 50f, li.Health, 2f, "Meditation should restore ~50 HP per second");
+
+            // Snapshot round-trip preserves Meditation state.
+            var mirror = new Simulation();
+            RoundTrip(sim, mirror);
+            var mD = LiShuwenD.Of(mirror.GetUnit(li.Id));
+            Assert.IsTrue(mD.IsMeditating);
+            Assert.AreEqual(d.StillTime, mD.StillTime, 1e-4f);
+
+            // Issuing Move breaks Meditation immediately and stops healing.
+            Assert.IsTrue(sim.Apply(li, Order.Move(new Vector2(200f, 0f))));
+            sim.Step();
+            Assert.IsFalse(d.IsMeditating, "Moving must immediately cancel Meditation");
+            float hpWhileMoving = li.Health;
+            for (int i = 0; i < TestTime.Ticks(0.3f); i++) sim.Step();
+            Assert.AreEqual(hpWhileMoving, li.Health, 1e-3f);
+
+            // Stop and stand still again -> re-enters Meditation.
+            Assert.IsTrue(sim.Apply(li, Order.Stop()));
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++) sim.Step();
+            Assert.IsTrue(d.IsMeditating);
+
+            // Passive break (Kiritsugu Origin Bullet) disables Meditation immediately.
+            sim.ApplyModifier<KiritsuguBulletModifier>(li, enemy, 1.0f);
+            sim.Step();
+            Assert.IsFalse(d.IsMeditating, "Passive break must cancel Meditation");
+            float hpWhileBroken = li.Health;
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++) sim.Step();
+            Assert.IsFalse(d.IsMeditating);
+            Assert.AreEqual(hpWhileBroken, li.Health, 1e-3f);
+
+            // Clamps at MaxHealth when meditating near full HP.
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
+            li.Health = li.MaxHealth - 10f;
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++) sim.Step();
+            Assert.AreEqual(li.MaxHealth, li.Health, 1e-3f);
+        }
+
+        [Test]
+        public void Q_HitOpens3sRecast_Backdashes300KeepingFacing_ThenTeleportsToEnemy()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f, Loadouts.Proto);
+            var q = LiShuwenQ.Of(li);
+            var q2 = LiShuwenQRecast.Of(li);
+            Assert.IsNotNull(q);
+            Assert.IsNotNull(q2);
+            Assert.AreSame(q2, q.Recast);
+            Assert.AreEqual(3.0f, q.RecastWindow, 1e-4f);
+            Assert.AreEqual(300f, q2.BackdashDistance, 1e-3f);
+
+            // Cast Q through enemy along +X.
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.5f) && (li.Casting != null || li.Dash != null); i++) sim.Step();
+
+            Assert.IsTrue(q.RecastOpen, "Q hit must open 3s recast window");
+            Assert.AreEqual(enemy.Id, q.RecastTargetId);
+            Assert.AreSame(q2, sim.ActiveForm(li, 0), "Q slot must swap to LiShuwenQRecast while window is open");
+            Assert.Greater(q2.ActiveWindowFraction(sim, li, out float rem), 0.8f);
+            Assert.Greater(rem, 2.5f);
+
+            // Snapshot round-trip preserves recast window & target.
+            var mirror = new Simulation();
+            RoundTrip(sim, mirror);
+            var mQ = LiShuwenQ.Of(mirror.GetUnit(li.Id));
+            Assert.IsTrue(mQ.RecastOpen);
+            Assert.AreEqual(enemy.Id, mQ.RecastTargetId);
+
+            // Move enemy away, then cast Q2 -> K-BW-style 300u backdash keeping facing (+X), then teleport to enemy.
+            enemy.Position = new Vector2(200f, 600f);
+            float startX = li.Position.X;
+            Assert.Greater(li.Facing.X, 0.99f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, Vector2.Zero)));
+            Assert.IsFalse(q.RecastOpen, "Using Q2 must consume recast window");
+            Assert.IsNotNull(li.Dash);
+            Assert.AreSame(q2, li.Abilities[li.Dash.AbilityIndex]);
+
+            // Mid-backdash: moving backwards (-X) while keeping facing (+X).
+            sim.Step();
+            sim.Step();
+            Assert.IsNotNull(li.Dash);
+            Assert.Less(li.Position.X, startX - 50f, "Backdash must move backwards opposite to facing");
+            Assert.Greater(li.Facing.X, 0.99f, "Backdash must keep Li Shuwen's facing");
+            Assert.AreEqual(0, q2.TeleportSeq);
+
+            // Snapshot round-trip mid-backdash preserves PendingTargetId.
+            RoundTrip(sim, mirror);
+            Assert.AreEqual(enemy.Id, LiShuwenQRecast.Of(mirror.GetUnit(li.Id)).PendingTargetId);
+
+            // Finish backdash (~0.10s) -> teleports right in front of enemy (~100u) facing them and strikes with stun.
+            float hpBeforeQ2 = enemy.Health;
+            for (int i = 0; i < TestTime.Ticks(0.25f) && li.Dash != null; i++) sim.Step();
+            Assert.IsNull(li.Dash);
+            Assert.AreEqual(1, q2.TeleportSeq);
+            Assert.AreEqual(1, q2.HitSeq, "Q2 arrival must land strike");
+            Assert.AreEqual(enemy.Id, q2.LastHitTargetId);
+            Assert.Less(enemy.Health, hpBeforeQ2, "Q2 arrival strike must deal magical damage");
+            Assert.IsTrue(enemy.IsStunned, "Q2 arrival strike must stun the target");
+            Assert.AreEqual(100f, Vector2.Distance(li.Position, enemy.Position), 15f, "Should teleport ~100u from marked enemy");
+            var toEnemy = Vector2.Normalize(enemy.Position - li.Position);
+            Assert.Greater(Vector2.Dot(li.Facing, toEnemy), 0.95f, "Must face the enemy upon teleport arrival");
+            Assert.AreSame(q, sim.ActiveForm(li, 0));
+
+            RoundTrip(sim, mirror);
+            var mQ2 = LiShuwenQRecast.Of(mirror.GetUnit(li.Id));
+            Assert.AreEqual(1, mQ2.TeleportSeq);
+            Assert.AreEqual(1, mQ2.HitSeq);
+            Assert.AreEqual(enemy.Id, mQ2.LastHitTargetId);
+
+            // Stun during backdash cancels the teleport.
+            var sim2 = new Simulation();
+            var li2 = SpawnLiShuwen(sim2, 0, 0f, 0f);
+            var en2 = sim2.Spawn(1, new Vector2(350f, 0f), 2000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim2.Apply(li2, Order.Cast(0, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.5f) && (li2.Casting != null || li2.Dash != null); i++) sim2.Step();
+            en2.Position = new Vector2(0f, 900f);
+            Assert.IsTrue(sim2.Apply(li2, Order.Cast(0, Vector2.Zero)));
+            sim2.Step();
+            sim2.ApplyModifier<StunModifier>(li2, en2, 0.5f);
+            for (int i = 0; i < TestTime.Ticks(0.3f); i++) sim2.Step();
+            Assert.AreEqual(0, LiShuwenQRecast.Of(li2).TeleportSeq, "Stun during backdash must cancel teleport");
+            Assert.Greater(Vector2.Distance(li2.Position, en2.Position), 500f);
+
+            // Miss Q does not open recast; hitting Q and waiting > 3s expires recast.
+            var sim3 = new Simulation();
+            var li3 = SpawnLiShuwen(sim3, 0, 0f, 0f);
+            var en3 = sim3.Spawn(1, new Vector2(0f, 900f), 2000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim3.Apply(li3, Order.Cast(0, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++) sim3.Step();
+            Assert.IsFalse(LiShuwenQ.Of(li3).RecastOpen, "Missing Q must not open recast");
+
+            en3.Position = new Vector2(li3.Position.X + 300f, 0f);
+            for (int i = 0; i < TestTime.Ticks(6.0f); i++) sim3.Step();
+            Assert.IsTrue(sim3.Apply(li3, Order.Cast(0, en3.Position)));
+            for (int i = 0; i < TestTime.Ticks(1.5f) && (li3.Casting != null || li3.Dash != null); i++) sim3.Step();
+            Assert.IsTrue(LiShuwenQ.Of(li3).RecastOpen);
+            for (int i = 0; i < TestTime.Ticks(3.1f); i++) sim3.Step();
+            Assert.IsFalse(LiShuwenQ.Of(li3).RecastOpen, "Q recast must expire after 3s");
         }
 
         static void RoundTrip(Simulation src, Simulation dst)

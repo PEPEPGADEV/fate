@@ -107,7 +107,7 @@ namespace Fbt.View
             slot.AltPip.EnableInClassList("alt-cooling", alt != null && !alt.IsReady);
 
             if (slot.Keycap != null)
-                slot.Keycap.style.display = isInspecting || passive ? DisplayStyle.None : DisplayStyle.Flex;
+                slot.Keycap.style.display = IsReadOnlyInspect || passive ? DisplayStyle.None : DisplayStyle.Flex;
 
             slot.Root.EnableInClassList("passive", passive);
             slot.Root.EnableInClassList("recast", recast && !toggled);
@@ -116,8 +116,8 @@ namespace Fbt.View
             slot.Root.EnableInClassList("cooling", remaining > 0f);
             slot.Root.EnableInClassList("spent", spent);
             slot.Root.EnableInClassList("locked", !usable && remaining <= 0f && !spent);
-            slot.Root.EnableInClassList("armed", !isInspecting && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
-            slot.Root.EnableInClassList("rejected", !isInspecting && now < slot.RejectUntil);
+            slot.Root.EnableInClassList("armed", !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
+            slot.Root.EnableInClassList("rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
         }
 
         void UpdateComboBanner(Slot slot, float now)
@@ -166,14 +166,14 @@ namespace Fbt.View
             float castFrac = casting ? ability.CastFraction(unit) : -1f;
             comboProgress?.SetProgress(cdFrac, castFrac, activeWin);
             if (comboKeycap != null)
-                comboKeycap.style.display = isInspecting ? DisplayStyle.None : DisplayStyle.Flex;
+                comboKeycap.style.display = IsReadOnlyInspect ? DisplayStyle.None : DisplayStyle.Flex;
 
             bool ready = !inspectedFogged && rem <= 0f && !active && unit.IsAlive && canCastNow;
             bool cooling = inspectedFogged || rem > 0f || lockedByRelic || (!active && !casting && !canCastNow);
             comboBanner.EnableInClassList("ready", ready);
             comboBanner.EnableInClassList("cooling", cooling);
             comboBanner.EnableInClassList("active", active || casting);
-            comboBanner.EnableInClassList("rejected", now < slot.RejectUntil);
+            comboBanner.EnableInClassList("rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
             comboCol?.EnableInClassList("cooling", cooling);
             comboCol?.EnableInClassList("active", active || casting);
 
@@ -278,7 +278,7 @@ namespace Fbt.View
 
                 slot.Root.RegisterCallback<PointerDownEvent>(e =>
                 {
-                    if (e.button != 0 || isInspecting) return;
+                    if (e.button != 0 || IsReadOnlyInspect) return;
                     e.StopPropagation();
                     if (unit != null && slot.AbilityIndex < unit.Abilities.Count
                         && unit.Abilities[slot.AbilityIndex] is MasterProvisionPassive prov
@@ -292,7 +292,7 @@ namespace Fbt.View
                 });
                 slot.Root.RegisterCallback<PointerEnterEvent>(_ =>
                 {
-                    if (!isInspecting && playerInput != null) playerInput.HoveredSlot = slot.SlotIndex;
+                    if (!IsReadOnlyInspect && playerInput != null) playerInput.HoveredSlot = slot.SlotIndex;
                     OpenSlotTooltip(slot, slot.Root);
                 });
                 slot.Root.RegisterCallback<PointerLeaveEvent>(_ =>

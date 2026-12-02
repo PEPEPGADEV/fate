@@ -538,8 +538,10 @@ namespace Fbt.View
             else if (e.button == 1)
             {
                 e.StopPropagation();
-                bool forMaster = playerInput != null && playerInput.ControllingMaster;
-                if (net != null) net.QueueOrder(Order.Move(simPos).WithMaster(forMaster));
+                if (playerInput != null)
+                    playerInput.QueueCommandOrder(Order.Move(simPos).WithMaster(playerInput.IsCommandingMaster));
+                else if (net != null)
+                    net.QueueOrder(Order.Move(simPos));
                 onMoveOrder?.Invoke(simPos);
             }
         }

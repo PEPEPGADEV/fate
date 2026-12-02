@@ -462,6 +462,8 @@ static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
 const float AutoHealDelay = 2f
 const float ComboResetDelay = 2f
 float ComboDps { get; }
+bool IsDummyHero(Simulation sim, Unit unit)
+bool IsInfiniteHpTarget(Simulation sim, Unit unit)
 void ResetCombo()
 ```
 
@@ -550,7 +552,7 @@ bool Wtf { get; set; }
 void Disconnect()
 bool IsUnitDisconnected(int unitId)
 bool Join(string address = "localhost")
-void QueueOrder(Order order, bool continuous = false)
+void QueueOrder(Order order, bool continuous = false, int commandUnitId = -1)
 void RequestBlackMarketBid(int lotIndex, int amount)
 void RequestBuyRelic()
 void RequestBuyShopItem(ItemId item)
@@ -871,6 +873,7 @@ bool ControllingMaster { get; }
 int InspectedUnitId { get; }
 bool IsAttackArmed { get; }
 void InspectUnit(int unitId)
+void QueueCommandOrder(Order order, bool continuous = false)
 void SetControllingMaster(bool value)
 void ToggleMasterControl()
 bool TryClearInspect()

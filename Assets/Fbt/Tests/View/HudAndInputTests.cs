@@ -262,7 +262,7 @@ namespace Fbt.View.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references in code).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Lobby.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Drawer.cs", "MatchMenu.Lobby.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = CodeComments.Replace(File.ReadAllText(Path.Combine(viewDir, file)), string.Empty);
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
@@ -1088,6 +1088,90 @@ namespace Fbt.View.Tests
                 "local host overhead bar must read authoritative post-hit HP immediately");
             Assert.AreEqual(DisplayStyle.Flex, barRoot.Q(className: "world-stun-track")?.style.display.value,
                 "local host overhead stun bar must appear immediately on authoritative tick");
+        }
+
+        [Test]
+        public void SoloTestLobby_EnemyCommandHudInfiniteHpBarAndOptimizedF10Drawer()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var sim = new Simulation(isAuthority: true);
+            var own = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            sim.SpawnMaster(own, Loadouts.Kiritsugu);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            sim.SpawnMaster(enemy, Loadouts.Rin);
+            enemy.Gold = 5000;
+            sim.Dummy.Enabled = true;
+            sim.Dummy.InfiniteHp = true;
+            sim.Dummy.ControlledUnitId = own.Id;
+
+            var panel = new HeroPanel(root);
+
+            // 1. Read-only enemy inspection hides keycaps and economy chrome.
+            panel.Update(sim, own, enemy, inspecting: true, inspectedVisible: true, canCommandInspected: false);
+            var abilities = root.Q(className: "abilities");
+            Assert.Greater(abilities.childCount, 0);
+            Assert.AreEqual("ВР", root.Q<Label>("portrait-badge")?.text);
+            Assert.AreEqual(DisplayStyle.None, abilities[0].Q<Label>(className: "keycap")?.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, root.Q<Label>("gold-label")?.style.display.value);
+            Assert.IsTrue(root.Q<Label>("health")?.text.Contains("∞"), "Infinite-HP dummy HUD health label should display ∞");
+
+            // 2. Solo-test controllable enemy selection keeps enemy badge while restoring keycaps, gold/shop, and enemy master card.
+            panel.Update(sim, own, enemy, inspecting: true, inspectedVisible: true, canCommandInspected: true);
+            Assert.AreEqual("ВР", root.Q<Label>("portrait-badge")?.text);
+            Assert.AreEqual(DisplayStyle.Flex, abilities[0].Q<Label>(className: "keycap")?.style.display.value,
+                "Commandable enemy hero must show ability keycaps");
+            Assert.AreEqual(DisplayStyle.Flex, root.Q<Label>("gold-label")?.style.display.value,
+                "Commandable enemy hero must show gold and economy controls");
+            Assert.AreEqual(HeroVisual.For(Loadouts.Rin).ShortName.ToUpperInvariant(), root.Q<Label>("master-card-name")?.text,
+                "Commandable enemy hero must display its own paired Master card");
+
+            // 3. UnitBars renders ∞ suffix on infinite-HP training dummy.
+            var barContainer = new VisualElement();
+            var bars = new UnitBars(barContainer);
+            bars.SyncUnitBar(0, sim, sim, own, own, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            Assert.AreEqual("2000 ∞", barContainer[0].Q<Label>(className: "unit-bar-hp")?.text);
+            sim.Dummy.InfiniteHp = false;
+            bars.SyncUnitBar(0, sim, sim, own, own, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            Assert.AreEqual("2000", barContainer[0].Q<Label>(className: "unit-bar-hp")?.text);
+
+            // 4. Optimized F10 drawer has 3 tabs, pinned header/quick-bar/footer, and hides defense sub-dropdowns when defense is None.
+            Assert.IsNotNull(root.Q<Button>("drawer-tab-heroes"));
+            Assert.IsNotNull(root.Q<Button>("drawer-tab-dummy"));
+            Assert.IsNotNull(root.Q<Button>("drawer-tab-match"));
+            var paneHeroes = root.Q("drawer-pane-heroes");
+            var paneDummy = root.Q("drawer-pane-dummy");
+            var paneMatch = root.Q("drawer-pane-match");
+            Assert.IsNotNull(paneHeroes);
+            Assert.IsNotNull(paneDummy);
+            Assert.IsNotNull(paneMatch);
+            Assert.IsNotNull(root.Q("drawer-scroll"));
+            Assert.IsNotNull(root.Q("drawer-footer"));
+            Assert.IsNotNull(root.Q<Label>("drawer-active-target"));
+
+            var matchMenu = new MatchMenu(root, net: null, views: null, openSettings: null, playerInput: null);
+            Assert.AreEqual(DisplayStyle.Flex, paneHeroes.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, paneDummy.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, paneMatch.style.display.value);
+
+            var selectTab = typeof(MatchMenu).GetMethod("SelectDrawerTab", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(selectTab);
+            selectTab.Invoke(matchMenu, new object[] { 1 });
+            Assert.AreEqual(DisplayStyle.None, paneHeroes.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, paneDummy.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, paneMatch.style.display.value);
+
+            var defDetails = typeof(MatchMenu).GetField("dummyDefenseDetails", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(matchMenu) as VisualElement;
+            Assert.IsNotNull(defDetails);
+            Assert.AreEqual(DisplayStyle.None, defDetails.style.display.value, "Defense level/sector dropdowns must stay hidden when DefenseMode is None");
+            var infToggle = typeof(MatchMenu).GetField("dummyInfiniteHpToggle", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(matchMenu) as Toggle;
+            Assert.IsNotNull(infToggle);
+            Assert.IsTrue(infToggle.value, "Infinite HP toggle should default to true");
+
+            selectTab.Invoke(matchMenu, new object[] { 2 });
+            Assert.AreEqual(DisplayStyle.Flex, paneMatch.style.display.value);
         }
     }
 }

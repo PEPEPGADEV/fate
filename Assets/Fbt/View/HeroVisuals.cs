@@ -252,7 +252,6 @@ namespace Fbt.View
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
                 AbilityVisual.LiShuwenQDashEffect,
-                AbilityVisual.LiShuwenHitEffect,
                 AbilityVisual.LiShuwenEDashDustEffect,
                 AbilityVisual.LiShuwenEDashBurstEffect,
                 AbilityVisual.LiShuwenEHitNituEffect,
@@ -261,6 +260,8 @@ namespace Fbt.View
                 AbilityVisual.LiShuwenEWallRingEffect,
                 AbilityVisual.LiShuwenEWallStompEffect,
                 AbilityVisual.LiShuwenEKnockbackTrailEffect,
+                AbilityVisual.LiShuwenFTornadoEffect,
+                AbilityVisual.LiShuwenFEmoteEffect,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };

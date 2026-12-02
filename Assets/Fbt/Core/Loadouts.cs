@@ -61,8 +61,8 @@ namespace Fbt.Core
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
         // Q(0), W(2), E(3), R(6), D(5), F(8), T(-1), G(9); hidden recasts at 1, 4, 7.
         static readonly int[] VespaSlots = { 0, 2, 3, 6, 5, 8, -1, 9 };
-        // Q(0), W(1), E(2), R(3); remaining slots empty while Li Shuwen's kit is built out.
-        static readonly int[] LiShuwenSlots = { 0, 1, 2, 3, -1, -1, -1, -1 };
+        // Q(0), W(1), E(2), R(3), D(5), F(4); hidden Q recast at 6.
+        static readonly int[] LiShuwenSlots = { 0, 1, 2, 3, 5, 4, -1, -1 };
         // Q W E [skip R] D F + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
@@ -157,10 +157,15 @@ namespace Fbt.Core
                     unit.AddAbility(VespaCombo.FromData());
                     return;
                 case LiShuwen:
-                    unit.AddAbility(LiShuwenQ.FromData());
+                    var lq = unit.AddAbility(LiShuwenQ.FromData());
                     unit.AddAbility(LiShuwenW.FromData());
                     unit.AddAbility(LiShuwenE.FromData());
                     unit.AddAbility(LiShuwenR.FromData());
+                    unit.AddAbility(LiShuwenF.FromData());
+                    unit.AddAbility(LiShuwenD.FromData());
+                    lq.Recast = unit.AddAbility(LiShuwenQRecast.FromData());
+                    lq.Recast.Primary = lq;
+                    lq.Recast.CastFrom = lq;
                     return;
                 case Kiritsugu:
                 case Rin:

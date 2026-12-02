@@ -22,6 +22,7 @@ namespace Fbt.Core
         public float DefenseAngle { get; set; } = 180f;
         public bool AutoFace { get; set; } = true;
         public bool AutoHeal { get; set; } = true;
+        public bool InfiniteHp { get; set; } = true;
 
         public int ComboHits { get; internal set; }
         public float ComboDamage { get; internal set; }
@@ -47,6 +48,17 @@ namespace Fbt.Core
             var controlled = sim.GetUnit(ControlledUnitId);
             return controlled?.Kind == UnitKind.Master ? sim.GetHero(controlled) : controlled;
         }
+
+        public bool IsDummyHero(Simulation sim, Unit unit)
+        {
+            if (!Enabled || sim == null || unit == null || unit.Kind != UnitKind.Hero) return false;
+            var playerHero = ResolvePlayerHero(sim);
+            if (playerHero == null) return false;
+            return unit.Id != playerHero.Id && unit.Team != playerHero.Team;
+        }
+
+        public bool IsInfiniteHpTarget(Simulation sim, Unit unit) =>
+            InfiniteHp && IsDummyHero(sim, unit);
 
         internal void RecordHit(Simulation sim, Unit attackerHero, Unit target, float dealt)
         {
@@ -124,7 +136,7 @@ namespace Fbt.Core
                 if (!u.IsAlive || u.Kind != UnitKind.Hero || u.Id == playerHero.Id || u.Team == playerHero.Team)
                     continue;
 
-                if (AutoFace && Simulation.CanUnitAct(u))
+                if (AutoFace && Simulation.CanUnitAct(u) && !u.MoveTarget.HasValue)
                     Simulation.Face(u, playerHero.Position - u.Position, instant: false);
 
                 if (DefenseMode != DummyDefenseMode.None && !u.IsStunned)
@@ -170,6 +182,7 @@ namespace Fbt.Core
             byte flags = 0;
             if (AutoFace) flags |= 1 << 0;
             if (AutoHeal) flags |= 1 << 1;
+            if (InfiniteHp) flags |= 1 << 2;
             w.Write(flags);
             w.Write(ComboHits);
             w.Write(ComboDamage);
@@ -190,6 +203,7 @@ namespace Fbt.Core
                 DefenseAngle = 180f;
                 AutoFace = true;
                 AutoHeal = true;
+                InfiniteHp = true;
                 ResetCombo();
                 return;
             }
@@ -224,6 +238,7 @@ namespace Fbt.Core
             DefenseAngle = angle;
             AutoFace = (flags & (1 << 0)) != 0;
             AutoHeal = (flags & (1 << 1)) != 0;
+            InfiniteHp = (flags & (1 << 2)) != 0;
             ComboHits = hits;
             ComboDamage = dmg;
             LastHitDamage = lastHit;

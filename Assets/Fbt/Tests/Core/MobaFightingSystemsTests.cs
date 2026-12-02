@@ -604,5 +604,67 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, sim.Dummy.ComboDamage, 0.001f);
             Assert.AreEqual(0f, sim.Dummy.ComboDuration, 0.001f);
         }
+
+        [Test]
+        public void InfiniteHpTrainingDummy_SurvivesLethalDamageTracksFullDamageYieldsAutoFaceToMoveAndSnapshots()
+        {
+            var s0 = new Vector2(-1000f, 0f);
+            var s1 = new Vector2(1000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 2000f);
+            var (dummy, _) = SpawnPair(1, s0 + new Vector2(400f, 0f), Loadouts.Zenitsu, Loadouts.Rin, maxHp: 2000f);
+
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 0f);
+            sim.Rounds.NoTimeLimit = true;
+            sim.Dummy.Enabled = true;
+            sim.Dummy.ControlledUnitId = ikki.Id;
+
+            Assert.IsTrue(sim.Dummy.InfiniteHp, "TrainingDummyState.InfiniteHp must default to true");
+            Assert.IsTrue(sim.Dummy.IsInfiniteHpTarget(sim, dummy));
+            Assert.IsFalse(sim.Dummy.IsInfiniteHpTarget(sim, ikki), "Player's own hero must never receive dummy infinite HP");
+
+            // Lethal overkill clamps HP to 1 without killing or starting round defeat countdown, while recording full damage.
+            float dealt1 = sim.ApplyDamage(ikki, dummy, 5000f);
+            Assert.AreEqual(5000f, dealt1, 0.01f);
+            Assert.IsTrue(dummy.IsAlive);
+            Assert.AreEqual(1f, dummy.Health, 0.01f);
+            Assert.Less(sim.Rounds.DefeatRemaining1, 0f, "Infinite-HP dummy must not trigger round defeat countdown");
+            Assert.AreEqual(1, sim.Dummy.ComboHits);
+            Assert.AreEqual(5000f, sim.Dummy.ComboDamage, 0.01f);
+            Assert.AreEqual(5000f, sim.Dummy.LastHitDamage, 0.01f);
+
+            // Second hit while clamped at 1 HP still records full damage.
+            float dealt2 = sim.ApplyDamage(ikki, dummy, 750f);
+            Assert.AreEqual(750f, dealt2, 0.01f);
+            Assert.AreEqual(1f, dummy.Health, 0.01f);
+            Assert.AreEqual(2, sim.Dummy.ComboHits);
+            Assert.AreEqual(5750f, sim.Dummy.ComboDamage, 0.01f);
+            Assert.AreEqual(750f, sim.Dummy.LastHitDamage, 0.01f);
+
+            // While moving via direct order, AutoFace must not fight the dummy's travel facing; once stopped, AutoFace resumes.
+            Assert.IsTrue(sim.Apply(dummy, Order.Move(dummy.Position + new Vector2(800f, 0f))));
+            Run(0.35);
+            Assert.Greater(dummy.Facing.X, 0.9f, "AutoFace must yield while dummy has an active MoveTarget");
+            Assert.IsTrue(sim.Apply(dummy, Order.Stop()));
+            Run(0.4);
+            Assert.Less(dummy.Facing.X, -0.9f, "AutoFace must resume facing player once dummy stops moving");
+
+            // Round-trip InfiniteHp=true and InfiniteHp=false in snapshots.
+            var snapTrue = Snapshot(sim);
+            var mirrorTrue = new Simulation(isAuthority: false);
+            Restore(mirrorTrue, snapTrue);
+            CollectionAssert.AreEqual(snapTrue, Snapshot(mirrorTrue));
+            Assert.IsTrue(mirrorTrue.Dummy.InfiniteHp);
+
+            sim.Dummy.InfiniteHp = false;
+            var snapFalse = Snapshot(sim);
+            var mirrorFalse = new Simulation(isAuthority: false);
+            Restore(mirrorFalse, snapFalse);
+            CollectionAssert.AreEqual(snapFalse, Snapshot(mirrorFalse));
+            Assert.IsFalse(mirrorFalse.Dummy.InfiniteHp);
+
+            // Disabling InfiniteHp restores normal lethal kills.
+            sim.ApplyDamage(ikki, dummy, 5000f);
+            Assert.IsFalse(dummy.IsAlive);
+        }
     }
 }

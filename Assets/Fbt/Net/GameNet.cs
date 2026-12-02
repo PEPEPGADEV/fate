@@ -304,6 +304,7 @@ namespace Fbt.Net
             CurrentLobbyPhase = LobbyPhase.PreMatch;
             DraftRemaining = 0f;
             StopActiveNetwork();
+            ResetSoloTestSelection();
             PreviewSpeed = 1f;
             ShowHitboxes = false;
         }
@@ -336,7 +337,10 @@ namespace Fbt.Net
         public event Action ClientTicked;
         public event Action SnapshotApplied;
 
-        public void QueueOrder(Order order, bool continuous = false) => queuedOrders.Enqueue(order, continuous);
+        public void QueueOrder(Order order, bool continuous = false, int commandUnitId = -1)
+        {
+            if (!TryQueueSoloUnitOrder(order, continuous, commandUnitId)) queuedOrders.Enqueue(order, continuous);
+        }
 
         void Awake()
         {
@@ -413,18 +417,19 @@ namespace Fbt.Net
             if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
             var player = players.Find(p => p.Connection == conn);
             if (player?.Unit == null) return;
+            var actionUnit = CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
             bool changed = (MatchActionKind)msg.Kind switch
             {
-                MatchActionKind.BuyRelic => server.BuyHeroRelic(player.Unit),
+                MatchActionKind.BuyRelic => server.BuyHeroRelic(actionUnit),
                 MatchActionKind.BuyShopItem => msg.Arg0 >= 1 && msg.Arg0 <= (int)ItemCatalog.MaxItemId
-                    && server.BuyShopItem(player.Unit, (ItemId)msg.Arg0),
-                MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(player.Unit, msg.Arg0, msg.Arg1),
-                MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(player.Unit, msg.Arg0),
-                MatchActionKind.UnlockTalent => server.UnlockTalent(player.Unit, msg.Arg0),
-                MatchActionKind.TransferStash => server.TransferStashToInventory(player.Unit),
-                MatchActionKind.SwapItemSlots => server.SwapItemSlots(player.Unit, msg.Arg0, msg.Arg1),
-                MatchActionKind.SellItem => server.SellItem(player.Unit, msg.Arg0),
-                MatchActionKind.DiscardItem => server.DiscardItem(player.Unit, msg.Arg0),
+                    && server.BuyShopItem(actionUnit, (ItemId)msg.Arg0),
+                MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(actionUnit, msg.Arg0, msg.Arg1),
+                MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(actionUnit, msg.Arg0),
+                MatchActionKind.UnlockTalent => server.UnlockTalent(actionUnit, msg.Arg0),
+                MatchActionKind.TransferStash => server.TransferStashToInventory(actionUnit),
+                MatchActionKind.SwapItemSlots => server.SwapItemSlots(actionUnit, msg.Arg0, msg.Arg1),
+                MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0),
+                MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, msg.Arg0),
                 _ => false,
             };
             if (changed)
@@ -451,6 +456,7 @@ namespace Fbt.Net
             server.StartMatch(s0, s1, geom?.zoneCenter ?? (s0 + s1) * 0.5f,
                 startRoundImmediately: false, buyTime: buyTime);
             server.Rounds.UniversalShop = CanPreview;
+            server.Rounds.NoTimeLimit = CanPreview;
         }
 
         Unit SpawnPlayerHero(int team, int teamSlot, string heroLoadout, string masterLoadout)
@@ -613,6 +619,7 @@ namespace Fbt.Net
             if (server.Paused || Client.OwnUnitId < 0 || clientMatchEpoch != serverMatchEpoch)
             {
                 queuedOrders.Clear();
+                soloUnitOrders.Clear();
                 return;
             }
             var local = FindLocalHostPlayer();
@@ -632,6 +639,7 @@ namespace Fbt.Net
                 for (int i = 0; i < players.Count; i++)
                     if (players[i].Connected)
                         players[i].Inputs.ApplyTick(server, players[i].Unit);
+                ApplySoloUnitOrders();
                 server.Step();
                 var local = FindLocalHostPlayer();
                 bool sendRemote = serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0 && HasRemoteAuthenticatedPlayer();

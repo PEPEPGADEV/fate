@@ -15,5 +15,5 @@ Unity port of the Dota 2 custom game `fate_balance_tendency` (Fate hero duels, s
 
 ## Tests & Workflow
 
-- Run EditMode tests (`Fbt.Core.Tests` and `Fbt.View.Tests`) from Unity Test Runner or via Unity MCP (`run_tests`, stop Play Mode first). Use `group_names` for fast targeted runs during edits and run both assemblies before finishing. `DocsFreshnessTests` checks backticked code identifiers and repo paths in `AGENTS.md`, `README.md`, `docs/`, and `.agents/`.
+- EditMode tests (`Fbt.Core.Tests` and `Fbt.View.Tests`) run from Unity Test Runner or via Unity MCP (`run_tests`, stop Play Mode first). New tests cover critical logic only (netcode/snapshot sync, prediction, core combat/nav invariants, complex Core state machines); run affected fixtures + `DocsFreshnessTests` (`group_names`) before finishing, and full `Fbt.Core.Tests` only on shared Core/netcode changes. `DocsFreshnessTests` checks backticked code identifiers and repo paths in `AGENTS.md`, `README.md`, `docs/`, and `.agents/`.
 - Work in feature branches (`feat/...`, `fix/...`) and merge into `main`. Avoid editing `Assets/Scenes/Fuyuki.unity` simultaneously (prefer C# map builders and layer prefabs), and update `docs/STATUS.md` when merging to `main`.

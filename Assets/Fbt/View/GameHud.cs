@@ -192,7 +192,7 @@ namespace Fbt.View
             {
                 hero?.HideTooltip();
                 settingsMenu.Show(true);
-            });
+            }, playerInput);
             if (bmThemeSource == null)
             {
                 bmThemeSource = gameObject.AddComponent<AudioSource>();
@@ -569,11 +569,13 @@ namespace Fbt.View
                 }
             }
             bool inspecting = inspected != null;
+            bool canCommandInspected = inspecting && playerInput != null && playerInput.CanCommandInspected;
             UpdateRoundHud(world, own);
             topBar?.Update(world, remote, own);
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
-                suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible);
+                suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
+                canCommandInspected: canCommandInspected);
             blackMarket?.Update(world, own);
             talentTree?.Update(world, own, lobbyHidden: menu?.LobbyShown == true);
             if (scoreboard != null)

@@ -421,44 +421,61 @@ Button:active { background-color: rgb(26, 30, 44); }
 
 /* Unified F10 Match / Sandbox Drawer */
 #menu { position: absolute; left: 0; top: 44px; bottom: 204px; width: 312px; align-items: flex-start; }
-#menu-panel { display: none; width: 286px; max-height: 100%; padding: 10px 12px 12px; background-color: rgba(18, 21, 28, 0.96); border-width: 1px; border-color: rgb(124, 101, 48); border-left-width: 0; border-top-width: 2px; border-top-color: rgb(245, 201, 92); border-top-right-radius: 6px; border-bottom-right-radius: 6px; color: rgb(244, 241, 234); font-size: 12px; }
+#menu-panel { display: none; width: 286px; max-height: 100%; flex-direction: column; padding: 8px 10px 8px; overflow: hidden; background-color: rgba(18, 21, 28, 0.96); border-width: 1px; border-color: rgb(124, 101, 48); border-left-width: 0; border-top-width: 2px; border-top-color: rgb(245, 201, 92); border-top-right-radius: 6px; border-bottom-right-radius: 6px; color: rgb(244, 241, 234); font-size: 12px; }
 #menu.expanded #menu-panel { display: flex; }
 #menu-button { position: absolute; left: 0; top: 28%; translate: 0 -50%; width: 24px; height: 80px; padding: 0; background-color: rgba(18, 21, 28, 0.94); border-color: rgb(124, 101, 48); border-left-width: 0; border-top-right-radius: 6px; border-bottom-right-radius: 6px; color: rgb(245, 201, 92); font-size: 20px; }
 #menu.expanded #menu-button { left: 286px; }
 #menu-button:hover, #menu-button:focus { background-color: rgb(51, 41, 15); border-color: rgb(255, 226, 143); color: rgb(255, 238, 180); }
 .drawer-heading { flex-direction: row; justify-content: space-between; align-items: center; }
-.drawer-title { color: rgb(208, 170, 78); font-size: 10px; -unity-font-style: bold; letter-spacing: 1.2px; margin-bottom: 5px; }
+.drawer-header { flex-shrink: 0; padding-bottom: 6px; }
+.drawer-title { color: rgb(208, 170, 78); font-size: 10px; -unity-font-style: bold; letter-spacing: 1.2px; margin-bottom: 4px; }
 .drawer-heading .drawer-title { margin-bottom: 0; }
-#menu-panel > .unity-scroll-view__content-container > .drawer-heading .drawer-title { font-size: 12px; color: rgb(255, 226, 143); }
+.drawer-main-title { font-size: 12px; color: rgb(255, 226, 143); }
 .drawer-key { font-size: 10px; color: rgb(255, 226, 143); padding: 2px 6px; background-color: rgb(11, 13, 18); border-width: 1px; border-color: rgb(138, 111, 44); border-radius: 3px; -unity-font-style: bold; }
-.drawer-section { border-top-width: 1px; border-top-color: rgb(43, 48, 60); margin-top: 8px; padding-top: 7px; }
-.drawer-hint { white-space: normal; color: rgb(167, 174, 189); font-size: 11px; margin-top: 4px; }
-#menu-panel Button { height: 28px; padding: 0 8px; background-color: rgb(35, 40, 56); border-color: rgb(58, 65, 82); color: rgb(244, 241, 234); font-size: 11px; }
+.drawer-quickbar { flex-shrink: 0; border-top-width: 1px; border-top-color: rgb(43, 48, 60); padding-top: 6px; margin-bottom: 6px; }
+.drawer-speed-label { margin-top: 2px; margin-bottom: 3px; }
+.drawer-preview { flex-direction: column; flex-shrink: 1; min-height: 0; }
+.drawer-tabs { flex-direction: row; flex-shrink: 0; margin: 0 -2px 6px -2px; padding-bottom: 5px; border-bottom-width: 1px; border-bottom-color: rgb(43, 48, 60); }
+#menu-panel .drawer-tab-btn { flex-basis: 0; flex-grow: 1; height: 24px; margin-left: 2px; margin-right: 2px; padding: 0 4px; font-size: 10px; -unity-font-style: bold; letter-spacing: 0.7px; background-color: rgb(22, 25, 34); border-color: rgb(43, 48, 60); color: rgb(167, 174, 189); border-radius: 4px; }
+#menu-panel .drawer-tab-btn:hover, #menu-panel .drawer-tab-btn:focus { background-color: rgb(33, 38, 52); border-color: rgb(138, 111, 44); color: rgb(244, 241, 234); }
+#menu-panel .drawer-tab-btn.active { background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
+.drawer-scroll { flex-shrink: 1; min-height: 0; }
+.drawer-pane { flex-direction: column; padding-right: 2px; }
+.drawer-target-badge { padding: 4px 8px; margin-bottom: 6px; border-radius: 4px; border-width: 1px; border-color: rgb(54, 128, 72); background-color: rgba(22, 51, 32, 0.78); color: rgb(170, 238, 180); font-size: 11px; -unity-font-style: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-target-badge.target-enemy { border-color: rgb(184, 67, 74); background-color: rgba(58, 20, 24, 0.82); color: rgb(255, 176, 172); }
+.drawer-section { border-top-width: 1px; border-top-color: rgb(43, 48, 60); margin-top: 6px; padding-top: 6px; }
+.drawer-section-first { border-top-width: 0; margin-top: 0; padding-top: 0; }
+.drawer-hint { white-space: normal; color: rgb(167, 174, 189); font-size: 11px; margin-top: 3px; }
+.drawer-footer { flex-shrink: 0; border-top-width: 1px; border-top-color: rgb(58, 65, 82); margin-top: 6px; padding-top: 6px; }
+.drawer-diag { margin-top: 0; margin-bottom: 5px; font-size: 10px; }
+.drawer-footer-actions { margin-bottom: 0; }
+#menu-panel Button { height: 26px; padding: 0 8px; background-color: rgb(35, 40, 56); border-color: rgb(58, 65, 82); color: rgb(244, 241, 234); font-size: 11px; }
 #menu-panel Button:hover, #menu-panel Button:focus { background-color: rgb(54, 60, 78); border-color: rgb(255, 226, 143); color: rgb(255, 246, 222); }
 #menu-panel Button.drawer-accent { background-color: rgb(51, 41, 15); border-color: rgb(245, 201, 92); color: rgb(255, 226, 143); }
-#menu-panel Button.drawer-restore { margin-top: 5px; background-color: rgb(22, 51, 32); border-color: rgb(54, 178, 74); color: rgb(95, 220, 112); }
+#menu-panel Button.drawer-restore { margin-top: 0; margin-bottom: 4px; background-color: rgb(22, 51, 32); border-color: rgb(54, 178, 74); color: rgb(95, 220, 112); }
 #menu-panel Button.drawer-restore:hover { background-color: rgb(30, 70, 44); border-color: rgb(185, 227, 188); }
-#menu-panel Button.drawer-danger { background-color: rgb(58, 20, 24); border-color: rgb(184, 67, 74); margin-top: 6px; color: rgb(255, 142, 136); }
+#menu-panel Button.drawer-danger { background-color: rgb(58, 20, 24); border-color: rgb(184, 67, 74); color: rgb(255, 142, 136); }
 #menu-panel Button.drawer-danger:hover, #menu-panel Button.drawer-danger:focus { background-color: rgb(92, 32, 36); border-color: rgb(232, 64, 75); }
 .drawer-btn-row { flex-direction: row; margin: 0 -2px 4px -2px; }
 #menu-panel .drawer-btn-row Button { flex-basis: 0; flex-grow: 1; margin-left: 2px; margin-right: 2px; padding: 0 4px; font-size: 10px; }
 .drawer-create { flex-direction: row; align-items: center; }
-#enemy-hero, #bm-lot-picker { margin: 0; min-width: 0; height: 28px; flex-basis: 0; flex-grow: 1; flex-shrink: 1; }
+#enemy-hero, #bm-lot-picker { margin: 0; min-width: 0; height: 26px; flex-basis: 0; flex-grow: 1; flex-shrink: 1; }
 #bm-lot-picker { margin-top: 4px; }
-#test-hero, #test-master { margin: 0 0 4px 0; min-width: 0; width: 100%; height: 28px; }
+#test-hero, #test-master, .drawer-dropdown { margin: 0 0 4px 0; min-width: 0; width: 100%; min-height: 26px; height: 26px; }
 #menu-panel #spawn-test-enemy { width: 68px; margin: 0 0 0 5px; flex-shrink: 0; }
 #menu-panel #bm-give-lot-btn { width: 64px; margin: 4px 0 0 5px; flex-shrink: 0; }
-#enemy-hero .unity-base-popup-field__input, #test-hero .unity-base-popup-field__input, #test-master .unity-base-popup-field__input, #bm-lot-picker .unity-base-popup-field__input { background-color: rgb(11, 13, 18); border-width: 1px; border-color: rgb(58, 65, 82); border-radius: 4px; padding: 0 8px; min-width: 0; flex-grow: 1; flex-shrink: 1; overflow: hidden; }
-#enemy-hero .unity-base-popup-field__text, #test-hero .unity-base-popup-field__text, #test-master .unity-base-popup-field__text, #bm-lot-picker .unity-base-popup-field__text { color: rgb(244, 241, 234); font-size: 11px; -unity-font-style: bold; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
-#enemy-hero .unity-base-popup-field__arrow, #test-hero .unity-base-popup-field__arrow, #test-master .unity-base-popup-field__arrow, #bm-lot-picker .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(245, 201, 92); flex-shrink: 0; }
-.test-heroes { max-height: 116px; }
+#enemy-hero .unity-base-popup-field__input, #test-hero .unity-base-popup-field__input, #test-master .unity-base-popup-field__input, #bm-lot-picker .unity-base-popup-field__input, .drawer-dropdown .unity-base-popup-field__input { height: 26px; background-color: rgb(11, 13, 18); border-width: 1px; border-color: rgb(58, 65, 82); border-radius: 4px; padding: 0 8px; min-width: 0; flex-grow: 1; flex-shrink: 1; overflow: hidden; }
+#enemy-hero .unity-base-popup-field__text, #test-hero .unity-base-popup-field__text, #test-master .unity-base-popup-field__text, #bm-lot-picker .unity-base-popup-field__text, .drawer-dropdown .unity-base-popup-field__text { color: rgb(244, 241, 234); font-size: 11px; -unity-font-style: bold; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+#enemy-hero .unity-base-popup-field__arrow, #test-hero .unity-base-popup-field__arrow, #test-master .unity-base-popup-field__arrow, #bm-lot-picker .unity-base-popup-field__arrow, .drawer-dropdown .unity-base-popup-field__arrow { width: 6px; height: 6px; margin-right: 4px; align-self: center; rotate: 45deg; background-image: none; border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(245, 201, 92); flex-shrink: 0; }
+.test-heroes { flex-direction: column; }
 #menu-panel .test-heroes Button { margin-bottom: 3px; -unity-text-align: middle-left; }
 #menu-panel .test-heroes Button.selected { background-color: rgb(29, 42, 34); border-color: rgb(95, 220, 112); color: rgb(185, 227, 188); }
-.speed-options { flex-direction: row; margin-top: 5px; }
-#speed-label { margin: 0; }
-#menu-panel .speed-options Button { flex-basis: 0; flex-grow: 1; height: 25px; margin-right: 3px; padding: 0; }
+#menu-panel .test-heroes Button.selected.enemy { background-color: rgb(58, 20, 24); border-color: rgb(232, 64, 75); color: rgb(255, 188, 184); }
+.speed-options { flex-direction: row; margin-top: 2px; }
+#speed-label { margin-top: 2px; margin-bottom: 2px; }
+#menu-panel .speed-options Button { flex-basis: 0; flex-grow: 1; height: 24px; margin-right: 3px; padding: 0; }
 #menu-panel #speed-100 { margin-right: 0; }
-.drawer-toggle { min-height: 24px; margin: 2px 0 4px 0; justify-content: space-between; }
+.drawer-toggle { min-height: 22px; margin: 1px 0 3px 0; justify-content: space-between; }
 .drawer-toggle > .unity-base-field__label { width: auto; min-width: 0; flex-grow: 1; font-size: 11px; color: rgb(215, 219, 228); padding-right: 8px; }
 #menu-panel .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 4px; }
 #menu-panel .unity-scroller__low-button, #menu-panel .unity-scroller__high-button { display: none; }

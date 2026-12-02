@@ -147,7 +147,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 1130,
       "endFrame": 1240,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -157,7 +157,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 1260,
       "endFrame": 1314,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []

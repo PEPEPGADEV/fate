@@ -4,15 +4,22 @@ globs: "**/Assets/Fbt/Tests/**"
 ---
 # Test rules
 
+- Scope — critical logic only:
+  - Write new tests only for critical invariants: snapshot serialization/round-trips (`Simulation.WriteState`/`Simulation.ReadState`),
+    client prediction/reconciliation (`SyncTests`), core combat/tick-order/clash/status/knockback rules,
+    `MapNavGrid`/FoW geometry, and complex multi-phase `Fbt.Core` state machines prone to silent regressions.
+  - Do NOT write new View/HUD/VFX/animation/audio presentation tests or tests for trivial parameter tweaks unless asked.
 - Two EditMode assemblies, run via Unity MCP (stop Play Mode first):
   - `Fbt.Core.Tests` (`Assets/Fbt/Tests/Core`): pure `Fbt.Core`, `Fbt.Vfx`, `.kv.txt`/`.vpcf.txt` data, and `fuyuki.nav`.
   - `Fbt.View.Tests` (`Assets/Fbt/Tests/View`): `Fbt.View`, `Fbt.Tools`, HUD, FBX/shaders, and `DocsFreshnessTests`.
   Never use `AppDomain` string reflection to reach `Fbt.View` or `Fbt.Tools` from `Fbt.Core.Tests`; place
-  cross-layer/presentation tests in `Fbt.View.Tests` with direct compile-checked type references.
-- Two-tier test execution:
-  - During iterative edits: batch C# edits before `refresh_unity`, then run only affected fixtures via
+  any cross-layer tests in `Fbt.View.Tests` with direct compile-checked type references.
+- Targeted test execution:
+  - During iterative edits: batch C# edits before `refresh_unity`, then run only directly affected fixtures via
     `run_tests` (`group_names=["<Fixture>"]`) + `get_test_job` (`wait_timeout=30`, `include_failed_tests=true`).
-  - At task completion / `/handoff`: run both `Fbt.Core.Tests` and `Fbt.View.Tests` in full.
+    Skip test runs when touching only View/VFX/HUD presentation with no affected tests.
+  - At task completion / `/handoff`: run affected critical fixtures and `DocsFreshnessTests`. Run full
+    `Fbt.Core.Tests` only when shared `Fbt.Core`/snapshot/netcode plumbing changed; do not run full `Fbt.View.Tests` unless asked.
 - Cache shared disk/editor assets (`.vpcf.txt` trees, `.kv.txt`, `fuyuki.nav`, FBX prefabs, `VfxModelTable`)
   in `[OneTimeSetUp]` rather than re-reading or instantiating inside every `[TestCase]`.
 - Particle emitters floor floating accumulation; an integer duration/rate product can

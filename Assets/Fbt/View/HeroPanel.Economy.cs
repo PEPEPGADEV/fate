@@ -212,7 +212,7 @@ namespace Fbt.View
 
             slotRoot.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (isInspecting) return;
+                if (IsReadOnlyInspect) return;
                 if (e.button == 0)
                 {
                     e.StopPropagation();
@@ -223,7 +223,7 @@ namespace Fbt.View
                         if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
                         return;
                     }
-                    if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
                         dragItemSlot = slotIndex;
                         dropTargetSlot = -1;
@@ -240,16 +240,16 @@ namespace Fbt.View
                 {
                     e.StopPropagation();
                     CancelItemDrag(slotRoot, e.pointerId);
-                    if (e.shiftKey && ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    if (e.shiftKey && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
                         selectedSwapSlot = -1;
-                        if (world != null && world.GetSellRefund(ownHero, slotIndex) > 0)
+                        if (world != null && world.GetSellRefund(economyHero, slotIndex) > 0)
                         {
                             GameAudioManager.PlayUiClick();
                             net?.RequestSellItem(slotIndex);
                         }
-                        else if (ItemCatalog.IsDroppable(ownHero.Inventory[slotIndex].Id)
-                            && (!isStash || (world != null && world.IsInBaseShop(ownHero))))
+                        else if (ItemCatalog.IsDroppable(economyHero.Inventory[slotIndex].Id)
+                            && (!isStash || (world != null && world.IsInBaseShop(economyHero))))
                         {
                             GameAudioManager.PlayUiClick();
                             net?.RequestDiscardItem(slotIndex);
@@ -258,7 +258,7 @@ namespace Fbt.View
                     }
                     if (selectedSwapSlot < 0)
                     {
-                        if (ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                        if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                             selectedSwapSlot = slotIndex;
                     }
                     else
@@ -283,9 +283,9 @@ namespace Fbt.View
                 {
                     draggingItem = true;
                     HideTooltip();
-                    if (itemDragGhost != null && ownHero != null && !ownHero.Inventory[slotIndex].IsEmpty)
+                    if (itemDragGhost != null && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
-                        var tex = ItemVisual.IconOf(ownHero.Inventory[slotIndex].Id);
+                        var tex = ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id);
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
                         itemDragGhost.style.display = DisplayStyle.Flex;
                     }
@@ -309,7 +309,7 @@ namespace Fbt.View
                     if (target >= 0 && target != slotIndex && net != null)
                         net.RequestSwapItemSlots(slotIndex, target);
                     else if (target < 0 && shopOpen && relicShopPanel != null && relicShopPanel.worldBound.Contains(e.position)
-                        && world != null && ownHero != null && world.GetSellRefund(ownHero, slotIndex) > 0)
+                        && world != null && economyHero != null && world.GetSellRefund(economyHero, slotIndex) > 0)
                     {
                         GameAudioManager.PlayUiClick();
                         net?.RequestSellItem(slotIndex);
@@ -329,7 +329,7 @@ namespace Fbt.View
             slotRoot.RegisterCallback<PointerEnterEvent>(_ =>
             {
                 if (draggingItem) return;
-                if (!isStash && !isInspecting && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
+                if (!isStash && !IsReadOnlyInspect && playerInput != null) playerInput.HoveredItemSlot = slotIndex;
                 OpenItemTooltip(slotIndex, slotRoot);
             });
             slotRoot.RegisterCallback<PointerLeaveEvent>(_ =>

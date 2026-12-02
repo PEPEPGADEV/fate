@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Fbt.Core;
 using UnityEngine;
@@ -8,18 +9,72 @@ namespace Fbt.Net
 {
     public sealed partial class GameNet
     {
+        public int SelectedTestUnitId { get; set; } = -1;
+        readonly List<(int UnitId, ClientOrderQueue Queue)> soloUnitOrders = new List<(int, ClientOrderQueue)>();
+
         bool CanRunSoloTest() => CanPreview && CurrentLobbyPhase == LobbyPhase.InMatch
             && server != null && Client != null && players.Count == 1 && players[0].Unit != null;
+
+        void ResetSoloTestSelection()
+        {
+            soloUnitOrders.Clear();
+            SelectedTestUnitId = -1;
+        }
+
+        bool TryQueueSoloUnitOrder(Order order, bool continuous, int commandUnitId)
+        {
+            if (commandUnitId < 0 || !CanRunSoloTest() || players[0].Unit == null || commandUnitId == players[0].Unit.Id)
+                return false;
+            for (int i = 0; i < soloUnitOrders.Count; i++)
+            {
+                if (soloUnitOrders[i].UnitId == commandUnitId)
+                {
+                    soloUnitOrders[i].Queue.Enqueue(order, continuous);
+                    return true;
+                }
+            }
+            var queue = new ClientOrderQueue();
+            queue.Enqueue(order, continuous);
+            soloUnitOrders.Add((commandUnitId, queue));
+            return true;
+        }
+
+        void ApplySoloUnitOrders()
+        {
+            if (!CanRunSoloTest())
+            {
+                if (soloUnitOrders.Count > 0) soloUnitOrders.Clear();
+                return;
+            }
+            for (int i = 0; i < soloUnitOrders.Count; i++)
+            {
+                var (unitId, queue) = soloUnitOrders[i];
+                var ord = queue.DequeueTick();
+                if (ord.Kind != OrderKind.None && server.GetUnit(unitId) is Unit targetUnit)
+                    server.Apply(targetUnit, ord);
+            }
+        }
+
+        Unit ResolveSoloActionUnit(Player player)
+        {
+            if (CanRunSoloTest() && SelectedTestUnitId >= 0 && server.GetUnit(SelectedTestUnitId) is Unit sel)
+            {
+                if (sel.Kind == UnitKind.Hero) return sel;
+                if (sel.Kind == UnitKind.Master && server.GetHero(sel) is Unit selHero) return selHero;
+            }
+            return player.Unit;
+        }
 
         public bool RunSoloTest(Func<Simulation, Unit, bool> action)
         {
             if (!CanRunSoloTest() || action == null) return false;
             SyncDummyControlledUnit();
-            if (!action(server, players[0].Unit)) return false;
-            if (players[0].Unit == players[0].HomeUnit)
+            var target = ResolveSoloActionUnit(players[0]);
+            if (!action(server, target)) return false;
+            if (target == players[0].HomeUnit)
             {
-                if (players[0].Unit != null) players[0].HeroLoadout = players[0].Unit.Loadout;
-                if (server.GetMaster(players[0].Unit) is Unit m) players[0].MasterLoadout = m.Loadout;
+                if (target != null) players[0].HeroLoadout = target.Loadout;
+                if (server.GetMaster(target) is Unit m) players[0].MasterLoadout = m.Loadout;
             }
             RefreshTestControl(players[0]);
             return true;
@@ -28,12 +83,21 @@ namespace Fbt.Net
         public bool RunSoloTest(Action<Simulation, Unit> action) =>
             action != null && RunSoloTest((sim, unit) => { action(sim, unit); return true; });
 
-        public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
+        static string PickDefaultEnemyLoadout(string homeLoadout)
         {
-            if (!CanRunSoloTest() || Client.OwnUnit == null || Loadouts.HeroKey(loadout) == null) return false;
-            var home = players[0].HomeUnit;
-            if (home == null) return false;
-            var position = home.Position + new Vec2(450f, 150f * Math.Max(0, CountHeroes() - 1));
+            var playable = Loadouts.PlayableHeroes;
+            for (int i = 0; i < playable.Count; i++)
+                if (playable[i] != homeLoadout) return playable[i];
+            return playable.Count > 0 ? playable[0] : Loadouts.Ikki;
+        }
+
+        Unit SpawnEnemyInFrontOf(Unit home, string loadout, string masterLoadout = null)
+        {
+            var forward = Simulation.SafeForward(home);
+            var side = new Vec2(-forward.Y, forward.X);
+            int extraIndex = Math.Max(0, CountHeroes() - 1);
+            float sideOffset = extraIndex == 0 ? 0f : (((extraIndex & 1) == 1 ? 1f : -1f) * 150f * ((extraIndex + 1) / 2));
+            var position = home.Position + forward * 400f + side * sideOffset;
             if (server.Nav != null && server.Nav.IsLoaded)
             {
                 ushort comp = server.Nav.ComponentId(home.Position.X, home.Position.Y);
@@ -44,6 +108,26 @@ namespace Fbt.Net
             var enemy = SpawnHero(home.Team == 0 ? 1 : 0, position, loadout, master);
             if (server.Rounds.Enabled) enemy.Gold = RoundState.RoundGold;
             Simulation.Face(enemy, home.Position - position, instant: true);
+            return enemy;
+        }
+
+        void SetupDefaultSoloTraining()
+        {
+            if (server == null || !CanPreview || players.Count != 1 || players[0].HomeUnit == null) return;
+            server.Rounds.NoTimeLimit = true;
+            SyncDummyControlledUnit();
+            if (CountHeroes() < 2)
+                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(players[0].HomeUnit.Loadout), SelectedMaster);
+            server.Dummy.Enabled = true;
+            server.Dummy.InfiniteHp = true;
+        }
+
+        public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
+        {
+            if (!CanRunSoloTest() || Client.OwnUnit == null || Loadouts.HeroKey(loadout) == null) return false;
+            var home = players[0].HomeUnit;
+            if (home == null) return false;
+            SpawnEnemyInFrontOf(home, loadout, masterLoadout);
             RefreshTestControl(players[0]);
             return true;
         }
@@ -64,11 +148,7 @@ namespace Fbt.Net
             if (!CanRunSoloTest()) return false;
             SyncDummyControlledUnit();
             if (enabled && CountHeroes() < 2 && players[0].HomeUnit != null)
-            {
-                var playable = Loadouts.PlayableHeroes;
-                string enemyLoadout = playable.Count > 1 && players[0].HomeUnit.Loadout == playable[0] ? playable[1] : playable[0];
-                SpawnTestEnemy(enemyLoadout, SelectedMaster);
-            }
+                SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(players[0].HomeUnit.Loadout), SelectedMaster);
             server.Dummy.Enabled = enabled;
             RefreshTestControl(players[0]);
             return true;
@@ -76,8 +156,8 @@ namespace Fbt.Net
 
         void SyncDummyControlledUnit()
         {
-            if (server != null && players.Count > 0 && players[0].Unit != null)
-                server.Dummy.ControlledUnitId = players[0].Unit.Id;
+            if (server != null && players.Count > 0 && (players[0].HomeUnit ?? players[0].Unit) is Unit home)
+                server.Dummy.ControlledUnitId = home.Id;
         }
 
         public bool TestNoTimeLimit
@@ -110,6 +190,7 @@ namespace Fbt.Net
         void RefreshTestControl(Player player)
         {
             queuedOrders.Clear();
+            soloUnitOrders.Clear();
             stateBuffer.SetLength(0);
             stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
             server.WriteState(stateWriter);

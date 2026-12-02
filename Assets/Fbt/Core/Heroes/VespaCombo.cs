@@ -429,7 +429,7 @@ namespace Fbt.Core
             sim.activeDamageAbilityCode = caster.abilities.IndexOf(this);
             try
             {
-                if (!lethal && target.Kind != UnitKind.Master)
+                if (!lethal && target.Kind != UnitKind.Master && !sim.Dummy.IsInfiniteHpTarget(sim, target))
                 {
                     float effScale = (1f - target.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - target.IncomingDamageReduction);
                     float maxFinal = Math.Max(0f, target.Health - 1f);

@@ -166,7 +166,8 @@ namespace Fbt.View
                     {
                         if (e.button != 0) return;
                         e.StopPropagation();
-                        var curMaster = this.world != null && this.ownHero != null ? this.world.GetMaster(this.ownHero) : null;
+                        var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
+                        var curMaster = this.world != null && cardHero != null ? this.world.GetMaster(cardHero) : null;
                         if (curMaster != null && ms.AbilityIndex < curMaster.Abilities.Count
                             && curMaster.Abilities[ms.AbilityIndex] is MasterProvisionPassive prov
                             && prov.MasterType == Loadouts.Kiritsugu && curMaster.MasterUpgraded)
@@ -175,7 +176,14 @@ namespace Fbt.View
                             toggleBlackMarket?.Invoke();
                             return;
                         }
-                        if (playerInput != null && (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0))
+                        if (isCommandingInspected)
+                        {
+                            if (playerInput != null && !playerInput.IsCommandingMaster && curMaster != null)
+                                playerInput.InspectUnit(curMaster.Id);
+                            else if (playerInput != null)
+                                playerInput.ClickHudSlot(ms.SlotIndex);
+                        }
+                        else if (playerInput != null && (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0))
                             playerInput.SetControllingMaster(true);
                         else if (playerInput != null)
                             playerInput.ClickHudSlot(ms.SlotIndex);
@@ -281,7 +289,8 @@ namespace Fbt.View
 
         void OpenMasterSlotTooltip(MasterSlotView ms)
         {
-            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
+            var master = world != null && cardHero != null ? world.GetMaster(cardHero) : null;
             if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
             hoveredMasterSlot = ms;
             hoveredSlot = null;
@@ -297,7 +306,8 @@ namespace Fbt.View
 
         void RefreshMasterSlotTooltipContent(MasterSlotView ms)
         {
-            var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
+            var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
+            var master = world != null && cardHero != null ? world.GetMaster(cardHero) : null;
             if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
             FillAbilityTooltip(master, ms.AbilityIndex, FormatSlotKey(ms.SlotIndex));
         }
@@ -325,7 +335,7 @@ namespace Fbt.View
             }
             bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = look?.Title ?? "Способность";
-            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : foreign ? "ОСМОТР" : keyText;
+            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
             ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
 
             var dmg = ability.DamageKind;
@@ -423,7 +433,7 @@ namespace Fbt.View
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
             bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = ItemVisual.TitleOf(item.Id);
-            tooltipKey.text = isInspecting ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
+            tooltipKey.text = IsReadOnlyInspect ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
             ApplyLvlBadge(0);
 
             tooltipMeta.style.display = DisplayStyle.Flex;
@@ -443,7 +453,7 @@ namespace Fbt.View
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
 
             string body = ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
-            if (!isInspecting && economyHero != null && world != null)
+            if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;
                 if (world.GetSellRefund(economyHero, slotIndex) is int refund && refund > 0)
@@ -464,7 +474,8 @@ namespace Fbt.View
 
         void OpenGrailTooltip(int boon, VisualElement anchor)
         {
-            if (ownHero == null || world == null) return;
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
             hoveredGrailBoon = boon;
             hoveredSlot = null;
             hoveredMasterSlot = null;
@@ -479,9 +490,10 @@ namespace Fbt.View
 
         void RefreshGrailTooltipContent(int boon)
         {
-            if (ownHero == null) return;
+            var hero = economyHero ?? ownHero;
+            if (hero == null) return;
             tooltipTitle.text = ItemVisual.GrailBoonTitle(boon);
-            tooltipKey.text = ownHero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК";
+            tooltipKey.text = hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК";
             ApplyLvlBadge(0);
             tooltipMeta.style.display = DisplayStyle.None;
             tooltipBody.text = ItemVisual.GrailBoonDescription(boon);
@@ -489,7 +501,8 @@ namespace Fbt.View
 
         void OpenRelicOfferTooltip(VisualElement anchor)
         {
-            if (ownHero == null || world == null) return;
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
             hoveredRelicOffer = true;
             hoveredSlot = null;
             hoveredMasterSlot = null;
@@ -504,7 +517,8 @@ namespace Fbt.View
 
         void OpenShopItemTooltip(ItemId itemId, VisualElement anchor)
         {
-            if (ownHero == null || world == null) return;
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
             hoveredShopItem = itemId;
             hoveredShopAnchor = anchor;
             hoveredSlot = null;
@@ -521,7 +535,8 @@ namespace Fbt.View
 
         void RefreshShopItemTooltipContent(ItemId itemId)
         {
-            if (ownHero == null || world == null) return;
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
             tooltipTitle.text = ItemVisual.TitleOf(itemId);
             tooltipKey.text = $"{ItemCatalog.Cost(itemId):N0} з.";
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
@@ -536,19 +551,20 @@ namespace Fbt.View
             float baseCd = ItemCatalog.BaseCooldown(itemId);
             tooltipCd.text = baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
             tooltipCd.style.display = baseCd > 0f ? DisplayStyle.Flex : DisplayStyle.None;
-            tooltipBody.text = ItemVisual.DescribeItem(itemId, world, ownHero);
+            tooltipBody.text = ItemVisual.DescribeItem(itemId, world, hero);
         }
 
         void RefreshRelicOfferTooltipContent()
         {
-            if (ownHero == null || world == null) return;
-            var relicId = ItemCatalog.RelicForHero(ownHero.Loadout);
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
+            var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             tooltipTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
             tooltipKey.text = $"{ItemCatalog.RelicCost:N0} з.";
             ApplyLvlBadge(0);
             tooltipMeta.style.display = DisplayStyle.None;
             tooltipBody.text = relicId != ItemId.None
-                ? ItemVisual.DescribeItem(relicId, world, ownHero)
+                ? ItemVisual.DescribeItem(relicId, world, hero)
                 : "Персональная реликвия героя (10 000 золота в лавке на базе).";
         }
 
@@ -633,5 +649,27 @@ namespace Fbt.View
 
         static string FormatWholeInt(int value) =>
             (uint)value < (uint)CachedWholeInts.Length ? CachedWholeInts[value] : value.ToString();
+
+        static string StateBadge(Unit u, out bool danger, out bool buffed)
+        {
+            danger = false;
+            buffed = false;
+            if (u == null) return "ОЖИДАНИЕ";
+            if (!u.IsAlive) { danger = true; return "ПОГИБ"; }
+            if (u.Kind == UnitKind.Master)
+            {
+                if (u.MasterState == MasterState.Downed) { danger = true; return "ПОВЕРЖЕН"; }
+                if (u.MasterState == MasterState.LenLastStand) { buffed = true; return "СОН"; }
+                if (u.IsStunned) { danger = true; return "СТАН"; }
+                if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
+                if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
+                return u.MasterState == MasterState.Active ? "В БОЮ" : "В ЗАПАСЕ";
+            }
+            if (u.IsComboProtected || u.IsProtected) { buffed = true; return "НЕУЯЗВИМ"; }
+            if (u.IsStunned) { danger = true; return "СТАН"; }
+            if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
+            if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
+            return null;
+        }
     }
 }

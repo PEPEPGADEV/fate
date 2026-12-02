@@ -40,6 +40,8 @@ namespace Fbt.View
             public float ShownSubFraction = -1f;
             public float LastHp;
             public bool HasLastHp;
+            public long LastDummyDamageTick = -1;
+            public bool ShownInfiniteHp;
             public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
             public string ShownName;
             public int ShownMarkTenths = -2;
@@ -134,10 +136,29 @@ namespace Fbt.View
                 }
 
                 bool anchored = views.TryGetHudAnchor(unit.Id, out _, out var headWorld);
-                if (anchored && bar.HasLastHp && showPopups && unit.Health < bar.LastHp - 0.5f)
+                if (anchored && showPopups)
                 {
-                    int dmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
-                    if (dmg > 0) SpawnDamagePopup(headWorld, dmg);
+                    if (bar.HasLastHp && world.Dummy.IsInfiniteHpTarget(world, unit)
+                        && unit.Health <= 1.01f && bar.LastHp <= 1.01f
+                        && unit.LastDamagedTick > bar.LastDummyDamageTick && unit.LastDamagedTick >= 0)
+                    {
+                        bar.LastDummyDamageTick = unit.LastDamagedTick;
+                        int dummyDmg = Mathf.RoundToInt(world.Dummy.LastHitDamage);
+                        if (dummyDmg > 0) SpawnDamagePopup(headWorld, dummyDmg);
+                    }
+                    else
+                    {
+                        if (bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
+                        {
+                            int dmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
+                            if (dmg > 0) SpawnDamagePopup(headWorld, dmg);
+                        }
+                        bar.LastDummyDamageTick = unit.LastDamagedTick;
+                    }
+                }
+                else
+                {
+                    bar.LastDummyDamageTick = unit.LastDamagedTick;
                 }
                 bar.LastHp = unit.Health;
                 bar.HasLastHp = true;
@@ -178,6 +199,8 @@ namespace Fbt.View
         static void HideBar(Bar bar)
         {
             bar.HasLastHp = false;
+            bar.LastDummyDamageTick = -1;
+            bar.ShownInfiniteHp = false;
             bar.PeakStun = 0f;
             bar.ShownTremorStacks = -1;
             bar.ShownBleedStacks = -1;
@@ -443,10 +466,12 @@ namespace Fbt.View
             if (showHpLabel)
             {
                 int hp = Mathf.CeilToInt(unit.Health);
-                if (hp != bar.ShownHp)
+                bool infiniteHp = sim != null && sim.Dummy.IsInfiniteHpTarget(sim, unit);
+                if (hp != bar.ShownHp || infiniteHp != bar.ShownInfiniteHp)
                 {
                     bar.ShownHp = hp;
-                    bar.HpText.text = hp.ToString();
+                    bar.ShownInfiniteHp = infiniteHp;
+                    bar.HpText.text = infiniteHp ? $"{hp} ∞" : hp.ToString();
                 }
             }
             bar.HeaderRow.style.display = hasName || showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;

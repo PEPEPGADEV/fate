@@ -67,6 +67,8 @@ namespace Fbt.Core
 
         bool IsKnockbackBlocked(Unit target)
         {
+            for (int a = 0; a < target.abilities.Count; a++)
+                if (target.abilities[a].BlocksSameTickCounterHit(this, target)) return true;
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
@@ -285,7 +287,12 @@ namespace Fbt.Core
             if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect)) return null;
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
-            if (modifier.Stuns && (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))) return null;
+            if (modifier.Stuns)
+            {
+                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target)) return null;
+                for (int i = 0; i < target.abilities.Count; i++)
+                    if (target.abilities[i].BlocksSameTickCounterHit(this, target)) return null;
+            }
             foreach (var m in target.modifiers)
             {
                 if (m is T existing && existing.Caster == caster)
@@ -315,6 +322,11 @@ namespace Fbt.Core
         public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
         {
             if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
+            if (source != null && source != target && source.Team != target.Team)
+            {
+                for (int i = 0; i < target.abilities.Count; i++)
+                    if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
+            }
             float mult = source != null ? source.OutgoingDamageMultiplier : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
@@ -336,8 +348,9 @@ namespace Fbt.Core
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
                 return masterDealt;
             }
-            float dealt = Math.Min(amount, target.Health);
-            target.Health -= dealt;
+            bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
+            float dealt = infiniteHp ? amount : Math.Min(amount, target.Health);
+            target.Health = infiniteHp ? Math.Max(1f, target.Health - amount) : target.Health - dealt;
             if (dealt > 0f)
             {
                 target.LastDamagedTick = Tick;

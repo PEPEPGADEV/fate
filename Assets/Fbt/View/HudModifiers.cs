@@ -560,6 +560,25 @@ namespace Fbt.View
                     vespaF.BuffRemaining, vespaF.BuffDuration, includeTooltipText));
                 AddVespaFPhaseBuff(unit, results, includeTooltipText);
             }
+            if (LiShuwenD.Of(unit) is LiShuwenD liD && liD.IsMeditating)
+            {
+                var dVis = AbilityVisual.For(liD);
+                var icon = dVis?.IconTexture;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "li-shuwen-meditation",
+                    Kind = HudBuffKind.Buff,
+                    Icon = icon,
+                    Glyph = icon == null ? "МЕД" : null,
+                    Badge = Mathf.Approximately(liD.HealPerSecond, 50f) ? "+50/с" : $"+{Mathf.RoundToInt(liD.HealPerSecond)}/с",
+                    Remaining = 0f,
+                    Fraction = -1f,
+                    Title = dVis?.Title ?? "Медитация",
+                    Description = includeTooltipText
+                        ? $"Ли Шувэнь неподвижен и восстанавливает {liD.HealPerSecond:0} HP/с."
+                        : null,
+                });
+            }
 
             if (unit.Kind == UnitKind.Master)
             {

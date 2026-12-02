@@ -35,14 +35,19 @@ entry. Read before re-opening a settled question.
   `DocsFreshnessTests` fails when docs name missing code or paths. (Agent
   auto-memory: outside the repo. Vector DB / RAG: retrieval misses on grep-sized
   docs. Raw chats: decisions mixed with discarded options.)
-- 2026-11-29 — Split EditMode tests into `Fbt.Core.Tests` (pure Core/Vfx/Nav/KV
+- 2026-12-02 — Split EditMode tests into `Fbt.Core.Tests` (pure Core/Vfx/Nav/KV
   simulation) and `Fbt.View.Tests` (View/Tools/HUD/FBX/`DocsFreshnessTests`)
-  using direct assembly references instead of `AppDomain` string reflection; run
-  targeted fixtures (`group_names`) during iteration and the full suite +
-  `DocsFreshnessTests` at task completion / `/handoff`; cache shared `.vpcf.txt`,
-  FBX, and `fuyuki.nav` (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) assets in
-  `[OneTimeSetUp]`. (Single monolithic test assembly: slow re-imports and
-  repeated asset loads per test.)
+  using direct assembly references instead of `AppDomain` string reflection, and
+  restrict new tests to **critical logic only**: netcode/snapshot round-trips,
+  prediction/reconciliation, core combat/tick-order invariants, `MapNavGrid`/FoW
+  geometry, and complex multi-phase Core mechanics prone to silent regressions.
+  Run only affected fixtures + `DocsFreshnessTests` at completion/`/handoff`
+  (full `Fbt.Core.Tests` only when shared Core/netcode plumbing changes); cache
+  shared `.vpcf.txt`, FBX, and `fuyuki.nav` (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`)
+  assets in `[OneTimeSetUp]`. (Single monolithic test assembly: slow re-imports
+  and repeated asset loads per test. Testing every mechanic/presentation detail +
+  running all 864 tests on every task: high overhead for visuals/feel the user
+  checks directly in Play Mode.)
 
 ## Core simulation & combat
 
@@ -843,3 +848,43 @@ entry. Read before re-opening a settled question.
     close, and serializes `(Unit.PendingCastAbilityIndex, Unit.PendingCastTargetId)` alongside
     existing `Unit.PendingItemSlot` state in snapshots. (Rejected: client-side fake move polling
     that breaks prediction/buffering and drifts under latency.)
+- 2026-12-02 — Li Shuwen F counter stance & stationary horizontal tornado (`LiShuwenF.cs`,
+  `Ability.TryInterceptDamage`, `SimulationCombat.cs`, `UnitViews.LiShuwen.cs`):
+  - Intercept enemy damage at the entry of `Simulation.ApplyDamage` (before HP mutation) via
+    `Ability.TryInterceptDamage` so `LiShuwenF` counters any enemy damage source (auto-attacks,
+    dashes, projectiles, or direct spells), negates the triggering damage, and blocks only same-tick
+    stun/knockback follow-ups via `Ability.BlocksSameTickCounterHit` without granting invulnerability.
+    The 0.30 s strike freezes the enemy via `Unit.BaseTimeScale` (`0.0001f`) + `StunModifier` while
+    Li Shuwen's `cqq` continues to its look-down/coat-billow frame (`2.52 s` at `2.8x`), and the 1.0 s
+    stationary horizontal tornado (`zk_ms_lj_h.mdx.bytes`, lightning emitters stripped) spawns at fist
+    range and ticks independently in `Ability.StepAlways` so Li Shuwen can act immediately once it
+    launches while any enemy in its corridor is pushed along `LiShuwenF.TornadoDir` respecting
+    `MapNavGrid.TraceSegment`. (Rejected: invulnerability during `LiShuwenFStage.Windup`/`LiShuwenFStage.FrozenHold`,
+    which showed a golden invuln badge; moving projectile tornado.)
+- 2026-12-02 — Solo training lobby enemy selection, default infinite-HP dummy & F10 drawer
+  (`TrainingDummyState.InfiniteHp`, `GameNet.SelectedTestUnitId`, `GameNet.QueueOrder`, `GameNet.Training.cs`,
+  `PlayerInput.CanCommandInspected`, `HeroPanel`, `DuelTopBar`, `UnitBars`, `MatchMenu.Drawer.cs`):
+  - Keep `ClientPrediction.OwnUnitId`, `FogOfWarView`, `DuelTopBar` sides, `UnitBars` team colors, and
+    `TrainingDummyState.ControlledUnitId` anchored to the player's own hero while routing LMB-selected enemy
+    hero/master orders through per-unit local `ClientOrderQueue` buffers inside `GameNet` server ticks gated
+    strictly on solo host (`GameNet.CanPreview`), leaving `Order` and `InputPacket` wire formats untouched.
+  - Enable `RoundState.NoTimeLimit` and spawn a default `TrainingDummyState.InfiniteHp` enemy hero `400` u
+    in front of the player on solo lobby start; `TrainingDummyState.InfiniteHp` clamps damage at `1` HP in
+    `Simulation.ApplyDamage` (never killing the dummy or ending the round) while recording full unclipped damage
+    and yielding `TrainingDummyState.AutoFace` when the dummy has an active `Unit.MoveTarget`. (Rejected:
+    switching `ClientPrediction.OwnUnitId` on LMB click, which flipped Fog of War, teams, and dummy ownership;
+    spawning a separate non-hero dummy unit kind.)
+- 2026-12-02 — Li Shuwen D Meditation passive & Q K-BW backdash-teleport recast (`LiShuwenD.cs`,
+  `LiShuwen.cs`, `Loadouts.cs`, `AbilityVisuals.LiShuwen.cs`, `UnitViews.LiShuwen.cs`, `HudModifiers.cs`):
+  - **Meditation (`LiShuwenD`)**: stored directly on the passive ability (`LiShuwenD.IsMeditating`,
+    `LiShuwenD.StillTime`) instead of adding a new `ModifierTypes` entry so network modifier IDs stay
+    unchanged and Meditation cannot be accidentally dispelled; activates after `0.5 s` stationary (`stand_delay`)
+    and restores `50` HP/s via `Simulation.Heal`, clearing immediately on movement, forced displacement,
+    cast, dash, knockback, stun, or `Unit.ArePassivesDisabled`.
+  - **Q recast (`LiShuwenQRecast`)**: follows WC3 K-BW D (war3map.j Trig_K_UW_DActions / Trig_K_UW_D_DuangActions)
+    using a `DashTerrainMode.Slide` + `DashParams.KeepFacing` 300 u backdash at 3000 u/s (`0.10 s`, `zj` clip,
+    `LiShuwen/K-UW-DHB.wav`, natural-color translucent `UnitViews.SpawnIkkiAfterimage` trail matching K-BW's
+    RGB 255/255/255 alpha-100 Ghost_Pak) so backing into a wall still completes cleanly, then teleports `100 u`
+    in front of the struck enemy for a LVL 1 magical strike with `0.45 s` stun (`cc` clip, `qqqqq.mdx.bytes`
+    chest VFX, `LiShuwen/K-UW-FHit.wav`, camera shake), while a stun mid-backdash cancels the teleport.
+    (Rejected: instant blink without backdash, or cool-white R silhouettes on the K-BW backdash trail.)

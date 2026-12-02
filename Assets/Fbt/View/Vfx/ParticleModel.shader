@@ -42,6 +42,7 @@ Shader "Fbt/ParticleModel"
             Cull [_Cull]
 
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
@@ -85,6 +86,7 @@ Shader "Fbt/ParticleModel"
             Cull [_Cull]
 
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_local _MODE_GHOST _MODE_DISSOLVE _MODE_TEXTURED
@@ -172,19 +174,19 @@ Shader "Fbt/ParticleModel"
                 return o;
             }
 
-            // Neutral light, as the particles get: half-lambert from the main light plus ambient.
+            // Match URP Lit diffuse + ambient so afterimages keep the hero's natural colours across sunset/night/dawn/day.
             float3 NeutralLight(float3 n)
             {
                 Light l = GetMainLight();
-                return l.color * (0.5 + 0.5 * dot(n, l.direction)) * 0.8 + SampleSH(n) * 0.4;
+                return l.color * saturate(dot(n, l.direction)) + SampleSH(n);
             }
 
-            half4 Frag(Varyings i) : SV_Target
+            half4 Frag(Varyings i, FRONT_FACE_TYPE frontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 float3 tint = UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
                 float alpha = UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha);
-                float3 n = normalize(i.normalWS);
+                float3 n = normalize(IS_FRONT_VFACE(frontFace, i.normalWS, -i.normalWS));
             #if defined(_MODE_GHOST)
                 float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 float rim = pow(1.0 - saturate(abs(dot(n, viewDir))), _RimPower);
