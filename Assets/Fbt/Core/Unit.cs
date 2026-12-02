@@ -87,6 +87,9 @@ namespace Fbt.Core
         public Vector2 PendingItemPoint { get; internal set; }
         public int PendingItemTargetId { get; internal set; } = -1;
         public bool HasPendingItem => PendingItemSlot >= 0;
+        public int PendingCastAbilityIndex { get; internal set; } = -1;
+        public int PendingCastTargetId { get; internal set; } = -1;
+        public bool HasPendingCast => PendingCastAbilityIndex >= 0;
 
         internal void ClearPendingItem()
         {
@@ -94,6 +97,12 @@ namespace Fbt.Core
             PendingItemId = ItemId.None;
             PendingItemPoint = default;
             PendingItemTargetId = -1;
+        }
+
+        internal void ClearPendingCast()
+        {
+            PendingCastAbilityIndex = -1;
+            PendingCastTargetId = -1;
         }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
@@ -555,6 +564,7 @@ namespace Fbt.Core
         {
             abilities.Clear();
             hasHeightAbility = false;
+            ClearPendingCast();
         }
 
         public T AddAbility<T>(T ability) where T : Ability

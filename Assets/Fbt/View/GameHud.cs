@@ -511,7 +511,7 @@ namespace Fbt.View
 
             var nm = net.Network;
             var world = net.Client?.World;
-            var remote = net.Client?.Remote.World;
+            var remote = net.Client?.RemoteWorld;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
@@ -744,7 +744,7 @@ namespace Fbt.View
         {
             if (root?.panel == null || bars == null) return;
             var world = net.Client?.World;
-            var remote = net.Client?.Remote.World;
+            var remote = net.Client?.RemoteWorld;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true);

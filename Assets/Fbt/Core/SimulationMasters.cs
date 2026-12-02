@@ -182,6 +182,7 @@ namespace Fbt.Core
             hero.Knockback = null;
             hero.MoveTarget = null;
             hero.ClearPendingItem();
+            hero.ClearPendingCast();
             hero.ClearBufferedOrders();
         }
 

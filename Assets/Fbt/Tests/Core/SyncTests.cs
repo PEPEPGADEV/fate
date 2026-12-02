@@ -785,5 +785,82 @@ namespace Fbt.Core.Tests
             queue.ApplyTick(server, home);
             Assert.Greater(home.ViewLag, 3.5f);
         }
+
+        [Test]
+        public void Knockback_SelfKnockbackPredictsOnMirror_EnemyKnockbackStaysAuthorityOnly()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation(isAuthority: true);
+            var mirror = new Simulation(isAuthority: false);
+            var sVespa = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Vespa);
+            var sEnemy = server.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.LiShuwen);
+            Restore(mirror, Snapshot(server));
+            var mVespa = mirror.GetUnit(sVespa.Id);
+            var mEnemy = mirror.GetUnit(sEnemy.Id);
+
+            // Self-knockback (target == caster, e.g. Vespa E forward step) predicts on client mirror.
+            mirror.ApplyKnockback(mVespa, mVespa, Vector2.UnitX, 120f, 0.2f, isDirect: false);
+            Assert.IsNotNull(mVespa.Knockback, "self-knockback must predict on client mirror");
+
+            // Enemy knockback stays authority-only on client mirror (prevents corpse knockback / false wall-slams).
+            mirror.ApplyKnockback(mEnemy, mVespa, Vector2.UnitX, 350f, 0.25f, isDirect: true);
+            Assert.IsNull(mEnemy.Knockback, "enemy knockback must remain authority-only on client mirror");
+
+            // Over a 60 Hz link, enemy knockback arrives cleanly from server and reconciles to exact landing position.
+            var link = new Link(delayTicks: 3, loadout: Loadouts.LiShuwen, remoteAt: new Vector2(220f, 0f));
+            link.Idle(10);
+            link.Tick(Order.Cast(2, new Vector2(500f, 0f))); // Li Shuwen E
+            link.Idle(Ticks(0.7));
+            Assert.AreEqual(link.ServerRemote.Position.X, link.ClientRemote.Position.X, 0.05f,
+                "enemy knockback landing position must match server");
+            Assert.Greater(link.ServerRemote.Position.X, 400f, "server actually applied Li Shuwen E knockback");
+        }
+
+        [Test]
+        public void LocalHostDirectSync_MatchesServerWithZeroPending_AndExposesAuthoritativeRemoteWorld()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation(isAuthority: true);
+            var hostHero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.LiShuwen);
+            var enemy = server.Spawn(1, new Vector2(220f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            var queue = new ServerInputQueue();
+            var client = new ClientPrediction();
+            Assert.IsFalse(client.IsLocalHost);
+            Assert.AreSame(client.Remote.World, client.RemoteWorld);
+
+            byte[] initial = Snapshot(server);
+            client.SyncLocalHost(initial, initial.Length, hostHero.Id);
+            Assert.IsTrue(client.IsLocalHost);
+            Assert.AreSame(client.World, client.RemoteWorld, "local host reads non-local units from authoritative World");
+            Assert.AreEqual(0, client.PendingCount);
+
+            var frame = client.CreateLocalHostFrame(Order.Cast(2, new Vector2(500f, 0f)), server.Tick);
+            queue.Enqueue(frame);
+            queue.ApplyTick(server, hostHero);
+            server.Step();
+
+            byte[] state = Snapshot(server);
+            client.SyncLocalHost(state, state.Length, hostHero.Id);
+            Assert.AreEqual(server.Tick, client.World.Tick);
+            Assert.AreEqual(0, client.PendingCount);
+            Assert.AreEqual(hostHero.Casting?.GetType(), client.OwnUnit.Casting?.GetType());
+
+            // Advance until Li Shuwen E hits and knocks enemy back; host sees HP drop and knockback on the exact same tick.
+            for (int i = 0; i < Ticks(0.4); i++)
+            {
+                queue.Enqueue(client.CreateLocalHostFrame(Order.None, server.Tick));
+                queue.ApplyTick(server, hostHero);
+                server.Step();
+                byte[] tickBytes = Snapshot(server);
+                client.SyncLocalHost(tickBytes, tickBytes.Length, hostHero.Id);
+            }
+            Assert.AreEqual(enemy.Health, client.RemoteWorld.GetUnit(enemy.Id).Health, 0.01f);
+            Assert.AreEqual(enemy.Position.X, client.RemoteWorld.GetUnit(enemy.Id).Position.X, 0.01f);
+
+            // ResetControl preserves IsLocalHost in local training.
+            client.ResetControl(Snapshot(server), enemy.Id, 1.0);
+            Assert.IsTrue(client.IsLocalHost);
+            Assert.AreEqual(enemy.Id, client.OwnUnitId);
+        }
     }
 }

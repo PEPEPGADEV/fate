@@ -88,6 +88,7 @@ namespace Fbt.View
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public long SeenDamagedTick = -1;
             public float HitFlashRemaining;
+            public float KnockbackTrailTimer = -1f;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, BleedLoopFx, BleedBurstFx;
             public float BleedBurstRemaining, BleedApplyCooldown;
             public int SeenBleedStacks;
@@ -106,8 +107,8 @@ namespace Fbt.View
 
             public bool Resync;
             public bool WasUsingPredicted;
-            public bool WasPairedWithOwn;
-            public long PredictedUntilTick = -1;
+            public bool WasUsingPredictedPose;
+            public Vector3 PoseBlendOffset;
         }
 
         // Drawn speed above which the run clip plays, m/s.
@@ -128,6 +129,7 @@ namespace Fbt.View
         [SerializeField] GameObject zenitsuModel;
         [SerializeField] GameObject vespaModel;
         [SerializeField] GameObject vespaHarpoonModel;
+        [SerializeField] GameObject liShuwenModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -244,7 +246,9 @@ namespace Fbt.View
         }
 
         /// <summary>Current interpolation delay for other units, in milliseconds.</summary>
-        public double RemoteDelayMs => (boundClient?.Remote.DelayTicks ?? 0) * Simulation.TickDt * 1000.0;
+        public double RemoteDelayMs => boundClient == null ? 0.0
+            : boundClient.IsLocalHost ? Simulation.TickDt * 1000.0
+            : boundClient.Remote.DelayTicks * Simulation.TickDt * 1000.0;
 
         void Awake()
         {
@@ -275,6 +279,7 @@ namespace Fbt.View
         {
             Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
             Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
+            Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
             _ => unitModel,
         };
 
@@ -285,6 +290,7 @@ namespace Fbt.View
             {
                 Loadouts.Zenitsu => ResolveHeroPrefab(Loadouts.Zenitsu),
                 Loadouts.Vespa => ResolveHeroPrefab(Loadouts.Vespa),
+                Loadouts.LiShuwen => ResolveHeroPrefab(Loadouts.LiShuwen),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -443,32 +449,28 @@ namespace Fbt.View
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
             ViewClock.OwnTimeScale = ownUnit?.TimeScale ?? world.GlobalTimeScale;
+            bool localHost = client.IsLocalHost;
             var ownMaster = world.GetMaster(ownUnit);
             var ownHeracles = HeraclesCharge.Of(ownMaster);
             var ownE = ZenitsuE.Of(ownUnit);
+            var ownLiR = LiShuwenR.Of(ownUnit);
 
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var predicted = world.Units[i];
                 bool ownHeroUnit = predicted.Id == client.OwnUnitId;
                 bool localOwned = IsLocalOwned(world, predicted, client.OwnUnitId);
-                bool pairedWithOwn = !localOwned && ownUnit != null
+                bool useWorldState = localHost || localOwned;
+                bool rollbackEvents = !localHost && localOwned;
+                // Only hard positional grabs/katas blend remote enemies onto the predicted pose; state/events/HUD stay monotonic.
+                bool pairedGrab = !localHost && !localOwned && ownUnit != null
                     && ((ownE != null && ownE.OwnTarget && ownE.TargetId == predicted.Id)
                         || (ownHeracles != null && ownHeracles.GrabOwned && ownHeracles.GrabbedUnitId == predicted.Id)
-                        || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id));
-                if (i < entries.Count)
-                {
-                    if (pairedWithOwn) { entries[i].WasPairedWithOwn = true; entries[i].PredictedUntilTick = world.Tick; }
-                    else if (entries[i].WasPairedWithOwn)
-                    {
-                        entries[i].WasPairedWithOwn = false;
-                        entries[i].PredictedUntilTick = world.Tick + SnapshotChunks.TicksPerSnapshot;
-                    }
-                }
-                bool usePredicted = localOwned || pairedWithOwn
-                    || (i < entries.Count && !double.IsNaN(remote.RenderTick) && remote.RenderTick < entries[i].PredictedUntilTick);
-                var drawnWorld = usePredicted ? world : remote.World;
-                var unit = usePredicted ? predicted : remote.World.GetUnit(predicted.Id);
+                        || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id)
+                        || IsLiShuwenRPaired(ownLiR, ownUnit, predicted));
+                bool usePredictedPose = useWorldState || pairedGrab;
+                var drawnWorld = useWorldState ? world : remote.World;
+                var unit = useWorldState ? predicted : remote.World.GetUnit(predicted.Id);
 
                 var loadout = (unit ?? predicted).Loadout;
                 var desiredPrefab = ResolveModelPrefab(drawnWorld, unit ?? predicted);
@@ -487,6 +489,8 @@ namespace Fbt.View
                     {
                         CopyMasterCounters(prev, next);
                         next.WasUsingPredicted = prev.WasUsingPredicted;
+                        next.WasUsingPredictedPose = prev.WasUsingPredictedPose;
+                        next.PoseBlendOffset = prev.PoseBlendOffset;
                         next.SeenDamagedTick = prev.SeenDamagedTick;
                         next.HitFlashRemaining = prev.HitFlashRemaining;
                     }
@@ -494,7 +498,6 @@ namespace Fbt.View
                 }
                 var e = entries[i];
                 if (e.Animation != null && e.Animation.enabled == worldPaused) e.Animation.enabled = !worldPaused;
-                if (pairedWithOwn) { e.WasPairedWithOwn = true; e.PredictedUntilTick = world.Tick; }
                 if (unit == null)
                 {
                     e.CurrentUnit = null;
@@ -513,20 +516,43 @@ namespace Fbt.View
                     mv.KiritsuguHideRemaining = Mathf.Max(0f, mv.KiritsuguHideRemaining - unitDt);
                 if (e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining))
                     e.ActionRemaining = Mathf.Max(0f, e.ActionRemaining - unitDt);
-                if (!e.Transform.gameObject.activeSelf)
+                bool wasActive = e.Transform.gameObject.activeSelf;
+                if (!wasActive)
                     e.Transform.gameObject.SetActive(true);
-                bool drawn = usePredicted
-                    ? smoothing.TryGetPosition(unit.Id, t, out var p)
+                var poseUnit = usePredictedPose ? predicted : unit;
+                var poseWorld = usePredictedPose ? world : drawnWorld;
+                bool drawn = usePredictedPose
+                    ? smoothing.TryGetPosition(poseUnit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
-                var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
+                var pos = WorldScale.ToWorld(drawn ? p : poseUnit.Position);
                 var curPos = e.Transform.position;
-                var delta = new Vector3(pos.x - curPos.x, 0f, pos.z - curPos.z);
 
-                bool drawnHeight = usePredicted
-                    ? smoothing.TryGetHeight(unit.Id, t, out var h)
+                bool drawnHeight = usePredictedPose
+                    ? smoothing.TryGetHeight(poseUnit.Id, t, out var h)
                     : remote.TryGetHeight(unit.Id, out h);
-                float height = (drawnHeight ? h : drawnWorld.UnitHeight(unit)) * WorldScale.MetersPerUnit;
-                var worldPos = new Vector3(pos.x, pos.y + height, pos.z);
+                float height = (drawnHeight ? h : poseWorld.UnitHeight(poseUnit)) * WorldScale.MetersPerUnit;
+                var rawWorldPos = new Vector3(pos.x, pos.y + height, pos.z);
+                if (e.WasUsingPredictedPose != usePredictedPose)
+                {
+                    if (!e.Resync && wasActive)
+                    {
+                        var jump = curPos - rawWorldPos;
+                        float maxBlend = VisualSmoothing.SnapDistance * WorldScale.MetersPerUnit;
+                        e.PoseBlendOffset = jump.sqrMagnitude <= maxBlend * maxBlend ? jump : Vector3.zero;
+                    }
+                    else
+                    {
+                        e.PoseBlendOffset = Vector3.zero;
+                    }
+                    e.WasUsingPredictedPose = usePredictedPose;
+                }
+                else if (!worldPaused && e.PoseBlendOffset != Vector3.zero)
+                {
+                    e.PoseBlendOffset *= Mathf.Exp(-frameDt / 0.05f);
+                    if (e.PoseBlendOffset.sqrMagnitude < 1e-6f) e.PoseBlendOffset = Vector3.zero;
+                }
+                var worldPos = rawWorldPos + e.PoseBlendOffset;
+                var delta = new Vector3(worldPos.x - curPos.x, 0f, worldPos.z - curPos.z);
                 bool transformMoved = (curPos - worldPos).sqrMagnitude > 1e-10f;
                 if (transformMoved) e.Transform.position = worldPos;
 
@@ -554,15 +580,18 @@ namespace Fbt.View
                     e.OrderFlashElapsed += Time.unscaledDeltaTime;
                     if (e.OrderFlashElapsed >= OrderFlashDuration) e.OrderFlashElapsed = -1f;
                 }
-                PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged, flashScale);
+                var ringGround = e.PoseBlendOffset != Vector3.zero
+                    ? new Vector3(worldPos.x, WorldScale.GroundY(worldPos.x, worldPos.z), worldPos.z)
+                    : pos;
+                PlaceSelectionRing(e, unit, ringGround, transformMoved || rotChanged, flashScale);
 
                 bool wasResync = e.Resync;
-                if (e.Resync || e.WasUsingPredicted != usePredicted)
+                if (e.Resync || e.WasUsingPredicted != useWorldState)
                 {
                     MarkSeen(e, drawnWorld, unit, resetActive: e.Resync);
                     SyncStatusSeen(e, unit, resetActive: e.Resync);
                     e.Resync = false;
-                    e.WasUsingPredicted = usePredicted;
+                    e.WasUsingPredicted = useWorldState;
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
@@ -574,11 +603,11 @@ namespace Fbt.View
                 e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
-                ShowCastEvents(e, drawnWorld, unit, usePredicted, localOwned, hidden);
+                ShowCastEvents(e, drawnWorld, unit, rollbackEvents, localOwned, hidden);
                 if (unit.LastAttackTick < e.SeenAttackTick) e.SeenAttackTick = unit.LastAttackTick;
                 if (unit.LastAttackTick > e.SeenAttackTick)
                 {
-                    bool shifted = usePredicted && e.SeenAttackTick >= 0 && unit.LastAttackTick - e.SeenAttackTick < 6;
+                    bool shifted = rollbackEvents && e.SeenAttackTick >= 0 && unit.LastAttackTick - e.SeenAttackTick < 6;
                     e.SeenAttackTick = unit.LastAttackTick;
                     if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null)
                     {
@@ -606,19 +635,21 @@ namespace Fbt.View
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
                 bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
-                zenitsuActing |= ShowZenitsuFinisher(e, unit, usePredicted, hidden);
-                zenitsuActing |= ShowZenitsuE(e, unit, usePredicted, hidden, ownHeroUnit);
-                zenitsuActing |= ShowZenitsuF(e, unit, usePredicted, hidden, ownHeroUnit, ownUnit);
-                ShowZenitsuR(e, unit, usePredicted, hidden);
-                ShowZenitsuT(e, unit, usePredicted, hidden);
-                zenitsuActing |= ShowZenitsuCombo(e, unit, usePredicted, hidden, ownHeroUnit);
-                bool vespaActing = ShowVespa(e, i, drawnWorld, unit, usePredicted, localOwned, hidden, ownUnit, unitSpeed);
+                zenitsuActing |= ShowZenitsuFinisher(e, unit, rollbackEvents, hidden);
+                zenitsuActing |= ShowZenitsuE(e, unit, rollbackEvents, hidden, ownHeroUnit);
+                zenitsuActing |= ShowZenitsuF(e, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+                ShowZenitsuR(e, unit, rollbackEvents, hidden);
+                ShowZenitsuT(e, unit, rollbackEvents, hidden);
+                zenitsuActing |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
+                bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
+                bool liShuwenActing = ShowLiShuwen(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit);
+                UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || vanishFading
+                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
                 bool clipActing = !isDead && !specialActing && !unit.IsStunned && !interrupted
                     && (e.ActionRemaining > 0f || PlayOut(e, unit));
@@ -697,7 +728,7 @@ namespace Fbt.View
                     }
                     ApplyRingColor(e, ringColor);
                 }
-                ShowPassive(e, unit, usePredicted, hidden);
+                ShowPassive(e, unit, rollbackEvents, hidden);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
                 ShowVespaAfterimages(e, i, unit, hidden);
                 ShowIkkiSwordRibbon(e, drawnWorld, unit, hidden);
@@ -713,7 +744,7 @@ namespace Fbt.View
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
-            DrawProjectiles(remote.World, remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
+            DrawProjectiles(localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {
@@ -750,51 +781,6 @@ namespace Fbt.View
                 effect.ClockMultiplier = ResolveDrawnUnit(ownerId)?.Dash?.Clock.Scale ?? 1f;
                 effect.SetControlPoint(0, at.position, at.rotation);
             }
-        }
-
-        static void RestoreAnimationChannelScale(Entry e)
-        {
-            if (e.LastAppliedAnimMult == 1f) return;
-            if (e.Animation != null && !string.IsNullOrEmpty(e.ScaledAnimClip) && e.Animation[e.ScaledAnimClip] is AnimationState st
-                && st.speed == e.LastAppliedAnimSpeed)
-                st.speed = e.UnscaledAnimSpeed;
-            e.LastAppliedAnimMult = 1f;
-        }
-
-        static void ApplyAnimationChannelScale(Entry e, Unit unit, bool allowChannelScale)
-        {
-            float mult = allowChannelScale ? unit.GetChannelMultiplier(TimeChannel.Animation) : 1f;
-            if (mult == 1f || e.Animation == null || string.IsNullOrEmpty(e.Clip) || !(e.Animation[e.Clip] is AnimationState st))
-            {
-                e.ScaledAnimClip = null;
-                e.LastAppliedAnimMult = 1f;
-                return;
-            }
-            e.ScaledAnimClip = e.Clip;
-            e.UnscaledAnimSpeed = st.speed;
-            st.speed = e.UnscaledAnimSpeed * mult;
-            e.LastAppliedAnimSpeed = st.speed;
-            e.LastAppliedAnimMult = mult;
-        }
-
-        internal static bool TryConsumePredictedCastStart(IReadOnlyList<SimEvent> events, int index, int unitId, ref int seenCastSeq)
-        {
-            var ev = events[index];
-            if (ev.SecondaryId <= seenCastSeq) return false;
-            seenCastSeq = ev.SecondaryId;
-            return !IsCancelledInEvents(events, index, unitId);
-        }
-
-        static bool IsCancelledInEvents(IReadOnlyList<SimEvent> events, int startIndex, int unitId)
-        {
-            for (int j = startIndex + 1; j < events.Count; j++)
-            {
-                var next = events[j];
-                if (next.UnitId != unitId) continue;
-                if (next.Kind == SimEventKind.CastCancel) return true;
-                if (next.Kind == SimEventKind.CastStart || next.Kind == SimEventKind.CastExecute) return false;
-            }
-            return false;
         }
     }
 }

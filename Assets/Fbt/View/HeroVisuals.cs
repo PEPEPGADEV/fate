@@ -241,6 +241,28 @@ namespace Fbt.View
                 AbilityVisual.VespaSpearLightningMdx,
             },
         };
+        static readonly HeroVisual LiShuwen = new HeroVisual
+        {
+            Name = "ЛИ ШУВЭНЬ",
+            ShortName = "ЛИ ШУВЭНЬ",
+            RoleSubtitle = "Мастер бацзицюань · Стойки и пронзающие выпады",
+            AccentColor = HudTheme.CrimsonSoft,
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                AbilityVisual.LiShuwenQDashEffect,
+                AbilityVisual.LiShuwenHitEffect,
+                AbilityVisual.LiShuwenEDashDustEffect,
+                AbilityVisual.LiShuwenEDashBurstEffect,
+                AbilityVisual.LiShuwenEHitNituEffect,
+                AbilityVisual.LiShuwenEHitStompEffect,
+                AbilityVisual.LiShuwenEHitEnemyEffect,
+                AbilityVisual.LiShuwenEWallRingEffect,
+                AbilityVisual.LiShuwenEWallStompEffect,
+                AbilityVisual.LiShuwenEKnockbackTrailEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -248,6 +270,7 @@ namespace Fbt.View
             Loadouts.Ikki => Ikki,
             Loadouts.Zenitsu => Zenitsu,
             Loadouts.Vespa => Vespa,
+            Loadouts.LiShuwen => LiShuwen,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

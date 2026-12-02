@@ -152,12 +152,28 @@ namespace Fbt.Core
 
             if (unit.Casting != null || unit.Dash != null || unit.LockRemaining > 0f)
                 return false;
-            if (!TryGetItemCastDirection(unit, item.Id, point, targetUnitId, out var dir, out bool needsTurn))
+            if (!TryGetItemCastDirection(unit, item.Id, point, targetUnitId, out var dir, out bool needsTurn, out bool outOfRange))
                 return false;
+
+            if (outOfRange)
+            {
+                var target = GetUnit(targetUnitId);
+                if (target == null) return false;
+                if (IssueMove(unit, target.Position) && unit.MoveTarget.HasValue)
+                {
+                    unit.PendingItemSlot = slot;
+                    unit.PendingItemId = item.Id;
+                    unit.PendingItemPoint = point;
+                    unit.PendingItemTargetId = targetUnitId;
+                    return true;
+                }
+                return false;
+            }
 
             unit.MoveTarget = null;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
+            unit.ClearPendingCast();
 
             if (needsTurn)
             {
@@ -172,83 +188,6 @@ namespace Fbt.Core
             unit.ClearPendingItem();
             if (dir != default) Face(unit, dir, instant: false);
             return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId, upgradedIlya);
-        }
-
-        bool TryGetItemCastDirection(Unit hero, ItemId id, Vector2 point, int targetUnitId, out Vector2 dir, out bool needsTurn)
-        {
-            dir = default;
-            needsTurn = false;
-            switch (ItemCatalog.TargetKindOf(id))
-            {
-                case ItemTargetKind.UnitEnemy:
-                {
-                    var target = GetUnit(targetUnitId);
-                    if (!CanHitEnemy(hero, target, isDirect: true) || !IsVisibleToTeam(target, hero.Team))
-                        return false;
-                    float range = ItemCatalog.CastRange(ItemId.PigBrick);
-                    if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, target)) > range * range)
-                        return false;
-                    if (TryDirection(hero.Position, SeenPosition(hero, target), out dir, out _))
-                        needsTurn = Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
-                    return true;
-                }
-                case ItemTargetKind.Point:
-                {
-                    if (TryDirection(hero.Position, point, out dir, out _))
-                        needsTurn = Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
-                    return true;
-                }
-                case ItemTargetKind.NoTarget:
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        bool StepPendingItem(Unit hero)
-        {
-            if (!hero.HasPendingItem) return false;
-            if (hero.Kind != UnitKind.Hero || Rounds.InBuyPhase || !hero.IsAlive || hero.IsStunned
-                || hero.IsSilenced || hero.IsComboProtected
-                || hero.HasActionBlocker || hero.HasOrderBlockingAbility
-                || VanishStepModifier.Of(hero) != null
-                || hero.Casting != null || hero.Dash != null || hero.LockRemaining > 0f)
-            {
-                hero.ClearPendingItem();
-                return false;
-            }
-            if (hero.PendingItemSlot >= ItemCatalog.MainSlotCount)
-            {
-                hero.ClearPendingItem();
-                return false;
-            }
-            var slotItem = hero.inventory[hero.PendingItemSlot];
-            if (slotItem.IsEmpty || slotItem.Id != hero.PendingItemId || !slotItem.IsReady)
-            {
-                hero.ClearPendingItem();
-                return false;
-            }
-            if (!TryGetItemCastDirection(hero, hero.PendingItemId, hero.PendingItemPoint, hero.PendingItemTargetId, out var dir, out bool needsTurn))
-            {
-                hero.ClearPendingItem();
-                return false;
-            }
-            if (needsTurn)
-            {
-                Face(hero, dir, instant: false);
-                return true;
-            }
-
-            int slot = hero.PendingItemSlot;
-            var id = hero.PendingItemId;
-            var point = hero.PendingItemPoint;
-            int targetId = hero.PendingItemTargetId;
-            hero.ClearPendingItem();
-            if (dir != default) Face(hero, dir, instant: false);
-            var master = GetMaster(hero);
-            bool upgradedIlya = master?.Loadout == Loadouts.Ilyasviel && master.MasterUpgraded;
-            ExecuteNonImmediateItem(hero, slot, id, point, targetId, upgradedIlya);
-            return true;
         }
 
         bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, bool upgradedIlya)
@@ -516,6 +455,7 @@ namespace Fbt.Core
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
                 hero.ClearPendingItem();
+                hero.ClearPendingCast();
             }
         }
 
@@ -530,6 +470,7 @@ namespace Fbt.Core
             hero.AttackWardId = -1;
             hero.AttackSwingRemaining = 0f;
             hero.ClearPendingItem();
+            hero.ClearPendingCast();
             var offset = vanish.TargetPoint - hero.Position;
             float len = offset.Length();
             if (len > vanish.BlinkRange && len > 1e-4f)
@@ -671,6 +612,7 @@ namespace Fbt.Core
                 hero.LockRemaining = 0f;
                 hero.ClearBufferedOrders();
                 hero.ClearPendingItem();
+                hero.ClearPendingCast();
             }
             hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
             if (dante.SavedZenitsuCharge >= 0f && ZenitsuD.Of(hero) is ZenitsuD zd)

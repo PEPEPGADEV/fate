@@ -1,0 +1,73 @@
+"DOTAAbilities"
+{
+	"li_shuwen_q"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"1.0"
+			"custom_cooldown"		"6.0"
+			"dash_distance"			"750"
+			"dash_speed"			"2500"
+			"hit_radius"			"120"
+			"collision_radius"		"100"
+			"damage_multiplier"		"2.5"
+		}
+	}
+
+	"li_shuwen_w"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.2"
+			"custom_cooldown"		"5.0"
+			"cast_range"			"250"
+			"leash_range"			"350"
+			"damage_multiplier"		"2.8"
+			"stun_duration"			"0.35"
+			"knockback_distance"	"350"
+			"knockback_duration"	"0.25"
+		}
+	}
+
+	"li_shuwen_e"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.2"
+			"custom_cooldown"		"7.0"
+			"dash_distance"			"550"
+			"dash_speed"			"2200"
+			"hit_radius"			"120"
+			"hit_forward_radius"	"80"
+			"collision_radius"		"100"
+			"damage_multiplier"		"2.2"
+			"knockback_distance"	"350"
+			"knockback_duration"	"0.25"
+			"wall_stun_duration"	"1.25"
+			"wall_damage_multiplier" "2.0"
+		}
+	}
+
+	"li_shuwen_r"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.5"
+			"custom_cooldown"		"35.0"
+			"cast_range"			"200"
+			"leash_range"			"400"
+			"teleport_offset"		"130"
+			"strikes_per_phase"		"3"
+			"strike_windup"			"0.1"
+			"strike_interval"		"0.175"
+			"strike_damage_multiplier" "1.15"
+			"strike_knockback_distance" "45"
+			"strike_knockback_duration" "0.08"
+			"strike_stun_duration"	"0.28"
+		}
+	}
+}

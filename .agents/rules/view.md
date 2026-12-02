@@ -6,8 +6,10 @@ globs: "**/Assets/Fbt/View/**"
 
 - View reads Core state and never mutates it. Input leaves as `Order` via `GameNet.QueueOrder`.
   Simulation ↔ Unity coordinates go only through `WorldScale` (100 u = 1 m, sim XY → Unity XZ).
-- Draw own unit via `VisualSmoothing` (predicted) and all others wholly from `ClientPrediction.Remote` /
-  `RemoteInterpolation.World` (`RemoteInterpolation.RenderTick`), never from the predicted mirror.
+- Draw own unit via `VisualSmoothing` (predicted) and non-local units via `ClientPrediction.RemoteWorld`
+  (`ClientPrediction.World` + 1-tick `VisualSmoothing` on local host; 60 Hz `ClientPrediction.Remote` /
+  `RemoteInterpolation.World` on remote clients). Only positional grabs (`ZenitsuE`, `HeraclesCharge`,
+  `LiShuwenR`) smoothly blend remote pose onto predicted coordinates without switching state/event/HUD timelines.
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`). Keep hero names out of HUD code (`HeroPanel`,
   `GameHud`): slots come from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, numbers from
   `Ability`. Ignore WASD directional focus moves during combat at the panel root while keeping menu/Tab/tooltips.

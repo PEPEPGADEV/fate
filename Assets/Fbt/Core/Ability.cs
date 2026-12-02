@@ -60,8 +60,9 @@ namespace Fbt.Core
         public bool IsReady => CooldownRemaining <= 0f;
         // Passive slots show cooldowns but never accept cast orders.
         public virtual bool IsPassive => false;
-        // Unit-target orders are validated before starting a cast.
+        // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
+        public virtual float UnitCastRange => 0f;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
@@ -123,6 +124,9 @@ namespace Fbt.Core
 
         /// <summary>A defense this ability gave its caster parried an attack travelling along <paramref name="travel"/> (Lua on_parry).</summary>
         protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) { }
+
+        /// <summary>A knockback started by this ability hit impassable terrain.</summary>
+        protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) { }
 
         /// <summary>True when this ability has non-default state that must travel in snapshots.</summary>
         internal virtual bool HasSnapshotState => false;

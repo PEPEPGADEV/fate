@@ -53,15 +53,16 @@ namespace Fbt.Core
             return target.Health - before;
         }
 
-        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true)
+        public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null)
         {
-            if (!IsAuthority || !CanAffect(caster, target, isDirect) || !(duration > 0f)) return;
+            if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target)) return;
             DisplaceUnit(target);
             direction = SafeForwardOr(direction, target.Facing);
             float safeDist = distance > 0f ? distance : 0f;
             float safeHeight = height > 0f ? height : 0f;
-            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration, caster?.Id ?? target.Id, 0f, safeHeight);
+            int sourceIdx = source != null && caster != null ? caster.abilities.IndexOf(source) : -1;
+            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration, caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx);
         }
 
         bool IsKnockbackBlocked(Unit target)

@@ -11,9 +11,10 @@ globs: "**/Assets/Fbt/Core/**"
   (or `InputFrame`, setting `Unit.ViewLag`).
 - Hit tests against other units read `Simulation.SeenPosition` (lag compensation), never `Unit.Position`.
   Caster's own position, defense state, and facing stay current.
-- Damage, modifiers, defenses, and knockbacks are authority-only (`Simulation.ApplyDamage`,
-  `Simulation.ApplyModifier`, `Simulation.ApplyDefense`, `Simulation.ApplyKnockback` no-op when
-  `Simulation.IsAuthority` is false). Movement, casts, dashes, facing, and post-cast lock run on both sides.
+- Damage, modifiers, defenses, and enemy knockbacks are authority-only (`Simulation.ApplyDamage`,
+  `Simulation.ApplyModifier`, `Simulation.ApplyDefense` no-op when `Simulation.IsAuthority` is false;
+  `Simulation.ApplyKnockback` predicts only self-knockbacks where `target == caster`).
+  Movement, casts, dashes, facing, and post-cast lock run on both sides.
 - Snapshot state is plain data on `Unit`, `Ability`, `DashState`, and `Modifier` (no delegates; unit refs by id).
   Serialize new state in `Simulation.WriteState` and `Simulation.ReadState` in identical order
   (`SyncTests.Snapshot_RoundTripsFullState` must stay green), validating every count/index on read.

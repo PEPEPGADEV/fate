@@ -267,10 +267,11 @@ namespace Fbt.View
 
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaF)
-            || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo
+                && unit.Abilities[dash.AbilityIndex] is ZenitsuW or VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaF or LiShuwenQ or LiShuwenE)
+            || unit.Casting is VespaE or VespaEStinger or VespaT or VespaCombo or LiShuwenQ or LiShuwenW or LiShuwenE or LiShuwenR
             || VespaCombo.Of(unit)?.Active == true
             || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
+            || LiShuwenR.Of(unit)?.Active == true
             || ZenitsuR.Of(unit)?.Sequencing == true
             || ZenitsuT.Of(unit)?.Sequencing == true;
 

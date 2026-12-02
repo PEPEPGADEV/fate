@@ -20,6 +20,7 @@ bool IsPassive { get; }
 bool IsReady { get; }
 float RangeHint { get; }
 bool RequiresUnitTarget { get; }
+float UnitCastRange { get; }
 float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
 Ability AltSlotAbility(Simulation sim, Unit caster)
 bool CanBypassCooldown(Unit caster)
@@ -184,6 +185,8 @@ const string IkkiHero = "npc_dota_hero_juggernaut_template"
 const string Ilyasviel = "ilyasviel"
 const string Kiritsugu = "kiritsugu"
 const string Len = "len"
+const string LiShuwen = "li_shuwen"
+const string LiShuwenHero = "npc_dota_hero_li_shuwen_template"
 static readonly IReadOnlyList<string> PlayableHeroes
 static readonly IReadOnlyList<string> PlayableMasters
 const string Proto = "proto"
@@ -359,7 +362,7 @@ bool Apply(Unit unit, InputFrame frame)
 bool Apply(Unit unit, Order order)
 float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
 DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false)
-void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true)
+void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null)
 float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true)
 T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true)
 bool BuyHeroRelic(Unit hero)
@@ -481,6 +484,7 @@ int DefenseLevelBonus { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasBlackMarketGuard { get; }
 bool HasFreePathing { get; }
+bool HasPendingCast { get; }
 bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }

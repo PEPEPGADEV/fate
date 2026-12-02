@@ -286,7 +286,11 @@ namespace Fbt.Core
 
             // A knockback moves the unit even while stunned, on its caster's clock.
             bool knocked = unit.Knockback != null;
-            if (knocked) StepKnockback(unit, unit.Knockback);
+            if (knocked)
+            {
+                StepKnockback(unit, unit.Knockback);
+                if (!unit.IsAlive) return;
+            }
 
             if (unit.IsStunned)
             {
@@ -294,6 +298,7 @@ namespace Fbt.Core
                 if (unit.Casting != null) CancelCast(unit, startCooldown: true);
                 unit.ClearBufferedOrders();
                 unit.ClearPendingItem();
+                unit.ClearPendingCast();
                 unit.MoveTarget = null;
                 unit.AttackWardId = -1;
                 unit.AttackSwingRemaining = 0f;
@@ -332,6 +337,8 @@ namespace Fbt.Core
             }
 
             if (StepPendingItem(unit)) return;
+
+            if (StepPendingCast(unit)) return;
 
             if (unit.Kind == UnitKind.Hero && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
                 return;
@@ -575,9 +582,12 @@ namespace Fbt.Core
             var desired = k.Start + (k.End - k.Start) * progress;
             if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
+                int abilityIndex = k.SourceAbilityIndex;
                 unit.Position = safe;
                 unit.Knockback = null;
                 SettleUnit(unit);
+                if (abilityIndex >= 0 && owner != null && abilityIndex < owner.abilities.Count)
+                    owner.abilities[abilityIndex].OnKnockbackWallHit(this, owner, unit);
                 return;
             }
             unit.Position = desired;
@@ -649,6 +659,7 @@ namespace Fbt.Core
                 u.ClearAllChannelMultipliers();
                 u.ClearBufferedOrders();
                 u.ClearPendingItem();
+                u.ClearPendingCast();
                 u.LastDamagedTick = -1;
                 if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward)
                 {
@@ -734,6 +745,7 @@ namespace Fbt.Core
             unit.LockRemaining = 0f;
             unit.ClearBufferedOrders();
             unit.ClearPendingItem();
+            unit.ClearPendingCast();
             SyncTimeScales();
             if (IsRoundHero(unit))
             {

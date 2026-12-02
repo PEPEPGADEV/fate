@@ -99,6 +99,7 @@ namespace Fbt.Core
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, stop)) return hadBuffered;
             unit.ClearPendingItem();
+            unit.ClearPendingCast();
             unit.MoveTarget = null;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
@@ -216,6 +217,7 @@ namespace Fbt.Core
             CancelDashOnOrder(unit);
             if (!CanAct(unit)) return false;
             unit.ClearPendingItem();
+            unit.ClearPendingCast();
             if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
             {
                 var spawn = Rounds.SpawnOf(unit.Team);
@@ -348,6 +350,20 @@ namespace Fbt.Core
             }
             if (!ability.IsReady || !ability.CanCast(this, unit)) return false;
 
+            float castRange = ability.UnitCastRange;
+            if (ability.RequiresUnitTarget && target.Unit != null && castRange > 0f
+                && Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target.Unit)) > castRange * castRange)
+            {
+                int abilityIndex = unit.abilities.IndexOf(ability);
+                if (IssueMove(unit, target.Unit.Position) && unit.MoveTarget.HasValue)
+                {
+                    unit.PendingCastAbilityIndex = abilityIndex;
+                    unit.PendingCastTargetId = target.Unit.Id;
+                    return true;
+                }
+                return false;
+            }
+
             if (ability is MasterAbilityBase masterAbility && !Wtf)
                 unit.MasterMana = Math.Max(0, unit.MasterMana - masterAbility.ManaCost(unit));
 
@@ -356,6 +372,7 @@ namespace Fbt.Core
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
+            unit.ClearPendingCast();
             unit.MoveTarget = null;
             // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
             // unfinished move turn going, an engine side effect the addon itself works around for book W.
@@ -406,12 +423,82 @@ namespace Fbt.Core
             if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point))
             {
                 unit.ClearPendingItem();
+                unit.ClearPendingCast();
                 return true;
             }
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target);
             return IssueMove(unit, point);
+        }
+
+        internal bool StepChaseMove(Unit unit, Vector2 goal)
+        {
+            var finalGoal = unit.moveWaypoints.Count > 0
+                ? unit.moveWaypoints[unit.moveWaypoints.Count - 1]
+                : (unit.MoveTarget ?? unit.Position);
+            if (unit.MoveTarget.HasValue && Vector2.DistanceSquared(finalGoal, goal) <= 48f * 48f)
+                return true;
+            return IssueMove(unit, goal) && unit.MoveTarget.HasValue;
+        }
+
+        bool StepPendingCast(Unit unit)
+        {
+            if (!unit.HasPendingCast) return false;
+            if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced
+                || (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit))))
+            {
+                unit.ClearPendingCast();
+                if (unit.Casting == null && unit.Dash == null) unit.MoveTarget = null;
+                return false;
+            }
+            int abilityIndex = unit.PendingCastAbilityIndex;
+            int targetId = unit.PendingCastTargetId;
+            if (abilityIndex < 0 || abilityIndex >= unit.abilities.Count)
+            {
+                unit.ClearPendingCast();
+                unit.MoveTarget = null;
+                return false;
+            }
+            var ability = unit.abilities[abilityIndex];
+            var target = GetUnit(targetId);
+            var castTarget = target != null ? CastTarget.On(target) : CastTarget.None;
+            if (target == null || !ability.RequiresUnitTarget || ability.IsPassive
+                || !ability.IsReady || !ability.CanCast(this, unit)
+                || !ability.CanTarget(this, unit, castTarget)
+                || (target.Team != unit.Team && (target.IsComboProtected || target.IsProtected || !IsVisibleToTeam(target, unit.Team))))
+            {
+                unit.ClearPendingCast();
+                unit.MoveTarget = null;
+                return false;
+            }
+            var pendingOrder = Order.CastOn(abilityIndex, targetId, target.Position);
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                if (unit.abilities[i].BlocksOrder(unit, pendingOrder))
+                {
+                    unit.ClearPendingCast();
+                    unit.MoveTarget = null;
+                    return false;
+                }
+            }
+            float range = ability.UnitCastRange;
+            if (range <= 0f || Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target)) <= range * range)
+            {
+                unit.ClearPendingCast();
+                return IssueCastInternal(unit, ability, castTarget, bufferOnBusy: false, rawOrder: Order.None);
+            }
+            if (StepChaseMove(unit, target.Position))
+            {
+                unit.PendingCastAbilityIndex = abilityIndex;
+                unit.PendingCastTargetId = targetId;
+            }
+            else
+            {
+                unit.ClearPendingCast();
+                unit.MoveTarget = null;
+            }
+            return false;
         }
 
         void TriggerBleedOnSkillCast(Unit unit)

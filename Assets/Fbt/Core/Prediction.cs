@@ -46,6 +46,10 @@ namespace Fbt.Core
 
         public Simulation World { get; } = new Simulation(isAuthority: false);
         public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
+        /// <summary>True when fed directly from the local server on the same 60 Hz tick (no loopback or interpolation buffer).</summary>
+        public bool IsLocalHost { get; private set; }
+        /// <summary>Non-local unit simulation: <see cref="World"/> on local host, <see cref="RemoteInterpolation.World"/> on remote clients.</summary>
+        public Simulation RemoteWorld => IsLocalHost ? World : Remote.World;
         public MapNavGrid Nav
         {
             get => World.Nav;
@@ -75,6 +79,26 @@ namespace Fbt.Core
             return frame;
         }
 
+        /// <summary>Advances the client input sequence without stepping the local mirror (local host applies directly to server).</summary>
+        public InputFrame CreateLocalHostFrame(Order order, double viewTick) =>
+            new InputFrame(nextSeq++, order, viewTick);
+
+        /// <summary>
+        /// Local-host direct sync: mirrors the authoritative server state on the same 60 Hz tick with zero
+        /// pending rollback and zero interpolation buffer delay.
+        /// </summary>
+        public void SyncLocalHost(byte[] stateBuffer, int stateLength, int ownUnitId)
+        {
+            if (stateBuffer == null || stateLength < 8 || stateLength > stateBuffer.Length)
+                throw new InvalidDataException("Snapshot too short.");
+            IsLocalHost = true;
+            pending.Clear();
+            lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
+            ReadWorldState(stateBuffer, stateLength);
+            OwnUnitId = ownUnitId;
+            LastResimMs = 0.0;
+        }
+
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
         public IReadOnlyList<InputFrame> Pending => pending;
 
@@ -86,10 +110,13 @@ namespace Fbt.Core
             lastSnapshotTick = -1;
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
-            ReadWorldState(state);
+            ReadWorldState(state, state.Length);
             OwnUnitId = ownUnitId;
-            Remote.ResetForControlSwitch(World, ownUnitId, now, state);
-            World.SyncHistoryFrom(Remote, ownUnitId);
+            if (!IsLocalHost)
+            {
+                Remote.ResetForControlSwitch(World, ownUnitId, now, state);
+                World.SyncHistoryFrom(Remote, ownUnitId);
+            }
             return discardThrough;
         }
 
@@ -120,7 +147,7 @@ namespace Fbt.Core
             lastSnapshotTick = tick;
             resimTimer.Restart();
             bool wasPaused = World.Paused;
-            ReadWorldState(state);
+            ReadWorldState(state, state.Length);
             bool pausedNow = World.Paused;
             sbyte pauseTeamNow = World.PauseTeam;
             OwnUnitId = ownUnitId;
@@ -149,11 +176,11 @@ namespace Fbt.Core
             return true;
         }
 
-        void ReadWorldState(byte[] state)
+        void ReadWorldState(byte[] state, int length)
         {
             readStream.Position = 0;
             readStream.SetLength(0);
-            readStream.Write(state, 0, state.Length);
+            readStream.Write(state, 0, length);
             readStream.Position = 0;
             World.ReadState(readReader);
         }

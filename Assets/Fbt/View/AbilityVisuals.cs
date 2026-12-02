@@ -43,6 +43,8 @@ namespace Fbt.View
         public float CastFreezeDuration;
         /// <summary>Seconds (caster's clock) the clip keeps playing after the cast completes.</summary>
         public float Tail;
+        /// <summary>Clip rate during Tail after CastExecute (negative: keep cast Rate).</summary>
+        public float TailRate = -1f;
         /// <summary>
         /// After the tail (or the dash recovery) the clip plays on at this rate until the unit gets an
         /// order or the clip ends, as a WC3 animation runs until the next order; negative: it stops.
@@ -176,6 +178,10 @@ namespace Fbt.View
                 Core.VespaT _ => VespaT,
                 Core.VespaTReturn _ => VespaTReturn,
                 Core.VespaCombo _ => VespaCombo,
+                Core.LiShuwenQ _ => LiShuwenQ,
+                Core.LiShuwenW _ => LiShuwenW,
+                Core.LiShuwenE _ => LiShuwenE,
+                Core.LiShuwenR _ => LiShuwenR,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,

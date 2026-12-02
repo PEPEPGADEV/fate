@@ -133,7 +133,7 @@ namespace Fbt.Core
     /// </summary>
     public sealed class KnockbackState
     {
-        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f)
+        internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f, int sourceAbilityIndex = -1)
         {
             Start = start;
             End = end;
@@ -141,6 +141,7 @@ namespace Fbt.Core
             ClockOwnerId = clockOwnerId;
             Elapsed = elapsed;
             Height = height;
+            SourceAbilityIndex = sourceAbilityIndex;
         }
 
         public Vector2 Start { get; }
@@ -149,6 +150,7 @@ namespace Fbt.Core
         public int ClockOwnerId { get; }
         public float Elapsed { get; internal set; }
         public float Height { get; }
+        public int SourceAbilityIndex { get; }
 
         public float CurrentHeight
         {

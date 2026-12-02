@@ -39,7 +39,7 @@ namespace Fbt.View
             bool hoveredEnemy = false;
             if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
             {
-                hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.Remote.World : null, own, hoveredUnit, out _);
+                hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.RemoteWorld : null, own, hoveredUnit, out _);
                 hoveredEnemy = hoveredShown.Team != own.Team;
             }
 
@@ -193,7 +193,7 @@ namespace Fbt.View
         {
             if (world == null || views == null || cam == null || net == null || net.Client == null) return -1;
             var ray = cam.ScreenPointToRay(cursor);
-            var remote = net.Client.Remote.World;
+            var remote = net.Client.RemoteWorld;
             int ownTeam = own?.Team ?? -1;
 
             int bestEnemy = -1;

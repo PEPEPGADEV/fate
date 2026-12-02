@@ -9,9 +9,11 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
   Core (`docs/DECISIONS.md`).
 - FishNet is pinned to git tag 4.7.3 in `Packages/manifest.json`. Tag 4.7.4 does not
   compile from git. Before bumping, check that the new tag compiles.
-- Server tick in `GameNet`: `ServerInputQueue.ApplyTick` for each player, then
-  `Simulation.Step`, then `SnapshotBroadcast` to authenticated connections only.
-  Client tick: `ClientPrediction.Tick`, then `InputBroadcast`.
+- Server tick in `GameNet`: on host, enqueue local input via `ClientPrediction.CreateLocalHostFrame`,
+  run `ServerInputQueue.ApplyTick` for each player, `Simulation.Step`, sync host directly via
+  `ClientPrediction.SyncLocalHost` (zero loopback or interpolation buffer), and send 60 Hz
+  `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`) to authenticated remote connections only.
+  Remote client tick: `ClientPrediction.Tick`, then `InputBroadcast`.
 - Broadcast fields are primitives and byte arrays; `GameNet` converts game types. Every
   value from a client is validated by `Simulation.Apply`.
 - The tick rate comes from `Simulation.TickRate` and is set on `TimeManager` in

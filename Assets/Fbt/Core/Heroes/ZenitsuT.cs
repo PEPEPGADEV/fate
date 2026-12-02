@@ -70,12 +70,12 @@ namespace Fbt.Core
         public static ZenitsuT FromData() => new ZenitsuT();
         public static ZenitsuT Of(Unit caster) => caster?.Loadout == Loadouts.Zenitsu ? (ZenitsuT)caster.Abilities[8] : null;
         public override bool RequiresUnitTarget => true;
+        public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;
         public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
-            || sim.CanHitEnemy(caster, target.Unit, isDirect: true) && sim.IsVisibleToTeam(target.Unit, caster.Team)
-                && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange * CastRange;
+            || (sim.CanHitEnemy(caster, target.Unit, isDirect: true) && sim.IsVisibleToTeam(target.Unit, caster.Team));
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= ChargedTime - 1e-4f;
         internal override bool IsDirectDashHitFor(DashState dash, int targetId) => DirectTargetId == targetId;
 

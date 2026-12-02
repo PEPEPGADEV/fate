@@ -184,6 +184,7 @@ namespace Fbt.Core
             master.MasterIsLenCat = false;
             master.MasterCastFacingLocked = false;
             master.ClearBufferedOrders();
+            master.ClearPendingCast();
             master.modifiers.RemoveAll(m => m is InvisibleModifier);
         }
 

@@ -94,6 +94,7 @@ namespace Fbt.Core
         public float StopMargin { get; private set; }
         public float InvisibilityDuration { get; private set; }
         public override bool RequiresUnitTarget => Name == E;
+        public override float UnitCastRange => Name == E ? CastRange : 0f;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Name == W ? IkkiCommon.Level(caster, CombatLevel) : CombatLevel;
         public override float RangeHint => Name == E ? CastRange : Distance;
@@ -145,8 +146,7 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsTargetable
-                && sim.IsVisibleToTeam(target.Unit, caster.Team)
-                && Vector2.Distance(caster.Position, sim.SeenPosition(caster, target.Unit)) <= CastRange);
+                && sim.IsVisibleToTeam(target.Unit, caster.Team));
 
         internal bool Recast(Simulation sim, Unit caster)
         {

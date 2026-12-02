@@ -469,26 +469,31 @@ namespace Fbt.Tools
             int p = start;
             while (p < end)
             {
-                bool preSlash = false, postSlash = false;
-                if (tvfs[p] == 0x00) { preSlash = true; p++; }
-                if (p >= end) break;
-
-                string name = "";
-                if (tvfs[p] != 0xFF)
+                string cur = prefix;
+                while (p < end && tvfs[p] != 0xFF)
                 {
+                    bool preSlash = false, postSlash = false;
+                    if (tvfs[p] == 0x00) { preSlash = true; p++; }
+                    if (p >= end || tvfs[p] == 0xFF)
+                    {
+                        if (preSlash && cur.Length > 0 && cur[cur.Length - 1] != '/') cur += "/";
+                        break;
+                    }
+
                     int nameLen = tvfs[p++];
-                    if (p + nameLen > end) break;
-                    name = Encoding.UTF8.GetString(tvfs, p, nameLen);
+                    if (p + nameLen > end) { p = end; break; }
+                    string name = Encoding.UTF8.GetString(tvfs, p, nameLen);
                     p += nameLen;
                     if (p < end && tvfs[p] == 0x00) { postSlash = true; p++; }
+
+                    if (preSlash && cur.Length > 0 && cur[cur.Length - 1] != '/') cur += "/";
+                    cur += name;
+                    // Consecutive TVFS segments before 0xFF are unbranched subdirectory components.
+                    if ((postSlash || (p < end && tvfs[p] != 0xFF)) && (cur.Length == 0 || cur[cur.Length - 1] != '/'))
+                        cur += "/";
                 }
 
-                string cur = prefix;
-                if (preSlash && cur.Length > 0 && cur[cur.Length - 1] != '/') cur += "/";
-                cur += name;
-                if (postSlash && (cur.Length == 0 || cur[cur.Length - 1] != '/')) cur += "/";
-
-                if (p >= end || tvfs[p] != 0xFF) continue;
+                if (p >= end || tvfs[p] != 0xFF) break;
                 p++;
                 if (p + 4 > end) break;
                 uint nodeVal = (uint)ReadBE32(tvfs, p);

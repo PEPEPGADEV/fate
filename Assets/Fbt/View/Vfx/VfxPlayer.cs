@@ -44,6 +44,8 @@ namespace Fbt.View
             /// <summary>True when <see cref="Attachment"/> is an imported VMDL bone child (FBX bone space: -X forward, +Y left, +Z up).</summary>
             public bool AttachmentIsBone;
             internal bool AttachmentPositionOnly;
+            internal float AttachmentHeightOffset;
+            internal float AttachmentCameraOffset;
 
             internal void BindClock(int unitId, float multiplier = 1f)
             {
@@ -704,7 +706,15 @@ namespace Fbt.View
                     bool deferMdx = dt > 0f && effect.TimeScale > 0f && effect.Mdx != null && !effect.Mdx.IsFinished;
                     if (effect.AttachmentPositionOnly)
                     {
-                        var pos = ToSource(effect.Attachment.position);
+                        var worldPos = effect.Attachment.position;
+                        if (effect.AttachmentHeightOffset != 0f)
+                            worldPos.y += effect.AttachmentHeightOffset;
+                        if (effect.AttachmentCameraOffset != 0f)
+                        {
+                            var cam = Camera.main;
+                            if (cam != null) worldPos += (cam.transform.position - worldPos).normalized * effect.AttachmentCameraOffset;
+                        }
+                        var pos = ToSource(worldPos);
                         effect.LastPosition = pos;
                         if (effect.Mdx != null)
                         {

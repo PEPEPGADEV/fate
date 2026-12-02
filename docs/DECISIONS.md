@@ -497,6 +497,25 @@ entry. Read before re-opening a settled question.
   `SnapshotBroadcast.Sequence` into `SnapshotAssembler.Add`, spectator skip
   (`ClientPrediction.OwnUnitId < 0`), and future `InputFrame.ViewTick` clamping in
   `ServerInputQueue` without wiping its monotonic watermark.
+- 2026-12-02 — 60 Hz snapshots, zero-lag local host sync, and monotonic remote timelines
+  (`SnapshotChunks.TicksPerSnapshot`, `ClientPrediction.SyncLocalHost`, `ClientPrediction.RemoteWorld`,
+  `Simulation.ApplyKnockback`, `GameNet`, `UnitViews`):
+  - **60 Hz snapshots** (`TicksPerSnapshot = 1`, `SnapshotAssembler.MaxPartial = 6`): cuts remote
+    interpolation baseline from 2+ ticks (33–67 ms) to 1 tick (~17–25 ms) across all skills,
+    knockbacks, HP bars, stuns, and rewind history hydration while keeping 1v1–3v3 traffic modest (~45–100 KB/s).
+  - **Direct 60 Hz local-host sync** (`ClientPrediction.CreateLocalHostFrame` + `ClientPrediction.SyncLocalHost`,
+    `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`): Host enqueues its local input on the
+    same tick before `Simulation.Step` and mirrors `server` directly without UDP loopback or
+    `RemoteInterpolation`, giving all units, projectiles, events, and HUD a single authoritative 60 Hz
+    timeline with 1-tick `VisualSmoothing` (~16.7 ms) and zero rollback.
+  - **Self-only mirror knockbacks & pose-only grab blend**: `Simulation.ApplyKnockback` predicts on
+    client mirrors only when `target == caster` (e.g. Vespa E forward step); enemy knockbacks stay
+    authority-only. On remote clients, `UnitViews` keeps all non-local unit state, events, and HUD
+    strictly monotonic on `RemoteInterpolation.World` (`ClientPrediction.RemoteWorld`), using a
+    smoothly decayed pose blend only for positional grabs (`ZenitsuE`, `HeraclesCharge`, `LiShuwenR`).
+    (Rejected: predicting enemy knockbacks on client mirrors + flipping HUD/event timelines on
+    `pairedWithOwn` — knocked back lethal-hit corpses, fired wall-slam VFX ahead of server stun/HP,
+    duplicated/dropped `SimEvent`s and jumped HP bars backward when returning from predicted to remote.)
 
 ## Content pipeline & VFX
 
@@ -810,3 +829,17 @@ entry. Read before re-opening a settled question.
     Pass 2 / Pass 4 match two-sided culling and backface normal flipping.
     (Rejected: setting `_Cull = 0` on stock URP/Lit alone, which omits VFACE normal
     flipping and leaves mirrored cape halves dark.)
+- 2026-12-02 — MOBA chase-to-cast for unit-targeted spells and items
+  (`Ability.UnitCastRange`, `Unit.PendingCastAbilityIndex`, `Unit.PendingCastTargetId`,
+  `Unit.HasPendingCast`, `SimulationOrders.cs`, `SimulationItems.cs`,
+  `SimulationItems.Deployables.cs`, `SimulationState.Units.cs`, `PlayerInput.cs`):
+  - Separate unit-target eligibility (`Ability.CanTarget`) from cast distance
+    (`Ability.UnitCastRange`) so out-of-range unit-target orders (`LiShuwenW`,
+    `LiShuwenR`, `ZenitsuT`, `IkkiBookDash` Book E, and `ItemId.PigBrick`) chase the
+    target via `Simulation.IssueMove` and automatically start the cast once within
+    `Simulation.SeenPosition` range, instead of failing with a client-side out-of-range
+    rejection. Chasing preserves invisibility and spends no cooldown/charges until cast
+    start, cancels on `OrderKind.Move`/`OrderKind.Stop`/stun/silence/target loss/book
+    close, and serializes `(Unit.PendingCastAbilityIndex, Unit.PendingCastTargetId)` alongside
+    existing `Unit.PendingItemSlot` state in snapshots. (Rejected: client-side fake move polling
+    that breaks prediction/buffering and drifts under latency.)

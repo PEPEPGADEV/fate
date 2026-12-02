@@ -48,7 +48,12 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(caster, Order.Cast(8, East)));
             Assert.IsFalse(sim.Apply(caster, Order.CastOn(8, ally.Id, East)));
             Position(target, new Vector2(T.CastRange + 1f, 0f));
-            Assert.IsFalse(sim.Apply(caster, Order.CastOn(8, target.Id, East)));
+            Assert.IsTrue(sim.Apply(caster, Order.CastOn(8, target.Id, East)));
+            Assert.IsNull(caster.Casting);
+            Assert.IsTrue(caster.HasPendingCast);
+            Assert.IsNotNull(caster.MoveTarget);
+            Assert.IsTrue(sim.Apply(caster, Order.Stop()));
+            Assert.IsFalse(caster.HasPendingCast);
             Position(target, new Vector2(1200f, 0f));
             Assert.IsTrue(sim.Apply(caster, Order.CastOn(8, target.Id, East)));
             Run(0.5);

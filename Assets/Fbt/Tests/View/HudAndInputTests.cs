@@ -1000,7 +1000,10 @@ namespace Fbt.View.Tests
             {
                 codex.SelectHero(hero);
                 Assert.AreEqual(HeroVisual.For(hero).Name, heroesView.Q<Label>("kit-title")?.text);
-                Assert.Greater(heroesView.Query(className: "kit-branch-row").ToList().Count, 0);
+                Assert.Greater(heroesView.Query(className: "kit-skill-card").ToList().Count, 0);
+                var kit = CodexCatalog.BuildHeroKit(hero, withRelic: false);
+                if (kit.PrimaryAbilities.Any(a => a.Children.Count > 0) || kit.SecondaryAbilities.Any(a => a.Children.Count > 0))
+                    Assert.Greater(heroesView.Query(className: "kit-branch-row").ToList().Count, 0);
             }
 
             codex.SelectTab(CodexTab.Masters);
@@ -1030,6 +1033,61 @@ namespace Fbt.View.Tests
             Assert.Greater(compactInspector.Root.Query(className: "kit-branch-row").ToList().Count, 0);
             compactInspector.ShowMaster(Loadouts.Len);
             Assert.Greater(compactInspector.Root.Query(className: "kit-branch-row").ToList().Count, 0);
+        }
+
+        [Test]
+        public void HudTimeline_LocalHostReadsAuthoritativeWorld_RemoteClientReadsRemoteWorld()
+        {
+            var server = new Simulation(isAuthority: true);
+            var own = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.LiShuwen);
+            var enemy = server.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            server.Step();
+
+            static byte[] SnapshotBytes(Simulation sim)
+            {
+                using var ms = new MemoryStream();
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(w);
+                return ms.ToArray();
+            }
+
+            // Remote client receives pre-hit snapshot into Remote.World (lagging behind server).
+            var remoteClient = new ClientPrediction();
+            byte[] preHit = SnapshotBytes(server);
+            remoteClient.OnSnapshot(preHit, 0, own.Id, 0.0);
+            remoteClient.Remote.Advance(0.1);
+
+            // Server applies damage + stun on the next tick.
+            server.ApplyMagicalDamage(own, enemy, 400f);
+            server.ApplyModifier<StunModifier>(enemy, own, 1.5f);
+            server.Step();
+            byte[] postHit = SnapshotBytes(server);
+
+            // Local host receives postHit directly on the same tick: RemoteWorld == World.
+            var hostClient = new ClientPrediction();
+            hostClient.SyncLocalHost(postHit, postHit.Length, own.Id);
+            Assert.AreSame(hostClient.World, hostClient.RemoteWorld);
+
+            var hostOwn = hostClient.OwnUnit;
+            var hostEnemy = hostClient.World.GetUnit(enemy.Id);
+            var resolvedHost = HudChrome.ResolveDrawnUnit(hostClient.World, hostClient.RemoteWorld, hostOwn, hostEnemy, out var hostSim);
+            Assert.AreSame(hostEnemy, resolvedHost);
+            Assert.AreSame(hostClient.World, hostSim);
+
+            // Remote client keeps non-local units on monotonic Remote.World.
+            var remoteOwn = remoteClient.OwnUnit;
+            var remotePredEnemy = remoteClient.World.GetUnit(enemy.Id);
+            var resolvedRemote = HudChrome.ResolveDrawnUnit(remoteClient.World, remoteClient.RemoteWorld, remoteOwn, remotePredEnemy, out var remoteSim);
+            Assert.AreSame(remoteClient.Remote.World.GetUnit(enemy.Id), resolvedRemote);
+            Assert.AreSame(remoteClient.Remote.World, remoteSim);
+
+            var container = new VisualElement();
+            var bars = new UnitBars(container);
+            bars.SyncUnitBar(0, hostClient.World, hostClient.RemoteWorld, hostOwn, hostOwn, hostEnemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            var barRoot = container[0];
+            Assert.AreEqual($"{Mathf.CeilToInt(hostEnemy.Health)}", barRoot.Q<Label>(className: "unit-bar-hp")?.text,
+                "local host overhead bar must read authoritative post-hit HP immediately");
+            Assert.AreEqual(DisplayStyle.Flex, barRoot.Q(className: "world-stun-track")?.style.display.value,
+                "local host overhead stun bar must appear immediately on authoritative tick");
         }
     }
 }

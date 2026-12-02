@@ -678,5 +678,37 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5, ikki.Inventory[3].Charges);
             Assert.IsTrue(ikki.Inventory[ItemCatalog.MainSlotCount].IsEmpty);
         }
+
+        [Test]
+        public void PigBrick_OutOfRange_ChasesIntoRange_AndFiresAutomatically()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(900f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(ikki, ItemId.PigBrick);
+            sim.ApplyModifier<InvisibleModifier>(ikki, ikki, 5f);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, enemy.Position, enemy.Id)));
+            Assert.IsTrue(ikki.HasPendingItem);
+            Assert.IsNotNull(ikki.MoveTarget);
+            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.AreEqual(0, sim.Projectiles.Count);
+            Assert.IsTrue(ikki.IsInvisible, "Chasing with PigBrick must not break invisibility before firing");
+
+            // Round-trip mid-chase through snapshot.
+            Run(0.3);
+            Assert.IsTrue(ikki.HasPendingItem);
+            Assert.AreEqual(0, sim.Projectiles.Count);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            Assert.IsTrue(mirror.GetUnit(ikki.Id).HasPendingItem);
+
+            // Continue stepping until hero walks into PigBrick range and throws it.
+            for (int i = 0; i < TestTime.Ticks(3f) && sim.Projectiles.Count == 0; i++) sim.Step();
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.IsFalse(ikki.HasPendingItem);
+            Assert.IsFalse(ikki.IsInvisible);
+            Assert.AreEqual(5, ikki.Inventory[0].Charges);
+            Assert.LessOrEqual(Vector2.Distance(ikki.Position, enemy.Position), ItemCatalog.CastRange(ItemId.PigBrick) + 1f);
+        }
     }
 }

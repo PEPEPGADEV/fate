@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`), `HeroData`, `TrainingDummyState`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`), `HeroData`, `TrainingDummyState`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -84,12 +84,13 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## Network (`Assets/Fbt/Net`)
 
-- **`GameNet`** (`GameNet.cs`, `GameNet.Lobby.cs`): FishNet `NetworkBehaviour` driving server tick,
+- **`GameNet`** (`GameNet.cs`, `GameNet.Lobby.cs`, `GameNet.Training.cs`): FishNet `NetworkBehaviour` driving server tick,
   `HeroData` loading, connected pre-match lobby & two-stage `LobbyPhase` draft (`LobbySlotInfo`:
   Blue/Red/Spectator teams, unique Servant lock, Master pick), `GameNet.StartQuickPlay` 1-click
   sandbox, session-persistent `ClientHelloBroadcast.ClientToken` reconnect into dropped Hero/Master
   slots with auto-pause on disconnect, `GameNet.RequestTogglePause`, `GameNet.RequestRematch` /
-  `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), and local training
+  `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), direct 60 Hz local-host
+  sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`), and local training
   (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`, `GameNet.RestoreTestHeroes`,
   `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`). `ClientOrderQueue` buffers discrete clicks/casts
   alongside continuous RMB movement.
@@ -97,14 +98,14 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
   `MatchActionBroadcast` (reliable shop/Grail, gated by `LobbyPhase.InMatch` and `!Simulation.Paused`),
   `InputBroadcast` (unreliable `InputPacket` resend window tagged with `InputBroadcast.MatchEpoch`),
-  and `SnapshotBroadcast` (unreliable 30 Hz `SnapshotChunks` reassembled by `SnapshotAssembler`).
+  and `SnapshotBroadcast` (unreliable 60 Hz `SnapshotChunks` reassembled by `SnapshotAssembler` for remote clients).
   Snapshot writer omits rewind history and skips idle slot/event fields. Details: docs/API_INDEX.md.
 
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaHarpoon.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaHarpoon.cs`, `UnitViews.LiShuwen.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,

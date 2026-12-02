@@ -47,7 +47,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 190,
       "endFrame": 235,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -57,7 +57,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 250,
       "endFrame": 299,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -67,7 +67,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 310,
       "endFrame": 581,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -77,7 +77,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 600,
       "endFrame": 652,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -87,7 +87,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 670,
       "endFrame": 731,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -97,7 +97,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 750,
       "endFrame": 803,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []
@@ -177,7 +177,7 @@
       "source": "li_shuwen.fbx",
       "startFrame": 1450,
       "endFrame": 1499,
-      "looping": true,
+      "looping": false,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": []

@@ -162,6 +162,7 @@ namespace Fbt.Core
             u.ClearAllChannelMultipliers();
             u.ClearBufferedOrders();
             u.ClearPendingItem();
+            u.ClearPendingCast();
             foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
             ResetOncePerRound(u);
             SnapHeroToTeamSpawn(u);
@@ -295,6 +296,7 @@ namespace Fbt.Core
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
                 hero.ClearPendingItem();
+                hero.ClearPendingCast();
                 if (hero.Casting != null) CancelCast(hero, startCooldown: false);
                 if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
                 for (int a = 0; a < hero.abilities.Count; a++)
@@ -308,6 +310,7 @@ namespace Fbt.Core
                     hero.MoveTarget = null;
                     hero.LockRemaining = 0f;
                     hero.ClearPendingItem();
+                    hero.ClearPendingCast();
                     SnapHeroToTeamSpawn(hero);
                 }
             }

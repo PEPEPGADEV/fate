@@ -1,0 +1,618 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using NUnit.Framework;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class LiShuwenTests
+    {
+        [OneTimeSetUp]
+        public void LoadData() => TestData.EnsureNpcLoaded();
+
+        static Unit SpawnLiShuwen(Simulation sim, int team, float x, float y)
+        {
+            var kv = HeroData.Hero(Loadouts.LiShuwenHero);
+            return sim.Spawn(team, new Vector2(x, y), Kv1.Float(kv, "StatusHealth"), Kv1.Float(kv, "MovementSpeed"), Loadouts.LiShuwen);
+        }
+
+        [Test]
+        public void Q_Has1sCastPoint_ThenDashes750UnitsAndDamagesEnemy()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Proto);
+
+            var q = (LiShuwenQ)li.Abilities[0];
+            Assert.AreEqual(1.0f, q.CastTime, 1e-4f);
+            Assert.AreEqual(750f, q.DashDistance, 1e-3f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
+            Assert.AreSame(q, li.Casting);
+            Assert.AreEqual(1f, li.Facing.X, 1e-4f);
+
+            // Just before 1.0s castpoint: still casting, has not started dashing or moved.
+            int beforeTicks = (int)(q.CastTime / Simulation.TickDt);
+            for (int i = 0; i < beforeTicks; i++) sim.Step();
+            Assert.AreSame(q, li.Casting, "Should still be in crane stance cast before 1.0s");
+            Assert.IsNull(li.Dash);
+            Assert.AreEqual(0f, li.Position.X, 1e-3f);
+
+            // Next tick crosses 1.0s castpoint -> dash launches.
+            sim.Step();
+            Assert.IsNull(li.Casting);
+            Assert.IsNotNull(li.Dash);
+            Assert.AreEqual(0, li.Dash.AbilityIndex);
+
+            // Step until dash completes.
+            float startHp = enemy.Health;
+            for (int i = 0; i < TestTime.Ticks(1f) && li.Dash != null; i++) sim.Step();
+
+            Assert.IsNull(li.Dash);
+            Assert.AreEqual(750f, li.Position.X, 15f);
+            Assert.AreEqual(0f, li.Position.Y, 1e-3f);
+            Assert.Less(enemy.Health, startHp, "Q dash should damage enemy along its 750u line");
+            Assert.Greater(q.CooldownRemaining, 0f);
+        }
+
+        [Test]
+        public void Q_DashStopsAtWall()
+        {
+            // 16x16 grid (64u cells = 1024u): walkable everywhere except column x >= 7 (x >= 448u).
+            int w = 16, h = 16;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int idx = y * w + x;
+                flags[idx] = x < 7 ? MapNavGrid.NavWalkable : (byte)0;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, 64f, 0f, 0f, w, h, 64f, flags, zones, heights);
+
+            var sim = new Simulation { Nav = nav };
+            var li = SpawnLiShuwen(sim, 0, 128f, 512f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(960f, 512f))));
+            for (int i = 0; i < TestTime.Ticks(2.0f); i++) sim.Step();
+
+            Assert.IsNull(li.Dash);
+            Assert.Less(li.Position.X, 448f, "Q dash must stop before the wall");
+            Assert.Greater(li.Position.X, 300f, "Q dash should advance up to the wall");
+            Assert.IsTrue(nav.IsTraversable(li.Position.X, li.Position.Y));
+        }
+
+        [Test]
+        public void Snapshot_RoundTripsLiShuwenCastAndDash()
+        {
+            var server = new Simulation();
+            var li = SpawnLiShuwen(server, 0, 0f, 0f);
+            Assert.IsTrue(server.Apply(li, Order.Cast(0, new Vector2(800f, 0f))));
+
+            // Mid-cast snapshot.
+            for (int i = 0; i < TestTime.Ticks(0.3f); i++) server.Step();
+            var mirror = new Simulation();
+            RoundTrip(server, mirror);
+            var mLi = mirror.GetUnit(li.Id);
+            Assert.AreEqual(Loadouts.LiShuwen, mLi.Loadout);
+            Assert.IsInstanceOf<LiShuwenQ>(mLi.Casting);
+            Assert.AreEqual(li.CastRemaining, mLi.CastRemaining, 1e-4f);
+
+            // Mid-dash snapshot (after 1.0s castpoint).
+            for (int i = 0; i < TestTime.Ticks(0.8f); i++) server.Step();
+            Assert.IsNotNull(li.Dash);
+            RoundTrip(server, mirror);
+            mLi = mirror.GetUnit(li.Id);
+            Assert.IsNotNull(mLi.Dash);
+            Assert.AreEqual(li.Position.X, mLi.Position.X, 1e-3f);
+        }
+
+        [Test]
+        public void W_TargetedShoulderStrike_01sCast_DamagesAndStunsTarget()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var farEnemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Proto);
+            var nearEnemy = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Proto);
+
+            var w = (LiShuwenW)li.Abilities[1];
+            Assert.IsTrue(w.RequiresUnitTarget);
+            Assert.AreEqual(0.2f, w.CastTime, 1e-4f);
+
+            // Out-of-range target queues chase-to-cast instead of rejecting immediately.
+            Assert.IsTrue(sim.Apply(li, Order.CastOn(1, farEnemy.Id, farEnemy.Position)));
+            Assert.IsNull(li.Casting);
+            Assert.IsTrue(li.HasPendingCast);
+            Assert.AreEqual(1, li.PendingCastAbilityIndex);
+            Assert.AreEqual(farEnemy.Id, li.PendingCastTargetId);
+            Assert.IsNotNull(li.MoveTarget);
+
+            // In-range target starts 0.1s cast immediately and clears pending chase.
+            float startHp = nearEnemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.CastOn(1, nearEnemy.Id, nearEnemy.Position)));
+            Assert.IsFalse(li.HasPendingCast);
+            Assert.AreSame(w, li.Casting);
+
+            int beforeTicks = TestTime.Ticks(w.CastTime) - 1;
+            for (int i = 0; i < beforeTicks; i++) sim.Step();
+            Assert.AreSame(w, li.Casting, "W should still be casting just before 0.1s");
+            Assert.AreEqual(startHp, nearEnemy.Health, 1e-3f);
+            Assert.IsFalse(nearEnemy.IsStunned);
+
+            // Next tick crosses 0.1s castpoint -> deals magical damage + stun + 350u knockback.
+            sim.Step();
+            Assert.IsNull(li.Casting);
+            float expectedDamage = li.Agility * w.DamageMultiplier * (1f - nearEnemy.MagicResistance);
+            Assert.AreEqual(startHp - expectedDamage, nearEnemy.Health, 1e-2f);
+            Assert.IsTrue(nearEnemy.IsStunned);
+            Assert.IsNotNull(nearEnemy.Knockback);
+            Assert.AreEqual(350f, w.KnockbackDistance, 1e-3f);
+            Assert.Greater(w.CooldownRemaining, 0f);
+
+            for (int i = 0; i < TestTime.Ticks(1f) && nearEnemy.Knockback != null; i++) sim.Step();
+            Assert.IsNull(nearEnemy.Knockback);
+            Assert.AreEqual(200f + 350f, nearEnemy.Position.X, 5f);
+        }
+
+        [Test]
+        public void E_02sCast_DashesAndKnocksBack350Units_WithoutWallNoBonusStun()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(250f, 0f), 2000f, 300f, Loadouts.Proto);
+
+            var e = (LiShuwenE)li.Abilities[2];
+            Assert.AreEqual(0.2f, e.CastTime, 1e-4f);
+
+            float startHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(600f, 0f))));
+            Assert.AreSame(e, li.Casting);
+
+            int beforeTicks = TestTime.Ticks(e.CastTime) - 1;
+            for (int i = 0; i < beforeTicks; i++) sim.Step();
+            Assert.AreSame(e, li.Casting, "E should still be casting just before 0.2s");
+            Assert.IsNull(li.Dash);
+
+            sim.Step();
+            Assert.IsNull(li.Casting);
+            Assert.IsNotNull(li.Dash);
+            Assert.AreEqual(2, li.Dash.AbilityIndex);
+
+            // Step until dash hits and stops.
+            for (int i = 0; i < TestTime.Ticks(1f) && li.Dash != null; i++) sim.Step();
+            Assert.IsNull(li.Dash);
+            Assert.Less(li.Position.X, 400f, "E dash must stop on hit rather than traveling full 550u");
+            Assert.IsNotNull(enemy.Knockback);
+            Assert.AreEqual(2, enemy.Knockback.SourceAbilityIndex);
+
+            float expectedDamage = li.Agility * e.DamageMultiplier * (1f - enemy.MagicResistance);
+            Assert.AreEqual(startHp - expectedDamage, enemy.Health, 1e-2f);
+
+            // Step until knockback finishes in open space.
+            for (int i = 0; i < TestTime.Ticks(1f) && enemy.Knockback != null; i++) sim.Step();
+            Assert.IsNull(enemy.Knockback);
+            Assert.AreEqual(250f + e.KnockbackDistance, enemy.Position.X, 5f);
+            Assert.IsFalse(enemy.IsStunned, "Open-space knockback must not apply wall stun");
+            Assert.AreEqual(startHp - expectedDamage, enemy.Health, 1e-2f);
+        }
+
+        [Test]
+        public void E_KnockbackWallSlam_StunsAndDealsBonusDamage()
+        {
+            // 16x16 grid (64u cells = 1024u): walkable for x < 8 (x < 512u), wall at x >= 512u.
+            int w = 16, h = 16;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int idx = y * w + x;
+                flags[idx] = x < 8 ? MapNavGrid.NavWalkable : (byte)0;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, 64f, 0f, 0f, w, h, 64f, flags, zones, heights);
+
+            var sim = new Simulation { Nav = nav };
+            var li = SpawnLiShuwen(sim, 0, 128f, 512f);
+            var enemy = sim.Spawn(1, new Vector2(320f, 512f), 2000f, 300f, Loadouts.Proto);
+            var e = (LiShuwenE)li.Abilities[2];
+
+            float startHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(600f, 512f))));
+
+            // Step until dash hits and starts knockback.
+            for (int i = 0; i < TestTime.Ticks(1f) && enemy.Knockback == null; i++) sim.Step();
+            Assert.IsNotNull(enemy.Knockback);
+            Assert.AreEqual(2, enemy.Knockback.SourceAbilityIndex);
+
+            // Snapshot round-trip during active knockback (initial + reuse path).
+            var mirror = new Simulation(isAuthority: false, nav: nav);
+            RoundTrip(sim, mirror);
+            var mEnemy = mirror.GetUnit(enemy.Id);
+            var mLiE = LiShuwenE.Of(mirror.GetUnit(li.Id));
+            Assert.IsNotNull(mLiE);
+            Assert.AreEqual(1, e.HitSeq);
+            Assert.AreEqual(enemy.Id, e.HitTargetId);
+            Assert.AreEqual(e.HitSeq, mLiE.HitSeq);
+            Assert.AreEqual(e.HitTargetId, mLiE.HitTargetId);
+            Assert.IsNotNull(mEnemy.Knockback);
+            Assert.AreEqual(2, mEnemy.Knockback.SourceAbilityIndex);
+            Assert.AreEqual(li.Id, mEnemy.Knockback.ClockOwnerId);
+            Assert.AreEqual(enemy.Knockback.Duration, mEnemy.Knockback.Duration, 1e-4f);
+
+            sim.Step();
+            Assert.IsNotNull(enemy.Knockback, "Enemy should still be in knockback 1 tick before hitting the wall");
+            RoundTrip(sim, mirror);
+            Assert.IsNotNull(mEnemy.Knockback);
+            Assert.AreEqual(2, mEnemy.Knockback.SourceAbilityIndex);
+            Assert.AreEqual(enemy.Knockback.Elapsed, mEnemy.Knockback.Elapsed, 1e-4f);
+
+            // Step predicted mirror into the wall -> WallHitSeq predicts on exact contact tick without mutating authority HP/stun.
+            float mirrorHpBeforeWall = mEnemy.Health;
+            for (int i = 0; i < TestTime.Ticks(1f) && mEnemy.Knockback != null; i++) mirror.Step();
+            Assert.IsNull(mEnemy.Knockback);
+            Assert.AreEqual(1, mLiE.WallHitSeq, "Predicted mirror must signal WallHitSeq on exact wall-contact tick");
+            Assert.AreEqual(enemy.Id, mLiE.WallHitTargetId);
+            Assert.AreEqual(mirrorHpBeforeWall, mEnemy.Health, 1e-3f, "Non-authority mirror must not apply wall damage");
+            Assert.IsFalse(mEnemy.IsStunned, "Non-authority mirror must not apply wall stun");
+
+            // Step until wall collision ends knockback on authority.
+            for (int i = 0; i < TestTime.Ticks(1f) && enemy.Knockback != null; i++) sim.Step();
+            Assert.IsNull(enemy.Knockback);
+            Assert.Less(enemy.Position.X, 512f, "Knockback must stop before the wall");
+            Assert.IsTrue(nav.IsTraversable(enemy.Position.X, enemy.Position.Y));
+
+            Assert.IsTrue(enemy.IsStunned, "Wall slam must apply StunModifier");
+            Assert.AreEqual(1, e.WallHitSeq);
+            Assert.AreEqual(enemy.Id, e.WallHitTargetId);
+            RoundTrip(sim, mirror);
+            Assert.AreEqual(e.WallHitSeq, mLiE.WallHitSeq);
+            Assert.AreEqual(e.WallHitTargetId, mLiE.WallHitTargetId);
+            StunModifier stun = null;
+            foreach (var mod in enemy.Modifiers)
+                if (mod is StunModifier sm) stun = sm;
+            Assert.IsNotNull(stun);
+            Assert.AreEqual(e.WallStunDuration, stun.Remaining, 1e-3f);
+
+            float expectedTotal = li.Agility * (e.DamageMultiplier + e.WallDamageMultiplier) * (1f - enemy.MagicResistance);
+            Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-2f);
+        }
+
+        [Test]
+        public void R_05sCast_TeleportsBehind_3Strikes_ThenFront_3Strikes_With45uKnockbackAndNoConsecutiveRepeatAnims()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(180f, 0f), 5000f, 300f, Loadouts.Proto);
+            Simulation.Face(enemy, Vector2.UnitX, instant: true);
+
+            var r = LiShuwenR.Of(li);
+            Assert.IsNotNull(r);
+            Assert.AreSame(li.Abilities[3], r);
+            Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[3]);
+            Assert.IsTrue(r.RequiresUnitTarget);
+            Assert.AreEqual(0.5f, r.CastTime, 1e-4f);
+            Assert.AreEqual(2, r.CombatLevel);
+
+            float startHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
+            Assert.AreSame(r, li.Casting);
+
+            int beforeTicks = TestTime.Ticks(r.CastTime) - 1;
+            for (int i = 0; i < beforeTicks; i++) sim.Step();
+            Assert.AreSame(r, li.Casting, "R should still be casting just before 0.5s");
+            Assert.IsFalse(r.Active);
+            Assert.AreEqual(0, r.StrikeSeq);
+            Assert.AreEqual(0f, li.Position.X, 1e-3f);
+
+            // Crossing 0.5s castpoint teleports past enemy along castDir and starts strike 0 windup.
+            sim.Step();
+            Assert.IsNull(li.Casting);
+            Assert.IsTrue(r.Active);
+            Assert.AreEqual(0, r.StrikeIndex);
+            Assert.IsTrue(r.WaitingHit);
+            Assert.AreEqual(1, r.StrikeSeq);
+            Assert.Greater(li.Position.X, enemy.Position.X, "Phase 1 must teleport past enemy along cast direction");
+            Assert.AreEqual(180f + r.TeleportOffset, li.Position.X, 1e-2f);
+            Assert.Less(li.Facing.X, -0.99f);
+            Assert.AreEqual(sim.Tick, li.LastTeleportTick);
+
+            var anims = new List<int> { r.CurrentAnimIndex };
+            var strikeStartTicks = new List<long> { sim.Tick };
+            var hitTicks = new List<long>();
+            int lastSeq = r.StrikeSeq;
+            float prevHp = enemy.Health;
+            float enemyXBeforePhase2Teleport = 0f;
+            bool checkedPhase2Teleport = false;
+
+            for (int i = 0; i < TestTime.Ticks(3f) && r.Active; i++)
+            {
+                sim.Step();
+
+                if (enemy.Health < prevHp - 1e-3f)
+                {
+                    hitTicks.Add(sim.Tick);
+                    prevHp = enemy.Health;
+                }
+
+                if (r.StrikeSeq != lastSeq)
+                {
+                    Assert.AreEqual(lastSeq + 1, r.StrikeSeq);
+                    lastSeq = r.StrikeSeq;
+                    anims.Add(r.CurrentAnimIndex);
+                    strikeStartTicks.Add(sim.Tick);
+
+                    if (r.StrikeIndex < r.StrikesPerPhase)
+                    {
+                        Assert.Greater(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from far side of enemy");
+                    }
+                    else
+                    {
+                        if (r.StrikeIndex == r.StrikesPerPhase)
+                        {
+                            enemyXBeforePhase2Teleport = enemy.Position.X;
+                            checkedPhase2Teleport = true;
+                            Assert.AreEqual(sim.Tick, li.LastTeleportTick, "Phase 2 transition must teleport");
+                            Assert.AreEqual(enemy.Position.X - r.TeleportOffset, li.Position.X, 1e-2f);
+                            Assert.Greater(li.Facing.X, 0.99f);
+                        }
+                        Assert.Less(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from opposite side of enemy");
+                    }
+                }
+            }
+
+            Assert.IsFalse(r.Active, "R combo should finish within 3s");
+            Assert.IsTrue(checkedPhase2Teleport, "Phase 2 opposite-side teleport must occur");
+            Assert.AreEqual(6, anims.Count, "Expected exactly 6 strikes");
+            Assert.AreEqual(6, hitTicks.Count, "Expected exactly 6 damaging hits");
+
+            // Verify windup and interval timings match KV values.
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.AreEqual(TestTime.Ticks(r.StrikeWindup), hitTicks[i] - strikeStartTicks[i],
+                    $"Strike {i} windup should match KV");
+                if (i > 0)
+                    Assert.AreEqual((int)System.MathF.Ceiling(r.StrikeInterval / Simulation.TickDt - 1e-4f), strikeStartTicks[i] - hitTicks[i - 1],
+                        $"Interval before strike {i} should match KV");
+            }
+
+            // Phase 1 pushes enemy -3*45u along -X; Phase 2 pushes enemy back +3*45u along +X.
+            Assert.AreEqual(180f - 3f * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 5f,
+                "Phase 1 should knock enemy back by 3 x 45u");
+
+            for (int i = 0; i < TestTime.Ticks(0.3f) && enemy.Knockback != null; i++) sim.Step();
+            Assert.IsNull(enemy.Knockback);
+            Assert.AreEqual(180f, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x 45u");
+
+            float expectedTotal = 6f * li.Agility * r.StrikeDamageMultiplier * (1f - enemy.MagicResistance);
+            Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-1f);
+            Assert.Greater(r.CooldownRemaining, 0f);
+
+            CollectionAssert.AreEqual(new[] { 0, 4, 2, 0, 3, 1 }, anims, "R kata must play fixed 6-hit animation order");
+            for (int i = 0; i < anims.Count; i++)
+            {
+                Assert.GreaterOrEqual(anims[i], 0);
+                Assert.Less(anims[i], LiShuwenR.AnimCount);
+                if (i > 0)
+                    Assert.AreNotEqual(anims[i - 1], anims[i], $"Consecutive strikes {i - 1} and {i} must not repeat animation");
+            }
+
+            // Verify across multiple casts that consecutive repeats never occur and all 5 anims appear.
+            var multiSim = new Simulation { Wtf = true };
+            var mLi = SpawnLiShuwen(multiSim, 0, 0f, 0f);
+            var mEnemy = multiSim.Spawn(1, new Vector2(180f, 0f), 100000f, 300f, Loadouts.Proto);
+            var mR = LiShuwenR.Of(mLi);
+            var seenAnims = new HashSet<int>();
+            int prevGlobalAnim = -1;
+
+            for (int c = 0; c < 4; c++)
+            {
+                for (int pad = 0; pad <= c; pad++) multiSim.Step();
+                mEnemy.Knockback = null;
+                mEnemy.Position = new Vector2(180f, 0f);
+                mLi.Position = Vector2.Zero;
+                Simulation.Face(mEnemy, Vector2.UnitX, instant: true);
+                Assert.IsTrue(multiSim.Apply(mLi, Order.CastOn(3, mEnemy.Id, mEnemy.Position)));
+
+                var castAnims = new List<int>();
+                int seq = mR.StrikeSeq;
+                for (int t = 0; t < TestTime.Ticks(3f); t++)
+                {
+                    multiSim.Step();
+                    if (mR.StrikeSeq != seq)
+                    {
+                        seq = mR.StrikeSeq;
+                        int a = mR.CurrentAnimIndex;
+                        Assert.GreaterOrEqual(a, 0);
+                        Assert.Less(a, LiShuwenR.AnimCount);
+                        if (prevGlobalAnim >= 0)
+                            Assert.AreNotEqual(prevGlobalAnim, a, "No consecutive strikes may share CurrentAnimIndex");
+                        prevGlobalAnim = a;
+                        seenAnims.Add(a);
+                        castAnims.Add(a);
+                    }
+                    if (!mR.Active && mLi.Casting == null && castAnims.Count > 0) break;
+                }
+                Assert.AreEqual(6, castAnims.Count);
+            }
+
+            Assert.AreEqual(LiShuwenR.AnimCount, seenAnims.Count, "All 5 strike animations should be selected across casts");
+        }
+
+        [Test]
+        public void R_SnapshotRoundTripsMidCombo_AndStunAbortsSequence()
+        {
+            var server = new Simulation();
+            var li = SpawnLiShuwen(server, 0, 0f, 0f);
+            var enemy = server.Spawn(1, new Vector2(180f, 0f), 5000f, 300f, Loadouts.Proto);
+            Simulation.Face(enemy, Vector2.UnitX, instant: true);
+
+            var r = LiShuwenR.Of(li);
+            Assert.IsTrue(server.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
+
+            // Step into strike 0 windup (WaitingHit == true).
+            for (int i = 0; i < TestTime.Ticks(r.CastTime) + 2; i++) server.Step();
+            Assert.IsTrue(r.Active);
+            Assert.IsTrue(r.WaitingHit);
+            Assert.AreEqual(0, r.StrikeIndex);
+            Assert.AreEqual(1, r.StrikeSeq);
+
+            var mirror = new Simulation(isAuthority: false);
+            RoundTrip(server, mirror);
+            var mLi = mirror.GetUnit(li.Id);
+            var mR = LiShuwenR.Of(mLi);
+            Assert.AreEqual(r.Active, mR.Active);
+            Assert.AreEqual(r.TargetId, mR.TargetId);
+            Assert.AreEqual(r.StrikeIndex, mR.StrikeIndex);
+            Assert.AreEqual(r.WaitingHit, mR.WaitingHit);
+            Assert.AreEqual(r.Timer, mR.Timer, 1e-4f);
+            Assert.AreEqual(r.StrikeSeq, mR.StrikeSeq);
+            Assert.AreEqual(r.CurrentAnimIndex, mR.CurrentAnimIndex);
+            Assert.AreEqual(r.SavedTargetFacing.X, mR.SavedTargetFacing.X, 1e-4f);
+            Assert.AreEqual(r.SavedTargetFacing.Y, mR.SavedTargetFacing.Y, 1e-4f);
+
+            // Step into interval after strike 0 hit (WaitingHit == false) and round-trip again.
+            for (int i = 0; i < TestTime.Ticks(r.StrikeWindup); i++) server.Step();
+            Assert.IsTrue(r.Active);
+            Assert.IsFalse(r.WaitingHit);
+            RoundTrip(server, mirror);
+            Assert.AreEqual(r.Active, mR.Active);
+            Assert.AreEqual(r.TargetId, mR.TargetId);
+            Assert.AreEqual(r.StrikeIndex, mR.StrikeIndex);
+            Assert.AreEqual(r.WaitingHit, mR.WaitingHit);
+            Assert.AreEqual(r.Timer, mR.Timer, 1e-4f);
+            Assert.AreEqual(r.StrikeSeq, mR.StrikeSeq);
+            Assert.AreEqual(r.CurrentAnimIndex, mR.CurrentAnimIndex);
+            Assert.AreEqual(r.SavedTargetFacing.X, mR.SavedTargetFacing.X, 1e-4f);
+            Assert.AreEqual(r.SavedTargetFacing.Y, mR.SavedTargetFacing.Y, 1e-4f);
+
+            // Stun caster mid-combo -> sequence aborts cleanly while preserving StrikeSeq & CurrentAnimIndex.
+            int seqBeforeStun = r.StrikeSeq;
+            int animBeforeStun = r.CurrentAnimIndex;
+            server.ApplyModifier<StunModifier>(li, enemy, 0.5f);
+            server.Step();
+
+            Assert.IsFalse(r.Active, "Stun must abort R combo");
+            Assert.AreEqual(-1, r.TargetId);
+            Assert.AreEqual(0f, r.Timer, 1e-4f);
+            Assert.AreEqual(seqBeforeStun, r.StrikeSeq);
+            Assert.AreEqual(animBeforeStun, r.CurrentAnimIndex);
+
+            RoundTrip(server, mirror);
+            Assert.IsFalse(mR.Active);
+            Assert.AreEqual(seqBeforeStun, mR.StrikeSeq);
+            Assert.AreEqual(animBeforeStun, mR.CurrentAnimIndex);
+        }
+
+        [Test]
+        public void TargetedSpells_OutOfRange_ChaseIntoRange_RoundTripSnapshot_AndCancelCleanly()
+        {
+            // 1. Out-of-range W chases moving target, preserves invisibility until range, then casts and hits.
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(550f, 0f), 2000f, 150f, Loadouts.Proto);
+            var w = (LiShuwenW)li.Abilities[1];
+            sim.ApplyModifier<InvisibleModifier>(li, li, 5f);
+            sim.Apply(enemy, Order.Move(new Vector2(550f, 200f)));
+
+            Assert.IsTrue(sim.Apply(li, Order.CastOn(1, enemy.Id, enemy.Position)));
+            Assert.IsTrue(li.HasPendingCast);
+            Assert.IsNull(li.Casting);
+            Assert.IsTrue(li.IsInvisible, "Chasing before cast start must not break invisibility");
+
+            // Step until W cast starts (should reach within CastRange and break invisibility).
+            for (int i = 0; i < TestTime.Ticks(3f) && li.Casting == null; i++) sim.Step();
+            Assert.AreSame(w, li.Casting, "Li Shuwen should automatically start W once in CastRange");
+            Assert.IsFalse(li.HasPendingCast);
+            Assert.IsFalse(li.IsInvisible);
+            Assert.LessOrEqual(Vector2.Distance(li.Position, enemy.Position), w.CastRange + 1f);
+
+            for (int i = 0; i < TestTime.Ticks(0.2f) && li.Casting != null; i++) sim.Step();
+            Assert.Less(enemy.Health, 2000f);
+            Assert.IsTrue(enemy.IsStunned);
+
+            // 2. Snapshot round-trip preserves pending targeted R chase identically across server and mirror.
+            var server = new Simulation();
+            var mirror = new Simulation(isAuthority: false);
+            var sLi = SpawnLiShuwen(server, 0, 0f, 0f);
+            var sEnemy = server.Spawn(1, new Vector2(700f, 0f), 4000f, 250f, Loadouts.Proto);
+            var sR = LiShuwenR.Of(sLi);
+
+            Assert.IsTrue(server.Apply(sLi, Order.CastOn(3, sEnemy.Id, sEnemy.Position)));
+            Assert.IsTrue(sLi.HasPendingCast);
+            for (int i = 0; i < TestTime.Ticks(0.25f); i++) server.Step();
+            Assert.IsTrue(sLi.HasPendingCast);
+            Assert.IsNull(sLi.Casting);
+
+            RoundTrip(server, mirror);
+            var mLi = mirror.GetUnit(sLi.Id);
+            Assert.IsTrue(mLi.HasPendingCast);
+            Assert.AreEqual(sLi.PendingCastAbilityIndex, mLi.PendingCastAbilityIndex);
+            Assert.AreEqual(sLi.PendingCastTargetId, mLi.PendingCastTargetId);
+
+            for (int i = 0; i < TestTime.Ticks(2f) && sLi.Casting == null; i++)
+            {
+                server.Step();
+                mirror.Step();
+            }
+            Assert.AreSame(sR, sLi.Casting);
+            Assert.AreSame(LiShuwenR.Of(mLi), mLi.Casting);
+            Assert.AreEqual(sLi.Position.X, mLi.Position.X, 1e-3f);
+
+            // 3. Cancellation cases: Move, Stun, target invisibility/death, and Ikki Book close.
+            var cSim = new Simulation();
+            var cLi = SpawnLiShuwen(cSim, 0, 0f, 0f);
+            var cEnemy = cSim.Spawn(1, new Vector2(700f, 0f), 2000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(cSim.Apply(cLi, Order.CastOn(1, cEnemy.Id, cEnemy.Position)));
+            Assert.IsTrue(cSim.Apply(cLi, Order.Move(new Vector2(0f, 300f))));
+            Assert.IsFalse(cLi.HasPendingCast);
+
+            Assert.IsTrue(cSim.Apply(cLi, Order.CastOn(1, cEnemy.Id, cEnemy.Position)));
+            cSim.ApplyModifier<StunModifier>(cLi, cEnemy, 0.2f);
+            cSim.Step();
+            Assert.IsFalse(cLi.HasPendingCast);
+            Assert.IsNull(cLi.MoveTarget);
+            for (int i = 0; i < TestTime.Ticks(0.3f); i++) cSim.Step();
+
+            Assert.IsTrue(cSim.Apply(cLi, Order.CastOn(1, cEnemy.Id, cEnemy.Position)));
+            cSim.ApplyModifier<InvisibleModifier>(cEnemy, cEnemy, 1f);
+            cSim.Step();
+            Assert.IsFalse(cLi.HasPendingCast);
+            Assert.IsNull(cLi.MoveTarget);
+            Assert.AreEqual(0f, cLi.Abilities[1].CooldownRemaining);
+
+            // 4. Ikki Book E chases into 800u and casts; closing book mid-chase cancels without firing regular E.
+            var iSim = new Simulation();
+            var ikki = iSim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var iEnemy = iSim.Spawn(1, new Vector2(1000f, 0f), 2000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(iSim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(iSim.Apply(ikki, Order.CastOn(2, iEnemy.Id, iEnemy.Position)));
+            Assert.IsTrue(ikki.HasPendingCast);
+            Assert.IsTrue(iSim.Apply(ikki, Order.Cast(5, Vector2.Zero))); // close book mid-chase
+            iSim.Step();
+            Assert.IsFalse(ikki.HasPendingCast);
+            Assert.IsNull(ikki.MoveTarget);
+            Assert.IsNull(ikki.Casting);
+
+            Assert.IsTrue(iSim.Apply(ikki, Order.Cast(5, Vector2.Zero))); // reopen book and chase to cast
+            Assert.IsTrue(iSim.Apply(ikki, Order.CastOn(2, iEnemy.Id, iEnemy.Position)));
+            for (int i = 0; i < TestTime.Ticks(2f) && ikki.Dash == null; i++) iSim.Step();
+            Assert.IsNotNull(ikki.Dash, "Ikki Book E should automatically cast once within 800u");
+            Assert.IsFalse(IkkiR.Of(ikki).Open);
+            Assert.IsFalse(ikki.HasPendingCast);
+        }
+
+        static void RoundTrip(Simulation src, Simulation dst)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                src.WriteState(w, includeHistory: false);
+            ms.Position = 0;
+            using var r = new BinaryReader(ms);
+            dst.ReadState(r);
+        }
+    }
+}

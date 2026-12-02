@@ -189,6 +189,7 @@ namespace Fbt.View
             if (resetActive)
             {
                 e.HitFlashRemaining = 0f;
+                e.KnockbackTrailTimer = -1f;
                 e.BleedBurstRemaining = 0f;
                 e.BleedApplyCooldown = 0f;
             }
@@ -500,6 +501,7 @@ namespace Fbt.View
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
             ApplyUnitAlpha(e, 1f, Color.white);
             e.HitFlashRemaining = 0f;
+            e.KnockbackTrailTimer = -1f;
             e.OrderFlashElapsed = -1f;
             e.HasRingColor = false;
             e.ActionRemaining = 0f;
@@ -543,8 +545,8 @@ namespace Fbt.View
                 var e = entries[i];
                 e.Resync = true;
                 e.WasUsingPredicted = false;
-                e.WasPairedWithOwn = false;
-                e.PredictedUntilTick = -1;
+                e.WasUsingPredictedPose = false;
+                e.PoseBlendOffset = Vector3.zero;
                 CleanupEntry(e, i, dropTimed: false);
             }
             foreach (var fx in timedEffects) fx.Effect.Destroy();
@@ -559,6 +561,7 @@ namespace Fbt.View
             Loadouts.Ikki => new IkkiLoadoutView(),
             Loadouts.Zenitsu => new ZenitsuLoadoutView(),
             Loadouts.Vespa => new VespaLoadoutView(),
+            Loadouts.LiShuwen => new LiShuwenLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -637,9 +640,12 @@ namespace Fbt.View
             var ik = loadoutView as IkkiLoadoutView;
             var zk = loadoutView as ZenitsuLoadoutView;
             var mv = loadoutView as MasterLoadoutView;
+            Transform chestFallback = null;
             foreach (var at in go.GetComponentsInChildren<Transform>(true))
             {
-                if (at.name == "attach_hitloc") entry.HitLocation = at;
+                if (at.name == "chest") entry.HitLocation = at;
+                else if (at.name == "attach_hitloc" && entry.HitLocation == null) entry.HitLocation = at;
+                else if (chestFallback == null && (at.name == "Bip001 Spine1" || at.name == "Chest Ref")) chestFallback = at;
                 if (ik != null)
                 {
                     if (at.name == "attach_sword") ik.Sword = at;
@@ -656,6 +662,12 @@ namespace Fbt.View
                     if (at.name == "attach_gun") mv.Gun = at;
                     if (at.name == "attach_hand_hit") mv.HandHit = at;
                 }
+            }
+            if (entry.HitLocation == null) entry.HitLocation = chestFallback;
+            if (loadout == Loadouts.Ikki && entry.HitLocation != null)
+            {
+                var hp = entry.HitLocation.position;
+                entry.HitLocation.position = new Vector3(hp.x, baseY + 1.35f, hp.z);
             }
             return entry;
         }

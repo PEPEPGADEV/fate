@@ -574,15 +574,9 @@ namespace Fbt.View
             {
                 int target = TargetUnderCursor(mousePos, own.Id);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
-                if (unitTarget == null || unitTarget.Team == own.Team)
+                if (unitTarget == null || !world.CanHitEnemy(own, unitTarget, isDirect: true) || !world.IsVisibleToTeam(unitTarget, own.Team))
                 {
                     NotifyRejected(-1, "НЕТ ЦЕЛИ");
-                    return;
-                }
-                float range = ItemCatalog.CastRange(item.Id);
-                if (range > 0f && System.Numerics.Vector2.DistanceSquared(own.Position, unitTarget.Position) > range * range)
-                {
-                    NotifyRejected(-1, "ВНЕ ДАЛЬНОСТИ");
                     return;
                 }
                 net.QueueOrder(Order.UseItem(slot, point, target));
@@ -664,13 +658,13 @@ namespace Fbt.View
                     return;
                 }
                 var unitTarget = world.GetUnit(target);
-                if (unitTarget != null && !active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
+                if (unitTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
                 {
-                    NotifyRejected(slot, "ВНЕ ДАЛЬНОСТИ");
+                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
                     return;
                 }
                 net.QueueOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
-                if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget != null && own != null && unitTarget.Team != own.Team);
+                if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != own.Team);
                 return;
             }
 
@@ -742,7 +736,7 @@ namespace Fbt.View
                 inspectedUnitId = -1;
                 return;
             }
-            var drawnSim = (net != null ? net.Client?.Remote.World : null) ?? world;
+            var drawnSim = (net != null ? net.Client?.RemoteWorld : null) ?? world;
             if (drawnSim.GetUnit(inspectedUnitId) == null)
                 inspectedUnitId = -1;
         }

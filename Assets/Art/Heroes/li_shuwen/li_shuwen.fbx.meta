@@ -124,13 +124,13 @@ ModelImporter:
       internalID: 6641085478485924818
       firstFrame: 190
       lastFrame: 235
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -153,13 +153,13 @@ ModelImporter:
       internalID: -5059006814000262888
       firstFrame: 250
       lastFrame: 299
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -182,13 +182,13 @@ ModelImporter:
       internalID: 6234510843852800090
       firstFrame: 310
       lastFrame: 581
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -211,13 +211,13 @@ ModelImporter:
       internalID: -6788666626592393668
       firstFrame: 600
       lastFrame: 652
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -240,13 +240,13 @@ ModelImporter:
       internalID: 1702301948168947093
       firstFrame: 670
       lastFrame: 731
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -269,13 +269,13 @@ ModelImporter:
       internalID: 9093586079265926502
       firstFrame: 750
       lastFrame: 803
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -501,13 +501,13 @@ ModelImporter:
       internalID: 7892081000819541804
       firstFrame: 1450
       lastFrame: 1499
-      wrapMode: 2
+      wrapMode: 8
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0

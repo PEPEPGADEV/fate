@@ -397,8 +397,6 @@ namespace Fbt.View
                     src = BlendMode.SrcAlpha; dst = BlendMode.OneMinusSrcAlpha;
                     break;
                 case MdxFilterMode.Additive:
-                    src = BlendMode.SrcAlpha; dst = BlendMode.One; ignoreTexAlpha = 1f;
-                    break;
                 case MdxFilterMode.AddAlpha:
                     src = BlendMode.SrcAlpha; dst = BlendMode.One;
                     break;

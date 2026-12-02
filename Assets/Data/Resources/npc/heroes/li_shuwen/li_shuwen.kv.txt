@@ -1,0 +1,12 @@
+"DOTAHeroes"
+{
+	"npc_dota_hero_li_shuwen_template"
+	{
+		"AttributeBaseStrength"		"55"
+		"AttributeBaseAgility"		"70"
+		"AttributeBaseIntelligence"	"45"
+		"StatusHealth"				"2000"
+		"MagicalResistance"			"25"
+		"MovementSpeed"				"320"
+	}
+}

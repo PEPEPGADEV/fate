@@ -18,6 +18,9 @@ namespace Fbt.Core
         public const string Vespa = "vespa";
         public const string VespaHero = "npc_dota_hero_vespa_template";
 
+        public const string LiShuwen = "li_shuwen";
+        public const string LiShuwenHero = "npc_dota_hero_li_shuwen_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -29,7 +32,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len };
 
         public static bool IsMaster(string loadout) =>
@@ -46,6 +49,7 @@ namespace Fbt.Core
             Ikki => IkkiHero,
             Zenitsu => ZenitsuHero,
             Vespa => VespaHero,
+            LiShuwen => LiShuwenHero,
             _ => null,
         };
 
@@ -57,6 +61,8 @@ namespace Fbt.Core
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 7, 1, 4, 8, 9 };
         // Q(0), W(2), E(3), R(6), D(5), F(8), T(-1), G(9); hidden recasts at 1, 4, 7.
         static readonly int[] VespaSlots = { 0, 2, 3, 6, 5, 8, -1, 9 };
+        // Q(0), W(1), E(2), R(3); remaining slots empty while Li Shuwen's kit is built out.
+        static readonly int[] LiShuwenSlots = { 0, 1, 2, 3, -1, -1, -1, -1 };
         // Q W E [skip R] D F + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, -1, 3, 4, 5, 6 };
 
@@ -67,6 +73,7 @@ namespace Fbt.Core
             Ikki => IkkiSlots,
             Zenitsu => ZenitsuSlots,
             Vespa => VespaSlots,
+            LiShuwen => LiShuwenSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             _ => NoSlots,
         };
@@ -148,6 +155,12 @@ namespace Fbt.Core
                     vt.ReturnAbility.CastFrom = vt;
                     unit.AddAbility(VespaF.FromData());
                     unit.AddAbility(VespaCombo.FromData());
+                    return;
+                case LiShuwen:
+                    unit.AddAbility(LiShuwenQ.FromData());
+                    unit.AddAbility(LiShuwenW.FromData());
+                    unit.AddAbility(LiShuwenE.FromData());
+                    unit.AddAbility(LiShuwenR.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

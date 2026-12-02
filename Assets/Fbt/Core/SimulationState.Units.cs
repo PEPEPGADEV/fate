@@ -152,6 +152,7 @@ namespace Fbt.Core
                 w.Write(k.ClockOwnerId);
                 w.Write(k.Elapsed);
                 w.Write(k.Height);
+                w.Write(k.SourceAbilityIndex);
             }
 
             w.Write(u.MoveTarget.HasValue);
@@ -171,6 +172,9 @@ namespace Fbt.Core
                 w.Write(u.CastTarget.Unit?.Id ?? -1);
                 w.Write(u.CastTarget.Angle);
             }
+            w.Write((sbyte)u.PendingCastAbilityIndex);
+            if (u.PendingCastAbilityIndex >= 0)
+                w.Write(u.PendingCastTargetId);
 
             w.Write((byte)u.abilities.Count);
             uint cdMask = 0;
@@ -446,16 +450,20 @@ namespace Fbt.Core
                 int owner = r.ReadInt32();
                 float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
                 float height = ReadFiniteNonNegative(r, "knockback height");
-                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f || GetUnit(owner) == null)
+                int sourceAbility = r.ReadInt32();
+                var kbOwner = GetUnit(owner);
+                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f
+                    || kbOwner == null || sourceAbility < -1 || sourceAbility >= kbOwner.abilities.Count)
                 {
                     u.Knockback = null;
                     throw new InvalidDataException("Bad knockback.");
                 }
                 if (u.Knockback is KnockbackState kb && kb.Start == start && kb.End == end
-                    && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height)
+                    && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height
+                    && kb.SourceAbilityIndex == sourceAbility)
                     kb.Elapsed = elapsed;
                 else
-                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height);
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility);
             }
             else
             {
@@ -494,6 +502,21 @@ namespace Fbt.Core
                 u.CastTarget = default;
             }
             else throw new InvalidDataException("Bad casting index.");
+
+            sbyte pendingCast = r.ReadSByte();
+            if (pendingCast == -1)
+            {
+                u.ClearPendingCast();
+            }
+            else
+            {
+                int pendingIdx = CheckIndex(pendingCast, u.abilities.Count);
+                int pendingTarget = r.ReadInt32();
+                if (pendingTarget < 0 || pendingTarget >= units.Count)
+                    throw new InvalidDataException("Bad pending cast target.");
+                u.PendingCastAbilityIndex = pendingIdx;
+                u.PendingCastTargetId = pendingTarget;
+            }
 
             CheckCount(r.ReadByte(), u.abilities.Count);
             uint cdMask = r.ReadUInt32();

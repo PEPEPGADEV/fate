@@ -171,7 +171,7 @@ namespace Fbt.Net
             if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
             if (ShowHitboxes && !CanPreview && network != null && (network.ServerManager.Started || network.ClientManager.Started))
                 ShowHitboxes = false;
-            if (Client != null && !Client.World.Paused) Client.Remote.Advance(Time.timeAsDouble);
+            if (Client != null && !Client.World.Paused && !Client.IsLocalHost) Client.Remote.Advance(Time.timeAsDouble);
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
@@ -308,89 +308,6 @@ namespace Fbt.Net
             ShowHitboxes = false;
         }
 
-        bool CanRunSoloTest() => CanPreview && CurrentLobbyPhase == LobbyPhase.InMatch
-            && server != null && Client != null && players.Count == 1 && players[0].Unit != null;
-
-        public bool RunSoloTest(Func<Simulation, Unit, bool> action)
-        {
-            if (!CanRunSoloTest() || action == null) return false;
-            SyncDummyControlledUnit();
-            if (!action(server, players[0].Unit)) return false;
-            if (players[0].Unit == players[0].HomeUnit)
-            {
-                if (players[0].Unit != null) players[0].HeroLoadout = players[0].Unit.Loadout;
-                if (server.GetMaster(players[0].Unit) is Unit m) players[0].MasterLoadout = m.Loadout;
-            }
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool RunSoloTest(Action<Simulation, Unit> action) =>
-            action != null && RunSoloTest((sim, unit) => { action(sim, unit); return true; });
-
-        public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
-        {
-            if (!CanRunSoloTest() || Client.OwnUnit == null || Loadouts.HeroKey(loadout) == null) return false;
-            var home = players[0].HomeUnit;
-            if (home == null) return false;
-            var position = home.Position + new Vec2(450f, 150f * Math.Max(0, CountHeroes() - 1));
-            if (server.Nav != null && server.Nav.IsLoaded)
-            {
-                ushort comp = server.Nav.ComponentId(home.Position.X, home.Position.Y);
-                byte zone = server.Nav.ZoneId(home.Position.X, home.Position.Y);
-                position = server.Nav.NearestFreeInComponent(position, comp, zone);
-            }
-            string master = Loadouts.IsMaster(masterLoadout) ? masterLoadout : SelectedMaster;
-            var enemy = SpawnHero(home.Team == 0 ? 1 : 0, position, loadout, master);
-            if (server.Rounds.Enabled) enemy.Gold = RoundState.RoundGold;
-            Simulation.Face(enemy, home.Position - position, instant: true);
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        public bool SelectTestHero(int unitId)
-        {
-            if (!CanRunSoloTest()) return false;
-            var unit = server.GetUnit(unitId);
-            if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.Loadout == null) return false;
-            if (players[0].Unit != unit) SwitchTestHero(players[0], unit);
-            return true;
-        }
-
-        public bool RestoreTestHeroes() => RunSoloTest((sim, _) => sim.RestoreTrainingUnits());
-
-        public bool SetTestDummyEnabled(bool enabled)
-        {
-            if (!CanRunSoloTest()) return false;
-            SyncDummyControlledUnit();
-            if (enabled && CountHeroes() < 2 && players[0].HomeUnit != null)
-            {
-                var playable = Loadouts.PlayableHeroes;
-                string enemyLoadout = playable.Count > 1 && players[0].HomeUnit.Loadout == playable[0] ? playable[1] : playable[0];
-                SpawnTestEnemy(enemyLoadout, SelectedMaster);
-            }
-            server.Dummy.Enabled = enabled;
-            RefreshTestControl(players[0]);
-            return true;
-        }
-
-        void SyncDummyControlledUnit()
-        {
-            if (server != null && players.Count > 0 && players[0].Unit != null)
-                server.Dummy.ControlledUnitId = players[0].Unit.Id;
-        }
-
-        public bool TestNoTimeLimit
-        {
-            get => server != null && server.Rounds.NoTimeLimit;
-            set => RunSoloTest((sim, _) =>
-            {
-                if (sim.Rounds.NoTimeLimit == value) return false;
-                sim.Rounds.NoTimeLimit = value;
-                return true;
-            });
-        }
-
         public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);
         public void RequestBuyShopItem(ItemId item) => SendMatchAction(MatchActionKind.BuyShopItem, (int)item, 0);
         public void RequestBlackMarketBid(int lotIndex, int amount) => SendMatchAction(MatchActionKind.BlackMarketBid, lotIndex, amount);
@@ -409,38 +326,6 @@ namespace Fbt.Net
             {
                 Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1, MatchEpoch = clientMatchEpoch,
             }, Channel.Reliable);
-        }
-
-        int CountHeroes()
-        {
-            int count = 0;
-            if (server != null)
-                for (int i = 0; i < server.Units.Count; i++)
-                    if (server.Units[i].Kind == UnitKind.Hero) count++;
-            return count;
-        }
-
-        void SwitchTestHero(Player player, Unit unit)
-        {
-            player.Unit = unit;
-            SyncDummyControlledUnit();
-            RefreshTestControl(player);
-        }
-
-        void RefreshTestControl(Player player)
-        {
-            queuedOrders.Clear();
-            stateBuffer.SetLength(0);
-            stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
-            server.WriteState(stateWriter);
-            stateWriter.Flush();
-            int unitId = player.Unit != null ? player.Unit.Id : -1;
-            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.timeAsDouble);
-            player.Inputs.DiscardThrough(discarded);
-            clientMatchEpoch = serverMatchEpoch;
-            hasClientMatchEpoch = true;
-            lastServerSnapshotTick = server.Tick;
-            SnapshotApplied?.Invoke();
         }
 
         void OnDisable()
@@ -542,7 +427,11 @@ namespace Fbt.Net
                 MatchActionKind.DiscardItem => server.DiscardItem(player.Unit, msg.Arg0),
                 _ => false,
             };
-            if (changed && CanRunSoloTest()) RefreshTestControl(player);
+            if (changed)
+            {
+                if (CanRunSoloTest()) RefreshTestControl(player);
+                else if (conn.IsLocalClient) SyncLocalHostFromServer(player, isTickStep: false);
+            }
         }
 
         Unit SpawnHero(int team, Vec2 position, string loadout, string masterLoadout)
@@ -674,6 +563,8 @@ namespace Fbt.Net
 
         void OnSnapshot(SnapshotBroadcast msg, Channel channel)
         {
+            // Local host syncs directly from the authoritative server simulation (zero loopback or jitter buffer).
+            if (server != null) return;
             var client = Client;
             if (client == null) return;
             bool applied = ApplySnapshotPacket(
@@ -688,8 +579,47 @@ namespace Fbt.Net
 
         void OnTick()
         {
-            if (server != null) ServerTick();
+            if (server != null)
+            {
+                EnqueueLocalHostInput();
+                ServerTick();
+                return;
+            }
             if (Client != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated) ClientTick();
+        }
+
+        Player FindLocalHostPlayer()
+        {
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Connected && players[i].Connection != null && players[i].Connection.IsLocalClient)
+                    return players[i];
+            return null;
+        }
+
+        bool HasRemoteAuthenticatedPlayer()
+        {
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (p.Connected && p.Connection != null && p.Connection.IsAuthenticated && !p.Connection.IsLocalClient)
+                    return true;
+            }
+            return false;
+        }
+
+        void EnqueueLocalHostInput()
+        {
+            if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+            if (server.Paused || Client.OwnUnitId < 0 || clientMatchEpoch != serverMatchEpoch)
+            {
+                queuedOrders.Clear();
+                return;
+            }
+            var local = FindLocalHostPlayer();
+            if (local == null) return;
+            // Host draws all units via 1-tick VisualSmoothing between Tick-1 and Tick, so ViewTick = server.Tick matches eyes.
+            var frame = Client.CreateLocalHostFrame(queuedOrders.DequeueTick(), server.Tick);
+            local.Inputs.Enqueue(frame);
         }
 
         void ServerTick()
@@ -703,30 +633,96 @@ namespace Fbt.Net
                     if (players[i].Connected)
                         players[i].Inputs.ApplyTick(server, players[i].Unit);
                 server.Step();
-                if (serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0) BroadcastSnapshots();
+                var local = FindLocalHostPlayer();
+                bool sendRemote = serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0 && HasRemoteAuthenticatedPlayer();
+                if (local != null || sendRemote)
+                {
+                    SerializeServerState();
+                    if (local != null) SyncLocalHostFromBuffer(local, isTickStep: true);
+                    if (sendRemote) SendRemoteSnapshotChunks();
+                }
             }
             else if (++pausedNetFrame % (Simulation.TickRate / 6) == 0)
             {
-                BroadcastSnapshots();
+                BroadcastSnapshots(pausedHeartbeat: true);
             }
         }
 
-        void BroadcastSnapshots()
-        {
-            if (server == null || network == null || !network.ServerManager.Started) return;
-            var chunks = SerializeSnapshotChunks();
-            for (int i = 0; i < players.Count; i++) SendSnapshotChunksToPlayer(players[i], chunks);
-        }
-
-        List<byte[]> SerializeSnapshotChunks()
+        void SerializeServerState()
         {
             stateBuffer.SetLength(0);
             stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
             server.WriteState(stateWriter, includeHistory: false);
             stateWriter.Flush();
+        }
+
+        void BroadcastSnapshots(bool pausedHeartbeat = false)
+        {
+            if (server == null || network == null || !network.ServerManager.Started) return;
+            var local = FindLocalHostPlayer();
+            bool hasRemote = HasRemoteAuthenticatedPlayer();
+            if (local == null && !hasRemote) return;
+            SerializeServerState();
+            if (local != null) SyncLocalHostFromBuffer(local, isTickStep: false, skipIfUnchanged: pausedHeartbeat);
+            if (hasRemote) SendRemoteSnapshotChunks();
+        }
+
+        void SyncLocalHostFromServer(Player local, bool isTickStep)
+        {
+            if (server == null || local == null || Client == null) return;
+            SerializeServerState();
+            SyncLocalHostFromBuffer(local, isTickStep);
+        }
+
+        void SyncLocalHostFromBuffer(Player local, bool isTickStep, bool skipIfUnchanged = false)
+        {
+            if (server == null || local == null || Client == null) return;
+            int ownUnitId = local.Unit != null ? local.Unit.Id : -1;
+            sbyte pauseTeam = server.Paused ? server.PauseTeam : (sbyte)-1;
+            bool epochChanged = !hasClientMatchEpoch || clientMatchEpoch != serverMatchEpoch;
+            if (skipIfUnchanged && !epochChanged && Client.IsLocalHost
+                && lastServerSnapshotTick == server.Tick
+                && Client.OwnUnitId == ownUnitId
+                && Client.World.Paused == server.Paused
+                && Client.World.PauseTeam == pauseTeam)
+                return;
+
+            if (epochChanged)
+            {
+                clientMatchEpoch = serverMatchEpoch;
+                hasClientMatchEpoch = true;
+                Client = new ClientPrediction(ActiveNav);
+                snapshots = new SnapshotAssembler();
+                queuedOrders.Clear();
+                lastServerSnapshotTick = -1;
+            }
+
+            Client.SyncLocalHost(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ownUnitId);
+            Client.SetPaused(server.Paused, pauseTeam);
+            lastServerSnapshotTick = server.Tick;
+
+            if (isTickStep && !epochChanged) ClientTicked?.Invoke();
+            else SnapshotApplied?.Invoke();
+        }
+
+        List<byte[]> SerializeSnapshotChunks()
+        {
+            SerializeServerState();
             int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
             SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks);
             return snapshotChunks;
+        }
+
+        void SendRemoteSnapshotChunks()
+        {
+            int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks);
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (p.Connection != null && !p.Connection.IsLocalClient)
+                    SendSnapshotChunksToPlayer(p, snapshotChunks);
+            }
         }
 
         void SendSnapshotChunksToPlayer(Player p, List<byte[]> chunks)

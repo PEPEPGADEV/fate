@@ -379,13 +379,18 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BookE_RejectsGroundDeadFarAndInvisibleEnemies_AllowsInvisibleAllies()
+        public void BookE_RejectsGroundDeadAndInvisibleEnemies_ChasesFarTarget_AndAllowsInvisibleAllies()
         {
             Toggle();
             Assert.IsFalse(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
-            var target = Target(1, 801f);
-            Assert.IsFalse(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
-            target = Target(1, 600f);
+            var farTarget = Target(1, 801f);
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, farTarget.Id, farTarget.Position)));
+            Assert.IsTrue(ikki.HasPendingCast);
+            Assert.IsNull(ikki.Dash);
+            Assert.IsTrue(Book.Open);
+            Assert.IsTrue(sim.Apply(ikki, Order.Stop()));
+            Assert.IsFalse(ikki.HasPendingCast);
+            var target = Target(1, 600f);
             sim.ApplyModifier<InvisibleModifier>(target, target, 1f);
             Assert.IsFalse(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
             sim.ApplyDamage(null, target, 2000f);

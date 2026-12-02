@@ -140,6 +140,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) e.LoadoutView = new IkkiLoadoutView();
             else if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) e.LoadoutView = new ZenitsuLoadoutView();
             else if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) e.LoadoutView = new VespaLoadoutView();
+            else if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) e.LoadoutView = new LiShuwenLoadoutView();
             else if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) e.LoadoutView = new MasterLoadoutView();
         }
 
@@ -280,10 +281,19 @@ namespace Fbt.View
                         if (visual?.Effect != null) Spawn(e, unit, visual.Effect, visual.EffectFollows, visual.SetControlPoints, visual.EffectAhead);
                         if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                             ShowIkkiFExecute(e, unit);
+                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenE)
+                            ShowLiShuwenEExecute(e, unit);
                     }
                     if (own && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                     if (visual?.DashClip != null && unit.Dash != null)
                         StartDashClip(e, unit, visual);
+                    else if (visual != null && visual.TailRate >= 0f && visual.Tail > 0f && e.Clip == visual.Clip
+                        && e.Animation != null && e.Animation[visual.Clip] is AnimationState tailState)
+                    {
+                        e.ActionRemaining = visual.Tail;
+                        e.ActionBaseRate = visual.TailRate;
+                        tailState.speed = visual.TailRate * unit.TimeScale;
+                    }
                     break;
                 }
                 case SimEventKind.DashEnd:
@@ -461,8 +471,7 @@ namespace Fbt.View
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
-                e.WasPairedWithOwn = false;
-                e.PredictedUntilTick = -1;
+                e.PoseBlendOffset = Vector3.zero;
                 if (e.LoadoutView is ZenitsuLoadoutView zk && zk.RouteEffects.Count > 0)
                 {
                     foreach (var beam in zk.RouteEffects) beam.Destroy();
@@ -729,6 +738,51 @@ namespace Fbt.View
             if (entry.ParticleModel == null) entry.ParticleModel = new SceneModelObject(VfxLibrary.ModelOf(entry.ModelPrefab), entry.Transform.gameObject);
             entry.ParticleModel.UnitTimeScale = entry.CurrentTimeScale;
             effect.System.SetControlPointModel(0, entry.ParticleModel.Model, entry.ParticleModel);
+        }
+
+        static void RestoreAnimationChannelScale(Entry e)
+        {
+            if (e.LastAppliedAnimMult == 1f) return;
+            if (e.Animation != null && !string.IsNullOrEmpty(e.ScaledAnimClip) && e.Animation[e.ScaledAnimClip] is AnimationState st
+                && st.speed == e.LastAppliedAnimSpeed)
+                st.speed = e.UnscaledAnimSpeed;
+            e.LastAppliedAnimMult = 1f;
+        }
+
+        static void ApplyAnimationChannelScale(Entry e, Unit unit, bool allowChannelScale)
+        {
+            float mult = allowChannelScale ? unit.GetChannelMultiplier(TimeChannel.Animation) : 1f;
+            if (mult == 1f || e.Animation == null || string.IsNullOrEmpty(e.Clip) || !(e.Animation[e.Clip] is AnimationState st))
+            {
+                e.ScaledAnimClip = null;
+                e.LastAppliedAnimMult = 1f;
+                return;
+            }
+            e.ScaledAnimClip = e.Clip;
+            e.UnscaledAnimSpeed = st.speed;
+            st.speed = e.UnscaledAnimSpeed * mult;
+            e.LastAppliedAnimSpeed = st.speed;
+            e.LastAppliedAnimMult = mult;
+        }
+
+        internal static bool TryConsumePredictedCastStart(IReadOnlyList<SimEvent> events, int index, int unitId, ref int seenCastSeq)
+        {
+            var ev = events[index];
+            if (ev.SecondaryId <= seenCastSeq) return false;
+            seenCastSeq = ev.SecondaryId;
+            return !IsCancelledInEvents(events, index, unitId);
+        }
+
+        static bool IsCancelledInEvents(IReadOnlyList<SimEvent> events, int startIndex, int unitId)
+        {
+            for (int j = startIndex + 1; j < events.Count; j++)
+            {
+                var next = events[j];
+                if (next.UnitId != unitId) continue;
+                if (next.Kind == SimEventKind.CastCancel) return true;
+                if (next.Kind == SimEventKind.CastStart || next.Kind == SimEventKind.CastExecute) return false;
+            }
+            return false;
         }
     }
 }

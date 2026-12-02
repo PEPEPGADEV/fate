@@ -253,13 +253,13 @@ namespace Fbt.Tools
             bytes = null;
             sourceLabel = null;
 
+            bool hasSubdir = normMdxPath.IndexOf('/') >= 0;
+            bool isMapImported = normMdxPath.StartsWith("war3mapimported/", StringComparison.Ordinal);
             string fileName = Path.GetFileName(normMdxPath);
-            string[] mapCandidates =
-            {
-                normMdxPath,
-                fileName,
-                "war3mapimported/" + fileName,
-            };
+            // Explicit non-war3mapimported paths (e.g. abilities/...) must not be shadowed by war3mapimported/<file>.
+            string[] mapCandidates = !hasSubdir || isMapImported
+                ? new[] { normMdxPath, fileName, "war3mapimported/" + fileName }
+                : new[] { normMdxPath };
             foreach (string cand in mapCandidates)
             {
                 if (mapIndex.TryGetValue(cand, out string fullPath) && File.Exists(fullPath))

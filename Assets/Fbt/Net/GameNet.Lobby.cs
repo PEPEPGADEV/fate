@@ -368,11 +368,9 @@ namespace Fbt.Net
                     var joined = CreateSlotPlayer(conn, clientToken, safeName, 0, hero, master, true, true, true, unit);
                     players.Add(joined);
                     SyncDummyControlledUnit();
-                    clientMatchEpoch = serverMatchEpoch;
-                    hasClientMatchEpoch = true;
                     server.StartRound();
                     BroadcastLobbyState();
-                    SendSnapshotChunksToPlayer(joined, SerializeSnapshotChunks());
+                    SyncLocalHostFromServer(joined, isTickStep: false);
                     return;
                 }
 

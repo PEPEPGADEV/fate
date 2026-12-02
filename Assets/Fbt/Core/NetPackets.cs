@@ -84,10 +84,10 @@ namespace Fbt.Core
     {
         public const int HeaderBytes = 10;
         /// <summary>
-        /// The server sends a snapshot every this many ticks: 30 Hz over the 60 Hz simulation, half the traffic.
-        /// Inputs, the step and lag compensation stay per tick; others are drawn at least this far back.
+        /// The server sends a snapshot every tick (60 Hz) so remote interpolation needs only 1 tick of baseline
+        /// delay and rewind history hydration stays exact per tick.
         /// </summary>
-        public const int TicksPerSnapshot = Simulation.TickRate / 30;
+        public const int TicksPerSnapshot = Simulation.TickRate / 60;
 
         /// <summary>Reads the snapshot tick from a chunk header without allocating; false if malformed.</summary>
         public static bool TryReadTick(byte[] chunk, out long tick)
@@ -141,8 +141,8 @@ namespace Fbt.Core
     /// </summary>
     public sealed class SnapshotAssembler
     {
-        /// <summary>Unfinished snapshots kept (~4 ticks of reordering); past it the oldest is given up.</summary>
-        public const int MaxPartial = 4;
+        /// <summary>Unfinished snapshots kept (~100 ms of reordering at 60 Hz); past it the oldest is given up.</summary>
+        public const int MaxPartial = 6;
 
         sealed class Partial
         {
