@@ -38,7 +38,6 @@ namespace Fbt.Core
 
         public float BuffRemaining { get; private set; }
         public int Stacks { get; private set; }
-        public int BlinkChargesRemaining { get; private set; }
         public float DistanceAccum { get; private set; }
         public float StandTime { get; private set; }
         public bool WasMoving { get; private set; }
@@ -67,7 +66,6 @@ namespace Fbt.Core
         public bool HasFreePathing(Unit caster) =>
             BuffActive && VespaTalents.HasMaximizeSpeed(caster);
         internal override bool GrantsFreePathingActive(Unit caster) => HasFreePathing(caster);
-        public bool CanBlink(Unit caster) => false;
         bool flurryHitDealt;
 
         internal static bool HitDealtSkillDamage(Simulation sim, Unit caster, Unit target, float dealt, float rawAmount) =>
@@ -144,7 +142,6 @@ namespace Fbt.Core
         {
             BuffRemaining = BuffDuration;
             Stacks = 0;
-            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;
@@ -203,8 +200,8 @@ namespace Fbt.Core
 
             float dt = Simulation.TickDt * caster.TimeScale;
             var prevPos = HasLastPos ? LastPos : caster.Position;
-            bool teleported = caster.LastTeleportTick >= 0
-                && (caster.LastTeleportTick == sim.Tick || caster.LastTeleportTick == sim.Tick - 1);
+            bool teleported = (caster.LastTeleportTick >= 0 && (caster.LastTeleportTick == sim.Tick || caster.LastTeleportTick == sim.Tick - 1))
+                || (caster.LastBlinkTick >= 0 && (caster.LastBlinkTick == sim.Tick || caster.LastBlinkTick == sim.Tick - 1));
             var delta = teleported ? Vector2.Zero : caster.Position - prevPos;
             float stepDist = delta.Length();
             LastPos = caster.Position;
@@ -267,6 +264,7 @@ namespace Fbt.Core
                 }
                 if (closest != null)
                 {
+                    bool wasFreePathing = HasFreePathing(caster);
                     TotalPasses = Stacks;
                     CompletedPasses = 0;
                     RemainingPasses = Stacks;
@@ -275,6 +273,8 @@ namespace Fbt.Core
                     flurryTargetPos = sim.SeenPosition(caster, closest);
                     ClearBuff(caster);
                     LaunchNextPass(sim, caster);
+                    if (wasFreePathing && caster.Dash == null)
+                        sim.SettleAfterFreePathing(caster);
                 }
             }
         }
@@ -461,25 +461,10 @@ namespace Fbt.Core
             LaunchNextPass(sim, caster);
         }
 
-        internal bool TryBlink(Simulation sim, Unit caster, Vector2 point)
-        {
-            if (!CanBlink(caster) || !Simulation.TryDirection(caster.Position, point, out var direction, out double distance))
-                return false;
-            sim.DisplaceUnit(caster);
-            sim.RecordBlink(caster, caster.Position);
-            var dest = caster.Position + direction * (float)Math.Min(distance, ItemCatalog.VespaRelicFBlinkRange);
-            caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, dest));
-            caster.MoveTarget = null;
-            Simulation.Face(caster, direction, instant: true);
-            BlinkChargesRemaining--;
-            return true;
-        }
-
         void ClearBuff(Unit caster)
         {
             BuffRemaining = 0f;
             Stacks = 0;
-            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;
@@ -524,14 +509,13 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFlurry();
 
         internal override bool HasSnapshotState =>
-            BuffActive || Stacks > 0 || BlinkChargesRemaining > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
+            BuffActive || Stacks > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
             || flurryHitDealt || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(BuffRemaining);
             w.Write(Stacks);
-            w.Write(BlinkChargesRemaining);
             w.Write(DistanceAccum);
             w.Write(StandTime);
             byte flags = (byte)((WasMoving ? 1 : 0) | (HasMovedOnce ? 2 : 0) | (HasLastPos ? 4 : 0) | (flurryHitDealt ? 8 : 0));
@@ -564,7 +548,6 @@ namespace Fbt.Core
         {
             BuffRemaining = r.ReadSingle();
             Stacks = r.ReadInt32();
-            BlinkChargesRemaining = r.ReadInt32();
             DistanceAccum = r.ReadSingle();
             StandTime = r.ReadSingle();
             byte flags = r.ReadByte();
@@ -590,7 +573,6 @@ namespace Fbt.Core
             LastFinisherPos = new Vector2(r.ReadSingle(), r.ReadSingle());
 
             if (!(BuffRemaining >= 0f && BuffRemaining <= 60f) || Stacks < 0 || Stacks > 20
-                || BlinkChargesRemaining < 0 || BlinkChargesRemaining > 10
                 || !(DistanceAccum >= 0f && DistanceAccum <= 10000f)
                 || !(StandTime >= 0f && StandTime <= 60f)
                 || !Simulation.IsFinite(LastPos)
@@ -613,7 +595,6 @@ namespace Fbt.Core
         {
             BuffRemaining = 0f;
             Stacks = 0;
-            BlinkChargesRemaining = 0;
             DistanceAccum = 0f;
             StandTime = 0f;
             WasMoving = false;

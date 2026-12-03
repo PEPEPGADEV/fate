@@ -27,9 +27,9 @@ namespace Fbt.Core.Tests
         [SetUp]
         public void SetUp() => sim = new Simulation();
 
-        static int Ticks(double seconds) => (int)(seconds / Simulation.TickDt);
+        static int Ticks(double seconds) => TestTime.Ticks(seconds);
         void Run(double seconds) { for (int i = 0; i < Ticks(seconds); i++) sim.Step(); }
-        void RunCeil(double seconds) { for (int i = 0; i < (int)System.Math.Ceiling(seconds / Simulation.TickDt); i++) sim.Step(); }
+        void RunCeil(double seconds) { for (int i = 0; i < (int)System.Math.Ceiling(seconds * Simulation.TickRate); i++) sim.Step(); }
 
         Unit SpawnVespa(int team, float x, float y)
         {
@@ -147,7 +147,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(f.BuffActive);
             Assert.IsFalse(f.HasFreePathing(v));
             Assert.IsFalse(v.HasFreePathing);
-            Assert.IsFalse(f.CanBlink(v));
+            Assert.IsEmpty(System.Linq.Enumerable.OfType<IAttackMoveBlinkAbility>(v.Abilities));
             Assert.IsTrue(sim.Apply(v, Order.AttackMove(new Vector2(640f, 512f))));
             Assert.AreEqual(-1, v.LastBlinkTick, "A-move must not blink");
             Run(0.35);
@@ -174,8 +174,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(f.BuffActive);
             Assert.IsTrue(f.HasFreePathing(v));
             Assert.IsTrue(v.HasFreePathing);
-            Assert.IsFalse(f.CanBlink(v), "Vespa blinks must stay disabled");
-            Assert.AreEqual(0, f.BlinkChargesRemaining);
+            Assert.IsEmpty(System.Linq.Enumerable.OfType<IAttackMoveBlinkAbility>(v.Abilities), "Vespa blinks must stay disabled");
 
             // A-move must NOT blink even with relic.
             Assert.IsTrue(sim.Apply(v, Order.AttackMove(new Vector2(704f, 512f))));
@@ -191,7 +190,7 @@ namespace Fbt.Core.Tests
             // Move straight across the solid wall/cliff (cols 7..8 -> col 11) and verify Vespa passes directly through blocked cells!
             Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(736f, 512f))));
             bool passedThroughWall = false;
-            for (int i = 0; i < 30; i++)
+            for (int i = 0; i < TestTime.Ticks(0.5); i++)
             {
                 sim.Step();
                 if (!nav.IsWalkablePoint(v.Position.X, v.Position.Y) && v.Position.X >= 448f && v.Position.X <= 576f)

@@ -147,7 +147,8 @@ namespace Fbt.Core
             {
                 ImpaleRemaining -= dt;
                 var victim = sim.GetUnit(ImpaledTargetId);
-                if (victim == null || !victim.IsAlive)
+                if (victim == null || !victim.IsAlive
+                    || (victim.Kind == UnitKind.Master && victim.MasterState != MasterState.Active && victim.MasterState != MasterState.LenLastStand))
                 {
                     ResetToHand();
                     return;

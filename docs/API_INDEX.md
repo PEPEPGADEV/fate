@@ -104,7 +104,6 @@ protected internal virtual void OnProjectileFinish(Simulation sim, Unit source, 
 protected internal virtual void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
 protected internal virtual bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
 internal virtual void OnRoundReset(Simulation sim, Unit caster)
-internal virtual void OnTargetSavedFromDeath(Unit savedTarget)
 internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
 protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot)
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
@@ -124,7 +123,6 @@ virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 protected internal virtual bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
 internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
 internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
-internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source)
 internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit)
 internal virtual void ValidateSnapshotState(Unit caster)
 internal virtual void WriteState(BinaryWriter w)
@@ -265,13 +263,6 @@ static float VanishStepBlinkRange { get; }
 static float VanishStepCooldown { get; }
 static float VanishStepHideDelay { get; }
 static float VanishStepHideDuration { get; }
-static float VespaRelicBleedAgiMultiplier { get; }
-static float VespaRelicBleedDuration { get; }
-static int VespaRelicBleedMaxStacks { get; }
-static int VespaRelicBleedStackDecay { get; }
-static float VespaRelicBleedTremorBurstRatio { get; }
-static int VespaRelicFBlinkCharges { get; }
-static float VespaRelicFBlinkRange { get; }
 static float WardObserverLifetime { get; }
 static float WardSentryLifetime { get; }
 static float WardSentryTrueSightRange { get; }
@@ -387,6 +378,7 @@ byte ZoneId(float x, float y)
 ### Modifier
 ```csharp
 virtual float AgilityBonus { get; }
+virtual bool Anchors { get; }
 virtual float BarrierAmount { get; }
 virtual float BarrierMaxAmount { get; }
 virtual bool BlocksActions { get; }
@@ -653,6 +645,7 @@ internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
+internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
 internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
 internal void SyncTimeScales()
 void SyncZelretchSword(Unit master)
@@ -882,6 +875,7 @@ const string SealQPreviewEffect = "particles/main/masters/q_seal_fadein.vpcf"
 const string SealQWEffect = "particles/main/masters/q_w_seal.vpcf"
 const string StunEffect = "particles/main/vfx/vfx_stun.vpcf"
 static AbilityVisual BoostOf(Unit unit)
+static AbilityVisual For(Ability ability, Unit caster)
 static AbilityVisual For(Ability ability, bool boosted = false)
 static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
 Texture2D IconTexture { get; }

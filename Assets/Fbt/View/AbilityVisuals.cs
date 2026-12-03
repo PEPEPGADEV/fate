@@ -225,15 +225,21 @@ namespace Fbt.View
             return boosted && visual?.Boosted != null ? visual.Boosted : visual;
         }
 
+        public static AbilityVisual For(Ability ability, Unit caster)
+        {
+            if (ability == null) return null;
+            if (ability is Core.VespaF && VespaTalents.HasMaximizeSpeed(caster))
+                return VespaFMaximizeSpeed;
+            if (ability is Core.VespaE && VespaTalents.HasHwando(caster))
+                return VespaEHwando;
+            return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
+        }
+
         /// <summary>The look of the ability a slot casts now (E's slot shows the recast while the marker flies).</summary>
         public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
         {
             shown = world.ActiveForm(unit, index);
-            if (shown is Core.VespaF && VespaTalents.HasMaximizeSpeed(unit))
-                return VespaFMaximizeSpeed;
-            if (shown is Core.VespaE && VespaTalents.HasHwando(unit))
-                return VespaEHwando;
-            return For(shown);
+            return For(shown, unit);
         }
 
         /// <summary>The Combat Boost look of a unit (its F's visual), or null.</summary>

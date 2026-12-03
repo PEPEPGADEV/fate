@@ -424,7 +424,7 @@ namespace Fbt.Core
             VespaD.ApplyTremor(sim, caster, target, TremorStacks);
             VespaD.TriggerTremorBurst(sim, caster, target);
             if (!impaledThisDash && (caster.Dash == null || !caster.Dash.Parried)
-                && target.IsAlive && VespaTalents.HasGungnirMastery(caster)
+                && target.IsTargetable && VespaTalents.HasGungnirMastery(caster)
                 && VespaT.Of(caster) is VespaT harpoon)
             {
                 impaledThisDash = true;

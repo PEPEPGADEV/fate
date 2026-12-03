@@ -193,7 +193,6 @@ namespace Fbt.Core
             if (strong) OnEnemyStrongDispelled(dispelledTarget);
         }
         internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget) { }
-        internal virtual void OnTargetSavedFromDeath(Unit savedTarget) { }
         internal virtual bool TicksCooldownWhileDead => false;
         internal virtual bool TicksOrdinaryCooldown => true;
         internal virtual float CastRateMultiplier(Unit caster) => 1f;
@@ -218,7 +217,6 @@ namespace Fbt.Core
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
-        internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;

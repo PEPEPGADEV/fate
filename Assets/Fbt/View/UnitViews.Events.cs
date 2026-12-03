@@ -7,6 +7,13 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        partial interface IUnitLoadoutView
+        {
+            void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
+            void OnCastExecute(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
+            void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
+            void OnBlink(UnitViews owner, Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden) { }
+        }
         float ResolveUnitClock(int unitId) =>
             (uint)unitId < (uint)entries.Count && entries[unitId].Transform != null && entries[unitId].Transform.gameObject.activeSelf
                 ? entries[unitId].CurrentTimeScale
@@ -256,7 +263,7 @@ namespace Fbt.View
                 case SimEventKind.CastStart:
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
-                    if (!hidden) { PlaySound(e, visual?.CastSound); PlayVespaCastStartVoice(e, unit, ev.AbilityIndex); }
+                    if (!hidden) { PlaySound(e, visual?.CastSound); e.LoadoutView?.OnCastStart(this, e, unit, ev.AbilityIndex, hidden); }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is ZenitsuD)
                     {
                         var breath = e.LoadoutView is ZenitsuLoadoutView zk ? zk.Breath : null;
@@ -279,7 +286,7 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         PlaySound(e, visual?.ExecuteSound);
-                        PlayVespaExecuteVoice(e, unit, ev.AbilityIndex);
+                        e.LoadoutView?.OnCastExecute(this, e, unit, ev.AbilityIndex, hidden);
                         if (visual?.DashSound != null && (unit.Dash?.AbilityIndex == ev.AbilityIndex
                             || (unit.LastDashAbility == ev.AbilityIndex && unit.LastDashEndTick >= ev.Tick)))
                             PlaySound(e, visual.DashSoundAlt != null && Random.Range(0, 2) == 0 ? visual.DashSoundAlt : visual.DashSound);
@@ -388,7 +395,7 @@ namespace Fbt.View
                         if (IkkiF.Of(unit) != null || boostLook != null)
                             ShowIkkiBlink(e, unit, ev.Position);
                     }
-                    ShowVespaBlink(e, unit, ev.Position, fromVisible, hidden);
+                    e.LoadoutView?.OnBlink(this, e, unit, ev.Position, fromVisible, hidden);
                     ShowLiShuwenBlink(e, unit.Id, unit, ev.Position, fromVisible, hidden);
                     break;
                 }
@@ -716,14 +723,8 @@ namespace Fbt.View
 
         static float Fade(Entry e) => e.Fades != null && e.Clip != null ? e.Fades.FadeOut(e.Clip) : CrossFade;
 
-        static AbilityVisual Visual(Unit unit, int index)
-        {
-            if (index < 0 || index >= unit.Abilities.Count) return null;
-            var ab = unit.Abilities[index];
-            if (ab is Core.VespaE && VespaTalents.HasHwando(unit))
-                return AbilityVisual.VespaEHwando;
-            return AbilityVisual.For(ab, CombatBoostModifier.Of(unit) != null);
-        }
+        static AbilityVisual Visual(Unit unit, int index) =>
+            index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], unit) : null;
 
         static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {

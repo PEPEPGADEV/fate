@@ -144,7 +144,6 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFinisher(caster);
         internal override void ResetRoundUsage() => Used = false;
         internal override void OnEnemyStrongDispelled(Unit dispelledTarget) => RemoveMark(dispelledTarget.Id);
-        internal override void OnTargetSavedFromDeath(Unit savedTarget) => RemoveMark(savedTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);

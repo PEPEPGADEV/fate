@@ -109,7 +109,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, `UnitViews.FxHelpers.cs`, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGlasses.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGlasses.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,

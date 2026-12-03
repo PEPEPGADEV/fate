@@ -453,33 +453,6 @@ namespace Fbt.View
             if (playSound) PlaySound(e, "Vespa/vespa_pierce_1_1");
         }
 
-        void ShowVespaBlink(Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden)
-        {
-            if (VespaF.Of(unit) == null) return;
-            var fromWorld = WorldScale.ToWorld(fromSim);
-            var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
-            var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing.normalized, Vector3.up) : Quaternion.identity;
-            if (!hidden) PlaySound(e, "Vespa/vespa_dash_1_1");
-            else if (fromVisible) PlayPositionalSound("Vespa/vespa_dash_1_1", fromWorld, unit.TimeScale, unit.Id);
-            if (fromVisible)
-            {
-                SpawnTimed(AbilityVisual.VespaDashBlinkEffect, unit, -1, null, 1.5f, fromWorld, rot);
-                var t = VespaT.Of(unit);
-                bool hideHarpoon = t != null && t.State != VespaHarpoonState.InHand;
-                string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "lancer2_walk1";
-                float clipTime = e.Animation != null && e.Animation[clip] is AnimationState st && st.length > 0f
-                    ? Mathf.Repeat(st.time, st.length) : 0f;
-                SpawnIkkiAfterimage(
-                    e.ModelPrefab != null ? e.ModelPrefab : (vespaModel != null ? vespaModel : unitModel),
-                    fromWorld, rot, clip, clipTime, unit.Id, unit.TimeScale,
-                    animRate: 0f, freezeDuration: 0.12f, startAlpha: 0.80f, fadeDelay: 0f, fadeDuration: 0.55f,
-                    tint: new Color(1.30f, 1.18f, 0.72f, 1f),
-                    hideHarpoon: hideHarpoon,
-                    glow: new Color(1.75f, 1.32f, 0.14f, 0.90f));
-            }
-            if (!hidden && e.Transform != null)
-                SpawnTimed(AbilityVisual.VespaDashBlinkEffect, unit, -1, null, 1.5f, e.Transform.position, rot);
-        }
         void CleanupEntry(Entry e, int id, bool dropTimed)
         {
             e.CurrentUnit = null;
@@ -677,9 +650,7 @@ namespace Fbt.View
         {
             if (unit.Casting != null)
             {
-                var castVis = unit.Casting is Core.VespaE && VespaTalents.HasHwando(unit)
-                    ? AbilityVisual.VespaEHwando
-                    : AbilityVisual.For(unit.Casting, CombatBoostModifier.Of(unit) != null);
+                var castVis = AbilityVisual.For(unit.Casting, unit);
                 if (castVis != null && castVis.CastFreezeAt >= 0f && castVis.CastFreezeDuration > 0f)
                 {
                     float castElapsed = unit.Casting.CastTimeFor(unit) - unit.CastRemaining;

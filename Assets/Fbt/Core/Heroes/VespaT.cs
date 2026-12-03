@@ -179,7 +179,7 @@ namespace Fbt.Core
 
         internal void ImpaleFromExternal(Simulation sim, Unit caster, Unit target, Vector2 direction)
         {
-            if (sim == null || caster == null || target == null || !target.IsAlive) return;
+            if (sim == null || caster == null || target == null || !target.IsTargetable) return;
             if (FindActiveProjectile(sim) is Projectile active)
                 sim.DestroyProjectile(active, silent: true);
             State = VespaHarpoonState.Impaled;
@@ -197,7 +197,8 @@ namespace Fbt.Core
             if (State == VespaHarpoonState.Impaled)
             {
                 victim = sim.GetUnit(ImpaledTargetId);
-                if (victim != null && victim.IsAlive)
+                if (victim != null && victim.IsAlive
+                    && (victim.Kind != UnitKind.Master || victim.MasterState == MasterState.Active || victim.MasterState == MasterState.LenLastStand))
                 {
                     position = victim.Position;
                     return true;
@@ -332,7 +333,7 @@ namespace Fbt.Core
                 if (gungnir && !isTrackingThrow)
                     return;
 
-                if (!projectile.Parried && target.IsAlive)
+                if (!projectile.Parried && target.IsTargetable)
                 {
                     if (State == VespaHarpoonState.DashingTo)
                     {

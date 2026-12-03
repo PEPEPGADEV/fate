@@ -126,22 +126,6 @@ namespace Fbt.Core
             sim.StartDash(caster, Recast ?? (Ability)this, caster.Position + backDir * dist, speed, dp);
         }
 
-        void SyncActiveDefense(Simulation sim, Unit caster)
-        {
-            if (!sim.IsAuthority || caster == null || !StanceActive) return;
-            int myIndex = caster.abilities.IndexOf(this);
-            int targetLevel = Math.Min(6, EffectiveDefenseLevel(caster));
-            for (int i = 0; i < caster.modifiers.Count; i++)
-            {
-                if (caster.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == myIndex)
-                {
-                    d.Level = targetLevel;
-                    d.Remaining = Math.Max(0.01f, StanceRemaining);
-                    return;
-                }
-            }
-        }
-
         void EndStance(Simulation sim, Unit caster)
         {
             if (StanceActive)
@@ -160,7 +144,7 @@ namespace Fbt.Core
             if (blockedDamage > 0f)
             {
                 VespaD.Of(caster)?.AddShinChargeFromBlockedDamage(sim, caster, blockedDamage);
-                SyncActiveDefense(sim, caster);
+                sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), DefenseAngle);
             }
         }
 
@@ -181,7 +165,7 @@ namespace Fbt.Core
                 EndStance(sim, caster);
                 return;
             }
-            SyncActiveDefense(sim, caster);
+            sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), DefenseAngle);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => EndStance(sim, caster);

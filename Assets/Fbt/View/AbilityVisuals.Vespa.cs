@@ -223,8 +223,6 @@ namespace Fbt.View
               $". Пока Shin активен, полоса не заполняется и тратится на {d.ShinHitDrain:0} за каждое попадание по врагу и 1:1 от полученного урона.\n" +
               mangText +
               $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; без боя в течение {d.DualMangOutOfCombatTime:0.#} с 2-й Манг спадает, полоса Shin мгновенно заполняется до {d.ShinMax:0} и снова активируется эффект Shin.";
-            if (hwando)
-                text += $"\nHwando: 1 раз за раунд при получении смертельного урона остаётся с 1 ХП и получает неуязвимость на {d.HwandoDeathSaveDuration:0.#} с.";
             bool hasBeesting = VespaTalents.HasBeesting(u);
             bool hasWaspsting = VespaTalents.HasWaspsting(u);
             if (hasBeesting && hasWaspsting)
@@ -402,65 +400,29 @@ namespace Fbt.View
                    $"завершая ударом Rend Space ({c.FinisherDamageMultiplier:0.##} × ЛОВ + Tremor Burst, всего {totalMult:0.##} × ЛОВ{Dmg(u, totalMult)}).";
         }
 
-        static Texture2D vespaTremorIcon;
-        static bool vespaTremorLoaded;
-        internal static Texture2D VespaTremorIcon
+        static Texture2D LoadHudIcon(ref Texture2D cache, ref bool loaded, string path)
         {
-            get
+            if (!loaded)
             {
-                if (!vespaTremorLoaded)
-                {
-                    vespaTremorLoaded = true;
-                    vespaTremorIcon = Resources.Load<Texture2D>("Hud/vespa_tremor");
-                }
-                return vespaTremorIcon;
+                loaded = true;
+                cache = Resources.Load<Texture2D>(path);
             }
+            return cache;
         }
 
-        static Texture2D vespaTremorHemorrhageIcon;
-        static bool vespaTremorHemorrhageLoaded;
-        internal static Texture2D VespaTremorHemorrhageIcon
-        {
-            get
-            {
-                if (!vespaTremorHemorrhageLoaded)
-                {
-                    vespaTremorHemorrhageLoaded = true;
-                    vespaTremorHemorrhageIcon = Resources.Load<Texture2D>("Hud/vespa_tremor_hemorrhage");
-                }
-                return vespaTremorHemorrhageIcon;
-            }
-        }
+        static Texture2D vespaTremorIcon, vespaTremorHemorrhageIcon, vespaTremorReverbIcon, vespaTremorEntangledIcon;
+        static Texture2D vespaYellowHarpoonIcon, vespaLightningFastIcon, vespaMangIcon, vespaShinIcon, vespaBleedIcon;
+        static bool vespaTremorLoaded, vespaTremorHemorrhageLoaded, vespaTremorReverbLoaded, vespaTremorEntangledLoaded;
+        static bool vespaYellowHarpoonLoaded, vespaLightningFastLoaded, vespaMangLoaded, vespaShinLoaded, vespaBleedLoaded;
 
-        static Texture2D vespaTremorReverbIcon;
-        static bool vespaTremorReverbLoaded;
-        internal static Texture2D VespaTremorReverbIcon
-        {
-            get
-            {
-                if (!vespaTremorReverbLoaded)
-                {
-                    vespaTremorReverbLoaded = true;
-                    vespaTremorReverbIcon = Resources.Load<Texture2D>("Hud/vespa_tremor_reverb");
-                }
-                return vespaTremorReverbIcon;
-            }
-        }
-
-        static Texture2D vespaTremorEntangledIcon;
-        static bool vespaTremorEntangledLoaded;
-        internal static Texture2D VespaTremorEntangledIcon
-        {
-            get
-            {
-                if (!vespaTremorEntangledLoaded)
-                {
-                    vespaTremorEntangledLoaded = true;
-                    vespaTremorEntangledIcon = Resources.Load<Texture2D>("Hud/vespa_tremor_entangled");
-                }
-                return vespaTremorEntangledIcon;
-            }
-        }
+        internal static Texture2D VespaTremorIcon =>
+            LoadHudIcon(ref vespaTremorIcon, ref vespaTremorLoaded, "Hud/vespa_tremor");
+        internal static Texture2D VespaTremorHemorrhageIcon =>
+            LoadHudIcon(ref vespaTremorHemorrhageIcon, ref vespaTremorHemorrhageLoaded, "Hud/vespa_tremor_hemorrhage");
+        internal static Texture2D VespaTremorReverbIcon =>
+            LoadHudIcon(ref vespaTremorReverbIcon, ref vespaTremorReverbLoaded, "Hud/vespa_tremor_reverb");
+        internal static Texture2D VespaTremorEntangledIcon =>
+            LoadHudIcon(ref vespaTremorEntangledIcon, ref vespaTremorEntangledLoaded, "Hud/vespa_tremor_entangled");
 
         internal static Texture2D VespaTremorIconFor(TremorModifier tremor)
         {
@@ -478,79 +440,15 @@ namespace Fbt.View
             return VespaTremorIcon;
         }
 
-        static Texture2D vespaYellowHarpoonIcon;
-        static bool vespaYellowHarpoonLoaded;
-        internal static Texture2D VespaYellowHarpoonIcon
-        {
-            get
-            {
-                if (!vespaYellowHarpoonLoaded)
-                {
-                    vespaYellowHarpoonLoaded = true;
-                    vespaYellowHarpoonIcon = Resources.Load<Texture2D>("Hud/vespa_yellow_harpoon");
-                }
-                return vespaYellowHarpoonIcon;
-            }
-        }
-
-        static Texture2D vespaLightningFastIcon;
-        static bool vespaLightningFastLoaded;
-        internal static Texture2D VespaLightningFastIcon
-        {
-            get
-            {
-                if (!vespaLightningFastLoaded)
-                {
-                    vespaLightningFastLoaded = true;
-                    vespaLightningFastIcon = Resources.Load<Texture2D>("Hud/vespa_lightning_fast");
-                }
-                return vespaLightningFastIcon;
-            }
-        }
-
-        static Texture2D vespaMangIcon;
-        static bool vespaMangLoaded;
-        internal static Texture2D VespaMangIcon
-        {
-            get
-            {
-                if (!vespaMangLoaded)
-                {
-                    vespaMangLoaded = true;
-                    vespaMangIcon = Resources.Load<Texture2D>("Hud/vespa_mang");
-                }
-                return vespaMangIcon;
-            }
-        }
-
-        static Texture2D vespaShinIcon;
-        static bool vespaShinLoaded;
-        internal static Texture2D VespaShinIcon
-        {
-            get
-            {
-                if (!vespaShinLoaded)
-                {
-                    vespaShinLoaded = true;
-                    vespaShinIcon = Resources.Load<Texture2D>("Hud/vespa_shin");
-                }
-                return vespaShinIcon;
-            }
-        }
-
-        static Texture2D vespaBleedIcon;
-        static bool vespaBleedLoaded;
-        internal static Texture2D VespaBleedIcon
-        {
-            get
-            {
-                if (!vespaBleedLoaded)
-                {
-                    vespaBleedLoaded = true;
-                    vespaBleedIcon = Resources.Load<Texture2D>("Hud/vespa_bleed");
-                }
-                return vespaBleedIcon;
-            }
-        }
+        internal static Texture2D VespaYellowHarpoonIcon =>
+            LoadHudIcon(ref vespaYellowHarpoonIcon, ref vespaYellowHarpoonLoaded, "Hud/vespa_yellow_harpoon");
+        internal static Texture2D VespaLightningFastIcon =>
+            LoadHudIcon(ref vespaLightningFastIcon, ref vespaLightningFastLoaded, "Hud/vespa_lightning_fast");
+        internal static Texture2D VespaMangIcon =>
+            LoadHudIcon(ref vespaMangIcon, ref vespaMangLoaded, "Hud/vespa_mang");
+        internal static Texture2D VespaShinIcon =>
+            LoadHudIcon(ref vespaShinIcon, ref vespaShinLoaded, "Hud/vespa_shin");
+        internal static Texture2D VespaBleedIcon =>
+            LoadHudIcon(ref vespaBleedIcon, ref vespaBleedLoaded, "Hud/vespa_bleed");
     }
 }

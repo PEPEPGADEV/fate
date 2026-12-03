@@ -649,7 +649,8 @@ their original playback rate.
     into a multi-charge tracking katana flurry, reworks `VespaE` into a `0.45` s / `10` s CD LVL 2 melee stun/knockback
     + `1050`-range piercing slash wave (`6.0 × AGI`, `+3` Tremor), grants `VespaEStinger` normal-stun immunity during
     cast and dash (`Ability.IgnoresStunDuringCast` / `Ability.IgnoresStunDuringDash`), restores `+1` `ShinModifier.ShieldLevelBonus`,
-    adds `20%` Shin lifesteal, and grants a once-per-round lethal-damage death save (`1` HP + `0.3` s protection).
+    adds `20%` Shin lifesteal, and makes Shin activation cleanse normal dispellable stuns and block same-tick normal stuns
+    (never breaking strong unpurgable combo holds like `VespaComboHoldModifier`).
   - **White (Eyes & Sides)**: **Mang mastery** (`VespaTalents.MangMastery`, `+10` / `+20` AGI at 1st / 2nd Mang),
     **Shin mastery** (`VespaTalents.ShinMastery`, `+10%` DR and `+30` MS during Shin),
     **Higher speed movement** (`VespaTalents.HigherSpeedMovement`, `+1` `VespaW` charge from `3` to `4`),
@@ -659,14 +660,14 @@ their original playback rate.
     at Shin activation, displayed in `UnitBars`/`HeroPanel`, never refilling until Shin drains fully and reactivates),
     **Perfect attunement** (`VespaTalents.PerfectAttunement`, impaled `VespaT` grants vision and true sight through fog
     and invisibility via `Simulation.HasTeamTargetReveal` and `FogOfWarView`),
-    **Instinct** (`VespaTalents.Instinct`, Shin activation cleanses normal dispellable stuns and blocks same-tick normal stuns,
-    never breaking strong unpurgable combo holds like `VespaComboHoldModifier`, and adds a LVL 1 cast shield on `VespaT`).
+    **Instinct** (`VespaTalents.Instinct`, adds a LVL 1 `360°` cast shield `VespaTalents.InstinctR1ShieldLevel` on `VespaT` windup).
 - **G — Rend Space** (`VespaCombo`, `VespaComboHoldModifier`): combo ability (index `9` on `Loadouts.Vespa`,
   unlocked in rounds by `ItemId.VespaRelic`), `0.65` s anchored cast, `120` s cooldown starting on cast start.
   Automatically reclaims `VespaT` if flying/impaled, plays a global 2D audio warning across the map, and
   reveals Vespa through Fog of War to all enemies (`Unit.RevealsOwnerToEnemies`, `FogOfWarView`). Hurls a
   LVL 3 harpoon up to `3000` units at `7500` speed (`2.5 × AGI` + `2` Tremor; can be dodged, blocked, or
-  parried by LVL ≥ 3 defense). On hit, pins the target with unpurgable `VespaComboHoldModifier`, grants Vespa
+  parried by LVL ≥ 3 defense). On hit, pins and anchors the target with unpurgable `VespaComboHoldModifier`
+  (`Modifier.Anchors` / `Unit.IsAnchored`, blocking reaction teleports and external knockbacks until detonation), grants Vespa
   combo protection (`Unit.IsComboProtected`), overshoots the harpoon `480` behind the target while Vespa sprints
   at `7600` speed behind them to catch it (`VespaComboStage.Pursuit` → `VespaComboStage.CatchPause`), carves
   `4` wide back-and-forth piercing passes (`520` overshoot, `0.15` s pause between hits) through the target

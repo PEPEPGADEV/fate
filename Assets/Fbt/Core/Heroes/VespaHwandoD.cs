@@ -156,22 +156,6 @@ namespace Fbt.Core
             return Vector2.DistanceSquared(point, a + ab * t);
         }
 
-        void SyncActiveDefense(Simulation sim, Unit caster, int targetLevel)
-        {
-            if (!sim.IsAuthority || caster == null || !SpinActive) return;
-            int myIndex = caster.abilities.IndexOf(this);
-            int clamped = Math.Min(6, targetLevel);
-            for (int i = 0; i < caster.modifiers.Count; i++)
-            {
-                if (caster.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == myIndex)
-                {
-                    d.Level = clamped;
-                    d.Remaining = Math.Max(0.01f, SpinRemaining);
-                    return;
-                }
-            }
-        }
-
         void EndSpin(Simulation sim, Unit caster)
         {
             if (SpinActive)
@@ -208,7 +192,7 @@ namespace Fbt.Core
                 EndSpin(sim, caster);
                 return;
             }
-            SyncActiveDefense(sim, caster, defLevel);
+            sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), DefenseAngle);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => EndSpin(sim, caster);

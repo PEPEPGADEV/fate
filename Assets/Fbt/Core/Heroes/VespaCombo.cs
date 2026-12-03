@@ -227,7 +227,7 @@ namespace Fbt.Core
         {
             if (Stage != VespaComboStage.HarpoonFlight || projectile.Id != ActiveProjectileId) return;
 
-            if (projectile.Parried || target == null || !target.IsAlive)
+            if (projectile.Parried || !IsVictimAliveForCombo(target))
             {
                 End(sim, source);
                 return;
@@ -239,17 +239,6 @@ namespace Fbt.Core
             VictimAnchor = target.Position;
             SlashIndex = 0;
 
-            ApplyComboDamage(sim, source, target, source.Agility * ThrowDamageMultiplier, lethal: false);
-            VespaD.ApplyTremor(sim, source, target, ThrowTremorStacks);
-
-            if (sim.IsAuthority && !IsVictimAliveForCombo(target))
-            {
-                End(sim, source);
-                return;
-            }
-
-            ApplyComboHold(sim, source, target);
-
             HarpoonEndPos = ClampOnRay(sim, VictimAnchor, ThrowDirection, OvershootDistance, OriginZone);
             StageStartPos = source.Position;
             StageEndPos = HarpoonEndPos;
@@ -258,7 +247,18 @@ namespace Fbt.Core
             Simulation.Face(source, Simulation.SafeDirection(StageStartPos, StageEndPos, ThrowDirection, out _), instant: true);
             source.MoveTarget = null;
             source.Knockback = null;
+
+            ApplyComboHold(sim, source, target);
             EnterStage(VespaComboStage.Pursuit, pursuitDur);
+
+            ApplyComboDamage(sim, source, target, source.Agility * ThrowDamageMultiplier, lethal: false);
+            VespaD.ApplyTremor(sim, source, target, ThrowTremorStacks);
+
+            if (!target.IsAlive || (sim.IsAuthority && !IsVictimAliveForCombo(target)))
+            {
+                End(sim, source);
+                return;
+            }
         }
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
@@ -416,6 +416,7 @@ namespace Fbt.Core
                 float preHp = victim.Health;
                 float expectedFinal = raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction) * victim.IncomingDamageMultiplier;
                 ApplyComboDamage(sim, caster, victim, raw, lethal: true);
+                ClearComboHold(sim, caster, victim);
                 if (IsVictimAliveForCombo(victim))
                 {
                     VespaD.ApplyTremor(sim, caster, victim, FinisherTremorStacks);
@@ -424,6 +425,9 @@ namespace Fbt.Core
                 lethal = sim.IsAuthority
                     ? (!victim.IsAlive || (victim.Kind == UnitKind.Master && victim.MasterState == MasterState.Downed))
                     : !sim.SurvivedHit(caster, victim, preHp, expectedFinal);
+            }
+            else
+            {
                 ClearComboHold(sim, caster, victim);
             }
 
@@ -729,6 +733,7 @@ namespace Fbt.Core
 
         public override bool Stuns => true;
         public override bool BlocksActions => true;
+        public override bool Anchors => true;
         public override float MoveSpeedAbsolute => 0f;
 
         public static VespaComboHoldModifier Of(Unit target, int sourceUnitId = -1)

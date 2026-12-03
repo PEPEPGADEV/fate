@@ -94,17 +94,7 @@ namespace Fbt.View
                 if (ownShake) FollowCamera.Shake(3.8f, 0.11f);
             }
 
-            // 3. Hwando lethal death-save proc burst (1 HP + 0.3s invulnerability).
-            if (VespaD.Of(unit) is VespaD d
-                && NewVespaEvent(d.LastDeathSaveTick, usePredicted, ref vv.SeenDeathSaveTick)
-                && casterVisible)
-            {
-                PlaySound(e, "Vespa/vespa_r_recall");
-                SpawnTimed(AbilityVisual.VespaDashBlinkEffect, unit, -1, null, 1.0f, casterGround, casterRot);
-                if (ownShake) FollowCamera.Shake(6.0f, 0.18f);
-            }
-
-            // 4. Hwando active D (Whirling Deflect) enemy knockback hit & projectile reflect cues.
+            // 3. Hwando active D (Whirling Deflect) enemy knockback hit & projectile reflect cues.
             if (VespaHwandoD.Of(unit) is VespaHwandoD hd)
             {
                 if (NewVespaEvent(hd.LastHitTick, usePredicted, ref vv.SeenHwandoDHitTick))

@@ -64,13 +64,6 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"f_blink_charges" "2"
-			"f_blink_range" "500"
-			"bleed_duration" "9.0"
-			"bleed_max_stacks" "10"
-			"bleed_agi_multiplier" "0.2"
-			"bleed_stack_decay" "2"
-			"bleed_tremor_burst_ratio" "0.5"
 		}
 	}
 }

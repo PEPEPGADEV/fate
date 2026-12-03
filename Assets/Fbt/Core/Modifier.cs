@@ -17,6 +17,7 @@ namespace Fbt.Core
         public virtual bool DisablesPassives => false;
         public virtual bool DisablesHealing => false;
         public virtual bool BlocksActions => false;
+        public virtual bool Anchors => false;
         public virtual bool SurvivesDeath => false;
         public virtual bool InfiniteDuration => false;
         public virtual float VerticalOffset => 0f;

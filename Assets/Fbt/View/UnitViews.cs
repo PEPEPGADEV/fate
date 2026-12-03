@@ -34,12 +34,11 @@ namespace Fbt.View
     [DefaultExecutionOrder(-50)]
     public sealed partial class UnitViews : MonoBehaviour
     {
-        interface IUnitLoadoutView
+        partial interface IUnitLoadoutView
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
             bool SnapsTurn(Unit unit) => false;
-            void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
         }
 
         sealed class Entry

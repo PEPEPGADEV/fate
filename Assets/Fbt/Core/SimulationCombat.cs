@@ -97,6 +97,22 @@ namespace Fbt.Core
             return d;
         }
 
+        internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
+        {
+            if (!IsAuthority || target == null || source == null) return;
+            int idx = target.abilities.IndexOf(source);
+            if (idx < 0) return;
+            int clampedLevel = Math.Min(level, 6);
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                if (target.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == idx)
+                {
+                    d.Level = clampedLevel;
+                    d.Angle = angle;
+                }
+            }
+        }
+
         /// <summary>
         /// Lua CustomDefense:ResolveHit across regular and persistent slots: the stronger defense meets the hit
         /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 attacks ignore defenses.
@@ -406,37 +422,11 @@ namespace Fbt.Core
             bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
             float absorbed = target.AbsorbBarrierDamage(amount);
             float remaining = Math.Max(0f, amount - absorbed);
-            bool lethalSaved = false;
-            if (!infiniteHp && remaining >= target.Health)
-            {
-                for (int i = 0; i < target.abilities.Count; i++)
-                {
-                    if (target.abilities[i].TryPreventLethalDamage(this, target, source))
-                    {
-                        lethalSaved = true;
-                        break;
-                    }
-                }
-                if (lethalSaved)
-                {
-                    for (int u = 0; u < units.Count; u++)
-                    {
-                        if (units[u].Team == target.Team) continue;
-                        for (int a = 0; a < units[u].abilities.Count; a++)
-                            units[u].abilities[a].OnTargetSavedFromDeath(target);
-                    }
-                }
-            }
             float hpDealt;
             if (infiniteHp)
             {
                 hpDealt = remaining;
                 target.Health = Math.Max(1f, target.Health - remaining);
-            }
-            else if (lethalSaved)
-            {
-                hpDealt = Math.Max(0f, target.Health - 1f);
-                target.Health = 1f;
             }
             else
             {

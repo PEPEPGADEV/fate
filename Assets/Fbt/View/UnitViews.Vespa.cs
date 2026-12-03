@@ -11,7 +11,6 @@ namespace Fbt.View
             public long SeenPokeStartTick = -1;
             public long SeenPokeHitTick = -1;
             public long SeenWSlashTick = -1;
-            public long SeenDeathSaveTick = -1;
             public long SeenBurstTick = -1;
             public long SeenFMoveBurstTick = -1;
             public long SeenFPassTick = -1;
@@ -74,7 +73,6 @@ namespace Fbt.View
                 SeenPokeHitTick = w?.LastPokeHitTick ?? -1;
                 SeenWSlashTick = w?.LastSlashTick ?? -1;
                 var d = VespaD.Of(unit);
-                SeenDeathSaveTick = d?.LastDeathSaveTick ?? -1;
                 SeenBurstTick = d?.LastBurstTick ?? -1;
                 MarkVespaVoiceSeen(this, unit);
                 var f = VespaF.Of(unit);
@@ -114,6 +112,15 @@ namespace Fbt.View
                 || VespaCombo.Of(unit)?.Active == true
                 || VespaW.Of(unit)?.PendingStrikeTargetId >= 0
                 || VespaW.Of(unit)?.FlurryActive == true;
+
+            public void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) =>
+                PlayVespaCastStartVoice(e, unit, abilityIndex);
+
+            public void OnCastExecute(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) =>
+                PlayVespaExecuteVoice(e, unit, abilityIndex);
+
+            public void OnBlink(UnitViews owner, Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden) =>
+                owner.ShowVespaBlink(e, unit, fromSim, fromVisible, hidden);
 
             public void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
             {
@@ -300,134 +307,6 @@ namespace Fbt.View
                 }
                 e.ActionBaseRate = visual.DashRate;
                 e.ActionRemaining = float.PositiveInfinity;
-            }
-        }
-
-        VfxPlayer.Effect SpawnVespaMdx(Unit unit, string path, Vector3 pos, Quaternion rot, float scale, float speedMult, float visibleDuration)
-        {
-            var fx = SpawnTimed(path, unit, -1, null, visibleDuration, pos, rot, destroyImmediate: true);
-            if (fx == null) return null;
-            fx.Scale = scale;
-            fx.BindClock(unit.Id, speedMult);
-            if (timedEffects.Count > 0 && timedEffects[timedEffects.Count - 1].Effect == fx)
-                timedEffects[timedEffects.Count - 1].BaseClockMultiplier = speedMult;
-            return fx;
-        }
-
-        void SpawnVespaLinearSlash(Unit unit, Vector3 pos, Quaternion rot, int sequenceIndex, float scale)
-        {
-            var fx = VfxPlayer.Play(AbilityVisual.VespaLinearSlashMdx, pos, rot);
-            if (fx == null) return;
-            fx.SetSequence(sequenceIndex);
-            fx.Scale = scale;
-            fx.BindClock(unit.Id);
-        }
-
-        void SpawnVespaCrossSlash(Unit unit, Vector3 pos, Quaternion rot, int seqA, int seqB, float scale)
-        {
-            SpawnVespaLinearSlash(unit, pos, rot, seqA, scale);
-            SpawnVespaLinearSlash(unit, pos, rot, seqB, scale);
-        }
-
-        static void ResolveVespaDashLine(
-            Simulation drawnWorld,
-            Unit unit,
-            Vector3 startGround,
-            Vector3 fallbackForward,
-            float defaultLength,
-            float heightOffset,
-            out Vector3 startPos,
-            out Vector3 endPos,
-            out Quaternion slopeRot,
-            out float length3D)
-        {
-            var flatFwd = new Vector3(fallbackForward.x, 0f, fallbackForward.z);
-            flatFwd = flatFwd.sqrMagnitude > 1e-6f ? flatFwd.normalized : Vector3.forward;
-
-            var startSim = WorldScale.ToSim(startGround);
-            System.Numerics.Vector2 endSim;
-            if (unit.Dash != null)
-            {
-                endSim = unit.Dash.Destination;
-                if (unit.Dash.Params.TerrainMode == DashTerrainMode.Stop
-                    && drawnWorld?.Nav != null && drawnWorld.Nav.IsLoaded
-                    && !drawnWorld.Nav.TraceDashSegment(startSim, endSim, out var safeEnd))
-                {
-                    endSim = safeEnd;
-                }
-            }
-            else
-            {
-                endSim = startSim + new System.Numerics.Vector2(flatFwd.x, flatFwd.z) * (defaultLength / WorldScale.MetersPerUnit);
-            }
-
-            var endGround = WorldScale.ToWorld(endSim);
-            float maxLift = 0f;
-            for (int s = 1; s <= 3; s++)
-            {
-                float frac = s * 0.25f;
-                float sx = Mathf.Lerp(startGround.x, endGround.x, frac);
-                float sz = Mathf.Lerp(startGround.z, endGround.z, frac);
-                float groundY = WorldScale.GroundY(sx, sz);
-                float lineY = Mathf.Lerp(startGround.y, endGround.y, frac);
-                if (groundY - lineY > maxLift) maxLift = groundY - lineY;
-            }
-
-            float lift = heightOffset + maxLift;
-            startPos = startGround + Vector3.up * lift;
-            endPos = endGround + Vector3.up * lift;
-            var delta = endPos - startPos;
-            length3D = delta.magnitude;
-            if (length3D < 0.45f)
-            {
-                // Point-blank wall dash: keep a short readable slash right in front without piercing deep into the wall.
-                length3D = 1.2f;
-                endPos = startPos + flatFwd * length3D;
-                delta = endPos - startPos;
-            }
-            slopeRot = Quaternion.LookRotation(delta / length3D, Vector3.up);
-        }
-
-        void SpawnVespaPierceLine(Unit unit, Vector3 origin, Vector3 tip, Quaternion rot, float duration)
-        {
-            var fx = SpawnTimed(AbilityVisual.VespaPierceEffect, unit, -1, null, duration, origin, rot);
-            if (fx != null)
-            {
-                fx.SetControlPoint(0, origin, rot);
-                fx.SetControlPoint(1, origin, rot);
-                fx.SetControlPoint(5, tip, rot);
-            }
-        }
-
-        void SpawnVespaPierce(Unit unit, Vector3 startGround, Vector3 forward, float lengthMeters, float duration)
-        {
-            var dir = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
-            var origin = startGround + Vector3.up * VespaHarpoonHeight;
-            var tip = origin + dir * lengthMeters;
-            var rot = Quaternion.LookRotation(dir, Vector3.up);
-            SpawnVespaPierceLine(unit, origin, tip, rot, duration);
-        }
-
-        void SpawnVespaDashSlash(Unit unit, Vector3 startPos, Vector3 endPos, Quaternion rot, float duration)
-        {
-            var fx = SpawnTimed(AbilityVisual.VespaDashSlashEffect, unit, -1, null, duration, startPos, rot);
-            if (fx != null)
-            {
-                fx.SetControlPoint(2, startPos, rot);
-                fx.SetControlPoint(3, endPos, rot);
-            }
-        }
-
-        void SpawnVespaBlood(Unit unit, Vector3 hitPos, Vector3 sprayDir, float duration)
-        {
-            var dir = sprayDir.sqrMagnitude > 1e-6f ? sprayDir.normalized : Vector3.forward;
-            // phantom_assassin_crit_impact sprays arterial blood along -CP1.Forward, so aim CP1 opposite sprayDir.
-            var cp1Rot = Quaternion.LookRotation(-dir);
-            var fx = SpawnTimed(AbilityVisual.VespaBloodBurstEffect, unit, -1, null, duration, hitPos, cp1Rot);
-            if (fx != null)
-            {
-                fx.SetControlPoint(0, hitPos, cp1Rot);
-                fx.SetControlPoint(1, hitPos, cp1Rot);
             }
         }
 
@@ -770,70 +649,6 @@ namespace Fbt.View
             // 7. G Rend Space combo staging, global audio, slashes, 3D rift shards, screen shear & decapitation.
             bool comboActing = ShowVespaCombo(e, entryIndex, vv, drawnWorld, unit, usePredicted, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
             return comboActing || guardActing || hwandoEActing || harpoonPoseActing;
-        }
-
-        void ShowVespaAfterimages(Entry e, int entryIndex, Unit unit, bool hidden)
-        {
-            if (unit.Loadout != Loadouts.Vespa && VespaF.Of(unit) == null) return;
-            var vv = EnsureVespa(e);
-            var f = VespaF.Of(unit);
-            bool active = !hidden && unit.IsAlive && ((f != null && f.BuffActive) || LightningFastModifier.Of(unit) != null);
-            if (!active)
-            {
-                vv.AfterimageAccum = 0f;
-                vv.AfterimageHasPos = false;
-                return;
-            }
-
-            if (!vv.AfterimageHasPos)
-            {
-                vv.AfterimageLastPos = e.Transform.position;
-                vv.AfterimageHasPos = true;
-                vv.AfterimageAccum = 0.045f;
-            }
-            bool canTrail = !unit.IsStunned && unit.Dash == null && !unit.IsInvisible && !e.MeshHidden
-                && unit.Casting == null && unit.LockRemaining <= 0f;
-            if (canTrail && frameDt > 0f)
-            {
-                vv.AfterimageAccum += frameDt * unit.TimeScale;
-                if (vv.AfterimageAccum >= 0.085f)
-                {
-                    vv.AfterimageAccum %= 0.085f;
-                    var currPos = e.Transform.position;
-                    float dx = currPos.x - vv.AfterimageLastPos.x;
-                    float dz = currPos.z - vv.AfterimageLastPos.z;
-                    float distSq = dx * dx + dz * dz;
-                    bool walkClip = e.Clip == "lancer2_walk1" || e.Clip == "lancer2_walk";
-                    if (distSq > 0.0025f && distSq <= 16f && walkClip)
-                    {
-                        var walkState = e.Animation != null ? e.Animation[e.Clip] : null;
-                        float clipTime = walkState != null && walkState.length > 0f ? Mathf.Repeat(walkState.time, walkState.length) : 0f;
-                        var t = VespaT.Of(unit);
-                        bool hideHarpoon = t != null && t.State != VespaHarpoonState.InHand;
-                        SpawnIkkiAfterimage(
-                            e.ModelPrefab != null ? e.ModelPrefab : (vespaModel != null ? vespaModel : unitModel),
-                            currPos,
-                            e.Transform.rotation,
-                            e.Clip,
-                            clipTime,
-                            entryIndex,
-                            unit.TimeScale,
-                            animRate: 1.5f,
-                            freezeDuration: 0.08f,
-                            startAlpha: 0.72f,
-                            fadeDelay: 0f,
-                            fadeDuration: 0.75f,
-                            tint: new Color(1.30f, 1.18f, 0.72f, 1f),
-                            hideHarpoon: hideHarpoon,
-                            glow: new Color(1.75f, 1.32f, 0.14f, 0.85f));
-                    }
-                    vv.AfterimageLastPos = currPos;
-                }
-            }
-            else if (!canTrail)
-            {
-                vv.AfterimageLastPos = e.Transform.position;
-            }
         }
     }
 }

@@ -204,7 +204,18 @@ namespace Fbt.Core
             IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
             && !IsHiddenByItem && !IsComboProtected && !HasFreePathing;
         public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
-        public bool IsAnchored => IsComboAnchored || (Kind == UnitKind.Master && MasterState != MasterState.Active);
+        public bool IsAnchored =>
+            IsComboAnchored || HasAnchorModifier || (Kind == UnitKind.Master && MasterState != MasterState.Active);
+
+        bool HasAnchorModifier
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].Anchors) return true;
+                return false;
+            }
+        }
         public bool IsDirectOnly
         {
             get

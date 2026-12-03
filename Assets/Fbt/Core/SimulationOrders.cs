@@ -404,7 +404,7 @@ namespace Fbt.Core
             if (!ability.SuppressStartReaction(unit, castTime)) NotifyCastStarted(unit);
             TriggerBleedOnSkillCast(unit);
             // Ordinary instant casts still execute after start listeners, as CustomCastAbility does.
-            if (!unit.IsAlive || (castTime > 0f && unit.IsStunned) || unit.Casting != ability)
+            if (!unit.IsAlive || (castTime > 0f && IsEffectivelyStunned(unit)) || unit.Casting != ability)
             {
                 if (unit.Casting == ability)
                     CancelCastCore(unit, startCooldown: true, beforeCastStart: true);

@@ -19,23 +19,21 @@ and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-03)
 
-- **Agent rules, API index & tech-debt cleanup** (`AGENTS.md`, `docs/STATUS.md`, `.agents/rules`,
-  `ApiIndexGenerator`, `DocsFreshnessTests`, `Unit.FindAbility`, `Unit.FindModifier`, `SimEventKind.DashHit`,
-  `WorldScale.ToRotation`, `UnitViews.FxHelpers.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenF.cs`):
-  fixed 24 KB rule truncation, expanded `docs/API_INDEX.md` hooks/facades, eliminated all 14 concrete-hero
-  leaks in shared `Fbt.Core` via role interfaces (`IChargeAbility`, `IRewindableResourceAbility`,
-  `IAttackMoveBlinkAbility`), replaced `UnitViews.Vespa.cs` E2 hit-guessing & `UnitViews.NeedsHeroSnapTurn` chains with
-  `SimEventKind.DashHit` & `IUnitLoadoutView.SnapsTurn`, and consolidated duplicate View helpers.
-- **Vespa Crabro** Hwando & Gungnir Red talents, Dota `Q W E D F R T G` slot order & Fuyuki Matou/school polish
-  (`VespaHwandoD`, `VespaTDash`, `VespaT`, `Order.NoCancel`, `FuyukiMatouBuilder`, `FuyukiSWParkBuilder`):
-  added active D Hwando spin-reflect + W flurry + E wave + once-per-round death save, Gungnir harpoon dash,
-  Stop-only cancel option, and Matou Residence / school stairs / playground map updates.
+- **Vespa Crabro audit, Hwando 1-HP removal & refactoring** (`VespaD`, `VespaW.cs`, `VespaT`, `VespaF`, `VespaCombo`,
+  `Modifier.Anchors`, `SimulationOrders.cs`, `UnitViews.VespaFx.cs`, `AbilityVisual.For`, `VespaHwandoTests`):
+  removed 1-HP death-save from `VespaTalents.Hwando` (and dead Core/Relic hooks), fixed cast-start reaction stuns
+  vs `VespaEStinger`, downed/parked Master harpoon release, `VespaF` blink-stack spoofing, `VespaCombo` victim
+  anchoring (`Modifier.Anchors`), and `VespaW` defense/hull settle; split `VespaW.cs` & `UnitViews.VespaFx.cs`,
+  removing 3 files from `DocsFreshnessTests` legacy line-cap exceptions.
+- **Agent rules, API index & tech-debt cleanup** (`AGENTS.md`, `.agents/rules`, `ApiIndexGenerator`,
+  `DocsFreshnessTests`, `Unit.FindAbility`, `SimEventKind.DashHit`, `UnitViews.FxHelpers.cs`):
+  fixed 24 KB rule truncation, expanded `docs/API_INDEX.md`, eliminated shared `Fbt.Core` hero leaks via role
+  interfaces (`IChargeAbility`, `IRewindableResourceAbility`, `IAttackMoveBlinkAbility`), and unified View helpers.
 - **Li Shuwen** talents, G combo & Q/W/E polish (`LiShuwenTalents`, `LiShuwenCombo`, `LiShuwenW`, `LiShuwenE`,
-  `LiShuwenR`, `LiShuwenF`): added W/E wall-slams, Yellow/Red talents, slot G `LiShuwenCombo`, steerable Q
-  cone vision (`VisionProfile`), and non-spending `Ability.CanCompleteCast` leash cancel.
+  `LiShuwenR`, `LiShuwenF`): W/E wall-slams, Yellow/Red talents, `LiShuwenCombo`, steerable Q cone (`VisionProfile`),
+  and non-spending `Ability.CanCompleteCast` leash cancel.
 - **WC3 Classic SD VFX restoration** (`Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `MdxInstance`, `VfxPlayer.Wc3.cs`,
-  `Wc3MdxImporter`): restored spec-faithful linear additive/cutout/Lambert shading, sort order, X-locked
-  billboarding, step visibility tracks, `DontInherit*` flags, and `49/49` local `.mdx.bytes` coverage.
+  `Wc3MdxImporter`): spec-faithful shading, sort order, X-locked billboarding, step visibility, and `49/49` `.mdx.bytes`.
 
 ## Not committed
 

@@ -45,7 +45,6 @@ namespace Fbt.Core
         public const float GungnirMinCooldown = 6f;
         public const int InstinctR1ShieldLevel = 1;
         public const float HwandoShinLifestealPercent = 20f;
-        public const float HwandoDeathSaveDuration = 0.3f;
         public const float HwandoWSlashStartDelay = 0.06f;
         public const float HwandoWSlashInterval = 0.15f;
         public const float HwandoWSlashStun = 0.18f;

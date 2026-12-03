@@ -65,9 +65,6 @@ namespace Fbt.View.Tests
             ["Assets/Fbt/View/UnitViews.cs"] = 820,
             ["Assets/Fbt/View/UnitViews.Events.cs"] = 820,
             ["Assets/Fbt/View/UnitViews.Masters.cs"] = 817,
-            ["Assets/Fbt/View/UnitViews.StatusFx.cs"] = 827,
-            ["Assets/Fbt/View/UnitViews.Vespa.cs"] = 839,
-            ["Assets/Fbt/View/UnitViews.VespaHarpoon.cs"] = 854,
             ["Assets/Fbt/View/Vfx/VfxPlayer.cs"] = 828,
         };
 

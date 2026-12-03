@@ -148,46 +148,17 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Hwando_LethalDeathSave_DropsTo1Hp_Grants03sInvulnOncePerRound_AndRoundTrips()
+        public void Hwando_LethalDamage_KillsVespaNormallyWithoutOneHpSurvival()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnDummy(1, 300f, 0f);
-            var d = VespaD.Of(v);
             Unlock(v, VespaTalents.Hwando);
 
-            // Lethal hit drops Vespa to 1 HP and grants 0.3s ProtectionModifier (can still move/act).
             sim.ApplyDamage(enemy, v, 5000f);
-            Assert.IsTrue(v.IsAlive);
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-            Assert.IsTrue(d.DeathSaveUsed);
-            Assert.IsTrue(v.IsProtected);
-            var prot = ProtectionModifier.Of(v);
-            Assert.IsNotNull(prot);
-            Assert.AreEqual(0.3f, prot.Remaining, 1e-3f);
-
-            // Follow-up hit during 0.3s invulnerability deals 0 damage and Vespa can act freely.
-            Assert.AreEqual(0f, sim.ApplyDamage(enemy, v, 500f), 1e-4f);
-            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(-200f, 0f))));
-            sim.Step();
-            Assert.Less(v.Position.X, 0f, "Vespa must act freely during death-save invulnerability");
-
-            // Snapshot round-trip preserves DeathSaveUsed and LastDeathSaveTick.
-            var bytes = Snapshot(sim);
-            var mirror = new Simulation(isAuthority: false);
-            Restore(mirror, bytes);
-            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
-            Assert.IsTrue(VespaD.Of(mirror.GetUnit(v.Id)).DeathSaveUsed);
-            Assert.AreEqual(d.LastDeathSaveTick, VespaD.Of(mirror.GetUnit(v.Id)).LastDeathSaveTick);
-
-            // After 0.3s expires, a second lethal hit kills Vespa (once per round).
-            Run(0.35);
+            Assert.IsFalse(v.IsAlive, "Lethal damage must kill Vespa normally even with Hwando unlocked");
+            Assert.AreEqual(0f, v.Health, 1e-4f);
             Assert.IsFalse(v.IsProtected);
-            sim.ApplyDamage(enemy, v, 100f);
-            Assert.IsFalse(v.IsAlive, "Second lethal hit in the same round must kill Vespa");
-
-            // ResetOncePerRound restores DeathSaveUsed.
-            sim.ResetOncePerRound(v);
-            Assert.IsFalse(d.DeathSaveUsed);
+            Assert.IsNull(ProtectionModifier.Of(v));
         }
 
         [Test]
@@ -363,82 +334,167 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Hwando_DeathSave_CannotBePiercedOrKilledByDelayedDamageLikeZenitsuMarkOrIkkiT()
+        public void Hwando_E2_CastStartReactionStunDoesNotAbortCast_AndSnapshotRoundTripsCleanly()
         {
-            // Case 1: Zenitsu charged dash deals lethal damage -> Vespa procs death-save (1 HP + 0.3s invuln),
-            // AND Zenitsu's mark must NOT be placed or detonate 0.6s later to kill her!
-            var v = SpawnVespa(0, 300f, 0f);
-            v.Health = 50f;
+            var v = SpawnVespa(0, 0f, 0f);
+            var e2 = (VespaEStinger)v.Abilities[4];
             Unlock(v, VespaTalents.Hwando);
 
-            var zen = sim.Spawn(1, Vector2.Zero, 2000f, 320f, Loadouts.Zenitsu);
-            zen.BaseAgility = 120f;
-            var zd = ZenitsuD.Of(zen);
-            zd.StoredCharge = 3.5f;
+            // Open E2 via Hwando E aimed away, letting the 0.08s forward-step settle cleanly.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, new Vector2(-500f, 0f))));
+            RunCeil(0.56);
+            v.Position = Vector2.Zero;
+            Assert.AreSame(e2, sim.ActiveForm(v, 3));
 
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(600f, 0f))));
-            Run(0.50);
-            Assert.IsTrue(v.IsAlive, "Vespa must survive Zenitsu lethal dash at 1 HP");
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-            Assert.IsTrue(VespaD.Of(v).DeathSaveUsed);
-            Assert.IsFalse(zd.HasMark(v.Id), "Lethal hit triggering death-save must not attach a delayed Zenitsu mark");
-            Run(0.80);
-            Assert.IsTrue(v.IsAlive, "No delayed Zenitsu mark may kill Vespa after 0.3s invuln expires");
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-
-            // Case 2: Pre-existing Zenitsu mark is cleared when death-save procs (even if mark burst itself triggers death-save!).
-            sim = new Simulation();
-            v = SpawnVespa(0, 300f, 0f);
-            v.Health = 600f;
-            Unlock(v, VespaTalents.Hwando);
-            zen = sim.Spawn(1, Vector2.Zero, 2000f, 320f, Loadouts.Zenitsu);
-            zen.BaseAgility = 80f;
-            zd = ZenitsuD.Of(zen);
-            zd.StoredCharge = 3.5f;
-
-            // Dash deals non-lethal damage and places Zenitsu mark (detonates 0.6s later).
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(600f, 0f))));
-            Run(0.45);
-            Assert.IsTrue(zd.HasMark(v.Id), "Non-lethal dash places Zenitsu mark");
-
-            // Another lethal hit triggers death-save before mark bursts -> existing Zenitsu mark must be cleared!
-            sim.ApplyDamage(zen, v, 2000f);
-            Assert.IsTrue(v.IsAlive);
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-            Assert.IsFalse(zd.HasMark(v.Id), "Death-save must clear pre-existing delayed Zenitsu mark");
-            Run(0.80);
-            Assert.IsTrue(v.IsAlive, "Vespa stays alive at 1 HP after cleared mark timer passes");
-
-            // Case 3: Zenitsu mark burst ITSELF triggering death-save must not throw or stun Vespa.
-            sim = new Simulation();
-            v = SpawnVespa(0, 300f, 0f);
-            v.Health = 200f;
-            Unlock(v, VespaTalents.Hwando);
-            zen = sim.Spawn(1, Vector2.Zero, 2000f, 320f, Loadouts.Zenitsu);
-            zen.BaseAgility = 200f;
-            zd = ZenitsuD.Of(zen);
-            zd.MarkTarget(zen, v, zd.MarkMinCharge);
-            zd.FinishDash(sim, zen, DashEnd.Completed);
-            Run(0.75);
-            Assert.IsTrue(v.IsAlive, "Lethal Zenitsu mark burst must trigger death-save cleanly");
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-            Assert.IsFalse(v.IsStunned, "Death-save invuln blocks follow-up mark stun");
-
-            // Case 4: Ikki T delayed 2nd hit is cleared on death-save and never schedules on lethal 1st hit.
-            sim = new Simulation();
-            v = SpawnVespa(0, 120f, 0f);
-            v.Health = 50f;
-            Unlock(v, VespaTalents.Hwando);
-            var ikki = sim.Spawn(1, Vector2.Zero, 2000f, 320f, Loadouts.Ikki);
-            ikki.BaseAgility = 100f;
-            var ikkiT = IkkiT.Of(ikki);
+            // Ikki prepares IkkiT within reaction radius; BaseAgility=50 keeps damage (300) below 1000 Shin cleanse threshold.
+            var ikki = sim.Spawn(1, new Vector2(180f, 0f), 3000f, 320f, Loadouts.Ikki);
+            ikki.BaseAgility = 50f;
+            ikki.MagicResistance = 0f;
+            Simulation.Face(ikki, new Vector2(-1f, 0f), instant: true);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, v.Position)));
-            Run(1.95); // 1st hit lands (1.2s cast + 0.5s windup + 0.16s swing) -> lethal -> triggers death-save
-            Assert.IsTrue(v.IsAlive);
-            Assert.AreEqual(1f, v.Health, 1e-3f);
-            Assert.IsFalse(ikkiT.HasTargetMark(ikki, v.Id, out _), "Ikki T must not schedule delayed 2nd hit on death-saved Vespa");
-            Run(1.20);
-            Assert.IsTrue(v.IsAlive, "No delayed Ikki T 2nd hit may kill Vespa after 0.3s invuln expires");
+            Assert.AreEqual(HeavySlashStage.Preparing, IkkiT.Of(ikki).Stage);
+
+            // Starting E2 triggers IkkiT.React -> stuns Vespa inside StartCast, which must NOT cancel IgnoresStunDuringCast E2.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, ikki.Position)));
+            Assert.IsTrue(v.IsStunned, "IkkiT reaction must stun Vespa on cast start");
+            Assert.AreSame(e2, v.Casting, "Cast-start reaction stun must NOT abort Hwando E2");
+            Assert.IsNotNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "E2 cast shield must still apply");
+
+            // Snapshot round-trip preserves Hwando + mid-cast stunned E2 state cleanly.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            var mv = mirror.GetUnit(v.Id);
+            Assert.IsTrue(VespaTalents.HasHwando(mv));
+            Assert.IsInstanceOf<VespaEStinger>(mv.Casting);
+            Assert.IsTrue(mv.IsStunned);
+
+            // E2 completes cast and spear-dashes through Ikki, then remaining stun holds Vespa after dash.
+            RunCeil(0.52);
+            Assert.IsNotNull(v.Dash, "Hwando E2 must launch dash despite cast-start stun");
+            RunCeil(0.25);
+            Assert.IsNull(v.Dash);
+            Assert.Less(ikki.Health, ikki.MaxHealth, "Hwando E2 must hit Ikki after surviving cast-start reaction stun");
+            Assert.IsTrue(v.IsStunned, "Remaining IkkiT stun holds Vespa after E2 dash finishes");
+        }
+
+        [Test]
+        public void Harpoon_DownedOrRecalledMaster_ReturnsToHandImmediatelyInsteadOfBrickingImpale()
+        {
+            // 1. Downing an Active Master directly with R1 throw returns harpoon to hand instead of impaling a downed Master.
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemyHero = SpawnDummy(1, 2000f, 0f);
+            var master = sim.SpawnMaster(enemyHero, Loadouts.Kiritsugu);
+            var r = VespaT.Of(v);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(400f, 0f)));
+            master.Health = 100f;
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, master.Position)));
+            RunCeil(0.45);
+            Assert.AreEqual(MasterState.Downed, master.MasterState);
+            Assert.IsFalse(master.IsTargetable);
+            Assert.AreEqual(VespaHarpoonState.InHand, r.State, "Lethal R1 hit downing an Active Master must return harpoon to hand");
+            Assert.AreEqual(-1, r.ImpaledTargetId);
+
+            // 2. Recalling an already-impaled Active Master returns harpoon to hand cleanly.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            enemyHero = SpawnDummy(1, 2000f, 0f);
+            master = sim.SpawnMaster(enemyHero, Loadouts.Kiritsugu);
+            r = VespaT.Of(v);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(400f, 0f)));
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, master.Position)));
+            RunCeil(0.45);
+            Assert.AreEqual(MasterState.Active, master.MasterState);
+            Assert.AreEqual(VespaHarpoonState.Impaled, r.State);
+            Assert.AreEqual(master.Id, r.ImpaledTargetId);
+
+            Assert.IsTrue(MasterCore.ReturnToHolding(sim, master));
+            sim.Step();
+            Assert.AreEqual(MasterState.Parked, master.MasterState);
+            Assert.AreEqual(VespaHarpoonState.InHand, r.State, "Recalling an impaled Master must return harpoon to hand");
+            Assert.AreEqual(-1, r.ImpaledTargetId);
+
+            // 3. Downing an already-impaled Active Master returns harpoon to hand on next step; Gungnir Q lethal hit also skips impale.
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(400f, 0f)));
+            r.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, master.Position)));
+            RunCeil(0.45);
+            Assert.AreEqual(VespaHarpoonState.Impaled, r.State);
+            sim.ApplyDamage(v, master, 2000f);
+            Assert.AreEqual(MasterState.Downed, master.MasterState);
+            sim.Step();
+            Assert.AreEqual(VespaHarpoonState.InHand, r.State, "Downed impaled Master must immediately release harpoon");
+
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            Unlock(v, VespaTalents.GungnirMastery);
+            enemyHero = SpawnDummy(1, 2000f, 0f);
+            master = sim.SpawnMaster(enemyHero, Loadouts.Kiritsugu);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(300f, 0f)));
+            master.Health = 50f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(600f, 0f))));
+            RunCeil(0.40);
+            Assert.AreEqual(MasterState.Downed, master.MasterState);
+            Assert.AreEqual(VespaHarpoonState.InHand, VespaT.Of(v).State, "Gungnir Q downing a Master must not impale downed Master");
+        }
+
+        [Test]
+        public void Combo_AnchorsVictimAgainstShortTeleportAndKawarimi_AndProtectsVespaFromTokiomiCharmOnHit()
+        {
+            // 1. Pinned victim has IsAnchored == true, blocking Kawarimi and SealShortTeleport mid-combo.
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = SpawnDummy(1, 500f, 0f, hp: 4000f);
+            var enemyMaster = sim.SpawnMaster(enemy, Loadouts.Rin);
+            enemy.Gold = 10000;
+            Assert.IsTrue(sim.BuyShopItem(enemy, ItemId.Kawarimi));
+            var combo = VespaCombo.Of(v);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(9, enemy.Position)));
+            Run(combo.CastTime - 0.05);
+            Assert.IsTrue(sim.UseItem(enemy, 0));
+
+            for (int i = 0; i < TestTime.Ticks(0.30); i++)
+            {
+                sim.Step();
+                if (combo.Stage == VespaComboStage.Pursuit) break;
+            }
+            Assert.AreEqual(VespaComboStage.Pursuit, combo.Stage);
+            Assert.IsNotNull(VespaComboHoldModifier.Of(enemy, v.Id));
+            Assert.IsTrue(enemy.IsAnchored, "Combo hold must anchor the pinned victim");
+            var pinnedPos = enemy.Position;
+
+            Run(0.10); // past 0.03s ReactionCharm trigger delay
+            Assert.Less(Vector2.Distance(enemy.Position, pinnedPos), 1e-3f, "Kawarimi must not teleport anchored victim out of VespaCombo");
+            Assert.IsFalse(sim.Apply(enemyMaster, Order.Cast(1, pinnedPos + new Vector2(0f, 400f))),
+                "SealShortTeleport must be blocked while hero is anchored in VespaCombo");
+            Assert.Less(Vector2.Distance(enemy.Position, pinnedPos), 1e-3f);
+            Assert.IsTrue(combo.Active);
+
+            // 2. TohsakaTokiomi reaction charm triggered by VespaCombo harpoon hit must NOT stun Vespa.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            enemy = SpawnDummy(1, 240f, 0f, hp: 4000f);
+            enemy.Gold = 10000;
+            Assert.IsTrue(sim.BuyShopItem(enemy, ItemId.TohsakaTokiomi));
+            combo = VespaCombo.Of(v);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(9, enemy.Position)));
+            Run(combo.CastTime - 0.05);
+            Assert.IsTrue(sim.UseItem(enemy, 0));
+
+            bool tokiomiFired = false;
+            for (int i = 0; i < TestTime.Ticks(0.30); i++)
+            {
+                sim.Step();
+                if (sim.Events.Any(ev => ev.UnitId == enemy.Id && ev.Kind == SimEventKind.ItemEffect && ev.AbilityIndex == (int)ItemId.TohsakaTokiomi))
+                    tokiomiFired = true;
+                Assert.IsFalse(v.IsStunned, "TohsakaTokiomi must never stun combo-protected Vespa");
+            }
+            Assert.IsTrue(tokiomiFired, "TohsakaTokiomi should trigger from VespaCombo harpoon damage");
+            Assert.IsTrue(combo.Active, "VespaCombo must continue uninterrupted after TohsakaTokiomi proc");
         }
 
         [Test]

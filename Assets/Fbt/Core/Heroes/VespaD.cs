@@ -20,6 +20,12 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_d_passive";
 
+        public const float DefaultBleedDuration = 9f;
+        public const int DefaultBleedMaxStacks = 10;
+        public const float DefaultBleedAgiMultiplier = 0.2f;
+        public const int DefaultBleedStackDecay = 2;
+        public const float DefaultBleedTremorBurstRatio = 0.5f;
+
         public float TremorDuration { get; private set; }
         public int MaxTremorStacks { get; private set; }
         public float StunPerStack { get; private set; }
@@ -35,24 +41,21 @@ namespace Fbt.Core
         public float ShinMasteryDrBonus { get; private set; } = VespaTalents.ShinMasteryBonusDrPercent;
         public float ShinMasteryMsBonus { get; private set; } = VespaTalents.ShinMasteryBonusMoveSpeed;
         public float ShinBarrierMaxHpPercent { get; private set; } = VespaTalents.ProtectionOfHeartBarrierPercent;
-        public float BleedDuration { get; private set; } = 9f;
-        public int BleedMaxStacks { get; private set; } = 10;
-        public float BleedAgiMultiplier { get; private set; } = 0.2f;
-        public int BleedStackDecay { get; private set; } = 2;
-        public float BleedTremorBurstRatio { get; private set; } = 0.5f;
+        public float BleedDuration { get; private set; } = DefaultBleedDuration;
+        public int BleedMaxStacks { get; private set; } = DefaultBleedMaxStacks;
+        public float BleedAgiMultiplier { get; private set; } = DefaultBleedAgiMultiplier;
+        public int BleedStackDecay { get; private set; } = DefaultBleedStackDecay;
+        public float BleedTremorBurstRatio { get; private set; } = DefaultBleedTremorBurstRatio;
         public float WaspstingDamageAmpPerStack { get; private set; } = VespaTalents.WaspstingDamageAmpPerStack;
         public float WaspstingStatReductionPerStack { get; private set; } = VespaTalents.WaspstingStatReductionPerStack;
         public float WaspstingStatDebuffDuration { get; private set; } = VespaTalents.WaspstingStatDebuffDuration;
         public float HwandoShinLifestealPercent { get; private set; } = VespaTalents.HwandoShinLifestealPercent;
-        public float HwandoDeathSaveDuration { get; private set; } = VespaTalents.HwandoDeathSaveDuration;
 
         public VespaShinPhase ShinPhase { get; private set; } = VespaShinPhase.Charging;
         public float ShinCharge { get; private set; }
         public int MangStacks { get; private set; }
         public float OutOfCombatTime { get; private set; }
         public bool ShinBarrierGranted { get; private set; }
-        public bool DeathSaveUsed { get; private set; }
-        public long LastDeathSaveTick { get; private set; } = -1;
         public long LastShinActivateTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public int LastBurstTargetId { get; private set; } = -1;
@@ -115,16 +118,15 @@ namespace Fbt.Core
                 ShinMasteryDrBonus = Math.Clamp(Kv1.Float(values, "shin_mastery_damage_reduction_pct", VespaTalents.ShinMasteryBonusDrPercent), 0f, 90f),
                 ShinMasteryMsBonus = Math.Max(0f, Kv1.Float(values, "shin_mastery_move_speed_bonus", VespaTalents.ShinMasteryBonusMoveSpeed)),
                 ShinBarrierMaxHpPercent = Math.Clamp(Kv1.Float(values, "shin_barrier_max_hp_pct", VespaTalents.ProtectionOfHeartBarrierPercent), 0f, 100f),
-                BleedDuration = Math.Max(0.1f, Kv1.Float(values, "bleed_duration", 9f)),
-                BleedMaxStacks = Math.Max(1, (int)Kv1.Float(values, "bleed_max_stacks", 10f)),
-                BleedAgiMultiplier = Math.Max(0f, Kv1.Float(values, "bleed_agi_multiplier", 0.2f)),
-                BleedStackDecay = Math.Max(1, (int)Kv1.Float(values, "bleed_stack_decay", 2f)),
-                BleedTremorBurstRatio = Math.Clamp(Kv1.Float(values, "bleed_tremor_burst_ratio", 0.5f), 0f, 5f),
+                BleedDuration = Math.Max(0.1f, Kv1.Float(values, "bleed_duration", DefaultBleedDuration)),
+                BleedMaxStacks = Math.Max(1, (int)Kv1.Float(values, "bleed_max_stacks", DefaultBleedMaxStacks)),
+                BleedAgiMultiplier = Math.Max(0f, Kv1.Float(values, "bleed_agi_multiplier", DefaultBleedAgiMultiplier)),
+                BleedStackDecay = Math.Max(1, (int)Kv1.Float(values, "bleed_stack_decay", DefaultBleedStackDecay)),
+                BleedTremorBurstRatio = Math.Clamp(Kv1.Float(values, "bleed_tremor_burst_ratio", DefaultBleedTremorBurstRatio), 0f, 5f),
                 WaspstingDamageAmpPerStack = Math.Clamp(Kv1.Float(values, "waspsting_damage_amp_per_stack", VespaTalents.WaspstingDamageAmpPerStack), 0f, 50f),
                 WaspstingStatReductionPerStack = Math.Clamp(Kv1.Float(values, "waspsting_stat_reduction_per_stack", VespaTalents.WaspstingStatReductionPerStack), 0f, 50f),
                 WaspstingStatDebuffDuration = Math.Max(0.1f, Kv1.Float(values, "waspsting_stat_debuff_duration", VespaTalents.WaspstingStatDebuffDuration)),
                 HwandoShinLifestealPercent = Math.Clamp(Kv1.Float(values, "hwando_shin_lifesteal_pct", VespaTalents.HwandoShinLifestealPercent), 0f, 100f),
-                HwandoDeathSaveDuration = Math.Clamp(Kv1.Float(values, "hwando_death_save_duration", VespaTalents.HwandoDeathSaveDuration), 0.05f, 5f),
             };
         }
 
@@ -306,10 +308,10 @@ namespace Fbt.Core
                 return;
 
             var passive = Of(caster);
-            float duration = passive != null ? passive.BleedDuration : ItemCatalog.VespaRelicBleedDuration;
-            int maxStacks = passive != null ? passive.BleedMaxStacks : ItemCatalog.VespaRelicBleedMaxStacks;
-            float agiMult = passive != null ? passive.BleedAgiMultiplier : ItemCatalog.VespaRelicBleedAgiMultiplier;
-            int stackDecay = passive != null ? passive.BleedStackDecay : ItemCatalog.VespaRelicBleedStackDecay;
+            float duration = passive != null ? passive.BleedDuration : DefaultBleedDuration;
+            int maxStacks = passive != null ? passive.BleedMaxStacks : DefaultBleedMaxStacks;
+            float agiMult = passive != null ? passive.BleedAgiMultiplier : DefaultBleedAgiMultiplier;
+            int stackDecay = passive != null ? passive.BleedStackDecay : DefaultBleedStackDecay;
 
             var existing = VespaBleedModifier.Of(target);
             if (existing != null)
@@ -352,7 +354,7 @@ namespace Fbt.Core
             var passive = Of(caster);
             if (target.IsAlive && VespaTalents.HasBeesting(caster))
             {
-                float ratio = passive != null ? passive.BleedTremorBurstRatio : ItemCatalog.VespaRelicBleedTremorBurstRatio;
+                float ratio = passive != null ? passive.BleedTremorBurstRatio : DefaultBleedTremorBurstRatio;
                 int bonusBleed = (int)MathF.Floor(stacks * ratio + 1e-4f);
                 if (bonusBleed > 0)
                     ApplyBleed(sim, caster, target, bonusBleed);
@@ -385,18 +387,6 @@ namespace Fbt.Core
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
-
-        internal override bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source)
-        {
-            if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return false;
-            if (!VespaTalents.HasHwando(owner) || DeathSaveUsed || owner.ArePassivesDisabled) return false;
-
-            DeathSaveUsed = true;
-            LastDeathSaveTick = sim.Tick;
-            var prot = sim.ApplyModifier<ProtectionModifier>(owner, owner, HwandoDeathSaveDuration, isDirect: true);
-            if (prot != null) prot.TotalDuration = HwandoDeathSaveDuration;
-            return true;
-        }
 
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
@@ -462,8 +452,6 @@ namespace Fbt.Core
             SyncShinAndMangModifiers(sim, caster);
         }
 
-        internal override void ResetRoundUsage() => DeathSaveUsed = false;
-
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearShinAndMang(sim, caster);
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
@@ -474,7 +462,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             ShinPhase != VespaShinPhase.Charging || ShinCharge > 0f || MangStacks > 0 || OutOfCombatTime > 0f
-            || ShinBarrierGranted || DeathSaveUsed || LastDeathSaveTick >= 0 || LastShinActivateTick >= 0
+            || ShinBarrierGranted || LastShinActivateTick >= 0
             || LastBurstTick >= 0 || LastBurstTargetId >= 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -484,8 +472,6 @@ namespace Fbt.Core
             w.Write(MangStacks);
             w.Write(OutOfCombatTime);
             w.Write(ShinBarrierGranted);
-            w.Write(DeathSaveUsed);
-            w.Write(LastDeathSaveTick);
             w.Write(LastShinActivateTick);
             w.Write(LastBurstTick);
             w.Write(LastBurstTargetId);
@@ -498,8 +484,6 @@ namespace Fbt.Core
             MangStacks = r.ReadInt32();
             OutOfCombatTime = r.ReadSingle();
             ShinBarrierGranted = r.ReadBoolean();
-            DeathSaveUsed = r.ReadBoolean();
-            LastDeathSaveTick = r.ReadInt64();
             LastShinActivateTick = r.ReadInt64();
             LastBurstTick = r.ReadInt64();
             LastBurstTargetId = r.ReadInt32();
@@ -507,7 +491,6 @@ namespace Fbt.Core
                 || !(ShinCharge >= 0f && ShinCharge <= ShinMax + 1f)
                 || MangStacks < 0 || MangStacks > 2
                 || !(OutOfCombatTime >= 0f && OutOfCombatTime <= 60f)
-                || LastDeathSaveTick < -1 || LastDeathSaveTick > sim.Tick
                 || LastShinActivateTick < -1 || LastShinActivateTick > sim.Tick
                 || LastBurstTick < -1 || LastBurstTick > sim.Tick
                 || LastBurstTargetId < -1
@@ -523,8 +506,6 @@ namespace Fbt.Core
             MangStacks = 0;
             OutOfCombatTime = 0f;
             ShinBarrierGranted = false;
-            DeathSaveUsed = false;
-            LastDeathSaveTick = -1;
             LastShinActivateTick = -1;
             LastBurstTick = -1;
             LastBurstTargetId = -1;

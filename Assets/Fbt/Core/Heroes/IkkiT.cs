@@ -196,15 +196,6 @@ namespace Fbt.Core
             pending.Clear();
         }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
-        internal override void OnTargetSavedFromDeath(Unit savedTarget)
-        {
-            if (savedTarget == null) return;
-            for (int i = pending.Count - 1; i >= 0; i--)
-            {
-                pending[i].Targets.Remove(savedTarget.Id);
-                if (pending[i].Targets.Count == 0) pending.RemoveAt(i);
-            }
-        }
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;

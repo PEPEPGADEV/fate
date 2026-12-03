@@ -70,7 +70,7 @@ namespace Fbt.View
             bool reverb = VespaTalents.HasWaspsting(tremor.Caster);
             var icon = AbilityVisual.VespaTremorIconFor(tremor);
             var passive = VespaD.Of(tremor.Caster);
-            float bleedRatio = passive != null ? passive.BleedTremorBurstRatio : ItemCatalog.VespaRelicBleedTremorBurstRatio;
+            float bleedRatio = passive != null ? passive.BleedTremorBurstRatio : 0.5f;
             int bonusBleed = hemorrhage ? (int)System.MathF.Floor(capped * bleedRatio + 1e-4f) : 0;
             float ampPct = tremor.IncomingDamageAmpPercent;
             float statDrop = reverb ? capped * (passive != null ? passive.WaspstingStatReductionPerStack : VespaTalents.WaspstingStatReductionPerStack) : 0f;

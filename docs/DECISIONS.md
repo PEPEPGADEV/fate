@@ -1025,15 +1025,23 @@ entry. Read before re-opening a settled question.
     `Unit.HasModifierActionBlocker` from `Unit.HasActionBlocker` and keeping buffered orders across
     `LiShuwenR` teleports and `LiShuwenF` stance start (still blocking buffering on modifier locks such as
     `VespaComboHoldModifier`, and still clearing stale pre-proc orders on `LiShuwenF` counter teleport).
-- 2026-12-03 — Vespa Red talent **Hwando** (`VespaTalents.Hwando`, `VespaHwandoD`, `Ability.HasActiveForm`,
-  `Ability.IgnoresStunDuringCast`, `Ability.IgnoresStunDuringDash`, `Ability.TryPreventLethalDamage`,
-  `Ability.OnTargetSavedFromDeath`, `Simulation.IsEffectivelyStunned`, `VespaHwandoTests`):
+- 2026-12-03 — Vespa Red talent **Hwando** & full Vespa combat/presentation audit (`VespaTalents.Hwando`,
+  `VespaHwandoD`, `VespaW.cs`, `UnitViews.VespaFx.cs`, `Ability.HasActiveForm`, `Ability.IgnoresStunDuringCast`,
+  `Ability.IgnoresStunDuringDash`, `Modifier.Anchors`, `Simulation.IsEffectivelyStunned`, `Simulation.SyncAbilityDefense`,
+  `VespaHwandoTests`):
   - Added `Ability.HasActiveForm` so passive slot D (`VespaD`) cleanly swaps to active `VespaHwandoD`
     (or `VespaTDash` under `VespaTalents.GungnirMastery`) without changing `Unit.Abilities` slot routing,
-    and added generic `Ability.IgnoresStunDuringCast`/`Ability.IgnoresStunDuringDash` (for `VespaEStinger`
-    stun-through-cast/dash) and `Ability.TryPreventLethalDamage`/`Ability.OnTargetSavedFromDeath` hooks in
-    `SimulationCombat.cs` so once-per-round death-save clamps HP to `1` and cancels queued enemy follow-up
-    hits (`IkkiT`, `ZenitsuD`) cleanly without leaking Vespa logic into Core combat.
+    and added generic `Ability.IgnoresStunDuringCast`/`Ability.IgnoresStunDuringDash` (used across both
+    `SimulationOrders.cs` cast-start reaction checks and `Simulation.IsEffectivelyStunned`) so `VespaEStinger`
+    casts and dashes cleanly through normal stuns. Removed the 1-HP death-save from `VespaTalents.Hwando` and
+    dropped its unused lethal-damage hooks from `Ability`/`SimulationCombat.cs`.
   - Lowered baseline `VespaEStinger` and `VespaGuard` to LVL 2 and moved `ShinModifier.ShieldLevelBonus`
-    (`+1`) into `VespaTalents.Hwando`, while adding a LVL 1 cast shield (`VespaTalents.InstinctR1ShieldLevel`)
-    on `VespaT` under `VespaTalents.Instinct`.
+    (`+1`) and Shin stun-cleanse into `VespaTalents.Hwando`, while adding a LVL 1 cast shield
+    (`VespaTalents.InstinctR1ShieldLevel`) on `VespaT` under `VespaTalents.Instinct`.
+  - Audited and hardened Vespa edge cases: `Modifier.Anchors` on `VespaComboHoldModifier` (applied before
+    hit damage so `ItemId.Kawarimi`, `SealShortTeleport`, and `ItemId.TohsakaTokiomi` cannot break or stun
+    mid-combo), `Unit.IsTargetable` / `MasterState` guards on `VespaT`/`VespaQ`/`VespaEStinger` so downed or
+    recalled Masters immediately return the harpoon to `VespaHarpoonState.InHand`, `Unit.LastBlinkTick` guard on
+    `VespaF` movement stacks, `VespaW` defense `attackPosition`/hull settle, and split `VespaW.cs` +
+    `UnitViews.VespaFx.cs` to remove `UnitViews.Vespa.cs`, `UnitViews.VespaHarpoon.cs`, and `UnitViews.StatusFx.cs`
+    from `DocsFreshnessTests` legacy line-cap exceptions.
