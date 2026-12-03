@@ -56,10 +56,10 @@ Shader "Fbt/Wc3Mdx"
             float _FilterMode;
 
             TEXTURE2D(_MainTex);
-            SamplerState sampler_trilinear_repeat_aniso16;
-            SamplerState sampler_trilinear_clamp_aniso16;
-            SamplerState sampler_trilinear_repeatU_clampV_aniso16;
-            SamplerState sampler_trilinear_clampU_repeatV_aniso16;
+            SamplerState sampler_trilinear_repeat_aniso4;
+            SamplerState sampler_trilinear_clamp_aniso4;
+            SamplerState sampler_trilinear_repeatU_clampV_aniso4;
+            SamplerState sampler_trilinear_clampU_repeatV_aniso4;
 
             float3 SrgbGammaToLinear(float3 c)
             {
@@ -99,10 +99,24 @@ Shader "Fbt/Wc3Mdx"
 
             float4 SampleMainTex(float2 uv, int wrapMode)
             {
-                if (wrapMode == 0) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_clamp_aniso16, uv);
-                if (wrapMode == 1) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_repeatU_clampV_aniso16, uv);
-                if (wrapMode == 2) return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_clampU_repeatV_aniso16, uv);
-                return SAMPLE_TEXTURE2D(_MainTex, sampler_trilinear_repeat_aniso16, uv);
+                // Cap mip LOD <= 2.0 (matching ParticleSpritecard) so 4x4/8x8 flipbook cells and sparse A=0 grain sheets never smear into solid fog at high mips.
+                if (wrapMode == 0)
+                {
+                    float lod = min(_MainTex.CalculateLevelOfDetail(sampler_trilinear_clamp_aniso4, uv), 2.0);
+                    return _MainTex.SampleLevel(sampler_trilinear_clamp_aniso4, uv, lod);
+                }
+                if (wrapMode == 1)
+                {
+                    float lod = min(_MainTex.CalculateLevelOfDetail(sampler_trilinear_repeatU_clampV_aniso4, uv), 2.0);
+                    return _MainTex.SampleLevel(sampler_trilinear_repeatU_clampV_aniso4, uv, lod);
+                }
+                if (wrapMode == 2)
+                {
+                    float lod = min(_MainTex.CalculateLevelOfDetail(sampler_trilinear_clampU_repeatV_aniso4, uv), 2.0);
+                    return _MainTex.SampleLevel(sampler_trilinear_clampU_repeatV_aniso4, uv, lod);
+                }
+                float lodR = min(_MainTex.CalculateLevelOfDetail(sampler_trilinear_repeat_aniso4, uv), 2.0);
+                return _MainTex.SampleLevel(sampler_trilinear_repeat_aniso4, uv, lodR);
             }
 
             float4 frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target

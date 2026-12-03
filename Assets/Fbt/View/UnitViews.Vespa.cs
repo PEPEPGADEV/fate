@@ -618,7 +618,7 @@ namespace Fbt.View
                     }
                     if (strikeVis)
                     {
-                        SpawnVespaMdx(unit, AbilityVisual.VespaFStrikeMdx, strikeGround, Quaternion.identity, 0.60f, 1.0f, 1.15f);
+                        SpawnVespaMdx(unit, AbilityVisual.VespaFStrikeMdx, strikeGround, Quaternion.identity, 0.60f, 1.0f, 2.15f);
                         if (victimEntry != null || casterVisible)
                         {
                             PlaySound(victimEntry ?? e, "Vespa/vespa_pierce_2");

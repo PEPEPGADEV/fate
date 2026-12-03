@@ -625,6 +625,7 @@ namespace Fbt.Core
             Register<TremorReverbDebuffModifier>();
             Register<LiShuwenDisorientModifier>();
             Register<LiShuwenShredModifier>();
+            Register<LiShuwenTStanceModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

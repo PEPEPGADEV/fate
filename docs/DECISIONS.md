@@ -682,23 +682,30 @@ entry. Read before re-opening a settled question.
     Hermite live-head stability, post-animation `VfxPlayer.BladeRibbon.BeforeStep` sword sampling;
     rejected keeping two diverging ribbon simulators, full-length `(1 - u)` double-fade, and
     `0.85..1.0` tail-edge fade once additive `sqrt()` noise amplification was removed).
-  - Match authoritative WC3 Classic SD / `mdx-m3-viewer` rendering & MDX spec: direct
-    `tex.rgb * color.rgb` Linear blending with `SrcAlpha, One` on `MdxFilterMode.Additive` /
+  - Match authoritative `War3.exe` (Warsmash / `mdx-m3-viewer`) Classic SD rendering & MDX spec: direct
+    `tex.rgb * color.rgb` Linear blending with mip LOD `<= 2.0` clamp (preventing flipbook bleed and sparse
+    `A = 0` sand-grain smearing into opaque fog at high mips), `< 0.02` alpha discard on
+    `MdxFilterMode.Modulate` / `MdxFilterMode.Modulate2x`, and `SrcAlpha, One` on `MdxFilterMode.Additive` /
     `MdxFilterMode.AddAlpha`, `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`,
     1-bit cutout (`Blend One Zero`, depth write on, `alphaClip = 0.75`) on `MdxFilterMode.Transparent`,
-    `Wc3DrawCommand.CompareSortOrder` (`Wc3DrawCommand.IsOpaque` before translucent, then
-    `(PriorityPlane, FilterMode)` with geosets before `Wc3DrawCommand.IsEmitter`), forced step
-    (DontInterp) evaluation on KP2V/KRVS visibility tracks, `0x2` scaling vs `0x4` rotation on
-    `DontInherit*`, WC3 X-locked billboarding (`scale.Z *= -1` + `+Y → negCamForward` with
-    negative-determinant winding preservation), camera-billboarded tail particles regardless of
-    xy-quad flag, upright `positionOnly: true` hero chest hits in `UnitViews.Ikki.cs` (`1.60×` hero
-    scale) and `1.66×` Ikki F hand effects, and non-destructive `Wc3MdxImporter.RunImport`
-    (`overwriteExisting: false` by default so custom Vespa/Li Shuwen `.mdx.bytes`/`.png` edits are
-    preserved while missing WC3 textures extract cleanly). (Rejected earlier `sqrt(tex.rgb) * 1.35` /
-    `pow(alpha, 0.72)` lift: amplified `2/255` JPEG noise to `52/255` sRGB boxes on `alpha = 255`
-    additive textures and blew out URP Bloom `threshold = 0.8` + Neutral tonemap; rejected opaque
-    fade-out: broke depth write on closed 3D meshes and cutout erosion; rejected non-uniform height
-    scale & xy-quad tail flattening.)
+    `Wc3DrawCommand.CompareSortOrder` (`Wc3DrawCommand.IsOpaque` before translucent, then per
+    `Wc3DrawCommand.PriorityPlane` all translucent geosets and emitters sorted together by
+    `Wc3DrawCommand.FilterMode` so `MdxFilterMode.Additive` / `MdxFilterMode.AddAlpha` shockwaves draw over
+    `MdxFilterMode.Blend` smoke), forced step (DontInterp) evaluation on KP2V/KRVS
+    visibility tracks, `0x2` scaling vs `0x4` rotation on `DontInherit*`, WC3 X-locked billboarding
+    (`scale.Z *= -1` + `+Y → negCamForward` with `SO(3)` rotation tracking),
+    `MdxInstance.UnitScale`-only PRE2 head quad sizing (`VfxPlayer.Effect.SetUniformScale` when resizing
+    pure-particle effects), PRE2 tail width from spawn X-axis world scale (`nodeScale.X * MdxInstance.Scale * MdxInstance.UnitScale`)
+    with unnormalized camera cross-product foreshortening, coupled single-particle
+    Both-mode head + tail rendering, WC3 2D gimbal `Ry * Rx` cone sampling (eliminating `+Z` pole clumping),
+    upright `positionOnly: true` hero chest hits in `UnitViews.Ikki.cs` (`1.60×` hero scale) and
+    `1.92×` Ikki F hand effects, and non-destructive `Wc3MdxImporter.RunImport` (`overwriteExisting: false`,
+    `TextureImporterNPOTScale.None`). (Rejected `sqrt(tex.rgb) * 1.35` / `pow(baseRgb, 0.55)` / `MdxFilterMode.Blend`
+    black-ink alpha boosts: amplified noise or turned soft ground cracks pitch black; rejected putting
+    `Wc3DrawCommand.IsEmitter` before `Wc3DrawCommand.FilterMode`: buried `MdxFilterMode.AddAlpha` geoset rings under
+    `MdxFilterMode.Blend` smoke; rejected stripping `MdxInstance.Scale` from PRE2 tail width: broke tail length-to-width
+    aspect ratios into 1-px needles; rejected scaling PRE2 head quads by `MdxInstance.Scale` or normalizing the tail
+    cross product: inflated dust/water plumes into opaque walls obscuring heroes.)
 - 2026-11-29 — Unified presentation time scaling (`ViewClock`,
   `VfxPlayer.UnitClockResolver`, `Effect.BindClock`, `SceneModelObject.UnitTimeScale`,
   `UnitViews.PlayOut`, `ViewClock.ScaledCrossFade`, `ViewClock.ApplyBulletTimeAudio`,
@@ -1045,3 +1052,60 @@ entry. Read before re-opening a settled question.
     `VespaF` movement stacks, `VespaW` defense `attackPosition`/hull settle, and split `VespaW.cs` +
     `UnitViews.VespaFx.cs` to remove `UnitViews.Vespa.cs`, `UnitViews.VespaHarpoon.cs`, and `UnitViews.StatusFx.cs`
     from `DocsFreshnessTests` legacy line-cap exceptions.
+- 2026-12-03 — WC3 Classic SD `.mdx` spec audit & parity fixes (`MdxInstance`, `MdxInstance.Emitters.cs`,
+  `MdxTrack.cs`, `MdxDefinition`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`):
+  - Removed dynamic `det < 0` triangle-winding flip (`Source -> Unity` `(x, z, y)` reflection plus Unity
+    `Cull Back` CW front-face already matches OpenGL/D3D8 CCW culling for both `det > 0` and `det < 0`),
+    and tracked per-node signed scale + pure `SO(3)` rotation matrices instead of decomposing reflected
+    `4×4` matrices so `DontInherit*` and `MdxNodeFlags.Billboarded` children under `MdxNodeFlags.BillboardedLockX` never mirror.
+  - Aligned `MdxNodeFlags.XYQuad` particle top edge (`v = v0`) with `+velocity`, kept `HeadOrTail == Both`
+    on a single particle with attached head + tail (`War3.exe` / Warsmash), separated `MdxInstance.UnitScale`
+    (`VfxPlayer.Wc3UnitScale` `0.65f`, or `VfxPlayer.Effect.SetUniformScale` for pure-particle orbs like
+    `li_shuwen_combo_gather.mdx`) from `MdxInstance.Scale` (WC3 unit scale) so particleEmitter2 head quads keep their
+    WC3 world size (`pScale * unitScale`) instead of over-inflating smoke/debris density on scaled slam dummies
+    (`HeraclesCharge`), supported `GLBS = [0]` static
+    keys past `0` ms (`stampedemissiledeath.mdx`), gated animated ribbon alpha emission, seeded frame-0 camera
+    basis via `MdxInstance.SetCamera`, kept `MdxNodeFlags.ModelSpace` PRE2 gravity unscaled in local space so
+    `emitterMat` scales it once under bone KGSC, and matched `mdx-m3-viewer` `setupgroups.ts` (`934be23`) in
+    `Wc3DrawCommand.CompareSortOrder` (opaque first, then `Wc3DrawCommand.PriorityPlane`, translucent geosets sorted
+    by `Wc3DrawCommand.FilterMode` before emitters so `MdxFilterMode.Blend` panels/discs precede
+    `MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` glows in `vespa_hex_shield.mdx`, `cf.mdx`, and
+    `li_shuwen_yin_yang_aura.mdx`, while PRE2/RIBB emitters preserve authored file order as in
+    `leidiandaoguang_huangbaise.mdx`).
+  - Restored Ikki WC3 hand axes, body-matched hand scale & `IkkiFF` burst spawns (`UnitViews.Ikki.cs`,
+    `UnitViews.StatusFx.cs`, `AbilityVisual.IkkiFFLaunchWaveEffect`): wrapped Ikki `bone_016`/`bone_025`
+    with `+90°` local Z child attachments matching WC3 hand ref axes and body-matched
+    `1.25 / VfxPlayer.Wc3UnitScale` (`1.923`) hand scale, removed premature `VfxPlayer.Effect.Stop` on
+    `UnitViews.SpawnWc3ChestEffect` while keeping arena-tuned `1.60` chest scale as well as user-tuned `HeraclesCharge`
+    slam (`2.23/1.55`, `2.30/1.65/1.65`) and `LiShuwenE` (`1.45` `nitu.mdx` at `80` WC3u offset, `0.80`
+    wall `fuzzystomp.mdx`) scales, and added `IkkiFF` windup/launch `bbb.mdx` (`1.35`) + `chongfeng2.mdx`
+    (`1.45`) bursts. (Rejected: non-existent `rb7 orange1.mdx`, flipping mirror-symmetric `zhanji-blue-shu.mdx`,
+    or overriding arena-tuned Heracles/Li Shuwen ground scales with raw `war3map.j` numbers.)
+  - Kept `Assets/Fbt/View/Vfx/Wc3Mdx.shader` on pure `tex.rgb * color.rgb` Linear blending with 4× anisotropic
+    filtering and mip LOD clamped `<= 2.0` (preventing 4×4/8×8 flipbook and sparse-alpha grain smear).
+    (Rejected: unconditional `pow(outAlpha, 0.72)` and ad-hoc near-black `MdxFilterMode.Blend` `smoothstep` boosts,
+    which shifted gray/tan smoke or diverged from pure URP Linear blending.)
+- 2026-12-03 — Li Shuwen T — One-Inch Punch (`LiShuwenT`, `LiShuwenTStanceModifier`, `SimEventKind.AbilityCue`,
+  `Ability.PreservesMoveOnCast`, `Ability.OnOwnerOtherCastStart`, `UnitViews.LiShuwenT.cs`, `HudModifiers.LiShuwen.cs`, `LiShuwenTTests`):
+  - Filled Li Shuwen's open T slot (ability index `8` in `Loadouts.LiShuwen`) with an original FGO Old Li Shuwen
+    Extra Attack skill: instant `3.0` s unstoppable walk stance (`170` fixed speed and `Disarms => true` via
+    `LiShuwenTStanceModifier`, preserving `Unit.MoveTarget` on activation via `Ability.PreservesMoveOnCast`,
+    `35%` incoming DR, immune to normal dispellable stuns via `ISameTickStunGuardAbility` and knockbacks via
+    `Ability.BlocksTargetKnockback`; disarmed enemy clicks walk smoothly toward the target without auto-attacking;
+    cancels synchronously via `Ability.OnOwnerOtherCastStart` if another skill casts). Auto-triggers on enemy
+    proximity (`105` u in `Ability.FollowAfterDashes`) or manual T recast (`Ability.TryInterceptCast`, kept lit in
+    HUD via `Ability.CanUseInCurrentState`), smoothly closing to chest-contact distance (`88` u) during a `0.42` s
+    charge (`cqq` raised from `0.25` s to `1.05` s with a point-blank crimson qi flash on right hand at `0.20` s)
+    followed by a 4-tick escalating (`15/20/25/40%`) LVL 2 piercing shockwave cone (`680` u) that shatters LVL ≤ 2
+    blocks, applies `4` `LiShuwenD` shred stacks, and blasts enemies back `580` u on tick 4 while holding `cqq`
+    extended through peak coat billow (`1.05`→`1.37` s) before `UnitViews.PlayOut` arm-lowering recovery.
+  - Added generic `SimEventKind.AbilityCue` (tracked in `PredictedEventFilter` and routed through
+    `IUnitLoadoutView`) instead of adding per-ability `*Seq` counters.
+  - Authored a `LateUpdate` rigid-chain procedural slow upright walk (`UnitViews.LiShuwenT.cs`) over `stand`
+    (resampling `Animation.Sample` every frame before applying the overlay to prevent paused/culled bone drift
+    and `Invalid AABB`, tall posture, arms calmly at sides, exact root-space pitch FK keeping flat WC3 Biped
+    trouser seams at `0.000` gap, zero skating via `unitSpeed`-driven `1.18` m stride phase) plus tight crimson
+    hand flash (`supershinythingy.mdx` / `bbb.mdx` / `tx_white2.mdx`, destroyed on burst start) and forward-only
+    golden-white shockwave VFX (`vespa_thrust_impact_yellow.mdx` shifted forward + `chongfeng2.mdx` +
+    `dustwindfaster3.mdx` + `vespa_tremor_burst_yellow.mdx`). (Rejected: reusing hunched `walk` sprint clip,
+    reusing `LiShuwenD` Yin-Yang aura during Walk, or unshifted symmetric blast lance bleeding behind Li Shuwen.)

@@ -79,6 +79,7 @@ namespace Fbt.View
             public Quaternion LastRot;
             public float CastClipTime;
             public bool HasCastPose;
+            public readonly LiShuwenTViewState TState = new LiShuwenTViewState();
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
@@ -134,6 +135,7 @@ namespace Fbt.View
                     StopComboChargeFx(destroy: true);
                     StopComboDragonDashFx();
                     StopMeditationAuraFx(destroy: true);
+                    TState.Reset();
                 }
                 HasCastPose = false;
             }
@@ -210,6 +212,7 @@ namespace Fbt.View
                 StopComboChargeFx(destroy: true);
                 StopComboDragonDashFx();
                 StopMeditationAuraFx(destroy: true);
+                TState.Reset();
                 if (ECloneRig?.Root != null)
                 {
                     if (Application.isPlaying) Destroy(ECloneRig.Root);
@@ -229,7 +232,15 @@ namespace Fbt.View
                 || unit.Casting is LiShuwenQ or LiShuwenW or LiShuwenE or LiShuwenR or LiShuwenCombo
                 || LiShuwenW.Of(unit)?.Active == true
                 || LiShuwenR.Of(unit)?.Active == true
-                || LiShuwenF.Of(unit)?.Active == true;
+                || LiShuwenF.Of(unit)?.Active == true
+                || (LiShuwenT.Of(unit) is LiShuwenT lt && (lt.Stage == LiShuwenTStage.Charge || lt.Stage == LiShuwenTStage.Burst));
+
+            public void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+            {
+                if (ev.AbilityIndex >= 0 && ev.AbilityIndex < unit.Abilities.Count
+                    && unit.Abilities[ev.AbilityIndex] is LiShuwenT lt)
+                    owner.HandleLiShuwenTCue(e, this, unit, lt, in ev, own, hidden);
+            }
         }
 
         const float LiShuwenEKnockbackTrailInterval = 0.03f;
@@ -274,7 +285,7 @@ namespace Fbt.View
             var ahead = originPos + normDir * (50f * wc3Meters);
             ahead.y = WorldScale.GroundY(ahead.x, ahead.z);
 
-            var nituPos = ahead + normDir * (30f * WorldScale.MetersPerUnit);
+            var nituPos = originPos + normDir * (80f * wc3Meters);
             nituPos.y = WorldScale.GroundY(nituPos.x, nituPos.z);
 
             // nitu.mdx extends along -X in model space, so backRot aims the ground wave forward along the knockback.
@@ -287,7 +298,7 @@ namespace Fbt.View
             Entry victim = (uint)targetId < (uint)entries.Count ? entries[targetId] : null;
             bool victimVisible = victim != null && !victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf;
             if (victimVisible)
-                SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f, 1.60f * scaleMult);
+                SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f, Wc3ChestEffectScale * scaleMult);
             if (soundEntry != null) PlaySound(soundEntry, LiShuwenEHitSound);
             else if (victimVisible) PlaySound(victim, LiShuwenEHitSound);
         }
@@ -329,7 +340,7 @@ namespace Fbt.View
             {
                 owner = drawnWorld.GetUnit(kb.ClockOwnerId);
                 active = owner != null && kb.SourceAbilityIndex < owner.Abilities.Count
-                    && owner.Abilities[kb.SourceAbilityIndex] is LiShuwenW or LiShuwenE or LiShuwenCombo;
+                    && owner.Abilities[kb.SourceAbilityIndex] is LiShuwenW or LiShuwenE or LiShuwenCombo or LiShuwenT;
             }
             if (!active)
             {
@@ -458,7 +469,7 @@ namespace Fbt.View
             }
         }
 
-        bool ShowLiShuwen(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer, float interpT)
+        bool ShowLiShuwen(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer, float interpT, float unitSpeed)
         {
             var dAb = LiShuwenD.Of(unit);
             var q2 = LiShuwenQRecast.Of(unit);
@@ -466,8 +477,9 @@ namespace Fbt.View
             var eAb = LiShuwenE.Of(unit);
             var r = LiShuwenR.Of(unit);
             var f = LiShuwenF.Of(unit);
+            var tAb = LiShuwenT.Of(unit);
             var combo = LiShuwenCombo.Of(unit);
-            if (dAb == null && q2 == null && wAb == null && eAb == null && r == null && f == null && combo == null) return false;
+            if (dAb == null && q2 == null && wAb == null && eAb == null && r == null && f == null && tAb == null && combo == null) return false;
 
             if (!(e.LoadoutView is LiShuwenLoadoutView lv))
             {
@@ -741,6 +753,7 @@ namespace Fbt.View
             }
 
             if (f != null) acting |= ShowLiShuwenF(e, lv, unit, f, usePredicted, hidden, own);
+            if (tAb != null) acting |= ShowLiShuwenT(e, lv, unit, tAb, hidden, unitSpeed);
             if (combo != null) ShowLiShuwenCombo(e, entryIndex, lv, unit, combo, usePredicted, hidden, own);
             return acting;
         }

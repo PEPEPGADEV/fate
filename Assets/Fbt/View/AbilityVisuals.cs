@@ -190,6 +190,7 @@ namespace Fbt.View
                 Core.LiShuwenR _ => LiShuwenR,
                 Core.LiShuwenD _ => LiShuwenD,
                 Core.LiShuwenF _ => LiShuwenF,
+                Core.LiShuwenT _ => LiShuwenT,
                 Core.LiShuwenCombo _ => LiShuwenCombo,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,

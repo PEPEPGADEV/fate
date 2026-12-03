@@ -83,7 +83,7 @@ namespace Fbt.View
                     // crisp and fast so consecutive cuts read distinctly instead of stacking into glare.
                     float roll = (slashIdx & 3) switch { 0 => 8f, 1 => -28f, 2 => 30f, _ => -10f };
                     var arcRot = slashRot * Quaternion.Euler(0f, 0f, roll);
-                    SpawnVespaMdx(unit, AbilityVisual.VespaCircularSlashMdx, slashGround, arcRot, scale: 1.32f, speedMult: 1.45f, visibleDuration: 0.24f);
+                    SpawnVespaMdx(unit, AbilityVisual.VespaCircularSlashMdx, slashGround, arcRot, scale: 1.32f, speedMult: 1.45f, visibleDuration: 0.70f);
 
                     int seq = VespaHwandoSlashSeqs[slashIdx % VespaHwandoSlashSeqs.Length];
                     SpawnVespaLinearSlash(unit, slashPos, slashRot, seq, 1.65f);

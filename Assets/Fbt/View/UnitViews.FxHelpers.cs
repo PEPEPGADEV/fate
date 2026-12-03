@@ -9,6 +9,68 @@ namespace Fbt.View
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             CreateLoadoutViewForUnit(unit)?.SnapsTurn(unit) == true;
 
+        static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
+            e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
+
+        static bool SyncLoopEffect(
+            ref VfxPlayer.Effect fx, bool active, string path, int clockUnitId,
+            Vector3 pos, Quaternion rot, bool destroyOnEnd = false,
+            System.Action<VfxPlayer.Effect> onSpawn = null)
+        {
+            bool spawned = false;
+            if (active)
+            {
+                if (fx == null || !fx.IsAlive)
+                {
+                    fx = VfxPlayer.Play(path, pos, rot);
+                    if (fx != null)
+                    {
+                        fx.BindClock(clockUnitId);
+                        onSpawn?.Invoke(fx);
+                        spawned = true;
+                    }
+                }
+                fx?.SetControlPoint(0, pos, rot);
+            }
+            else if (fx != null)
+            {
+                if (destroyOnEnd) fx.Destroy();
+                else if (fx.IsAlive) fx.Stop();
+                fx = null;
+            }
+            return spawned;
+        }
+
+        static AudioClip LoadClip(string name, bool defaultIkkiFolder = false)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (!soundClips.TryGetValue(name, out var clip))
+            {
+                string path = defaultIkkiFolder && !name.Contains("/") ? "Audio/Ikki/" + name : "Audio/" + name;
+                clip = Resources.Load<AudioClip>(path);
+                soundClips[name] = clip;
+                if (clip == null && defaultIkkiFolder) Debug.LogWarning($"Missing ability audio: {name}");
+            }
+            return clip;
+        }
+
+        static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
+        {
+            source.playOnAwake = false;
+            source.spatialBlend = spatial ? 1f : 0f;
+            source.dopplerLevel = 0f;
+            if (spatial)
+            {
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = minDist;
+                source.maxDistance = maxDist;
+            }
+            return source;
+        }
+
+        static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
+            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
+
         const int MaxLightningVoices = 12;
         const float ComboLightningVisualDuration = 0.9f;
         readonly List<AudioSource> lightningPool = new List<AudioSource>();

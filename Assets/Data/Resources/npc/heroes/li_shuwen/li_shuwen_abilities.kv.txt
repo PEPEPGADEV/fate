@@ -175,4 +175,33 @@
 			"aim_lock_before_launch" "0.25"
 		}
 	}
+
+	"li_shuwen_t"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"22.0"
+			"walk_duration"			"3.0"
+			"walk_move_speed"		"170"
+			"damage_reduction_percent" "35"
+			"trigger_radius"		"105"
+			"manual_snap_radius"	"200"
+			"charge_duration"		"0.42"
+			"charge_flash_delay"	"0.20"
+			"charge_leash_range"	"220"
+			"burst_ticks"			"4"
+			"burst_tick_interval"	"0.085"
+			"recovery_duration"		"0.24"
+			"cone_length"			"680"
+			"cone_near_width"		"150"
+			"cone_far_width"		"340"
+			"damage_multiplier"		"6.0"
+			"tick_stun_duration"	"0.22"
+			"final_stun_duration"	"0.85"
+			"knockback_distance"	"580"
+			"knockback_duration"	"0.30"
+		}
+	}
 }

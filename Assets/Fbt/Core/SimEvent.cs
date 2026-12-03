@@ -19,6 +19,7 @@ namespace Fbt.Core
         CastCancel,
         AttackClash,
         DashHit,
+        AbilityCue,
     }
 
     /// <summary>

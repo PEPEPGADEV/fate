@@ -27,6 +27,20 @@ namespace Fbt.View
             public GraphicsBuffer BoundBuffer;
         }
 
+        public sealed partial class Effect
+        {
+            /// <summary>Uniformly scales an MDX effect's coordinate space (including PRE2 HEAD quads) when resizing pure-particle effects.</summary>
+            public void SetUniformScale(float value)
+            {
+                effectScale = value;
+                if (!Destroyed && Mdx != null)
+                {
+                    Mdx.Scale = 1f;
+                    Mdx.UnitScale = value * Wc3UnitScale;
+                }
+            }
+        }
+
         /// <summary>Live WC3 weapon ribbon trail bound to two animated transforms (blade hilt and tip).</summary>
         public sealed class BladeRibbon
         {
@@ -194,7 +208,7 @@ namespace Fbt.View
             bool prewarmedMaterials = !firstTime || wc3Shader == null;
             while (pool.Count < target)
             {
-                var mdx = new MdxInstance(def, seed++);
+                var mdx = new MdxInstance(def, seed++) { UnitScale = Wc3UnitScale };
                 mdx.Step(1f / 60f);
                 if (!prewarmedMaterials)
                 {
@@ -216,7 +230,7 @@ namespace Fbt.View
                     wc3Draws.Clear();
                 }
                 mdx.Reset(seed++);
-                mdx.Scale = Wc3UnitScale;
+                mdx.UnitScale = Wc3UnitScale;
                 mdx.Tint = Num.Vector4.One;
                 pool.Push(mdx);
             }
@@ -249,10 +263,19 @@ namespace Fbt.View
             {
                 mdx = new MdxInstance(def, nextSeed);
             }
-            mdx.Scale = Wc3UnitScale;
+            mdx.UnitScale = Wc3UnitScale;
             mdx.Tint = Num.Vector4.One;
             var cp = boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation);
-            mdx.SetTransform(in cp);
+            var mainCam = mdx.Definition.HasBillboardedNodes ? Camera.main : null;
+            if (mainCam != null)
+            {
+                mdx.SetTransformDeferred(in cp);
+                mdx.SetCamera(CameraView(mainCam));
+            }
+            else
+            {
+                mdx.SetTransform(in cp);
+            }
             var effect = new Effect(mdx) { LastPosition = cp.Position };
             effects.Add(effect);
             return effect;

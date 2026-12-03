@@ -627,16 +627,14 @@ namespace Fbt.View
                     if (at.name == "bone_016" || (at.name == "bone_010" && ik.RightHand == null)) ik.RightHand = at;
                     if (at.name == "bone_025" || (at.name == "bone_020" && ik.LeftHand == null)) ik.LeftHand = at;
                 }
-                else if (zk != null)
-                {
-                    if (at.name == "attach_breath") zk.Breath = at;
-                }
+                else if (zk != null && at.name == "attach_breath") zk.Breath = at;
                 else if (mv != null)
                 {
                     if (at.name == "attach_gun") mv.Gun = at;
                     if (at.name == "attach_hand_hit") mv.HandHit = at;
                 }
             }
+            if (ik != null) WrapIkkiHandAttachments(ik);
             if (entry.HitLocation == null) entry.HitLocation = chestFallback;
             if (loadout == Loadouts.Ikki && entry.HitLocation != null)
             {

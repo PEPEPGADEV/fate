@@ -299,6 +299,7 @@ namespace Fbt.View
         void LateUpdate()
         {
             StepVespaComboPoses();
+            StepLiShuwenTPoses();
             StepDecapitations();
             StepVespaMangRings();
             StepVespaShinAuras();

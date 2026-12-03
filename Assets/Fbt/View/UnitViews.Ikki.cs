@@ -186,8 +186,25 @@ namespace Fbt.View
             }
         }
 
+        const float IkkiBodyWc3Scale = 1.25f / VfxPlayer.Wc3UnitScale;
+        internal const float Wc3ChestEffectScale = 1.60f;
+
         struct PendingIkkiFFHit { public int VictimId, CasterId; public float Remaining; }
         readonly List<PendingIkkiFFHit> pendingFFHits = new List<PendingIkkiFFHit>(4);
+
+        static void WrapIkkiHandAttachments(IkkiLoadoutView ik)
+        {
+            if (ik.RightHand != null) ik.RightHand = CreateIkkiHandAttachment(ik.RightHand, "attach_ikki_hand_r");
+            if (ik.LeftHand != null) ik.LeftHand = CreateIkkiHandAttachment(ik.LeftHand, "attach_ikki_hand_l");
+        }
+
+        static Transform CreateIkkiHandAttachment(Transform bone, string name)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(bone, false);
+            go.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            return go.transform;
+        }
 
         void ShowBoostDash(Entry e, Unit unit, bool hidden, bool own)
         {
@@ -196,14 +213,26 @@ namespace Fbt.View
             var ik = EnsureIkki(e);
             var stage = ff.Stage;
             const string clip = "spell_channel_two";
-            if (ff.SequenceId < ik.SeenFFSequence) { ik.SeenFFSequence = ff.SequenceId; ik.HeardFFVictims.Clear(); }
-            if (ff.StrikeEvent < ik.SeenFFStrike) ik.SeenFFStrike = ff.StrikeEvent;
+            if (ff.SequenceId == 0 || stage == BoostDashStage.None)
+            {
+                if (ff.SequenceId < ik.SeenFFSequence) { ik.SeenFFSequence = ff.SequenceId; ik.HeardFFVictims.Clear(); }
+                if (ff.StrikeEvent < ik.SeenFFStrike) ik.SeenFFStrike = ff.StrikeEvent;
+            }
             bool started = ff.SequenceId > ik.SeenFFSequence;
             if (started)
             {
                 ik.SeenFFSequence = ff.SequenceId;
                 ik.HeardFFVictims.Clear();
-                if (!hidden) PlaySound(e, "YH-F2");
+                if (!hidden)
+                {
+                    PlaySound(e, "YH-F2");
+                    var startDir = new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
+                    var startRot = startDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(startDir) : e.Transform.rotation;
+                    var startPos = e.Transform.position;
+                    startPos.y = WorldScale.GroundY(startPos.x, startPos.z);
+                    var startBurst = SpawnTimed(AbilityVisual.IkkiFBurstBbbEffect, unit, -1, null, 1.0f, startPos, startRot);
+                    if (startBurst != null) startBurst.Scale = 1.35f;
+                }
             }
             float dashScale = unit.Dash?.Clock.Scale ?? 1f;
             if (stage != BoostDashStage.None && unit.IsAlive)
@@ -244,33 +273,37 @@ namespace Fbt.View
                 ik.SeenFFStrike = ff.StrikeEvent;
                 if (own)
                     GameHud.TriggerScreenFlash(new Color(1f, 1f, 1f, 0.95f), new Color(0f, 0f, 0f, 0f), 1.0f);
-                if (!hidden)
+                var endSim = ff.StrikeOrigin + ff.Direction * ff.Distance;
+                var midSim = (ff.StrikeOrigin + endSim) * 0.5f;
+                bool originVis = own || IsPointVisible(ff.StrikeOrigin);
+                if (originVis || !hidden || IsPointVisible(midSim) || IsPointVisible(endSim))
                 {
-                    PlaySound(e, "YH-R-Q");
                     var from = WorldScale.ToWorld(ff.StrikeOrigin);
-                    var to = WorldScale.ToWorld(ff.StrikeOrigin + ff.Direction * ff.Distance);
+                    var to = WorldScale.ToWorld(endSim);
                     var mid = (from + to) * 0.5f;
                     mid.y = Mathf.Max(mid.y, WorldScale.GroundY(mid.x, mid.z));
+                    if (!hidden) PlaySound(e, "YH-R-Q");
+                    else PlayPositionalSound("YH-R-Q", mid, unit.TimeScale, unit.Id);
+                    var flatDir = new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
+                    var flatRot = flatDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(flatDir.normalized) : e.Transform.rotation;
                     var span = to - from;
-                    var forward = span.sqrMagnitude > 1e-6f ? span : new Vector3(ff.Direction.X, 0f, ff.Direction.Y);
-                    var rotation = Quaternion.LookRotation(forward);
+                    var rotation = span.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(span) : flatRot;
                     float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+                    if (originVis)
+                    {
+                        var wavePos = from - (flatRot * Vector3.forward) * (200f * wc3Meters);
+                        wavePos.y = WorldScale.GroundY(wavePos.x, wavePos.z);
+                        var wave = SpawnTimed(AbilityVisual.IkkiFFLaunchWaveEffect, unit, -1, null, 1.5f, wavePos, flatRot);
+                        if (wave != null) { wave.Scale = 1.45f; timedEffects[timedEffects.Count - 1].BoostDash = ff; }
+                        var launchBurst = SpawnTimed(AbilityVisual.IkkiFBurstBbbEffect, unit, -1, null, 1.0f, from, flatRot);
+                        if (launchBurst != null) { launchBurst.Scale = 1.35f; timedEffects[timedEffects.Count - 1].BoostDash = ff; }
+                    }
                     var flash = SpawnTimed(AbilityVisual.IkkiFFBeamFlashEffect, unit, -1, null, 1f,
                         mid + Vector3.up * (155f * wc3Meters), rotation);
-                    if (flash != null)
-                    {
-                        flash.Scale = 0.75f;
-                        flash.SetSequence(0);
-                        timedEffects[timedEffects.Count - 1].BoostDash = ff;
-                    }
+                    if (flash != null) { flash.Scale = 0.75f; timedEffects[timedEffects.Count - 1].BoostDash = ff; }
                     var core = SpawnTimed(AbilityVisual.IkkiFFBeamCoreEffect, unit, -1, null, 1f,
                         mid + Vector3.up * (125f * wc3Meters), rotation);
-                    if (core != null)
-                    {
-                        core.Scale = 3.25f;
-                        core.SetSequence(0);
-                        timedEffects[timedEffects.Count - 1].BoostDash = ff;
-                    }
+                    if (core != null) { core.Scale = 3.25f; timedEffects[timedEffects.Count - 1].BoostDash = ff; }
                 }
             }
             if (ff.SequenceId == ik.SeenFFSequence)
@@ -326,17 +359,12 @@ namespace Fbt.View
             }
         }
 
-        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = 1.60f)
+        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = Wc3ChestEffectScale)
         {
             var chestPos = HitPos(victim);
             var fx = SpawnTimed(effectPath, caster, victimId, victim.HitLocation, duration,
                 chestPos, victim.Transform.rotation, positionOnly: true);
-            if (fx != null)
-            {
-                fx.Scale = scale;
-                fx.SetSequence(0);
-                fx.Stop();
-            }
+            if (fx != null) fx.Scale = scale;
         }
 
         void ShowHeavySlash(Entry e, int entryIndex, Unit unit, bool hidden, bool own)
@@ -534,7 +562,7 @@ namespace Fbt.View
             var fx = SpawnTimed(AbilityVisual.IkkiFCastHandEffect, unit, unit.Id, at, 1.8f, at.position, at.rotation, boneAttachment: isBone);
             if (fx != null)
             {
-                fx.Scale = 1.66f;
+                fx.Scale = IkkiBodyWc3Scale;
                 fx.Stop();
             }
             ik.IkkiFCastHand = fx;
@@ -653,7 +681,7 @@ namespace Fbt.View
                 if (fx != null)
                 {
                     fx.BindClock(unitId, dashScale);
-                    fx.Scale = 1.66f;
+                    fx.Scale = IkkiBodyWc3Scale;
                     fx.Attachment = at;
                     fx.AttachmentIsBone = isBone;
                 }

@@ -564,7 +564,7 @@ namespace Fbt.View
                     }
                     if ((!hadAim || !settings.RightClickCancelsAim) && !suppressRmbMoveUntilRelease)
                     {
-                        int attackTargetId = rmbDown && !forMaster ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
+                        int attackTargetId = rmbDown && !forMaster && (commandHero == null || !commandHero.IsDisarmed) ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
                         if (attackTargetId >= 0)
                         {
                             QueueCommandOrder(Order.AttackUnit(attackTargetId, point));

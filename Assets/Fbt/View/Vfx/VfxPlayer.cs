@@ -20,7 +20,7 @@ namespace Fbt.View
     public sealed partial class VfxPlayer : MonoBehaviour
     {
         /// <summary>A playing effect. Stop() starts its end cap; it is removed once finished.</summary>
-        public sealed class Effect
+        public sealed partial class Effect
         {
             /// <summary>The root system, for tools that inspect or toggle its children (null for WC3 .mdx effects).</summary>
             public readonly ParticleSystem System;
@@ -65,7 +65,7 @@ namespace Fbt.View
                 set
                 {
                     effectScale = value;
-                    if (!Destroyed && Mdx != null) Mdx.Scale = value * Wc3UnitScale;
+                    if (!Destroyed && Mdx != null) { Mdx.UnitScale = Wc3UnitScale; Mdx.Scale = value; }
                 }
             }
 

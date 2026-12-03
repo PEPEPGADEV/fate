@@ -32,6 +32,20 @@ namespace Fbt.Vfx
         Pre2State[] pre2States;
         Wc3RibbonStrip[] ribbStrips;
 
+        /// <summary>Coordinate-space unit conversion factor (e.g. Wc3UnitScale = 0.65f); scales everything uniformly including PRE2 HEAD quads.</summary>
+        public float UnitScale
+        {
+            get => unitScale;
+            set
+            {
+                if (unitScale == value) return;
+                unitScale = value;
+                RebuildInstanceMatrix();
+                EvaluateNodes();
+                UpdateBounds();
+            }
+        }
+
         /// <summary>Breaks all active MDX ribbon strips without bridging across a teleport or blink.</summary>
         public void BreakRibbons()
         {
@@ -79,7 +93,7 @@ namespace Fbt.Vfx
             Vector3 pivot = def.Node.PivotPoint;
             bottom = Vector3.Transform(new Vector3(pivot.X, pivot.Y - below, pivot.Z), emitterMat);
             top = Vector3.Transform(new Vector3(pivot.X, pivot.Y + above, pivot.Z), emitterMat);
-            spawnScale = ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, nodeModelMatrices)) * scale;
+            spawnScale = ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, nodeModelMatrices)) * (scale * unitScale);
         }
 
         int CountLiveEmitterItems()
@@ -150,7 +164,9 @@ namespace Fbt.Vfx
             {
                 var def = ribbDefs[r];
                 var strip = ribbStrips[r];
-                bool emit = canEmit && EvalFloatForStep(def.VisibilityTrack, prevSeq, prevFrame, 1f) > 0f;
+                bool emit = canEmit
+                    && EvalFloatForStep(def.VisibilityTrack, prevSeq, prevFrame, 1f) > 0f
+                    && (def.AlphaTrack == null || EvalFloatForStep(def.AlphaTrack, prevSeq, prevFrame, 0f) > 0f);
                 Vector3 currBottom = Vector3.Zero, currTop = Vector3.Zero;
                 float spawnScale = 1f;
                 if (emit && def.LifeSpan > 1e-6f && def.EmissionRate > 0)
@@ -167,7 +183,7 @@ namespace Fbt.Vfx
             if ((uint)track.GlobalSeqId < (uint)Definition.GlobalSequences.Count)
             {
                 int gid = track.GlobalSeqId;
-                if (MdxTrackEvaluator.TryEvalFloatAt(track, prevGlobalSeqFrames[gid], 0, Definition.GlobalSequences[gid], out float prevG))
+                if (MdxTrackEvaluator.TryEvalFloatAt(track, prevGlobalSeqFrames[gid], 0, Definition.GlobalSequences[gid], out float prevG, isGlobal: true))
                     return prevG;
                 return curr;
             }
@@ -234,7 +250,7 @@ namespace Fbt.Vfx
                 {
                     if (def.VisibilityTrack.GlobalSeqId != rateGid)
                         vis = EvalFloat(def.VisibilityTrack, 1f);
-                    else if (MdxTrackEvaluator.TryEvalFloatAt(def.VisibilityTrack, kf, seqStart, seqEnd, out float vAtKey))
+                    else if (MdxTrackEvaluator.TryEvalFloatAt(def.VisibilityTrack, kf, seqStart, seqEnd, out float vAtKey, isGlobal: rateGid >= 0))
                         vis = vAtKey;
                 }
                 if (vis > 0f) st.EmissionAccum += keys[i].Value;
@@ -257,38 +273,39 @@ namespace Fbt.Vfx
                 p.Y + (width != 0f ? random.Between(-width, width) : 0f),
                 p.Z);
 
+            // War3.exe / mdx-m3-viewer: Rz(pi/2) * Ry(a) * (lineEmitter ? I : Rx(b)) * (0, 0, 1), a, b ~ Uniform(-lat, +lat).
             Vector3 localVel;
+            float a = latRad != 0f ? random.Between(-latRad, latRad) : 0f;
             if ((def.Node.Flags & MdxNodeFlags.LineEmitter) != 0)
             {
-                float angle = latRad != 0f ? random.Between(-latRad, latRad) : 0f;
-                localVel = new Vector3(0f, speed * MathF.Sin(angle), speed * MathF.Cos(angle));
+                localVel = new Vector3(0f, speed * MathF.Sin(a), speed * MathF.Cos(a));
             }
             else
             {
-                float polar = latRad != 0f ? random.Between(0f, latRad) : 0f;
-                float azimuth = random.Between(0f, 2f * MathF.PI);
-                float sinP = MathF.Sin(polar), cosP = MathF.Cos(polar);
-                localVel = new Vector3(speed * sinP * MathF.Cos(azimuth), speed * sinP * MathF.Sin(azimuth), speed * cosP);
+                float b = latRad != 0f ? random.Between(-latRad, latRad) : 0f;
+                float cosB = MathF.Cos(b);
+                localVel = new Vector3(speed * MathF.Sin(b), speed * MathF.Sin(a) * cosB, speed * MathF.Cos(a) * cosB);
             }
 
+            Vector3 nodeScale = GetNodeModelScale(def.Node.ObjectId, nodeModelScales);
+            float tailSpawnScale = MathF.Abs(nodeScale.X) * (scale * unitScale);
             if ((def.Node.Flags & MdxNodeFlags.ModelSpace) != 0)
             {
+                // ModelSpace particles integrate in unscaled local node space; Fill() transforms p.Position by emitterMat (nodeScale * scale * unitScale) once.
                 return new LiveParticle
                 {
-                    Position = localPos, Velocity = localVel, Gravity = gravity, MaxLife = def.LifeSpan,
-                    SpawnScale = 1f, SpawnUx = 1f, SpawnUy = 0f,
+                    Position = localPos, Velocity = localVel, Gravity = gravity,
+                    MaxLife = def.LifeSpan, SpawnScale = tailSpawnScale, SpawnUx = 1f, SpawnUy = 0f,
                 };
             }
-            float nodeScale = ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, nodeModelMatrices));
-            float spawnScale = nodeScale * scale;
             NormalizeXy(emitterMat.M11, emitterMat.M12, 1f, 0f, out float ux, out float uy);
             return new LiveParticle
             {
                 Position = Vector3.Transform(localPos, emitterMat),
                 Velocity = Vector3.TransformNormal(localVel, emitterMat),
-                Gravity = gravity * spawnScale,
+                Gravity = gravity * MathF.Abs(nodeScale.Z) * (scale * unitScale),
                 MaxLife = def.LifeSpan,
-                SpawnScale = spawnScale,
+                SpawnScale = tailSpawnScale,
                 SpawnUx = ux,
                 SpawnUy = uy,
             };
@@ -296,7 +313,7 @@ namespace Fbt.Vfx
 
         void FillParticleEmitters(
             in RenderView camera, Vector3 negCamForward, Vector3 camRight, Vector3 camUp,
-            Matrix4x4[] nodeMats, Matrix4x4[] modelMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount,
+            Matrix4x4[] nodeMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount,
             List<Wc3DrawCommand> draws, int firstDrawIndex)
         {
             var pre2Defs = Definition.ParticleEmitters2;
@@ -325,7 +342,6 @@ namespace Fbt.Vfx
 
                 bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeMats) : Matrix4x4.Identity;
-                float modelScale = modelSpace ? ExtractMatrixScale(GetNodeModelMatrix(def.Node.ObjectId, modelMats)) * scale : 1f;
 
                 int count = particles.Count;
                 bool sortFarZ = (def.Node.Flags & MdxNodeFlags.SortPrimsFarZ) != 0
@@ -333,12 +349,20 @@ namespace Fbt.Vfx
                     && count > 1;
                 if (sortFarZ) SortParticlesBackToFront(particles, count, modelSpace, in emitterMat, camera.Location);
 
-                int quadsPerParticle = (def.EmitsHead ? 1 : 0) + (def.EmitsTail ? 1 : 0);
-                EnsureVertexCapacity(ref vertices, vertexCount + count * quadsPerParticle * 6);
+                int vertsPerParticle = def.EmitsHead && def.EmitsTail ? 12 : 6;
+                EnsureVertexCapacity(ref vertices, vertexCount + count * vertsPerParticle);
                 int startVert = vertexCount, dst = startVert;
                 int cols = Math.Max(1, def.Columns), rows = Math.Max(1, def.Rows);
                 bool xyQuad = (def.Node.Flags & MdxNodeFlags.XYQuad) != 0;
                 bool isModulate = filterMode == MdxFilterMode.Modulate || filterMode == MdxFilterMode.Modulate2x;
+
+                Vector3 modelEx = Vector3.UnitX, modelEy = Vector3.UnitY, modelNrm = Vector3.UnitZ;
+                if (xyQuad && modelSpace && def.EmitsHead)
+                {
+                    modelEx = PMath.SafeNormalize(new Vector3(emitterMat.M11, emitterMat.M12, emitterMat.M13), Vector3.UnitX);
+                    modelEy = PMath.SafeNormalize(new Vector3(emitterMat.M21, emitterMat.M22, emitterMat.M23), Vector3.UnitY);
+                    modelNrm = PMath.SafeNormalize(Vector3.Cross(modelEx, modelEy), Vector3.UnitZ);
+                }
 
                 for (int idx = 0; idx < count; idx++)
                 {
@@ -350,54 +374,52 @@ namespace Fbt.Vfx
                     var vColor = new Vector4(rgb.X * Tint.X, rgb.Y * Tint.Y, rgb.Z * Tint.Z, Math.Clamp(finalAlpha, 0f, 1f));
                     Vector3 worldPos = modelSpace ? Vector3.Transform(p.Position, emitterMat) : p.Position;
                     Vector3 worldVel = modelSpace ? Vector3.TransformNormal(p.Velocity, emitterMat) : p.Velocity;
-                    float worldScale = pScale * (modelSpace ? modelScale : p.SpawnScale);
-
-                    if (def.EmitsTail)
-                    {
-                        ComputeFlipbookUv(firstHalf ? def.TailUvAnim : def.TailDecayUvAnim, segT, cols, rows, out float u0, out float v0, out float u1, out float v1);
-                        Vector3 toCam = camera.Location - worldPos;
-                        if (toCam.LengthSquared() < 1e-12f) toCam = negCamForward;
-                        Vector3 side = Vector3.Cross(worldVel, toCam);
-                        if (side.LengthSquared() < 1e-12f) side = Vector3.Cross(worldVel, camUp);
-                        side = PMath.SafeNormalize(side, camRight) * worldScale;
-                        Vector3 tailOffset = -worldVel * def.TailLength;
-                        EmitQuad(ref vertices, ref dst, worldPos + side, worldPos - side, worldPos + side + tailOffset, worldPos - side + tailOffset,
-                            PMath.SafeNormalize(toCam, negCamForward), u0, v0, u1, v1, vColor);
-                    }
 
                     if (def.EmitsHead)
                     {
+                        // HEAD quad size uses unscaled segment scale in WC3 world units (pScale * unitScale), independent of SetUnitScale / KGSC.
+                        float headScale = pScale * unitScale;
                         ComputeFlipbookUv(firstHalf ? def.LifeSpanUvAnim : def.DecayUvAnim, segT, cols, rows, out float u0, out float v0, out float u1, out float v1);
                         if (xyQuad)
                         {
                             if (modelSpace)
                             {
                                 NormalizeXy(p.Velocity.X, p.Velocity.Y, 1f, 0f, out float ux, out float uy);
-                                float c = ux * pScale, s = uy * pScale;
-                                Vector3 nrm = PMath.SafeNormalize(Vector3.TransformNormal(Vector3.UnitZ, emitterMat), Vector3.UnitZ);
+                                float c = ux * headScale, s = uy * headScale;
+                                Vector3 dx = modelEx * c + modelEy * s, dy = -modelEx * s + modelEy * c;
                                 EmitQuad(ref vertices, ref dst,
-                                    Vector3.Transform(p.Position + new Vector3(-c - s, -s + c, 0f), emitterMat),
-                                    Vector3.Transform(p.Position + new Vector3(-c + s, -s - c, 0f), emitterMat),
-                                    Vector3.Transform(p.Position + new Vector3(c - s, s + c, 0f), emitterMat),
-                                    Vector3.Transform(p.Position + new Vector3(c + s, s - c, 0f), emitterMat),
-                                    nrm, u0, v0, u1, v1, vColor);
+                                    worldPos + dx + dy, worldPos - dx + dy, worldPos + dx - dy, worldPos - dx - dy,
+                                    modelNrm, u0, v0, u1, v1, vColor);
                             }
                             else
                             {
                                 NormalizeXy(worldVel.X, worldVel.Y, p.SpawnUx, p.SpawnUy, out float ux, out float uy);
-                                float c = ux * worldScale, s = uy * worldScale;
+                                float c = ux * headScale, s = uy * headScale;
                                 EmitQuad(ref vertices, ref dst,
-                                    worldPos + new Vector3(-c - s, -s + c, 0f), worldPos + new Vector3(-c + s, -s - c, 0f),
-                                    worldPos + new Vector3(c - s, s + c, 0f), worldPos + new Vector3(c + s, s - c, 0f),
+                                    worldPos + new Vector3(c - s, s + c, 0f), worldPos + new Vector3(-c - s, -s + c, 0f),
+                                    worldPos + new Vector3(c + s, s - c, 0f), worldPos + new Vector3(-c + s, -s - c, 0f),
                                     Vector3.UnitZ, u0, v0, u1, v1, vColor);
                             }
                         }
                         else
                         {
-                            Vector3 r = camRight * worldScale, u = camUp * worldScale;
+                            Vector3 r = camRight * headScale, u = camUp * headScale;
                             EmitQuad(ref vertices, ref dst, worldPos - r + u, worldPos - r - u, worldPos + r + u, worldPos + r - u,
                                 negCamForward, u0, v0, u1, v1, vColor);
                         }
+                    }
+
+                    if (def.EmitsTail)
+                    {
+                        // War3.exe / war3-model: normal = cross(u_cameraZ, normalize(end - start)) (unnormalized, foreshortening
+                        // tails moving along the view ray); tailDir x negCamForward keeps clockwise front-face winding in Unity.
+                        float tailScale = pScale * p.SpawnScale;
+                        ComputeFlipbookUv(firstHalf ? def.TailUvAnim : def.TailDecayUvAnim, segT, cols, rows, out float u0, out float v0, out float u1, out float v1);
+                        Vector3 tailOffset = -worldVel * def.TailLength;
+                        Vector3 tailDir = PMath.SafeNormalize(-tailOffset, Vector3.Zero);
+                        Vector3 side = Vector3.Cross(tailDir, negCamForward) * tailScale;
+                        EmitQuad(ref vertices, ref dst, worldPos + side, worldPos - side, worldPos + side + tailOffset, worldPos - side + tailOffset,
+                            negCamForward, u0, v0, u1, v1, vColor);
                     }
                 }
 
@@ -424,7 +446,7 @@ namespace Fbt.Vfx
                 var def = ribbDefs[r];
                 if ((uint)def.MaterialId >= (uint)materials.Length || !strip.HasRenderableQuads(def.LifeSpan)) continue;
 
-                float ribbAlpha = def.AlphaTrack != null ? EvalFloat(def.AlphaTrack, def.Alpha) : def.Alpha;
+                float ribbAlpha = def.AlphaTrack != null ? EvalFloat(def.AlphaTrack, 0f) : def.Alpha;
                 Vector3 ribbColor = TryEvalVec3(def.ColorTrack, out var animCol) ? animCol : def.Color;
                 int cols = Math.Max(1, def.Columns), rows = Math.Max(1, def.Rows);
                 int slot = Math.Clamp(EvalInt(def.TextureSlotTrack, def.TextureSlot), 0, cols * rows - 1);
@@ -475,18 +497,19 @@ namespace Fbt.Vfx
                 var def = pre2Defs[e];
                 bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeWorldMatrices) : Matrix4x4.Identity;
-                float modelScale = modelSpace ? ExtractMaxAxisScale(in emitterMat) : 1f;
                 float maxScale = MathF.Max(MathF.Abs(def.Scale0), MathF.Max(MathF.Abs(def.Scale1), MathF.Abs(def.Scale2)));
+                float headRadius = maxScale * MathF.Abs(unitScale);
                 for (int i = 0; i < list.Count; i++)
                 {
                     var p = list[i];
-                    float worldRadius = maxScale * (modelSpace ? modelScale : p.SpawnScale);
                     Vector3 headPos = modelSpace ? Vector3.Transform(p.Position, emitterMat) : p.Position;
-                    ExpandPoint(headPos, worldRadius, ref min, ref max, ref any);
+                    if (def.EmitsHead) ExpandPoint(headPos, headRadius, ref min, ref max, ref any);
                     if (def.EmitsTail)
                     {
+                        float tailRadius = maxScale * MathF.Abs(p.SpawnScale);
+                        ExpandPoint(headPos, tailRadius, ref min, ref max, ref any);
                         Vector3 worldVel = modelSpace ? Vector3.TransformNormal(p.Velocity, emitterMat) : p.Velocity;
-                        ExpandPoint(headPos - worldVel * def.TailLength, worldRadius, ref min, ref max, ref any);
+                        ExpandPoint(headPos - worldVel * def.TailLength, tailRadius, ref min, ref max, ref any);
                     }
                 }
             }
@@ -591,6 +614,14 @@ namespace Fbt.Vfx
             return (uint)objectId < (uint)nodes.Length && nodes[objectId] != null && (uint)objectId < (uint)nodeMats.Length
                 ? nodeMats[objectId]
                 : instanceMatrix;
+        }
+
+        Vector3 GetNodeModelScale(int objectId, Vector3[] modelScales)
+        {
+            var nodes = Definition.NodesById;
+            return (uint)objectId < (uint)nodes.Length && nodes[objectId] != null && (uint)objectId < (uint)modelScales.Length
+                ? modelScales[objectId]
+                : Vector3.One;
         }
 
         Matrix4x4 GetNodeModelMatrix(int objectId, Matrix4x4[] modelMats)

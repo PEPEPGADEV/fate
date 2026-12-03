@@ -399,6 +399,7 @@ namespace Fbt.Tools
         internal static void ApplyTextureSettings(TextureImporter ti)
         {
             ti.textureType = TextureImporterType.Default;
+            ti.npotScale = TextureImporterNPOTScale.None;
             ti.sRGBTexture = true;
             ti.alphaSource = TextureImporterAlphaSource.FromInput;
             ti.alphaIsTransparency = false;
@@ -415,6 +416,7 @@ namespace Fbt.Tools
             {
                 if (!(AssetImporter.GetAtPath(assetPath) is TextureImporter ti)) continue;
                 bool needsReimport = ti.textureType != TextureImporterType.Default
+                    || ti.npotScale != TextureImporterNPOTScale.None
                     || !ti.sRGBTexture
                     || ti.alphaSource != TextureImporterAlphaSource.FromInput
                     || ti.alphaIsTransparency

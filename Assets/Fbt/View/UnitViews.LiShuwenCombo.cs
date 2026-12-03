@@ -47,7 +47,7 @@ namespace Fbt.View
             SyncLoopEffect(ref lv.ComboGatherFx, charging, AbilityVisual.LiShuwenComboGatherEffect, unit.Id,
                 groundPos, rot, destroyOnEnd: destroyChargeOnEnd, onSpawn: fx => fx.SetSequence(0));
             if (charging && lv.ComboGatherFx != null)
-                lv.ComboGatherFx.Scale = Mathf.Lerp(0.50f, 0.78f, Mathf.Clamp01(combo.CastFraction(unit)));
+                lv.ComboGatherFx.SetUniformScale(Mathf.Lerp(0.50f, 0.78f, Mathf.Clamp01(combo.CastFraction(unit))));
 
             if (lv.ComboTakeoffFx != null)
             {
@@ -170,7 +170,7 @@ namespace Fbt.View
                 }
                 else if (victimVisible)
                 {
-                    SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, hitId, targetEntry, 1.20f, 1.60f * 1.35f);
+                    SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, hitId, targetEntry, 1.20f, Wc3ChestEffectScale * 1.35f);
                     PlaySound(targetEntry, LiShuwenEHitSound);
                     PlaySound(targetEntry, LiShuwenFHitSound);
                 }

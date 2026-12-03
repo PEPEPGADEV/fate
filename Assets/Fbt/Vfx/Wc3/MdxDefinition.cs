@@ -73,7 +73,7 @@ namespace Fbt.Vfx
         public MdxTextureFlags TextureFlags;
         public MdxFilterMode FilterMode;
         public MdxShadingFlags Shading;
-        public bool IsEmitter;              // True for PRE2/RIBB draws (sorted after geoset translucent layers at equal PriorityPlane)
+        public bool IsEmitter;              // True for PRE2/RIBB draws (never treated as opaque)
         public int PriorityPlane;
         public int VertexStart;
         public int VertexCount;
@@ -91,20 +91,9 @@ namespace Fbt.Vfx
             return c != 0 ? c : indexA.CompareTo(indexB);
         }
 
-        static int TranslucentSubOrder(in Wc3DrawCommand cmd)
-        {
-            if (cmd.IsEmitter) return 3;
-            return cmd.FilterMode switch
-            {
-                MdxFilterMode.Blend => 0,
-                MdxFilterMode.AlphaKey => 0,
-                MdxFilterMode.Additive => 1,
-                MdxFilterMode.AddAlpha => 1,
-                MdxFilterMode.Modulate => 2,
-                MdxFilterMode.Modulate2x => 2,
-                _ => 0,
-            };
-        }
+        // Matches mdx-m3-viewer setupgroups.ts (934be23): within equal PriorityPlane, translucent geosets
+        // sort by FilterMode before emitters while emitters (PRE2/RIBB) preserve authored file order.
+        static int TranslucentSubOrder(in Wc3DrawCommand cmd) => cmd.IsEmitter ? 100 : (int)cmd.FilterMode;
     }
 
     public sealed class MdxSequence
@@ -151,7 +140,7 @@ namespace Fbt.Vfx
         internal readonly MdxGeosetAnim[] GeosetAnimsByGeoset;
         internal readonly MdxNode[] NodesById;
         internal readonly int[] NodeEvalOrder;
-        internal readonly bool HasBillboardedNodes;
+        public bool HasBillboardedNodes { get; }
         internal readonly MdxParticleEmitter2[] ParticleEmitters2;
         internal readonly MdxRibbonEmitter[] RibbonEmitters;
         internal readonly int BirthSequenceIndex;

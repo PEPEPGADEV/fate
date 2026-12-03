@@ -11,6 +11,8 @@ namespace Fbt.Vfx
 
         [ThreadStatic] static Matrix4x4[] scratchNodeMatrices;
         [ThreadStatic] static Matrix4x4[] scratchModelMatrices;
+        [ThreadStatic] static Vector3[] scratchNodeScales;
+        [ThreadStatic] static Matrix4x4[] scratchNodeRotations;
         [ThreadStatic] static Vector3[] scratchPositions;
         [ThreadStatic] static Vector3[] scratchNormals;
 
@@ -19,11 +21,15 @@ namespace Fbt.Vfx
         readonly float[] prevGlobalSeqFrames;
         readonly int[] globalSeqWrapCounts;
         readonly Matrix4x4[] nodeModelMatrices;
+        readonly Vector3[] nodeModelScales;
+        readonly Matrix4x4[] nodeModelRotations;
         readonly Matrix4x4[] nodeWorldMatrices;
 
         ControlPoint controlPoint;
         Matrix4x4 instanceMatrix;
-        float scale = 1f;
+        Matrix4x4 instanceRot = Matrix4x4.Identity;
+        Matrix4x4 invInstanceRot = Matrix4x4.Identity;
+        float scale = 1f, unitScale = 1f;
         bool sequenceDone;
         bool seqStepStarted;
         bool stoppedLoopingWithoutDeath;
@@ -71,6 +77,8 @@ namespace Fbt.Vfx
             globalSeqWrapCounts = glbsCount > 0 ? new int[glbsCount] : Array.Empty<int>();
             int nodeSlots = definition.NodesById.Length;
             nodeModelMatrices = nodeSlots > 0 ? new Matrix4x4[nodeSlots] : Array.Empty<Matrix4x4>();
+            nodeModelScales = nodeSlots > 0 ? new Vector3[nodeSlots] : Array.Empty<Vector3>();
+            nodeModelRotations = nodeSlots > 0 ? new Matrix4x4[nodeSlots] : Array.Empty<Matrix4x4>();
             nodeWorldMatrices = nodeSlots > 0 ? new Matrix4x4[nodeSlots] : Array.Empty<Matrix4x4>();
             InitEmitters();
             Reset(seed);
@@ -81,7 +89,7 @@ namespace Fbt.Vfx
             random.Reset(seed);
             Age = 0f;
             InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = false;
-            scale = 1f;
+            scale = unitScale = 1f;
             Tint = Vector4.One;
             controlPoint = ControlPoint.At(Vector3.Zero);
             RebuildInstanceMatrix();
@@ -142,6 +150,17 @@ namespace Fbt.Vfx
         {
             controlPoint.Position = sourcePosition;
             RebuildInstanceMatrix();
+        }
+
+        public void SetCamera(in RenderView camera)
+        {
+            BuildCameraBasis(in camera, out lastNegCamForward, out lastCamRight, out lastCamUp);
+            hasLastCamera = true;
+            if (Definition.HasBillboardedNodes)
+            {
+                EvaluateNodes();
+                UpdateBounds();
+            }
         }
 
         public void SetSequence(int sequenceIndex)
@@ -287,7 +306,6 @@ namespace Fbt.Vfx
             lastCamRight = camRight;
             lastCamUp = camUp;
             Matrix4x4[] nodeMats = nodeWorldMatrices;
-            Matrix4x4[] modelMats = nodeModelMatrices;
             if (Definition.HasBillboardedNodes && nodeWorldMatrices.Length > 0)
             {
                 int len = nodeWorldMatrices.Length;
@@ -295,15 +313,18 @@ namespace Fbt.Vfx
                     scratchNodeMatrices = new Matrix4x4[Math.Max(len, 32)];
                 if (scratchModelMatrices == null || scratchModelMatrices.Length < len)
                     scratchModelMatrices = new Matrix4x4[Math.Max(len, 32)];
-                EvaluateNodesWithCamera(scratchNodeMatrices, scratchModelMatrices, negCamForward, camRight, camUp);
+                if (scratchNodeScales == null || scratchNodeScales.Length < len)
+                    scratchNodeScales = new Vector3[Math.Max(len, 32)];
+                if (scratchNodeRotations == null || scratchNodeRotations.Length < len)
+                    scratchNodeRotations = new Matrix4x4[Math.Max(len, 32)];
+                EvaluateNodesWithCamera(scratchNodeMatrices, scratchModelMatrices, scratchNodeScales, scratchNodeRotations, negCamForward, camRight, camUp);
                 nodeMats = scratchNodeMatrices;
-                modelMats = scratchModelMatrices;
             }
 
             int firstDrawIndex = draws.Count;
             if (!stoppedLoopingWithoutDeath)
                 FillGeosets(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
-            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, modelMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
+            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
             FillRibbonEmitters(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
         }
 
@@ -331,7 +352,6 @@ namespace Fbt.Vfx
 
                 var mat = materials[geoset.MaterialId];
                 bool skinned = false;
-                bool flipWinding = false;
                 int vLen = geoset.Vertices.Length;
 
                 for (int lIdx = 0; lIdx < mat.Layers.Length; lIdx++)
@@ -351,7 +371,7 @@ namespace Fbt.Vfx
                     // shortcut: ReplaceableId team-color/team-glow procedural textures without an Image path are skipped; FBT duel VFX use explicit textures.
                     if (string.IsNullOrEmpty(tex.NormalizedStem)) continue;
 
-                    if (!skinned) { flipWinding = SkinGeoset(geoset, nodeMats, vLen); skinned = true; }
+                    if (!skinned) { SkinGeoset(geoset, nodeMats, vLen); skinned = true; }
 
                     bool hasUvAnim = TryBuildUvTransform(layer.TVertexAnimId, out var uvMat);
                     var uvSet = geoset.UvSets.Length > 0
@@ -364,25 +384,13 @@ namespace Fbt.Vfx
                     int startVert = vertexCount, dst = startVert;
                     var faces = geoset.Faces;
 
-                    // Reverse (i0, i1, i2) -> (i0, i2, i1) because Source->Unity (x, z, y) reflects handedness (det = -1),
-                    // unless the skinning bone transform itself has negative determinant (e.g. BillboardedLockX Z flip).
-                    if (flipWinding)
+                    // Reverse (i0, i1, i2) -> (i0, i2, i1) unconditionally: Source->Unity (x, z, y) reflects 3D handedness while
+                    // Unity Cull Back (CW front) reverses OpenGL/D3D8 CCW front-face convention identically for det > 0 and det < 0.
+                    for (int f = 0; f + 2 < faces.Length; f += 3)
                     {
-                        for (int f = 0; f + 2 < faces.Length; f += 3)
-                        {
-                            WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
-                            WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
-                            WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
-                        }
-                    }
-                    else
-                    {
-                        for (int f = 0; f + 2 < faces.Length; f += 3)
-                        {
-                            WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
-                            WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
-                            WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
-                        }
+                        WriteGeosetVertex(ref vertices[dst++], faces[f], uvSet, hasUvAnim, in uvMat, vColor);
+                        WriteGeosetVertex(ref vertices[dst++], faces[f + 2], uvSet, hasUvAnim, in uvMat, vColor);
+                        WriteGeosetVertex(ref vertices[dst++], faces[f + 1], uvSet, hasUvAnim, in uvMat, vColor);
                     }
                     vertexCount = dst;
                     AppendDraw(draws, firstDrawIndex, new Wc3DrawCommand
@@ -408,7 +416,7 @@ namespace Fbt.Vfx
         static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
             new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
 
-        bool SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
+        void SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
         {
             if (scratchPositions == null || scratchPositions.Length < vLen)
             {
@@ -452,18 +460,6 @@ namespace Fbt.Vfx
                     scratchNormals[v] = PMath.SafeNormalize(sumN, Vector3.UnitZ);
                 }
             }
-
-            int refBone = geoset.UniqueBones != null && geoset.UniqueBones.Length > 0 ? geoset.UniqueBones[0] : -1;
-            Matrix4x4 refMat = refBone >= 0 ? GetNodeMatrix(refBone, nodeMats) : instanceMatrix;
-            return MatrixDeterminant3x3(in refMat) < 0f;
-        }
-
-        static float MatrixDeterminant3x3(in Matrix4x4 m)
-        {
-            var r0 = new Vector3(m.M11, m.M12, m.M13);
-            var r1 = new Vector3(m.M21, m.M22, m.M23);
-            var r2 = new Vector3(m.M31, m.M32, m.M33);
-            return Vector3.Dot(r0, Vector3.Cross(r1, r2));
         }
 
         static Vector3 TransformNormalInverseTranspose(Vector3 n, in Matrix4x4 m)
@@ -502,7 +498,14 @@ namespace Fbt.Vfx
 
         void RebuildInstanceMatrix()
         {
-            Vector3 f = controlPoint.Forward * scale, l = controlPoint.Left * scale, u = controlPoint.Up * scale, p = controlPoint.Position;
+            Vector3 rf = PMath.SafeNormalize(controlPoint.Forward, Vector3.UnitX);
+            Vector3 rl = PMath.SafeNormalize(controlPoint.Left, Vector3.UnitY);
+            Vector3 ru = PMath.SafeNormalize(controlPoint.Up, Vector3.UnitZ);
+            if (Vector3.Dot(rf, Vector3.Cross(rl, ru)) < 0f) rl = -rl;
+            instanceRot = new Matrix4x4(rf.X, rf.Y, rf.Z, 0f, rl.X, rl.Y, rl.Z, 0f, ru.X, ru.Y, ru.Z, 0f, 0f, 0f, 0f, 1f);
+            invInstanceRot = Matrix4x4.Transpose(instanceRot);
+            float instScale = scale * unitScale;
+            Vector3 f = controlPoint.Forward * instScale, l = controlPoint.Left * instScale, u = controlPoint.Up * instScale, p = controlPoint.Position;
             instanceMatrix = new Matrix4x4(f.X, f.Y, f.Z, 0f, l.X, l.Y, l.Z, 0f, u.X, u.Y, u.Z, 0f, p.X, p.Y, p.Z, 1f);
         }
 
@@ -510,7 +513,7 @@ namespace Fbt.Vfx
         {
             if (Definition.HasBillboardedNodes && hasLastCamera && nodeWorldMatrices.Length > 0)
             {
-                EvaluateNodesWithCamera(nodeWorldMatrices, nodeModelMatrices, lastNegCamForward, lastCamRight, lastCamUp);
+                EvaluateNodesWithCamera(nodeWorldMatrices, nodeModelMatrices, nodeModelScales, nodeModelRotations, lastNegCamForward, lastCamRight, lastCamUp);
                 RefreshLiveRibbonHeads();
                 return;
             }
@@ -522,15 +525,24 @@ namespace Fbt.Vfx
                 var node = nodes[id];
                 bool hasParent = (uint)node.ParentId < (uint)nodes.Length && nodes[node.ParentId] != null;
                 Matrix4x4 parentModel = hasParent ? nodeModelMatrices[node.ParentId] : Matrix4x4.Identity;
+                Vector3 parentScale = hasParent ? nodeModelScales[node.ParentId] : Vector3.One;
+                Matrix4x4 parentRot = hasParent ? nodeModelRotations[node.ParentId] : Matrix4x4.Identity;
                 Vector3 parentPivot = hasParent ? nodes[node.ParentId].PivotPoint : Vector3.Zero;
-                Matrix4x4 modelMat = ComputeLocalNodeMatrix(node) * ApplyInheritFlags(node.Flags, in parentModel, parentPivot, node.PivotPoint);
+                Matrix4x4 effParentModel = ApplyInheritFlags(node.Flags, in parentModel, parentScale, in parentRot, parentPivot, node.PivotPoint, out var effScale, out var effRot);
+                bool lockX = (node.Flags & MdxNodeFlags.BillboardedLockX) != 0;
+                Matrix4x4 localMat = ComputeLocalNodeMatrix(node, lockX, out var localScale, out var localRot);
+                Matrix4x4 modelMat = localMat * effParentModel;
                 nodeModelMatrices[id] = modelMat;
+                nodeModelScales[id] = localScale * effScale;
+                nodeModelRotations[id] = localRot * effRot;
                 nodeWorldMatrices[id] = modelMat * instanceMatrix;
             }
             RefreshLiveRibbonHeads();
         }
 
-        void EvaluateNodesWithCamera(Matrix4x4[] dstWorld, Matrix4x4[] dstModel, Vector3 negCamForward, Vector3 camRight, Vector3 camUp)
+        void EvaluateNodesWithCamera(
+            Matrix4x4[] dstWorld, Matrix4x4[] dstModel, Vector3[] dstScales, Matrix4x4[] dstRots,
+            Vector3 negCamForward, Vector3 camRight, Vector3 camUp)
         {
             var camRot = new Matrix4x4(
                 negCamForward.X, negCamForward.Y, negCamForward.Z, 0f,
@@ -547,13 +559,17 @@ namespace Fbt.Vfx
                 var node = nodes[id];
                 bool hasParent = (uint)node.ParentId < (uint)nodes.Length && nodes[node.ParentId] != null;
                 Matrix4x4 parentModel = hasParent ? dstModel[node.ParentId] : Matrix4x4.Identity;
+                Vector3 parentScale = hasParent ? dstScales[node.ParentId] : Vector3.One;
+                Matrix4x4 parentRot = hasParent ? dstRots[node.ParentId] : Matrix4x4.Identity;
                 Vector3 parentPivot = hasParent ? nodes[node.ParentId].PivotPoint : Vector3.Zero;
-                Matrix4x4 effParentModel = ApplyInheritFlags(node.Flags, in parentModel, parentPivot, node.PivotPoint);
+                Matrix4x4 effParentModel = ApplyInheritFlags(node.Flags, in parentModel, parentScale, in parentRot, parentPivot, node.PivotPoint, out var effScale, out var effRot);
                 bool lockX = (node.Flags & MdxNodeFlags.BillboardedLockX) != 0;
-                Matrix4x4 localMat = ComputeLocalNodeMatrix(node, lockX);
+                Matrix4x4 localMat = ComputeLocalNodeMatrix(node, lockX, out var localScale, out var localRot);
                 Matrix4x4 modelMat = localMat * effParentModel;
                 Matrix4x4 effParentWorld = effParentModel * instanceMatrix;
                 Matrix4x4 m = localMat * effParentWorld;
+                Vector3 curScale = localScale * effScale;
+                Matrix4x4 curRot = localRot * effRot;
 
                 if ((node.Flags & (MdxNodeFlags.BillboardedLockX | MdxNodeFlags.BillboardedLockY | MdxNodeFlags.BillboardedLockZ)) != 0)
                 {
@@ -571,8 +587,9 @@ namespace Fbt.Vfx
                             Vector3 targetDir = Vector3.Normalize(proj);
                             float cos = Math.Clamp(Vector3.Dot(fromDir, targetDir), -1f, 1f);
                             float sin = Vector3.Dot(worldAxis, Vector3.Cross(fromDir, targetDir));
-                            Quaternion q = Quaternion.CreateFromAxisAngle(worldAxis, MathF.Atan2(sin, cos));
-                            m *= Matrix4x4.CreateTranslation(-worldPivot) * Matrix4x4.CreateFromQuaternion(q) * Matrix4x4.CreateTranslation(worldPivot);
+                            Matrix4x4 rotQ = Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromAxisAngle(worldAxis, MathF.Atan2(sin, cos)));
+                            m *= Matrix4x4.CreateTranslation(-worldPivot) * rotQ * Matrix4x4.CreateTranslation(worldPivot);
+                            curRot = curRot * instanceRot * rotQ * invInstanceRot;
                         }
                     }
                     dstModel[id] = hasInvInstance ? m * invInstance : modelMat;
@@ -580,63 +597,64 @@ namespace Fbt.Vfx
                 else if ((node.Flags & MdxNodeFlags.Billboarded) != 0)
                 {
                     Vector3 worldPivot = Vector3.Transform(node.PivotPoint, m);
-                    Matrix4x4 invParentRot = Matrix4x4.Decompose(effParentWorld, out _, out var effParentRot, out _)
-                        ? Matrix4x4.CreateFromQuaternion(Quaternion.Conjugate(effParentRot))
-                        : Matrix4x4.Transpose(ExtractRotationMatrix(in effParentWorld));
+                    Matrix4x4 invParentRot = Matrix4x4.Transpose(effRot * instanceRot);
                     m *= Matrix4x4.CreateTranslation(-worldPivot) * invParentRot * camRot * Matrix4x4.CreateTranslation(worldPivot);
+                    curRot = localRot * camRot * invInstanceRot;
                     dstModel[id] = hasInvInstance ? m * invInstance : modelMat;
                 }
                 else
                 {
                     dstModel[id] = modelMat;
                 }
+                dstScales[id] = curScale;
+                dstRots[id] = curRot;
                 dstWorld[id] = m;
             }
         }
 
-        Matrix4x4 ComputeLocalNodeMatrix(MdxNode node, bool lockXFlipZ = false)
+        Matrix4x4 ComputeLocalNodeMatrix(MdxNode node, bool lockXFlipZ, out Vector3 scaleVec, out Matrix4x4 rotMat)
         {
             bool hasT = TryEvalVec3(node.Translation, out var t);
             bool hasR = TryEvalQuat(node.Rotation, out var r);
             bool hasS = TryEvalVec3(node.Scaling, out var s);
+            scaleVec = hasS ? s : Vector3.One;
+            if (lockXFlipZ) scaleVec.Z = -scaleVec.Z;
+            rotMat = hasR ? Matrix4x4.CreateFromQuaternion(r) : Matrix4x4.Identity;
             if (!hasT && !hasR && !hasS && !lockXFlipZ) return Matrix4x4.Identity;
             if (!hasR && !hasS && !lockXFlipZ) return Matrix4x4.CreateTranslation(t);
-            Vector3 scaleVec = hasS ? s : Vector3.One;
-            if (lockXFlipZ) scaleVec.Z = -scaleVec.Z;
             Vector3 p = node.PivotPoint;
             return Matrix4x4.CreateTranslation(-p)
                 * Matrix4x4.CreateScale(scaleVec)
-                * Matrix4x4.CreateFromQuaternion(hasR ? r : Quaternion.Identity)
+                * rotMat
                 * Matrix4x4.CreateTranslation(p + (hasT ? t : Vector3.Zero));
         }
 
-        static Matrix4x4 ApplyInheritFlags(MdxNodeFlags flags, in Matrix4x4 parentMat, Vector3 parentPivot, Vector3 childPivot)
+        static Matrix4x4 ApplyInheritFlags(
+            MdxNodeFlags flags,
+            in Matrix4x4 parentMat,
+            Vector3 parentScale,
+            in Matrix4x4 parentRot,
+            Vector3 parentPivot,
+            Vector3 childPivot,
+            out Vector3 effScaleVec,
+            out Matrix4x4 effRotMat)
         {
             const MdxNodeFlags Mask = MdxNodeFlags.DontInheritTranslation | MdxNodeFlags.DontInheritRotation | MdxNodeFlags.DontInheritScaling;
-            if ((flags & Mask) == 0) return parentMat;
+            if ((flags & Mask) == 0)
+            {
+                effScaleVec = parentScale;
+                effRotMat = parentRot;
+                return parentMat;
+            }
 
-            DecomposeParentBasis(in parentMat, out var pScale, out var pRotMat);
-            Matrix4x4 effScale = (flags & MdxNodeFlags.DontInheritScaling) != 0 ? Matrix4x4.Identity : Matrix4x4.CreateScale(pScale);
-            Matrix4x4 effRot = (flags & MdxNodeFlags.DontInheritRotation) != 0 ? Matrix4x4.Identity : pRotMat;
+            effScaleVec = (flags & MdxNodeFlags.DontInheritScaling) != 0 ? Vector3.One : parentScale;
+            effRotMat = (flags & MdxNodeFlags.DontInheritRotation) != 0 ? Matrix4x4.Identity : parentRot;
+            Matrix4x4 effBasis = Matrix4x4.CreateScale(effScaleVec) * effRotMat;
             Vector3 targetChildPivot = (flags & MdxNodeFlags.DontInheritTranslation) != 0
-                ? parentPivot + Vector3.TransformNormal(childPivot - parentPivot, effScale * effRot)
+                ? parentPivot + Vector3.TransformNormal(childPivot - parentPivot, effBasis)
                 : Vector3.Transform(childPivot, parentMat);
 
-            return Matrix4x4.CreateTranslation(-childPivot) * effScale * effRot * Matrix4x4.CreateTranslation(targetChildPivot);
-        }
-
-        static void DecomposeParentBasis(in Matrix4x4 m, out Vector3 scale, out Matrix4x4 rot)
-        {
-            var r0 = new Vector3(m.M11, m.M12, m.M13);
-            var r1 = new Vector3(m.M21, m.M22, m.M23);
-            var r2 = new Vector3(m.M31, m.M32, m.M33);
-            float sx = r0.Length(), sy = r1.Length(), sz = r2.Length();
-            Vector3 x = sx > 1e-8f ? r0 / sx : Vector3.UnitX;
-            Vector3 y = sy > 1e-8f ? r1 / sy : Vector3.UnitY;
-            Vector3 z = sz > 1e-8f ? r2 / sz : Vector3.UnitZ;
-            if (Vector3.Dot(Vector3.Cross(x, y), z) < 0f) { sx = -sx; x = -x; }
-            scale = new Vector3(sx, sy, sz);
-            rot = new Matrix4x4(x.X, x.Y, x.Z, 0f, y.X, y.Y, y.Z, 0f, z.X, z.Y, z.Z, 0f, 0f, 0f, 0f, 1f);
+            return Matrix4x4.CreateTranslation(-childPivot) * effBasis * Matrix4x4.CreateTranslation(targetChildPivot);
         }
 
         void UpdateBounds()
@@ -742,14 +760,6 @@ namespace Fbt.Vfx
             negForward = camera.Forward.LengthSquared() > 1e-12f ? Vector3.Normalize(-camera.Forward) : Vector3.UnitX;
             up = camera.Up.LengthSquared() > 1e-12f ? Vector3.Normalize(camera.Up) : Vector3.UnitZ;
             right = camera.Right.LengthSquared() > 1e-12f ? Vector3.Normalize(camera.Right) : PMath.SafeNormalize(Vector3.Cross(-negForward, up), Vector3.UnitY);
-        }
-
-        static Matrix4x4 ExtractRotationMatrix(in Matrix4x4 m)
-        {
-            Vector3 r0 = PMath.SafeNormalize(new Vector3(m.M11, m.M12, m.M13), Vector3.UnitX);
-            Vector3 r1 = PMath.SafeNormalize(new Vector3(m.M21, m.M22, m.M23), Vector3.UnitY);
-            Vector3 r2 = PMath.SafeNormalize(new Vector3(m.M31, m.M32, m.M33), Vector3.UnitZ);
-            return new Matrix4x4(r0.X, r0.Y, r0.Z, 0f, r1.X, r1.Y, r1.Z, 0f, r2.X, r2.Y, r2.Z, 0f, 0f, 0f, 0f, 1f);
         }
 
         static void EnsureVertexCapacity(ref Wc3Vertex[] vertices, int needed)

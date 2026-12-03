@@ -156,6 +156,7 @@ namespace Fbt.View
             : null;
 
         public const string IkkiFFSwordEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_pin_rays.vpcf";
+        public const string IkkiFFLaunchWaveEffect = "war3mapimported/chongfeng2.mdx";
         // WC3 Trig_YH_F2_Duang: midpoint flash (zhanji-blue-shu, scale 0.75, z 155) + lingering core (zhanji-blueX-shu, scale 3.25, z 125).
         public const string IkkiFFBeamFlashEffect = "war3mapimported/zhanji-blue-shu.mdx";
         public const string IkkiFFBeamCoreEffect = "war3mapimported/zhanji-bluex-shu.mdx";

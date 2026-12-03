@@ -178,6 +178,8 @@ namespace Fbt.Core
         internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
+        internal virtual bool PreservesMoveOnCast => false;
+        internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
         internal virtual bool NotifiesReactionOnComplete => false;
         internal virtual bool SuppressStartReaction(Unit caster, float castTime) => false;

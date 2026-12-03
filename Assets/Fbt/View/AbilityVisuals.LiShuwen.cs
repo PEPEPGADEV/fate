@@ -20,6 +20,12 @@ namespace Fbt.View
         internal const string LiShuwenComboDragonAuraEffect = "war3mapimported/li_shuwen_combo_dragon_aura.mdx";
         internal const string LiShuwenComboDragonDashEffect = "war3mapimported/li_shuwen_combo_dragon_dash.mdx";
         internal const string LiShuwenMeditationAuraEffect = "war3mapimported/li_shuwen_yin_yang_aura.mdx";
+        internal const string LiShuwenTCrimsonCoreEffect = "war3mapimported/supershinythingy.mdx";
+        internal const string LiShuwenTCrimsonBurstEffect = "war3mapimported/bbb.mdx";
+        internal const string LiShuwenTCrimsonFlashEffect = "war3mapimported/tx_white2.mdx";
+        internal const string LiShuwenTBlastConeEffect = "war3mapimported/vespa_thrust_impact_yellow.mdx";
+        internal const string LiShuwenTBlastWaveEffect = "war3mapimported/chongfeng2.mdx";
+        internal const string LiShuwenTBlastTremorEffect = "war3mapimported/vespa_tremor_burst_yellow.mdx";
 
         static string DmgWord(Unit u) => u != null && LiShuwenTalents.HasLethalShadow(u) ? "чист." : "маг.";
         internal const string LiShuwenComboThrustEffect = "war3mapimported/li_shuwen_combo_thrust.mdx";
@@ -250,6 +256,21 @@ namespace Fbt.View
             ? $"Комбо: подготовка {c.CastTime:0.##} с (нельзя сбить; направление можно доводить до финального замаха), затем стремительный рывок на {c.DashDistance:0} сквозь здания. " +
               $"LVL {c.EffectiveCombatLevel(u)}: при попадании наносит {c.DamageMultiplier:0.##} × ЛОВ{Dmg(u, c.DamageMultiplier)} маг. урона, " +
               $"оглушает на {c.StunDuration:0.##} с и мощно отбрасывает цель на {c.KnockbackDistance:0} сквозь здания."
+            : null;
+
+        static readonly AbilityVisual LiShuwenT = new AbilityVisual
+        {
+            Title = "Цунь Цзинь",
+            Describe = a => DescribeLiShuwenT(a, null),
+            DescribeWithUnit = DescribeLiShuwenT,
+        };
+
+        static string DescribeLiShuwenT(Ability a, Unit u) => a is Core.LiShuwenT t
+            ? $"Неудержимая походка на {t.WalkDuration:0.##} с (скорость {t.WalkMoveSpeed:0}, -{t.DamageReduction * 100f:0}% входящего урона, " +
+              $"иммунитет к обычным оглушениям и отбрасыванию). При сближении с врагом ({t.TriggerRadius:0}) или повторном нажатии T " +
+              $"Ли Шувэнь упирает кулак в грудь цели ({t.ChargeDuration:0.##} с) и выпускает сквозь неё пробивной конус ударной волны на {t.ConeLength:0}: " +
+              $"LVL {t.EffectiveCombatLevel(u)} (пробивает блок LVL ≤ {t.EffectiveCombatLevel(u)}), {t.BurstTicks} нарастающих тика на суммарные " +
+              $"{t.DamageMultiplier:0.##} × ЛОВ{Dmg(u, t.DamageMultiplier)} {DmgWord(u)} урона, оглушение на {t.FinalStunDuration:0.##} с и отбрасывание на {t.KnockbackDistance:0}."
             : null;
     }
 }

@@ -330,9 +330,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MdxFilterMode.Modulate, draws[0].FilterMode);
             Assert.AreEqual(0.8f, verts[0].Color.W, 1e-4f); // Tint.W * effectAlpha despite Alpha0..2 == 0
             Assert.AreEqual(0.75f, verts[0].Uv.X, 1e-4f);
-            // Forward midpoint (TR + BR)/2 - center aligns with +Y velocity: (0, +10, 0).
+            // Top edge midpoint (TL + TR)/2 - center aligns with +Y velocity: (0, +10, 0).
             Vector3 qCenter = (verts[0].Position + verts[4].Position) * 0.5f;
-            Vector3 qFront = (verts[1].Position + verts[4].Position) * 0.5f - qCenter;
+            Vector3 qFront = (verts[0].Position + verts[1].Position) * 0.5f - qCenter;
             Assert.AreEqual(0f, qFront.X, 1e-3f);
             Assert.AreEqual(10f, qFront.Y, 1e-3f);
 
@@ -610,7 +610,7 @@ namespace Fbt.Core.Tests
             xyInst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
             Assert.AreEqual(6, vCount);
             Vector3 qCenter = (verts[0].Position + verts[4].Position) * 0.5f;
-            Vector3 qFront = (verts[1].Position + verts[4].Position) * 0.5f - qCenter;
+            Vector3 qFront = (verts[0].Position + verts[1].Position) * 0.5f - qCenter;
             Assert.Greater(qFront.Y, 9.5f); // Still aligned with spawn +Y, did NOT spin to +X!
 
             // 2. Combined Billboarded | BillboardedLockY respects LockY precedence.
@@ -789,20 +789,157 @@ namespace Fbt.Core.Tests
             vCount = 0; draws.Clear();
             visInst.Fill(in topDownCam, 1f, ref verts, ref vCount, draws);
             Assert.GreaterOrEqual(vCount, 6);
-            // Vertical +Z tail viewed from South (toCam along -Y/+Z) spans world X = [-10, +10] and Z != 0.
-            Assert.AreEqual(20f, MathF.Abs(verts[0].Position.X - verts[2].Position.X), 1e-2f);
+            // Vertical +Z tail viewed from pitched topDownCam (Forward=(0, 0.6, -0.8)) foreshortens by |Z x negCamForward| = 0.6 -> span 12f.
+            Assert.AreEqual(12f, MathF.Abs(verts[0].Position.X - verts[2].Position.X), 1e-2f);
             Assert.Greater(MathF.Abs(verts[0].Position.Z - verts[1].Position.Z), 20f);
 
-            // 3. Draw sorting: Opaque (None/Transparent) always precedes Translucent regardless of PriorityPlane;
-            //    within equal PriorityPlane, Geoset Blend precedes Geoset AddAlpha, which precedes Emitters.
-            var emitterLowPrio = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = true, PriorityPlane = 0 };
+            // 3. Draw sorting (mdx-m3-viewer setupgroups.ts 934be23): Opaque precedes Translucent regardless of PriorityPlane;
+            //    translucent draws sort by PriorityPlane, then Geosets by FilterMode before Emitters, while Emitters preserve authored order.
+            var emitterAddAlphaLow = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = true, PriorityPlane = -1 };
+            var emitterAddAlpha = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = true, PriorityPlane = 0 };
+            var emitterBlend = new Wc3DrawCommand { FilterMode = MdxFilterMode.Blend, IsEmitter = true, PriorityPlane = 0 };
             var opaqueHighPrio = new Wc3DrawCommand { FilterMode = MdxFilterMode.None, IsEmitter = false, PriorityPlane = 5 };
             var geoAddAlpha = new Wc3DrawCommand { FilterMode = MdxFilterMode.AddAlpha, IsEmitter = false, PriorityPlane = 0 };
             var geoBlend = new Wc3DrawCommand { FilterMode = MdxFilterMode.Blend, IsEmitter = false, PriorityPlane = 0 };
 
-            Assert.Less(Wc3DrawCommand.CompareSortOrder(in opaqueHighPrio, 3, in emitterLowPrio, 0), 0);
-            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoBlend, 2, in geoAddAlpha, 1), 0);
-            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoAddAlpha, 1, in emitterLowPrio, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in opaqueHighPrio, 4, in geoBlend, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in emitterAddAlphaLow, 3, in geoBlend, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoBlend, 1, in geoAddAlpha, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in geoAddAlpha, 2, in emitterBlend, 0), 0);
+            Assert.Less(Wc3DrawCommand.CompareSortOrder(in emitterAddAlpha, 0, in emitterBlend, 1), 0);
+
+            // 4. GLBS=[0] key > 0 (stampedemissiledeath) applies static keyframe instead of dropping to Identity.
+            var bEdge = new MdxBuilder();
+            bEdge.AddVers(800);
+            bEdge.AddSeqs(("Birth", 0, 2000, true, Vector3.Zero, Vector3.Zero, 0f));
+            bEdge.AddGlbs(0);
+            bEdge.AddTexs((0, "Textures\\Spark.blp", MdxTextureFlags.None));
+            var qFlipY = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+            bEdge.AddBoneFull(0, -1, "glbs_flip", 256u, rotKeys: new[] { (187200, qFlipY) }, rotGlobalSeqId: 0);
+            bEdge.AddPre2Full(1, parentId: 0, flags: 4096u, lifeSpan: 2f, squirt: true, filterMode: 1, textureId: 0,
+                speed: 100f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (2f, 2f, 2f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, -25f), (33, 35f), (100, -25f) });
+            bEdge.AddPivots(Vector3.Zero, Vector3.Zero);
+
+            var edgeInst = new MdxInstance(MdxDefinition.Parse("glbs0_squirt.mdx", bEdge.Build()), seed: 2);
+            edgeInst.Step(0.05f); // Negative 3ds Max off-key (-25) is ignored; (33, +35) spawns full 35 particles.
+            Assert.AreEqual(35, edgeInst.LiveParticleCount);
+            edgeInst.Step(0.50f); // Advances particles along flipped -Z (-50u) instead of unflipped +Z.
+            vCount = 0; draws.Clear();
+            edgeInst.Fill(in topDownCam, 1f, ref verts, ref vCount, draws);
+            Assert.Less(verts[0].Position.Z, -40f, "GLBS=[0] KGRT at frame 187200 must apply static 180 deg Y flip");
+
+            // 5. LockX parent (det < 0) with DontInheritScaling child preserves pure SO(3) rotation without 180 deg Y flip,
+            //    and SetCamera seeds billboard orientation before Frame-0 Step().
+            var bLxChild = new MdxBuilder();
+            bLxChild.AddVers(800);
+            bLxChild.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bLxChild.AddTexs((0, "Textures\\Bolt.blp", MdxTextureFlags.None));
+            bLxChild.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            bLxChild.AddQuadGeoset(0, 1, 10f);
+            bLxChild.AddBoneFull(0, -1, "lx_parent", 256u | 16u, scaleKeys: new[] { (0, new Vector3(3f, 3f, 3f)) });
+            bLxChild.AddBoneFull(1, 0, "no_scale_child", 256u | 2u); // DontInheritScaling
+            bLxChild.AddBoneFull(2, -1, "bb_lock_z", 256u | 64u);    // BillboardedLockZ (+X rotates toward negCamForward)
+            bLxChild.AddPre2Full(3, parentId: 2, flags: 4096u, lifeSpan: 2f, squirt: true, filterMode: 1, textureId: 0,
+                speed: 0f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (2f, 2f, 2f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) });
+            bLxChild.AddPivots(Vector3.Zero, Vector3.Zero, Vector3.Zero, new Vector3(100f, 0f, 0f));
+
+            var lxChildInst = new MdxInstance(MdxDefinition.Parse("lx_child_seed.mdx", bLxChild.Build()), seed: 4);
+            // Camera at (0, +500, 0) looking -Y => negCamForward = +Y, so LockZ rotates PRE2 pivot (100, 0, 0) to (0, +100, 0) BEFORE Frame-0 Step!
+            var northLookCam = Wc3MdxTests.MakeCamera(new Vector3(0f, 500f, 0f), -Vector3.UnitY, -Vector3.UnitX, Vector3.UnitZ);
+            lxChildInst.SetCamera(in northLookCam);
+            lxChildInst.Step(0.05f);
+            vCount = 0; draws.Clear();
+            lxChildInst.Fill(in northLookCam, 1f, ref verts, ref vCount, draws);
+            // Geoset (first 6 verts): LockX at +Y camera has angle +0 deg around +X; DontInheritScaling keeps unscaled +10f X=0 normal +X (NOT flipped -X!).
+            Assert.AreEqual(1f, verts[0].Normal.X, 1e-3f);
+            Assert.AreEqual(10f, MathF.Abs(verts[0].Position.Y), 1e-3f);
+            // Seeded Frame-0 PRE2 particle (verts[6..11]) spawned at (0, +100, 0) instead of un-billboarded (100, 0, 0).
+            Vector3 pSeedCenter = (verts[6].Position + verts[10].Position) * 0.5f;
+            Assert.AreEqual(0f, pSeedCenter.X, 1e-2f);
+            Assert.AreEqual(100f, pSeedCenter.Y, 1e-2f);
+        }
+
+        [Test]
+        public void Pre2_HeadQuadIgnoresInstanceAndBoneScale_WhileUnitScaleAndTailWidthScale()
+        {
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(("Stand", 0, 1000, false, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\Smoke.blp", MdxTextureFlags.None));
+            var rot90Y = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI * 0.5f);
+            b.AddBoneFull(0, -1, "scaled_bone", 256u, rotKeys: new[] { (0, rot90Y) }, scaleKeys: new[] { (0, new Vector3(3f, 3f, 3f)) });
+            // Emitter 0: Both Head + Tail (non-ModelSpace) under 3x bone + 4x instance Scale, with UnitScale = 0.65f.
+            b.AddPre2Full(1, parentId: 0, flags: 4096u, lifeSpan: 1f, squirt: true, filterMode: 0, textureId: 0,
+                speed: 100f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (10f, 10f, 10f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) }, headOrTail: 2, tailLength: 0.5f);
+            // Emitter 1: ModelSpace | XYQuad Head under rotated 3x bone + 4x instance Scale.
+            b.AddPre2Full(2, parentId: 0, flags: 4096u | 0x80000u | 0x100000u, lifeSpan: 1f, squirt: true, filterMode: 0, textureId: 0,
+                speed: 0f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (20f, 20f, 20f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) }, headOrTail: 0);
+            b.AddPivots(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+
+            var inst = new MdxInstance(MdxDefinition.Parse("pre2_head_unscaled.mdx", b.Build()), seed: 1)
+            {
+                UnitScale = 0.65f,
+                Scale = 4f,
+            };
+            inst.Step(0.01f);
+
+            var cam = Wc3MdxTests.MakeCamera(new Vector3(0f, -500f, 0f), Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            inst.Fill(in cam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(18, vCount); // 6 tail + 6 billboard head + 6 modelSpace XYQuad head
+
+            // Emitter 0 (HeadOrTail=Both) spawns Head (verts[0..5]) then Tail (verts[6..11]); Emitter 1 spawns ModelSpace XYQuad Head (verts[12..17]).
+            // Billboard HEAD quad (verts[0..5]) ignores 3x bone and 4x Scale -> half-width = 10 * 0.65 = 6.5 -> full width = 13 along X and Z.
+            Assert.AreEqual(13f, MathF.Abs(verts[0].Position.X - verts[1].Position.X), 1e-2f);
+            Assert.AreEqual(13f, MathF.Abs(verts[0].Position.Z - verts[2].Position.Z), 1e-2f);
+            // Tail width scales by node.worldScale.X = 3x bone * 4x Scale * 0.65 UnitScale = 7.8 => half-width = 78 -> full width = 156 along Z,
+            // matching tail length 100 * 7.8 * 0.5 = 390 along X (preserving length-to-width aspect ratio under SetUnitScale).
+            Assert.AreEqual(156f, MathF.Abs(verts[6].Position.Z - verts[8].Position.Z), 1e-2f);
+            Assert.AreEqual(390f, MathF.Abs(verts[6].Position.X - verts[7].Position.X), 1e-1f);
+            // ModelSpace XYQuad HEAD (verts[12..17]) keeps 90 deg Y bone rotation (YZ plane, X == 0) with unscaled half-width 20 * 0.65 = 13 -> full span 26.
+            Assert.AreEqual(0f, verts[12].Position.X, 1e-3f);
+            Assert.AreEqual(26f, MathF.Abs(verts[12].Position.Y - verts[13].Position.Y), 1e-2f);
+            Assert.AreEqual(26f, MathF.Abs(verts[12].Position.Z - verts[14].Position.Z), 1e-2f);
+
+            // At 30 deg angle between view ray (+X * cos30 + +Y * sin30) and +X tail, cross(negCamForward, tailDir) foreshortens tail width by sin(30 deg) = 0.5 -> 78.
+            float c30 = MathF.Sqrt(3f) * 0.5f;
+            var obliqueCam = Wc3MdxTests.MakeCamera(new Vector3(-500f * c30, -250f, 0f), new Vector3(c30, 0.5f, 0f), new Vector3(0.5f, -c30, 0f), Vector3.UnitZ);
+            vCount = 0; draws.Clear();
+            inst.Fill(in obliqueCam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(78f, MathF.Abs(verts[6].Position.Z - verts[8].Position.Z), 1e-2f);
+
+            // ModelSpace gravity integrates in unscaled local space and scales once via emitterMat (matching world-space gravity under 3x bone + 2x Scale + 0.65 UnitScale).
+            var bGrav = new MdxBuilder();
+            bGrav.AddVers(800);
+            bGrav.AddSeqs(("Stand", 0, 2000, false, Vector3.Zero, Vector3.Zero, 0f));
+            bGrav.AddTexs((0, "Textures\\Smoke.blp", MdxTextureFlags.None));
+            bGrav.AddBoneFull(0, -1, "scaled_z", 256u, scaleKeys: new[] { (0, new Vector3(3f, 3f, 3f)) });
+            bGrav.AddPre2Full(1, parentId: 0, flags: 4096u | 0x80000u, lifeSpan: 2f, squirt: true, filterMode: 0, textureId: 0,
+                speed: 0f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (1f, 1f, 1f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) }, gravity: 100f);
+            bGrav.AddPre2Full(2, parentId: 0, flags: 4096u, lifeSpan: 2f, squirt: true, filterMode: 0, textureId: 0,
+                speed: 0f, time: 0.5f, rows: 1, cols: 1, alphas: (255, 255, 255), scales: (1f, 1f, 1f),
+                lifeUvAnim: (0, 0, 1), rateKeys: new[] { (0, 1f) }, gravity: 100f);
+            bGrav.AddPivots(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+
+            var gravInst = new MdxInstance(MdxDefinition.Parse("pre2_ms_grav.mdx", bGrav.Build()), seed: 2)
+            {
+                UnitScale = 0.65f,
+                Scale = 2f,
+            };
+            gravInst.Step(0.01f); // Spawn both particles at origin
+            gravInst.Step(0.50f); // Drop under g=100 * worldScaleZ(3 * 2 * 0.65 = 3.9) -> Z = -97.5
+            vCount = 0; draws.Clear();
+            gravInst.Fill(in cam, 1f, ref verts, ref vCount, draws);
+            Assert.AreEqual(12, vCount);
+            float msCenterZ = (verts[0].Position.Z + verts[4].Position.Z) * 0.5f;
+            float wsCenterZ = (verts[6].Position.Z + verts[10].Position.Z) * 0.5f;
+            Assert.AreEqual(-97.5f, msCenterZ, 1e-2f);
+            Assert.AreEqual(wsCenterZ, msCenterZ, 1e-2f);
         }
     }
 }

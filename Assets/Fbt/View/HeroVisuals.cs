@@ -69,6 +69,7 @@ namespace Fbt.View
                 AbilityVisual.IkkiFHandEffect,
                 AbilityVisual.IkkiFBlinkRingEffect,
                 AbilityVisual.IkkiFFSwordEffect,
+                AbilityVisual.IkkiFFLaunchWaveEffect,
                 AbilityVisual.IkkiFFBeamFlashEffect,
                 AbilityVisual.IkkiFFBeamCoreEffect,
                 AbilityVisual.IkkiFFHitSlashEffect,
@@ -248,6 +249,7 @@ namespace Fbt.View
                 AbilityVisual.VespaFStrikeMdx,
                 AbilityVisual.VespaSpearLightningMdx,
                 AbilityVisual.VespaHwandoSlashWaveMdx,
+                AbilityVisual.VespaHwandoDSpinMdx,
                 AbilityVisual.VespaHexShieldMdx,
             },
         };

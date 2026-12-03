@@ -74,6 +74,7 @@ namespace Fbt.Core
                         return true;
                     }
                     if (unit.Kind == UnitKind.Hero && order.TargetUnitId >= 0
+                        && !unit.IsDisarmed
                         && GetUnit(order.TargetUnitId) is Unit attackTarget
                         && IsValidAttackTarget(unit, attackTarget))
                         return IssueAttackTarget(unit, attackTarget, allowCancel);
@@ -391,11 +392,17 @@ namespace Fbt.Core
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
             unit.ClearPendingCast();
-            unit.MoveTarget = null;
-            // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
-            // unfinished move turn going, an engine side effect the addon itself works around for book W.
-            unit.FacingGoal = unit.Facing;
+            if (!ability.PreservesMoveOnCast)
+            {
+                unit.MoveTarget = null;
+                // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
+                // unfinished move turn going, an engine side effect the addon itself works around for book W.
+                unit.FacingGoal = unit.Facing;
+            }
             RecordCastStart(unit, unit.abilities.IndexOf(ability));
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] != ability)
+                    unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
             unit.CastTarget = target;
             float castTime = ability.CastTimeFor(unit);
             // Register before reactions so a counter can interrupt the new cast.

@@ -517,21 +517,12 @@ namespace Fbt.View
                     }
                     case LiShuwenShredModifier shred when shred.Stacks > 0:
                     {
-                        float statLoss = shred.TotalStatReduction;
-                        float mrLossPct = shred.TotalMagicResistReduction * 100f;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "li-shuwen-shred",
-                            Kind = HudBuffKind.Debuff,
-                            Glyph = "ИСТОЩ",
-                            Badge = $"×{shred.Stacks}",
-                            Remaining = shred.Remaining,
-                            Fraction = shred.TotalDuration > 0.001f ? Mathf.Clamp01(shred.Remaining / shred.TotalDuration) : -1f,
-                            Title = "Истощение ци",
-                            Description = includeTooltipText
-                                ? $"Пассивка Ли Шувэня (D): -{statLoss:0.##} ко всем характеристикам и -{mrLossPct:0.#}% маг. защиты ({shred.Stacks} стак.)."
-                                : null,
-                        });
+                        AddLiShuwenShredBuff(results, shred, includeTooltipText);
+                        break;
+                    }
+                    case LiShuwenTStanceModifier stance:
+                    {
+                        AddLiShuwenTStanceBuff(results, stance, includeTooltipText);
                         break;
                     }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:

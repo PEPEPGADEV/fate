@@ -29,9 +29,20 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   Per-draw offsets live in `VfxPlayer.DrawCall`. Never bind a hero model to CP0 on world-origin timed effects (`targetId == -1`).
 - VMDL bone attachments (`VmdlModelImporter`) use FBX bone space (`-X` forward, `+Y` left, `+Z` up): pass
   `boneAttachment: true` / `VfxPlayer.ToBoneAttachmentControlPoint` (`VfxPlayer.Effect.AttachmentIsBone = true`).
-- WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, `VfxPlayer.Wc3UnitScale`): KGAC is BGR while GEOA/PRE2/RIBB are RGB;
-  TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; origin timed effects play full `VfxPlayer.Effect.Stop` Death;
-  `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (tail-edge-only `0.85..1.0` fade on additive modes,
+- WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, `VfxPlayer.Wc3UnitScale`; never invent WC3 rules — use `mdx-m3-viewer`
+  as primary MDX/particle spec, cross-check Warsmash for `War3.exe` game behavior, and mind known upstream bugs in
+  `docs/VFX_RUNTIME.md`, plus `war3map.j` for staging):
+  KGAC is BGR while GEOA/PRE2/RIBB are RGB;
+  TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; PRE2 HEAD quad size scales only by
+  `MdxInstance.UnitScale` (`VfxPlayer.Effect.SetUniformScale` for pure-particle resize), never `MdxInstance.Scale`/KGSC,
+  PRE2 TAIL width uses spawn-time X-axis world scale (`nodeScale.X * MdxInstance.Scale * MdxInstance.UnitScale`) with
+  unnormalized camera cross-product foreshortening, Both-mode PRE2 renders coupled head + tail quads from one particle,
+  non-LineEmitter Latitude uses WC3 2D gimbal `Ry * Rx` cone sampling, model-space PRE2 integrates unscaled local
+  gravity (transformed once via `emitterMat`), and `Wc3DrawCommand.CompareSortOrder` matches `mdx-m3-viewer`
+  `setupgroups.ts` (opaque first, then `Wc3DrawCommand.PriorityPlane`, geosets by `Wc3DrawCommand.FilterMode` before
+  emitters, emitters in authored order);
+  origin timed effects play full `VfxPlayer.Effect.Stop` Death;
+  `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (constant WC3 vertex alpha,
   `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 load + GetPixels32 already preserves DDS top-down row order.
 - 4-phase draw order (`VfxPlayer.Collect.cs`): Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
   `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` imported via `m_hMaterial`) -> Phase 1 non-commutative

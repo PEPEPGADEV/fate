@@ -673,7 +673,7 @@ namespace Fbt.View
                 ShowZenitsuT(e, unit, rollbackEvents, hidden);
                 zenitsuActing |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
                 bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
-                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld);
+                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld, unitSpeed);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 

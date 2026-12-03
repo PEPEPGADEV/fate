@@ -445,6 +445,10 @@ namespace Fbt.View
                 case LiShuwenF:
                     node.Tags.Add(new CodexTag("Талант: Совершенство ци", CodexTagKind.Upgrade));
                     break;
+                case LiShuwenT lt:
+                    node.Tags.Add(new CodexTag("Неудержимая походка", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{lt.BurstTicks} тика · пробивает LVL ≤ {lt.EffectiveCombatLevel(unit)}", CodexTagKind.Synergy));
+                    break;
                 case VespaCombo:
                     node.RequiresRelic = true;
                     node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));

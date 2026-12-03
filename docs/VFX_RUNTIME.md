@@ -134,7 +134,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   scene color per camera via `VfxPlayer.CameraWantsSceneColor` (gated by `VfxPlayer.WantsSceneColor`).
   `Assets/Fbt/View/Vfx/ParticleSpritecard.shader` (`Fbt/ParticleSpritecard`) ports
   `particle_spritecard` using 4× anisotropic samplers with mip LOD clamped to ≤ 2 on sprite-sheet
-  layers only (`Assets/Fbt/View/Vfx/Wc3Mdx.shader` uses 16× aniso).
+  layers only (`Assets/Fbt/View/Vfx/Wc3Mdx.shader` also uses 4× aniso with mip LOD ≤ 2).
 - **Lights & Sounds (`VfxLightPlayer`, `VfxSoundPlayer`)**: `VfxLightPlayer` collects
   `RenderDeferredLight` instances and drives a pool of up to 24 shadowless URP Forward+ Point/Spot
   `Light`s sorted by range × intensity. `VfxSoundPlayer` collects `RenderSound` slots onto a pool
@@ -160,6 +160,45 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 
 ## Warcraft 3 Classic MDX (`Assets/Fbt/Vfx/Wc3`, `Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`)
 
+- **Reference Sources (never invent WC3 MDX or shader rules — verify against source)**:
+  1. **Unpacked WC3 map & CASC data** (`$env:FBT_WC3_MAP` and `$env:FBT_WC3_CASC` in `AGENTS.local.md`):
+     `war3map.j` JASS triggers (exact `.mdx` paths, attachment points, dummy-unit scaling via
+     set-unit-scale / animation / time-scale calls, height & forward offsets), `war3map.w3u` /
+     `war3map.w3a` object data, custom map `.mdx`/`.blp` files under `war3mapImported`, and stock
+     WC3 Classic SD assets inside `war3.w3mod`.
+  2. **mdx-m3-viewer (GhostWolf's TypeScript MDX v800 parser & WebGL viewer — primary MDX/particle spec)** —
+     https://github.com/flowtsohg/mdx-m3-viewer (`src/parsers/mdlx/` and `src/viewer/handlers/mdx/`):
+     generally more accurate and up-to-date than Warsmash on MDX format chunks, nodes, and particles
+     (Warsmash's MDX viewer is a Java port of an older 2019–2020 snapshot that missed later GhostWolf fixes):
+     `skeletalnode.ts` / `node.ts` (pivot-origin hierarchy, dont-inherit flags, billboarded local rotation &
+     axis-locked billboarding), `particle2.ts` (fractional speed `variation`: `speed * (1 +- variation)`),
+     `particles.vert.ts` (`getCell` returns `start` when `start == end > 0`), `particles.frag.ts`
+     (modulate `< 0.02` & alpha-key `< 0.75` discards), `filtermode.ts`, `setupgroups.ts` (commit `934be23`:
+     opaque-first, then `Wc3DrawCommand.PriorityPlane`, with translucent geosets sorted by
+     `Wc3DrawCommand.FilterMode` before emitters and emitters preserving authored order), `geosetanimation.ts`
+     (static RGB vs KGAC BGR), and `textureanimation.ts` (`(0.5, 0.5)` UV pivot).
+     **Known `mdx-m3-viewer` bugs to ignore**: `particleemitter2object.ts` swaps static `width`/`length`
+     against KP2N/KP2W tracks; `particle2.ts` adds a `+pi/8` hack to XYQuad facing; `geometryemitterfuncs.ts`
+     doubles emission rate (`2x`) without dividing alpha.
+  3. **WarsmashModEngine (Retera's reverse-engineered `War3.exe` 1.22+/1.26 SD engine — cross-check for game behavior)** —
+     https://github.com/Retera/WarsmashModEngine (`core/src/com/etheller/warsmash/viewer5/handlers/mdx/`):
+     cross-check here whenever `War3.exe` runtime staging/rendering differs from `mdx-m3-viewer`, specifically
+     `ParticleEmitter2Object.java` (correct KP2N/`length` → X and KP2W/`width` → Y pairing),
+     `WarsmashConstants.java` (`1.5x` High particle detail factor with `1/1.5` alpha scaling; FBT keeps `1.0x` Medium),
+     `SkeletalNode.java` (origin of the `MdxNodeFlags.BillboardedLockX` `scale.z *= -1` rule), `MdxShaders.java`
+     (HEAD quad ignores `a_p2[0]` world scale; TAIL width uses unnormalized
+     `cross(u_cameraZ, normalize(a_p1 - a_p0)) * scale * a_p2[0]` foreshortening; pure `texel * v_color` output),
+     and `Particle2.java` (spawn-time `node.worldScale` capture and 2D gimbal `Rz(pi/2) * Ry(a) * Rx(b)` latitude cone).
+     **Known Warsmash bugs to ignore**: `SetupGroups.java` (forked before `mdx-m3-viewer` `934be23`) omits
+     filter-mode sorting among translucent geosets; `Particle2.java` adds `variation` additively (`speed +- variation`),
+     `MdxShaders.java` `getCell` returns `0.0` when `start == end > 0` and flips XYQuad normal downward / mirrors U,
+     `SkeletalNode.java` drops `localRotation` on billboarded nodes and omits dont-inherit translation/rotation,
+     and `fsParticles` omits PRE2 modulate/alpha-key discards.
+  4. **Bugs shared by BOTH `mdx-m3-viewer` and Warsmash (our runtime is closer to `War3.exe`)**:
+     both spawn two independent random particles in PRE2 both-mode instead of one coupled head+tail particle;
+     both apply ribbon gravity along Y (`g * dt^2`) instead of velocity-integrated Z; both compute flipbook
+     `spriteCount = end - start` (skipping the inclusive `end` cell). Do not replace `Assets/Fbt/Vfx/Wc3`
+     with a raw port of either upstream viewer.
 - **Import (`Fbt/VFX/Import WC3 Effects` & `Fbt/VFX/Reimport WC3 Effects (Overwrite All)`)**:
   `Wc3MdxImporter` (`Wc3MdxImporter.RunImport`) discovers `.mdx` paths declared on `AbilityVisual`
   and `UnitViews` (plus seeded paths and standalone `Wc3MdxImporter.SeedTextures`), preserves
@@ -174,28 +213,39 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   space (`100 u = 1 m`, Z up, X forward). Evaluates sequence-scoped keyframes with strict
   `[StartFrame, EndFrame]` isolation, forced step (DontInterp) evaluation on emitter visibility
   tracks (KP2V, KRVS), stable duplicate-frame ordering, hemisphere-aligned SQUAD quaternions,
-  global sequences, birth → stand → death transitions (`MdxInstance.EndCap`), pivot-origin node
-  hierarchies (`DontInherit*` with `0x2` scaling vs `0x4` rotation, child-pivot orbit, and
-  negative-scale decomposition), billboarded and axis-locked nodes (including WC3 X-locked
-  `scale.Z *= -1` + `+Y → negCamForward`; cached camera basis feeds `MdxInstance.Step` emission),
-  multi-bone geoset skinning with inverse-transpose normals and handedness-aware triangle winding,
-  geoset-anim alpha (static fallback) and RGB / KGAC BGR color, texture-anim UV transforms
-  (`Translation → Rotation → Scale` around `(0.5, 0.5)`), 3-segment particle emitters
-  (head/tail/both, camera-billboarded tails, spawn-locked xy-quad heads, model-space, squirt bursts,
-  flipbooks), and unified `Wc3RibbonStrip.cs` age-mapped ribbon trails (shared by `MdxInstance` and
-  `Wc3RibbonTrail`) with constant WC3 vertex alpha, sliding tail cutoff, live-head commit,
+  global sequences (including `GLBS = [0]` static keys past `0` ms), birth → stand → death
+  transitions (`MdxInstance.EndCap`), pivot-origin node hierarchies (`DontInherit*` with `0x2`
+  scaling vs `0x4` rotation, child-pivot orbit, and exact signed-scale + pure `SO(3)` rotation
+  tracking), billboarded and axis-locked nodes (including WC3 X-locked `scale.Z *= -1` +
+  `+Y → negCamForward`; `MdxInstance.SetCamera` seeds frame-0 camera basis for `MdxInstance.Step`
+  emission), multi-bone geoset skinning with inverse-transpose normals and unconditional reflected
+  `(i0, i2, i1)` triangle winding, geoset-anim alpha (static fallback) and RGB / KGAC BGR color,
+  texture-anim UV transforms (`Translation → Rotation → Scale` around `(0.5, 0.5)`), 3-segment
+  particle emitters (coupled head + tail quads on one particle for Both mode, WC3 2D gimbal `Ry * Rx`
+  cone sampling without pole clumping, camera-billboarded tails using unnormalized camera-forward
+  cross-product foreshortening and spawn-time X-axis world scale (`nodeScale.X * MdxInstance.Scale * MdxInstance.UnitScale`)
+  with Z-axis world gravity scaling (unscaled local gravity under `MdxNodeFlags.ModelSpace` so `emitterMat` applies scale once),
+  top-edge-aligned xy-quad and billboard heads
+  scaled strictly by `MdxInstance.UnitScale` independent of `MdxInstance.Scale` / bone scale per
+  `War3.exe`, model-space, squirt bursts, flipbooks), and unified `Wc3RibbonStrip.cs`
+  age-mapped ribbon trails (shared by `MdxInstance` and `Wc3RibbonTrail`) with constant WC3 vertex
+  alpha, animated ribbon-alpha emission gating, sliding tail cutoff, live-head commit,
   teleport/blink strip breaks (`MdxInstance.BreakRibbons`), stationary pause anchors, and stationary
   gravity emission.
 - **View (`VfxLibrary.Mdx`, `VfxPlayer.Wc3.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`)**:
-  `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s scaled by
-  `VfxPlayer.Wc3UnitScale` (`0.65f`), steps them on the worker pool, streams `Wc3Vertex` triangles
-  into `VfxPlayer.CameraBatch.Wc3Buffer`, and issues procedural draws in `VfxRenderFeature` sorted
-  by `Wc3DrawCommand.CompareSortOrder` (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit
-  cutout with `ZWrite = 1` first, then translucent geoset layers ordered by `(PriorityPlane,
-  FilterMode)` before `Wc3DrawCommand.IsEmitter` draws) using faithful `tex.rgb * color.rgb` Linear
-  blending and `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. `Wc3RibbonTrail`
-  and `VfxPlayer.CreateBladeRibbon` drive live model-attached WC3 weapon ribbons (such as Ikki's
-  `htyh2222.mdx` RibbonBlur1 sword trail) in Phase 2 through the same pass.
+  `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s with
+  `MdxInstance.UnitScale` set to `VfxPlayer.Wc3UnitScale` (`0.65f`; `VfxPlayer.Effect.SetUniformScale`
+  when uniformly resizing pure-particle effects), seeds initial camera orientation via `MdxInstance.SetCamera`,
+  steps them on the worker pool, streams `Wc3Vertex` triangles into `VfxPlayer.CameraBatch.Wc3Buffer`,
+  and issues procedural draws in `VfxRenderFeature` sorted by `Wc3DrawCommand.CompareSortOrder`
+  (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit cutout with `ZWrite = 1` first, then
+  `Wc3DrawCommand.PriorityPlane`, with translucent geoset layers sorted by `Wc3DrawCommand.FilterMode`
+  before emitters and emitters preserving authored order per `mdx-m3-viewer` `setupgroups.ts`) using pure `tex.rgb * color.rgb` Linear blending
+  (mip LOD clamped `<= 2.0` so flipbooks and sparse `A = 0` grain sheets never smear into solid fog at high mips,
+  plus `< 0.02` texture alpha discard on `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x`) and
+  `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. `Wc3RibbonTrail` and
+  `VfxPlayer.CreateBladeRibbon` drive live model-attached WC3 weapon ribbons (such as Ikki's `htyh2222.mdx`
+  RibbonBlur1 sword trail) in Phase 2 through the same pass.
 
 ## Known Limits
 

@@ -279,7 +279,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(File.Exists(bytesPath), bytesPath);
                 var def = MdxDefinition.Parse(path, File.ReadAllBytes(bytesPath));
                 Assert.IsEmpty(def.UnsupportedChunks, path);
-                var inst = new MdxInstance(def, 1) { Scale = scale * 0.65f };
+                var inst = new MdxInstance(def, 1) { UnitScale = 0.65f, Scale = scale };
                 inst.Step(0.2f);
                 int vCount = 0; draws.Clear();
                 inst.Fill(in cam, 1f, ref verts, ref vCount, draws);
@@ -300,7 +300,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(File.Exists(bytesPath), bytesPath);
                 var def = MdxDefinition.Parse(path, File.ReadAllBytes(bytesPath));
                 Assert.IsEmpty(def.UnsupportedChunks, path);
-                var inst = new MdxInstance(def, 1) { Scale = scale * 0.65f };
+                var inst = new MdxInstance(def, 1) { UnitScale = 0.65f, Scale = scale };
                 for (int i = 0; i < 10; i++) inst.Step(Simulation.TickDt);
                 int vCount = 0; draws.Clear();
                 inst.Fill(in cam, 1f, ref verts, ref vCount, draws);

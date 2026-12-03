@@ -28,7 +28,8 @@ namespace Fbt.Core.Tests
             int objectId, int parentId, string name, uint flags,
             (int frame, Vector3 val)[] transKeys = null,
             (int frame, Quaternion val)[] rotKeys = null,
-            (int frame, Vector3 val)[] scaleKeys = null)
+            (int frame, Vector3 val)[] scaleKeys = null,
+            int rotGlobalSeqId = -1)
         {
             using var n = new MemoryStream();
             WriteFixedStr(n, name, 80); WriteInt(n, objectId); WriteInt(n, parentId); WriteInt(n, (int)flags);
@@ -39,7 +40,7 @@ namespace Fbt.Core.Tests
             }
             if (rotKeys != null)
             {
-                WriteAscii(n, "KGRT"); WriteInt(n, rotKeys.Length); WriteInt(n, 1); WriteInt(n, -1);
+                WriteAscii(n, "KGRT"); WriteInt(n, rotKeys.Length); WriteInt(n, 1); WriteInt(n, rotGlobalSeqId);
                 foreach (var k in rotKeys) { WriteInt(n, k.frame); WriteFloat(n, k.val.X); WriteFloat(n, k.val.Y); WriteFloat(n, k.val.Z); WriteFloat(n, k.val.W); }
             }
             if (scaleKeys != null)
@@ -80,11 +81,11 @@ namespace Fbt.Core.Tests
             float speed, float time, int rows, int cols, (byte a0, byte a1, byte a2) alphas,
             (float s0, float s1, float s2) scales, (int s, int e, int r) lifeUvAnim,
             (int frame, float val)[] rateKeys, int rateGlobalSeqId = -1, int headOrTail = 0, float tailLength = 1f,
-            (int frame, float val)[] visKeys = null, int visLineType = 0, float emissionRate = 0f)
+            (int frame, float val)[] visKeys = null, int visLineType = 0, float emissionRate = 0f, float gravity = 0f)
         {
             using var e = new MemoryStream();
             WriteNode(e, objectId, parentId, "pre2", flags, null, 1, null);
-            WriteFloat(e, speed); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, 0f);
+            WriteFloat(e, speed); WriteFloat(e, 0f); WriteFloat(e, 0f); WriteFloat(e, gravity);
             WriteFloat(e, lifeSpan); WriteFloat(e, emissionRate); WriteFloat(e, 0f); WriteFloat(e, 0f);
             WriteInt(e, filterMode); WriteInt(e, rows); WriteInt(e, cols); WriteInt(e, headOrTail);
             WriteFloat(e, tailLength); WriteFloat(e, time);

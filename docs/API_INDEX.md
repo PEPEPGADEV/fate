@@ -27,6 +27,7 @@ virtual bool IsPassive { get; }
 bool IsReady { get; }
 protected virtual float MinCastTime { get; }
 internal virtual bool NotifiesReactionOnComplete { get; }
+internal virtual bool PreservesMoveOnCast { get; }
 virtual float RangeHint { get; }
 virtual bool RequiresUnitTarget { get; }
 internal virtual bool TicksCooldownWhileDead { get; }
@@ -98,6 +99,7 @@ internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget)
 protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
 internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
 internal virtual void OnOwnerKilled(Simulation sim, Unit caster)
+internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other)
 internal virtual void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
 internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
 protected internal virtual void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
@@ -482,7 +484,7 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue
 ```
 
 ### Simulation
@@ -847,6 +849,7 @@ const string IkkiFFBeamFlashEffect = "war3mapimported/zhanji-blue-shu.mdx"
 const string IkkiFFHitBloodEffect = "war3mapimported/bloodex2.mdx"
 const string IkkiFFHitBurstEffect = "war3mapimported/kuriyamaq.mdx"
 const string IkkiFFHitSlashEffect = "war3mapimported/qqqqq.mdx"
+const string IkkiFFLaunchWaveEffect = "war3mapimported/chongfeng2.mdx"
 const string IkkiFFSwordEffect = "particles/main/heroes/ikki/ikki_f/ikki_f_pin_rays.vpcf"
 const string IkkiFHandEffect = "abilities/weapons/avengermissile/avengermissile.mdx"
 const string IkkiTCastRingEffect = "war3mapimported/sprint_cast_base.mdx"
@@ -1211,6 +1214,7 @@ void SetControlPoint(int index, Vector3 position, Quaternion rotation)
 void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInstance = null)
 void SetSequence(int index)
 void SetTint(Color color)
+void SetUniformScale(float value)
 void Stop()
 ```
 
@@ -1256,10 +1260,12 @@ int RibbonEmitterCount { get; }
 string ActiveSequenceName { get; }
 int LiveParticleCount { get; }
 float Scale { get; set; }
+float UnitScale { get; set; }
 void BreakRibbons()
 void EndCap()
 void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
 void Reset(int seed)
+void SetCamera(in RenderView camera)
 void SetPosition(Vector3 sourcePosition)
 void SetPositionDeferred(Vector3 sourcePosition)
 void SetSequence(int sequenceIndex)

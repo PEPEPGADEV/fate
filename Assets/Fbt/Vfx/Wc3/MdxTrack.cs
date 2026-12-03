@@ -31,7 +31,8 @@ namespace Fbt.Vfx
             int fromFrame,
             int toFrame,
             out MdxKey<T> left,
-            out MdxKey<T> right)
+            out MdxKey<T> right,
+            bool isGlobal = false)
         {
             left = default;
             right = default;
@@ -39,6 +40,11 @@ namespace Fbt.Vfx
             var keys = track.Keys;
             int n = keys.Length;
             if (n == 0 || fromFrame > toFrame) return false;
+            if (isGlobal && keys[0].Frame > toFrame)
+            {
+                left = right = keys[0];
+                return true;
+            }
             if (keys[0].Frame > toFrame || keys[n - 1].Frame < fromFrame) return false;
 
             // Upper bound: first index where keys[first].Frame > evalFrame.
@@ -87,7 +93,8 @@ namespace Fbt.Vfx
             float[] globalSeqFrames,
             out float evalFrame,
             out int fromFrame,
-            out int toFrame)
+            out int toFrame,
+            out bool isGlobal)
         {
             if (track != null && (uint)track.GlobalSeqId < (uint)globalSeqDurations.Count)
             {
@@ -95,8 +102,10 @@ namespace Fbt.Vfx
                 evalFrame = globalSeqFrames != null && gid < globalSeqFrames.Length ? globalSeqFrames[gid] : 0f;
                 fromFrame = 0;
                 toFrame = globalSeqDurations[gid];
+                isGlobal = true;
                 return true;
             }
+            isGlobal = false;
             if ((uint)activeSeqIndex < (uint)sequences.Count)
             {
                 var seq = sequences[activeSeqIndex];
@@ -123,15 +132,15 @@ namespace Fbt.Vfx
             result = 0;
             if (track == null) return false;
             if (!ResolveRange(track, activeSeqIndex, activeFrame, sequences, globalSeqDurations, globalSeqFrames,
-                out float frame, out int from, out int to))
+                out float frame, out int from, out int to, out bool isGlobal))
                 return false;
-            return TryEvalIntAt(track, frame, from, to, out result);
+            return TryEvalIntAt(track, frame, from, to, out result, isGlobal);
         }
 
-        public static bool TryEvalIntAt(MdxTrack<int> track, float frame, int from, int to, out int result)
+        public static bool TryEvalIntAt(MdxTrack<int> track, float frame, int from, int to, out int result, bool isGlobal = false)
         {
             result = 0;
-            if (!TryFindSpan(track, frame, from, to, out var left, out _)) return false;
+            if (!TryFindSpan(track, frame, from, to, out var left, out _, isGlobal)) return false;
             result = left.Value;
             return true;
         }
@@ -148,15 +157,15 @@ namespace Fbt.Vfx
             result = 0f;
             if (track == null) return false;
             if (!ResolveRange(track, activeSeqIndex, activeFrame, sequences, globalSeqDurations, globalSeqFrames,
-                out float frame, out int from, out int to))
+                out float frame, out int from, out int to, out bool isGlobal))
                 return false;
-            return TryEvalFloatAt(track, frame, from, to, out result);
+            return TryEvalFloatAt(track, frame, from, to, out result, isGlobal);
         }
 
-        public static bool TryEvalFloatAt(MdxTrack<float> track, float frame, int from, int to, out float result)
+        public static bool TryEvalFloatAt(MdxTrack<float> track, float frame, int from, int to, out float result, bool isGlobal = false)
         {
             result = 0f;
-            if (!TryFindSpan(track, frame, from, to, out var left, out var right)) return false;
+            if (!TryFindSpan(track, frame, from, to, out var left, out var right, isGlobal)) return false;
             if (left.Frame == right.Frame || track.LineType == MdxLineType.DontInterp)
             {
                 result = left.Value;
@@ -184,15 +193,15 @@ namespace Fbt.Vfx
             result = Vector3.Zero;
             if (track == null) return false;
             if (!ResolveRange(track, activeSeqIndex, activeFrame, sequences, globalSeqDurations, globalSeqFrames,
-                out float frame, out int from, out int to))
+                out float frame, out int from, out int to, out bool isGlobal))
                 return false;
-            return TryEvalVector3At(track, frame, from, to, out result);
+            return TryEvalVector3At(track, frame, from, to, out result, isGlobal);
         }
 
-        public static bool TryEvalVector3At(MdxTrack<Vector3> track, float frame, int from, int to, out Vector3 result)
+        public static bool TryEvalVector3At(MdxTrack<Vector3> track, float frame, int from, int to, out Vector3 result, bool isGlobal = false)
         {
             result = Vector3.Zero;
-            if (!TryFindSpan(track, frame, from, to, out var left, out var right)) return false;
+            if (!TryFindSpan(track, frame, from, to, out var left, out var right, isGlobal)) return false;
             if (left.Frame == right.Frame || track.LineType == MdxLineType.DontInterp)
             {
                 result = left.Value;
@@ -220,15 +229,15 @@ namespace Fbt.Vfx
             result = Quaternion.Identity;
             if (track == null) return false;
             if (!ResolveRange(track, activeSeqIndex, activeFrame, sequences, globalSeqDurations, globalSeqFrames,
-                out float frame, out int from, out int to))
+                out float frame, out int from, out int to, out bool isGlobal))
                 return false;
-            return TryEvalQuaternionAt(track, frame, from, to, out result);
+            return TryEvalQuaternionAt(track, frame, from, to, out result, isGlobal);
         }
 
-        public static bool TryEvalQuaternionAt(MdxTrack<Quaternion> track, float frame, int from, int to, out Quaternion result)
+        public static bool TryEvalQuaternionAt(MdxTrack<Quaternion> track, float frame, int from, int to, out Quaternion result, bool isGlobal = false)
         {
             result = Quaternion.Identity;
-            if (!TryFindSpan(track, frame, from, to, out var left, out var right)) return false;
+            if (!TryFindSpan(track, frame, from, to, out var left, out var right, isGlobal)) return false;
             if (left.Frame == right.Frame || track.LineType == MdxLineType.DontInterp)
             {
                 result = NormalizeOrIdentity(left.Value);
