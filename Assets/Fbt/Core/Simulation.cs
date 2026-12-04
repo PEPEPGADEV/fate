@@ -782,11 +782,9 @@ namespace Fbt.Core
             SyncTimeScales();
             if (IsRoundHero(unit))
             {
-                unit.Deaths = (ushort)Math.Min(ushort.MaxValue, unit.Deaths + 1);
                 var rawKiller = GetUnit(unit.LastDamageSourceHeroId);
                 var killer = rawKiller != null && IsRoundHero(rawKiller) && rawKiller.Team != unit.Team ? rawKiller : null;
-                if (killer != null)
-                    killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
+                RecordHeroKillStats(unit, killer);
                 EmitEvent(unit.Id, SimEventKind.HeroKilled, killer != null ? unit.LastDamageAbilityCode : -1,
                     secondaryId: killer != null ? killer.Id : -1);
                 unit.LastDamageSourceHeroId = -1;

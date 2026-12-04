@@ -192,6 +192,16 @@ namespace Fbt.View
                 Core.LiShuwenF _ => LiShuwenF,
                 Core.LiShuwenT _ => LiShuwenT,
                 Core.LiShuwenCombo _ => LiShuwenCombo,
+                Core.LeiHengQ _ => LeiHengQ,
+                Core.LeiHengQRecast _ => LeiHengQRecast,
+                Core.LeiHengW _ => LeiHengW,
+                Core.LeiHengWEvade _ => LeiHengWEvade,
+                Core.LeiHengD _ => LeiHengD,
+                Core.LeiHengE _ => LeiHengE,
+                Core.LeiHengR _ => LeiHengR,
+                Core.LeiHengF _ => LeiHengF,
+                Core.LeiHengBlastVault _ => LeiHengBlastVault,
+                Core.LeiHengCombo _ => LeiHengCombo,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,
@@ -233,6 +243,8 @@ namespace Fbt.View
                 return VespaFMaximizeSpeed;
             if (ability is Core.VespaE && VespaTalents.HasHwando(caster))
                 return VespaEHwando;
+            if (ability is Core.LeiHengD lhd && lhd.LoadedKind == LeiHengAmmoKind.Savage && lhd.Ammo > 0)
+                return LeiHengDSavage;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

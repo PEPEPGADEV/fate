@@ -1,0 +1,258 @@
+{
+  "primaryMeshSource": "lei_heng.fbx",
+  "scale": 96.0,
+  "materials": [
+    {
+      "from": "Face",
+      "texture": "Faceheng.png",
+      "twoSided": false,
+      "alphaClip": false
+    },
+    {
+      "from": "Neck",
+      "texture": "leiheng_neck.png",
+      "twoSided": false,
+      "alphaClip": false
+    },
+    {
+      "from": "biaoq",
+      "texture": "bq.png",
+      "twoSided": false,
+      "alphaClip": true
+    },
+    {
+      "from": "Cigar",
+      "texture": "leiheng_cigar.png",
+      "twoSided": false,
+      "alphaClip": false
+    },
+    {
+      "from": "Faust Main",
+      "texture": "UpdatedHengler.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "material_atlas_11361_1",
+      "texture": "Atlas_11361.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_main",
+      "texture": "main_tex.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Hair",
+      "texture": "leiheng_hair.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "RedCloth",
+      "texture": "Theshirt.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "lei_heng.fbx",
+      "startFrame": 0,
+      "endFrame": 299,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "wield_idle",
+      "source": "lei_heng.fbx",
+      "startFrame": 311,
+      "endFrame": 400,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "lei_heng.fbx",
+      "startFrame": 412,
+      "endFrame": 447,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "run",
+      "source": "lei_heng.fbx",
+      "startFrame": 459,
+      "endFrame": 476,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "guard",
+      "source": "lei_heng.fbx",
+      "startFrame": 488,
+      "endFrame": 525,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "evade",
+      "source": "lei_heng.fbx",
+      "startFrame": 537,
+      "endFrame": 570,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "hurt",
+      "source": "lei_heng.fbx",
+      "startFrame": 582,
+      "endFrame": 607,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "reload",
+      "source": "lei_heng.fbx",
+      "startFrame": 619,
+      "endFrame": 672,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_1",
+      "source": "lei_heng.fbx",
+      "startFrame": 684,
+      "endFrame": 739,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_2",
+      "source": "lei_heng.fbx",
+      "startFrame": 751,
+      "endFrame": 824,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_3",
+      "source": "lei_heng.fbx",
+      "startFrame": 836,
+      "endFrame": 1075,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "lei_heng.fbx",
+      "startFrame": 1087,
+      "endFrame": 1146,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "tanglecleaver",
+      "source": "lei_heng.fbx",
+      "startFrame": 1158,
+      "endFrame": 1213,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "lei_heng.fbx",
+      "startFrame": 1225,
+      "endFrame": 1254,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_2",
+      "source": "lei_heng.fbx",
+      "startFrame": 1266,
+      "endFrame": 1293,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_1_q1",
+      "source": "lei_heng.fbx",
+      "startFrame": 684,
+      "endFrame": 711,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_1_q2",
+      "source": "lei_heng.fbx",
+      "startFrame": 710,
+      "endFrame": 739,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_one",
+      "source": "lei_heng.fbx",
+      "startFrame": 692,
+      "endFrame": 706,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12,
+      "bodygroups": []
+    }
+  ]
+}

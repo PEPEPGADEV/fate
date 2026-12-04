@@ -524,6 +524,19 @@ namespace Fbt.View
                 if (vv.HarpoonLightningFx != null) { if (destroyHarpoonFx) vv.HarpoonLightningFx.Destroy(); else vv.HarpoonLightningFx.Stop(); vv.HarpoonLightningFx = null; }
             }
 
+            bool harpoonProjParried = activeProj != null
+                && activeProj.Id == vv.SeenHarpoonProjId
+                && vv.SeenHarpoonProjSenderId >= 0
+                && activeProj.SenderId != vv.SeenHarpoonProjSenderId;
+            vv.SeenHarpoonProjId = activeProj?.Id ?? -1;
+            vv.SeenHarpoonProjSenderId = activeProj?.SenderId ?? -1;
+            if (harpoonProjParried)
+            {
+                vv.HarpoonOutlineFx?.BreakRibbons();
+                vv.HarpoonTrailFx?.BreakRibbons();
+                vv.HarpoonLightningFx?.BreakRibbons();
+            }
+
             var flyFwd = flatRot * Vector3.forward;
             // gae_bolg_proj_outline has m_bDisableZBuffering=true and spans [-2.5m..+3.0m] around CP3:
             // offset CP3 -3.15m behind worldPos so lightning trails off the shaft/pommel without obscuring the 3D spearhead.
@@ -541,7 +554,7 @@ namespace Fbt.View
                 trailPos, flatRot, destroyOnEnd: destroyHarpoonFx);
             if (vv.HarpoonTrailFx != null && vv.HarpoonTrailFx.IsAlive)
             {
-                if (spawnedTrail) vv.HarpoonTrailOrigin = trailPos;
+                if (spawnedTrail || harpoonProjParried) vv.HarpoonTrailOrigin = trailPos;
                 vv.HarpoonTrailFx.SetControlPoint(0, vv.HarpoonTrailOrigin, flatRot);
                 vv.HarpoonTrailFx.SetControlPoint(1, trailPos + flyFwd * 8f, flatRot);
                 vv.HarpoonTrailFx.SetControlPoint(3, trailPos, flatRot);

@@ -6,6 +6,8 @@ namespace Fbt.View
 {
     public sealed partial class HeroPanel
     {
+        VisualElement portraitFallback, comboFallback;
+
         void UpdateSlot(Slot slot, float now)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
@@ -49,6 +51,8 @@ namespace Fbt.View
                     ? new StyleBackground(icon)
                     : new StyleBackground(StyleKeyword.None);
             }
+            if (slot.Fallback != null)
+                slot.Fallback.style.display = icon == null ? DisplayStyle.Flex : DisplayStyle.None;
 
             float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
             float cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
@@ -153,6 +157,10 @@ namespace Fbt.View
                 slot.ShownIcon = look.IconTexture;
                 comboArt.style.backgroundImage = new StyleBackground(look.IconTexture);
             }
+            if (comboFallback != null)
+                comboFallback.style.display = (slot.ShownIcon == null && comboArt?.style.backgroundImage.keyword == StyleKeyword.None)
+                    ? DisplayStyle.Flex
+                    : DisplayStyle.None;
 
             bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview);
             float rem = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
@@ -200,26 +208,27 @@ namespace Fbt.View
             comboSlot = null;
 
             var look = HeroVisual.For(loadout);
+            Texture2D shownPortraitTex;
             if (loadout == Loadouts.WardObserver)
             {
                 heroName.text = "НАБЛЮДАТЕЛЬ";
-                var wardTex = ItemVisual.IconOf(ItemId.WardObserver);
-                portrait.style.backgroundImage = wardTex != null ? new StyleBackground(wardTex) : new StyleBackground(StyleKeyword.None);
+                shownPortraitTex = ItemVisual.IconOf(ItemId.WardObserver);
             }
             else if (loadout == Loadouts.WardSentry)
             {
                 heroName.text = "ЧАСОВОЙ";
-                var wardTex = ItemVisual.IconOf(ItemId.WardSentry);
-                portrait.style.backgroundImage = wardTex != null ? new StyleBackground(wardTex) : new StyleBackground(StyleKeyword.None);
+                shownPortraitTex = ItemVisual.IconOf(ItemId.WardSentry);
             }
             else
             {
                 heroName.text = look.ShortName ?? look.Name;
-                var portraitTex = look.PortraitTexture;
-                portrait.style.backgroundImage = portraitTex != null
-                    ? new StyleBackground(portraitTex)
-                    : new StyleBackground(StyleKeyword.None);
+                shownPortraitTex = look.PortraitTexture;
             }
+            portrait.style.backgroundImage = shownPortraitTex != null
+                ? new StyleBackground(shownPortraitTex)
+                : new StyleBackground(StyleKeyword.None);
+            if (portraitFallback != null)
+                portraitFallback.style.display = shownPortraitTex == null ? DisplayStyle.Flex : DisplayStyle.None;
 
             var topTex = look.TopBannerTexture != null ? look.TopBannerTexture : look.PortraitTexture;
             if (comboArt != null)
@@ -227,6 +236,8 @@ namespace Fbt.View
                 comboArt.style.backgroundImage = topTex != null
                     ? new StyleBackground(topTex)
                     : new StyleBackground(StyleKeyword.None);
+                if (comboFallback != null)
+                    comboFallback.style.display = topTex == null ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             var indexes = Loadouts.Slots(loadout);
@@ -268,7 +279,11 @@ namespace Fbt.View
                 slot.AltPip = new VisualElement { pickingMode = PickingMode.Ignore };
                 slot.AltPip.AddToClassList("alt-pip");
 
+                slot.Fallback = HudStyleEngine.CreateIcon("icon_swords", "empty-slot-emblem");
+                slot.Fallback.style.display = DisplayStyle.None;
+                slot.Image.Add(slot.Fallback);
                 slot.Image.Add(slot.Progress);
+                HudChrome.AttachSocketOverlay(slot.Image);
                 slot.Image.Add(slot.Cooldown);
                 slot.Image.Add(slot.Keycap);
                 slot.Image.Add(slot.ChargeTimer);
@@ -312,6 +327,42 @@ namespace Fbt.View
             bool hasCombo = comboSlot != null;
             if (comboCol != null) comboCol.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
             if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void DecorateHeroChrome(VisualElement root)
+        {
+            if (portrait != null)
+            {
+                portraitFallback = new VisualElement { pickingMode = PickingMode.Ignore };
+                portraitFallback.AddToClassList("portrait-fallback");
+                portraitFallback.style.display = DisplayStyle.None;
+                portraitFallback.Add(new ArcaneCrestElement(alphaScale: 0.90f));
+                portraitFallback.Add(HudStyleEngine.CreateIcon("icon_swords", "empty-portrait-emblem"));
+                portrait.Insert(0, portraitFallback);
+
+                var pScrim = new VisualElement { pickingMode = PickingMode.Ignore };
+                pScrim.AddToClassList("portrait-scrim");
+                pScrim.style.backgroundImage = new StyleBackground(HudSurfaceTextures.PortraitScrim);
+                portrait.Insert(1, pScrim);
+            }
+
+            if (comboArt != null)
+            {
+                comboFallback = HudStyleEngine.CreateIcon("icon_crown", "empty-slot-emblem");
+                comboFallback.style.display = DisplayStyle.None;
+                comboArt.Add(comboFallback);
+            }
+
+            var halo = root.Q("combo-halo");
+            if (halo != null)
+            {
+                halo.style.backgroundImage = new StyleBackground(HudSurfaceTextures.RadialBloom);
+                halo.Add(new ArcaneCrestElement(alphaScale: 1.0f));
+            }
+
+            var sealEmblem = root.Q("master-seal-emblem");
+            if (sealEmblem != null && Resources.Load<Texture2D>("Hud/cmd_seal_1") is Texture2D sealTex)
+                sealEmblem.style.backgroundImage = new StyleBackground(sealTex);
         }
 
         /// <summary>Radial cooldown mask, cast/charge reveal, golden active-window sweep, and sky-blue charge recharge ring.</summary>

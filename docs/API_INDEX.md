@@ -85,6 +85,7 @@ virtual bool IsLocked(Simulation sim, Unit caster)
 virtual bool IsToggleOn(Unit caster)
 bool IsValidTarget(Simulation sim, Unit caster, CastTarget target)
 long MinRecastTicks(float timeScale, bool wtf = false)
+protected internal virtual void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried)
 protected internal virtual bool OnCastAim(Simulation sim, Unit caster, Vector2 point)
 protected internal virtual void OnCastInterrupted(Simulation sim, Unit caster)
 protected internal virtual void OnCastStart(Simulation sim, Unit caster)
@@ -205,8 +206,9 @@ const string GuardCharmKey = "item_guard_charm"
 const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun"
 const string IkkiRelicKey = "item_ikki_relic"
 const string KawarimiKey = "item_kawarimi"
+const string LeiHengRelicKey = "item_lei_heng_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.VespaRelic
+const ItemId MaxItemId = ItemId.LeiHengRelic
 const string PigBrickKey = "item_pig_brick"
 const string PigBrickPointKey = "item_pig_brick_point"
 const string RelicTokenKey = "item_hero_relic"
@@ -239,6 +241,7 @@ static float IkkiRelicBonusAgility { get; }
 static float IkkiRelicDuration { get; }
 static float KawarimiMaxRadius { get; }
 static float KawarimiMinRadius { get; }
+static float LeiHengRelicInnerStrengthMult { get; }
 static byte PigBrickCharges { get; }
 static float PigBrickCooldown { get; }
 static float PigBrickDamage { get; }
@@ -298,6 +301,8 @@ const string Ikki = "ikki"
 const string IkkiHero = "npc_dota_hero_juggernaut_template"
 const string Ilyasviel = "ilyasviel"
 const string Kiritsugu = "kiritsugu"
+const string LeiHeng = "lei_heng"
+const string LeiHengHero = "npc_dota_hero_lei_heng_template"
 const string Len = "len"
 const string LiShuwen = "li_shuwen"
 const string LiShuwenHero = "npc_dota_hero_li_shuwen_template"
@@ -489,6 +494,7 @@ CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, D
 
 ### Simulation
 ```csharp
+const float AssistWindowSeconds = 15f
 const float DefaultArenaHalfSize = 1500f
 const int EventRetentionTicks = 30
 const float HeroAttackAcquireRange = 400f
@@ -601,7 +607,7 @@ Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, flo
 Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, float speed, float duration, ProjectileParams p, float distance = 1000000000f, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
 internal Vector2 MasterHoldingOrigin(int slot, int team)
 internal void NotifyCastStarted(Unit caster)
-internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried)
+internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
@@ -622,7 +628,7 @@ void ResetOncePerRound(Unit hero)
 bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
-DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f)
+DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null)
 internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null)
 void RestartRound()
 void RestoreTrainingUnits()
@@ -666,6 +672,7 @@ void WriteState(BinaryWriter w, bool includeHistory = true)
 ```csharp
 static readonly TalentNodeDef[] DefaultTree
 const byte LeftYellowGroup = 1
+static readonly TalentNodeDef[] LeiHengTree
 static readonly TalentNodeDef[] LiShuwenTree
 const int MaxCurrency = 999
 const byte NoExclusiveGroup = 0
@@ -998,6 +1005,7 @@ int TextureQuality { get; set; }
 bool UiClicksEnabled { get; set; }
 float UiScale { get; }
 int UiScalePercent { get; set; }
+HudVisualStyle UiStyle { get; set; }
 bool VSync { get; set; }
 bool WheelCameraZoom { get; set; }
 void ApplyAudio(bool appFocused = true)
@@ -1034,6 +1042,7 @@ Texture2D TopBannerTexture { get; }
 ### HudChrome
 ```csharp
 static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
+static VisualElement AttachSocketOverlay(VisualElement slotHost)
 static void Border(VisualElement el, float w, Color c, float r = 0f)
 static void BorderColor(VisualElement el, Color c)
 static void Pad(VisualElement el, float v, float h)
@@ -1167,6 +1176,8 @@ bool IsOpen { get; }
 void AttachVictoryActions(VisualElement root)
 bool Close()
 void SetMinimalHud(bool minimal)
+void SetSuppressWorldChrome(bool suppress)
+void Toggle()
 void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
 ```
 

@@ -39,7 +39,7 @@ namespace Fbt.View
         readonly VisualElement[] drawerPanes = new VisualElement[3];
         ScrollView drawerScroll;
         Label diagnostics, speedLabel, activeTargetLabel;
-        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
+        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium;
         DropdownField testHero, testMaster;
         readonly List<Button> heroButtons = new List<Button>();
         readonly List<HeroButtonCache> heroButtonCaches = new List<HeroButtonCache>();
@@ -51,7 +51,7 @@ namespace Fbt.View
 
         int activeTab;
 
-        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1;
+        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1, shownPreviewPodium = -1;
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
@@ -156,6 +156,13 @@ namespace Fbt.View
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
             noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
+            previewPodium = root.Q<Toggle>("preview-podium");
+            previewPodium?.RegisterValueChangedCallback(e =>
+            {
+                GameAudioManager.PlayUiClick();
+                net.PreviewPodium = e.newValue;
+                if (e.newValue) Show(false);
+            });
             BindClick(root, "round-end-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
             BindClick(root, "round-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
             BindClick(root, "win-blue-btn", () => net.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
@@ -260,6 +267,7 @@ namespace Fbt.View
             else if (tab == 2)
             {
                 shownNoTimeLimit = -1;
+                shownPreviewPodium = -1;
             }
         }
 
@@ -304,7 +312,10 @@ namespace Fbt.View
             {
                 case 0: UpdateTestHeroes(); break;
                 case 1: UpdateDummyDrawerSection(); break;
-                case 2: SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit); break;
+                case 2:
+                    SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit);
+                    SyncToggle(previewPodium, net.PreviewPodium, ref shownPreviewPodium);
+                    break;
             }
         }
 

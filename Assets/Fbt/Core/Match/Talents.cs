@@ -122,9 +122,33 @@ namespace Fbt.Core
             new TalentNodeDef(LiShuwenTalents.GrandmasterFlow, "li_shuwen_grandmaster_flow", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
         };
 
+        /// <summary>
+        /// Lei Heng's talent tree: standard 14-node layout with unrestricted Yellow selection and mutually exclusive Red capstones.
+        /// </summary>
+        public static readonly TalentNodeDef[] LeiHengTree =
+        {
+            new TalentNodeDef(LeiHengTalents.Quickload, "lei_heng_quickload", TalentTier.White, 1, Array.Empty<int>(), 0.09f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.WhiteHeat, "lei_heng_white_heat", TalentTier.White, 1, Array.Empty<int>(), 0.20f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.TiantuiStride, "lei_heng_tiantui_stride", TalentTier.White, 1, Array.Empty<int>(), 0.31f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.InnerGrit, "lei_heng_inner_grit", TalentTier.White, 1, Array.Empty<int>(), 0.42f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.ShinTempering, "lei_heng_shin_tempering", TalentTier.White, 1, Array.Empty<int>(), 0.58f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.CapoPhysique, "lei_heng_capo_physique", TalentTier.White, 1, Array.Empty<int>(), 0.69f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.ScorchedSteel, "lei_heng_scorched_steel", TalentTier.White, 1, Array.Empty<int>(), 0.80f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.PredatorGaze, "lei_heng_predator_gaze", TalentTier.White, 1, Array.Empty<int>(), 0.91f, 0.83f),
+
+            new TalentNodeDef(LeiHengTalents.ThumbMunitions, "lei_heng_thumb_munitions", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.BlastVault, "lei_heng_blast_vault", TalentTier.Yellow, 1, Array.Empty<int>(), 0.365f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.SavageIgnition, "lei_heng_savage_ignition", TalentTier.Yellow, 1, Array.Empty<int>(), 0.635f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.TremorScorchMastery, "lei_heng_tremor_scorch", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.50f, NoExclusiveGroup),
+
+            new TalentNodeDef(LeiHengTalents.UnbreakableTiantui, "lei_heng_unbreakable_tiantui", TalentTier.Red, 1, Array.Empty<int>(), 0.255f, 0.17f, RedGroup),
+            new TalentNodeDef(LeiHengTalents.PerfectedFlurry, "lei_heng_perfected_flurry", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
+            : loadout == Loadouts.LeiHeng ? LeiHengTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -232,6 +256,7 @@ namespace Fbt.Core
             hero.TalentMask |= (ushort)(1 << nodeIndex);
             VespaTalents.OnTalentsChanged(this, hero, nodeIndex);
             LiShuwenTalents.OnTalentsChanged(this, hero, nodeIndex);
+            LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -254,6 +279,7 @@ namespace Fbt.Core
             hero.TalentMask = 0;
             VespaTalents.OnTalentsChanged(this, hero, -1);
             LiShuwenTalents.OnTalentsChanged(this, hero, -1);
+            LeiHengTalents.OnTalentsChanged(this, hero, -1);
             return true;
         }
     }

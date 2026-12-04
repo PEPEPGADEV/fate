@@ -454,6 +454,49 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag("Tremor Burst + казнь", CodexTagKind.Combo));
                     break;
+                case LeiHengD lhd:
+                    node.Tags.Add(new CodexTag($"До {lhd.EffectiveMaxAmmo(unit)} патронов в барабане", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Shin (心) при 100 Внутренней силы", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Чачиху: скорость → урон (снимается замедлением)", CodexTagKind.Passive));
+                    break;
+                case LeiHengQ lhq:
+                    node.Tags.Add(new CodexTag("Тратит 1 патрон: +дальность и Ожог", CodexTagKind.Synergy));
+                    if (lhq.Recast != null)
+                    {
+                        var recast = CreateNode(lhq.Recast, unit, -1, "Q → Q", $"РЕКАСТ · поперечный взмах ({lhq.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Отбрасывание + снижение МР с Savage", CodexTagKind.Synergy));
+                        node.Children.Add(recast);
+                    }
+                    break;
+                case LeiHengW lhw:
+                    node.Tags.Add(new CodexTag($"Щит {lhw.DefenseAngle:0}° · блок даёт +{lhw.BlockAmmoRefund} патрона", CodexTagKind.Synergy));
+                    if (lhw.Evade != null)
+                    {
+                        var ev = CreateNode(lhw.Evade, unit, -1, "W → W", "РЕКАСТ · уклонение Крылатый Шаг", CodexLinkKind.Recast);
+                        ev.Tags.Add(new CodexTag("Защита от ненаправленных AoE", CodexTagKind.Synergy));
+                        node.Children.Add(ev);
+                    }
+                    break;
+                case LeiHengE:
+                    node.Tags.Add(new CodexTag("До 3 патронов · доводка в стойке", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("3-й удар LVL 2 + Tremor - Scorch", CodexTagKind.Combo));
+                    break;
+                case LeiHengR:
+                    node.Tags.Add(new CodexTag("Прыжок через препятствия + Tremor - Scorch", CodexTagKind.Synergy));
+                    break;
+                case LeiHengF:
+                    node.Tags.Add(new CodexTag("Полный барабан Savage Tigermark", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Добыча: 35% чип-урона сквозь блок", CodexTagKind.Synergy));
+                    break;
+                case LeiHengBlastVault:
+                    node.Tags.Add(new CodexTag("Талант: Реактивный отскок", CodexTagKind.Upgrade));
+                    break;
+                case LeiHengCombo:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("1 кольцо Манг (望) + 6-монетный шквал", CodexTagKind.Combo));
+                    break;
             }
         }
 

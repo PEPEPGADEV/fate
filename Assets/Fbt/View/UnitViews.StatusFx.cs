@@ -530,16 +530,6 @@ namespace Fbt.View
             HideAllIkkiAfterimages();
         }
 
-        static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
-        {
-            Loadouts.Ikki => new IkkiLoadoutView(),
-            Loadouts.Zenitsu => new ZenitsuLoadoutView(),
-            Loadouts.Vespa => new VespaLoadoutView(),
-            Loadouts.LiShuwen => new LiShuwenLoadoutView(),
-            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
-            _ => null,
-        };
-
         Entry Create(int id, string loadout, GameObject modelPrefab)
         {
             var prefab = modelPrefab != null ? modelPrefab : unitModel;

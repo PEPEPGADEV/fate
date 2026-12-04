@@ -157,9 +157,15 @@ namespace Fbt.View
             subtitleLabel.style.display = string.IsNullOrEmpty(subtitleLabel.text) ? DisplayStyle.None : DisplayStyle.Flex;
 
             var tex = vis.PortraitTexture;
+            portraitBox.Clear();
             portraitBox.style.backgroundImage = tex != null
                 ? new StyleBackground(tex)
                 : new StyleBackground(StyleKeyword.None);
+            if (tex == null)
+            {
+                portraitBox.Add(new ArcaneCrestElement(alphaScale: 0.75f));
+                portraitBox.Add(HudStyleEngine.CreateIcon(ShowingMaster ? "icon_seal" : "icon_swords", "empty-slot-emblem"));
+            }
             var accent = vis.AccentColor.a > 0.01f ? vis.AccentColor : HudTheme.GoldLine;
             HudChrome.BorderColor(portraitBox, accent);
 
@@ -365,6 +371,8 @@ namespace Fbt.View
             iconBox.AddToClassList(isChild ? "kit-child-icon" : "kit-skill-icon");
             if (node.Visual?.IconTexture is Texture2D iconTex)
                 iconBox.style.backgroundImage = new StyleBackground(iconTex);
+            else
+                iconBox.Add(HudStyleEngine.CreateIcon(node.IsCombo ? "icon_crown" : "icon_swords", "empty-slot-emblem"));
 
             string keyText = ResolveKeyText(node);
             if (!isChild && !string.IsNullOrEmpty(keyText))

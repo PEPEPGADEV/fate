@@ -31,7 +31,7 @@ namespace Fbt.View
             new TabSpec { Id = "graphics", ButtonName = "tab-graphics", Title = "Графика", Description = "окно, масштаб, сглаживание, тени" },
             new TabSpec { Id = "sound", ButtonName = "tab-sound", Title = "Звук", Description = "громкость, клики, фон" },
             new TabSpec { Id = "music", ButtonName = "tab-music", Title = "Музыка", Description = "плейлисты, свои треки, громкость" },
-            new TabSpec { Id = "interface", ButtonName = "tab-interface", Title = "Интерфейс", Description = "масштаб, подсказки, FPS и пинг" },
+            new TabSpec { Id = "interface", ButtonName = "tab-interface", Title = "Интерфейс", Description = "стиль, масштаб, подсказки, FPS" },
         };
 
         static readonly CastMode[] GlobalCastModes = { CastMode.Normal, CastMode.Quick, CastMode.QuickRelease };

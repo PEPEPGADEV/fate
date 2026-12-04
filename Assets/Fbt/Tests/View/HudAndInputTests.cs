@@ -262,7 +262,7 @@ namespace Fbt.View.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references in code).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Drawer.cs", "MatchMenu.Lobby.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Drawer.cs", "MatchMenu.Lobby.cs", "MatchMenu.Draft.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = CodeComments.Replace(File.ReadAllText(Path.Combine(viewDir, file)), string.Empty);
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
@@ -1174,6 +1174,21 @@ namespace Fbt.View.Tests
 
             selectTab.Invoke(matchMenu, new object[] { 2 });
             Assert.AreEqual(DisplayStyle.Flex, paneMatch.style.display.value);
+
+            // 5. All F10 match/economy/talent controls & HUD economy/talent buttons match C# bindings.
+            foreach (var btnId in new[]
+            {
+                "round-end-btn", "round-restart-btn", "win-blue-btn", "win-red-btn",
+                "give-gold-btn", "give-shard-btn", "give-relic-btn",
+                "give-talent-white-btn", "give-talent-yellow-btn", "give-talent-red-btn",
+                "give-talent-all-btn", "reset-talents-btn",
+                "bm-resolve-btn", "bm-restart-btn", "bm-give-lot-btn",
+                "grail-toggle-btn", "talent-toggle-btn", "black-market-btn", "shop-toggle-btn",
+            })
+            {
+                Assert.IsNotNull(root.Q<Button>(btnId), $"Missing UXML button #{btnId}");
+            }
+            Assert.IsNotNull(root.Q<Toggle>("no-time-limit"), "Missing UXML toggle #no-time-limit");
         }
     }
 }

@@ -626,6 +626,13 @@ namespace Fbt.Core
             Register<LiShuwenDisorientModifier>();
             Register<LiShuwenShredModifier>();
             Register<LiShuwenTStanceModifier>();
+            Register<LeiHengPassiveStatsModifier>();
+            Register<LeiHengBurnModifier>();
+            Register<LeiHengPreyModifier>();
+            Register<LeiHengOverdriveModifier>();
+            Register<LeiHengSlowModifier>();
+            Register<LeiHengMrShredModifier>();
+            Register<LeiHengComboHoldModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

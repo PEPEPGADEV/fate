@@ -23,6 +23,7 @@ namespace Fbt.Core
         BlackMarketGuard = 16,
         Strashilka = 17,
         VespaRelic = 18,
+        LeiHengRelic = 19,
     }
 
     public enum ItemTargetKind : byte
@@ -63,6 +64,7 @@ namespace Fbt.Core
         public const string IkkiRelicKey = "item_ikki_relic";
         public const string ZenitsuRelicKey = "item_zenitsu_relic";
         public const string VespaRelicKey = "item_vespa_relic";
+        public const string LeiHengRelicKey = "item_lei_heng_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun";
         public const string PigBrickKey = "item_pig_brick";
@@ -79,7 +81,7 @@ namespace Fbt.Core
         public const string BlackMarketGuardKey = "item_black_market_guard";
         public const string StrashilkaKey = "item_strashilka";
 
-        public const ItemId MaxItemId = ItemId.VespaRelic;
+        public const ItemId MaxItemId = ItemId.LeiHengRelic;
 
         public static readonly ItemId[] BaseShopItems =
         {
@@ -110,7 +112,7 @@ namespace Fbt.Core
         static readonly bool[] droppable = new bool[(int)MaxItemId + 1];
 
         static int relicCost;
-        static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
+        static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain, leiHengRelicInnerStrengthMult;
         static float zelretchCooldown, zelretchEmptyCooldown;
         static byte antiStunCharges, pigBrickCharges;
         static float antiStunCooldown, antiStunDuration;
@@ -145,6 +147,7 @@ namespace Fbt.Core
             ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
             ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
             zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
+            leiHengRelicInnerStrengthMult = AbilityVal(LeiHengRelicKey, "inner_strength_gain_mult", 1.25f);
             zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
             zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
             antiStunCharges = (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
@@ -218,6 +221,7 @@ namespace Fbt.Core
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;
+            costs[(int)ItemId.LeiHengRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -250,6 +254,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.VespaRelic, VespaRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.LeiHengRelic, LeiHengRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.HolyGrailAntiStun, HolyGrailAntiStunKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
@@ -297,7 +302,7 @@ namespace Fbt.Core
         };
 
         public static bool IsRelic(ItemId id) =>
-            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic;
+            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LeiHengRelic;
 
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
@@ -324,6 +329,7 @@ namespace Fbt.Core
             Loadouts.Ikki => ItemId.IkkiRelic,
             Loadouts.Zenitsu => ItemId.ZenitsuRelic,
             Loadouts.Vespa => ItemId.VespaRelic,
+            Loadouts.LeiHeng => ItemId.LeiHengRelic,
             _ => ItemId.None,
         };
 
@@ -344,6 +350,7 @@ namespace Fbt.Core
         public static float IkkiRelicDuration { get { EnsureCache(); return ikkiRelicDuration; } }
         public static float IkkiRelicBonusAgility { get { EnsureCache(); return ikkiRelicBonusAgility; } }
         public static float ZenitsuRelicMarkChargeGain { get { EnsureCache(); return zenitsuRelicMarkChargeGain; } }
+        public static float LeiHengRelicInnerStrengthMult { get { EnsureCache(); return leiHengRelicInnerStrengthMult; } }
         public static float ZelretchCooldown { get { EnsureCache(); return zelretchCooldown; } }
         public static float ZelretchEmptyCooldown { get { EnsureCache(); return zelretchEmptyCooldown; } }
         public static byte AntiStunCharges { get { EnsureCache(); return antiStunCharges; } }

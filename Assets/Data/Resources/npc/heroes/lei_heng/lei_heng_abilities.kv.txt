@@ -1,0 +1,219 @@
+"DOTAAbilities"
+{
+	"lei_heng_d"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"					"1.1"
+			"custom_cooldown"					"4.0"
+			"max_ammo"							"6"
+			"talent_bonus_ammo"					"2"
+			"inner_strength_max"				"100"
+			"inner_strength_per_hit"			"14"
+			"inner_strength_per_ammo"			"8"
+			"inner_strength_per_100_taken"		"7.5"
+			"shin_drain_per_second"				"9.0"
+			"shin_damage_reduction"				"10"
+			"shin_move_speed_bonus"				"45"
+			"chachihu_base_ms"					"315"
+			"chachihu_damage_pct_per_10_ms"		"2.0"
+			"chachihu_max_damage_pct"			"20.0"
+			"burn_dps_per_stack"				"14.0"
+			"burn_max_stacks"					"12"
+			"burn_duration"						"5.0"
+			"tremor_duration"					"8.0"
+			"tremor_max_stacks"					"10"
+			"tremor_stun_per_stack"				"0.15"
+			"scorch_damage_per_combined_stack"	"18.0"
+			"unbreakable_chip_ratio"			"0.35"
+		}
+	}
+
+	"lei_heng_q"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"6.5"
+			"dash_distance"				"540"
+			"blast_dash_distance"		"720"
+			"dash_speed"				"2450"
+			"hit_radius"				"125"
+			"collision_radius"			"100"
+			"damage_multiplier"			"1.85"
+			"tigermark_bonus_multiplier" "0.65"
+			"savage_bonus_multiplier"	"1.15"
+			"recast_window"				"2.5"
+			"burn_stacks"				"2"
+			"savage_burn_stacks"		"3"
+			"tremor_stacks"				"1"
+		}
+	}
+
+	"lei_heng_q_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"0.0"
+			"step_distance"				"160"
+			"slash_radius"				"275"
+			"slash_angle"				"200"
+			"damage_multiplier"			"1.95"
+			"tigermark_bonus_multiplier" "0.70"
+			"savage_bonus_multiplier"	"1.25"
+			"knockback_distance"		"200"
+			"knockback_duration"		"0.20"
+			"burn_stacks"				"2"
+			"savage_burn_stacks"		"4"
+			"savage_mr_shred"			"0.12"
+			"savage_mr_shred_duration"	"4.0"
+		}
+	}
+
+	"lei_heng_w"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"11.0"
+			"stance_duration"			"1.4"
+			"defense_level"				"2"
+			"defense_angle"				"180"
+			"block_ammo_refund"			"2"
+			"block_cooldown_refund"		"3.0"
+			"block_inner_strength"		"18"
+		}
+	}
+
+	"lei_heng_w_evade"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"0.0"
+			"dash_distance"				"420"
+			"dash_speed"				"2200"
+			"counter_slash_radius"		"240"
+			"counter_damage_multiplier"	"1.6"
+		}
+	}
+
+	"lei_heng_e"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.42"
+			"custom_cooldown"			"12.5"
+			"hit3_combat_level"			"2"
+			"hit1_step"					"180"
+			"hit2_step"					"180"
+			"hit3_step"					"260"
+			"slash_radius"				"270"
+			"slash_angle"				"190"
+			"hit1_interval"				"0.24"
+			"hit3_coil"					"0.34"
+			"hit1_multiplier"			"1.35"
+			"hit2_multiplier"			"1.45"
+			"hit3_multiplier"			"2.40"
+			"blast_bonus_per_hit"		"0.55"
+			"savage_bonus_per_hit"		"0.95"
+			"hit3_knockup_duration"		"0.38"
+			"hit3_knockup_height"		"140"
+			"burn_per_blast"			"2"
+			"savage_burn_per_blast"		"3"
+			"tremor_per_hit"			"1"
+		}
+	}
+
+	"lei_heng_r"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.35"
+			"custom_cooldown"			"18.0"
+			"leap_range"				"900"
+			"min_leap_range"			"180"
+			"leap_speed"				"2150"
+			"leap_arc_height"			"240"
+			"slam_radius"				"290"
+			"blast_outer_radius"		"410"
+			"damage_multiplier"			"3.4"
+			"tigermark_bonus_multiplier" "1.1"
+			"savage_bonus_multiplier"	"1.9"
+			"slow_percent"				"35"
+			"slow_duration"				"2.0"
+			"burn_stacks"				"3"
+			"savage_burn_stacks"		"5"
+			"tremor_stacks"				"3"
+		}
+	}
+
+	"lei_heng_f"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.32"
+			"custom_cooldown"			"24.0"
+			"duration"					"6.5"
+			"bonus_move_speed"			"95"
+			"prey_radius"				"1600"
+			"prey_damage_amp_pct"		"12"
+			"inner_strength_gain"		"30"
+		}
+	}
+
+	"lei_heng_t"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"10.0"
+			"vault_distance"			"525"
+			"vault_speed"				"2500"
+			"cone_radius"				"340"
+			"cone_angle"				"130"
+			"damage_multiplier"			"1.9"
+			"slow_percent"				"40"
+			"slow_duration"				"1.5"
+			"burn_stacks"				"3"
+		}
+	}
+
+	"lei_heng_combo"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.72"
+			"custom_cooldown"			"110.0"
+			"rush_distance"				"1400"
+			"rush_speed"				"4200"
+			"hit_radius"				"125"
+			"collision_radius"			"110"
+			"pass_count"				"5"
+			"pass_duration"				"0.56"
+			"pass_pause"				"0.36"
+			"pass_overshoot"			"540"
+			"pass_damage_multiplier"	"1.45"
+			"reignite_duration"			"0.88"
+			"blitz_duration"			"0.56"
+			"blitz_overshoot"			"195"
+			"finisher_damage_multiplier" "6.2"
+			"finisher_hold_duration"	"1.15"
+			"finisher_knockback_distance" "520"
+			"finisher_knockback_duration" "0.42"
+			"finisher_knockback_height"	"145"
+			"pass_burn_stacks"			"2"
+			"pass_tremor_stacks"		"1"
+			"finisher_burn_stacks"		"4"
+		}
+	}
+}

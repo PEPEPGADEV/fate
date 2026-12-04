@@ -40,7 +40,8 @@ namespace Fbt.Core
                         if (u.inventory[s].RefundRemaining > 0f) refundMask |= (ushort)(1 << s);
                     }
                 }
-                bool hasStats = u.Kills != 0 || u.Deaths != 0 || u.RoundDamageDealt != 0f || u.TotalDamageDealt != 0f;
+                bool hasStats = u.Kills != 0 || u.Deaths != 0 || u.Assists != 0
+                    || u.RoundDamageDealt != 0f || u.TotalDamageDealt != 0f || u.ZoneContestSeconds != 0f;
                 byte ecoFlags = 0;
                 if (u.Gold != 0) ecoFlags |= 1 << 0;
                 if (u.GrailShards != 0) ecoFlags |= 1 << 1;
@@ -83,8 +84,10 @@ namespace Fbt.Core
                 {
                     w.Write(u.Kills);
                     w.Write(u.Deaths);
+                    w.Write(u.Assists);
                     w.Write(u.RoundDamageDealt);
                     w.Write(u.TotalDamageDealt);
+                    w.Write(u.ZoneContestSeconds);
                 }
                 w.Write((sbyte)u.PendingItemSlot);
                 if (u.PendingItemSlot >= 0)
@@ -337,15 +340,19 @@ namespace Fbt.Core
                 {
                     u.Kills = r.ReadUInt16();
                     u.Deaths = r.ReadUInt16();
+                    u.Assists = r.ReadUInt16();
                     u.RoundDamageDealt = ReadFiniteNonNegative(r, "round damage");
                     u.TotalDamageDealt = ReadFiniteNonNegative(r, "total damage");
+                    u.ZoneContestSeconds = ReadFiniteNonNegative(r, "zone contest seconds");
                 }
                 else
                 {
                     u.Kills = 0;
                     u.Deaths = 0;
+                    u.Assists = 0;
                     u.RoundDamageDealt = 0f;
                     u.TotalDamageDealt = 0f;
+                    u.ZoneContestSeconds = 0f;
                 }
                 sbyte pendingSlot = r.ReadSByte();
                 if (pendingSlot == -1)

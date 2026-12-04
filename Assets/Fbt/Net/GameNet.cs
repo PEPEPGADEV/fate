@@ -139,6 +139,7 @@ namespace Fbt.Net
         public bool CanPreview => !hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1;
 
         public bool ShowHitboxes { get; set; }
+        public bool PreviewPodium { get; set; }
         public TrainingDummyState TestDummy => server?.Dummy ?? Client?.World.Dummy;
 
         // shortcut: local host only; synchronize the rate with clients before multiplayer previews.
@@ -169,8 +170,11 @@ namespace Fbt.Net
         {
             StepPendingSessionStart();
             if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
-            if (ShowHitboxes && !CanPreview && network != null && (network.ServerManager.Started || network.ClientManager.Started))
+            if ((ShowHitboxes || PreviewPodium) && !CanPreview && network != null && (network.ServerManager.Started || network.ClientManager.Started))
+            {
                 ShowHitboxes = false;
+                PreviewPodium = false;
+            }
             if (Client != null && !Client.World.Paused && !Client.IsLocalHost) Client.Remote.Advance(Time.timeAsDouble);
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
@@ -307,6 +311,7 @@ namespace Fbt.Net
             ResetSoloTestSelection();
             PreviewSpeed = 1f;
             ShowHitboxes = false;
+            PreviewPodium = false;
         }
 
         public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);

@@ -599,6 +599,99 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(RinBarrage.Of(rin).StonesMode, "RinBarrage.CancelActive must clear StonesMode");
         }
 
+        [Test]
+        public void MatchStats_TrackAssistsZoneContestSnapshotAndRematchReset()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 5000f);
+            var (vespa, _) = SpawnPair(0, s0 + new Vector2(120f, 0f), Loadouts.Vespa, Loadouts.Rin, maxHp: 5000f);
+            var (zen, _) = SpawnPair(1, Vector2.Zero, Loadouts.Zenitsu, Loadouts.Kiritsugu, maxHp: 2000f);
+            var (li, _) = SpawnPair(1, s1, Loadouts.LiShuwen, Loadouts.Len, maxHp: 2000f);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 2f);
+
+            // Buy phase does not accrue zone contest time even if placed at center.
+            zen.Position = Vector2.Zero;
+            Run(1.0);
+            Assert.AreEqual(0f, zen.ZoneContestSeconds, 1e-4f, "Buy phase must not accrue zone contest time");
+
+            // Exit buy phase; Zenitsu stands in capture zone for 3s alone, then Ikki contests with him for 2s.
+            Run(1.2);
+            zen.Position = Vector2.Zero;
+            Run(3.0);
+            Assert.AreEqual(3.0f, zen.ZoneContestSeconds, 0.25f);
+            Assert.AreEqual(0f, ikki.ZoneContestSeconds, 1e-4f);
+
+            ikki.Position = new Vector2(-100f, 0f);
+            Run(2.0);
+            Assert.IsTrue(sim.Rounds.ZoneContested);
+            Assert.AreEqual(5.0f, zen.ZoneContestSeconds, 0.35f, "Contested zone time continues accruing for both heroes inside");
+            Assert.AreEqual(2.0f, ikki.ZoneContestSeconds, 0.25f);
+
+            // Assist inside window: Vespa damages Zenitsu, Ikki finishes him within 15s -> Ikki 1 kill, Vespa 1 assist.
+            sim.ApplyDamage(vespa, zen, 600f);
+            Run(1.0);
+            sim.ApplyDamage(ikki, zen, 3000f);
+            Assert.IsFalse(zen.IsAlive);
+            Assert.AreEqual(1, ikki.Kills);
+            Assert.AreEqual(1, vespa.Assists);
+            Assert.AreEqual(1, zen.Deaths);
+
+            // Stale damage outside AssistWindowSeconds does not grant an assist.
+            sim.ApplyDamage(vespa, li, 200f);
+            Run(Simulation.AssistWindowSeconds + 0.5f);
+            sim.ApplyDamage(ikki, li, 3000f);
+            Assert.AreEqual(2, ikki.Kills);
+            Assert.AreEqual(1, vespa.Assists, "Damage older than AssistWindowSeconds must not grant an assist");
+
+            // Snapshot round-trips Assists and ZoneContestSeconds bit-for-bit.
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.AreEqual(vespa.Assists, mirror.GetUnit(vespa.Id).Assists);
+            Assert.AreEqual(zen.ZoneContestSeconds, mirror.GetUnit(zen.Id).ZoneContestSeconds, 1e-4f);
+
+            // Rematch clears all accumulated match telemetry.
+            sim.Rematch();
+            Assert.AreEqual(0, ikki.Kills);
+            Assert.AreEqual(0, vespa.Assists);
+            Assert.AreEqual(0, zen.Deaths);
+            Assert.AreEqual(0f, ikki.TotalDamageDealt, 1e-4f);
+            Assert.AreEqual(0f, zen.ZoneContestSeconds, 1e-4f);
+        }
+
+        [Test]
+        public void MatchAwards_PicksCockHandsAndAuraDiffWinnersWithTieBreakers()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 5000f);
+            var (vespa, _) = SpawnPair(0, s0 + new Vector2(100f, 0f), Loadouts.Vespa, Loadouts.Rin, maxHp: 5000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Len, maxHp: 5000f);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 0f);
+
+            // Ikki: 3/0/1 -> KDA = 4.0 (deathless); Vespa: 4/1/0 -> KDA = 4.0 (1 death) but highest damage;
+            // Zenitsu: longest zone contest.
+            ikki.Kills = 3; ikki.Deaths = 0; ikki.Assists = 1; ikki.TotalDamageDealt = 9000f; ikki.ZoneContestSeconds = 12f;
+            vespa.Kills = 4; vespa.Deaths = 1; vespa.Assists = 0; vespa.TotalDamageDealt = 18500f; vespa.ZoneContestSeconds = 8f;
+            zen.Kills = 1; zen.Deaths = 4; zen.Assists = 2; zen.TotalDamageDealt = 11200f; zen.ZoneContestSeconds = 41.5f;
+
+            var summary = MatchAwards.Evaluate(sim);
+            Assert.IsTrue(summary.HasAnyStats);
+            Assert.IsTrue(summary.CockDiff.Valid);
+            Assert.AreEqual(ikki.Id, summary.CockDiff.UnitId, "Deathless 3/0/1 (KDA 4.0) must beat 4/1/0 (KDA 4.0)");
+            Assert.AreEqual(4f, summary.CockDiff.KdaRatio, 1e-4f);
+
+            Assert.IsTrue(summary.HandsDiff.Valid);
+            Assert.AreEqual(vespa.Id, summary.HandsDiff.UnitId, "Highest total damage wins Hands diff");
+            Assert.AreEqual(18500f, summary.HandsDiff.TotalDamageDealt, 1e-3f);
+
+            Assert.IsTrue(summary.AuraDiff.Valid);
+            Assert.AreEqual(zen.Id, summary.AuraDiff.UnitId, "Longest zone contest wins aura diff");
+            Assert.AreEqual(41.5f, summary.AuraDiff.ZoneContestSeconds, 1e-3f);
+        }
+
         static int CountFiniteParticles(Fbt.Vfx.ParticleSystem sys)
         {
             var pos = sys.Particles.Vectors(Field.Position);

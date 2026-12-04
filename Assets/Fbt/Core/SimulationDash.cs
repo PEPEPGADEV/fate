@@ -608,10 +608,8 @@ namespace Fbt.Core
                 var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
-                    float blockedDmg = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count
-                        ? unit.abilities[dash.AbilityIndex].EstimateDashHitDamage(this, unit, dash, target)
-                        : 0f;
-                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried);
+                    var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit);
                 }
                 if (result == DefenseResult.Parried)
                 {

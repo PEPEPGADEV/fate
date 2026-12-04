@@ -160,6 +160,9 @@ namespace Fbt.Core
         /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
         protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
 
+        /// <summary>An attack or dash from this ability was blocked or parried by <paramref name="defender"/>'s defense.</summary>
+        protected internal virtual void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) { }
+
         /// <summary>Estimated damage a dash hit from this ability would deal to <paramref name="target"/> (used when blocked/parried by a shield).</summary>
         protected internal virtual float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) => 0f;
 

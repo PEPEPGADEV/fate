@@ -104,7 +104,7 @@ namespace Fbt.View
             {
                 shownSealsCur = master.MasterMana;
                 shownSealsMax = master.MasterMaxMana;
-                masterCardSeals.text = $"печати {shownSealsCur} / {shownSealsMax}";
+                masterCardSeals.text = $"{shownSealsCur} / {shownSealsMax}";
             }
 
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
@@ -149,6 +149,7 @@ namespace Fbt.View
                     var key = new Label(FormatSlotKey(i)) { pickingMode = PickingMode.Ignore };
                     key.AddToClassList("keycap");
                     slotRoot.Add(progress);
+                    HudChrome.AttachSocketOverlay(slotRoot);
                     slotRoot.Add(cd);
                     slotRoot.Add(key);
 

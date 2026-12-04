@@ -45,6 +45,7 @@ namespace Fbt.View
             ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
             ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
             ItemId.VespaRelic => LoadIcon("Hud/item_vespa_relic"),
+            ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") is var g && g != null ? g : LoadIcon("Hud/grail_anti_magic"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
@@ -68,6 +69,7 @@ namespace Fbt.View
             ItemId.IkkiRelic => "Реликвия Икки",
             ItemId.ZenitsuRelic => "Реликвия Зеницу",
             ItemId.VespaRelic => "Distortion detective",
+            ItemId.LeiHengRelic => "Знак Капо IIII: Звезда Тяньтуй",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.HolyGrailAntiStun => "Осколок анти-магии",
             ItemId.PigBrick => "Свиной кирпич (цель)",
@@ -96,6 +98,8 @@ namespace Fbt.View
                     return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
                 case ItemId.VespaRelic:
                     return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                case ItemId.LeiHengRelic:
+                    return "Открывает комбо Безупречный Шквал Истребителя Тигров (G), ускоряет накопление Внутренней силы [底力] на +25% и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;

@@ -6,6 +6,18 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        bool ShowAllZenitsu(Entry e, Unit unit, bool rollbackEvents, bool hidden, bool ownHeroUnit, Unit ownUnit)
+        {
+            bool acting = ShowZenitsuChargeAndDash(e, unit, hidden);
+            acting |= ShowZenitsuFinisher(e, unit, rollbackEvents, hidden);
+            acting |= ShowZenitsuE(e, unit, rollbackEvents, hidden, ownHeroUnit);
+            acting |= ShowZenitsuF(e, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+            ShowZenitsuR(e, unit, rollbackEvents, hidden);
+            ShowZenitsuT(e, unit, rollbackEvents, hidden);
+            acting |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
+            return acting;
+        }
+
         sealed class ZenitsuLoadoutView : IUnitLoadoutView
         {
             public string ZenitsuEffectPath;

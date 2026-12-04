@@ -264,10 +264,18 @@ namespace Fbt.Core
             SyncShinAndMangModifiers(sim, caster);
         }
 
-        internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks)
+        static bool CanHitTremorTarget(Simulation sim, Unit caster, Unit target, bool isDirect, bool allowFriendly)
+        {
+            if (!allowFriendly) return sim.CanHitEnemy(caster, target, isDirect);
+            return caster != null && target != null && target != caster
+                && !target.IsComboProtected && !target.IsProtected
+                && sim.CanAffect(caster, target, isDirect);
+        }
+
+        internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
             if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled) return;
-            if (!sim.CanHitEnemy(caster, target, isDirect: true)) return;
+            if (!CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly)) return;
 
             var passive = Of(caster);
             float duration = passive != null ? passive.TremorDuration : 9f;
@@ -299,12 +307,13 @@ namespace Fbt.Core
             }
 
             if (VespaTalents.HasBeesting(caster))
-                ApplyBleed(sim, caster, target, stacks);
+                ApplyBleed(sim, caster, target, stacks, allowFriendly);
         }
 
-        internal static void ApplyBleed(Simulation sim, Unit caster, Unit target, int stacks)
+        internal static void ApplyBleed(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
-            if (!sim.IsAuthority || stacks <= 0 || caster == null || !sim.CanHitEnemy(caster, target, isDirect: true))
+            if (!sim.IsAuthority || stacks <= 0 || caster == null
+                || !CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly))
                 return;
 
             var passive = Of(caster);
@@ -339,9 +348,9 @@ namespace Fbt.Core
             });
         }
 
-        internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target)
+        internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target, bool allowFriendly = false)
         {
-            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target, isDirect: false)) return 0f;
+            if (!sim.IsAuthority || !CanHitTremorTarget(sim, caster, target, isDirect: false, allowFriendly)) return 0f;
             var tremor = TremorModifier.Of(target);
             if (tremor == null || tremor.Stacks <= 0) return 0f;
 
@@ -357,7 +366,7 @@ namespace Fbt.Core
                 float ratio = passive != null ? passive.BleedTremorBurstRatio : DefaultBleedTremorBurstRatio;
                 int bonusBleed = (int)MathF.Floor(stacks * ratio + 1e-4f);
                 if (bonusBleed > 0)
-                    ApplyBleed(sim, caster, target, bonusBleed);
+                    ApplyBleed(sim, caster, target, bonusBleed, allowFriendly);
             }
 
             if (target.IsAlive && VespaTalents.HasWaspsting(caster))
@@ -538,7 +547,7 @@ namespace Fbt.Core
         internal void TriggerOnSkillCast(Simulation sim, Unit target)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive || Stacks <= 0) return;
-            if (!sim.CanAffect(Caster, target, isDirect: true)) return;
+            if (target.IsProtected || target.IsComboProtected || !sim.CanAffect(Caster, target, isDirect: true)) return;
 
             int stacks = Stacks;
             float rawDamage = (Caster?.Agility ?? 0f) * AgiMultiplier * stacks;

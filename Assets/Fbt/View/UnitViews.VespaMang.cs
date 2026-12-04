@@ -301,8 +301,10 @@ namespace Fbt.View
             StepVespaComboPoses();
             StepLiShuwenTPoses();
             StepDecapitations();
+            StepBisections();
             StepVespaMangRings();
             StepVespaShinAuras();
+            StepLeiHengLateUpdate();
         }
 
         void StepVespaMangRings()

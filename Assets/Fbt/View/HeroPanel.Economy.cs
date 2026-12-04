@@ -196,6 +196,7 @@ namespace Fbt.View
             }
 
             slotRoot.Add(progress);
+            HudChrome.AttachSocketOverlay(slotRoot);
             slotRoot.Add(cd);
             if (keycap != null) slotRoot.Add(keycap);
             slotRoot.Add(charges);

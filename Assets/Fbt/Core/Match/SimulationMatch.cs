@@ -129,11 +129,14 @@ namespace Fbt.Core
             u.ClearTalents();
             u.Kills = 0;
             u.Deaths = 0;
+            u.Assists = 0;
             u.RoundDamageDealt = 0f;
             u.TotalDamageDealt = 0f;
+            u.ZoneContestSeconds = 0f;
             u.LastDamagedTick = -1;
             u.LastDamageSourceHeroId = -1;
             u.LastDamageAbilityCode = -1;
+            u.recentDamageTicks.Clear();
             u.RoundRevivePending = false;
             u.AttackWardId = -1;
             u.WardAttackCooldown = 0f;
@@ -288,6 +291,7 @@ namespace Fbt.Core
                 hero.RoundDamageDealt = 0f;
                 hero.LastDamageSourceHeroId = -1;
                 hero.LastDamageAbilityCode = -1;
+                hero.recentDamageTicks.Clear();
                 ResetOncePerRound(hero);
                 if (Rounds.RoundNumber > 1)
                     hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
@@ -442,6 +446,7 @@ namespace Fbt.Core
                     if (!IsRoundHero(u) || !u.IsAlive || u.IsComboProtected || u.IsHiddenByItem) continue;
                     if (Vector2.DistanceSquared(u.Position, Rounds.ZoneCenter) <= r2)
                     {
+                        u.ZoneContestSeconds += globalDt;
                         if (u.Team == 0) c0++;
                         else if (u.Team == 1) c1++;
                     }
@@ -539,7 +544,7 @@ namespace Fbt.Core
 
         void OnHeroRelicAcquired(Unit hero, ItemId relic)
         {
-            if (relic == ItemId.VespaRelic)
+            if (relic == ItemId.VespaRelic || relic == ItemId.LeiHengRelic)
             {
                 AddTalentCurrency(hero, TalentTier.Yellow, 1);
                 AddTalentCurrency(hero, TalentTier.Red, 1);

@@ -214,6 +214,11 @@ namespace Fbt.View
                 vc.Stage, vc.StageProgress, vespaPos, victimPos, lineDir, sideDir, maxClearMeters,
                 out var camPos, out var lookTarget, out float smoothRate);
 
+            QueueSideComboCamera(camPos, lookTarget, smoothRate);
+        }
+
+        internal void QueueSideComboCamera(Vector3 camPos, Vector3 lookTarget, float smoothRate)
+        {
             vespaSideCameraPending = true;
             pendingSideCamera = new SideComboCamera
             {

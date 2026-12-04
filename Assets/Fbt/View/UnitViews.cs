@@ -131,6 +131,7 @@ namespace Fbt.View
         [SerializeField] GameObject vespaModel;
         [SerializeField] GameObject vespaHarpoonModel;
         [SerializeField] GameObject liShuwenModel;
+        [SerializeField] GameObject leiHengModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -292,6 +293,7 @@ namespace Fbt.View
             Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
             Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
             Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
+            Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
             _ => unitModel,
         };
 
@@ -300,9 +302,7 @@ namespace Fbt.View
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu => ResolveHeroPrefab(Loadouts.Zenitsu),
-                Loadouts.Vespa => ResolveHeroPrefab(Loadouts.Vespa),
-                Loadouts.LiShuwen => ResolveHeroPrefab(Loadouts.LiShuwen),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -355,6 +355,7 @@ namespace Fbt.View
                 PauseSource(e.StrashilkaWaitAudio, paused);
                 PauseSource(e.ComboMusic, paused);
                 if (e.LoadoutView is ZenitsuLoadoutView zk) PauseSource(zk.ComboSfx, paused);
+                PauseLeiHengAudio(e, paused);
             }
             for (int i = 0; i < lightningPool.Count; i++)
                 PauseSource(lightningPool[i], paused);
@@ -384,7 +385,8 @@ namespace Fbt.View
             HoverOutlineRenderFeature.ClearTranslucentEntries();
             HoverOutlineRenderFeature.ClearRendSpace();
             ClearRendSpaceWorldFx();
-            ClearDecapitations();
+            ClearLeiHengWorldFx(); ClearLeiHengTargetStatusFx();
+            ClearDecapitations(); ClearBisections();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -403,7 +405,8 @@ namespace Fbt.View
             DisposeSharedRendSpaceAssets();
             DisposeSharedHarpoonHandAssets();
             DisposeSharedLiShuwenGlassesAssets();
-            DisposeSelectionRing();
+            DisposeSharedLeiHengVfxAssets();
+            DisposeSelectionRing(); DisposeBisectionAssets();
         }
 
         void OnClientTicked()
@@ -482,6 +485,8 @@ namespace Fbt.View
             var ownE = ZenitsuE.Of(ownUnit);
             var ownLiR = LiShuwenR.Of(ownUnit);
 
+            bool podiumActive = net.CurrentLobbyPhase == LobbyPhase.InMatch
+                && ((world.Rounds.Enabled && world.Rounds.MatchEnded) || (net.CanPreview && net.PreviewPodium));
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var predicted = world.Units[i];
@@ -626,7 +631,7 @@ namespace Fbt.View
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
-                bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem
+                bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenByItem
                     || !IsUnitVisibleInView(world, predicted, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 e.HiddenByFog = hidden;
@@ -665,22 +670,17 @@ namespace Fbt.View
                 ShowIkkiCombo(e, unit, hidden, ownHeroUnit);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
-                bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
-                zenitsuActing |= ShowZenitsuFinisher(e, unit, rollbackEvents, hidden);
-                zenitsuActing |= ShowZenitsuE(e, unit, rollbackEvents, hidden, ownHeroUnit);
-                zenitsuActing |= ShowZenitsuF(e, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
-                ShowZenitsuR(e, unit, rollbackEvents, hidden);
-                ShowZenitsuT(e, unit, rollbackEvents, hidden);
-                zenitsuActing |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
+                bool zenitsuActing = ShowAllZenitsu(e, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
                 bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
                 bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld, unitSpeed);
+                bool leiHengActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || vanishFading
+                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || leiHengActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
                 bool clipActing = !isDead && !specialActing && !unit.IsStunned && !interrupted
                     && (e.ActionRemaining > 0f || PlayOut(e, unit));
@@ -717,7 +717,7 @@ namespace Fbt.View
                     && e.LoadoutView is MasterLoadoutView kmv && kmv.KiritsuguHideRemaining > 0f;
                 bool fullZenitsuDash = !isDead && ZenitsuChargedDash.IsFullDash(unit)
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
-                bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden
+                bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
@@ -769,10 +769,11 @@ namespace Fbt.View
             StepIkkiAfterimages(worldPaused);
             StepPendingIkkiFFHits();
             StepRendSpaceWorldFx(worldPaused);
+            StepLeiHengWorldFx(worldPaused);
             CommitRendSpaceScreenFx();
             SyncHoverOutline();
             CommitStatusFxFrame();
-            FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch);
+            FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive);
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);

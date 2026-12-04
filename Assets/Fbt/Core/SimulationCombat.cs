@@ -6,7 +6,33 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
+        /// <summary>Recent-damage window (simulated seconds) during which an enemy hero earns an assist on kill.</summary>
+        public const float AssistWindowSeconds = 15f;
+
         internal int activeDamageAbilityCode = int.MinValue;
+
+        void RecordHeroKillStats(Unit victim, Unit killer)
+        {
+            victim.Deaths = (ushort)Math.Min(ushort.MaxValue, victim.Deaths + 1);
+            int killerId = -1;
+            if (killer != null)
+            {
+                killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
+                killerId = killer.Id;
+            }
+            if (victim.recentDamageTicks.Count > 0)
+            {
+                long assistWindowTicks = (long)MathF.Ceiling(AssistWindowSeconds * TickRate);
+                foreach (var kv in victim.recentDamageTicks)
+                {
+                    if (kv.Key == killerId || Tick - kv.Value > assistWindowTicks) continue;
+                    var assister = GetUnit(kv.Key);
+                    if (assister != null && IsRoundHero(assister) && assister.Team != victim.Team)
+                        assister.Assists = (ushort)Math.Min(ushort.MaxValue, assister.Assists + 1);
+                }
+                victim.recentDamageTicks.Clear();
+            }
+        }
 
         public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
         {
@@ -117,11 +143,11 @@ namespace Fbt.Core
         /// Lua CustomDefense:ResolveHit across regular and persistent slots: the stronger defense meets the hit
         /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 attacks ignore defenses.
         /// </summary>
-        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f)
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null)
         {
             var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition);
-            if ((result == DefenseResult.Blocked || result == DefenseResult.Parried) && blockedDamage > 0f)
-                NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried);
+            if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
+                NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
             return result;
         }
 
@@ -202,11 +228,14 @@ namespace Fbt.Core
             return DefenseResult.Parried;
         }
 
-        internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried)
+        internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
         {
-            if (target == null || defense == null) return;
-            if (defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count)
-                target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, Math.Max(0f, blockedDamage), parried);
+            if (target == null) return;
+            float safeDmg = Math.Max(0f, blockedDamage);
+            if (defense != null && defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count && safeDmg > 0f)
+                target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, safeDmg, parried);
+            if (attackerAbility != null && attacker != null)
+                attackerAbility.OnAttackBlockedByDefense(this, attacker, target, safeDmg, parried);
         }
 
         /// <summary>Estimates post-mitigation damage that <paramref name="source"/> would deal to <paramref name="target"/> without mutating state.</summary>
@@ -443,6 +472,7 @@ namespace Fbt.Core
                     attackerHero.RoundDamageDealt += dealt;
                     attackerHero.TotalDamageDealt += dealt;
                     target.LastDamageSourceHeroId = attackerHero.Id;
+                    target.recentDamageTicks[attackerHero.Id] = Tick;
                     target.LastDamageAbilityCode = activeDamageAbilityCode != int.MinValue
                         ? activeDamageAbilityCode
                         : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex

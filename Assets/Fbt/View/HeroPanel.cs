@@ -17,7 +17,7 @@ namespace Fbt.View
     {
         sealed class Slot
         {
-            public VisualElement Root, Image, AltPip;
+            public VisualElement Root, Image, AltPip, Fallback;
             public AbilityProgress Progress;
             public Label Cooldown, Keycap, Counter, ChargeTimer, QueueBadge;
             public int SlotIndex;
@@ -174,7 +174,8 @@ namespace Fbt.View
             bottomRight = root.Q(className: "bottom-right");
             portraitBadge = root.Q<Label>("portrait-badge");
 
-            deckFrame = ChamferFrame.Attach(deck, cut: 10f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
+            deckFrame = ChamferFrame.Attach(deck, cut: 11f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 6f, sheen: 0.07f);
+            ChamferFrame.Attach(portrait, cut: 8f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 0f, sheen: 0f, fillInterior: false);
 
             heroName = root.Q<Label>("hero-name");
             stateLabel = root.Q<Label>("hero-state");
@@ -286,6 +287,7 @@ namespace Fbt.View
             }
 
             InitEconomyAndPopovers(root);
+            DecorateHeroChrome(root);
             RefreshKeyLabels();
         }
 

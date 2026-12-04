@@ -66,4 +66,22 @@
 		{
 		}
 	}
+	"item_lei_heng_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/lei_heng_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"inner_strength_gain_mult" "1.25"
+		}
+	}
 }

@@ -71,6 +71,41 @@ namespace Fbt.View
         static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
             ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
 
+        static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
+        {
+            Loadouts.Ikki => new IkkiLoadoutView(),
+            Loadouts.Zenitsu => new ZenitsuLoadoutView(),
+            Loadouts.Vespa => new VespaLoadoutView(),
+            Loadouts.LiShuwen => new LiShuwenLoadoutView(),
+            Loadouts.LeiHeng => new LeiHengLoadoutView(),
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+            _ => null,
+        };
+
+        static IUnitLoadoutView CreateLoadoutViewForUnit(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) return new IkkiLoadoutView();
+            if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) return new ZenitsuLoadoutView();
+            if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) return new VespaLoadoutView();
+            if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
+            if (unit.Loadout == Loadouts.LeiHeng || LeiHengD.Of(unit) != null) return new LeiHengLoadoutView();
+            if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
+            return null;
+        }
+
+        static void EnsureLoadoutViewForUnit(Entry e, Unit unit) => e.LoadoutView ??= CreateLoadoutViewForUnit(unit);
+
+        internal GameObject GetPreviewPrefab(string loadout) => loadout switch
+        {
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng => ResolveHeroPrefab(loadout),
+            Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
+            Loadouts.Rin => rinModel != null ? rinModel : unitModel,
+            Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
+            Loadouts.Len => lenModel != null ? lenModel : unitModel,
+            _ => unitModel,
+        };
+
         const int MaxLightningVoices = 12;
         const float ComboLightningVisualDuration = 0.9f;
         readonly List<AudioSource> lightningPool = new List<AudioSource>();

@@ -14,6 +14,7 @@ namespace Fbt.View
             void OnDashHit(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
             void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
             void OnBlink(UnitViews owner, Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden) { }
+            void OnSimEvent(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden) { }
         }
         float ResolveUnitClock(int unitId) =>
             (uint)unitId < (uint)entries.Count && entries[unitId].Transform != null && entries[unitId].Transform.gameObject.activeSelf
@@ -79,19 +80,6 @@ namespace Fbt.View
             if (pendingCallouts.Count >= 24) pendingCallouts.RemoveAt(0);
             pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
         }
-
-        static IUnitLoadoutView CreateLoadoutViewForUnit(Unit unit)
-        {
-            if (unit == null) return null;
-            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) return new IkkiLoadoutView();
-            if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) return new ZenitsuLoadoutView();
-            if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) return new VespaLoadoutView();
-            if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
-            if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
-            return null;
-        }
-
-        static void EnsureLoadoutViewForUnit(Entry e, Unit unit) => e.LoadoutView ??= CreateLoadoutViewForUnit(unit);
 
         static void MarkSeen(Entry e, Simulation drawnWorld, Unit unit, bool resetActive = true)
         {
@@ -417,6 +405,7 @@ namespace Fbt.View
                     e.LoadoutView?.OnAbilityCue(this, e, unit, in ev, own, hidden);
                     break;
             }
+            e.LoadoutView?.OnSimEvent(this, e, unit, in ev, own, hidden);
         }
 
         sealed class ProjectileView

@@ -16,7 +16,7 @@ namespace Fbt.View
         sealed class Card
         {
             public int UnitId;
-            public VisualElement Root, Holder, Art, HpFill, UltPip;
+            public VisualElement Root, Holder, Art, Fallback, HpFill, UltPip;
             public Label Overlay, GoldLabel;
             public string ShownLoadout;
             public float LastVisibleHp = 1f;
@@ -142,6 +142,8 @@ namespace Fbt.View
                         card.ShownLoadout = unit.Loadout;
                         var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
                         card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
+                        if (card.Fallback != null)
+                            card.Fallback.style.display = tex == null ? DisplayStyle.Flex : DisplayStyle.None;
                     }
                     card.Root.tooltip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
                 }
@@ -295,6 +297,9 @@ namespace Fbt.View
 
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.AddToClassList("top-card-art");
+            var fallback = HudStyleEngine.CreateIcon("icon_swords", "empty-topbar-emblem");
+            fallback.style.display = DisplayStyle.None;
+            art.Add(fallback);
 
             var overlay = new Label { pickingMode = PickingMode.Ignore };
             overlay.AddToClassList("top-card-overlay");
@@ -327,6 +332,7 @@ namespace Fbt.View
                 Root = root,
                 Holder = holder,
                 Art = art,
+                Fallback = fallback,
                 HpFill = hpFill,
                 UltPip = ultPip,
                 Overlay = overlay,

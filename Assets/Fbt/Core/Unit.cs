@@ -72,11 +72,14 @@ namespace Fbt.Core
         public int TotalTalentCurrency => WhiteTalentCurrency + YellowTalentCurrency + RedTalentCurrency;
         public ushort Kills { get; internal set; }
         public ushort Deaths { get; internal set; }
+        public ushort Assists { get; internal set; }
         public float RoundDamageDealt { get; internal set; }
         public float TotalDamageDealt { get; internal set; }
+        public float ZoneContestSeconds { get; internal set; }
         public long LastDamagedTick { get; internal set; } = -1;
         internal int LastDamageSourceHeroId = -1;
         internal int LastDamageAbilityCode = -1;
+        internal readonly Dictionary<int, long> recentDamageTicks = new Dictionary<int, long>();
         public bool RoundRevivePending { get; set; }
         public int AttackWardId { get; internal set; } = -1;
         public float WardAttackCooldown { get; internal set; }

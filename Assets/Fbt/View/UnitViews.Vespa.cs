@@ -60,6 +60,7 @@ namespace Fbt.View
             public Vector3 LastImpaledGroundPos;
             public bool HasLastImpaledPos;
             public int LastImpaledTargetId = -1, LastSlashSoundIdx = -1;
+            public int SeenHarpoonProjId = -1, SeenHarpoonProjSenderId = -1;
             public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone;
             public bool WeaponBonesSearched;
             public MangRingRig MangRig;
@@ -98,6 +99,7 @@ namespace Fbt.View
                 SeenHarpoonState = VespaT.Of(unit)?.State ?? VespaHarpoonState.InHand;
                 HarpoonPose.Reset(hideRig: true);
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
+                SeenHarpoonProjId = -1; SeenHarpoonProjSenderId = -1;
                 HasLastSpeedLinePos = false;
                 AfterimageAccum = 0f;
                 AfterimageHasPos = false;
@@ -194,6 +196,7 @@ namespace Fbt.View
                 HarpoonRenderer = null;
                 HarpoonRendererSearched = false;
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
+                SeenHarpoonProjId = -1; SeenHarpoonProjSenderId = -1;
                 CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this); CleanupVespaCombo(this); CleanupVespaHarpoonPose(this);
                 if (HwandoBladeRibbon != null) { HwandoBladeRibbon.Destroy(); HwandoBladeRibbon = null; }
                 if (HwandoBladeBase != null) { Destroy(HwandoBladeBase.gameObject); HwandoBladeBase = null; }
@@ -254,6 +257,8 @@ namespace Fbt.View
 
         internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
         {
+            if (unit != null && unit.Loadout == Loadouts.LeiHeng && anim != null && anim["wield_idle"] != null)
+                return IsLeiHengInCombat(world, unit) ? "wield_idle" : "stand";
             if (unit != null && (unit.Loadout == Loadouts.Vespa
                 || (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)))
             {
@@ -265,6 +270,19 @@ namespace Fbt.View
 
         internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult)
         {
+            if (unit != null && unit.Loadout == Loadouts.LeiHeng)
+            {
+                float ms = unit.CurrentMoveSpeed;
+                bool aggressiveSprint = anim != null && anim["run"] != null
+                    && (ms >= 410f || LeiHengOverdriveModifier.Of(unit) != null || ShinModifier.Of(unit) != null);
+                if (aggressiveSprint)
+                {
+                    speedMult = Mathf.Clamp(ms / 400f, 0.98f, 1.50f);
+                    return "run";
+                }
+                speedMult = Mathf.Clamp(ms / 285f, 0.88f, 1.36f);
+                return "walk";
+            }
             if (unit != null && (unit.Loadout == Loadouts.Vespa
                 || (anim != null && anim["lancer2_walk"] != null && anim["lancer2_walk1"] != null)))
             {

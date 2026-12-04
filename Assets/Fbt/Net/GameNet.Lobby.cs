@@ -252,6 +252,7 @@ namespace Fbt.Net
                 ResetSoloTestSelection();
                 if (previewSpeed != 1f) PreviewSpeed = 1f;
                 ShowHitboxes = false;
+                PreviewPodium = false;
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
             }
