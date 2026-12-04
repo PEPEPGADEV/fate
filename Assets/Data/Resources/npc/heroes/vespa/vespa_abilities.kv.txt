@@ -3,7 +3,7 @@
 	"vespa_q"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"1"
+		"CombatLevel"				"0"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -27,7 +27,7 @@
 	"vespa_q_recast"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"1"
+		"CombatLevel"				"0"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -49,7 +49,7 @@
 	"vespa_w"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"1"
+		"CombatLevel"				"0"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -81,7 +81,7 @@
 	"vespa_e"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"1"
+		"CombatLevel"				"0"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -101,7 +101,7 @@
 			"harpoon_stack_duration" "3.0"
 			"harpoon_max_stacks"	"3"
 			"tremor_stacks"			"1"
-			"hwando_combat_level"	"2"
+			"hwando_combat_level"	"1"
 			"hwando_cast_time"		"0.45"
 			"hwando_cooldown"		"10.0"
 			"hwando_damage_multiplier" "6.0"
@@ -117,7 +117,7 @@
 	"vespa_e_stinger"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -129,7 +129,7 @@
 		{
 			"custom_cast_time"		"0.5"
 			"custom_cooldown"		"0.0"
-			"defense_level"			"2"
+			"defense_level"			"1"
 			"defense_angle"			"360"
 			"dash_distance"			"600"
 			"dash_speed"			"3000"
@@ -176,7 +176,7 @@
 	"vespa_t"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -206,7 +206,7 @@
 	"vespa_t_return"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -222,7 +222,7 @@
 	"vespa_t_dash"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -242,7 +242,7 @@
 	"vespa_f"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -273,7 +273,7 @@
 	"vespa_combo"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"3"
+		"CombatLevel"				"2"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityUnitDamageType"		"DAMAGE_TYPE_MAGICAL"
@@ -300,9 +300,9 @@
 			"finisher_overshoot"		"580"
 			"rend_freeze_duration"		"0.55"
 			"rend_hold_duration"		"0.50"
-			"throw_damage_multiplier"	"2.5"
-			"slash_damage_multiplier"	"2.25"
-			"finisher_damage_multiplier" "10.5"
+			"throw_damage_multiplier"	"2.0"
+			"slash_damage_multiplier"	"1.5"
+			"finisher_damage_multiplier" "8.0"
 			"throw_tremor_stacks"		"2"
 			"slash_tremor_stacks"		"2"
 			"finisher_tremor_stacks"	"3"
@@ -311,7 +311,7 @@
 	"vespa_guard"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"2"
+		"CombatLevel"				"1"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
 		"AbilityCastRange"			"99999"
@@ -323,7 +323,7 @@
 			"custom_cast_time"		"0.0"
 			"custom_cooldown"		"20.0"
 			"stance_duration"		"3.0"
-			"defense_level"			"2"
+			"defense_level"			"1"
 			"defense_angle"			"180"
 			"backstep_distance"		"600"
 			"backstep_speed"		"2400"
@@ -348,7 +348,7 @@
 	"vespa_d_hwando"
 	{
 		"BaseClass"					"ability_lua"
-		"CombatLevel"				"3"
+		"CombatLevel"				"2"
 		"MaxLevel"					"1"
 		"AbilityBehavior"			"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_HIDDEN | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityCastPoint"			"0.0"
@@ -358,7 +358,7 @@
 		{
 			"custom_cast_time"		"0.15"
 			"custom_cooldown"		"25.0"
-			"defense_level"			"3"
+			"defense_level"			"2"
 			"defense_angle"			"360"
 			"spin_duration"			"0.28"
 			"radius"				"380"

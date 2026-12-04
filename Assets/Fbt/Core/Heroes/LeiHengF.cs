@@ -6,8 +6,9 @@ namespace Fbt.Core
     /// <summary>
     /// Lei Heng F (lei_heng_f — Chachihu [揷翅虎]):
     /// - Passive Inner Strength [底力] (or Extreme Strength [極力] with Red 1): gains +1 stack per own-skill hit + 1 per
-    ///   10% missing HP (cap 15; cap 25, never decreases, +1% MR &amp; +1% dash speed/stack, plus 1%/s HP regen after 5 s
-    ///   out of combat with Red 1). Without Red 1, earned stacks reset after 10 s out of combat (own skills / enemy dmg).
+    ///   10% missing HP (cap 15; cap 20, never decreases, +0.5% MR &amp; +1% dash speed/stack, plus 0.5%/s HP regen after 5 s
+    ///   out of combat with Red 1). Each stack grants +7 Strength and +20 move speed. Without Red 1, earned stacks reset
+    ///   after 10 s out of combat (own skills / enemy dmg).
     /// - Active (instant unit-targeted, once per round by default; repeatable with 15 s CD, fog reveal, undispellable,
     ///   and 3 s enemy Master escape trap with Yellow 4): marks target with Prey (+1 LVL in skill clashes).
     /// </summary>
@@ -18,7 +19,7 @@ namespace Fbt.Core
         public float PreyCastRange { get; private set; } = 1600f;
         public float PreyDuration { get; private set; } = 10f;
         public int InnerStrengthMaxStacks { get; private set; } = 15;
-        public float InnerStrengthDamagePctPerStack { get; private set; } = 5f;
+        public float InnerStrengthStrengthPerStack { get; private set; } = 7f;
         public float InnerStrengthMoveSpeedPerStack { get; private set; } = 20f;
         public float InnerStrengthOutOfCombatTime { get; private set; } = 10f;
 
@@ -50,7 +51,7 @@ namespace Fbt.Core
                 PreyCastRange = Kv1.Float(v, "cast_range", 1600f),
                 PreyDuration = Kv1.Float(v, "prey_duration", 10f),
                 InnerStrengthMaxStacks = Math.Clamp((int)Kv1.Float(v, "inner_strength_max_stacks", 15f), 1, 50),
-                InnerStrengthDamagePctPerStack = Math.Max(0f, Kv1.Float(v, "inner_strength_dmg_pct_per_stack", 5f)),
+                InnerStrengthStrengthPerStack = Math.Max(0f, Kv1.Float(v, "inner_strength_str_per_stack", 7f)),
                 InnerStrengthMoveSpeedPerStack = Math.Max(0f, Kv1.Float(v, "inner_strength_ms_per_stack", 20f)),
                 InnerStrengthOutOfCombatTime = Math.Clamp(Kv1.Float(v, "inner_strength_out_of_combat_time", 10f), 0.1f, 60f),
             };
@@ -192,7 +193,7 @@ namespace Fbt.Core
                 owner.modifiers.Add(existing);
             }
             existing.Stacks = total;
-            existing.DamagePctPerStack = InnerStrengthDamagePctPerStack;
+            existing.StrengthPerStack = InnerStrengthStrengthPerStack;
             existing.MoveSpeedPerStack = InnerStrengthMoveSpeedPerStack;
             existing.MagicResistancePerStack = red1 ? LeiHengTalents.ExtremeStrengthMrPerStack : 0f;
             existing.IsExtremeStrength = red1;

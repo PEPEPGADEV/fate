@@ -126,8 +126,14 @@ namespace Fbt.Core
             float rawDamage = caster.Agility * multiplier;
             float damage = progress < 1f ? rawDamage * (1f - target.MagicResistance) : rawDamage;
             float hpBefore = target.Health;
-            if (progress < 1f) sim.ApplyMagicalDamage(caster, target, rawDamage);
-            else sim.ApplyDamage(caster, target, rawDamage);
+            float dealt = progress < 1f
+                ? sim.ApplyMagicalDamage(caster, target, rawDamage)
+                : sim.ApplyDamage(caster, target, rawDamage);
+            if (sim.WasHitCountered(caster, target, dealt))
+            {
+                LastHitCanDisplace = false;
+                return;
+            }
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             bool survives = sim.SurvivedHit(caster, target, hpBefore, finalDamage);
             LastHitCanDisplace = sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage);

@@ -13,7 +13,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class KitInspectorView
     {
-        static readonly string[] LvlClasses = { "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+        static readonly string[] LvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly VisualElement root;
         readonly VisualElement headerCard, portraitBox, headerTexts, statsRow, togglesRow, upgradeCallout;
@@ -404,12 +404,12 @@ namespace Fbt.View
                 badges.Add(keyPill);
             }
 
-            if (node.CombatLevel > 0)
+            if (node.CombatLevel > 0 || node.HasCombatLevel)
             {
                 var lvl = new Label(node.CombatLevel >= 6 ? "LVL ∞" : $"LVL {node.CombatLevel}");
                 lvl.AddToClassList("tooltip-lvl");
                 lvl.style.display = DisplayStyle.Flex;
-                lvl.AddToClassList(LvlClasses[Mathf.Clamp(node.CombatLevel, 1, 6) - 1]);
+                lvl.AddToClassList(LvlClasses[Mathf.Clamp(node.CombatLevel, 0, 6)]);
                 badges.Add(lvl);
             }
 

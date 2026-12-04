@@ -131,7 +131,8 @@ namespace Fbt.Core
         }
 
         internal static bool ShouldBlockSameTickStun(Simulation sim, Unit target) =>
-            sim != null && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
+            sim != null && target != null && !target.ArePassivesDisabled
+            && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
 
         bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
             stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true) && ShouldBlockSameTickStun(sim, target);
@@ -326,7 +327,7 @@ namespace Fbt.Core
 
         internal static void ApplyBleed(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
-            if (!sim.IsAuthority || stacks <= 0 || caster == null
+            if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled
                 || !CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly))
                 return;
             if (sim.IsCounterBlocked(caster, target)) return;
@@ -364,13 +365,15 @@ namespace Fbt.Core
         }
 
         TremorFlavor ITremorBurstListener.ContributeTremorBurstFlavors(Unit owner) =>
-            (VespaTalents.HasBeesting(owner) ? TremorFlavor.Hemorrhage : TremorFlavor.None)
-            | (VespaTalents.HasWaspsting(owner) ? TremorFlavor.Reverb : TremorFlavor.None);
+            owner == null || owner.ArePassivesDisabled
+                ? TremorFlavor.None
+                : (VespaTalents.HasBeesting(owner) ? TremorFlavor.Hemorrhage : TremorFlavor.None)
+                  | (VespaTalents.HasWaspsting(owner) ? TremorFlavor.Reverb : TremorFlavor.None);
 
         void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
             ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch)
         {
-            if (stacks <= 0 || !target.IsAlive) return;
+            if (stacks <= 0 || owner == null || owner.ArePassivesDisabled || !target.IsAlive) return;
             if ((remainingFlavors & TremorFlavor.Hemorrhage) != 0 && VespaTalents.HasBeesting(owner))
             {
                 remainingFlavors &= ~TremorFlavor.Hemorrhage;
@@ -421,6 +424,7 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
             OutOfCombatTime = 0f;
+            if (owner.ArePassivesDisabled) return;
             bool wasShinActive = ShinPhase == VespaShinPhase.ShinActive;
             if (wasShinActive && VespaTalents.HasHwando(owner) && HwandoShinLifestealPercent > 0f)
                 sim.Heal(owner, damage * (HwandoShinLifestealPercent / 100f));
@@ -439,7 +443,7 @@ namespace Fbt.Core
 
         internal void AddShinChargeFromBlockedDamage(Simulation sim, Unit owner, float damage)
         {
-            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
+            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f) || owner.ArePassivesDisabled) return;
             OutOfCombatTime = 0f;
             if (ShinPhase == VespaShinPhase.Charging)
             {
@@ -453,6 +457,7 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
             OutOfCombatTime = 0f;
+            if (owner.ArePassivesDisabled) return;
             if (ShinPhase == VespaShinPhase.Charging)
             {
                 ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
@@ -471,8 +476,8 @@ namespace Fbt.Core
             if (!sim.IsAuthority || caster == null || !caster.IsAlive) return;
             if (ShinPhase == VespaShinPhase.DualMang)
             {
-                OutOfCombatTime += dt;
-                if (OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
+                OutOfCombatTime = Math.Min(DualMangOutOfCombatTime, OutOfCombatTime + dt);
+                if (!caster.ArePassivesDisabled && OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
                 {
                     MangStacks = 1;
                     EnterShinActive(sim, caster);

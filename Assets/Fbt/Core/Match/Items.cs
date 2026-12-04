@@ -24,6 +24,7 @@ namespace Fbt.Core
         Strashilka = 17,
         VespaRelic = 18,
         LeiHengRelic = 19,
+        TeterivBeer = 20,
     }
 
     public enum ItemTargetKind : byte
@@ -37,7 +38,7 @@ namespace Fbt.Core
     public struct ItemSlot
     {
         public ItemId Id;
-        public byte Charges;
+        public ushort Charges;
         public float CooldownRemaining;
         public float RefundRemaining;
 
@@ -80,8 +81,9 @@ namespace Fbt.Core
         public const string DanteClockKey = "item_dante_clock";
         public const string BlackMarketGuardKey = "item_black_market_guard";
         public const string StrashilkaKey = "item_strashilka";
+        public const string TeterivBeerKey = "item_teteriv_beer";
 
-        public const ItemId MaxItemId = ItemId.LeiHengRelic;
+        public const ItemId MaxItemId = ItemId.TeterivBeer;
 
         public static readonly ItemId[] BaseShopItems =
         {
@@ -94,6 +96,7 @@ namespace Fbt.Core
             ItemId.Kawarimi,
             ItemId.WardObserver,
             ItemId.WardSentry,
+            ItemId.TeterivBeer,
         };
 
         public static readonly ItemId[] BlackMarketExclusives =
@@ -127,6 +130,7 @@ namespace Fbt.Core
         static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
         static float danteClockCooldown, danteClockDuration;
         static float strashilkaRadius, strashilkaStunDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
+        static float teterivBeerCooldown, teterivBeerHealTotal, teterivBeerDuration;
 
         static float KvFloat(string key, string field, float fallback) =>
             HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
@@ -203,6 +207,10 @@ namespace Fbt.Core
             strashilkaThrowDamage = AbilityVal(StrashilkaKey, "hunter_throw_damage", 75f);
             strashilkaThrowDistance = AbilityVal(StrashilkaKey, "hunter_throw_distance", 500f);
 
+            teterivBeerCooldown = AbilityVal(TeterivBeerKey, "custom_cooldown", 20f);
+            teterivBeerHealTotal = AbilityVal(TeterivBeerKey, "heal_total", 400f);
+            teterivBeerDuration = AbilityVal(TeterivBeerKey, "duration", 5f);
+
             Array.Clear(costs, 0, costs.Length);
             costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
             costs[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "ItemCost", 600f);
@@ -213,6 +221,7 @@ namespace Fbt.Core
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 1000f);
             costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1000f);
+            costs[(int)ItemId.TeterivBeer] = (int)KvFloat(TeterivBeerKey, "ItemCost", 500f);
             costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
             costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
@@ -247,6 +256,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.Kawarimi, KawarimiKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardObserver, WardObserverKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.TeterivBeer, TeterivBeerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.FatePig, FatePigKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DanteClock, DanteClockKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
@@ -274,6 +284,7 @@ namespace Fbt.Core
             ItemId.Bat => ItemTargetKind.NoTarget,
             ItemId.Kawarimi => ItemTargetKind.NoTarget,
             ItemId.DanteClock => ItemTargetKind.NoTarget,
+            ItemId.TeterivBeer => ItemTargetKind.NoTarget,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
             ItemId.WardObserver => ItemTargetKind.Point,
@@ -296,6 +307,7 @@ namespace Fbt.Core
             ItemId.Bat => true,
             ItemId.Kawarimi => true,
             ItemId.DanteClock => true,
+            ItemId.TeterivBeer => true,
             ItemId.VanishStep => hasUpgradedIlya,
             _ => false,
         };
@@ -310,14 +322,14 @@ namespace Fbt.Core
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep
                 or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi
-                or ItemId.WardObserver or ItemId.WardSentry => true,
+                or ItemId.WardObserver or ItemId.WardSentry or ItemId.TeterivBeer => true,
             _ => false,
         };
 
         public static bool IsStackable(ItemId id) =>
-            id == ItemId.WardObserver || id == ItemId.WardSentry;
+            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.TeterivBeer;
 
-        public static byte MaxStackCharges(ItemId id) => IsStackable(id) ? (byte)99 : InitialCharges(id);
+        public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
 
         public static string SharedCooldownGroup(ItemId id) => id switch
         {
@@ -408,6 +420,10 @@ namespace Fbt.Core
         public static float StrashilkaThrowDamage { get { EnsureCache(); return strashilkaThrowDamage; } }
         public static float StrashilkaThrowDistance { get { EnsureCache(); return strashilkaThrowDistance; } }
 
+        public static float TeterivBeerCooldown { get { EnsureCache(); return teterivBeerCooldown; } }
+        public static float TeterivBeerHealTotal { get { EnsureCache(); return teterivBeerHealTotal; } }
+        public static float TeterivBeerDuration { get { EnsureCache(); return teterivBeerDuration; } }
+
         public static byte InitialCharges(ItemId id) => id switch
         {
             ItemId.HolyGrailAntiStun => AntiStunCharges,
@@ -417,6 +433,7 @@ namespace Fbt.Core
             ItemId.WardSentry => 1,
             ItemId.FatePig => 1,
             ItemId.Strashilka => 1,
+            ItemId.TeterivBeer => 1,
             _ => 0,
         };
 
@@ -433,6 +450,7 @@ namespace Fbt.Core
             ItemId.Kawarimi => ReactionCharmCooldown,
             ItemId.FatePig => FatePigCooldown,
             ItemId.DanteClock => DanteClockCooldown,
+            ItemId.TeterivBeer => TeterivBeerCooldown,
             _ => 0f,
         };
     }

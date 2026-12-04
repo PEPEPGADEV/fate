@@ -527,11 +527,15 @@ namespace Fbt.Core
 
         public float OutgoingDamageMultiplier => OutgoingDamageMultiplierFor(null);
 
-        public float OutgoingDamageMultiplierFor(Unit target)
+        public float OutgoingDamageMultiplierFor(Unit target) =>
+            OutgoingDamageMultiplierFor(target, isDamageOverTime: false);
+
+        internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime)
         {
             float pct = 0f, factor = 1f;
             foreach (var m in modifiers)
             {
+                if (isDamageOverTime && !m.AffectsDamageOverTime) continue;
                 pct += m.OutgoingDamagePercent;
                 factor *= m.OutgoingDamageFactor;
                 if (target != null) factor *= m.OutgoingDamageFactorAgainst(target);

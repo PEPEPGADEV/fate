@@ -28,6 +28,8 @@ namespace Fbt.Core
         public int Level;
         /// <summary>Difference between unclamped combat level and clamped <see cref="Level"/> (prevents double-clamping with matchup bonuses like Prey).</summary>
         public sbyte LevelClampDelta;
+        /// <summary>When true, a LVL 0 dash still participates in attack clashes and is blocked by defenses.</summary>
+        public bool ClashesAtZeroLevel;
         /// <summary>The first hit ends the dash at the contact point ("stop_on_hit").</summary>
         public bool StopOnHit;
         public bool NoUnitHits, KeepFacing;

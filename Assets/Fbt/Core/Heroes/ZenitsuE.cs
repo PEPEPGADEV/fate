@@ -72,6 +72,7 @@ namespace Fbt.Core
             OwnTarget = false;
             casterStartHeight = targetStartHeight = 0f;
             fullCharge = progress >= 1f;
+            dash.Duration = Distance / Math.Max(1f, speed) + Simulation.TickDt;
             sim.StartDash(caster, this, caster.Position + caster.Facing * Distance, speed, dash);
         }
 

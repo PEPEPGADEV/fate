@@ -406,7 +406,7 @@ namespace Fbt.View
             DisposeSharedHarpoonHandAssets();
             DisposeSharedLiShuwenGlassesAssets();
             DisposeSharedLeiHengVfxAssets();
-            DisposeSelectionRing(); DisposeBisectionAssets();
+            DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets();
         }
 
         void OnClientTicked()
@@ -442,7 +442,7 @@ namespace Fbt.View
                 SyncWorldPause(false);
                 GameAudioManager.SuppressMatchMusic = false;
                 ClearHoveredUnit();
-                HoverOutlineRenderFeature.ClearStatusEntries();
+                HoverOutlineRenderFeature.ClearStatusEntries(); HoverOutlineRenderFeature.ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries();
                 FogOfWarView.Clear();
                 Bind(null);

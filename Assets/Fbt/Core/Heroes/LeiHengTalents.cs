@@ -36,22 +36,23 @@ namespace Fbt.Core
         public const int UnrelentingHunt = 11;
 
         // Red talents (12..13, pick 1 of 2)
-        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 25, +1% MR &amp; +1% dash speed/stack), 1%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -20% all dmg, Shin after 10 rounds spent.</summary>
+        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 20, +0.5% MR &amp; +1% dash speed/stack), 0.5%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -20% all dmg (except Burn), +0.75× base multiplier on R, Shin after 10 rounds spent.</summary>
         public const int LeiHengRed = 12;
-        /// <summary>Tiantui Star [天退星]: reload activates Savage Tigermark Rounds (faster dashes, 2× Burn), +1 Overheat per round spent (-3% out / +3% in, clears 15 s OOC), -2 s CD on Q/W/E/R/F per round spent, +1 attack LVL loaded / -1 attack LVL empty.</summary>
+        /// <summary>Tiantui Star [天退星]: reload activates Savage Tigermark Rounds (faster dashes, 2× Burn), R spends 1 bullet instead of the whole cylinder, +1 Overheat per round spent (-3% out / +3% in, clears 15 s OOC, deferred until after R slam / G finisher), -2 s CD on Q/W/E/R/F per round spent, +1 attack LVL loaded / -1 attack LVL empty.</summary>
         public const int TiantuiStar = 13;
 
         // Red 1 tuning
-        public const int ExtremeStrengthMaxStacks = 25;
-        public const float ExtremeStrengthMrPerStack = 0.01f;
+        public const int ExtremeStrengthMaxStacks = 20;
+        public const float ExtremeStrengthMrPerStack = 0.005f;
         public const float ExtremeStrengthDashSpeedPctPerStack = 1f;
         public const float OutOfCombatRegenDelay = 5f;
-        public const float OutOfCombatRegenPctPerSec = 1f;
+        public const float OutOfCombatRegenPctPerSec = 0.5f;
         public const int Red1BonusTremor = 1;
         public const float Red1DamageFactor = 0.80f;
+        public const float Red1TanglecleaverBaseBonus = 0.75f;
         public const int ShinRequiredRoundsSpent = 10;
-        public const float ShinDamageReductionPct = 20f;
-        public const float ShinSkillLifestealPct = 20f;
+        public const float ShinDamageReductionPct = 10f;
+        public const float ShinSkillLifestealPct = 12f;
 
         // Red 2 tuning
         public const float OverheatOutgoingPctPerStack = 3f;

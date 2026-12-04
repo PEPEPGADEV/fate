@@ -151,7 +151,7 @@ namespace Fbt.Core
             }
             else
             {
-                hero.inventory[slot].Charges = (byte)charges;
+                hero.inventory[slot].Charges = (ushort)charges;
                 hero.inventory[slot].RefundRemaining = 0f;
                 StartItemCooldown(hero, slot, id, cd);
             }
@@ -247,6 +247,10 @@ namespace Fbt.Core
                     BreakInvisForItem(unit);
                     ExecuteDanteClock(unit, slot);
                     return true;
+                case ItemId.TeterivBeer:
+                    BreakInvisForItem(unit);
+                    ExecuteTeterivBeer(unit, slot);
+                    return true;
                 default:
                     return false;
             }
@@ -331,6 +335,26 @@ namespace Fbt.Core
             if (mod != null) mod.TotalDuration = duration;
             ConsumeItemCharge(hero, slot, ItemId.HolyGrailAntiStun, ItemCatalog.AntiStunCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HolyGrailAntiStun);
+        }
+
+        void ExecuteTeterivBeer(Unit hero, int slot)
+        {
+            float duration = ItemCatalog.TeterivBeerDuration;
+            float healPerSec = duration > 0f ? ItemCatalog.TeterivBeerHealTotal / duration : 0f;
+            if (IsAuthority && duration > 0f)
+            {
+                hero.modifiers.RemoveAll(m => m is TeterivBeerModifier);
+                hero.modifiers.Add(new TeterivBeerModifier
+                {
+                    Parent = hero,
+                    Caster = hero,
+                    Remaining = duration,
+                    TotalDuration = duration,
+                    HealPerSecond = healPerSec,
+                });
+            }
+            ConsumeItemCharge(hero, slot, ItemId.TeterivBeer, ItemCatalog.TeterivBeerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.TeterivBeer);
         }
 
         // ── Pig Brick / Point / Fate Pig (items/pig_brick.lua) ───────────────
@@ -692,9 +716,11 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (ItemCatalog.IsStackable(id))
             {
-                int existing = hero.FindItemSlot(id);
-                if (existing >= 0 && hero.inventory[existing].Charges + ItemCatalog.InitialCharges(id) <= 99)
-                    return true;
+                ushort maxStack = ItemCatalog.MaxStackCharges(id);
+                ushort add = ItemCatalog.InitialCharges(id);
+                for (int s = 0; s < hero.inventory.Length; s++)
+                    if (hero.inventory[s].Id == id && hero.inventory[s].Charges + add <= maxStack)
+                        return true;
             }
             return hero.FindOpenSlot(includeStash: true) >= 0;
         }

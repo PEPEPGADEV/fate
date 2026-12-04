@@ -5,14 +5,14 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa Q (vespa_q — Chaincleave): 0.1s cast, 6s cooldown, LVL 1 piercing dash up to 800 units
+    /// Vespa Q (vespa_q — Chaincleave): 0.1s cast, 6s cooldown, LVL 0 piercing dash up to 800 units
     /// (stops at walls), dealing magical damage and applying Tremor; opens a 3s Double Chaincleave recast.
     /// </summary>
     public sealed class VespaQ : Ability
     {
         public const string Name = "vespa_q";
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public float DashDistance { get; private set; }
         public float DashSpeed { get; private set; }
         public float HitRadius { get; private set; }
@@ -43,7 +43,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaQ
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 DashDistance = Kv1.Float(values, "dash_distance"),
@@ -57,7 +57,8 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override bool HasCombatLevel => true;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -110,6 +111,7 @@ namespace Fbt.Core
                 ForwardRadius = -1f,
                 CollisionRadius = collisionRadius,
                 Level = level,
+                ClashesAtZeroLevel = true,
                 StopOnHit = false,
                 TerrainMode = DashTerrainMode.Stop,
             };
@@ -124,7 +126,7 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            if (caster.Dash != null && !caster.Dash.Parried && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 caster.Dash.DealtSkillDamage = true;
                 VespaF.OnSkillDamageDealt(caster);
@@ -208,7 +210,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_q_recast";
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public float DashDistance { get; private set; }
         public float DashSpeed { get; private set; }
         public float HitRadius { get; private set; }
@@ -223,7 +225,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaQRecast
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 DashDistance = Kv1.Float(values, "dash_distance"),
@@ -236,7 +238,8 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override bool HasCombatLevel => true;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
 
@@ -268,7 +271,7 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            if (caster.Dash != null && !caster.Dash.Parried && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 caster.Dash.DealtSkillDamage = true;
                 VespaF.OnSkillDamageDealt(caster);

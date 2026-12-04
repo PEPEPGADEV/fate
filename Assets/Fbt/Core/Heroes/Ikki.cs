@@ -468,6 +468,7 @@ namespace Fbt.Core
         internal bool TryBlink(Simulation sim, Vector2 point)
         {
             if (!BlinkReady || !Simulation.TryDirection(Parent.Position, point, out var direction, out double distance)) return false;
+            Parent.modifiers.RemoveAll(m => m is InvisibleModifier);
             Parent.Knockback = null;
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);

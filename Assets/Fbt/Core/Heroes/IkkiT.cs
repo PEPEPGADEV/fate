@@ -144,8 +144,9 @@ namespace Fbt.Core
             var next = new PendingHit { Remaining = SecondHitDelay };
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
+                float dealt = sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+                if (sim.WasHitCountered(caster, target, dealt)) continue;
                 firstHitIds.Add(target.Id);
-                sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
                 if (!target.IsAlive || target.IsProtected || target.IsComboProtected) continue;
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
                 next.Targets.Add(target.Id);
@@ -167,8 +168,9 @@ namespace Fbt.Core
                     int id = hit.Targets[t];
                     var target = sim.GetUnit(id);
                     if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly || target.IsComboProtected) continue;
+                    float dealt = sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
+                    if (sim.WasHitCountered(caster, target, dealt)) continue;
                     secondHitIds.Add(id);
-                    sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }
             }

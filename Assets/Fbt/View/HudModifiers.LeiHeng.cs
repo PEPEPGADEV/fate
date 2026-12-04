@@ -72,7 +72,7 @@ namespace Fbt.View
                             : -1f,
                         Title = "Overheat",
                         Description = includeTooltipText
-                            ? $"−{oh.Stacks * oh.OutgoingPenaltyPerStack:0}% наносимого урона, +{oh.Stacks * oh.IncomingAmpPerStack:0}% получаемого урона. Снимается вне боя через {rem:0.0} с."
+                            ? $"−{oh.Stacks * oh.OutgoingPenaltyPerStack:0}% наносимого урона (кроме Burn), +{oh.Stacks * oh.IncomingAmpPerStack:0}% получаемого урона. Снимается вне боя через {rem:0.0} с."
                             : null,
                     });
                     break;
@@ -84,7 +84,7 @@ namespace Fbt.View
                     bool broken = unit.ArePassivesDisabled;
                     if (inner.IsExtremeStrength)
                     {
-                        float dmg = inner.Stacks * inner.DamagePctPerStack;
+                        float str = inner.Stacks * inner.StrengthPerStack;
                         float ms = inner.Stacks * inner.MoveSpeedPerStack;
                         float mr = inner.Stacks * inner.MagicResistancePerStack * 100f;
                         float dash = inner.Stacks * LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack;
@@ -100,9 +100,9 @@ namespace Fbt.View
                             Title = "Extreme Strength [極力]",
                             Description = !includeTooltipText ? null
                                 : broken
-                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: +{dmg:0}% урона, +{ms:0} скорости бега, +{mr:0}% маг. защиты, +{dash:0}% скорости рывков)."
-                                    : $"+{dmg:0}% урона, +{ms:0} скорости бега, +{mr:0}% маг. защиты, +{dash:0}% скорости рывков (не уменьшается). " +
-                                      $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0}% HP/с.",
+                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: +{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0}% скорости рывков)."
+                                    : $"+{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0}% скорости рывков (не уменьшается). " +
+                                      $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% HP/с.",
                         });
                     }
                     else
@@ -125,7 +125,7 @@ namespace Fbt.View
                             Description = !includeTooltipText ? null
                                 : (broken
                                     ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: {earned} от ударов, {missingHp} от HP)."
-                                    : $"+{inner.Stacks * inner.DamagePctPerStack:0}% наносимого урона и +{inner.Stacks * inner.MoveSpeedPerStack:0} к скорости бега ({inner.Stacks} стак.: {earned} от ударов, {missingHp} от HP).")
+                                    : $"+{inner.Stacks * inner.StrengthPerStack:0.#} силы и +{inner.Stacks * inner.MoveSpeedPerStack:0} к скорости бега ({inner.Stacks} стак.: {earned} от ударов, {missingHp} от HP).")
                                   + (decaying ? $" Сброс накопленных стаков без боя через {rem:0.0} с." : ""),
                         });
                     }
@@ -224,6 +224,7 @@ namespace Fbt.View
             var icon = savage
                 ? LoadHudIcon(ref savageAmmoIcon, "Hud/lei_heng_savage_ammo")
                 : LoadHudIcon(ref tigermarkIcon, "Hud/lei_heng_tigermark");
+            string rSpendNote = hasTiantuiStar ? "R также тратит 1 патрон" : "R тратит все оставшиеся";
             results.Add(new HudBuffInfo
             {
                 Key = savage ? "lei-heng-savage-rounds" : "lei-heng-tigermark-rounds",
@@ -236,8 +237,8 @@ namespace Fbt.View
                 Title = savage ? "Savage Tigermark Round" : "Tigermark Round",
                 Description = includeTooltipText
                     ? (savage
-                        ? $"Усиленные патроны Savage Tigermark ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают ×2 Burn (R тратит все оставшиеся)."
-                        : $"Патроны Тигра ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают Burn (R тратит все оставшиеся).")
+                        ? $"Усиленные патроны Savage Tigermark ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки и прыжок R быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают ×2 Burn ({rSpendNote})."
+                        : $"Патроны Тигра ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки и прыжок R быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают Burn ({rSpendNote}).")
                       + (hasTiantuiStar ? $" Tiantui Star: пока есть патроны, уровни атак Лэй Хэна +{LeiHengTalents.LoadedLevelBonus} (не влияет на уровни защит)." : "")
                     : null,
             });

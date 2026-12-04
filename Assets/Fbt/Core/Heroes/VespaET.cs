@@ -6,7 +6,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Vespa E (vespa_e — Flashburst Blade): 0.1s castpoint, 4s cooldown (reset whenever Vespa executes Q/Q2/W/R).
-    /// Strikes a 220-degree wide frontal arc (360 radius, LVL 1, magical damage + Tremor), nudges Vespa slightly
+    /// Strikes a 220-degree wide frontal arc (360 radius, LVL 0, magical damage + Tremor), nudges Vespa slightly
     /// forward (90 units), and grants 1 Yellow Harpoon stack (3s, refreshed on stack gain). At 3 stacks, swaps to
     /// Yellow Apic Stinger.
     /// </summary>
@@ -14,7 +14,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_e";
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public float HitRadius { get; private set; } = 360f;
         public float HitAngle { get; private set; } = 220f;
         public float ForwardStep { get; private set; } = 90f;
@@ -63,7 +63,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaE
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.1f),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 HitRadius = Kv1.Float(values, "hit_radius", 360f),
@@ -89,8 +89,11 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => CombatLevel;
+        public override bool HasCombatLevel => true;
         public override int EffectiveCombatLevel(Unit caster) =>
-            Simulation.BoostCombatLevel(caster, VespaTalents.HasHwando(caster) ? HwandoCombatLevel : CombatLevel);
+            VespaTalents.HasHwando(caster)
+                ? Simulation.BoostCombatLevel(caster, HwandoCombatLevel)
+                : Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public override float CastTimeFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCastTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, HwandoCastTime);
         public override float EffectiveCooldown(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCooldown : Cooldown;
@@ -130,7 +133,7 @@ namespace Fbt.Core
 
             if (VespaTalents.HasHwando(caster))
             {
-                // 1. Direct melee cleave slash (LVL 2) right in front of Vespa.
+                // 1. Direct melee cleave slash (LVL 1) right in front of Vespa.
                 float hwandoMinDot = MathF.Cos(HitAngle * MathF.PI / 360f);
                 float meleeDamage = caster.Agility * DamageMultiplier;
                 int hwandoLevel = EffectiveCombatLevel(caster);
@@ -165,7 +168,7 @@ namespace Fbt.Core
                 if (meleeDealtAny)
                     VespaF.OnSkillDamageDealt(caster);
 
-                // 2. Separate wide piercing slash wave projectile (LVL 2, 6x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
+                // 2. Separate wide piercing slash wave projectile (LVL 1, 6x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
                 var pp = ProjectileParams.Linear(HwandoWaveRadius, hwandoLevel, destroyOnHit: false, dieWithSource: false);
                 float duration = HwandoWaveSpeed > 0f ? HwandoWaveRange / HwandoWaveSpeed + 0.15f : 0.6f;
                 var proj = sim.LaunchProjectile(caster, this, dir, HwandoWaveSpeed, HwandoWaveRange, duration, pp);
@@ -208,7 +211,7 @@ namespace Fbt.Core
 
                 var strikeDir = dist > 1e-4f ? offset / dist : dir;
                 var def = sim.ResolveDefense(u, level, strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster);
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster, zeroLevelBlocked: true);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = sim.ApplyMagicalDamage(caster, u, damage);
@@ -310,7 +313,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa E2 (vespa_e_stinger — Yellow Apic Stinger): replaces E at 3 Yellow Harpoon stacks.
-    /// 0.5s preparation grants a LVL 2 shield, then consumes stacks on dash launch and performs a 600-unit LVL 2
+    /// 0.5s preparation grants a LVL 1 shield, then consumes stacks on dash launch and performs a 600-unit LVL 1
     /// piercing spear dash dealing magical damage, applying 5 Tremor, and triggering Tremor Burst.
     /// With Hwando talent, ignores normal stuns during cast and dash (remaining stun applies after dash).
     /// </summary>
@@ -318,8 +321,8 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_e_stinger";
 
-        public int CombatLevel { get; set; } = 2;
-        public int DefenseLevel { get; private set; } = 2;
+        public int CombatLevel { get; set; } = 1;
+        public int DefenseLevel { get; private set; } = 1;
         public float DefenseAngle { get; private set; } = 360f;
         public float DashDistance { get; private set; } = 600f;
         public float DashSpeed { get; private set; } = 3000f;
@@ -336,10 +339,10 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaEStinger
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.5f),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
-                DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 2f)),
+                DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 1f)),
                 DefenseAngle = Kv1.Float(values, "defense_angle", 360f),
                 DashDistance = Kv1.Float(values, "dash_distance", 600f),
                 DashSpeed = Kv1.Float(values, "dash_speed", 3000f),
@@ -353,7 +356,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public int EffectiveDefenseLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
+            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.EffectiveShieldLevelBonus ?? 0));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -383,6 +386,12 @@ namespace Fbt.Core
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (caster.Casting == this)
+                sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), DefenseAngle);
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -416,7 +425,7 @@ namespace Fbt.Core
             bool landed = VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw);
             if (landed)
                 sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this), secondaryId: target.Id);
-            if (caster.Dash != null && !caster.Dash.DealtSkillDamage && landed)
+            if (caster.Dash != null && !caster.Dash.Parried && !caster.Dash.DealtSkillDamage && landed)
             {
                 caster.Dash.DealtSkillDamage = true;
                 VespaF.OnSkillDamageDealt(caster);

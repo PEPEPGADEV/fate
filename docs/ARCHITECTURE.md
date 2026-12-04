@@ -117,7 +117,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
   (smoothed mirror) and remote units (`RemoteInterpolation.World`). `HoverOutlineRenderFeature`
-  (`Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
+  (`Assets/Fbt/View/HoverOutline.shader`) renders Pass 6–7 (stencil-masked depth-projected ground
+  decals that conform over curbs/stairs while keeping opaque units on top), Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
   shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
   hit-flash, golden invulnerable/anti-stun aura, silence rim, stealth rim), silhouette hover

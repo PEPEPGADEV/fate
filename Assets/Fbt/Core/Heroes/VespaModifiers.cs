@@ -191,8 +191,8 @@ namespace Fbt.Core
         public float AgilityBonusAmount { get; internal set; }
 
         public override bool InfiniteDuration => true;
-        public override float AgilityBonus => AgilityBonusAmount;
-        public override int CombatLevelBonus => Stacks;
+        public override float AgilityBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : AgilityBonusAmount;
+        public override int CombatLevelBonus => Parent != null && Parent.ArePassivesDisabled ? 0 : Stacks;
         public override int DefenseLevelBonus => 0;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
@@ -230,16 +230,17 @@ namespace Fbt.Core
         public float Barrier { get; internal set; }
         public float BarrierMax { get; internal set; }
 
+        public int EffectiveShieldLevelBonus => Parent != null && Parent.ArePassivesDisabled ? 0 : ShieldLevelBonus;
         public override bool InfiniteDuration => true;
-        public override float MoveSpeedBonus => MoveSpeedFlatBonus;
-        public override float IncomingDamageReductionPercent => DamageReductionPercent;
-        public override float BarrierAmount => Barrier;
-        public override float BarrierMaxAmount => BarrierMax;
+        public override float MoveSpeedBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : MoveSpeedFlatBonus;
+        public override float IncomingDamageReductionPercent => Parent != null && Parent.ArePassivesDisabled ? 0f : DamageReductionPercent;
+        public override float BarrierAmount => Parent != null && Parent.ArePassivesDisabled ? 0f : Barrier;
+        public override float BarrierMaxAmount => Parent != null && Parent.ArePassivesDisabled ? 0f : BarrierMax;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         internal override float AbsorbBarrier(float amount)
         {
-            if (!(amount > 0f) || !(Barrier > 0f)) return 0f;
+            if ((Parent != null && Parent.ArePassivesDisabled) || !(amount > 0f) || !(Barrier > 0f)) return 0f;
             float absorbed = Math.Min(Barrier, amount);
             Barrier = Math.Max(0f, Barrier - absorbed);
             if (Barrier <= 1e-4f) Barrier = 0f;

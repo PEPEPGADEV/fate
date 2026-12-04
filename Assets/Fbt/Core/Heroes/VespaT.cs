@@ -17,7 +17,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown (10s with Gungnir mastery, -1s per target hit
-    /// down to 6s total), LVL 2 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
+    /// down to 6s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
     /// for up to 5s (R2 rips it back). With Gungnir mastery, ground casts pierce all enemies and plant into the ground
     /// while unit-targeted casts home onto and impale the chosen enemy; both unlock R2 (piercing Tremor Burst return)
     /// and D (high-speed Tremor Burst dash to the harpoon, including mid-flight chase).
@@ -26,7 +26,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_t";
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
         public float ProjectileRange { get; private set; } = 1500f;
         public float ProjectileSpeed { get; private set; } = 4200f;
         public float ProjectileRadius { get; private set; } = 90f;
@@ -71,7 +71,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaT
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.3f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
                 ProjectileRange = Kv1.Float(values, "projectile_range", 1500f),
@@ -94,7 +94,7 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public int EffectiveCastDefenseLevel(Unit caster) =>
             VespaTalents.HasInstinct(caster)
-                ? Simulation.BoostDefenseLevel(caster, VespaTalents.InstinctR1ShieldLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0))
+                ? Simulation.BoostDefenseLevel(caster, VespaTalents.InstinctR1ShieldLevel + (ShinModifier.Of(caster)?.EffectiveShieldLevelBonus ?? 0))
                 : 0;
         public override float EffectiveCooldown(Unit caster) => VespaTalents.HasGungnirMastery(caster) ? GungnirCooldown : Cooldown;
         public override DamageKind DamageKind => DamageKind.Magical;

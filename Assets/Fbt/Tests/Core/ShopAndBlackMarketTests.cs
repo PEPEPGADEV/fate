@@ -710,5 +710,110 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5, ikki.Inventory[0].Charges);
             Assert.LessOrEqual(Vector2.Distance(ikki.Position, enemy.Position), ItemCatalog.CastRange(ItemId.PigBrick) + 1f);
         }
+
+        [Test]
+        public void ReactionCharm_IgnoresBurnAndBleedDoT_StillTriggersOnNormalSkillHit()
+        {
+            var victim = sim.Spawn(0, Vector2.Zero, 3000f, 350f, Loadouts.Zenitsu);
+            var lh = sim.Spawn(1, new Vector2(180f, 0f), 3000f, 315f, Loadouts.LeiHeng);
+            var vespa = sim.Spawn(1, new Vector2(-180f, 0f), 3000f, 330f, Loadouts.Vespa);
+            Simulation.Face(lh, -Vector2.UnitX, instant: true);
+
+            // Apply Lei Heng Burn (> 75 per 0.5 s tick) and Vespa Bleed (> 75 on skill cast).
+            LeiHengD.Of(lh).ApplyBurn(sim, lh, victim, stacks: 20);
+            LeiHengBurnModifier.Of(victim).DpsPerStack = 12f; // 120 raw / 90 post-MR per 0.5 s tick
+            VespaD.ApplyBleed(sim, vespa, victim, stacks: 10); // 140 raw / 105 post-MR on skill cast
+
+            sim.TryAddItem(victim, ItemId.TohsakaTokiomi);
+            Assert.IsTrue(sim.Apply(victim, Order.UseItem(0)));
+            var charm = ReactionCharmModifier.Of(victim);
+            Assert.IsNotNull(charm);
+
+            // 1. Burn DoT tick (> 75 damage) must NOT pop ReactionCharm.
+            float hpBeforeBurn = victim.Health;
+            Run(0.55);
+            Assert.Less(victim.Health, hpBeforeBurn - 75f, "Burn DoT tick must deal > 75 damage");
+            Assert.IsFalse(charm.Triggered, "Burn DoT must not trigger ReactionCharm");
+            Assert.IsFalse(lh.IsStunned);
+
+            // 2. Vespa Bleed DoT on skill cast (> 75 damage) must NOT pop ReactionCharm.
+            float hpBeforeBleed = victim.Health;
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(0, new Vector2(0f, 500f))));
+            Assert.Less(victim.Health, hpBeforeBleed - 75f, "Vespa Bleed DoT must deal > 75 damage");
+            Assert.IsFalse(charm.Triggered, "Vespa Bleed DoT must not trigger ReactionCharm");
+            Run(0.06);
+            Assert.IsFalse(lh.IsStunned || vespa.IsStunned);
+
+            // 3. Normal > 75 skill hit (close-range Lei Heng Q) still pops the same ReactionCharm.
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(0, victim.Position)));
+            Run(0.28);
+            Assert.IsTrue(charm.Triggered, "Normal > 75 skill hit must still trigger ReactionCharm");
+            Assert.IsTrue(lh.IsStunned, "Popped Tohsaka Tokiomi must stun the attacking hero");
+        }
+
+        [Test]
+        public void TeterivBeer_StacksUnbounded_Heals400Over5s_BreaksOnDamage_Cooldown20s_AndRoundTrips()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 2000f);
+            var (enemy, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, maxHp: 2000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.AreEqual(500, ItemCatalog.Cost(ItemId.TeterivBeer));
+            ikki.Gold = 500 * 120;
+            for (int i = 0; i < 120; i++) Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.TeterivBeer));
+            Assert.AreEqual(0, ikki.Gold);
+            Assert.AreEqual(ItemId.TeterivBeer, ikki.Inventory[0].Id);
+            Assert.AreEqual(120, ikki.Inventory[0].Charges, "Teteriv Beer stacks past 99 in one slot");
+            Assert.IsTrue(ikki.Inventory[1].IsEmpty);
+
+            // Drop HP to 1000, drink while moving -> immediate (keeps move target), consumes 1 charge, 20s CD, heals exact 400 HP in 5s.
+            sim.ApplyDamage(enemy, ikki, 1000f);
+            Assert.AreEqual(1000f, ikki.Health, 0.01f);
+            Assert.IsTrue(sim.Apply(ikki, Order.Move(s0 + new Vector2(300f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+            Assert.AreEqual(119, ikki.Inventory[0].Charges);
+            Assert.AreEqual(20f, ikki.Inventory[0].CooldownRemaining, 0.05f);
+            Assert.IsNotNull(ikki.MoveTarget, "Immediate consumable must not cancel move order");
+            Assert.IsNotNull(TeterivBeerModifier.Of(ikki));
+
+            // Snapshot mid-heal preserves >99 stack count and active modifier bit-for-bit.
+            Run(2.5);
+            Assert.AreEqual(1200f, ikki.Health, 2f);
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.AreEqual(119, mirror.GetUnit(ikki.Id).Inventory[0].Charges);
+            Assert.IsNotNull(TeterivBeerModifier.Of(mirror.GetUnit(ikki.Id)));
+
+            Run(2.6);
+            Assert.IsNull(TeterivBeerModifier.Of(ikki));
+            Assert.AreEqual(1400f, ikki.Health, 0.1f, "Full 5s duration restores exactly 400 HP");
+
+            // Wait out 20s CD, activate again, verify invulnerable 0-damage hit keeps buff, real damage breaks it immediately.
+            Run(15.5);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+            Assert.AreEqual(118, ikki.Inventory[0].Charges);
+            Run(1.0);
+            Assert.AreEqual(1480f, ikki.Health, 2f);
+            sim.ApplyModifier<ProtectionModifier>(ikki, ikki, 0.2f);
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ikki, 100f));
+            Assert.IsNotNull(TeterivBeerModifier.Of(ikki), "0-damage invulnerable hit must not cancel heal");
+            Run(0.25);
+
+            sim.ApplyDamage(enemy, ikki, 50f);
+            Assert.IsNull(TeterivBeerModifier.Of(ikki), "Taking damage cancels Teteriv Beer heal immediately");
+            float hpAfterBreak = ikki.Health;
+            Run(3.0);
+            Assert.AreEqual(hpAfterBreak, ikki.Health, 0.01f);
+
+            // Using last charge clears the slot cleanly.
+            ikki.inventory[0].Charges = 1;
+            ikki.inventory[0].CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
+            Assert.IsTrue(ikki.Inventory[0].IsEmpty);
+        }
     }
 }

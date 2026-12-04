@@ -57,8 +57,8 @@ namespace Fbt.View
             string roundLabel = savageNow ? "Savage Tigermark Round" : "Tigermark Round";
             string burnLabel = savageNow ? "×2 Burn" : "Burn";
 
-            string text = $"Стартует с {maxAmmo} Tigermark Round. Пока заряжены {roundLabel}, рывки быстрее на +{dashPct:0}%, " +
-                          $"а умения тратят по 1 патрону за удар (R тратит все оставшиеся) и накладывают {burnLabel} ({d.BurnDpsPerStack:0} маг. урона/с за стак). " +
+            string text = $"Стартует с {maxAmmo} Tigermark Round. Пока заряжены {roundLabel}, рывки и прыжок R быстрее на +{dashPct:0}%, " +
+                          $"а умения тратят по 1 патрону за удар {(red2 ? "(R также тратит 1 патрон)" : "(R тратит все оставшиеся)")} и накладывают {burnLabel} ({d.BurnDpsPerStack:0} маг. урона/с за стак). " +
                           $"Каждый удар умений вешает +{tremorPerHit} Тремор (E и R взрывают Tremor Burst).\n" +
                           $"Активно ({castSec:0.##} с каст, КД {d.EffectiveCooldown(u):0.#} с): перезаряжает барабан до {maxAmmo}/{maxAmmo}" +
                           (red2 ? " усиленными Savage Tigermark Round." : ".");
@@ -78,14 +78,14 @@ namespace Fbt.View
             {
                 int dmgDropPct = Mathf.RoundToInt((1f - LeiHengTalents.Red1DamageFactor) * 100f);
                 text += $"\nLei Heng: пополнение патронов 1× за раунд" +
-                        (LeiHengTalents.HasCapoIIII(u) ? " (с Capo IIII D всё ещё работает как контр, без срабатывания Reload Mastery)" : "") +
-                        $", +{LeiHengTalents.Red1BonusTremor} Тремор со всех скиллов, весь урон −{dmgDropPct}%. " +
+                        (LeiHengTalents.HasCapoIIII(u) ? " (с Capo IIII D всё ещё работает как контр; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery)" : "") +
+                        $", +{LeiHengTalents.Red1BonusTremor} Тремор со всех скиллов, Tanglecleaver (R) +{LeiHengTalents.Red1TanglecleaverBaseBonus:0.##}× к базе, весь урон (кроме Burn) −{dmgDropPct}%. " +
                         $"Потрачено патронов: {d.RoundsSpentThisRound}/{LeiHengTalents.ShinRequiredRoundsSpent} до Shin (心) - Tiantui Star.";
             }
             if (red2)
             {
-                text += $"\nTiantui Star [天退星]: Savage Tigermark Round (+{d.SavageDashSpeedBonusPct:0}% скорости рывков, ×2 Burn), " +
-                        $"−{LeiHengTalents.BulletSpendCooldownReduction:0.#} с КД Q/W/E/R/F и +1 Overheat за потраченный патрон (Overheat от траты патронов в комбо G не снижает урон его финишера). " +
+                text += $"\nTiantui Star [天退星]: Savage Tigermark Round (+{d.SavageDashSpeedBonusPct:0}% скорости рывков, ×2 Burn), R тратит лишь 1 патрон вместо всего барабана, " +
+                        $"−{LeiHengTalents.BulletSpendCooldownReduction:0.#} с КД Q/W/E/R/F и +1 Overheat за потраченный патрон (Overheat от R и комбо G начисляется уже после приземления/финишера). " +
                         $"С патронами уровни атак +{LeiHengTalents.LoadedLevelBonus}, без патронов {LeiHengTalents.EmptyLevelPenalty} (не влияет на уровни защит).";
             }
             return text;
@@ -114,14 +114,14 @@ namespace Fbt.View
             if (!(a is Core.LeiHengSlashDashBase s)) return null;
             var d = Core.LeiHengD.Of(u);
             bool savage = LhHasSavageLoaded(d);
-            float ammoDashPct = savage ? d.SavageDashSpeedBonusPct : (d?.DashSpeedBonusPct ?? 30f);
-            string ammoName = savage ? "Savage Tigermark Round" : "Tigermark Round";
             int burn = savage ? s.SavageBurnStacks : s.BurnStacks;
             int tremor = LhTremor(u, s.TremorStacks);
 
-            return $"Зарядка рывка {s.MinChargeTime:0.##}–{s.CastTime:0.##} с (LVL {s.EffectiveCombatLevel(u)}): чем дольше зарядка, тем выше скорость ({s.MinDashSpeed:0}–{s.MaxDashSpeed:0}, +{ammoDashPct:0}% с {ammoName}" +
+            float dmgPer10Pct = Core.LeiHengSlashDashBase.SpeedBonusDamageRatio * 10f;
+            float maxSpeedDmgPct = Core.LeiHengSlashDashBase.MaxSpeedBonusDamagePct;
+            return $"Зарядка рывка {s.MinChargeTime:0.##}–{s.CastTime:0.##} с (LVL {s.EffectiveCombatLevel(u)}): чем дольше зарядка, тем выше скорость ({s.MinDashSpeed:0}–{s.MaxDashSpeed:0}" +
                    (LeiHengTalents.HasLetsDance(u) ? $", +{LeiHengTalents.LetsDanceDashSpeedBonusPct:0}% на полной зарядке" : "") + ") " +
-                   $"и урон ({s.MinDamageMultiplier:0.##}–{s.MaxDamageMultiplier:0.##}×{LhDmg(u, s.MaxDamageMultiplier)}), вешает +{tremor} Тремор (и +{burn} Burn с патроном)" +
+                   $"и урон ({s.MinDamageMultiplier:0.##}–{s.MaxDamageMultiplier:0.##}×{LhDmg(u, s.MaxDamageMultiplier)}; каждые +10% бонусной скорости рывка дают +{dmgPer10Pct:0.#}% урона, до +{maxSpeedDmgPct:0}%), вешает +{tremor} Тремор (и +{burn} Burn с патроном)" +
                    (LeiHengTalents.HasStaggeringStrength(u) ? $" и оглушает на {LeiHengTalents.StaggeringStrengthStunDuration:0.#} с" : "") +
                    ". Прорезает всех врагов на пути; нажатие любого другого умения (включая рекаст) останавливает рывок в текущей точке.\n" +
                    $"Рекаст ({s.RecastWindow:0.#} с): {(recastHits == 1 ? "1 разрез" : $"{recastHits} разреза")}. " +
@@ -242,16 +242,23 @@ namespace Fbt.View
         {
             if (!(a is Core.LeiHengR r)) return null;
             var d = Core.LeiHengD.Of(u);
+            bool red2 = LeiHengTalents.HasTiantuiStar(u);
             bool savage = LhHasSavageLoaded(d);
-            float ammoDashPct = savage ? d.SavageDashSpeedBonusPct : (d?.DashSpeedBonusPct ?? 30f);
             string ammoName = savage ? "Savage Tigermark Round" : "Tigermark Round";
+            float baseMult = r.EffectiveBaseDamageMultiplier(u);
             float bonusMult = savage ? r.SavageBonusMultiplier : r.TigermarkBonusMultiplier;
             int burnPerRound = savage ? r.SavageBurnStacks : r.BurnStacks;
             int tremor = LhTremor(u, r.TremorStacks);
+            float dmgPer10Pct = Core.LeiHengSlashDashBase.SpeedBonusDamageRatio * 10f;
+            float maxSpeedDmgPct = Core.LeiHengSlashDashBase.MaxSpeedBonusDamagePct;
 
-            return $"Подготовка {r.CastTime:0.##} с и прыжковый удар LVL {r.EffectiveCombatLevel(u)} на расстояние до {r.LeapRange:0} через здания и препятствия. " +
-                   $"Тратит все оставшиеся {ammoName} (+{ammoDashPct:0}% скорости прыжка при наличии патронов, +{bonusMult:0.##}× урона и +{burnPerRound} Burn за каждый потраченный патрон), " +
-                   $"при приземлении в радиусе {r.SlamRadius:0} наносит {r.DamageMultiplier:0.##}×{LhDmg(u, r.DamageMultiplier)}, вешает +{tremor} Тремор, замедляет на {r.SlowPercent:0}% на {r.SlowDuration:0.0#} с и детонирует Tremor Burst. " +
+            string ammoClause = red2
+                ? $"Тратит 1 {ammoName} (+{bonusMult:0.##}× к базе и +{burnPerRound} Burn; Overheat начисляется уже после приземления), "
+                : $"Тратит все оставшиеся {ammoName} (+{bonusMult:0.##}× к базе и +{burnPerRound} Burn за каждый потраченный патрон), ";
+
+            return $"Подготовка {r.CastTime:0.##} с и прыжковый удар LVL {r.EffectiveCombatLevel(u)} на расстояние до {r.LeapRange:0} (скорость {r.LeapSpeed:0}) через здания и препятствия. " +
+                   ammoClause +
+                   $"при приземлении в радиусе {r.SlamRadius:0} наносит {baseMult:0.##}×{LhDmg(u, baseMult)} — урон растёт от бонусной скорости рывка (+{dmgPer10Pct:0.#}% за каждые +10%, до +{maxSpeedDmgPct:0}%), вешает +{tremor} Тремор, замедляет на {r.SlowPercent:0}% на {r.SlowDuration:0.0#} с и детонирует Tremor Burst. " +
                    $"При трате патронов внешняя взрывная волна ({r.SlamRadius:0}–{r.BlastOuterRadius:0} u) наносит 50% урона, вешает +{tremor} Тремор, Burn и замедление (без Tremor Burst).";
         }
 
@@ -273,11 +280,11 @@ namespace Fbt.View
 
             string passive = extreme
                 ? $"Пассивно (Extreme Strength [極力]): каждый удар своими умениями (не Burn и не предметы) даёт 1 стак, плюс 1 стак за каждые 10% потерянного HP (макс. {f.EffectiveMaxStacks(u)}, не уменьшается). " +
-                  $"Каждый стак даёт +{f.InnerStrengthDamagePctPerStack:0}% урона, +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега, " +
-                  $"+{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0}% скорости рывков. " +
-                  $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0}% макс. HP/с."
+                  $"Каждый стак даёт +{f.InnerStrengthStrengthPerStack:0.#} силы, +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега, " +
+                  $"+{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0}% скорости рывков. " +
+                  $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% макс. HP/с."
                 : $"Пассивно (Inner Strength [底力]): каждый удар своими умениями (не Burn и не предметы) даёт 1 стак, плюс 1 стак за каждые 10% потерянного HP (макс. {f.InnerStrengthMaxStacks}). " +
-                  $"Каждый стак даёт +{f.InnerStrengthDamagePctPerStack:0}% урона и +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега. " +
+                  $"Каждый стак даёт +{f.InnerStrengthStrengthPerStack:0.#} силы и +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега. " +
                   $"Накопленные стаки сбрасываются через {f.InnerStrengthOutOfCombatTime:0.#} с вне боя (поддерживается только своими умениями или получением урона; предметы не продлевают).";
 
             string active = hunt

@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 
 namespace Fbt.Core
@@ -9,7 +10,10 @@ namespace Fbt.Core
 
         public static ZenitsuQ FromData() => new ZenitsuQ();
 
-        protected override void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash) =>
+        protected override void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash)
+        {
+            dash.Duration = Distance / Math.Max(1f, speed) + Simulation.TickDt;
             sim.StartDash(caster, this, caster.Position + caster.Facing * Distance, speed, dash);
+        }
     }
 }

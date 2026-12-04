@@ -34,7 +34,7 @@ namespace Fbt.Core
         public int BaseMaxAmmo { get; private set; } = 6;
         public float DashSpeedBonusPct { get; private set; } = 30f;
         public float SavageDashSpeedBonusPct { get; private set; } = 50f;
-        public float BurnDpsPerStack { get; private set; } = 6f;
+        public float BurnDpsPerStack { get; private set; } = 7f;
         public int BurnMaxStacks { get; private set; } = 20;
         public float BurnDuration { get; private set; } = 5f;
         public float TremorDuration { get; private set; } = 8f;
@@ -56,6 +56,7 @@ namespace Fbt.Core
         public Vector2 SlashDeflectDirection { get; internal set; }
         long counterProcTick = -1;
         int counterTargetId = -1;
+        bool reloadStartedFull;
 
         public float DashSpeedMultiplierWithAmmo => 1f + Math.Max(0f, DashSpeedBonusPct) * 0.01f;
         public float DashSpeedMultiplierWithSavage => 1f + Math.Max(0f, SavageDashSpeedBonusPct) * 0.01f;
@@ -95,7 +96,7 @@ namespace Fbt.Core
                 LoadedKind = LeiHengAmmoKind.Tigermark,
                 DashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "dash_speed_bonus_pct", 30f)),
                 SavageDashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "savage_dash_speed_bonus_pct", 50f)),
-                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 6f),
+                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 7f),
                 BurnMaxStacks = Math.Clamp((int)Kv1.Float(v, "burn_max_stacks", 20f), 1, 100),
                 BurnDuration = Kv1.Float(v, "burn_duration", 5f),
                 TremorDuration = Kv1.Float(v, "tremor_duration", 8f),
@@ -127,25 +128,33 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
+            var targetKind = LeiHengTalents.HasTiantuiStar(caster) ? LeiHengAmmoKind.Savage : LeiHengAmmoKind.Tigermark;
+            reloadStartedFull = Ammo >= EffectiveMaxAmmo(caster) && LoadedKind == targetKind;
             if (LeiHengTalents.HasCapoIIII(caster))
                 sim.ApplyDefense(caster, caster, EffectiveDefenseLevel(caster), CastTimeFor(caster) + 0.05f,
                     360f, ParryKind.None, source: this, persistent: false, projectilesOnly: true);
         }
 
-        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            reloadStartedFull = false;
             sim.RemoveDefense(caster, this);
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             sim.RemoveDefense(caster, this);
-            TryCompleteReload(sim, caster);
+            bool startedFull = reloadStartedFull;
+            reloadStartedFull = false;
+            TryCompleteReload(sim, caster, startedFull);
         }
 
-        void TryCompleteReload(Simulation sim, Unit caster)
+        void TryCompleteReload(Simulation sim, Unit caster, bool startedFull)
         {
             var targetKind = LeiHengTalents.HasTiantuiStar(caster) ? LeiHengAmmoKind.Savage : LeiHengAmmoKind.Tigermark;
+            bool skipRed1FullReload = startedFull && LeiHengTalents.HasLeiHengRed(caster);
             bool needsRefill = Ammo < EffectiveMaxAmmo(caster) || LoadedKind != targetKind;
-            if (CanRefillAmmo(sim, caster) && needsRefill)
+            if (!skipRed1FullReload && CanRefillAmmo(sim, caster) && needsRefill)
             {
                 LoadFullCylinder(sim, caster, targetKind);
                 if (LeiHengTalents.HasLeiHengRed(caster) && !sim.Wtf)
@@ -279,8 +288,10 @@ namespace Fbt.Core
 
             counterProcTick = sim.Tick;
             counterTargetId = attacker.Id;
+            bool startedFull = reloadStartedFull;
             var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out _);
             sim.CancelCast(owner, startCooldown: true);
+            reloadStartedFull = startedFull;
             owner.MoveTarget = null;
             owner.Knockback = null;
             owner.ClearBufferedOrders();
@@ -311,8 +322,9 @@ namespace Fbt.Core
             CounterSlashIndex++;
             CounterHitsRemaining--;
             PerformCounterSlash(sim, caster, CounterSlashIndex, stunDuration: LeiHengTalents.CapoCounterStunHit2, isFinal: true);
+            bool startedFull = reloadStartedFull;
             CancelCounter();
-            TryCompleteReload(sim, caster);
+            TryCompleteReload(sim, caster, startedFull);
             return true;
         }
 
@@ -333,7 +345,7 @@ namespace Fbt.Core
             int tremorBase = q?.TremorStacks ?? 1;
             int attackLevel = Simulation.BoostCombatLevel(caster, q?.CombatLevel ?? 1, out int clampDelta);
 
-            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist);
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, directTargetId: counterTargetId);
             var ammo = ConsumeOneRound(sim, caster);
             int abIdx = caster.abilities.IndexOf(this);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: caster.Position,
@@ -344,18 +356,21 @@ namespace Fbt.Core
             float kbDist = isFinal ? (q?.CloseFinalKnockbackDistance ?? 160f) : (q?.CloseHitKnockbackDistance ?? 100f);
             float kbDur = isFinal ? (q?.CloseFinalKnockbackDuration ?? 0.16f) : (q?.CloseHitKnockbackDuration ?? 0.12f);
             LeiHengSlashDashBase.ExecuteArcSlash(sim, caster, this, dir, slashRadius, slashAngle, rawDmg, attackLevel,
-                burn, tremorBase, kbDist, kbDur, stunDuration: stunDuration, clampDelta: clampDelta);
+                burn, tremorBase, kbDist, kbDur, stunDuration: stunDuration, clampDelta: clampDelta, directTargetId: counterTargetId);
         }
 
-        void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; }
+        protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
+            LeiHengF.Of(caster)?.NotifySkillCombat(sim, caster, defender);
 
-        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
+        void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; reloadStartedFull = false; }
+
+        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false, bool isDirect = false)
         {
             if (!sim.IsAuthority || stacks <= 0 || caster == null || target == null || target == caster) return;
             if (sim.IsCounterBlocked(caster, target)) return;
             bool canHit = allowFriendly
-                ? (!target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: false))
-                : sim.CanHitEnemy(caster, target);
+                ? (!target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: isDirect))
+                : sim.CanHitEnemy(caster, target, isDirect: isDirect);
             if (!canHit) return;
             bool choke = LeiHengTalents.HasPowderChoke(caster);
             var existing = LeiHengBurnModifier.Of(target);
@@ -415,9 +430,9 @@ namespace Fbt.Core
             return sim.ParryProjectile(projectile, owner.Team, normal, owner);
         }
 
-        public void AddTremor(Simulation sim, Unit caster, Unit target, int stacks)
+        public void AddTremor(Simulation sim, Unit caster, Unit target, int stacks, bool isDirect = false)
         {
-            if (!sim.IsAuthority || stacks <= 0 || !sim.CanHitEnemy(caster, target)) return;
+            if (!sim.IsAuthority || stacks <= 0 || !sim.CanHitEnemy(caster, target, isDirect: isDirect)) return;
             if (sim.IsCounterBlocked(caster, target)) return;
             if (LeiHengTalents.HasLeiHengRed(caster))
                 stacks += LeiHengTalents.Red1BonusTremor;
@@ -620,7 +635,8 @@ namespace Fbt.Core
             || CounterHitsRemaining != 0 || CounterStepRemaining != 0f
             || CounterSlashIndex != 0 || CounterDirection != default
             || SlashDeflectRemaining != 0f || SlashDeflectRadius != 0f
-            || SlashDeflectAngle != 0f || SlashDeflectDirection != default;
+            || SlashDeflectAngle != 0f || SlashDeflectDirection != default
+            || reloadStartedFull;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -629,6 +645,7 @@ namespace Fbt.Core
             w.Write((byte)Math.Clamp(CounterSlashIndex, 0, 8)); w.Write(CounterDirection.X); w.Write(CounterDirection.Y);
             w.Write(SlashDeflectRemaining); w.Write(SlashDeflectRadius); w.Write(SlashDeflectAngle);
             w.Write(SlashDeflectDirection.X); w.Write(SlashDeflectDirection.Y);
+            w.Write(reloadStartedFull);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -639,6 +656,7 @@ namespace Fbt.Core
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
             float deflectRem = r.ReadSingle(), deflectRad = r.ReadSingle(), deflectAng = r.ReadSingle();
             var deflectDir = new Vector2(r.ReadSingle(), r.ReadSingle());
+            reloadStartedFull = r.ReadBoolean();
             if (Ammo < 0 || Ammo > 32 || rawKind > (byte)LeiHengAmmoKind.Savage
                 || RoundsSpentThisRound < 0 || RoundsSpentThisRound > 1000
                 || counterRem > 8 || !(CounterStepRemaining >= 0f && CounterStepRemaining <= 10f)
@@ -660,6 +678,7 @@ namespace Fbt.Core
             ReloadUsedThisRound = false; RoundsSpentThisRound = 0;
             CancelCounter(); ClearSlashDeflect();
             CounterDirection = default; counterProcTick = -1; counterTargetId = -1;
+            reloadStartedFull = false;
         }
     }
 }

@@ -449,7 +449,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, guard.CastTime, 1e-4f);
             Assert.AreEqual(20f, guard.Cooldown, 1e-4f);
             Assert.AreEqual(3f, guard.StanceDuration, 1e-4f);
-            Assert.AreEqual(2, guard.DefenseLevel);
+            Assert.AreEqual(1, guard.DefenseLevel);
             Assert.AreEqual(180f, guard.DefenseAngle, 1e-4f);
             Assert.AreEqual(600f, guard.BackstepDistance, 1e-4f);
 
@@ -473,7 +473,7 @@ namespace Fbt.Core.Tests
 
             var def = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(m => !m.Persistent);
             Assert.IsNotNull(def);
-            Assert.AreEqual(2, def.Level);
+            Assert.AreEqual(1, def.Level);
             Assert.AreEqual(180f, def.Angle, 1e-4f);
             Assert.AreEqual(ParryKind.ReflectProjectiles, def.Parry);
 
@@ -520,20 +520,20 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, enemy.Position)));
             Assert.IsTrue(guard.StanceActive);
 
-            // 1. Frontal LVL 2 projectile (enemy Vespa R harpoon) is REFLECTED back toward enemy (not just destroyed).
+            // 1. Frontal LVL 1 projectile (enemy Vespa R harpoon) is REFLECTED back toward enemy (not just destroyed).
             float enemyHpBefore = enemy.Health;
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(6, v.Position)));
             Run(0.5);
-            Assert.IsTrue(guard.StanceActive, "Blocking/reflecting LVL <= 2 keeps guard stance active");
+            Assert.IsTrue(guard.StanceActive, "Blocking/reflecting LVL <= 1 keeps guard stance active");
             Assert.Less(enemy.Health, enemyHpBefore, "Reflected harpoon projectile must fly back and hit enemy");
             Assert.AreEqual(v.MaxHealth, v.Health, 1e-3f, "Vespa must take 0 damage from reflected projectile");
 
-            // 2. Frontal LVL 2 dash is BLOCKED (stopped, NOT parried/reflected).
+            // 2. Frontal LVL 1 dash is BLOCKED (stopped, NOT parried/reflected).
             var dasher = sim.Spawn(1, new Vector2(220f, 0f), 2000f, 300f, Loadouts.Proto);
             var ld = (LinearDash)dasher.Abilities[0];
             ld.Damage = 250f;
             var dp = DashParams.Default(80f);
-            dp.Level = 2;
+            dp.Level = 1;
             sim.StartDash(dasher, ld, new Vector2(-200f, 0f), 1200f, dp);
             Run(0.35);
             Assert.IsNull(dasher.Dash);
@@ -554,12 +554,12 @@ namespace Fbt.Core.Tests
             Assert.IsNull(v.Dash, "Getting stunned must NOT trigger backstep");
             Assert.IsFalse(sim.Apply(v, Order.Cast(tIndex, enemy.Position)), "Recast T after stun must not backstep");
 
-            // 5. Higher-LVL attack (LVL 3 vs LVL 2 base shield) pierces shield and breaks stance with NO backstep.
+            // 5. Higher-LVL attack (LVL 2 vs LVL 1 base shield) pierces shield and breaks stance with NO backstep.
             Run(0.6); // stun expires
             sim.Wtf = true;
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, new Vector2(300f, 0f))));
             Assert.IsTrue(guard.StanceActive);
-            var pierceRes = sim.ResolveDefense(v, attackLevel: 3, travel: new Vector2(-1f, 0f), attackPosition: new Vector2(100f, 0f), canParry: true, out _);
+            var pierceRes = sim.ResolveDefense(v, attackLevel: 2, travel: new Vector2(-1f, 0f), attackPosition: new Vector2(100f, 0f), canParry: true, out _);
             Assert.AreEqual(DefenseResult.Pierced, pierceRes);
             Assert.IsFalse(guard.StanceActive, "Being pierced must immediately break guard stance");
             Assert.IsNull(v.Dash, "Being pierced must NOT trigger backstep");
@@ -578,45 +578,45 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.AreEqual(0f, d.ShinCharge, 1e-4f);
 
-            // Enter guard at 0 Shin -> LVL 2 shield.
+            // Enter guard at 0 Shin -> LVL 1 shield.
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, enemy.Position)));
-            Assert.AreEqual(2, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level);
+            Assert.AreEqual(1, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level);
 
-            // 1. Block enemy frontal Vespa E attack -> blocked damage charges Shin!
+            // 1. Block enemy frontal Vespa E attack (LVL 0) -> blocked damage charges Shin!
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, v.Position)));
             Run(0.15);
             Assert.AreEqual(v.MaxHealth, v.Health, 1e-3f, "Attack must be blocked");
             float shinAfterAttack = d.ShinCharge;
             Assert.Greater(shinAfterAttack, 0f, "Blocked attack damage must charge Shin");
 
-            // 2. Reflect enemy frontal projectile (Vespa R harpoon) -> reflected projectile damage also charges Shin!
+            // 2. Reflect enemy frontal projectile (Vespa R harpoon, LVL 1) -> reflected projectile damage also charges Shin!
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(6, v.Position)));
             Run(0.45);
             Assert.Greater(d.ShinCharge, shinAfterAttack, "Reflected projectile damage must charge Shin");
 
-            // 3. Fill remaining Shin by blocking a heavy LVL 2 dash -> triggers Shin mid-stance AND (with Hwando) upgrades T shield LVL 2 -> LVL 3!
+            // 3. Fill remaining Shin by blocking a heavy LVL 1 dash -> triggers Shin mid-stance AND (with Hwando) upgrades T shield LVL 1 -> LVL 2!
             Unlock(v, VespaTalents.Hwando);
             var heavy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
             var ld = (LinearDash)heavy.Abilities[0];
             ld.Damage = 900f;
             var dp = DashParams.Default(80f);
-            dp.Level = 2;
+            dp.Level = 1;
             sim.StartDash(heavy, ld, new Vector2(-150f, 0f), 1200f, dp);
             Run(0.25);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase, "Blocked damage reaching 1000 must activate Shin");
             Assert.AreEqual(1000f, d.ShinCharge, 1e-3f);
-            Assert.AreEqual(3, guard.EffectiveDefenseLevel(v), "Shin must upgrade T shield to LVL 3");
-            Assert.AreEqual(3, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level, "Active T DefenseModifier must upgrade to LVL 3 immediately when Shin activates");
+            Assert.AreEqual(2, guard.EffectiveDefenseLevel(v), "Shin must upgrade T shield to LVL 2");
+            Assert.AreEqual(2, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level, "Active T DefenseModifier must upgrade to LVL 2 immediately when Shin activates");
 
-            // 4. While Shin is active: blocking a LVL 3 attack succeeds AND must NOT drain ShinCharge!
-            var lvl3 = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
-            var ld3 = (LinearDash)lvl3.Abilities[0];
-            ld3.Damage = 400f;
-            var dp3 = DashParams.Default(80f);
-            dp3.Level = 3;
-            sim.StartDash(lvl3, ld3, new Vector2(-150f, 0f), 1200f, dp3);
+            // 4. While Shin is active: blocking a LVL 2 attack succeeds AND must NOT drain ShinCharge!
+            var lvl2 = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
+            var ld2 = (LinearDash)lvl2.Abilities[0];
+            ld2.Damage = 400f;
+            var dp2 = DashParams.Default(80f);
+            dp2.Level = 2;
+            sim.StartDash(lvl2, ld2, new Vector2(-150f, 0f), 1200f, dp2);
             Run(0.25);
-            Assert.AreEqual(DashEnd.Blocked, lvl3.LastDashEnd, "Shin-upgraded T shield must block LVL 3 attacks");
+            Assert.AreEqual(DashEnd.Blocked, lvl2.LastDashEnd, "Shin-upgraded T shield must block LVL 2 attacks");
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1000f, d.ShinCharge, 1e-3f, "Blocked damage must NOT drain active Shin");
 
@@ -966,6 +966,202 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(target.MaxHealth - expectedBoth, target.Health, 1e-2f, "Tracking spear + chasing D-dash both hit moving target");
             Assert.AreEqual(200f, Vector2.Distance(v.Position, target.Position), 20f, "D-dash chasing unit-targeted R overshoots 200u past target");
             Assert.Greater(v.Position.X, target.Position.X, "Vespa exited behind the tracked target");
+        }
+
+        [Test]
+        public void PassiveBreak_DisablesMangShinBarrierLifestealStunGuardChargingBleedAndTremorFlavors_AndRestoresOnExpiry()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var enemy = SpawnIkki(1, 300f, 0f, mr: 0f);
+            var enemyPreTremor = SpawnIkki(1, 450f, 0f, mr: 0f);
+            var d = VespaD.Of(v);
+            var w = VespaW.Of(v);
+            var e = VespaE.Of(v);
+            var e2 = (VespaEStinger)v.Abilities[4];
+            var r = VespaT.Of(v);
+            var guard = VespaGuard.Of(v);
+            var hd = VespaHwandoD.Of(v);
+
+            Unlock(v, VespaTalents.Hwando);
+            Unlock(v, VespaTalents.MangMastery);
+            Unlock(v, VespaTalents.ShinMastery);
+            Unlock(v, VespaTalents.ProtectionOfHeart);
+            Unlock(v, VespaTalents.Beesting);
+            Unlock(v, VespaTalents.Waspsting);
+            Unlock(v, VespaTalents.CautiousMovement);
+            Unlock(v, VespaTalents.Instinct);
+
+            float baseAgi = v.Agility;
+            float baseSpd = v.MoveSpeed;
+
+            // Place Tremor (with Hemorrhage+Reverb) on enemyPreTremor BEFORE Break, then clear Bleed so we can verify burst does not add bonus Bleed/Reverb while Broken.
+            VespaD.ApplyTremor(sim, v, enemyPreTremor, 4);
+            enemyPreTremor.modifiers.RemoveAll(m => m is VespaBleedModifier);
+            Assert.AreEqual(4, TremorModifier.Of(enemyPreTremor)?.Stacks);
+
+            // Activate Shin (1000 charge -> ShinActive + 1 Mang + 400 barrier + 20% DR + 80 MS + +10 AGI + +1 shield LVL).
+            sim.ApplyDamage(v, enemy, 1000f);
+            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
+            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(2, e.EffectiveCombatLevel(v));
+            Assert.AreEqual(0.20f, v.IncomingDamageReduction, 1e-4f);
+            Assert.AreEqual(baseSpd + 80f, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(400f, v.Barrier, 1e-2f);
+            Assert.AreEqual(400f, v.MaxBarrier, 1e-2f);
+            Assert.AreEqual(2, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, guard.EffectiveDefenseLevel(v));
+            Assert.AreEqual(3, hd.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, r.EffectiveCastDefenseLevel(v));
+
+            // Apply Kiritsugu Origin Bullet (Break) for 2.0s on the SAME tick as Shin activation!
+            sim.ApplyModifier<KiritsuguBulletModifier>(v, enemy, 2.0f);
+            Assert.IsTrue(v.ArePassivesDisabled);
+
+            // 1. Mang LVL + AGI disabled.
+            Assert.AreEqual(baseAgi, v.Agility, 1e-3f, "Break disables Mang Agility bonus");
+            Assert.AreEqual(0, v.CombatLevelBonus, "Break disables Mang CombatLevelBonus");
+            Assert.AreEqual(0, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, e.EffectiveCombatLevel(v));
+            Assert.AreEqual(1, e2.EffectiveCombatLevel(v));
+
+            // 2. Shin DR / MS / barrier / shield LVL bonus disabled.
+            Assert.AreEqual(0f, v.IncomingDamageReduction, 1e-4f, "Break disables Shin DR");
+            Assert.AreEqual(0f, ShinModifier.Of(v).MoveSpeedBonus, 1e-4f, "Break disables Shin MS bonus");
+            Assert.AreEqual(0f, v.Barrier, 1e-4f, "Break disables Shin barrier amount");
+            Assert.AreEqual(0f, v.MaxBarrier, 1e-4f, "Break disables Shin max barrier");
+            Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, guard.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, hd.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, r.EffectiveCastDefenseLevel(v));
+
+            // 3. Same-tick Hwando stun guard disabled while Broken.
+            Assert.IsFalse(VespaD.ShouldBlockSameTickStun(sim, v), "Break disables Hwando same-tick stun guard");
+            sim.ApplyModifier<StunModifier>(v, enemy, 0.2f);
+            Assert.IsTrue(v.IsStunned, "Stun must land on same tick when passives are Broken");
+
+            // 4. Incoming damage bypasses barrier and Shin DR (full 200 damage to HP), leaving stored barrier & ShinCharge intact.
+            float hpBeforeHit = v.Health;
+            float takenBroken = sim.ApplyDamage(enemy, v, 200f);
+            Assert.AreEqual(200f, takenBroken, 1e-2f, "No Shin DR during Break");
+            Assert.AreEqual(hpBeforeHit - 200f, v.Health, 1e-2f, "Shin barrier must NOT absorb damage during Break");
+            Assert.AreEqual(400f, ShinModifier.Of(v).Barrier, 1e-2f, "Stored Shin barrier remains intact while Break pauses it");
+            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f, "Shin bar does not drain while Broken");
+
+            // 5. Hwando Shin lifesteal blocked during Break.
+            float hpBeforeDeal = v.Health;
+            sim.ApplyDamage(v, enemy, 300f);
+            Assert.AreEqual(hpBeforeDeal, v.Health, 1e-2f, "Break blocks Hwando Shin lifesteal");
+            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+
+            // 6. Bleed & Tremor application blocked during Break.
+            VespaD.ApplyTremor(sim, v, enemy, 3);
+            VespaD.ApplyBleed(sim, v, enemy, 3);
+            Assert.IsNull(TremorModifier.Of(enemy), "Break blocks Tremor application");
+            Assert.IsNull(VespaBleedModifier.Of(enemy), "Break blocks Bleed application");
+
+            // 7. Passive Tremor Burst flavor procs (Beesting bonus Bleed & Waspsting Reverb stat debuff) blocked during Break.
+            float preBurstAgi = enemyPreTremor.Agility;
+            VespaD.TriggerTremorBurst(sim, v, enemyPreTremor);
+            Assert.IsNull(VespaBleedModifier.Of(enemyPreTremor), "Break blocks Beesting bonus Bleed on Tremor Burst");
+            Assert.AreEqual(0, enemyPreTremor.Modifiers.OfType<TremorReverbDebuffModifier>().Count(), "Break blocks Waspsting Reverb debuff on Tremor Burst");
+            Assert.AreEqual(preBurstAgi, enemyPreTremor.Agility, 1e-3f);
+
+            // 8. When Break expires, Mang, Shin, Barrier, MS, DR, and shield LVL bonus restore cleanly!
+            Run(2.1);
+            Assert.IsFalse(v.ArePassivesDisabled);
+            Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
+            Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(0.20f, v.IncomingDamageReduction, 1e-4f);
+            Assert.AreEqual(baseSpd + 80f, v.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(400f, v.Barrier, 1e-2f);
+            Assert.AreEqual(2, w.EffectiveDefenseLevel(v));
+            Assert.AreEqual(3, hd.EffectiveDefenseLevel(v));
+
+            // 9. Break blocks DualMang OOC Shin recovery while active, then allows it after Break expires.
+            sim.Heal(v, 3000f);
+            sim.ApplyDamage(enemy, v, 1500f); // 1200 post-DR -> drains 400 barrier + 1000 Shin -> DualMang
+            Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
+            Run(7.8);
+            Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
+            sim.ApplyModifier<KiritsuguBulletModifier>(v, enemy, 1.0f);
+            Run(0.5); // past 8.0s OOC while still Broken
+            Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase, "Break must prevent DualMang OOC EnterShinActive");
+            Run(0.6); // Break expires
+            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase, "DualMang OOC restores Shin once Break expires");
+
+            // 10. Break blocks Shin charging (dealt, taken, and blocked damage) during Charging phase.
+            sim.RestoreTrainingUnits();
+            Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
+            Assert.AreEqual(0f, d.ShinCharge, 1e-4f);
+            sim.ApplyModifier<KiritsuguBulletModifier>(v, enemy, 2.0f);
+            sim.ApplyDamage(v, enemy, 400f);
+            sim.ApplyDamage(enemy, v, 400f);
+            d.AddShinChargeFromBlockedDamage(sim, v, 400f);
+            Assert.AreEqual(0f, d.ShinCharge, 1e-4f, "Break must block all Shin charging sources");
+        }
+
+        [Test]
+        public void MaximizeSpeed_ParriedQ_Q2_AndE2Dashes_DoNotReduceFCooldown()
+        {
+            // 1. Parried Q1 dash hitting an enemy behind Vespa must NOT reduce F cooldown.
+            var v = SpawnVespa(0, 0f, 0f);
+            var defender = SpawnIkki(1, 220f, 0f, mr: 0f);
+            var behindEnemy = SpawnIkki(1, -200f, 0f, mr: 0f);
+            var f = VespaF.Of(v);
+            Unlock(v, VespaTalents.MaximizeSpeed);
+
+            sim.ApplyDefense(defender, defender, level: 2, duration: 5f, angle: 360f, ParryKind.Reflect);
+            f.CooldownRemaining = 15f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            Run(0.5);
+            Assert.Less(behindEnemy.Health, behindEnemy.MaxHealth, "Parried Q1 dash must reflect back and damage behindEnemy");
+            Assert.AreEqual(15f - 0.5f, f.CooldownRemaining, 0.08f, "Parried Q1 dash must NOT reduce F cooldown");
+
+            // 2. Parried Q2 recast dash hitting an enemy must NOT reduce F cooldown.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            f = VespaF.Of(v);
+            Unlock(v, VespaTalents.MaximizeSpeed);
+            // Cast Q1 along -X in open space so Q2 dashes +X from (-800, 0) to (0, 0).
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(-800f, 0f))));
+            Run(0.45);
+            Assert.IsTrue(((VespaQ)v.Abilities[0]).RecastOpen);
+            var q2Def = SpawnIkki(1, v.Position.X + 220f, 0f, mr: 0f);
+            var q2Behind = SpawnIkki(1, v.Position.X - 200f, 0f, mr: 0f);
+            sim.ApplyDefense(q2Def, q2Def, level: 2, duration: 5f, angle: 360f, ParryKind.Reflect);
+            f.CooldownRemaining = 15f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, Vector2.Zero)));
+            Run(0.4);
+            Assert.Less(q2Behind.Health, q2Behind.MaxHealth, "Parried Q2 dash must reflect back and damage q2Behind");
+            Assert.AreEqual(15f - 0.4f, f.CooldownRemaining, 0.08f, "Parried Q2 dash must NOT reduce F cooldown");
+
+            // 3. Parried E2 (Yellow Apic Stinger) dash hitting an enemy must NOT reduce F cooldown.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            f = VespaF.Of(v);
+            Unlock(v, VespaTalents.MaximizeSpeed);
+            sim.Wtf = true;
+            for (int s = 0; s < 3; s++)
+            {
+                Assert.IsTrue(sim.Apply(v, Order.Cast(3, v.Position + new Vector2(50f, 0f))));
+                RunCeil(0.15);
+            }
+            sim.Wtf = false;
+            v.Knockback = null;
+            v.Position = Vector2.Zero;
+            Assert.AreSame(v.Abilities[4], sim.ActiveForm(v, 3));
+
+            var e2Def = SpawnIkki(1, 220f, 0f, mr: 0f);
+            var e2Behind = SpawnIkki(1, -200f, 0f, mr: 0f);
+            sim.ApplyDefense(e2Def, e2Def, level: 2, duration: 5f, angle: 360f, ParryKind.Reflect);
+            f.CooldownRemaining = 15f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, new Vector2(600f, 0f))));
+            Run(0.8);
+            Assert.Less(e2Behind.Health, e2Behind.MaxHealth, "Parried E2 dash must reflect back and damage e2Behind");
+            Assert.AreEqual(15f - 0.8f, f.CooldownRemaining, 0.08f, "Parried E2 dash must NOT reduce F cooldown");
         }
     }
 }

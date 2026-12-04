@@ -1,0 +1,29 @@
+"DOTAAbilities"
+{
+	"item_teteriv_beer"
+	{
+		"BaseClass" "item_lua"
+		"AbilityTextureName" "custom/teteriv_beer"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "0"
+		"AbilityManaCost" "0"
+		"ItemCost" "500"
+		"ItemPurchasable" "1"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemStackable" "1"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"custom_cooldown" "20"
+			"heal_total" "400"
+			"duration" "5"
+		}
+	}
+}

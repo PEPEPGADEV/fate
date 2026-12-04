@@ -20,6 +20,8 @@ namespace Fbt.Core
     {
         protected const float MeleeStandOff = 64f;
         protected const float BodyBlockHalfWidth = 135f;
+        public const float SpeedBonusDamageRatio = 1.0f;
+        public const float MaxSpeedBonusDamagePct = 100f;
 
         public int CombatLevel { get; set; } = 1;
         public float MinChargeTime { get; protected set; } = 0.5f;
@@ -41,8 +43,8 @@ namespace Fbt.Core
         public float MaxDashSpeed { get; protected set; } = 3400f;
         public float HitRadius { get; protected set; } = 130f;
         public float CollisionRadius { get; protected set; } = 100f;
-        public float MinDamageMultiplier { get; protected set; } = 1.20f;
-        public float MaxDamageMultiplier { get; protected set; } = 2.25f;
+        public float MinDamageMultiplier { get; protected set; } = 0.90f;
+        public float MaxDamageMultiplier { get; protected set; } = 1.80f;
         public float RecastWindow { get; protected set; } = 2.5f;
         public int BurnStacks { get; protected set; } = 2;
         public int SavageBurnStacks { get; protected set; } = 4;
@@ -52,6 +54,8 @@ namespace Fbt.Core
         public bool ReleaseQueued { get; internal set; }
         public float RecastRemaining { get; internal set; }
         public LeiHengAmmoKind ActiveDashAmmo { get; internal set; }
+        public float ActiveDashChargeT { get; internal set; }
+        public float ActiveDashSpeedMult { get; internal set; }
         public int FlurryHitsRemaining { get; internal set; }
         public float FlurryStepRemaining { get; internal set; }
         public int FlurrySlashIndex { get; internal set; }
@@ -161,15 +165,37 @@ namespace Fbt.Core
             return -1f;
         }
 
+        public float BaseChargeDamageMultiplier(float chargeT) =>
+            MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * Math.Clamp(chargeT, 0f, 1f);
+
+        public static float DashSpeedDamageFactor(float speedMult) =>
+            1f + Math.Clamp(speedMult - 1f, 0f, MaxSpeedBonusDamagePct * 0.01f / SpeedBonusDamageRatio) * SpeedBonusDamageRatio;
+
+        public float DashDamageMultiplier(float chargeT, float speedMult) =>
+            BaseChargeDamageMultiplier(chargeT) * DashSpeedDamageFactor(speedMult);
+
         public float DashDamageMultiplier(float speed)
         {
-            float span = Math.Max(1f, MaxDashSpeed - MinDashSpeed);
-            float t = Math.Max(0f, (speed - MinDashSpeed) / span);
-            return MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * t;
+            if (speed <= MaxDashSpeed)
+            {
+                float span = Math.Max(1f, MaxDashSpeed - MinDashSpeed);
+                float chargeT = Math.Clamp((speed - MinDashSpeed) / span, 0f, 1f);
+                return DashDamageMultiplier(chargeT, 1f);
+            }
+            float speedMult = MaxDashSpeed > 0f ? speed / MaxDashSpeed : 1f;
+            return DashDamageMultiplier(1f, speedMult);
         }
 
         public float RawDashDamage(Unit caster, float speed) =>
             LeiHengD.AttackPower(caster) * DashDamageMultiplier(speed);
+
+        public float RawDashDamage(Unit caster, float chargeT, float speedMult) =>
+            LeiHengD.AttackPower(caster) * DashDamageMultiplier(chargeT, speedMult);
+
+        float ActiveDashMultiplier(DashState dash) =>
+            ActiveDashSpeedMult > 0f
+                ? DashDamageMultiplier(ActiveDashChargeT, ActiveDashSpeedMult)
+                : DashDamageMultiplier(dash?.Speed ?? MinDashSpeed);
 
         protected Unit FindNearestCloseEnemy(Simulation sim, Unit caster)
         {
@@ -304,6 +330,9 @@ namespace Fbt.Core
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
 
+            ActiveDashChargeT = chargeT;
+            ActiveDashSpeedMult = speedMult;
+
             var dp = new DashParams
             {
                 Duration = dist / speed, HitRadius = HitRadius, ForwardRadius = -1f, CollisionRadius = CollisionRadius,
@@ -311,7 +340,12 @@ namespace Fbt.Core
             };
             caster.Knockback = null;
             sim.StartDash(caster, this, caster.Position + dir * dist, speed, dp);
-            if (caster.Dash == null) ActiveDashAmmo = LeiHengAmmoKind.None;
+            if (caster.Dash == null)
+            {
+                ActiveDashAmmo = LeiHengAmmoKind.None;
+                ActiveDashChargeT = 0f;
+                ActiveDashSpeedMult = 0f;
+            }
 
             RecastRemaining = RecastWindow;
             if (RecastAbility != null) RecastAbility.CooldownRemaining = 0f;
@@ -361,7 +395,7 @@ namespace Fbt.Core
                 burn, TremorStacks, kbDist, kbDur, clampDelta: clampDelta);
         }
 
-        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance)
+        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1)
         {
             caster.MoveTarget = null;
             caster.Knockback = null;
@@ -371,7 +405,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: u.Id == directTargetId) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
                 var rel = sim.SeenPosition(caster, u) - caster.Position;
                 float along = Vector2.Dot(rel, dir);
                 if (along <= 0f) continue;
@@ -393,7 +427,7 @@ namespace Fbt.Core
         }
 
         internal static void ExecuteArcSlash(Simulation sim, Unit caster, Ability source, Vector2 dir, float radius, float angle,
-            float rawDmg, int level, int burnStacks, int tremorStacks, float knockbackDist, float knockbackDur, float stunDuration = 0f, int clampDelta = 0)
+            float rawDmg, int level, int burnStacks, int tremorStacks, float knockbackDist, float knockbackDur, float stunDuration = 0f, int clampDelta = 0, int directTargetId = -1)
         {
             var d = LeiHengD.Of(caster);
             d?.TriggerBladeDeflection(sim, caster, dir, radius, angle);
@@ -403,7 +437,8 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, enemy)) continue;
+                bool isDirect = enemy.Id == directTargetId;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirect)) continue;
                 var seen = sim.SeenPosition(caster, enemy);
                 var offset = seen - caster.Position;
                 float dist = offset.Length();
@@ -421,8 +456,8 @@ namespace Fbt.Core
                 if (enemy.IsAlive)
                 {
                     if (stunDuration > 0f) sim.ApplyModifier<StunModifier>(enemy, caster, stunDuration);
-                    if (tremorStacks > 0) d?.AddTremor(sim, caster, enemy, tremorStacks);
-                    if (burnStacks > 0) d?.ApplyBurn(sim, caster, enemy, burnStacks);
+                    if (tremorStacks > 0) d?.AddTremor(sim, caster, enemy, tremorStacks, isDirect: isDirect);
+                    if (burnStacks > 0) d?.ApplyBurn(sim, caster, enemy, burnStacks, isDirect: isDirect);
                 }
                 if (knockbackDist > 0f && knockbackDur > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
                     sim.ApplyKnockback(enemy, caster, dir, knockbackDist, knockbackDur, source: source);
@@ -430,15 +465,14 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            sim.EstimateHitDamage(caster, target, RawDashDamage(caster, dash?.Speed ?? MinDashSpeed), magical: true);
+            sim.EstimateHitDamage(caster, target, LeiHengD.AttackPower(caster) * ActiveDashMultiplier(dash), magical: true);
 
         protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
             LeiHengF.Of(caster)?.NotifySkillCombat(sim, caster, defender);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            float speed = caster.Dash?.Speed ?? MinDashSpeed;
-            float dealt = sim.ApplyMagicalDamage(caster, target, RawDashDamage(caster, speed));
+            float dealt = sim.ApplyMagicalDamage(caster, target, LeiHengD.AttackPower(caster) * ActiveDashMultiplier(caster.Dash));
             if (sim.WasHitCountered(caster, target, dealt)) return;
             sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this),
                 position: target.Position, secondaryId: target.Id);
@@ -456,8 +490,12 @@ namespace Fbt.Core
             }
         }
 
-        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
             ActiveDashAmmo = LeiHengAmmoKind.None;
+            ActiveDashChargeT = 0f;
+            ActiveDashSpeedMult = 0f;
+        }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
@@ -489,14 +527,14 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster)
         {
             ActiveCastMode = LeiHengSlashCastMode.None; ReleaseQueued = false; RecastRemaining = 0f;
-            ActiveDashAmmo = LeiHengAmmoKind.None; CancelFlurry();
+            ActiveDashAmmo = LeiHengAmmoKind.None; ActiveDashChargeT = 0f; ActiveDashSpeedMult = 0f; CancelFlurry();
             if (caster?.Casting == this) sim?.CancelCast(caster, startCooldown: false);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             ActiveCastMode = LeiHengSlashCastMode.None; ReleaseQueued = false; RecastRemaining = 0f;
-            ActiveDashAmmo = LeiHengAmmoKind.None; CancelFlurry();
+            ActiveDashAmmo = LeiHengAmmoKind.None; ActiveDashChargeT = 0f; ActiveDashSpeedMult = 0f; CancelFlurry();
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster) { CancelActive(sim, caster); ResetSnapshotState(); }
@@ -504,12 +542,14 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             ActiveCastMode != LeiHengSlashCastMode.None || ReleaseQueued
             || RecastRemaining > 0f || ActiveDashAmmo != LeiHengAmmoKind.None
+            || ActiveDashChargeT != 0f || ActiveDashSpeedMult != 0f
             || FlurryHitsRemaining > 0 || FlurryStepRemaining > 0f
             || FlurrySlashIndex != 0 || FlurryDirection != default;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)ActiveCastMode); w.Write(ReleaseQueued); w.Write(RecastRemaining); w.Write((byte)ActiveDashAmmo);
+            w.Write(ActiveDashChargeT); w.Write(ActiveDashSpeedMult);
             w.Write((byte)Math.Clamp(FlurryHitsRemaining, 0, 8)); w.Write(FlurryStepRemaining);
             w.Write((byte)Math.Clamp(FlurrySlashIndex, 0, 8)); w.Write(FlurryDirection.X); w.Write(FlurryDirection.Y);
         }
@@ -517,15 +557,20 @@ namespace Fbt.Core
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             byte modeByte = r.ReadByte(); ReleaseQueued = r.ReadBoolean(); RecastRemaining = r.ReadSingle();
-            byte rawAmmo = r.ReadByte(); byte flurryRem = r.ReadByte(); FlurryStepRemaining = r.ReadSingle();
+            byte rawAmmo = r.ReadByte(); float dashChargeT = r.ReadSingle(); float dashSpeedMult = r.ReadSingle();
+            byte flurryRem = r.ReadByte(); FlurryStepRemaining = r.ReadSingle();
             byte flurryIdx = r.ReadByte(); var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
             if (modeByte > (byte)LeiHengSlashCastMode.CloseFlurry
                 || !float.IsFinite(RecastRemaining) || RecastRemaining < 0f || RecastRemaining > 60f
-                || rawAmmo > (byte)LeiHengAmmoKind.Savage || flurryRem > 8
+                || rawAmmo > (byte)LeiHengAmmoKind.Savage
+                || !float.IsFinite(dashChargeT) || dashChargeT < 0f || dashChargeT > 1f
+                || !float.IsFinite(dashSpeedMult) || dashSpeedMult < 0f || dashSpeedMult > 5f
+                || flurryRem > 8
                 || !float.IsFinite(FlurryStepRemaining) || FlurryStepRemaining < 0f || FlurryStepRemaining > 10f
                 || flurryIdx > 8 || !Simulation.IsFinite(dir))
                 throw new InvalidDataException("Bad LeiHengSlashDash snapshot state.");
             ActiveCastMode = (LeiHengSlashCastMode)modeByte; ActiveDashAmmo = (LeiHengAmmoKind)rawAmmo;
+            ActiveDashChargeT = dashChargeT; ActiveDashSpeedMult = dashSpeedMult;
             FlurryHitsRemaining = flurryRem; FlurrySlashIndex = flurryIdx;
             FlurryDirection = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : default;
         }
@@ -533,7 +578,8 @@ namespace Fbt.Core
         internal override void ResetSnapshotState()
         {
             ActiveCastMode = LeiHengSlashCastMode.None; ReleaseQueued = false; RecastRemaining = 0f;
-            ActiveDashAmmo = LeiHengAmmoKind.None; FlurryHitsRemaining = 0; FlurryStepRemaining = 0f;
+            ActiveDashAmmo = LeiHengAmmoKind.None; ActiveDashChargeT = 0f; ActiveDashSpeedMult = 0f;
+            FlurryHitsRemaining = 0; FlurryStepRemaining = 0f;
             FlurrySlashIndex = 0; FlurryDirection = default;
         }
     }
@@ -564,7 +610,7 @@ namespace Fbt.Core
         public static LeiHengQ FromData()
         {
             var q = new LeiHengQ();
-            q.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 7.0f, defaultCloseMult: 1.25f, defaultMinMult: 1.20f, defaultMaxMult: 2.25f);
+            q.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 7.0f, defaultCloseMult: 1.25f, defaultMinMult: 0.90f, defaultMaxMult: 1.80f);
             return q;
         }
     }

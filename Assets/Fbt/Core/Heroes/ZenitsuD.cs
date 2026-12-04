@@ -143,6 +143,12 @@ namespace Fbt.Core
         }
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFinisher(caster);
         internal override void ResetRoundUsage() => Used = false;
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            StoredCharge = 0f;
+            Used = false;
+            CancelFinisher(caster);
+        }
         internal override void OnEnemyStrongDispelled(Unit dispelledTarget) => RemoveMark(dispelledTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelFinisher(caster);
         public override DamageKind DamageKind => DamageKind.Magical;

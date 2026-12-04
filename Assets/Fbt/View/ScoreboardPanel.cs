@@ -37,7 +37,7 @@ namespace Fbt.View
         sealed class FogSnapshot
         {
             public readonly ItemId[] Items = new ItemId[ItemCatalog.MainSlotCount];
-            public readonly byte[] Charges = new byte[ItemCatalog.MainSlotCount];
+            public readonly ushort[] Charges = new ushort[ItemCatalog.MainSlotCount];
             public bool HasRelic;
             public byte GrailMask;
         }
@@ -590,7 +590,7 @@ namespace Fbt.View
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
                 var id = snap.Items[s];
-                byte charges = snap.Charges[s];
+                ushort charges = snap.Charges[s];
                 var tex = ItemVisual.IconOf(id);
                 var slotEl = row.ItemIcons[s];
                 slotEl.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;

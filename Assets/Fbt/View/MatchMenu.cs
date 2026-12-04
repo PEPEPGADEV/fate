@@ -16,7 +16,7 @@ namespace Fbt.View
     /// </summary>
     public sealed partial class MatchMenu
     {
-        static readonly string[] ShowcaseLvlClasses = { "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+        static readonly string[] ShowcaseLvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly GameNet net;
         readonly UnitViews views;
@@ -564,7 +564,7 @@ namespace Fbt.View
                 sb.Append("↳ ").Append(ch.Title).Append(": ").Append(ch.Description);
             }
 
-            ShowShowcaseCustomTooltip(anchor, n.Title ?? "Умение", keyBadge, n.CombatLevel, dmgPill, castMeta, cdText, sb.ToString(), n.DamageKind);
+            ShowShowcaseCustomTooltip(anchor, n.Title ?? "Умение", keyBadge, n.CombatLevel, dmgPill, castMeta, cdText, sb.ToString(), n.DamageKind, n.HasCombatLevel);
         }
 
         void ShowShowcaseCustomTooltip(
@@ -576,7 +576,8 @@ namespace Fbt.View
             string castMeta,
             string cdMeta,
             string body,
-            DamageKind dmg = DamageKind.None)
+            DamageKind dmg = DamageKind.None,
+            bool showZeroLevel = false)
         {
             if (tooltip == null || hudRoot == null) return;
             hoveredShowcaseTile = anchor;
@@ -587,9 +588,9 @@ namespace Fbt.View
             {
                 for (int i = 0; i < ShowcaseLvlClasses.Length; i++)
                     tooltipLvl.EnableInClassList(ShowcaseLvlClasses[i], false);
-                if (level > 0)
+                if (level > 0 || (level == 0 && showZeroLevel))
                 {
-                    int idx = Mathf.Clamp(level, 1, 6) - 1;
+                    int idx = Mathf.Clamp(level, 0, 6);
                     tooltipLvl.EnableInClassList(ShowcaseLvlClasses[idx], true);
                     tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
                     tooltipLvl.style.display = DisplayStyle.Flex;

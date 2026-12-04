@@ -346,6 +346,11 @@ namespace Fbt.View
                         {
                             PlaySound(e, "Items/fate_pig_summon");
                         }
+                        else if (itemId == ItemId.TeterivBeer)
+                        {
+                            PlaySound(e, "Items/teteriv_beer");
+                            TriggerTeterivBeerUse(e, unit);
+                        }
                     }
                     break;
                 case SimEventKind.RelicAcquired:

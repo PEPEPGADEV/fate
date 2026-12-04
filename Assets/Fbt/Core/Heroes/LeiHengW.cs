@@ -30,7 +30,7 @@ namespace Fbt.Core
         public static LeiHengW FromData()
         {
             var w = new LeiHengW();
-            w.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 10.0f, defaultCloseMult: 1.15f, defaultMinMult: 1.25f, defaultMaxMult: 2.35f);
+            w.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 10.0f, defaultCloseMult: 1.15f, defaultMinMult: 0.95f, defaultMaxMult: 1.90f);
             return w;
         }
     }

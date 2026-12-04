@@ -514,6 +514,19 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case TeterivBeerModifier beer:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.TeterivBeer);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "teteriv-beer", Kind = HudBuffKind.Buff, Icon = icon, Glyph = icon == null ? "ПИВО" : null,
+                            Badge = $"+{Mathf.RoundToInt(beer.HealPerSecond)}/с", Remaining = beer.Remaining,
+                            Fraction = beer.TotalDuration > 0f ? Mathf.Clamp01(beer.Remaining / beer.TotalDuration) : -1f,
+                            Title = ItemVisual.TitleOf(ItemId.TeterivBeer),
+                            Description = includeTooltipText ? $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона." : null,
+                        });
+                        break;
+                    }
                     case TremorModifier tremor when tremor.Stacks > 0:
                     {
                         results.Add(MakeVespaTremorDebuff(world, tremor, includeTooltipText));

@@ -36,6 +36,7 @@ namespace Fbt.Core
         public virtual float OutgoingDamagePercent => 0f;
         public virtual float OutgoingDamageFactor => 1f;
         public virtual float OutgoingDamageFactorAgainst(Unit target) => 1f;
+        public virtual bool AffectsDamageOverTime => true;
         public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float IncomingDamageAmpPercent => 0f;
         public virtual float IncomingHealingReductionPercent => 0f;
@@ -54,6 +55,7 @@ namespace Fbt.Core
         public virtual bool RemovedOnMasterReturn => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDisplace(Ability source) => false;
+        internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
         /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
         internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -599,6 +601,46 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Teteriv Beer consumable heal-over-time buff: restores HP smoothly over duration, cancelled on taking damage.</summary>
+    public sealed class TeterivBeerModifier : Modifier
+    {
+        public float HealPerSecond { get; internal set; } = 80f;
+        public float TotalDuration { get; internal set; } = 5f;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+        internal override bool RemovedOnDamage(Unit source, float dealtDamage) => dealtDamage > 0f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            float rem = Math.Max(0f, Remaining);
+            bool finishing = rem - dt <= 1e-4f;
+            float step = finishing ? rem : dt;
+            if (sim.IsAuthority && step > 0f && HealPerSecond > 0f)
+                sim.Heal(unit, HealPerSecond * step);
+            Remaining = rem - dt;
+            return finishing;
+        }
+
+        public static TeterivBeerModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is TeterivBeerModifier b) return b;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(HealPerSecond);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            HealPerSecond = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(HealPerSecond >= 0f && HealPerSecond <= 10000f) || !(TotalDuration > 0f && TotalDuration <= 120f))
+                throw new InvalidDataException("Bad Teteriv beer modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -646,6 +688,7 @@ namespace Fbt.Core
             Register<LeiHengInnerStrengthModifier>();
             Register<LeiHengShinModifier>();
             Register<LeiHengOverheatModifier>();
+            Register<TeterivBeerModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

@@ -377,7 +377,7 @@ namespace Fbt.View
             bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = look?.Title ?? "Способность";
             tooltipKey.text = ability.IsPassive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
-            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
+            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit), ability.HasCombatLevel);
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
             tooltipType.text = ability.IsPassive ? "Пассивная"
@@ -634,17 +634,17 @@ namespace Fbt.View
             tooltipBody.text = info.Description ?? "";
         }
 
-        void ApplyLvlBadge(int level)
+        void ApplyLvlBadge(int level, bool showZero = false)
         {
             for (int i = 0; i < LvlClasses.Length; i++)
                 tooltipLvl.EnableInClassList(LvlClasses[i], false);
 
-            if (level <= 0)
+            if (level < 0 || (level == 0 && !showZero))
             {
                 tooltipLvl.style.display = DisplayStyle.None;
                 return;
             }
-            int idx = Mathf.Clamp(level, 1, 6) - 1;
+            int idx = Mathf.Clamp(level, 0, 6);
             tooltipLvl.EnableInClassList(LvlClasses[idx], true);
             tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
             tooltipLvl.style.display = DisplayStyle.Flex;

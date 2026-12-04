@@ -219,6 +219,7 @@ namespace Fbt.Core
                 w.Write(p.CollisionRadius);
                 w.Write(p.Level);
                 w.Write(p.LevelClampDelta);
+                w.Write(p.ClashesAtZeroLevel);
                 w.Write(p.StopOnHit);
                 w.Write(p.NoUnitHits);
                 w.Write(p.KeepFacing);
@@ -303,7 +304,7 @@ namespace Fbt.Core
                 {
                     if ((itemMask & (1 << s)) == 0) { u.inventory[s].Clear(); continue; }
                     byte idByte = r.ReadByte();
-                    byte charges = r.ReadByte();
+                    ushort charges = r.ReadUInt16();
                     float cd = ReadFiniteNonNegative(r, "item cooldown");
                     if (idByte == 0 || idByte > (byte)ItemCatalog.MaxItemId)
                         throw new InvalidDataException("Bad item id.");
@@ -568,7 +569,7 @@ namespace Fbt.Core
                         Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
                         ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
                         CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
-                        LevelClampDelta = r.ReadSByte(),
+                        LevelClampDelta = r.ReadSByte(), ClashesAtZeroLevel = r.ReadBoolean(),
                         StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
                     };
                     p.HitPerPathSegment = r.ReadBoolean();

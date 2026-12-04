@@ -61,6 +61,7 @@ namespace Fbt.View
             ItemId.DanteClock => LoadIcon("Hud/item_dante_clock"),
             ItemId.BlackMarketGuard => LoadIcon("Hud/item_black_market_guard"),
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
+            ItemId.TeterivBeer => LoadIcon("Hud/item_teteriv_beer"),
             _ => null,
         };
 
@@ -85,6 +86,7 @@ namespace Fbt.View
             ItemId.DanteClock => "Часы Данте",
             ItemId.BlackMarketGuard => "Страж реакции (Чёрный рынок)",
             ItemId.Strashilka => "Страшилка",
+            ItemId.TeterivBeer => "Пиво \"Тетерiв\"",
             _ => "Предмет",
         };
 
@@ -140,6 +142,8 @@ namespace Fbt.View
                     return "Чёрный рынок (постоянный бафф): талисманы реакции (Тосака, Мышь, Каварими) отклоняют оглушения сработавшего удара до срабатывания реакции, позволяя довести каст.";
                 case ItemId.Strashilka:
                     return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
+                case ItemId.TeterivBeer:
+                    return $"Расходник (складывается в стопку, КД {ItemCatalog.TeterivBeerCooldown:0} с): восстанавливает {ItemCatalog.TeterivBeerHealTotal:0} ХП за {ItemCatalog.TeterivBeerDuration:0.#} с. Эффект сбивается при получении урона.";
                 default:
                     return "";
             }

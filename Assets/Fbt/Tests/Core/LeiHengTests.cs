@@ -105,7 +105,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.5f);
             var burn = LeiHengBurnModifier.Of(enemyAmmo);
             Assert.IsNotNull(burn, "Hit with Tigermark Round must apply Burn.");
-            Assert.AreEqual(6f, burn.DpsPerStack, 1e-4f, "Burn DPS per stack must be halved to 6.");
+            Assert.AreEqual(7f, burn.DpsPerStack, 1e-4f, "Burn DPS per stack must be 7.");
             Assert.IsNull(LeiHengBurnModifier.Of(enemyDry), "Hit without Tigermark Round must not apply Burn.");
             Assert.AreEqual(1, TremorModifier.Of(enemyAmmo)?.Stacks ?? 0, "Q dash hit must apply 1 Tremor.");
             Assert.AreEqual(1, TremorModifier.Of(enemyDry)?.Stacks ?? 0, "Dry Q dash hit must still apply 1 Tremor.");
@@ -248,41 +248,52 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(500f, 0f), 8000f, 300f, Loadouts.Proto);
             var f = LeiHengF.Of(lh);
             float baseMs = lh.CurrentMoveSpeed;
+            float baseStr = lh.BaseStrength;
+            float baseAp = LeiHengD.AttackPower(lh);
 
             Assert.AreEqual(0, f.CurrentStacks(lh));
             Assert.IsNull(LeiHengInnerStrengthModifier.Of(lh));
 
-            // Non-burn damage grants +1 stack (+5% outgoing dmg, +20 MS)
+            // Non-burn damage grants +1 stack (+7 STR, +20 MS; no OutgoingDamageMultiplier change)
             sim.ApplyDamage(lh, enemy, 50f);
             Assert.AreEqual(1, f.EarnedStacks);
             Assert.AreEqual(1, LeiHengInnerStrengthModifier.Of(lh).Stacks);
             Assert.AreEqual(baseMs + 20f, lh.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(1.05f, lh.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(baseStr + 7f, lh.Strength, 1e-3f);
+            Assert.AreEqual(baseAp + 3.5f, LeiHengD.AttackPower(lh), 1e-3f);
+            Assert.AreEqual(1f, lh.OutgoingDamageMultiplier, 1e-4f);
 
             // Burn DoT ticks must NOT grant Inner Strength stacks
             LeiHengD.Of(lh).ApplyBurn(sim, lh, enemy, 4);
             StepSeconds(sim, 1.2f);
             Assert.AreEqual(1, f.EarnedStacks, "Burn DoT must not grant Inner Strength stacks.");
 
-            // Missing 40% HP adds +4 stacks (total 5 -> +25% dmg, +100 MS)
+            // Missing 40% HP adds +4 stacks (total 5 -> +35 STR, +100 MS)
             lh.Health = lh.MaxHealth * 0.60f;
             sim.Step();
             Assert.AreEqual(5, LeiHengInnerStrengthModifier.Of(lh).Stacks);
             Assert.AreEqual(baseMs + 100f, lh.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(1.25f, lh.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(baseStr + 35f, lh.Strength, 1e-3f);
 
             // Healing back to full removes missing-HP stacks while preserving earned stacks
             lh.Health = lh.MaxHealth;
             sim.Step();
             Assert.AreEqual(1, LeiHengInnerStrengthModifier.Of(lh).Stacks);
 
-            // Total stacks cap strictly at 15 (+75% dmg, +300 MS)
+            // Total stacks cap strictly at 15 (+105 STR, +300 MS)
             for (int i = 0; i < 20; i++) sim.ApplyDamage(lh, enemy, 20f);
             lh.Health = lh.MaxHealth * 0.20f;
             sim.Step();
             Assert.AreEqual(15, LeiHengInnerStrengthModifier.Of(lh).Stacks);
             Assert.AreEqual(baseMs + 300f, lh.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(1.75f, lh.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(baseStr + 105f, lh.Strength, 1e-3f);
+            Assert.AreEqual(1f, lh.OutgoingDamageMultiplier, 1e-4f);
+
+            // Break (KiritsuguBulletModifier) disables Inner Strength's bonus Strength and MoveSpeed cleanly
+            sim.ApplyModifier<KiritsuguBulletModifier>(lh, enemy, 2f);
+            Assert.AreEqual(baseStr, lh.Strength, 1e-3f, "Break must suppress Inner Strength bonus Strength.");
+            Assert.AreEqual(0f, LeiHengInnerStrengthModifier.Of(lh).StrengthBonus, 1e-3f);
+            Assert.AreEqual(0f, LeiHengInnerStrengthModifier.Of(lh).MoveSpeedBonus, 1e-3f);
         }
 
         [Test]
@@ -807,25 +818,27 @@ namespace Fbt.Core.Tests
             // -20% all outgoing damage
             Assert.AreEqual(0.80f, lh.OutgoingDamageMultiplier, 1e-4f, "Red 1 must reduce all outgoing damage by 20%.");
 
-            // Extreme Strength caps at 25, grants +1% MR & +1% dash speed per stack, never decreases OOC or on heal
+            // Extreme Strength caps at 20, grants +0.5% MR & +1% dash speed per stack, never decreases OOC or on heal
             for (int i = 0; i < 20; i++) sim.ApplyDamage(lh, enemy, 20f);
-            lh.Health = lh.MaxHealth * 0.50f; // +5 missing HP stacks -> 25 total!
+            lh.Health = lh.MaxHealth * 0.50f; // +5 missing HP stacks -> capped at 20!
             sim.Step();
             var es = LeiHengInnerStrengthModifier.Of(lh);
             Assert.IsNotNull(es);
             Assert.IsTrue(es.IsExtremeStrength);
-            Assert.AreEqual(25, es.Stacks);
-            Assert.AreEqual(baseMr + 0.25f, lh.MagicResistance, 1e-4f, "Extreme Strength must grant +1% MR per stack.");
-            Assert.AreEqual((1f + 1.25f) * 0.80f, lh.OutgoingDamageMultiplier, 1e-4f, "Red 1 -20% must scale total damage multiplicatively.");
-            Assert.AreEqual(1.55f, LeiHengD.ComputeDashSpeedMultiplier(lh, LeiHengAmmoKind.Tigermark), 1e-4f, "+30% ammo + +25% Extreme Strength dash speed.");
+            Assert.AreEqual(20, es.Stacks);
+            Assert.AreEqual(baseMr + 0.10f, lh.MagicResistance, 1e-4f, "Extreme Strength must grant +0.5% MR per stack (+10% max).");
+            Assert.AreEqual(lh.BaseStrength + 20f * 7f, lh.Strength, 1e-3f, "Extreme Strength must grant +7 Strength per stack (+140 max).");
+            Assert.AreEqual(0.80f, lh.OutgoingDamageMultiplier, 1e-4f, "Red 1 -20% must still apply cleanly without outgoing damage % from Extreme Strength.");
+            Assert.AreEqual(1.50f, LeiHengD.ComputeDashSpeedMultiplier(lh, LeiHengAmmoKind.Tigermark), 1e-4f, "+30% ammo + +20% Extreme Strength dash speed.");
 
-            // Wait 12 s out of combat -> starts regenerating 1%/s after 5 s AND stacks NEVER decrease!
+            // Wait 12 s out of combat -> starts regenerating 0.5%/s after 5 s AND stacks NEVER decrease!
             float hpBeforeWait = lh.Health;
             StepSeconds(sim, 4.5f);
             Assert.AreEqual(hpBeforeWait, lh.Health, 1e-2f, "OOC regen must not start before 5 s.");
-            StepSeconds(sim, 7.5f); // 7s+ past the 5s delay -> ~7% max HP regenerated, past 10s normal Inner Strength decay!
-            Assert.Greater(lh.Health, hpBeforeWait + lh.MaxHealth * 0.055f, "Must regenerate 1% max HP/s after 5 s OOC.");
-            Assert.AreEqual(25, LeiHengInnerStrengthModifier.Of(lh).Stacks, "Extreme Strength must never decrease OOC or when healing.");
+            StepSeconds(sim, 7.5f); // ~7s past the 5s delay -> ~3.5% max HP regenerated, past 10s normal Inner Strength decay!
+            Assert.Greater(lh.Health, hpBeforeWait + lh.MaxHealth * 0.025f, "Must regenerate 0.5% max HP/s after 5 s OOC.");
+            Assert.Less(lh.Health, hpBeforeWait + lh.MaxHealth * 0.048f, "OOC regen must be 0.5% max HP/s, not 1%/s.");
+            Assert.AreEqual(20, LeiHengInnerStrengthModifier.Of(lh).Stacks, "Extreme Strength must never decrease OOC or when healing.");
 
             // +1 bonus Tremor on every skill hit
             d.AddTremor(sim, lh, enemy, 1);
@@ -847,13 +860,13 @@ namespace Fbt.Core.Tests
 
             var shin = LeiHengShinModifier.Of(lh);
             Assert.IsNotNull(shin, "Spending 10 rounds under Red 1 must grant Shin (心) - Tiantui Star.");
-            Assert.AreEqual(0.20f, lh.IncomingDamageReduction, 1e-4f, "Shin must reduce incoming damage by 20%.");
+            Assert.AreEqual(0.10f, lh.IncomingDamageReduction, 1e-4f, "Shin must reduce incoming damage by 10%.");
 
-            // 20% skill lifesteal from Shin
+            // 12% skill lifesteal from Shin
             lh.Health = lh.MaxHealth * 0.50f;
             float hpBeforeSkill = lh.Health;
             float dealt = sim.ApplyMagicalDamage(lh, enemy, 200f);
-            Assert.AreEqual(hpBeforeSkill + dealt * 0.20f, lh.Health, 0.5f, "Shin must heal 20% of skill damage dealt.");
+            Assert.AreEqual(hpBeforeSkill + dealt * 0.12f, lh.Health, 0.5f, "Shin must heal 12% of skill damage dealt.");
 
             // Unstoppable Q/W/E strikes vs interruptible ChargeDash windup
             enemy.Position = new Vector2(180f, 0f);
@@ -916,21 +929,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.03f, lh.IncomingDamageMultiplier, 1e-4f);
             Assert.Less(LeiHengE.Of(lh).CooldownRemaining, 8.0f, "Spending a bullet must reduce all skill cooldowns by 2 s.");
 
-            // Spend remaining 5 rounds via R -> Overheat becomes 6, Ammo=0 -> all levels drop to -1 (E 2->1 / hit3 3->2, R 2->1, W stays clamped at 1)
-            // AND R's own leap & slam that spent those 5 bullets still uses loaded LVL 3!
+            // Red 2 R spends only 1 Savage round (5 -> 4), keeps remaining bullets, pierces LVL 2 shield at LVL 3, and adds +1 Overheat after landing!
             lh.Position = Vector2.Zero;
             enemy.Position = new Vector2(600f, 0f);
             sim.ApplyDefense(enemy, enemy, level: 2, duration: 4f, angle: 360f, ParryKind.None); // LVL 2 shield: pierced by LVL 3, blocks LVL 1!
             int rIdx = IndexOf<LeiHengR>(lh);
             Assert.IsTrue(sim.Apply(lh, Order.Cast(rIdx, enemy.Position)));
             StepSeconds(sim, 1.5f);
+            Assert.AreEqual(4, d.Ammo, "Red 2 R must spend only 1 bullet and keep the remaining Savage rounds.");
+            Assert.AreEqual(2, LeiHengOverheatModifier.Of(lh).Stacks);
+            Assert.IsNull(enemy.FindModifier<DefenseModifier>(), "R slam fueled by spent Savage bullet must pierce LVL 2 shield at LVL 3.");
+
+            // Spend remaining 4 rounds -> Ammo=0, Overheat=6 -> all levels drop to -1 (E 2->1 / hit3 3->2, R 2->1, W stays clamped at 1)
+            while (d.Ammo > 0) d.ConsumeOneRound(sim, lh);
             Assert.AreEqual(0, d.Ammo);
             Assert.AreEqual(6, LeiHengOverheatModifier.Of(lh).Stacks);
             Assert.AreEqual(1, LeiHengW.Of(lh).EffectiveCombatLevel(lh), "LVL 1 skills stay clamped at LVL 1 without bullets.");
             Assert.AreEqual(1, LeiHengE.Of(lh).EffectiveCombatLevel(lh), "Without bullets, E hits 1-2 must drop from 2 to 1.");
             Assert.AreEqual(2, LeiHengE.Of(lh).EffectiveHit3Level(lh), "Without bullets, E hit 3 must drop from 3 to 2.");
             Assert.AreEqual(1, LeiHengR.Of(lh).EffectiveCombatLevel(lh), "Without bullets, R must drop from 2 to 1.");
-            Assert.IsNull(enemy.FindModifier<DefenseModifier>(), "R slam fueled by spent bullets must pierce LVL 2 shield at LVL 3.");
 
             // Overheat clears after 15 s out of combat
             StepSeconds(sim, 14.0f);
@@ -1836,6 +1853,423 @@ namespace Fbt.Core.Tests
                 }
             }
             Assert.IsTrue(sawE1 && sawE2, "Same-tick multi-target Tremor Burst must emit an AbilityCue for each bursted target.");
+        }
+
+        [Test]
+        public void Red2_TanglecleaverR_Spends1Bullet_DefersOverheatUntilAfterSlam_AndSnapshotRoundTrips()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(650f, 0f), 10000f, 300f, Loadouts.Proto);
+            var d = LeiHengD.Of(lh);
+            var r = LeiHengR.Of(lh);
+            var e = LeiHengE.Of(lh);
+
+            sim.AddTalentCurrency(lh, TalentTier.Red, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStar));
+            d.LoadFullCylinder(sim, lh, LeiHengAmmoKind.Savage);
+            e.CooldownRemaining = 10f;
+
+            Assert.AreEqual(1.00f, r.SavageBonusMultiplier, 1e-4f, "Savage R bonus multiplier must be 1.00x.");
+            Assert.AreEqual(6, r.SavageBurnStacks, "Savage R must apply 6 Burn stacks.");
+
+            float expectedRaw = LeiHengD.AttackPower(lh) * r.SlamDamageMultiplier(LeiHengAmmoKind.Savage, 1, 1.50f);
+            float expectedFullDmg = sim.EstimateHitDamage(lh, enemy, expectedRaw, magical: true);
+            float enemyHpBefore = enemy.Health;
+
+            int rIdx = IndexOf<LeiHengR>(lh);
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(rIdx, enemy.Position)));
+            for (int t = 0; t < 80 && !r.Leaping; t++) sim.Step();
+
+            // Mid-leap: only 1 Savage bullet spent, 5 remain, Overheat deferred until landing!
+            Assert.IsTrue(r.Leaping, "R must be mid-leap after castpoint.");
+            Assert.AreEqual(5, d.Ammo, "Red 2 R must spend only 1 bullet and keep the rest of the Savage cylinder.");
+            Assert.AreEqual(LeiHengAmmoKind.Savage, d.LoadedKind);
+            Assert.AreEqual(1, r.LeapRoundsSpent);
+            Assert.AreEqual(1.50f, r.LeapSpeedMult, 1e-4f, "Savage R must record 1.50x LeapSpeedMult.");
+            Assert.AreEqual(1, r.DeferredOverheatRounds);
+            Assert.IsNull(LeiHengOverheatModifier.Of(lh), "Red 2 R must defer Overheat until after landing slam.");
+            Assert.Greater(e.CooldownRemaining, 6.5f, "1-bullet R must only reduce E CD by 2 s, not the whole cylinder.");
+            Assert.Less(e.CooldownRemaining, 7.5f, "1-bullet R must still apply -2 s bullet CDR on launch.");
+
+            // Snapshot round-trip mid-leap must preserve LeapSpeedMult and DeferredOverheatRounds byte-for-byte
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror), "Mid-leap LeiHengR LeapSpeedMult & DeferredOverheatRounds must round-trip.");
+            var mirrorR = LeiHengR.Of(mirror.GetUnit(lh.Id));
+            Assert.AreEqual(1, mirrorR.DeferredOverheatRounds);
+            Assert.AreEqual(1.50f, mirrorR.LeapSpeedMult, 1e-4f);
+
+            // Step until the exact landing tick (before Burn ticks)
+            for (int t = 0; t < 60 && r.Leaping; t++) sim.Step();
+            Assert.IsFalse(r.Leaping, "R must complete landing.");
+            Assert.AreEqual(0f, r.LeapSpeedMult, 1e-4f, "LeapSpeedMult must reset after landing.");
+            float dealt = enemyHpBefore - enemy.Health;
+            Assert.AreEqual(expectedFullDmg, dealt, 0.5f, "R landing slam must deal full non-Overheated speed-scaled Savage AP damage.");
+            Assert.AreEqual(6, LeiHengBurnModifier.Of(enemy)?.Stacks, "Savage R must inflict 6 Burn stacks.");
+            Assert.AreEqual(1, LeiHengOverheatModifier.Of(lh)?.Stacks, "Deferred Overheat must apply immediately after landing slam.");
+            Assert.AreEqual(0, r.DeferredOverheatRounds);
+
+            // Early leap interruption (stun while alive) must still flush deferred Overheat
+            var sim2 = new Simulation();
+            var lh2 = SpawnLeiHeng(sim2, 0, Vector2.Zero);
+            var enemy2 = sim2.Spawn(1, new Vector2(900f, 0f), 10000f, 300f, Loadouts.Proto);
+            sim2.AddTalentCurrency(lh2, TalentTier.Red, 1);
+            Assert.IsTrue(sim2.UnlockTalent(lh2, LeiHengTalents.TiantuiStar));
+            LeiHengD.Of(lh2).LoadFullCylinder(sim2, lh2, LeiHengAmmoKind.Savage);
+            var r2 = LeiHengR.Of(lh2);
+            Assert.IsTrue(sim2.Apply(lh2, Order.Cast(IndexOf<LeiHengR>(lh2), enemy2.Position)));
+            for (int t = 0; t < 80 && !r2.Leaping; t++) sim2.Step();
+            Assert.IsTrue(r2.Leaping);
+            Assert.IsNull(LeiHengOverheatModifier.Of(lh2));
+            sim2.ApplyModifier<StunModifier>(lh2, enemy2, 0.5f);
+            sim2.Step();
+            Assert.IsFalse(r2.Leaping);
+            Assert.AreEqual(0, r2.DeferredOverheatRounds);
+            Assert.AreEqual(1, LeiHengOverheatModifier.Of(lh2)?.Stacks, "Interrupted leap while alive must still flush deferred Overheat.");
+        }
+
+        [Test]
+        public void BaseR_DefersOverheatUntilAfterSlam()
+        {
+            // 1. Base R without Red 2 spends all rounds, stores DeferredOverheatRounds mid-leap, and clears on landing
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(650f, 0f), 10000f, 300f, Loadouts.Proto);
+            var d = LeiHengD.Of(lh);
+            var r = LeiHengR.Of(lh);
+            d.Ammo = 4;
+
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengR>(lh), enemy.Position)));
+            for (int t = 0; t < 80 && !r.Leaping; t++) sim.Step();
+            Assert.IsTrue(r.Leaping);
+            Assert.AreEqual(0, d.Ammo, "Base R must spend all remaining rounds.");
+            Assert.AreEqual(4, r.LeapRoundsSpent);
+            Assert.AreEqual(4, r.DeferredOverheatRounds);
+            Assert.IsNull(LeiHengOverheatModifier.Of(lh));
+
+            for (int t = 0; t < 60 && r.Leaping; t++) sim.Step();
+            Assert.IsFalse(r.Leaping);
+            Assert.AreEqual(0, r.DeferredOverheatRounds);
+            Assert.IsNull(LeiHengOverheatModifier.Of(lh));
+            Assert.AreEqual(4 * r.BurnStacks, LeiHengBurnModifier.Of(enemy)?.Stacks);
+
+            // 2. ConsumeAllRounds(deferOverheat: true) defers all 4 rounds until strictly after slam if Red 2 is unlocked mid-leap
+            var sim2 = new Simulation();
+            var lh2 = SpawnLeiHeng(sim2, 0, Vector2.Zero);
+            var enemy2 = sim2.Spawn(1, new Vector2(650f, 0f), 10000f, 300f, Loadouts.Proto);
+            var d2 = LeiHengD.Of(lh2);
+            var r2 = LeiHengR.Of(lh2);
+            d2.Ammo = 4;
+            float expectedRaw = LeiHengD.AttackPower(lh2) * r2.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 4, 1.30f);
+            float expectedFullDmg = sim2.EstimateHitDamage(lh2, enemy2, expectedRaw, magical: true);
+            float hpBefore = enemy2.Health;
+
+            Assert.IsTrue(sim2.Apply(lh2, Order.Cast(IndexOf<LeiHengR>(lh2), enemy2.Position)));
+            for (int t = 0; t < 80 && !r2.Leaping; t++) sim2.Step();
+            Assert.AreEqual(4, r2.DeferredOverheatRounds);
+
+            sim2.AddTalentCurrency(lh2, TalentTier.Red, 1);
+            Assert.IsTrue(sim2.UnlockTalent(lh2, LeiHengTalents.TiantuiStar));
+            Assert.IsNull(LeiHengOverheatModifier.Of(lh2), "Overheat must remain deferred until after R lands.");
+
+            for (int t = 0; t < 60 && r2.Leaping; t++) sim2.Step();
+            Assert.AreEqual(expectedFullDmg, hpBefore - enemy2.Health, 0.5f, "Slam must deal full non-Overheated damage.");
+            Assert.AreEqual(4, LeiHengOverheatModifier.Of(lh2)?.Stacks, "All 4 deferred Overheat stacks must apply after slam.");
+            Assert.AreEqual(0, r2.DeferredOverheatRounds);
+        }
+
+        [Test]
+        public void QW_DashSpeedDamageScaling_NormalizedAndCappedAt100Pct()
+        {
+            var simRef = new Simulation();
+            var lhRef = SpawnLeiHeng(simRef, 0, Vector2.Zero);
+            var qRef = LeiHengQ.Of(lhRef);
+            var wRef = LeiHengW.Of(lhRef);
+
+            // Direct formula checks (+10% dash damage per +10% bonus dash speed, capped at +100% at +100% bonus speed)
+            Assert.AreEqual(1.00f, LeiHengSlashDashBase.DashSpeedDamageFactor(1.00f), 1e-5f);
+            Assert.AreEqual(1.30f, LeiHengSlashDashBase.DashSpeedDamageFactor(1.30f), 1e-5f);
+            Assert.AreEqual(1.50f, LeiHengSlashDashBase.DashSpeedDamageFactor(1.50f), 1e-5f);
+            Assert.AreEqual(1.70f, LeiHengSlashDashBase.DashSpeedDamageFactor(1.70f), 1e-5f);
+            Assert.AreEqual(2.00f, LeiHengSlashDashBase.DashSpeedDamageFactor(2.00f), 1e-5f);
+            Assert.AreEqual(2.00f, LeiHengSlashDashBase.DashSpeedDamageFactor(2.75f), 1e-5f, "Speed damage bonus must cap at +100%.");
+            Assert.AreEqual(qRef.MinDamageMultiplier, qRef.DashDamageMultiplier(0f, 1.00f), 1e-5f);
+            Assert.AreEqual(qRef.MaxDamageMultiplier * 1.30f, qRef.DashDamageMultiplier(1f, 1.30f), 1e-5f);
+            Assert.AreEqual(qRef.MaxDamageMultiplier * 1.50f, qRef.DashDamageMultiplier(qRef.MaxDashSpeed * 1.50f), 1e-5f);
+            Assert.AreEqual(qRef.MaxDamageMultiplier * 2.00f, qRef.DashDamageMultiplier(qRef.MaxDashSpeed * 2.50f), 1e-5f);
+            Assert.AreEqual(wRef.MaxDamageMultiplier * 1.70f, wRef.DashDamageMultiplier(1f, 1.70f), 1e-5f);
+
+            // Live simulation verification: empty (1.0x), Tigermark (1.30x), Savage (1.50x), Savage + Let's Dance (1.70x)
+            (float dealt, float expected) RunFullChargeQ(LeiHengAmmoKind ammoKind, bool letsDance, bool verifySnapshot)
+            {
+                var s = new Simulation();
+                var lh = SpawnLeiHeng(s, 0, Vector2.Zero);
+                var en = s.Spawn(1, new Vector2(550f, 0f), 10000f, 300f, Loadouts.Proto);
+                var d = LeiHengD.Of(lh);
+                var q = LeiHengQ.Of(lh);
+                if (ammoKind == LeiHengAmmoKind.None) { d.Ammo = 0; d.LoadedKind = LeiHengAmmoKind.None; }
+                else d.LoadFullCylinder(s, lh, ammoKind);
+                if (letsDance)
+                {
+                    s.AddTalentCurrency(lh, TalentTier.White, 1);
+                    Assert.IsTrue(s.UnlockTalent(lh, LeiHengTalents.LetsDance));
+                }
+
+                float speedMult = LeiHengD.ComputeDashSpeedMultiplier(lh, ammoKind, letsDance ? LeiHengTalents.LetsDanceDashSpeedBonusPct : 0f);
+                float expectedDmg = s.EstimateHitDamage(lh, en, LeiHengD.AttackPower(lh) * q.DashDamageMultiplier(1f, speedMult), magical: true);
+                float hpBefore = en.Health;
+
+                Assert.IsTrue(s.Apply(lh, Order.Cast(0, new Vector2(1200f, 0f))));
+                bool checkedSnap = false;
+                for (int t = 0; t < 120; t++)
+                {
+                    s.Step();
+                    if (verifySnapshot && !checkedSnap && lh.Dash != null)
+                    {
+                        checkedSnap = true;
+                        var bytes = Snapshot(s);
+                        var mirror = new Simulation(isAuthority: false);
+                        Restore(mirror, bytes);
+                        CollectionAssert.AreEqual(bytes, Snapshot(mirror), "ActiveDashChargeT and ActiveDashSpeedMult must round-trip.");
+                        var mq = LeiHengQ.Of(mirror.GetUnit(lh.Id));
+                        Assert.AreEqual(1f, mq.ActiveDashChargeT, 0.02f);
+                        Assert.AreEqual(speedMult, mq.ActiveDashSpeedMult, 1e-4f);
+                    }
+                    if (en.Health < hpBefore) break;
+                }
+                if (verifySnapshot) Assert.IsTrue(checkedSnap, "Must observe active Q dash for snapshot check.");
+                return (hpBefore - en.Health, expectedDmg);
+            }
+
+            var (dEmpty, eEmpty) = RunFullChargeQ(LeiHengAmmoKind.None, letsDance: false, verifySnapshot: false);
+            var (dTiger, eTiger) = RunFullChargeQ(LeiHengAmmoKind.Tigermark, letsDance: false, verifySnapshot: false);
+            var (dSavage, eSavage) = RunFullChargeQ(LeiHengAmmoKind.Savage, letsDance: false, verifySnapshot: false);
+            var (dDance, eDance) = RunFullChargeQ(LeiHengAmmoKind.Savage, letsDance: true, verifySnapshot: true);
+
+            Assert.AreEqual(eEmpty, dEmpty, 1.0f, "Empty Q dash must deal base 1.80x AP.");
+            Assert.AreEqual(eTiger, dTiger, 1.0f, "Tigermark Q dash must gain +30% dash damage.");
+            Assert.AreEqual(eSavage, dSavage, 1.0f, "Savage Q dash must gain +50% dash damage.");
+            Assert.AreEqual(eDance, dDance, 1.0f, "Savage + Let's Dance Q dash must gain +70% dash damage.");
+            Assert.Less(dEmpty, dTiger);
+            Assert.Less(dTiger, dSavage);
+            Assert.Less(dSavage, dDance);
+        }
+
+        [Test]
+        public void TanglecleaverR_DashSpeedDamageScaling_NormalizedAndIncludesExtremeStrength()
+        {
+            var simRef = new Simulation();
+            var lhRef = SpawnLeiHeng(simRef, 0, Vector2.Zero);
+            var rRef = LeiHengR.Of(lhRef);
+
+            // Normalized baseline: 6 Tigermark (+30% speed) stays ~4.4x, cap at +100%
+            Assert.AreEqual(1.75f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.None, 0, 1.00f), 1e-4f);
+            Assert.AreEqual((1.75f + 6 * 0.27f) * 1.30f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 6, 1.30f), 1e-4f);
+            Assert.AreEqual(4.381f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 6, 1.30f), 1e-3f);
+            Assert.AreEqual((1.75f + 1.00f) * 1.50f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Savage, 1, 1.50f), 1e-4f);
+            Assert.AreEqual(rRef.DamageMultiplier * 2.00f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.None, 0, 2.75f), 1e-4f,
+                "R dash-speed damage bonus must cap at +100%.");
+
+            (float dealt, float expected) RunR(
+                LeiHengAmmoKind ammoKind, int rounds, bool red1MaxExtreme, bool outerOnly = false)
+            {
+                var s = new Simulation();
+                var lh = SpawnLeiHeng(s, 0, Vector2.Zero);
+                var landingPoint = new Vector2(650f, 0f);
+                var targetPos = outerOnly ? landingPoint + new Vector2(350f, 0f) : landingPoint;
+                var enemy = s.Spawn(1, targetPos, 10000f, 300f, Loadouts.Proto);
+                var d = LeiHengD.Of(lh);
+                var r = LeiHengR.Of(lh);
+                if (ammoKind == LeiHengAmmoKind.None || rounds <= 0)
+                {
+                    d.Ammo = 0;
+                    d.LoadedKind = LeiHengAmmoKind.None;
+                }
+                else
+                {
+                    d.LoadFullCylinder(s, lh, ammoKind);
+                    d.Ammo = rounds;
+                }
+                if (red1MaxExtreme)
+                {
+                    s.AddTalentCurrency(lh, TalentTier.Red, 1);
+                    Assert.IsTrue(s.UnlockTalent(lh, LeiHengTalents.LeiHengRed));
+                    LeiHengF.Of(lh).EarnedStacks = LeiHengTalents.ExtremeStrengthMaxStacks;
+                    s.Step();
+                }
+
+                float speedMult = LeiHengD.ComputeDashSpeedMultiplier(lh, rounds > 0 ? ammoKind : LeiHengAmmoKind.None);
+                float rawInner = LeiHengD.AttackPower(lh) * r.SlamDamageMultiplier(lh, rounds > 0 ? ammoKind : LeiHengAmmoKind.None, rounds, speedMult);
+                float rawTarget = outerOnly ? (rounds > 0 ? rawInner * 0.5f : 0f) : rawInner;
+                float exp = rawTarget > 0f ? s.EstimateHitDamage(lh, enemy, rawTarget, magical: true) : 0f;
+                float hpBefore = enemy.Health;
+
+                Assert.IsTrue(s.Apply(lh, Order.Cast(IndexOf<LeiHengR>(lh), landingPoint)));
+                for (int t = 0; t < 80 && !r.Leaping; t++) s.Step();
+                Assert.IsTrue(r.Leaping);
+                Assert.AreEqual(speedMult, r.LeapSpeedMult, 1e-4f);
+                for (int t = 0; t < 60 && r.Leaping; t++) s.Step();
+                Assert.IsFalse(r.Leaping);
+
+                return (hpBefore - enemy.Health, exp);
+            }
+
+            var (inEmpty, expEmpty) = RunR(LeiHengAmmoKind.None, 0, red1MaxExtreme: false);
+            var (inRed1Empty, expRed1Empty) = RunR(LeiHengAmmoKind.None, 0, red1MaxExtreme: true);
+            var (inTiger6, expTiger6) = RunR(LeiHengAmmoKind.Tigermark, 6, red1MaxExtreme: false);
+            var (outTiger6, expOutTiger6) = RunR(LeiHengAmmoKind.Tigermark, 6, red1MaxExtreme: false, outerOnly: true);
+            var (inExtreme, expExtreme) = RunR(LeiHengAmmoKind.Tigermark, 6, red1MaxExtreme: true);
+            var (outExtreme, expOutExtreme) = RunR(LeiHengAmmoKind.Tigermark, 6, red1MaxExtreme: true, outerOnly: true);
+
+            Assert.AreEqual(expEmpty, inEmpty, 0.5f, "Empty R must deal base 1.75x AP.");
+            Assert.AreEqual(expRed1Empty, inRed1Empty, 0.5f, "Red 1 empty R must apply +0.75x base bonus (2.50x) and Extreme Strength speed scaling.");
+            Assert.Greater(inRed1Empty, inEmpty * 2f, "Red 1 empty R at 20 Extreme Strength stacks must comfortably exceed non-Red 1 empty R.");
+            Assert.AreEqual(expTiger6, inTiger6, 0.5f, "6-Tigermark R must deal normalized ~4.38x AP with +30% dash-speed scaling.");
+            Assert.AreEqual(expOutTiger6, outTiger6, 0.5f, "Outer R shockwave must scale proportionally with dash speed.");
+            Assert.AreEqual(expExtreme, inExtreme, 0.5f, "Red 1 Extreme Strength +20% dash speed and +0.75x base bonus must scale R slam damage.");
+            Assert.AreEqual(expOutExtreme, outExtreme, 0.5f, "Red 1 Extreme Strength +20% dash speed and +0.75x base bonus must scale R outer shockwave.");
+        }
+
+        [Test]
+        public void BurnDoT_NotReducedByRed1OrOverheat()
+        {
+            float MeasureTwoTicks(bool red1, int overheatStacks)
+            {
+                var s = new Simulation();
+                var lh = SpawnLeiHeng(s, 0, Vector2.Zero);
+                var en = s.Spawn(1, new Vector2(400f, 0f), 10000f, 300f, Loadouts.Proto);
+                if (red1)
+                {
+                    s.AddTalentCurrency(lh, TalentTier.Red, 1);
+                    Assert.IsTrue(s.UnlockTalent(lh, LeiHengTalents.LeiHengRed));
+                }
+                else if (overheatStacks > 0)
+                {
+                    s.AddTalentCurrency(lh, TalentTier.Red, 1);
+                    Assert.IsTrue(s.UnlockTalent(lh, LeiHengTalents.TiantuiStar));
+                    LeiHengD.Of(lh).AddOverheatStacks(s, lh, overheatStacks);
+                }
+                s.Step();
+                LeiHengD.Of(lh).ApplyBurn(s, lh, en, 10); // 10 * 7 = 70 raw/s
+                float hpBefore = en.Health;
+                StepSeconds(s, 1.02f); // 2 ticks at 0.5s & 1.0s
+                return hpBefore - en.Health;
+            }
+
+            float baseDmg = MeasureTwoTicks(red1: false, overheatStacks: 0);
+            float red1Dmg = MeasureTwoTicks(red1: true, overheatStacks: 0);
+            float overheatDmg = MeasureTwoTicks(red1: false, overheatStacks: 10);
+            float extremeOverheatDmg = MeasureTwoTicks(red1: false, overheatStacks: 40);
+
+            Assert.AreEqual(70f * (1f - 0f), baseDmg, 0.5f, "10 Burn stacks over 1 s must deal 70 raw (Proto has 0% MR).");
+            Assert.AreEqual(baseDmg, red1Dmg, 0.5f, "Red 1 -20% outgoing penalty must not reduce Burn DoT.");
+            Assert.AreEqual(baseDmg, overheatDmg, 0.5f, "Red 2 Overheat outgoing penalty must not reduce Burn DoT.");
+            Assert.AreEqual(baseDmg, extremeOverheatDmg, 0.5f, "Even >=100% Overheat penalty must not zero out Burn DoT.");
+        }
+
+        [Test]
+        public void Red1_CapoIIII_FullAmmoReload_DoesNotWasteOncePerRoundReload()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var attacker = SpawnLeiHeng(sim, 1, new Vector2(180f, 0f));
+            var d = LeiHengD.Of(lh);
+            var q = LeiHengQ.Of(lh);
+            int dIdx = IndexOf<LeiHengD>(lh);
+
+            sim.AddTalentCurrency(lh, TalentTier.Red, 1);
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            sim.AddTalentCurrency(lh, TalentTier.White, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.LeiHengRed));
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.ReloadMastery));
+
+            // 1. Full-ammo D that finishes cleanly does not waste ReloadUsedThisRound or trigger Reload Mastery
+            q.CooldownRemaining = 10f;
+            Assert.AreEqual(6, d.Ammo);
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(dIdx, Vector2.Zero)));
+            StepSeconds(sim, 1.2f);
+            Assert.IsFalse(d.ReloadUsedThisRound, "Uninterrupted full-ammo D must not consume Red 1's once-per-round reload.");
+            Assert.Greater(q.CooldownRemaining, 8.2f, "Full-ammo D must not trigger Reload Mastery.");
+
+            // 2. Full-ammo D interrupted by Capo IIII melee counter spends 2 rounds on Double Slash,
+            //    yet must NOT waste ReloadUsedThisRound, refill ammo, or trigger Reload Mastery!
+            d.CooldownRemaining = 0f;
+            q.CooldownRemaining = 10f;
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(dIdx, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(attacker, Order.Cast(0, lh.Position))); // Close Q triggers Capo IIII!
+            StepSeconds(sim, 0.26f); // Slash 1 landed (6 -> 5), Slash 2 pending!
+            Assert.AreEqual(1, d.CounterHitsRemaining);
+
+            // Snapshot mid-counter must preserve reloadStartedFull
+            var midBytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, midBytes);
+            CollectionAssert.AreEqual(midBytes, Snapshot(mirror), "Mid-counter reloadStartedFull must round-trip.");
+
+            StepSeconds(sim, 0.35f); // Slash 2 lands (5 -> 4) and counter completes
+            Assert.AreEqual(0, d.CounterHitsRemaining);
+            Assert.AreEqual(4, d.Ammo, "Full-ammo Red 1 Capo IIII counter must keep spent ammo instead of burning round reload.");
+            Assert.IsFalse(d.ReloadUsedThisRound, "Full-ammo Capo IIII counter must NOT burn Red 1's once-per-round reload.");
+            Assert.Greater(q.CooldownRemaining, 8.2f, "Full-ammo Capo IIII counter must NOT trigger Reload Mastery.");
+
+            // 3. Subsequent reload while below max ammo (4/6) STILL refills to 6/6, marks ReloadUsedThisRound, and triggers Reload Mastery!
+            d.CooldownRemaining = 0f;
+            q.CooldownRemaining = 10f;
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(dIdx, Vector2.Zero)));
+            StepSeconds(sim, 1.2f);
+            Assert.AreEqual(6, d.Ammo);
+            Assert.IsTrue(d.ReloadUsedThisRound, "Non-full reload must consume Red 1's once-per-round reload.");
+            Assert.Less(q.CooldownRemaining, 6.5f, "Actual refill must trigger Reload Mastery -3 s CDR.");
+        }
+
+        [Test]
+        public void CapoIIII_CountersZenitsuDirectOnlyDash_WithoutBeingStunnedOrMarked()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var zenKv = HeroData.Hero(Loadouts.ZenitsuHero);
+            var zenitsu = sim.Spawn(1, new Vector2(250f, 0f), Kv1.Float(zenKv, "StatusHealth", 1800f), Kv1.Float(zenKv, "MovementSpeed", 315f), Loadouts.Zenitsu);
+
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+
+            // Fully charge Zenitsu reserve so Q launches immediately as an IsDirectOnly full-charge dash
+            var zenD = ZenitsuD.Of(zenitsu);
+            zenD.StoredCharge = zenD.MaxCharge;
+
+            // Lei Heng begins Reload (D)
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengD>(lh), Vector2.Zero)));
+            sim.Step();
+
+            float lhHpBefore = lh.Health;
+            float zenHpBefore = zenitsu.Health;
+
+            // Zenitsu dashes directly through reloading Lei Heng at max speed (IsDirectOnly == true)
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, new Vector2(-950f, 0f))));
+            Assert.IsTrue(zenitsu.IsDirectOnly, "Full-charge Zenitsu Q dash must be IsDirectOnly.");
+
+            bool lhEverStunned = false;
+            bool zenEverStunned = false;
+            bool zenEverFinishing = false;
+            for (int t = 0; t < 120; t++)
+            {
+                sim.Step();
+                if (lh.IsStunned) lhEverStunned = true;
+                if (zenitsu.IsStunned) zenEverStunned = true;
+                if (zenD.Finishing) zenEverFinishing = true;
+            }
+
+            Assert.AreEqual(lhHpBefore, lh.Health, 1e-3f, "Capo IIII must negate Zenitsu dash damage.");
+            Assert.IsFalse(lhEverStunned, "Zenitsu must not stun Lei Heng when countered by Capo IIII.");
+            Assert.IsFalse(zenEverFinishing, "Zenitsu must not enter D finisher after being countered by Capo IIII.");
+            Assert.IsFalse(zenD.HasMark(lh.Id), "Zenitsu must not leave a D mark on Lei Heng after being countered.");
+            Assert.IsTrue(zenEverStunned, "Capo IIII counter must hit and stun IsDirectOnly Zenitsu.");
+            Assert.Less(zenitsu.Health, zenHpBefore, "Capo IIII counter must deal damage through Zenitsu's IsDirectOnly dash.");
+            Assert.IsNotNull(LeiHengBurnModifier.Of(zenitsu), "Capo IIII counter must apply Burn to IsDirectOnly Zenitsu.");
+            Assert.GreaterOrEqual(TremorModifier.Of(zenitsu)?.Stacks ?? 0, 1, "Capo IIII counter must apply Tremor to IsDirectOnly Zenitsu.");
         }
     }
 }

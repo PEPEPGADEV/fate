@@ -21,6 +21,7 @@ virtual bool CenterRangeOnOwnerHero { get; }
 virtual ValueTuple<float, float> ChargeCooldown { get; }
 virtual DamageKind DamageKind { get; }
 internal virtual bool HasActiveForm { get; }
+virtual bool HasCombatLevel { get; }
 internal virtual bool HasSnapshotState { get; }
 virtual bool IsCombo { get; }
 virtual bool IsPassive { get; }
@@ -165,6 +166,7 @@ Completed, Duration, Hit, Blocked, Collide, Stunned, Interrupted, Parried
 static DashParams Default(float hitRadius)
 float AccelerationDuration
 float AccelerationStart
+bool ClashesAtZeroLevel
 float CollisionRadius
 float Duration
 float ForwardRadius
@@ -214,12 +216,13 @@ const string IkkiRelicKey = "item_ikki_relic"
 const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.LeiHengRelic
+const ItemId MaxItemId = ItemId.TeterivBeer
 const string PigBrickKey = "item_pig_brick"
 const string PigBrickPointKey = "item_pig_brick_point"
 const string RelicTokenKey = "item_hero_relic"
 const int StashSlotCount = 6
 const string StrashilkaKey = "item_strashilka"
+const string TeterivBeerKey = "item_teteriv_beer"
 const string TohsakaTokiomiKey = "item_tohsaka_tokiomi"
 const int TotalSlotCount = 12
 const string VanishStepKey = "item_vanish_step"
@@ -267,6 +270,9 @@ static float StrashilkaRadius { get; }
 static float StrashilkaStunDuration { get; }
 static float StrashilkaThrowDamage { get; }
 static float StrashilkaThrowDistance { get; }
+static float TeterivBeerCooldown { get; }
+static float TeterivBeerDuration { get; }
+static float TeterivBeerHealTotal { get; }
 static float TohsakaRadius { get; }
 static float TohsakaStunDuration { get; }
 static float VanishStepBlinkRange { get; }
@@ -293,7 +299,7 @@ static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
 static bool IsRelic(ItemId id)
 static bool IsSellable(ItemId id)
 static bool IsStackable(ItemId id)
-static byte MaxStackCharges(ItemId id)
+static ushort MaxStackCharges(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
 static ItemTargetKind TargetKindOf(ItemId id)
@@ -390,6 +396,7 @@ byte ZoneId(float x, float y)
 
 ### Modifier
 ```csharp
+virtual bool AffectsDamageOverTime { get; }
 virtual float AgilityBonus { get; }
 virtual bool Anchors { get; }
 virtual float BarrierAmount { get; }
@@ -428,6 +435,7 @@ internal virtual void OnDispelled(Simulation sim, Unit target)
 internal virtual void OnParentSkillCast(Simulation sim, Unit parent)
 virtual float OutgoingDamageFactorAgainst(Unit target)
 internal virtual void Read(BinaryReader r)
+internal virtual bool RemovedOnDamage(Unit source, float dealtDamage)
 internal virtual bool RemovedOnDisplace(Ability source)
 internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
 internal virtual void StepPostCooldown(Simulation sim, Unit unit)
@@ -528,7 +536,9 @@ const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
 static int BoostCombatLevel(Unit caster, int level, out int clampDelta)
 static int BoostDefenseLevel(Unit caster, int level)
-internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0)
+internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1)
+static int BoostWeakCombatLevel(Unit caster, int level)
+static int BoostWeakCombatLevel(Unit caster, int level, out int clampDelta)
 internal static bool CanAct(Unit unit)
 internal static bool CanActForCast(Unit unit)
 internal static bool CanBufferOrder(Unit unit)
@@ -652,8 +662,8 @@ void ResetOncePerRound(Unit hero)
 bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
-DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0)
-internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0)
+DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
+internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
 void RestartRound()
 void RestoreTrainingUnits()
 Vector2 SeenPosition(Unit attacker, Unit target)

@@ -58,12 +58,12 @@ namespace Fbt.View
             public Label Keycap, Cooldown, Charges;
             public int SlotIndex;
             public ItemId ShownId;
-            public byte ShownCharges;
+            public ushort ShownCharges;
             public int ShownCdKey = -1;
             public string ShownCd;
         }
 
-        static readonly string[] LvlClasses = { "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+        static readonly string[] LvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly PlayerInput playerInput;
         readonly GameNet net;

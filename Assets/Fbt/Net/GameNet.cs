@@ -378,7 +378,7 @@ namespace Fbt.Net
             {
                 "hero_relics", "holy_grail_anti_stun", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
-                "dante_clock", "strashilka", "black_market_guard",
+                "dante_clock", "strashilka", "black_market_guard", "teteriv_beer",
             })
             {
                 string path = $"npc/items/{file}.kv";

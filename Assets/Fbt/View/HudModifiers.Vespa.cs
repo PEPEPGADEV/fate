@@ -8,7 +8,7 @@ namespace Fbt.View
     {
         static HudBuffInfo MakeLightningFastBuff(Unit unit, int stacks, int maxStacks, int minTrigger, float remaining, float totalDuration, bool includeTooltipText)
         {
-            int lvl = VespaF.Of(unit) is VespaF f ? f.EffectiveCombatLevel(unit) : Simulation.BoostCombatLevel(unit, 2);
+            int lvl = VespaF.Of(unit) is VespaF f ? f.EffectiveCombatLevel(unit) : Simulation.BoostCombatLevel(unit, 1);
             return new HudBuffInfo
             {
                 Key = "vespa-lightning-fast",
@@ -69,33 +69,40 @@ namespace Fbt.View
                 case ShinModifier shin:
                 {
                     var d = VespaD.Of(unit);
+                    bool broken = unit.ArePassivesDisabled;
                     float vFrac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
                     int barrierVal = Mathf.CeilToInt(shin.Barrier);
                     bool hwando = VespaTalents.HasHwando(unit);
+                    string stats = $"защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
+                        + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
+                        + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
+                        + (barrierVal > 0 ? $", барьер {barrierVal}/{Mathf.CeilToInt(shin.BarrierMax)}" : "");
                     results.Add(new HudBuffInfo
                     {
                         Key = "vespa-shin",
                         Kind = HudBuffKind.Parry,
                         Icon = AbilityVisual.VespaShinIcon,
                         Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                        Badge = barrierVal > 0 ? $"ЩИТ {barrierVal}" : "SHIN",
+                        Badge = barrierVal > 0 && !broken ? $"ЩИТ {barrierVal}" : "SHIN",
                         Remaining = 0f,
                         Fraction = vFrac,
                         Title = "Shin (心)",
-                        Description = includeTooltipText
-                            ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
-                              + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
-                              + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
-                              + ", активен 1 стак Манг."
-                              + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
-                              + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
-                            : null,
+                        Description = !includeTooltipText ? null
+                            : broken
+                                ? $"Отключено эффектом Break: бонусы не действуют ({stats})."
+                                : $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
+                                  + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
+                                  + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
+                                  + ", активен 1 стак Манг."
+                                  + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
+                                  + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг.",
                     });
                     return true;
                 }
                 case MangModifier mang when mang.Stacks > 0 && unit.Loadout != Loadouts.LeiHeng:
                 {
-                    int agiBonus = Mathf.RoundToInt(mang.AgilityBonus);
+                    bool broken = unit.ArePassivesDisabled;
+                    int agiBonus = Mathf.RoundToInt(mang.AgilityBonusAmount);
                     var d = VespaD.Of(unit);
                     bool decaying = mang.Stacks >= 2 && d != null && d.ShinPhase == VespaShinPhase.DualMang;
                     float rem = decaying ? d.DualMangDecayRemaining : 0f;
@@ -110,11 +117,14 @@ namespace Fbt.View
                         Remaining = rem,
                         Fraction = frac,
                         Title = "Манг (望)",
-                        Description = includeTooltipText
-                            ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам)"
-                              + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : ".")
-                              + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : "")
-                            : null,
+                        Description = !includeTooltipText ? null
+                            : (broken
+                                ? $"Отключено эффектом Break: бонусы не действуют ({mang.Stacks} стак.: +{mang.Stacks} LVL к атакам способностей"
+                                  + (agiBonus > 0 ? $", +{agiBonus} к ловкости" : "")
+                                  + ")."
+                                : $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам)"
+                                  + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : "."))
+                              + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : ""),
                     });
                     return true;
                 }

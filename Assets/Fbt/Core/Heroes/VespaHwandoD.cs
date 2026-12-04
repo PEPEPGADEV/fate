@@ -6,7 +6,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Vespa Hwando active D (vespa_d_hwando — Whirling Deflect, unlocked by the <see cref="VespaTalents.Hwando"/> red talent):
-    /// after a short 0.15s windup, Vespa spins 360 degrees in place for 0.28s with a LVL 3 defensive reflect aura
+    /// after a short 0.15s windup, Vespa spins 360 degrees in place for 0.28s with a LVL 2 defensive reflect aura
     /// (+1 LVL while Shin is active), pushing back all nearby enemies, stunning every hit enemy for 0.5s, and
     /// reflecting incoming enemy projectiles within the slash radius. 25s cooldown.
     /// </summary>
@@ -14,7 +14,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_d_hwando";
 
-        public int DefenseLevel { get; private set; } = 3;
+        public int DefenseLevel { get; private set; } = 2;
         public float DefenseAngle { get; private set; } = 360f;
         public float SpinDuration { get; private set; } = 0.28f;
         public float Radius { get; private set; } = 380f;
@@ -47,7 +47,7 @@ namespace Fbt.Core
             {
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.15f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 25f),
-                DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 3f)),
+                DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 2f)),
                 DefenseAngle = Kv1.Float(values, "defense_angle", 360f),
                 SpinDuration = Math.Max(0.05f, Kv1.Float(values, "spin_duration", 0.28f)),
                 Radius = Math.Max(50f, Kv1.Float(values, "radius", 380f)),
@@ -59,7 +59,7 @@ namespace Fbt.Core
         }
 
         public int EffectiveDefenseLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
+            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.EffectiveShieldLevelBonus ?? 0));
 
         public override int BaseCombatLevel => DefenseLevel;
         public override int EffectiveCombatLevel(Unit caster) => EffectiveDefenseLevel(caster);

@@ -172,12 +172,22 @@ namespace Fbt.Core
         public static int BoostCombatLevel(Unit caster, int level) =>
             BoostCombatLevel(caster, level, out _);
 
-        public static int BoostCombatLevel(Unit caster, int level, out int clampDelta)
+        public static int BoostCombatLevel(Unit caster, int level, out int clampDelta) =>
+            BoostCombatLevelInternal(caster, level, minLevel: 1, out clampDelta);
+
+        public static int BoostWeakCombatLevel(Unit caster, int level) =>
+            BoostCombatLevelInternal(caster, level, minLevel: 0, out _);
+
+        public static int BoostWeakCombatLevel(Unit caster, int level, out int clampDelta) =>
+            BoostCombatLevelInternal(caster, level, minLevel: 0, out clampDelta);
+
+        static int BoostCombatLevelInternal(Unit caster, int level, int minLevel, out int clampDelta)
         {
-            if (level >= 1 && level <= 5 && caster != null && caster.CombatLevelBonus != 0)
+            int lo = Math.Clamp(minLevel, 0, 1);
+            if (level >= lo && level <= 5 && caster != null && caster.CombatLevelBonus != 0)
             {
                 int raw = level + caster.CombatLevelBonus;
-                int clamped = Math.Clamp(raw, 1, 5);
+                int clamped = Math.Clamp(raw, lo, 5);
                 clampDelta = raw - clamped;
                 return clamped;
             }
@@ -202,31 +212,33 @@ namespace Fbt.Core
             return bonus;
         }
 
-        internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0)
+        internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1)
         {
-            if (level < 1 || level > 5) return level;
+            int lo = Math.Clamp(minLevel, 0, 1);
+            if (level < lo || level > 5) return level;
             int bonus = MatchupLevelBonus(actor, opponent);
-            return bonus != 0 || clampDelta != 0 ? Math.Clamp(level + clampDelta + bonus, 1, 5) : level;
+            return bonus != 0 || clampDelta != 0 ? Math.Clamp(level + clampDelta + bonus, lo, 5) : level;
         }
 
         /// <summary>
         /// Lua CustomDefense:ResolveHit across regular and persistent slots: the stronger defense meets the hit
-        /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 attacks ignore defenses.
+        /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 utility attacks ignore defenses
+        /// unless <paramref name="zeroLevelBlocked"/> is set for weak combat LVL 0 attacks.
         /// </summary>
-        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0)
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
         {
-            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta);
+            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, zeroLevelBlocked);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
                 NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
         {
             normal = default;
             resolvedDefense = null;
-            if (attackLevel <= 0) return DefenseResult.NoDefense;
-            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta);
+            if (attackLevel < 0 || (attackLevel == 0 && !zeroLevelBlocked)) return DefenseResult.NoDefense;
+            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: zeroLevelBlocked ? 0 : 1);
             DefenseModifier regular = null, persistent = null;
             foreach (var m in target.modifiers)
             {
@@ -511,7 +523,8 @@ namespace Fbt.Core
                 for (int i = 0; i < target.abilities.Count; i++)
                     if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
             }
-            float mult = source != null ? source.OutgoingDamageMultiplierFor(target) : 1f;
+            bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
+            float mult = source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
             float dr = target.IncomingDamageReduction;
@@ -572,13 +585,16 @@ namespace Fbt.Core
                 }
                 if (target.IsAlive)
                 {
+                    for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                        if (target.modifiers[i].RemovedOnDamage(source, dealt))
+                            target.modifiers.RemoveAt(i);
                     for (int i = 0; i < target.abilities.Count; i++)
                         target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
                 }
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
             }
             if (!target.IsAlive) Kill(target);
-            else if (dealt > 0f) OnReactionCharmDamage(source, target, charmAmount);
+            else if (dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime) OnReactionCharmDamage(source, target, charmAmount);
             return dealt;
         }
 

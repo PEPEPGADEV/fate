@@ -55,6 +55,7 @@ namespace Fbt.View
         public bool RequiresMasterUpgrade;
         public bool IsOncePerRound;
         public int CombatLevel;
+        public bool HasCombatLevel;
         public DamageKind DamageKind;
         public float CastTime;
         public bool CastCountsUp;
@@ -250,6 +251,7 @@ namespace Fbt.View
                 IsCombo = ab.IsCombo,
                 IsPassive = ab.IsPassive,
                 CombatLevel = ab.EffectiveCombatLevel(unit),
+                HasCombatLevel = ab.HasCombatLevel,
                 DamageKind = ab.DamageKind,
                 CastTime = ab.CastTimeFor(unit),
                 CastCountsUp = ab.CastCountsUp,
@@ -615,10 +617,11 @@ namespace Fbt.View
                 },
                 new CodexItemGroup
                 {
-                    Title = "Обзор и контроль карты",
+                    Title = "Расходники и обзор",
                     Subtitle = "Складываются в одну ячейку",
                     Items =
                     {
+                        CreateItemEntry(ItemId.TeterivBeer),
                         CreateItemEntry(ItemId.WardObserver),
                         CreateItemEntry(ItemId.WardSentry),
                     },

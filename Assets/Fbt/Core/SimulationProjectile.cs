@@ -336,7 +336,7 @@ namespace Fbt.Core
                 var p = projectiles[i];
                 if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == parrier.Team) continue;
                 if (p.Speed <= 1e-4f) continue;
-                if (p.Params.Level < 1 || p.Params.Level > maxLevel) continue;
+                if (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxLevel) continue;
                 var seg = p.Position - p.From;
                 float segLenSq = seg.LengthSquared();
                 float projT = segLenSq > 1e-6f
@@ -457,7 +457,7 @@ namespace Fbt.Core
                     }
                 }
                 if (reflectedByAbility || p.PendingEnd != null) break;
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source));
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {

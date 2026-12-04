@@ -449,5 +449,213 @@ Shader "Fbt/HoverOutline"
             }
             ENDHLSL
         }
+
+        // Pass 6: Mark visible opaque unit silhouettes in stencil bit 6 (0x40) so projected ground decals
+        // conform over curbs/stairs/slopes while heroes stay crisply on top of them.
+        Pass
+        {
+            Name "GroundDecalHeroStencil"
+            ColorMask 0
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            Stencil
+            {
+                Ref 64
+                WriteMask 64
+                Comp Always
+                Pass Replace
+            }
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertGroundDecalMask
+            #pragma fragment FragGroundDecalMask
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            float _HoverUseDepth;
+
+            struct AttributesGroundMask
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsGroundMask
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsGroundMask VertGroundDecalMask(AttributesGroundMask input)
+            {
+                VaryingsGroundMask output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = GetVertexPositionInputs(input.positionOS.xyz).positionCS;
+                return output;
+            }
+
+            half4 FragGroundDecalMask(VaryingsGroundMask input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                if (_HoverUseDepth > 0.5)
+                {
+                    float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
+                    float sceneDepth = SampleSceneDepth(uv);
+                    float sceneEye = LinearEyeDepth(sceneDepth, _ZBufferParams);
+                    float fragEye = LinearEyeDepth(input.positionCS.z, _ZBufferParams);
+                    if (fragEye > sceneEye + 0.04) discard;
+                }
+                return 0;
+            }
+            ENDHLSL
+        }
+
+        // Pass 7: Depth-reconstructed ground decal box (premultiplied alpha supports both standard alpha
+        // and additive blending via _GroundDecalAxes.w). Skips stencil bit 6 (0x40) so units stand on top.
+        Pass
+        {
+            Name "GroundDecalProject"
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest GEqual
+            Cull Front
+            Stencil
+            {
+                Ref 64
+                ReadMask 64
+                Comp NotEqual
+            }
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertGroundDecal
+            #pragma fragment FragGroundDecal
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            TEXTURE2D(_GroundDecalTex);
+            SAMPLER(sampler_GroundDecalTex);
+            float4 _GroundDecalCenter; // xyz = world center, w = diameter (m)
+            float4 _GroundDecalAxes;   // xy = rightXZ (cos, -sin), z = box height (m), w = additive (0 or 1)
+            half4 _GroundDecalTint;    // hdr rgb + alpha
+
+            // Unit cube [-0.5, 0.5]^3 wound CW-outward in Unity left-handed space so Cull Front draws back faces.
+            static const float3 GROUND_DECAL_VERTS[8] =
+            {
+                float3(-0.5, -0.5, -0.5),
+                float3( 0.5, -0.5, -0.5),
+                float3( 0.5,  0.5, -0.5),
+                float3(-0.5,  0.5, -0.5),
+                float3(-0.5, -0.5,  0.5),
+                float3( 0.5, -0.5,  0.5),
+                float3( 0.5,  0.5,  0.5),
+                float3(-0.5,  0.5,  0.5)
+            };
+
+            static const uint GROUND_DECAL_INDICES[36] =
+            {
+                0, 3, 2,  0, 2, 1, // -Z
+                4, 5, 6,  4, 6, 7, // +Z
+                3, 7, 6,  3, 6, 2, // +Y
+                0, 1, 5,  0, 5, 4, // -Y
+                1, 2, 6,  1, 6, 5, // +X
+                4, 7, 3,  4, 3, 0  // -X
+            };
+
+            struct AttributesGroundDecal
+            {
+                uint vertexID : SV_VertexID;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsGroundDecal
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsGroundDecal VertGroundDecal(AttributesGroundDecal input)
+            {
+                VaryingsGroundDecal output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                float3 lp = GROUND_DECAL_VERTS[GROUND_DECAL_INDICES[input.vertexID]];
+                float3 right = float3(_GroundDecalAxes.x, 0.0, _GroundDecalAxes.y);
+                float3 forward = float3(-_GroundDecalAxes.y, 0.0, _GroundDecalAxes.x);
+                float diam = _GroundDecalCenter.w;
+                float3 posWS = _GroundDecalCenter.xyz
+                    + right * (lp.x * diam)
+                    + float3(0.0, lp.y * _GroundDecalAxes.z, 0.0)
+                    + forward * (lp.z * diam);
+                output.positionCS = TransformWorldToHClip(posWS);
+                return output;
+            }
+
+            bool TryReconstructGroundPos(float2 screenUV, out float3 posWS)
+            {
+                float rawDepth = SampleSceneDepth(screenUV);
+                #if UNITY_REVERSED_Z
+                    if (rawDepth <= 0.00001) { posWS = 0.0; return false; }
+                    float ndcDepth = rawDepth;
+                #else
+                    if (rawDepth >= 0.99999) { posWS = 0.0; return false; }
+                    float ndcDepth = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
+                #endif
+                posWS = ComputeWorldSpacePosition(screenUV, ndcDepth, UNITY_MATRIX_I_VP);
+                return true;
+            }
+
+            half4 FragGroundDecal(VaryingsGroundDecal input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                float3 posWS;
+                if (!TryReconstructGroundPos(screenUV, posWS)) discard;
+
+                float3 d = posWS - _GroundDecalCenter.xyz;
+                float invDiam = rcp(max(1e-4, _GroundDecalCenter.w));
+                float invHeight = rcp(max(1e-4, _GroundDecalAxes.z));
+                float3 right = float3(_GroundDecalAxes.x, 0.0, _GroundDecalAxes.y);
+                float3 forward = float3(-_GroundDecalAxes.y, 0.0, _GroundDecalAxes.x);
+
+                float lx = dot(d, right) * invDiam;
+                float lz = dot(d, forward) * invDiam;
+                float ly = d.y * invHeight;
+                clip(0.5 - max(max(abs(lx), abs(lz)), abs(ly)));
+
+                // Min-difference depth derivatives keep edges razor-sharp across curb steps and unit silhouettes.
+                float2 texel = rcp(max(_ScaledScreenParams.xy, float2(1.0, 1.0)));
+                float3 posL, posR, posD, posU;
+                bool okL = TryReconstructGroundPos(screenUV - float2(texel.x, 0.0), posL);
+                bool okR = TryReconstructGroundPos(screenUV + float2(texel.x, 0.0), posR);
+                bool okD = TryReconstructGroundPos(screenUV - float2(0.0, texel.y), posD);
+                bool okU = TryReconstructGroundPos(screenUV + float2(0.0, texel.y), posU);
+                float3 dL = okL ? (posWS - posL) : float3(1e3, 1e3, 1e3);
+                float3 dR = okR ? (posR - posWS) : float3(1e3, 1e3, 1e3);
+                float3 dD = okD ? (posWS - posD) : float3(1e3, 1e3, 1e3);
+                float3 dU = okU ? (posU - posWS) : float3(1e3, 1e3, 1e3);
+                float3 dx = dot(dR, dR) < dot(dL, dL) ? dR : dL;
+                float3 dy = dot(dU, dU) < dot(dD, dD) ? dU : dD;
+                float3 surfNormal = normalize(cross(dy, dx) + float3(0.0, 1e-6, 0.0));
+
+                float slopeFade = smoothstep(0.45, 0.72, abs(surfNormal.y));
+                float verticalFade = saturate((0.5 - abs(ly)) * 6.0);
+                float fade = slopeFade * verticalFade;
+                if (fade <= 0.002) discard;
+
+                float2 uv = float2(lx + 0.5, lz + 0.5);
+                float2 dUVdx = float2(dot(dx, right), dot(dx, forward)) * invDiam;
+                float2 dUVdy = float2(dot(dy, right), dot(dy, forward)) * invDiam;
+                half4 tex = SAMPLE_TEXTURE2D_GRAD(_GroundDecalTex, sampler_GroundDecalTex, uv, dUVdx, dUVdy);
+                half4 col = tex * _GroundDecalTint;
+                half alpha = saturate(col.a * (half)fade);
+                if (alpha <= 0.002h) discard;
+                return half4(col.rgb * alpha, alpha * (1.0h - (half)_GroundDecalAxes.w));
+            }
+            ENDHLSL
+        }
     }
 }

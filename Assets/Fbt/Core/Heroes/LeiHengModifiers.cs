@@ -21,6 +21,7 @@ namespace Fbt.Core
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;
         public override float OutgoingDamageFactor => OutgoingDamageScale;
+        public override bool AffectsDamageOverTime => false;
         public override float OutgoingDamageFactorAgainst(Unit target) =>
             BeastlyInstinctActive && Parent != null && target != null && target != Parent && target.Health > Parent.Health
                 ? 1f + LeiHengTalents.BeastlyInstinctDamageBonusPct * 0.01f
@@ -64,7 +65,7 @@ namespace Fbt.Core
 
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 20;
-        public float DpsPerStack { get; internal set; } = 6f;
+        public float DpsPerStack { get; internal set; } = 7f;
         public float TotalDuration { get; internal set; } = 5f;
         public float TickAccum { get; internal set; }
         public bool PowderChokeActive { get; internal set; }
@@ -236,13 +237,13 @@ namespace Fbt.Core
     public sealed class LeiHengInnerStrengthModifier : Modifier
     {
         public int Stacks { get; internal set; }
-        public float DamagePctPerStack { get; internal set; } = 5f;
+        public float StrengthPerStack { get; internal set; } = 7f;
         public float MoveSpeedPerStack { get; internal set; } = 20f;
         public float MagicResistancePerStack { get; internal set; }
         public bool IsExtremeStrength { get; internal set; }
 
         public override bool InfiniteDuration => true;
-        public override float OutgoingDamagePercent => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * DamagePctPerStack;
+        public override float StrengthBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * StrengthPerStack;
         public override float MoveSpeedBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * MoveSpeedPerStack;
         public override float MagicResistanceBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * MagicResistancePerStack;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
@@ -256,7 +257,7 @@ namespace Fbt.Core
         internal override void Write(BinaryWriter w)
         {
             w.Write(Stacks);
-            w.Write(DamagePctPerStack);
+            w.Write(StrengthPerStack);
             w.Write(MoveSpeedPerStack);
             w.Write(MagicResistancePerStack);
             w.Write(IsExtremeStrength);
@@ -265,19 +266,19 @@ namespace Fbt.Core
         internal override void Read(BinaryReader r)
         {
             Stacks = r.ReadInt32();
-            DamagePctPerStack = r.ReadSingle();
+            StrengthPerStack = r.ReadSingle();
             MoveSpeedPerStack = r.ReadSingle();
             MagicResistancePerStack = r.ReadSingle();
             IsExtremeStrength = r.ReadBoolean();
             if (Stacks < 0 || Stacks > 100
-                || !(DamagePctPerStack >= 0f && DamagePctPerStack <= 100f)
+                || !(StrengthPerStack >= 0f && StrengthPerStack <= 100f)
                 || !(MoveSpeedPerStack >= 0f && MoveSpeedPerStack <= 200f)
                 || !(MagicResistancePerStack >= 0f && MagicResistancePerStack <= 0.2f))
                 throw new InvalidDataException("Bad Lei Heng inner strength modifier.");
         }
     }
 
-    /// <summary>Red 1 (Lei Heng) Shin (心) - Tiantui Star [天退星]: granted after spending 10 rounds; -20% incoming damage, 20% skill lifesteal, unstoppable Q/W/E strikes.</summary>
+    /// <summary>Red 1 (Lei Heng) Shin (心) - Tiantui Star [天退星]: granted after spending 10 rounds; -10% incoming damage, 12% skill lifesteal, unstoppable Q/W/E strikes.</summary>
     public sealed class LeiHengShinModifier : Modifier
     {
         public float DamageReductionPercent { get; internal set; } = LeiHengTalents.ShinDamageReductionPct;
@@ -320,6 +321,7 @@ namespace Fbt.Core
         public float ClearRemaining => Math.Max(0f, LeiHengTalents.OverheatOutOfCombatClearTime - OutOfCombatElapsed);
         public override bool InfiniteDuration => true;
         public override float OutgoingDamagePercent => -Stacks * OutgoingPenaltyPerStack;
+        public override bool AffectsDamageOverTime => false;
         public override float IncomingDamageAmpPercent => Stacks * IncomingAmpPerStack;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 

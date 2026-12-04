@@ -151,12 +151,14 @@ namespace Fbt.View
         {
             statusDrawList.Clear();
             translucentDrawList.Clear();
+            BeginGroundDecalsFrame();
         }
 
         void CommitStatusFxFrame()
         {
             HoverOutlineRenderFeature.SetStatusEntries(statusDrawList);
             HoverOutlineRenderFeature.SetTranslucentEntries(translucentDrawList);
+            CommitGroundDecalsFrame();
         }
 
         Material GetOrCreateHeroTranslucentMaterial(Material source)
@@ -481,6 +483,7 @@ namespace Fbt.View
             e.GuardCharmFx?.Destroy(); e.GuardCharmFx = null;
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
+            CleanupTeterivBeerRig(id);
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
             ApplyUnitAlpha(e, 1f, Color.white);
             e.HitFlashRemaining = 0f;

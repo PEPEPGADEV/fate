@@ -280,7 +280,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 var d = u.Dash;
-                if (d != null && d.Params.Level > 0 && d.PendingEnd == null
+                if (d != null && (d.Params.Level > 0 || d.Params.ClashesAtZeroLevel) && d.PendingEnd == null
                     && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenByItem
                     && (!u.IsComboProtected || AllowsComboDash(u, d)))
                     clashAttacks.Add(new MovingAttack(false, i, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
@@ -288,7 +288,7 @@ namespace Fbt.Core
             for (int i = 0; i < projectiles.Count; i++)
             {
                 var p = projectiles[i];
-                if (p.Params.CollideWithAttacks && p.Params.Level > 0 && p.PendingEnd == null)
+                if (p.Params.CollideWithAttacks && p.Params.Level >= 0 && p.PendingEnd == null)
                     clashAttacks.Add(new MovingAttack(true, i, p.Clock.Id, p.Team, p.Params.Level, p.EffectiveCollisionRadius));
             }
 
@@ -318,8 +318,8 @@ namespace Fbt.Core
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
                 var ua = a.IsProjectile ? EffectiveProjectileAttacker(projectiles[a.Index], GetUnit(projectiles[a.Index].SourceId)) : units[a.Index];
                 var ub = b.IsProjectile ? EffectiveProjectileAttacker(projectiles[b.Index], GetUnit(projectiles[b.Index].SourceId)) : units[b.Index];
-                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta);
-                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta);
+                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (projectiles[a.Index].Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1));
+                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (projectiles[b.Index].Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1));
 
                 // Full-charge dashes only clash with attacks of their own LVL or higher.
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]))
@@ -607,7 +607,7 @@ namespace Fbt.Core
 
                 var contact = from + delta * Progress(at);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
-                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
                     var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;

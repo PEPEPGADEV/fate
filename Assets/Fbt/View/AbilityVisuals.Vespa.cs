@@ -317,8 +317,8 @@ namespace Fbt.View
             if (a is not Core.VespaTReturn tr || tr.Primary is not Core.VespaT t) return null;
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
             string text = VespaTalents.HasGungnirMastery(u)
-                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0}, пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
-                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0}, накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
+                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
+                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
             if (VespaTalents.HasRelic(u))
                 text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
             return text;

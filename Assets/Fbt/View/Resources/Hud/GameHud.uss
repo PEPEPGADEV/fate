@@ -818,6 +818,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 #hud-root.theme-chaldea .tooltip-title { font-size: 14px; }
 .tooltip-badges { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; margin-top: 2px; }
 .tooltip-lvl { display: none; padding: 2px 7px; border-radius: 2px; border-width: 1px; font-size: 10px; -unity-font-style: bold; letter-spacing: 0.6px; margin-right: 5px; background-color: rgb(10, 12, 18); }
+.tooltip-lvl.lvl-0 { border-color: rgb(118, 126, 142); color: rgb(172, 180, 194); }
 .tooltip-lvl.lvl-1 { border-color: rgb(79, 163, 255); color: rgb(174, 216, 255); }
 .tooltip-lvl.lvl-2 { border-color: rgb(69, 214, 255); color: rgb(164, 240, 255); }
 .tooltip-lvl.lvl-3 { border-color: rgb(245, 201, 92); color: rgb(255, 230, 152); }

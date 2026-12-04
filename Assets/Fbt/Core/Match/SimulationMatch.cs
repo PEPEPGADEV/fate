@@ -651,16 +651,17 @@ namespace Fbt.Core
         {
             placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
-            byte addCharges = ItemCatalog.InitialCharges(id);
+            ushort addCharges = ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
             {
-                int existing = hero.FindItemSlot(id);
-                if (existing >= 0 && hero.inventory[existing].Charges + addCharges <= 99)
-                {
-                    hero.inventory[existing].Charges = (byte)(hero.inventory[existing].Charges + addCharges);
-                    placedSlot = existing;
-                    return true;
-                }
+                ushort maxStack = ItemCatalog.MaxStackCharges(id);
+                for (int s = 0; s < hero.inventory.Length; s++)
+                    if (hero.inventory[s].Id == id && hero.inventory[s].Charges + addCharges <= maxStack)
+                    {
+                        hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
+                        placedSlot = s;
+                        return true;
+                    }
             }
             int slot = preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
             if (slot < 0 && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
@@ -678,19 +679,19 @@ namespace Fbt.Core
         static bool TryMergeItemStacks(ref ItemSlot source, ref ItemSlot destination)
         {
             if (source.IsEmpty || source.Id != destination.Id) return false;
-            byte maxStack = ItemCatalog.MaxStackCharges(source.Id);
+            ushort maxStack = ItemCatalog.MaxStackCharges(source.Id);
             if (maxStack <= 1 || source.Charges == 0 || destination.Charges == 0
                 || source.Charges >= maxStack || destination.Charges >= maxStack)
                 return false;
             int transfer = Math.Min(source.Charges, maxStack - destination.Charges);
-            destination.Charges = (byte)(destination.Charges + transfer);
+            destination.Charges = (ushort)(destination.Charges + transfer);
             destination.CooldownRemaining = Math.Max(destination.CooldownRemaining, source.CooldownRemaining);
             destination.RefundRemaining = 0f;
             if (source.Charges == transfer)
                 source.Clear();
             else
             {
-                source.Charges = (byte)(source.Charges - transfer);
+                source.Charges = (ushort)(source.Charges - transfer);
                 source.RefundRemaining = 0f;
             }
             return true;
@@ -703,7 +704,7 @@ namespace Fbt.Core
             for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
             {
                 if (hero.inventory[s].IsEmpty) continue;
-                byte maxStack = ItemCatalog.MaxStackCharges(hero.inventory[s].Id);
+                ushort maxStack = ItemCatalog.MaxStackCharges(hero.inventory[s].Id);
                 if (maxStack > 1 && hero.inventory[s].Charges > 0 && hero.inventory[s].Charges < maxStack)
                 {
                     for (int m = 0; m < ItemCatalog.MainSlotCount && !hero.inventory[s].IsEmpty; m++)

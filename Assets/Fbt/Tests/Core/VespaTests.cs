@@ -329,7 +329,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void E2_YellowApicStinger_HasLvl2ShieldInPrepAndLvl3DashWithBurst()
+        public void E2_YellowApicStinger_HasLvl1ShieldInPrepAndLvl1DashWithBurst()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var e = (VespaE)v.Abilities[3];
@@ -351,8 +351,6 @@ namespace Fbt.Core.Tests
 
             var target = Dummy(1, v.Position.X + 350f, 0f);
 
-            // Give target a LVL 1 shield facing Vespa; E2 (LVL 2) must pierce it!
-            sim.ApplyDefense(target, target, 1, 5f, 360f, ParryKind.None);
             // Put 2 Tremor stacks manually before E2, so E2's +5 yields 7 stacks -> 1.4s stun.
             VespaD.ApplyTremor(sim, v, target, 2);
 
@@ -362,7 +360,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(YellowHarpoonModifier.Of(v));
             var prepShield = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault();
             Assert.IsNotNull(prepShield);
-            Assert.AreEqual(2, prepShield.Level, "E2 prep grants LVL 2 shield");
+            Assert.AreEqual(1, prepShield.Level, "E2 prep grants LVL 1 shield");
 
             Run(0.45);
             Assert.IsNull(v.Dash);
@@ -372,7 +370,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, e.HarpoonStacks, "Yellow Harpoon stacks are consumed when E2 dash launches");
             Assert.IsNull(YellowHarpoonModifier.Of(v));
             Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "prep shield cleared on dash launch");
-            Assert.AreEqual(2, v.Dash.Params.Level);
+            Assert.AreEqual(1, v.Dash.Params.Level);
 
             for (int tick = 0; tick < 20 && TremorModifier.Of(target) != null; tick++) sim.Step();
             Assert.IsNull(TremorModifier.Of(target), "immediate Tremor Burst consumes all Tremor stacks");
@@ -382,7 +380,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(v.Dash);
             Assert.AreEqual(2000f - 70f * stinger.DamageMultiplier, target.Health, 1e-2f);
 
-            // Also verify stun interrupts prep and removes LVL 2 shield.
+            // Also verify stun interrupts prep and removes LVL 1 shield.
             Run(4.1);
             for (int s = 0; s < 3; s++)
             {
@@ -431,7 +429,7 @@ namespace Fbt.Core.Tests
             Run(0.2);
             Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 300f))));
             Assert.IsNull(v.Casting, "Len must cancel E2 prep on Move");
-            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "cancelled prep removes LVL 2 shield");
+            Assert.IsNull(v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(), "cancelled prep removes LVL 1 shield");
             Assert.AreEqual(3, e.HarpoonStacks, "Len cancelling E2 prep must preserve all 3 Yellow Harpoon stacks");
             Assert.IsNotNull(YellowHarpoonModifier.Of(v));
             Assert.AreSame(stinger, sim.ActiveForm(v, 3), "slot must stay Yellow Apic Stinger after Len cancel");
@@ -610,7 +608,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void F_LightningFast_FixesSpeed_BuildsStacks_ReTriggersMoveBurst_AndExecutesLvl3Flurry()
+        public void F_LightningFast_FixesSpeed_BuildsStacks_ReTriggersMoveBurst_AndExecutesLvl1Flurry()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var f = VespaF.Of(v);
@@ -655,17 +653,16 @@ namespace Fbt.Core.Tests
             Assert.Less(f.Stacks, 5);
             int expectedPasses = f.Stacks;
 
-            // Spawn enemy within 100u with a LVL 1 shield (LVL 2 flurry must pierce it) + second enemy behind them on the line.
+            // Spawn enemy within 100u + second enemy behind them on the line.
             var target = Dummy(1, v.Position.X + 70f, 0f);
             var lineAlly = Dummy(1, v.Position.X + 200f, 0f);
-            sim.ApplyDefense(target, target, 1, 5f, 360f, ParryKind.None);
 
-            // Next tick triggers flurry: consumes all stacks, ends speed buff, launches LVL 2 dash passes.
+            // Next tick triggers flurry: consumes all stacks, ends speed buff, launches LVL 1 dash passes.
             sim.Step();
             Assert.IsFalse(f.BuffActive, "triggering flurry ends the speed buff");
             Assert.IsNull(LightningFastModifier.Of(v));
             Assert.IsNotNull(v.Dash);
-            Assert.AreEqual(2, v.Dash.Params.Level);
+            Assert.AreEqual(1, v.Dash.Params.Level);
 
             // Let all passes complete (including 0.1s pauses between passes; 3-4 stacks must NOT trigger the 5-hit finisher).
             Run(1.2);
@@ -903,7 +900,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(70f, baseAgi, 1e-3f);
             Assert.AreEqual(320f, baseSpeed, 1e-3f);
 
-            // Base state: Charging, 0/1000 bar, no Shin/Mang, base LVLs (Q/Q2/W/E=1, T/T2/F=2, E2=3).
+            // Base state: Charging, 0/1000 bar, no Shin/Mang, base LVLs (Q/Q2/W/E=0, E2/T/T2/F=1, G=2).
             Assert.IsTrue(sim.TryGetResourceBar(v, out var bar));
             Assert.AreEqual(ResourceBarStyle.Shin, bar.Style);
             Assert.AreEqual(0f, bar.Value, 1e-3f);
@@ -911,8 +908,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.IsNull(ShinModifier.Of(v));
             Assert.IsNull(MangModifier.Of(v));
+            Assert.AreEqual(0, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[1].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[2].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[3].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, v.Abilities[4].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, v.Abilities[6].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, v.Abilities[8].EffectiveCombatLevel(v));
+            Assert.AreEqual(2, v.Abilities[9].EffectiveCombatLevel(v));
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
-            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v));
 
             // Bar fills 1:1 from both damage dealt and damage received.
             sim.ApplyDamage(v, enemy, 400f);
@@ -933,14 +938,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
-            Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 2
-            Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 2
-            Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 2
-            Assert.AreEqual(3, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 3 (base 2 + Mang 1)
-            Assert.AreEqual(3, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 3
-            Assert.AreEqual(3, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 3
+            Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 1
+            Assert.AreEqual(1, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 1
+            Assert.AreEqual(1, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 1
+            Assert.AreEqual(2, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 2 (base 1 + Mang 1)
+            Assert.AreEqual(2, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 2
+            Assert.AreEqual(2, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 2
+            Assert.AreEqual(3, v.Abilities[9].EffectiveCombatLevel(v)); // G -> LVL 3 (base 2 + Mang 1)
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v), "Baseline Shin without Hwando does not boost W shield LVL");
-            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v), "Baseline Shin without Hwando does not boost E2 shield LVL");
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v), "Baseline Shin without Hwando does not boost E2 shield LVL");
 
             // Non-dispellable even under strong dispel.
             sim.Dispel(v, strong: true, buffs: true, debuffs: false);
@@ -984,14 +990,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
             Assert.AreEqual(baseSpeed, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0f, v.IncomingDamageReduction, 1e-4f);
-            Assert.AreEqual(3, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 3
-            Assert.AreEqual(3, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 3
-            Assert.AreEqual(3, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 3
-            Assert.AreEqual(4, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 4 (base 2 + Mang 2)
-            Assert.AreEqual(4, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 4
-            Assert.AreEqual(4, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 4
+            Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v)); // Q -> LVL 2
+            Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v)); // W -> LVL 2
+            Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v)); // E -> LVL 2
+            Assert.AreEqual(3, v.Abilities[4].EffectiveCombatLevel(v)); // E2 -> LVL 3 (base 1 + Mang 2)
+            Assert.AreEqual(3, v.Abilities[6].EffectiveCombatLevel(v)); // T -> LVL 3
+            Assert.AreEqual(3, v.Abilities[8].EffectiveCombatLevel(v)); // F -> LVL 3
+            Assert.AreEqual(4, v.Abilities[9].EffectiveCombatLevel(v)); // G -> LVL 4 (base 2 + Mang 2)
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v), "DualMang without Shin keeps base W shield LVL 1");
-            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v), "DualMang without Shin keeps base E2 shield LVL 2");
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v), "DualMang without Shin keeps base E2 shield LVL 1");
 
             // Combat activity resets the 8s out-of-combat timer; after 5s + a hit, still in DualMang.
             Run(5.0);
@@ -1019,7 +1026,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseSpeed + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
-            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v));
 
             // Restored Shin drains normally on hit (-50).
             sim.ApplyDamage(v, enemy, 200f);
@@ -1076,6 +1083,117 @@ namespace Fbt.Core.Tests
             float takenInShin = sim.ApplyDamage(enemy, v, 500f); // 10% Shin DR -> 450 taken -> -450 drain
             Assert.AreEqual(450f, takenInShin, 1e-2f);
             Assert.AreEqual(500f, d.ShinCharge, 1e-2f, "Shin damage drain must stay 1:1 under Ilyasviel blessing");
+        }
+
+        [Test]
+        public void WeakLevelZero_QWE_BlockedByLvl1Shield_LosesToLvl1Clash_ClashesWithLvl0_ScalesWithMang_AndRoundTripsSnapshot()
+        {
+            // 1. Base Q/Q2/W/E report HasCombatLevel == true and EffectiveCombatLevel == 0, and are blocked by LVL 1 shield.
+            var v = SpawnVespa(0, 0f, 0f);
+            var shielded = Dummy(1, 300f, 0f);
+            sim.ApplyDefense(shielded, shielded, 1, 10f, 360f, ParryKind.None);
+
+            Assert.IsTrue(v.Abilities[0].HasCombatLevel);
+            Assert.IsTrue(v.Abilities[1].HasCombatLevel);
+            Assert.IsTrue(v.Abilities[2].HasCombatLevel);
+            Assert.IsTrue(v.Abilities[3].HasCombatLevel);
+            Assert.AreEqual(0, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[1].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[2].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[3].EffectiveCombatLevel(v));
+
+            // Q dash starts at LVL 0 with ClashesAtZeroLevel == true; snapshot round-trips ClashesAtZeroLevel cleanly.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            for (int tick = 0; tick < 15 && v.Dash == null; tick++) sim.Step();
+            Assert.IsNotNull(v.Dash);
+            Assert.AreEqual(0, v.Dash.Params.Level);
+            Assert.IsTrue(v.Dash.Params.ClashesAtZeroLevel);
+
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            var mirrorDash = mirror.GetUnit(v.Id).Dash;
+            Assert.IsNotNull(mirrorDash);
+            Assert.AreEqual(0, mirrorDash.Params.Level);
+            Assert.IsTrue(mirrorDash.Params.ClashesAtZeroLevel, "Snapshot must round-trip DashParams.ClashesAtZeroLevel");
+
+            Run(0.35);
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(DashEnd.Blocked, v.LastDashEnd, "LVL 0 Q dash must be blocked by LVL 1 shield");
+            Assert.AreEqual(shielded.MaxHealth, shielded.Health, 1e-3f);
+
+            // LVL 0 E is blocked by LVL 1 shield.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(3, shielded.Position)));
+            RunCeil(0.15);
+            Assert.AreEqual(shielded.MaxHealth, shielded.Health, 1e-3f, "LVL 0 E must be blocked by LVL 1 shield");
+
+            // LVL 0 W poke is blocked by LVL 1 shield.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(50f, 0f))));
+            RunCeil(0.45);
+            Assert.AreEqual(shielded.MaxHealth, shielded.Health, 1e-3f, "LVL 0 W poke must be blocked by LVL 1 shield");
+
+            // 2. LVL 0 Q loses clash against a LVL 1 dash.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            var rival = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f, Loadouts.Proto);
+            var rivalDash = (LinearDash)rival.Abilities[0];
+            rivalDash.Damage = 150f;
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            for (int tick = 0; tick < 15 && v.Dash == null; tick++) sim.Step();
+            Assert.IsNotNull(v.Dash);
+            var dp1 = DashParams.Default(80f);
+            dp1.Level = 1;
+            dp1.CollisionRadius = 80f;
+            dp1.StopOnHit = false;
+            sim.StartDash(rival, rivalDash, new Vector2(-200f, 0f), 3200f, dp1);
+            Run(0.35);
+            Assert.AreEqual(DashEnd.Collide, v.LastDashEnd, "LVL 0 Q must lose clash to LVL 1 dash");
+            Assert.AreEqual(rival.MaxHealth, rival.Health, 1e-3f, "Losing LVL 0 Q must not damage LVL 1 winner");
+            Assert.Less(v.Health, v.MaxHealth, "Winning LVL 1 dash must continue through and hit Vespa");
+
+            // 3. Equal LVL 0 vs LVL 0 Q dashes clash and cancel both sides.
+            sim = new Simulation();
+            var v1 = SpawnVespa(0, 0f, 0f);
+            var v2 = SpawnVespa(1, 600f, 0f);
+            Assert.IsTrue(sim.Apply(v1, Order.Cast(0, new Vector2(800f, 0f))));
+            Assert.IsTrue(sim.Apply(v2, Order.Cast(0, new Vector2(-200f, 0f))));
+            bool sawAttackClash = false;
+            for (int tick = 0; tick < Ticks(0.4); tick++)
+            {
+                sim.Step();
+                if (sim.Events.Any(ev => ev.Kind == SimEventKind.AttackClash))
+                    sawAttackClash = true;
+            }
+            Assert.IsTrue(sawAttackClash, "LVL 0 vs LVL 0 clash must emit AttackClash");
+            Assert.AreEqual(DashEnd.Collide, v1.LastDashEnd);
+            Assert.AreEqual(DashEnd.Collide, v2.LastDashEnd);
+            Assert.AreEqual(v1.MaxHealth, v1.Health, 1e-3f);
+            Assert.AreEqual(v2.MaxHealth, v2.Health, 1e-3f);
+
+            // 4. Scales 0 -> 1 -> 2 with Mang, piercing LVL 1 shield at 2 Mang.
+            sim = new Simulation();
+            v = SpawnVespa(0, 0f, 0f);
+            var target = Dummy(1, 300f, 0f);
+            Assert.AreEqual(0, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[2].EffectiveCombatLevel(v));
+            Assert.AreEqual(0, v.Abilities[3].EffectiveCombatLevel(v));
+
+            sim.ApplyDamage(v, target, 1000f); // 1 Mang (ShinActive)
+            Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, v.Abilities[2].EffectiveCombatLevel(v));
+            Assert.AreEqual(1, v.Abilities[3].EffectiveCombatLevel(v));
+
+            sim.ApplyDamage(target, v, 1200f); // 2 Mang (DualMang)
+            Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v));
+            Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v));
+            Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v));
+
+            target.Health = target.MaxHealth;
+            sim.ApplyDefense(target, target, 1, 5f, 360f, ParryKind.None);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(800f, 0f))));
+            Run(0.4);
+            Assert.Less(target.Health, target.MaxHealth, "2 Mang Q (LVL 2) must pierce LVL 1 shield");
         }
     }
 }

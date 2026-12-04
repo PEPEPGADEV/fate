@@ -29,6 +29,23 @@ namespace Fbt.View
             public Renderer Skip;
         }
 
+        internal struct GroundDecalEntry
+        {
+            public Vector3 Center;
+            public float Diameter;
+            public float Height;
+            public float YawDeg;
+            public Texture Texture;
+            public Color Tint;
+            public bool Additive;
+        }
+
+        internal struct GroundDecalOccluderEntry
+        {
+            public Renderer[] Renderers;
+            public Renderer Skip;
+        }
+
         static readonly int IdHoverColor = Shader.PropertyToID("_HoverColor");
         static readonly int IdHoverTexelSize = Shader.PropertyToID("_HoverTexelSize");
         static readonly int IdHoverOutlineWidth = Shader.PropertyToID("_HoverOutlineWidth");
@@ -43,6 +60,10 @@ namespace Fbt.View
         static readonly int IdRendSpaceLine = Shader.PropertyToID("_RendSpaceLine");
         static readonly int IdRendSpaceParams = Shader.PropertyToID("_RendSpaceParams");
         static readonly int IdRendSpaceExtra = Shader.PropertyToID("_RendSpaceExtra");
+        static readonly int IdGroundDecalTex = Shader.PropertyToID("_GroundDecalTex");
+        static readonly int IdGroundDecalCenter = Shader.PropertyToID("_GroundDecalCenter");
+        static readonly int IdGroundDecalAxes = Shader.PropertyToID("_GroundDecalAxes");
+        static readonly int IdGroundDecalTint = Shader.PropertyToID("_GroundDecalTint");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
@@ -51,6 +72,8 @@ namespace Fbt.View
         static bool hasTarget;
         static readonly List<StatusDrawEntry> statusEntries = new List<StatusDrawEntry>(8);
         static readonly List<TranslucentDepthEntry> translucentEntries = new List<TranslucentDepthEntry>(8);
+        static readonly List<GroundDecalEntry> groundDecals = new List<GroundDecalEntry>(8);
+        static readonly List<GroundDecalOccluderEntry> groundDecalOccluders = new List<GroundDecalOccluderEntry>(8);
         static Texture fowTexture;
         static Vector4 fowBounds;
         static Vector4 fowTexelSize;
@@ -111,6 +134,24 @@ namespace Fbt.View
 
         internal static void ClearTranslucentEntries() => translucentEntries.Clear();
 
+        internal static void SetGroundDecals(List<GroundDecalEntry> decals, List<GroundDecalOccluderEntry> occluders)
+        {
+            groundDecals.Clear();
+            groundDecalOccluders.Clear();
+            if (decals != null && decals.Count > 0)
+            {
+                groundDecals.AddRange(decals);
+                if (occluders != null && occluders.Count > 0)
+                    groundDecalOccluders.AddRange(occluders);
+            }
+        }
+
+        internal static void ClearGroundDecals()
+        {
+            groundDecals.Clear();
+            groundDecalOccluders.Clear();
+        }
+
         internal static void SetFogOfWar(Texture tex, Vector4 bounds, Vector4 texelSize, Color color)
         {
             if (tex == null)
@@ -160,6 +201,7 @@ namespace Fbt.View
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
         internal static bool HasStatusEntries => statusEntries.Count > 0;
         internal static bool HasTranslucentEntries => translucentEntries.Count > 0;
+        internal static bool HasGroundDecals => groundDecals.Count > 0;
         internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
         internal static bool HasRendSpace => rendSpaceIntensity > 0.001f;
 
@@ -169,6 +211,17 @@ namespace Fbt.View
             readonly List<Material> matScratch = new List<Material>(8);
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
             readonly List<Renderer> translucentDepthList = new List<Renderer>(16);
+            readonly List<Renderer> decalOccluderList = new List<Renderer>(16);
+            readonly List<MaterialPropertyBlock> decalBlocks = new List<MaterialPropertyBlock>(8);
+
+            sealed class GroundDecalsData
+            {
+                public List<Renderer> Occluders;
+                public List<Material> MatScratch;
+                public List<MaterialPropertyBlock> Blocks;
+                public int DecalCount;
+                public Material Material;
+            }
 
             sealed class FogData
             {
@@ -269,6 +322,9 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
+                if (groundDecals.Count > 0 && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
+                    RecordGroundDecalsPass(renderGraph, resources);
+
                 if (HasFogOfWar && resources.cameraDepthTexture.IsValid())
                     RecordFogPass(renderGraph, resources);
 
@@ -280,6 +336,72 @@ namespace Fbt.View
 
                 if (translucentEntries.Count > 0 && resources.activeDepthTexture.IsValid())
                     RecordTranslucentDepthPass(renderGraph, resources);
+            }
+
+            void RecordGroundDecalsPass(RenderGraph renderGraph, UniversalResourceData resources)
+            {
+                int decalCount = 0;
+                for (int i = 0; i < groundDecals.Count; i++)
+                {
+                    var e = groundDecals[i];
+                    if (e.Texture == null || e.Diameter <= 0.01f || e.Height <= 0.01f || e.Tint.a <= 0.002f) continue;
+                    if (decalCount >= decalBlocks.Count)
+                        decalBlocks.Add(new MaterialPropertyBlock());
+                    var block = decalBlocks[decalCount];
+                    block.Clear();
+                    float yawRad = e.YawDeg * Mathf.Deg2Rad;
+                    block.SetTexture(IdGroundDecalTex, e.Texture);
+                    block.SetVector(IdGroundDecalCenter, new Vector4(e.Center.x, e.Center.y, e.Center.z, e.Diameter));
+                    block.SetVector(IdGroundDecalAxes, new Vector4(Mathf.Cos(yawRad), -Mathf.Sin(yawRad), e.Height, e.Additive ? 1f : 0f));
+                    block.SetColor(IdGroundDecalTint, e.Tint);
+                    decalCount++;
+                }
+                if (decalCount == 0) return;
+
+                decalOccluderList.Clear();
+                for (int i = 0; i < groundDecalOccluders.Count; i++)
+                {
+                    var entry = groundDecalOccluders[i];
+                    if (entry.Renderers == null) continue;
+                    for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
+                    {
+                        var r = entry.Renderers[rIdx];
+                        if (r != null && r != entry.Skip && r.enabled && r.gameObject.activeInHierarchy)
+                            decalOccluderList.Add(r);
+                    }
+                }
+
+                using (var builder = renderGraph.AddRasterRenderPass<GroundDecalsData>("Fbt Ground Decals", out var data))
+                {
+                    data.Occluders = decalOccluderList;
+                    data.MatScratch = matScratch;
+                    data.Blocks = decalBlocks;
+                    data.DecalCount = decalCount;
+                    data.Material = Material;
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((GroundDecalsData d, RasterGraphContext ctx) =>
+                    {
+                        if (d.Occluders.Count > 0)
+                        {
+                            ctx.cmd.SetGlobalFloat(IdHoverUseDepth, 1f);
+                            for (int i = 0; i < d.Occluders.Count; i++)
+                            {
+                                var r = d.Occluders[i];
+                                if (r == null) continue;
+                                r.GetSharedMaterials(d.MatScratch);
+                                int subCount = Mathf.Max(1, d.MatScratch.Count);
+                                for (int s = 0; s < subCount; s++)
+                                    ctx.cmd.DrawRenderer(r, d.Material, s, 6);
+                            }
+                        }
+                        for (int i = 0; i < d.DecalCount; i++)
+                            ctx.cmd.DrawProcedural(Matrix4x4.identity, d.Material, 7, MeshTopology.Triangles, 36, 1, d.Blocks[i]);
+                    });
+                }
             }
 
             void RecordTranslucentDepthPass(RenderGraph renderGraph, UniversalResourceData resources)
@@ -577,7 +699,7 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries || HasTranslucentEntries;
+            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries || HasTranslucentEntries || HasGroundDecals;
             bool runRendSpace = HasRendSpace;
             if (!runOpaquePass && !runRendSpace) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;

@@ -619,7 +619,7 @@ namespace Fbt.View
                         int itemCost = world.GetBaseShopItemCost(hero, itemId);
                         if (discountChanged && baseShopCostLabels[i] != null)
                             baseShopCostLabels[i].text = $"{itemCost:N0}";
-                        bool canStack = ItemCatalog.IsStackable(itemId) && hero.FindItemSlot(itemId) >= 0;
+                        bool canStack = CanStackIntoInventory(hero, itemId);
                         bool canBuy = inBase && hero.Gold >= itemCost && (hasSlot || canStack);
                         card.EnableInClassList("can-buy", canBuy);
                         card.EnableInClassList("disabled", !canBuy);
@@ -653,6 +653,17 @@ namespace Fbt.View
                     }
                 }
             }
+        }
+
+        static bool CanStackIntoInventory(Unit hero, ItemId id)
+        {
+            if (!ItemCatalog.IsStackable(id)) return false;
+            ushort maxStack = ItemCatalog.MaxStackCharges(id);
+            ushort add = ItemCatalog.InitialCharges(id);
+            var inv = hero.Inventory;
+            for (int s = 0; s < inv.Length; s++)
+                if (inv[s].Id == id && inv[s].Charges + add <= maxStack) return true;
+            return false;
         }
     }
 }

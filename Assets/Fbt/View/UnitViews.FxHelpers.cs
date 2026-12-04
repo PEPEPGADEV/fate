@@ -13,12 +13,14 @@ namespace Fbt.View
         {
             HoverOutlineRenderFeature.ClearStatusEntries();
             HoverOutlineRenderFeature.ClearTranslucentEntries();
+            HoverOutlineRenderFeature.ClearGroundDecals();
             HoverOutlineRenderFeature.ClearRendSpace();
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();
             ClearLeiHengTargetStatusFx();
             ClearDecapitations();
             ClearBisections();
+            ClearTeterivBeerFx();
         }
 
         void LateUpdate()

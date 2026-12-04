@@ -140,6 +140,12 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (caster.Casting == this)
+            {
+                int castShieldLevel = EffectiveCastDefenseLevel(caster);
+                if (castShieldLevel > 0)
+                    sim.SyncAbilityDefense(caster, this, castShieldLevel, 360f);
+            }
             if (CooldownRemaining <= 0f && gungnirCooldownReduced > 0f)
                 gungnirCooldownReduced = 0f;
 
@@ -363,7 +369,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_t_return";
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
         public VespaT Primary { get; internal set; }
 
         public static VespaTReturn FromData()
@@ -372,7 +378,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaTReturn
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
             };
@@ -407,7 +413,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_t_dash";
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
         public float DashSpeed { get; private set; } = 5500f;
         public float HitRadius { get; private set; } = 120f;
         public float CollisionRadius { get; private set; } = 100f;
@@ -430,7 +436,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaTDash
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 DashSpeed = Kv1.Float(values, "dash_speed", 5500f),
