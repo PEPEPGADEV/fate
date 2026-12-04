@@ -50,6 +50,7 @@ namespace Fbt.Tools
             SyncTintedAlphaKeywords();
 
             var bindings = LoadOrCreateBindings();
+            CaptureActiveSceneChunkOverrides(bindings);
             RestoreOriginalBindings(bindings);
             RevertTreesAndOutskirtsChunks($"{LayerPrefabDir}/Trees.prefab");
             RevertTreesAndOutskirtsChunks($"{LayerPrefabDir}/OutskirtsPort.prefab");
@@ -86,7 +87,7 @@ namespace Fbt.Tools
                 $"{LayerPrefabDir}/River.prefab", bindings, glowMap, paletteMat, registerMesh,
                 ref mergedBuildings, ref savedSubmeshes, ref megaChunks);
 
-            treeChunks += OptimizeArenaTreesPrefab($"{LayerPrefabDir}/Trees.prefab", barkChunkMat, leafChunkMats, registerMesh);
+            treeChunks += OptimizeArenaTreesPrefab($"{LayerPrefabDir}/Trees.prefab", bindings, barkChunkMat, leafChunkMats, registerMesh);
             treeChunks += OptimizeOutskirtsPortPrefab(
                 $"{LayerPrefabDir}/OutskirtsPort.prefab", bindings, glowMap, paletteMat, barkChunkMat, leafChunkMats, registerMesh,
                 ref mergedBuildings, ref savedSubmeshes);
@@ -112,6 +113,7 @@ namespace Fbt.Tools
             }
             if (bindings != null)
             {
+                CaptureActiveSceneChunkOverrides(bindings);
                 RestoreOriginalBindings(bindings);
                 bindings.Entries.Clear();
                 EditorUtility.SetDirty(bindings);
@@ -133,23 +135,147 @@ namespace Fbt.Tools
             var scene = EditorSceneManager.GetActiveScene();
             if (!scene.IsValid() || scene.name != "Fuyuki") return;
             var mw = UnityEngine.Object.FindFirstObjectByType<MapWorld>();
-            if (mw != null)
+            if (mw == null) return;
+
+            // Never call PrefabUtility.RevertPrefabInstance(mw.gameObject): that wipes manual
+            // scene-level layout overrides (moved/rotated/deleted buildings and props in Fuyuki.unity).
+            var sky = mw.GetComponent<MapSky>();
+            if (sky != null)
             {
-                PrefabUtility.RevertPrefabInstance(mw.gameObject, InteractionMode.AutomatedAction);
-                var sky = mw.GetComponent<MapSky>();
-                if (sky != null)
+                var so = new SerializedObject(sky);
+                var sunProp = so.FindProperty("sun");
+                if (sunProp != null && sunProp.objectReferenceValue == null)
                 {
-                    Light sun = null;
                     foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
-                        if (l.type == LightType.Directional) { sun = l; break; }
-                    var so = new SerializedObject(sky);
-                    so.FindProperty("sun").objectReferenceValue = sun;
-                    so.ApplyModifiedPropertiesWithoutUndo();
-                    sky.CollectReferences();
-                    if (sky.Presets != null && sky.Presets.Length > 0) sky.ApplyImmediate(sky.Presets[0]);
+                    {
+                        if (l.type == LightType.Directional)
+                        {
+                            sunProp.objectReferenceValue = l;
+                            so.ApplyModifiedPropertiesWithoutUndo();
+                            EditorSceneManager.MarkSceneDirty(scene);
+                            break;
+                        }
+                    }
                 }
-                EditorSceneManager.MarkSceneDirty(scene);
-                EditorSceneManager.SaveScene(scene);
+                sky.CollectReferences();
+                if (sky.Presets != null && sky.Presets.Length > 0) sky.ApplyImmediate(sky.Presets[0]);
+            }
+        }
+
+        static void CaptureActiveSceneChunkOverrides(FuyukiOrigBindings bindings)
+        {
+            if (bindings == null) return;
+            var scene = EditorSceneManager.GetActiveScene();
+            if (!scene.IsValid() || scene.name != "Fuyuki") return;
+            var mw = UnityEngine.Object.FindFirstObjectByType<MapWorld>();
+            if (mw == null) return;
+
+            var removedChunks = new HashSet<(string layer, string chunk)>();
+            foreach (var rem in PrefabUtility.GetRemovedGameObjects(mw.gameObject))
+            {
+                var parent = rem.parentOfRemovedGameObjectInInstance;
+                var src = rem.assetGameObject;
+                if (parent == null || src == null) continue;
+                if (!parent.name.EndsWith(OptChunkContainerSuffix, StringComparison.Ordinal)) continue;
+                string layerName = parent.transform.parent != null ? parent.transform.parent.name : "";
+                if (!string.IsNullOrEmpty(layerName))
+                    removedChunks.Add((layerName, src.name));
+            }
+
+            Transform[] layers = { mw.ArenaBase, mw.CityDress, mw.River, mw.Trees, mw.OutskirtsPort };
+            var observedLayers = new HashSet<string>(StringComparer.Ordinal);
+            var existingInScene = new HashSet<(string layer, string chunk)>();
+            var captured = new List<FuyukiOrigBindings.ChunkOverride>();
+
+            foreach (var layer in layers)
+            {
+                if (layer == null) continue;
+                Transform container = null;
+                foreach (Transform child in layer)
+                {
+                    if (child.name.EndsWith(OptChunkContainerSuffix, StringComparison.Ordinal))
+                    {
+                        container = child;
+                        break;
+                    }
+                }
+                if (container == null) continue;
+
+                observedLayers.Add(layer.name);
+                foreach (Transform ch in container)
+                {
+                    existingInScene.Add((layer.name, ch.name));
+                    bool moved = ch.localPosition.sqrMagnitude > 1e-8f
+                        || Quaternion.Angle(ch.localRotation, Quaternion.identity) > 1e-4f
+                        || (ch.localScale - Vector3.one).sqrMagnitude > 1e-8f;
+                    bool inactive = !ch.gameObject.activeSelf;
+                    if (!moved && !inactive) continue;
+                    captured.Add(new FuyukiOrigBindings.ChunkOverride
+                    {
+                        LayerName = layer.name,
+                        ChunkName = ch.name,
+                        LocalPosition = ch.localPosition,
+                        LocalRotation = ch.localRotation,
+                        LocalScale = ch.localScale,
+                        Active = ch.gameObject.activeSelf,
+                        Removed = false,
+                    });
+                }
+            }
+
+            foreach (var (layerName, chunkName) in removedChunks)
+            {
+                if (!observedLayers.Contains(layerName)) continue;
+                captured.Add(new FuyukiOrigBindings.ChunkOverride
+                {
+                    LayerName = layerName,
+                    ChunkName = chunkName,
+                    LocalPosition = Vector3.zero,
+                    LocalRotation = Quaternion.identity,
+                    LocalScale = Vector3.one,
+                    Active = true,
+                    Removed = true,
+                });
+            }
+
+            if (observedLayers.Count == 0) return;
+
+            var merged = new List<FuyukiOrigBindings.ChunkOverride>();
+            if (bindings.ChunkOverrides != null)
+            {
+                foreach (var prev in bindings.ChunkOverrides)
+                {
+                    if (!observedLayers.Contains(prev.LayerName))
+                        merged.Add(prev);
+                    else if (prev.Removed && !existingInScene.Contains((prev.LayerName, prev.ChunkName))
+                        && !removedChunks.Contains((prev.LayerName, prev.ChunkName)))
+                        merged.Add(prev);
+                }
+            }
+            merged.AddRange(captured);
+            bindings.ChunkOverrides = merged;
+            EditorUtility.SetDirty(bindings);
+        }
+
+        static void ApplyChunkOverridesToContainer(string layerName, Transform chunkRoot, FuyukiOrigBindings bindings)
+        {
+            if (chunkRoot == null || bindings == null || bindings.ChunkOverrides == null || bindings.ChunkOverrides.Count == 0)
+                return;
+
+            foreach (var ov in bindings.ChunkOverrides)
+            {
+                if (!string.Equals(ov.LayerName, layerName, StringComparison.Ordinal)) continue;
+                var ch = chunkRoot.Find(ov.ChunkName);
+                if (ch == null) continue;
+                if (ov.Removed)
+                {
+                    UnityEngine.Object.DestroyImmediate(ch.gameObject);
+                    continue;
+                }
+                ch.localPosition = ov.LocalPosition;
+                ch.localRotation = ov.LocalRotation;
+                ch.localScale = ov.LocalScale;
+                ch.gameObject.SetActive(ov.Active);
             }
         }
 

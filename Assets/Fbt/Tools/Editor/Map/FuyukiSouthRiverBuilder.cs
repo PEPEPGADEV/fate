@@ -315,8 +315,8 @@ namespace Fbt.Tools
             var moves = new (string name, Vector3 localOffset)[]
             {
                 ("o_jp_mansion_29", new Vector3(-9.90f,  1.28f, -17.30f)),
-                ("o_jp_zakkyo_32",  new Vector3(-8.80f,  1.28f,  -7.80f)),
-                ("o_jp_zakkyo_31",  new Vector3(-16.10f, 1.28f,  -1.80f)),
+                ("o_jp_zakkyo_32",  new Vector3(-8.20f,  1.28f,  -8.58f)),
+                ("o_jp_zakkyo_31",  new Vector3(-18.34f, 1.28f,  -8.72f)),
                 ("o_jp_mansion_30", new Vector3( 8.55f,  1.28f,  -6.95f)),
                 ("o_jp_zakkyo_33",  new Vector3( 6.60f,  1.28f,  -0.80f)),
                 ("o_jp_zakkyo_34",  new Vector3( 5.05f,  1.28f,  -0.80f)),
