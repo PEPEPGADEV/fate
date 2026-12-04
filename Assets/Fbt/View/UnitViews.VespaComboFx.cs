@@ -31,8 +31,8 @@ namespace Fbt.View
             public float SmoothRate;
         }
 
-        internal SideComboCamera VespaSideCamera;
-        bool vespaSideCameraPending;
+        internal SideComboCamera ActiveSideCamera;
+        bool sideCameraPending;
         SideComboCamera pendingSideCamera;
 
         bool rendScreenPending;
@@ -219,7 +219,7 @@ namespace Fbt.View
 
         internal void QueueSideComboCamera(Vector3 camPos, Vector3 lookTarget, float smoothRate)
         {
-            vespaSideCameraPending = true;
+            sideCameraPending = true;
             pendingSideCamera = new SideComboCamera
             {
                 Active = true,
@@ -323,14 +323,14 @@ namespace Fbt.View
 
         void CommitRendSpaceScreenFx()
         {
-            if (vespaSideCameraPending)
+            if (sideCameraPending)
             {
-                VespaSideCamera = pendingSideCamera;
-                vespaSideCameraPending = false;
+                ActiveSideCamera = pendingSideCamera;
+                sideCameraPending = false;
             }
             else
             {
-                VespaSideCamera.Active = false;
+                ActiveSideCamera.Active = false;
             }
 
             if (rendScreenPending)
@@ -471,8 +471,8 @@ namespace Fbt.View
                 if (rendSpaceWorldFx[i]?.Root != null) Destroy(rendSpaceWorldFx[i].Root);
             rendSpaceWorldFx.Clear();
             rendScreenPending = false;
-            vespaSideCameraPending = false;
-            VespaSideCamera.Active = false;
+            sideCameraPending = false;
+            ActiveSideCamera.Active = false;
         }
 
         static bool EnsureRendSpaceAssets()

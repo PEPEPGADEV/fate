@@ -5,54 +5,71 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Lei Heng D (lei_heng_d — Tiantui Star's Blade &amp; Tigermark Rounds):
-    /// - Active (committed 1.1 s Reload cast): refills all chambers (6 base, 8 with Thumb Munitions) with Gold
-    ///   Tigermark Rounds, or Crimson Savage Tigermark Rounds when Shin (心) / F Overdrive is active (or reloading from 0 with Savage Ignition).
-    ///   Interrupting or cancelling before completion aborts without partial refill.
-    /// - Passive Inner Strength [底力] (0..100): builds from skill hits, spent rounds, and damage taken/blocked;
-    ///   reaching 100 ignites Shin (心) (+DR, +MS, flowing aura) until Inner Strength drains back to 0.
-    /// - Passive Chachihu Momentum: grants up to +20% skill damage from bonus move speed above base, instantly
-    ///   suppressed (0%, or 50% with Unbreakable Tiantui) while slowed or immobilized.
-    /// - Tremor - Scorch: spending a Savage round on a Tremor Burst detonates (Burn + Tremor) stacks as bonus magical damage.
+    /// Lei Heng D (lei_heng_d — Reloading Tiantui Star's Blade / Tigermark Rounds):
+    /// - Starts each round with 6 Tigermark Rounds (+30% dash speed, Burn DoT, 1 round/hit, R spends all).
+    /// - Active (committed 1.1 s Reload cast, 20 s cooldown): refills cylinder (Savage rounds with Red 2).
+    /// - Talents: Red 1 limits refills to 1x/round (+1 Tremor on all skills, Shin at 10 rounds spent);
+    ///   Red 2 grants Savage rounds on reload (+50% dash speed, 2x Burn), Overheat + -2 s CD per bullet, +1/-1 LVL;
+    ///   Yellow 1 (Capo IIII) grants LVL 2 projectile defense &amp; Double Slash stun counter during reload;
+    ///   Yellow 2 (Tiantui Star's Blade) paints Tremor into Tremor - Scorch (Amplitude Entanglement).
     /// </summary>
-    public sealed class LeiHengD : Ability
+    public sealed class LeiHengD : Ability, ITremorBurstListener, IProjectileReflector
     {
         public const string Name = "lei_heng_d";
+        public const int BurstCueFlag = 0x4000;
+        public const int BurstCueScorchBit = 0x2000;
+        public const int BurstCueTargetMask = 0x1FFF;
 
-        [ThreadStatic]
-        internal static bool ApplyingBurnDot;
+        public static int EncodeBurstCue(int targetId, bool wasScorch) =>
+            BurstCueFlag | (wasScorch ? BurstCueScorchBit : 0) | (targetId & BurstCueTargetMask);
+
+        public static bool TryDecodeBurstCue(int secondaryId, out int targetId, out bool wasScorch)
+        {
+            if ((secondaryId & BurstCueFlag) == 0) { targetId = -1; wasScorch = false; return false; }
+            targetId = secondaryId & BurstCueTargetMask;
+            wasScorch = (secondaryId & BurstCueScorchBit) != 0;
+            return true;
+        }
 
         public int BaseMaxAmmo { get; private set; } = 6;
-        public int TalentBonusAmmo { get; private set; } = 2;
-        public float InnerStrengthMax { get; private set; } = 100f;
-        public float InnerStrengthPerHit { get; private set; } = 14f;
-        public float InnerStrengthPerAmmo { get; private set; } = 8f;
-        public float InnerStrengthPer100Taken { get; private set; } = 7.5f;
-        public float ShinDrainPerSecond { get; private set; } = 9f;
-        public float ShinDamageReduction { get; private set; } = 10f;
-        public float ShinMoveSpeedBonus { get; private set; } = 45f;
-        public float ChachihuBaseMoveSpeed { get; private set; } = 315f;
-        public float ChachihuPctPer10Ms { get; private set; } = 2f;
-        public float ChachihuMaxDamagePct { get; private set; } = 20f;
-        public float BurnDpsPerStack { get; private set; } = 14f;
-        public int BurnMaxStacks { get; private set; } = 12;
+        public float DashSpeedBonusPct { get; private set; } = 30f;
+        public float SavageDashSpeedBonusPct { get; private set; } = 50f;
+        public float BurnDpsPerStack { get; private set; } = 6f;
+        public int BurnMaxStacks { get; private set; } = 20;
         public float BurnDuration { get; private set; } = 5f;
         public float TremorDuration { get; private set; } = 8f;
         public int TremorMaxStacks { get; private set; } = 10;
         public float TremorStunPerStack { get; private set; } = 0.15f;
-        public float ScorchDamagePerStack { get; private set; } = 18f;
-        public float UnbreakableChipRatio { get; private set; } = 0.35f;
+        public float ScorchDamagePerBurn { get; private set; } = 20f;
 
         public int Ammo { get; internal set; } = 6;
         public LeiHengAmmoKind LoadedKind { get; internal set; } = LeiHengAmmoKind.Tigermark;
-        public float InnerStrength { get; internal set; }
-        public bool ShinActive { get; internal set; }
-        public long LastBurstTick { get; internal set; } = -1;
-        public int LastBurstTargetId { get; internal set; } = -1;
-        public bool LastBurstWasScorch { get; internal set; }
+        public bool ReloadUsedThisRound { get; internal set; }
+        public int RoundsSpentThisRound { get; internal set; }
+        public int CounterHitsRemaining { get; internal set; }
+        public float CounterStepRemaining { get; internal set; }
+        public int CounterSlashIndex { get; internal set; }
+        public Vector2 CounterDirection { get; internal set; }
+        public float SlashDeflectRemaining { get; internal set; }
+        public float SlashDeflectRadius { get; internal set; }
+        public float SlashDeflectAngle { get; internal set; }
+        public Vector2 SlashDeflectDirection { get; internal set; }
+        long counterProcTick = -1;
+        int counterTargetId = -1;
 
+        public float DashSpeedMultiplierWithAmmo => 1f + Math.Max(0f, DashSpeedBonusPct) * 0.01f;
+        public float DashSpeedMultiplierWithSavage => 1f + Math.Max(0f, SavageDashSpeedBonusPct) * 0.01f;
         public override DamageKind DamageKind => DamageKind.Magical;
-        protected override float MinCastTime => Math.Max(0.1f, CastTime - LeiHengTalents.QuickloadCastReduction);
+        public override int BaseCombatLevel => 0;
+        public int EffectiveDefenseLevel(Unit caster) =>
+            LeiHengTalents.HasCapoIIII(caster)
+                ? Simulation.BoostDefenseLevel(caster, LeiHengTalents.CapoProjectileDefenseLevel)
+                : 0;
+        public override int EffectiveCombatLevel(Unit caster) => EffectiveDefenseLevel(caster);
+        internal override bool BlocksActions(Unit caster) => CounterHitsRemaining > 0;
+        internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
+            counterProcTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
+        internal override bool IgnoresStunDuringActive(Unit caster) => CounterHitsRemaining > 0 && LeiHengShinModifier.Of(caster) != null;
 
         public static LeiHengD Of(Unit unit)
         {
@@ -72,438 +89,577 @@ namespace Fbt.Core
             return new LeiHengD
             {
                 CastTime = Kv1.Float(v, "custom_cast_time", 1.1f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 4.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
                 BaseMaxAmmo = baseMax,
                 Ammo = baseMax,
                 LoadedKind = LeiHengAmmoKind.Tigermark,
-                TalentBonusAmmo = Math.Clamp((int)Kv1.Float(v, "talent_bonus_ammo", 2f), 0, 8),
-                InnerStrengthMax = Kv1.Float(v, "inner_strength_max", 100f),
-                InnerStrengthPerHit = Kv1.Float(v, "inner_strength_per_hit", 14f),
-                InnerStrengthPerAmmo = Kv1.Float(v, "inner_strength_per_ammo", 8f),
-                InnerStrengthPer100Taken = Kv1.Float(v, "inner_strength_per_100_taken", 7.5f),
-                ShinDrainPerSecond = Kv1.Float(v, "shin_drain_per_second", 9f),
-                ShinDamageReduction = Kv1.Float(v, "shin_damage_reduction", 10f),
-                ShinMoveSpeedBonus = Kv1.Float(v, "shin_move_speed_bonus", 45f),
-                ChachihuBaseMoveSpeed = Kv1.Float(v, "chachihu_base_ms", 315f),
-                ChachihuPctPer10Ms = Kv1.Float(v, "chachihu_damage_pct_per_10_ms", 2f),
-                ChachihuMaxDamagePct = Kv1.Float(v, "chachihu_max_damage_pct", 20f),
-                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 14f),
-                BurnMaxStacks = Math.Clamp((int)Kv1.Float(v, "burn_max_stacks", 12f), 1, 50),
+                DashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "dash_speed_bonus_pct", 30f)),
+                SavageDashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "savage_dash_speed_bonus_pct", 50f)),
+                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 6f),
+                BurnMaxStacks = Math.Clamp((int)Kv1.Float(v, "burn_max_stacks", 20f), 1, 100),
                 BurnDuration = Kv1.Float(v, "burn_duration", 5f),
                 TremorDuration = Kv1.Float(v, "tremor_duration", 8f),
                 TremorMaxStacks = Math.Clamp((int)Kv1.Float(v, "tremor_max_stacks", 10f), 1, 50),
                 TremorStunPerStack = Kv1.Float(v, "tremor_stun_per_stack", 0.15f),
-                ScorchDamagePerStack = Kv1.Float(v, "scorch_damage_per_combined_stack", 18f),
-                UnbreakableChipRatio = Kv1.Float(v, "unbreakable_chip_ratio", 0.35f),
+                ScorchDamagePerBurn = Kv1.Float(v, "scorch_damage_per_burn", 20f),
             };
         }
 
         public int EffectiveMaxAmmo(Unit caster) =>
-            BaseMaxAmmo + (LeiHengTalents.HasThumbMunitions(caster) ? TalentBonusAmmo : 0);
-
-        public override float CastTimeFor(Unit caster) =>
-            Math.Max(0.1f, CastTime - (LeiHengTalents.HasQuickload(caster) ? LeiHengTalents.QuickloadCastReduction : 0f));
-
-        public override float EffectiveCooldown(Unit caster) =>
-            Math.Max(0.5f, Cooldown - (LeiHengTalents.HasQuickload(caster) ? LeiHengTalents.QuickloadCooldownReduction : 0f));
-
+            BaseMaxAmmo + (LeiHengTalents.HasBiggerWeapons(caster) ? LeiHengTalents.BiggerWeaponsBonusAmmo : 0);
         public override (int current, int max) SlotCounter(Unit caster) => (Ammo, EffectiveMaxAmmo(caster));
 
-        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
-        {
-            var style = ShinActive ? ResourceBarStyle.ShinActive : ResourceBarStyle.Shin;
-            state = new ResourceBarState(style, InnerStrength, 0f, InnerStrengthMax, stepTick: 25f);
-            return true;
-        }
+        public bool CanRefillAmmo(Simulation sim, Unit caster) =>
+            !(LeiHengTalents.HasLeiHengRed(caster) && ReloadUsedThisRound && (sim == null || !sim.Wtf));
+
+        public override bool IsExhausted(Simulation sim, Unit caster) =>
+            LeiHengTalents.HasLeiHengRed(caster) && ReloadUsedThisRound
+            && (sim == null || !sim.Wtf) && !LeiHengTalents.HasCapoIIII(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
-            int max = EffectiveMaxAmmo(caster);
-            bool wantsSavage = ShouldLoadSavage(caster, Ammo == 0);
-            if (Ammo < max) return true;
-            return wantsSavage && LoadedKind != LeiHengAmmoKind.Savage;
+            if (CounterHitsRemaining > 0) return false;
+            if (LeiHengTalents.HasCapoIIII(caster)) return true;
+            if (!CanRefillAmmo(sim, caster)) return false;
+            return Ammo < EffectiveMaxAmmo(caster)
+                || (LeiHengTalents.HasTiantuiStar(caster) && LoadedKind != LeiHengAmmoKind.Savage);
         }
 
-        bool ShouldLoadSavage(Unit caster, bool wasEmpty) =>
-            ShinActive
-            || LeiHengOverdriveModifier.Of(caster) != null
-            || (wasEmpty && LeiHengTalents.HasSavageIgnition(caster));
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            if (LeiHengTalents.HasCapoIIII(caster))
+                sim.ApplyDefense(caster, caster, EffectiveDefenseLevel(caster), CastTimeFor(caster) + 0.05f,
+                    360f, ParryKind.None, source: this, persistent: false, projectilesOnly: true);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
+            sim.RemoveDefense(caster, this);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            bool wasEmpty = Ammo <= 0;
-            var kind = ShouldLoadSavage(caster, wasEmpty) ? LeiHengAmmoKind.Savage : LeiHengAmmoKind.Tigermark;
-            LoadFullCylinder(caster, kind);
+            sim.RemoveDefense(caster, this);
+            TryCompleteReload(sim, caster);
         }
 
-        public void LoadFullCylinder(Unit caster, LeiHengAmmoKind kind)
+        void TryCompleteReload(Simulation sim, Unit caster)
+        {
+            var targetKind = LeiHengTalents.HasTiantuiStar(caster) ? LeiHengAmmoKind.Savage : LeiHengAmmoKind.Tigermark;
+            bool needsRefill = Ammo < EffectiveMaxAmmo(caster) || LoadedKind != targetKind;
+            if (CanRefillAmmo(sim, caster) && needsRefill)
+            {
+                LoadFullCylinder(sim, caster, targetKind);
+                if (LeiHengTalents.HasLeiHengRed(caster) && !sim.Wtf)
+                    ReloadUsedThisRound = true;
+                if (LeiHengTalents.HasReloadMastery(caster))
+                    ReduceQwerCooldowns(caster, LeiHengTalents.ReloadMasteryCooldownReduction);
+            }
+            SyncTalentModifiers(sim, caster);
+        }
+
+        static void ReduceQwerCooldowns(Unit caster, float seconds)
+        {
+            if (caster == null || !(seconds > 0f)) return;
+            for (int i = 0; i < caster.Abilities.Count; i++)
+            {
+                var ab = caster.Abilities[i];
+                if (ab is LeiHengQ or LeiHengW or LeiHengE or LeiHengR && ab.CooldownRemaining > 0f)
+                    ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - seconds);
+            }
+        }
+
+        public void LoadFullCylinder(Unit caster, LeiHengAmmoKind kind) =>
+            LoadFullCylinder(null, caster, kind);
+
+        public void LoadFullCylinder(Simulation sim, Unit caster, LeiHengAmmoKind kind)
         {
             Ammo = EffectiveMaxAmmo(caster);
             LoadedKind = kind == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : kind;
+            LeiHengT.Of(caster)?.OnReload();
+            if (sim != null) SyncTalentModifiers(sim, caster);
         }
 
-        public void RefundAmmo(Unit caster, int count, bool upgradeToSavage = false)
-        {
-            if (count <= 0) return;
-            int max = EffectiveMaxAmmo(caster);
-            Ammo = Math.Min(max, Ammo + count);
-            if (upgradeToSavage || LoadedKind == LeiHengAmmoKind.None)
-                LoadedKind = upgradeToSavage ? LeiHengAmmoKind.Savage : LeiHengAmmoKind.Tigermark;
-        }
-
-        public LeiHengAmmoKind ConsumeOneRound(Simulation sim, Unit caster)
+        public LeiHengAmmoKind ConsumeOneRound(Simulation sim, Unit caster, bool deferOverheat = false)
         {
             if (Ammo <= 0) return LeiHengAmmoKind.None;
             var spent = LoadedKind == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : LoadedKind;
             Ammo--;
-            if (Ammo <= 0)
-            {
-                Ammo = 0;
-                LoadedKind = LeiHengAmmoKind.None;
-            }
-            if (!ShinActive)
-                GainInnerStrength(sim, caster, InnerStrengthPerAmmo);
+            if (Ammo <= 0) { Ammo = 0; LoadedKind = LeiHengAmmoKind.None; }
+            OnRoundsSpent(sim, caster, 1, deferOverheat);
             return spent;
         }
 
-        /// <summary>Base hybrid attack power ((STR + AGI) * 0.5) boosted by Chachihu speed momentum unless slowed.</summary>
-        public static float AttackPower(Unit caster)
+        public int ConsumeAllRounds(Simulation sim, Unit caster, out LeiHengAmmoKind kind, bool deferOverheat = false)
         {
-            if (caster == null) return 60f;
-            float basePower = Math.Max(1f, (caster.Strength + caster.Agility) * 0.5f);
-            float mult = ChachihuDamageMultiplier(caster);
-            return basePower * mult;
+            if (Ammo <= 0) { kind = LeiHengAmmoKind.None; return 0; }
+            int spent = Ammo;
+            kind = LoadedKind == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : LoadedKind;
+            Ammo = 0;
+            LoadedKind = LeiHengAmmoKind.None;
+            OnRoundsSpent(sim, caster, spent, deferOverheat);
+            return spent;
         }
 
-        public static bool IsSlowedForChachihu(Unit caster)
+        internal void AddOverheatStacks(Simulation sim, Unit caster, int count)
         {
-            if (caster == null) return false;
-            if (caster.IsStunned) return true;
-            for (int i = 0; i < caster.modifiers.Count; i++)
+            if (count <= 0 || sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            if (!LeiHengTalents.HasTiantuiStar(caster)) return;
+            var oh = LeiHengOverheatModifier.Of(caster);
+            if (oh == null)
+                caster.modifiers.Add(new LeiHengOverheatModifier { Parent = caster, Caster = caster, Remaining = 1f, Stacks = Math.Min(200, count) });
+            else { oh.Stacks = Math.Min(200, oh.Stacks + count); oh.OutOfCombatElapsed = 0f; }
+        }
+
+        void OnRoundsSpent(Simulation sim, Unit caster, int count, bool deferOverheat)
+        {
+            if (count <= 0 || caster == null) return;
+            RoundsSpentThisRound += count;
+            if (LeiHengTalents.HasTiantuiStar(caster))
             {
-                if (caster.modifiers[i].MoveSpeedPercent < -0.01f)
-                    return true;
+                float cdDrop = LeiHengTalents.BulletSpendCooldownReduction * count;
+                for (int i = 0; i < caster.Abilities.Count; i++)
+                {
+                    var ab = caster.Abilities[i];
+                    if (ab is LeiHengQ or LeiHengW or LeiHengE or LeiHengR or LeiHengF && ab.CooldownRemaining > 0f)
+                        ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - cdDrop);
+                }
+                if (!deferOverheat)
+                    AddOverheatStacks(sim, caster, count);
             }
-            return caster.CurrentMoveSpeed < (Of(caster)?.ChachihuBaseMoveSpeed ?? 315f) - 0.5f;
+            if (sim != null) SyncTalentModifiers(sim, caster);
         }
 
-        public static float ChachihuDamageMultiplier(Unit caster)
+        public static float ComputeDashSpeedMultiplier(Unit caster, LeiHengAmmoKind spentAmmo, float extraBonusPct = 0f)
         {
             var d = Of(caster);
-            if (d == null || caster == null || caster.ArePassivesDisabled) return 1f;
-            bool slowed = IsSlowedForChachihu(caster);
-            if (slowed && !LeiHengTalents.HasUnbreakableTiantui(caster))
-                return 1f;
-            float excessMs = Math.Max(0f, caster.CurrentMoveSpeed - d.ChachihuBaseMoveSpeed);
-            if (excessMs <= 0.1f) return 1f;
-            float bonusPct = Math.Min(d.ChachihuMaxDamagePct, (excessMs / 10f) * d.ChachihuPctPer10Ms);
-            if (slowed) bonusPct *= 0.5f;
-            return 1f + bonusPct * 0.01f;
+            float ammoPct = spentAmmo == LeiHengAmmoKind.Savage ? (d?.SavageDashSpeedBonusPct ?? 50f)
+                : spentAmmo == LeiHengAmmoKind.Tigermark ? (d?.DashSpeedBonusPct ?? 30f)
+                : 0f;
+            float extremePct = 0f;
+            if (caster != null && !caster.ArePassivesDisabled && LeiHengTalents.HasLeiHengRed(caster))
+                extremePct = (LeiHengInnerStrengthModifier.Of(caster)?.Stacks ?? 0) * LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack;
+            return 1f + Math.Max(0f, ammoPct + extremePct + extraBonusPct) * 0.01f;
         }
 
-        public static bool CanTriggerUnbreakableChip(Unit caster, Unit defender, LeiHengAmmoKind spentAmmo)
+        public static float DashSpeedMultiplier(Unit caster)
         {
-            if (spentAmmo == LeiHengAmmoKind.None || caster == null || defender == null) return false;
-            if (!defender.IsAlive || defender.IsProtected || defender.IsComboProtected) return false;
-            return LeiHengPreyModifier.HasFrom(defender, caster)
-                || LeiHengOverdriveModifier.Of(caster) != null
-                || LeiHengTalents.HasUnbreakableTiantui(caster);
-        }
-
-        public static void TryDealUnbreakableChip(Simulation sim, Unit caster, Unit defender, float rawFullDamage, LeiHengAmmoKind spentAmmo)
-        {
-            if (sim == null || !sim.IsAuthority || !(rawFullDamage > 0f)) return;
-            if (!CanTriggerUnbreakableChip(caster, defender, spentAmmo)) return;
             var d = Of(caster);
-            float ratio = LeiHengTalents.HasUnbreakableTiantui(caster)
-                ? LeiHengTalents.UnbreakableCapstoneChipRatio
-                : (d?.UnbreakableChipRatio ?? 0.35f);
-            int burnStacks = LeiHengTalents.HasUnbreakableTiantui(caster)
-                ? LeiHengTalents.UnbreakableCapstoneBurnStacks
-                : (spentAmmo == LeiHengAmmoKind.Savage ? 2 : 1);
-            sim.ApplyMagicalDamage(caster, defender, rawFullDamage * ratio, isDirect: true);
-            d?.ApplyBurn(sim, caster, defender, burnStacks);
+            var loaded = d != null && d.Ammo > 0 ? d.LoadedKind : LeiHengAmmoKind.None;
+            return ComputeDashSpeedMultiplier(caster, loaded);
         }
 
-        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks)
+        /// <summary>Base hybrid attack power ((STR + AGI) * 0.5).</summary>
+        public static float AttackPower(Unit caster) =>
+            caster == null ? 60f : Math.Max(1f, (caster.Strength + caster.Agility) * 0.5f);
+
+        bool CanInterceptMeleeCounter(Simulation sim, Unit owner, Unit source, out Unit attacker)
         {
-            if (!sim.IsAuthority || stacks <= 0 || !sim.CanHitEnemy(caster, target)) return;
-            int max = BurnMaxStacks + (LeiHengTalents.HasWhiteHeat(caster) ? LeiHengTalents.WhiteHeatBonusMaxStacks : 0);
-            float dps = BurnDpsPerStack + (LeiHengTalents.HasWhiteHeat(caster) ? LeiHengTalents.WhiteHeatBonusDps : 0f);
+            attacker = null;
+            if (owner == null || owner.Casting != this || !LeiHengTalents.HasCapoIIII(owner)
+                || CounterHitsRemaining > 0 || !owner.IsAlive)
+                return false;
+            if (sim.activeDamageSource != DamageSourceKind.Ability || sim.activeDamageIsProjectile)
+                return false;
+            if (source == null || source == owner || source.Team == owner.Team
+                || !source.IsAlive || !source.IsTargetable || source.IsComboProtected)
+                return false;
+            float maxRange = LeiHengTalents.CapoCounterTriggerRange;
+            if (Vector2.DistanceSquared(owner.Position, source.Position) > maxRange * maxRange)
+                return false;
+            attacker = source;
+            return true;
+        }
+
+        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
+            CanInterceptMeleeCounter(sim, owner, source, out _);
+
+        internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
+        {
+            if (!CanInterceptMeleeCounter(sim, owner, source, out var attacker))
+                return false;
+
+            counterProcTick = sim.Tick;
+            counterTargetId = attacker.Id;
+            var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out _);
+            sim.CancelCast(owner, startCooldown: true);
+            owner.MoveTarget = null;
+            owner.Knockback = null;
+            owner.ClearBufferedOrders();
+            CounterDirection = dir;
+            Simulation.Face(owner, dir, instant: true);
+            sim.EmitEvent(owner.Id, SimEventKind.DefenseParried, position: owner.Position);
+
+            CounterHitsRemaining = 1;
+            CounterStepRemaining = LeiHengQ.Of(owner)?.CloseHitInterval ?? 0.22f;
+            CounterSlashIndex = 1;
+            PerformCounterSlash(sim, owner, slashIndex: 1, stunDuration: LeiHengTalents.CapoCounterStunHit1, isFinal: false);
+            return true;
+        }
+
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
+        {
+            if (CounterHitsRemaining <= 0) return false;
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
+            {
+                CancelCounter();
+                return false;
+            }
+
+            Simulation.Face(caster, Simulation.SafeForwardOr(CounterDirection, caster.Facing), instant: true);
+            CounterStepRemaining -= dt;
+            if (CounterStepRemaining > 1e-4f) return true;
+
+            CounterSlashIndex++;
+            CounterHitsRemaining--;
+            PerformCounterSlash(sim, caster, CounterSlashIndex, stunDuration: LeiHengTalents.CapoCounterStunHit2, isFinal: true);
+            CancelCounter();
+            TryCompleteReload(sim, caster);
+            return true;
+        }
+
+        void PerformCounterSlash(Simulation sim, Unit caster, int slashIndex, float stunDuration, bool isFinal)
+        {
+            var dir = Simulation.SafeForwardOr(CounterDirection, caster.Facing);
+            CounterDirection = dir;
+            Simulation.Face(caster, dir, instant: true);
+
+            var q = LeiHengQ.Of(caster);
+            float stepDist = q?.CloseStepDistance ?? 125f;
+            float slashRadius = q?.CloseSlashRadius ?? 275f;
+            float slashAngle = q?.CloseSlashAngle ?? 200f;
+            float closeMult = q?.CloseDamageMultiplier ?? 1.25f;
+            float blastBonus = q?.CloseBlastBonusMultiplier ?? 0.30f;
+            int burnBase = q?.BurnStacks ?? 2;
+            int savageBurn = q?.SavageBurnStacks ?? 4;
+            int tremorBase = q?.TremorStacks ?? 1;
+            int attackLevel = Simulation.BoostCombatLevel(caster, q?.CombatLevel ?? 1, out int clampDelta);
+
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist);
+            var ammo = ConsumeOneRound(sim, caster);
+            int abIdx = caster.abilities.IndexOf(this);
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: caster.Position,
+                secondaryId: LeiHengSlashDashBase.EncodeSlashCue(slashIndex, ammo));
+
+            float rawDmg = AttackPower(caster) * (closeMult + (ammo != LeiHengAmmoKind.None ? blastBonus : 0f));
+            int burn = ammo == LeiHengAmmoKind.Savage ? savageBurn : ammo == LeiHengAmmoKind.Tigermark ? burnBase : 0;
+            float kbDist = isFinal ? (q?.CloseFinalKnockbackDistance ?? 160f) : (q?.CloseHitKnockbackDistance ?? 100f);
+            float kbDur = isFinal ? (q?.CloseFinalKnockbackDuration ?? 0.16f) : (q?.CloseHitKnockbackDuration ?? 0.12f);
+            LeiHengSlashDashBase.ExecuteArcSlash(sim, caster, this, dir, slashRadius, slashAngle, rawDmg, attackLevel,
+                burn, tremorBase, kbDist, kbDur, stunDuration: stunDuration, clampDelta: clampDelta);
+        }
+
+        void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; }
+
+        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
+        {
+            if (!sim.IsAuthority || stacks <= 0 || caster == null || target == null || target == caster) return;
+            if (sim.IsCounterBlocked(caster, target)) return;
+            bool canHit = allowFriendly
+                ? (!target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: false))
+                : sim.CanHitEnemy(caster, target);
+            if (!canHit) return;
+            bool choke = LeiHengTalents.HasPowderChoke(caster);
             var existing = LeiHengBurnModifier.Of(target);
             if (existing == null)
-            {
-                existing = new LeiHengBurnModifier
+                target.modifiers.Add(new LeiHengBurnModifier
                 {
-                    Parent = target,
-                    Caster = caster,
-                    Stacks = Math.Min(max, stacks),
-                    MaxStacks = max,
-                    DpsPerStack = dps,
-                    TotalDuration = BurnDuration,
-                    Remaining = BurnDuration,
-                };
-                target.modifiers.Add(existing);
-            }
+                    Parent = target, Caster = caster, Stacks = Math.Min(BurnMaxStacks, stacks), MaxStacks = BurnMaxStacks,
+                    DpsPerStack = BurnDpsPerStack, TotalDuration = BurnDuration, Remaining = BurnDuration, PowderChokeActive = choke,
+                });
             else
             {
                 existing.Caster = caster;
-                existing.MaxStacks = Math.Max(existing.MaxStacks, max);
-                existing.DpsPerStack = Math.Max(existing.DpsPerStack, dps);
+                existing.MaxStacks = Math.Max(existing.MaxStacks, BurnMaxStacks);
+                existing.DpsPerStack = Math.Max(existing.DpsPerStack, BurnDpsPerStack);
                 existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
                 existing.TotalDuration = BurnDuration;
                 existing.Remaining = Math.Max(existing.Remaining, BurnDuration);
+                if (choke) existing.PowderChokeActive = true;
             }
+        }
+
+        internal void TriggerBladeDeflection(Simulation sim, Unit caster, Vector2 direction, float radius, float angle)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster)
+                || !LeiHengTalents.HasBladeDeflection(caster))
+                return;
+            var dir = Simulation.SafeForwardOr(direction, caster.Facing);
+            SlashDeflectDirection = dir;
+            SlashDeflectRadius = Math.Max(1f, radius);
+            SlashDeflectAngle = Math.Clamp(angle, 1f, 360f);
+            SlashDeflectRemaining = LeiHengTalents.BladeDeflectionWindow;
+            sim.ReflectProjectilesInArc(caster, dir, SlashDeflectRadius, SlashDeflectAngle, LeiHengTalents.BladeDeflectionMaxLevel);
+        }
+
+        bool IProjectileReflector.TryReflectIncomingProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 contact, Vector2 targetPos)
+        {
+            if (SlashDeflectRemaining <= 1e-4f || owner == null || !owner.IsAlive
+                || Simulation.IsEffectivelyStunned(owner) || !LeiHengTalents.HasBladeDeflection(owner))
+                return false;
+            if (projectile == null || projectile.PendingEnd != null || projectile.Team == owner.Team || projectile.Speed <= 1e-4f)
+                return false;
+            if (projectile.Params.Level < 1 || projectile.Params.Level > LeiHengTalents.BladeDeflectionMaxLevel)
+                return false;
+            var dir = Simulation.SafeForwardOr(SlashDeflectDirection, owner.Facing);
+            var offset = contact - targetPos;
+            float dist = offset.Length();
+            if (dist > SlashDeflectRadius + projectile.Params.Radius)
+                return false;
+            if (SlashDeflectAngle < 360f && dist > projectile.Params.Radius + 1e-4f)
+            {
+                float minDot = MathF.Cos(SlashDeflectAngle * MathF.PI / 360f);
+                if (Vector2.Dot(dir, offset) < dist * minDot - 1e-6f)
+                    return false;
+            }
+            var normal = SlashDeflectAngle < 360f ? dir : (dist > 1e-4f ? offset / dist : dir);
+            projectile.Position = contact;
+            return sim.ParryProjectile(projectile, owner.Team, normal, owner);
         }
 
         public void AddTremor(Simulation sim, Unit caster, Unit target, int stacks)
         {
             if (!sim.IsAuthority || stacks <= 0 || !sim.CanHitEnemy(caster, target)) return;
+            if (sim.IsCounterBlocked(caster, target)) return;
+            if (LeiHengTalents.HasLeiHengRed(caster))
+                stacks += LeiHengTalents.Red1BonusTremor;
+            bool isScorch = LeiHengTalents.HasTiantuiStarsBlade(caster);
+            var addedFlavor = isScorch ? TremorFlavor.Scorch : TremorFlavor.None;
+
             var existing = TremorModifier.Of(target);
             if (existing == null)
             {
-                existing = new TremorModifier
+                target.modifiers.Add(new TremorModifier
                 {
-                    Parent = target,
-                    Caster = caster,
-                    Stacks = Math.Min(TremorMaxStacks, stacks),
-                    MaxStacks = TremorMaxStacks,
-                    TotalDuration = TremorDuration,
-                    StunPerStack = TremorStunPerStack,
-                    Remaining = TremorDuration,
-                };
-                target.modifiers.Add(existing);
+                    Parent = target, Caster = caster, Stacks = Math.Min(TremorMaxStacks, stacks), MaxStacks = TremorMaxStacks,
+                    TotalDuration = TremorDuration, StunPerStack = TremorStunPerStack, Remaining = TremorDuration,
+                    Flavors = addedFlavor, ScorchSourceId = isScorch ? caster.Id : -1,
+                });
             }
             else
             {
                 existing.Caster = caster;
+                existing.MaxStacks = Math.Max(existing.MaxStacks, TremorMaxStacks);
                 existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
+                existing.TotalDuration = Math.Max(existing.TotalDuration, TremorDuration);
+                existing.StunPerStack = Math.Max(existing.StunPerStack, TremorStunPerStack);
                 existing.Remaining = Math.Max(existing.Remaining, TremorDuration);
+                existing.Flavors |= addedFlavor;
+                if (isScorch) existing.ScorchSourceId = caster.Id;
             }
         }
 
-        /// <summary>Detonates Tremor into a stack-scaled stun; if triggered with a Savage round, also triggers Tremor - Scorch!</summary>
-        public void TriggerTremorBurst(Simulation sim, Unit caster, Unit target, bool isScorch)
+        TremorFlavor ITremorBurstListener.ContributeTremorBurstFlavors(Unit owner) =>
+            LeiHengTalents.HasTiantuiStarsBlade(owner) ? TremorFlavor.Scorch : TremorFlavor.None;
+
+        void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
+            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch)
         {
-            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target)) return;
+            if ((remainingFlavors & TremorFlavor.Scorch) == 0 || !target.IsAlive) return;
+            if (!LeiHengTalents.HasTiantuiStarsBlade(owner) && !(forceScorch && owner == burster)) return;
+            if (!allowFriendly && owner.Team == target.Team) return;
+            if (target == owner) return;
+            remainingFlavors &= ~TremorFlavor.Scorch;
+
+            int burnStacks = LeiHengBurnModifier.Of(target)?.Stacks ?? 0;
+            if (burnStacks > 0 && ScorchDamagePerBurn > 0f)
+            {
+                var prevSource = sim.activeDamageSource;
+                sim.activeDamageSource = DamageSourceKind.Proc;
+                try { sim.ApplyMagicalDamage(owner, target, burnStacks * ScorchDamagePerBurn, isDirect: true); }
+                finally { sim.activeDamageSource = prevSource; }
+            }
+            if (target.IsAlive)
+                ApplyBurn(sim, owner, target, LeiHengTalents.ScorchBonusBurnStacks, allowFriendly);
+
+            if (owner != burster)
+                sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, owner.abilities.IndexOf(this),
+                    position: target.Position, secondaryId: EncodeBurstCue(target.Id, wasScorch: true));
+        }
+
+        /// <summary>Detonates Tremor into a stack-scaled stun and resolves all entangled flavors (including Tremor - Scorch).</summary>
+        public void TriggerTremorBurst(Simulation sim, Unit caster, Unit target, bool isScorch = false)
+        {
+            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target) || sim.IsCounterBlocked(caster, target)) return;
             var tremor = TremorModifier.Of(target);
-            var burn = LeiHengBurnModifier.Of(target);
-            int tremorStacks = tremor?.Stacks ?? 0;
-            int burnStacks = burn?.Stacks ?? 0;
-            if (tremorStacks <= 0 && (!isScorch || burnStacks <= 0)) return;
+            int burnStacks = LeiHengBurnModifier.Of(target)?.Stacks ?? 0;
+            bool hasTremor = tremor != null && tremor.Stacks > 0;
+            if (!hasTremor && (!isScorch || burnStacks <= 0)) return;
 
-            if (tremorStacks > 0)
-            {
-                float stunDur = Math.Clamp(tremorStacks * TremorStunPerStack, 0.15f, 1.8f);
-                target.modifiers.Remove(tremor);
-                sim.ApplyModifier<StunModifier>(target, caster, stunDur);
-            }
-
-            if (isScorch)
-            {
-                int combined = tremorStacks + burnStacks;
-                if (combined > 0)
-                {
-                    float perStack = ScorchDamagePerStack
-                        + (LeiHengTalents.HasScorchedSteel(caster) ? LeiHengTalents.ScorchedSteelBonusPerStack : 0f);
-                    sim.ApplyMagicalDamage(caster, target, combined * perStack, isDirect: true);
-                    if (burn != null)
-                        burn.Stacks = Math.Max(1, (burn.Stacks + 1) / 2);
-                }
-            }
-
-            LastBurstTick = sim.Tick;
-            LastBurstTargetId = target.Id;
-            LastBurstWasScorch = isScorch;
-        }
-
-        public void GainInnerStrength(Simulation sim, Unit caster, float rawAmount)
-        {
-            if (!sim.IsAuthority || caster == null || !caster.IsAlive || caster.ArePassivesDisabled || !(rawAmount > 0f)) return;
-            if (ShinActive) return;
-            float mult = 1f;
-            if (LeiHengTalents.HasInnerGrit(caster)) mult *= LeiHengTalents.InnerGritGainMultiplier;
-            if (caster.HasItem(ItemId.LeiHengRelic)) mult *= ItemCatalog.LeiHengRelicInnerStrengthMult;
-            if (IlyasvielBlessingModifier.Of(caster) is IlyasvielBlessingModifier bless && bless.GainPct > 0f)
-                mult *= 1f + bless.GainPct * 0.01f;
-
-            InnerStrength = Math.Min(InnerStrengthMax, InnerStrength + rawAmount * mult);
-            if (InnerStrength >= InnerStrengthMax - 1e-4f)
-            {
-                InnerStrength = InnerStrengthMax;
-                ActivateShin(sim, caster);
-            }
-        }
-
-        void ActivateShin(Simulation sim, Unit caster)
-        {
-            ShinActive = true;
-            SyncShinModifier(sim, caster);
-        }
-
-        void SyncShinModifier(Simulation sim, Unit caster)
-        {
-            if (!sim.IsAuthority || caster == null) return;
-            var existing = ShinModifier.Of(caster);
-            if (!ShinActive || !caster.IsAlive)
-            {
-                if (existing != null) caster.modifiers.Remove(existing);
-                return;
-            }
-            float dr = ShinDamageReduction + (LeiHengTalents.HasShinTempering(caster) ? LeiHengTalents.ShinTemperingBonusDr : 0f);
-            float ms = ShinMoveSpeedBonus + (LeiHengTalents.HasShinTempering(caster) ? LeiHengTalents.ShinTemperingBonusMs : 0f);
-            if (existing == null)
-            {
-                existing = new ShinModifier
-                {
-                    Parent = caster,
-                    Caster = caster,
-                    Remaining = 1f,
-                    DamageReductionPercent = dr,
-                    MoveSpeedFlatBonus = ms,
-                };
-                caster.modifiers.Add(existing);
-            }
-            else
-            {
-                existing.DamageReductionPercent = dr;
-                existing.MoveSpeedFlatBonus = ms;
-            }
-        }
-
-        internal void SyncTalents(Simulation sim, Unit caster, bool refillBonusAmmo = false)
-        {
-            if (!sim.IsAuthority || caster == null) return;
-            int maxAmmo = EffectiveMaxAmmo(caster);
-            if (refillBonusAmmo && Ammo < maxAmmo)
-            {
-                Ammo = Math.Min(maxAmmo, Ammo + TalentBonusAmmo);
-                if (LoadedKind == LeiHengAmmoKind.None) LoadedKind = LeiHengAmmoKind.Tigermark;
-            }
-            else if (Ammo > maxAmmo)
-            {
-                Ammo = maxAmmo;
-            }
-
-            float bonusStr = LeiHengTalents.HasCapoPhysique(caster) ? LeiHengTalents.CapoPhysiqueBonusStat : 0f;
-            float bonusAgi = LeiHengTalents.HasCapoPhysique(caster) ? LeiHengTalents.CapoPhysiqueBonusStat : 0f;
-            float bonusMs = LeiHengTalents.HasTiantuiStride(caster) ? LeiHengTalents.TiantuiStrideMoveSpeed : 0f;
-            var stats = LeiHengPassiveStatsModifier.Of(caster);
-            if (bonusStr > 0f || bonusAgi > 0f || bonusMs > 0f)
-            {
-                if (stats == null)
-                {
-                    stats = new LeiHengPassiveStatsModifier { Parent = caster, Caster = caster, Remaining = 1f };
-                    caster.modifiers.Add(stats);
-                }
-                stats.BonusStrength = bonusStr;
-                stats.BonusAgility = bonusAgi;
-                stats.BonusMoveSpeed = bonusMs;
-            }
-            else if (stats != null)
-            {
-                caster.modifiers.Remove(stats);
-            }
-            SyncShinModifier(sim, caster);
-        }
-
-        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
-        {
-            if (!sim.IsAuthority || !caster.IsAlive) return;
-            if (ShinActive)
-            {
-                InnerStrength = Math.Max(0f, InnerStrength - ShinDrainPerSecond * dt);
-                if (InnerStrength <= 1e-4f)
-                {
-                    InnerStrength = 0f;
-                    ShinActive = false;
-                }
-                SyncShinModifier(sim, caster);
-
-                // Perfected Flurry Red capstone: accelerate Q/E/R cooldown recovery while Shin is active.
-                if (ShinActive && LeiHengTalents.HasPerfectedFlurry(caster) && cdDt > 0f)
-                {
-                    float extraCd = cdDt * (LeiHengTalents.PerfectedFlurryShinCdRate - 1f);
-                    for (int i = 0; i < caster.abilities.Count; i++)
-                    {
-                        var ab = caster.abilities[i];
-                        if (ab is LeiHengQ or LeiHengE or LeiHengR && ab.CooldownRemaining > 0f)
-                            ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - extraCd);
-                    }
-                }
-            }
+            float stun = sim.DetonateTremorBurst(caster, target, allowFriendly: false, forceScorch: isScorch,
+                maxStunDuration: 1.8f, out bool wasScorch);
+            if (stun > 0f || wasScorch)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
+                    position: target.Position, secondaryId: EncodeBurstCue(target.Id, wasScorch));
         }
 
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
-            if (ApplyingBurnDot || !(damage > 0f) || target == null || target.Kind != UnitKind.Hero) return;
-            GainInnerStrength(sim, owner, InnerStrengthPerHit);
+            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
+            if (sim.activeDamageSource != DamageSourceKind.Ability) return;
+            if (target == null || target.Kind == UnitKind.Ward || target.Team == owner.Team) return;
+            if (LeiHengShinModifier.Of(owner) is LeiHengShinModifier shin && shin.SkillLifestealPercent > 0f)
+                sim.Heal(owner, damage * (shin.SkillLifestealPercent * 0.01f));
         }
 
-        internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
+        internal void SyncTalents(Simulation sim, Unit caster, int unlockedNodeIndex = -1)
         {
-            if (!(damage > 0f) || source == null || source.Team == owner.Team) return;
-            GainInnerStrength(sim, owner, (damage / 100f) * InnerStrengthPer100Taken);
+            if (caster == null) return;
+            if (!LeiHengTalents.HasCapoIIII(caster))
+            {
+                CancelCounter();
+                sim?.RemoveDefense(caster, this);
+            }
+            if (!LeiHengTalents.HasBladeDeflection(caster))
+                ClearSlashDeflect();
+            int maxAmmo = EffectiveMaxAmmo(caster);
+            if (unlockedNodeIndex == LeiHengTalents.BiggerWeapons && Ammo > 0)
+                Ammo = Math.Min(maxAmmo, Ammo + LeiHengTalents.BiggerWeaponsBonusAmmo);
+            else if (Ammo > maxAmmo)
+                Ammo = maxAmmo;
+            if (sim != null) SyncTalentModifiers(sim, caster);
+        }
+
+        internal void SyncTalentModifiers(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null) return;
+
+            bool red1 = LeiHengTalents.HasLeiHengRed(caster);
+            bool red2 = LeiHengTalents.HasTiantuiStar(caster);
+            bool beastly = LeiHengTalents.HasBeastlyInstinct(caster);
+            float shopDiscount = LeiHengTalents.HasTheThumb(caster) ? LeiHengTalents.TheThumbShopDiscountPct : 0f;
+            float dmgScale = red1 ? LeiHengTalents.Red1DamageFactor : 1f;
+            int lvlBonus = red2 ? (Ammo > 0 ? LeiHengTalents.LoadedLevelBonus : LeiHengTalents.EmptyLevelPenalty) : 0;
+
+            var passive = LeiHengPassiveStatsModifier.Of(caster);
+            bool needPassive = MathF.Abs(dmgScale - 1f) > 1e-4f || lvlBonus != 0 || beastly || shopDiscount > 0f;
+            if (needPassive)
+            {
+                if (passive == null)
+                {
+                    passive = new LeiHengPassiveStatsModifier { Parent = caster, Caster = caster, Remaining = 1f };
+                    caster.modifiers.Add(passive);
+                }
+                passive.OutgoingDamageScale = dmgScale;
+                passive.LevelBonus = lvlBonus;
+                passive.BeastlyInstinctActive = beastly;
+                passive.ShopDiscountPct = shopDiscount;
+            }
+            else if (passive != null) caster.modifiers.Remove(passive);
+
+            bool wantShin = caster.IsAlive && red1 && RoundsSpentThisRound >= LeiHengTalents.ShinRequiredRoundsSpent;
+            var shin = LeiHengShinModifier.Of(caster);
+            if (wantShin && shin == null)
+                caster.modifiers.Add(new LeiHengShinModifier
+                {
+                    Parent = caster, Caster = caster, Remaining = 1f,
+                    DamageReductionPercent = LeiHengTalents.ShinDamageReductionPct,
+                    SkillLifestealPercent = LeiHengTalents.ShinSkillLifestealPct,
+                });
+            else if (!wantShin && shin != null) caster.modifiers.Remove(shin);
+
+            if (!red2 || !caster.IsAlive) caster.modifiers.RemoveAll(m => m is LeiHengOverheatModifier);
+        }
+
+        void ClearSlashDeflect() { SlashDeflectRemaining = SlashDeflectRadius = SlashDeflectAngle = 0f; SlashDeflectDirection = default; }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            SyncTalentModifiers(sim, caster);
+            if (caster.Casting == this && LeiHengTalents.HasCapoIIII(caster))
+                sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), 360f);
+            if (SlashDeflectRemaining > 0f)
+            {
+                if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster) || !LeiHengTalents.HasBladeDeflection(caster))
+                    ClearSlashDeflect();
+                else
+                {
+                    sim.ReflectProjectilesInArc(caster, SlashDeflectDirection, SlashDeflectRadius, SlashDeflectAngle,
+                        LeiHengTalents.BladeDeflectionMaxLevel);
+                    SlashDeflectRemaining = Math.Max(0f, SlashDeflectRemaining - dt);
+                    if (SlashDeflectRemaining <= 1e-4f) ClearSlashDeflect();
+                }
+            }
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (Simulation.IsEffectivelyStunned(caster)) { CancelCounter(); ClearSlashDeflect(); }
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
-            ShinActive = false;
-            InnerStrength = 0f;
-            if (sim.IsAuthority) caster.modifiers.RemoveAll(m => m is ShinModifier);
+            CancelCounter(); ClearSlashDeflect();
+            sim?.RemoveDefense(caster, this);
+            SyncTalentModifiers(sim, caster);
         }
+
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            CancelCounter(); ClearSlashDeflect();
+            sim?.RemoveDefense(caster, this);
+            if (caster?.Casting == this) sim?.CancelCast(caster, startCooldown: false);
+        }
+
+        internal override void ResetRoundUsage() => ReloadUsedThisRound = false;
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
-            ShinActive = false;
-            InnerStrength = 0f;
-            Ammo = EffectiveMaxAmmo(caster);
-            LoadedKind = LeiHengAmmoKind.Tigermark;
-            if (sim.IsAuthority)
+            CancelActive(sim, caster);
+            ReloadUsedThisRound = false; RoundsSpentThisRound = 0;
+            Ammo = EffectiveMaxAmmo(caster); LoadedKind = LeiHengAmmoKind.Tigermark;
+            counterProcTick = -1; counterTargetId = -1;
+            if (sim != null && sim.IsAuthority && caster != null)
             {
-                caster.modifiers.RemoveAll(m => m is ShinModifier or LeiHengOverdriveModifier);
-                SyncTalents(sim, caster);
+                caster.modifiers.RemoveAll(m => m is LeiHengShinModifier or LeiHengOverheatModifier);
+                SyncTalentModifiers(sim, caster);
             }
         }
 
-        internal override bool HasSnapshotState => true;
+        internal override bool HasSnapshotState =>
+            Ammo != BaseMaxAmmo || LoadedKind != LeiHengAmmoKind.Tigermark
+            || ReloadUsedThisRound || RoundsSpentThisRound != 0
+            || CounterHitsRemaining != 0 || CounterStepRemaining != 0f
+            || CounterSlashIndex != 0 || CounterDirection != default
+            || SlashDeflectRemaining != 0f || SlashDeflectRadius != 0f
+            || SlashDeflectAngle != 0f || SlashDeflectDirection != default;
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write(Ammo);
-            w.Write((byte)LoadedKind);
-            w.Write(InnerStrength);
-            w.Write(ShinActive);
-            w.Write(LastBurstTick);
-            w.Write(LastBurstTargetId);
-            w.Write(LastBurstWasScorch);
+            w.Write(Ammo); w.Write((byte)LoadedKind); w.Write(ReloadUsedThisRound); w.Write(RoundsSpentThisRound);
+            w.Write((byte)Math.Clamp(CounterHitsRemaining, 0, 8)); w.Write(CounterStepRemaining);
+            w.Write((byte)Math.Clamp(CounterSlashIndex, 0, 8)); w.Write(CounterDirection.X); w.Write(CounterDirection.Y);
+            w.Write(SlashDeflectRemaining); w.Write(SlashDeflectRadius); w.Write(SlashDeflectAngle);
+            w.Write(SlashDeflectDirection.X); w.Write(SlashDeflectDirection.Y);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            Ammo = r.ReadInt32();
-            byte rawKind = r.ReadByte();
-            InnerStrength = r.ReadSingle();
-            ShinActive = r.ReadBoolean();
-            LastBurstTick = r.ReadInt64();
-            LastBurstTargetId = r.ReadInt32();
-            LastBurstWasScorch = r.ReadBoolean();
+            Ammo = r.ReadInt32(); byte rawKind = r.ReadByte();
+            ReloadUsedThisRound = r.ReadBoolean(); RoundsSpentThisRound = r.ReadInt32();
+            byte counterRem = r.ReadByte(); CounterStepRemaining = r.ReadSingle(); byte counterIdx = r.ReadByte();
+            var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
+            float deflectRem = r.ReadSingle(), deflectRad = r.ReadSingle(), deflectAng = r.ReadSingle();
+            var deflectDir = new Vector2(r.ReadSingle(), r.ReadSingle());
             if (Ammo < 0 || Ammo > 32 || rawKind > (byte)LeiHengAmmoKind.Savage
-                || !float.IsFinite(InnerStrength) || InnerStrength < 0f || InnerStrength > InnerStrengthMax + 1f
-                || LastBurstTick < -1 || LastBurstTargetId < -1)
+                || RoundsSpentThisRound < 0 || RoundsSpentThisRound > 1000
+                || counterRem > 8 || !(CounterStepRemaining >= 0f && CounterStepRemaining <= 10f)
+                || counterIdx > 8 || !Simulation.IsFinite(dir)
+                || !(deflectRem >= 0f && deflectRem <= 5f) || !(deflectRad >= 0f && deflectRad <= 2000f)
+                || !(deflectAng >= 0f && deflectAng <= 360f) || !Simulation.IsFinite(deflectDir))
                 throw new InvalidDataException("Bad LeiHengD snapshot state.");
             LoadedKind = (LeiHengAmmoKind)rawKind;
+            CounterHitsRemaining = counterRem; CounterSlashIndex = counterIdx;
+            CounterDirection = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : default;
+            SlashDeflectRemaining = deflectRem; SlashDeflectRadius = deflectRad; SlashDeflectAngle = deflectAng;
+            SlashDeflectDirection = deflectDir.LengthSquared() > 1e-6f ? Vector2.Normalize(deflectDir) : default;
+            counterProcTick = -1; counterTargetId = -1;
         }
 
         internal override void ResetSnapshotState()
         {
-            Ammo = BaseMaxAmmo;
-            LoadedKind = LeiHengAmmoKind.Tigermark;
-            InnerStrength = 0f;
-            ShinActive = false;
-            LastBurstTick = -1;
-            LastBurstTargetId = -1;
-            LastBurstWasScorch = false;
+            Ammo = BaseMaxAmmo; LoadedKind = LeiHengAmmoKind.Tigermark;
+            ReloadUsedThisRound = false; RoundsSpentThisRound = 0;
+            CancelCounter(); ClearSlashDeflect();
+            CounterDirection = default; counterProcTick = -1; counterTargetId = -1;
         }
     }
 }

@@ -36,6 +36,7 @@ namespace Fbt.View
 
         string shownHeroLoadout;
         string shownMasterLoadout;
+        UnitViews boundViews;
         HudVisualStyle shownStyle = (HudVisualStyle)255;
         float heroYawOffset;
         float currentLookShiftX;
@@ -64,9 +65,11 @@ namespace Fbt.View
         {
             if (!Application.isPlaying || cam == null || views == null || !active)
             {
+                if (views != null) boundViews = views;
                 SetStageVisible(false, cam);
                 return;
             }
+            boundViews = views;
 
             EnsureStageRoot();
             bool justActivated = !stageRoot.activeSelf;
@@ -119,9 +122,11 @@ namespace Fbt.View
             {
                 shownHeroLoadout = heroLoadout;
                 heroYawOffset = 0f;
+                views.ClearPreviewActorFx();
                 if (heroInstance != null) Object.Destroy(heroInstance);
                 heroInstance = SpawnStageActor(views.GetPreviewPrefab(heroLoadout), "StageHero", out heroBodygroups, out heroAnim, out heroIdleClip);
             }
+            views.SetPreviewActorFx(heroLoadout, heroInstance, heroAnim, heroIdleClip);
 
             if (shownMasterLoadout != masterLoadout || masterInstance == null)
             {
@@ -198,6 +203,7 @@ namespace Fbt.View
         {
             if (!visible)
             {
+                boundViews?.ClearPreviewActorFx();
                 if (stageRoot != null && stageRoot.activeSelf)
                     stageRoot.SetActive(false);
                 if (cameraOverridden && cam != null)

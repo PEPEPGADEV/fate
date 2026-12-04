@@ -316,6 +316,10 @@ namespace Fbt.Core
                 if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
                 if (teamA == teamB) continue;
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
+                var ua = a.IsProjectile ? EffectiveProjectileAttacker(projectiles[a.Index], GetUnit(projectiles[a.Index].SourceId)) : units[a.Index];
+                var ub = b.IsProjectile ? EffectiveProjectileAttacker(projectiles[b.Index], GetUnit(projectiles[b.Index].SourceId)) : units[b.Index];
+                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta);
+                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta);
 
                 // Full-charge dashes only clash with attacks of their own LVL or higher.
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]))
@@ -324,8 +328,6 @@ namespace Fbt.Core
                 // Deflecting dashes parry dashes and projectiles without losing a clash to a stronger attack.
                 if (!a.IsProjectile && !b.IsProjectile)
                 {
-                    var ua = units[a.Index];
-                    var ub = units[b.Index];
                     if (la == lb && DeflectsClashes(ua) && DeflectsClashes(ub))
                     {
                         CancelAtContact(ua, t, DashEnd.Parried);
@@ -334,10 +336,10 @@ namespace Fbt.Core
                         EmitEvent(ub.Id, SimEventKind.DefenseParried);
                         continue;
                     }
-                    if (la >= lb ? (DashDeflectClash(ua, ub, t) || DashDeflectClash(ub, ua, t)) : (DashDeflectClash(ub, ua, t) || DashDeflectClash(ua, ub, t))) continue;
+                    if (la >= lb ? (DashDeflectClash(ua, ub, t, la, lb) || DashDeflectClash(ub, ua, t, lb, la)) : (DashDeflectClash(ub, ua, t, lb, la) || DashDeflectClash(ua, ub, t, la, lb))) continue;
                 }
-                else if (!a.IsProjectile && b.IsProjectile && DashDeflectProjectile(units[a.Index], projectiles[b.Index], t)) continue;
-                else if (a.IsProjectile && !b.IsProjectile && DashDeflectProjectile(units[b.Index], projectiles[a.Index], t)) continue;
+                else if (!a.IsProjectile && b.IsProjectile && DashDeflectProjectile(units[a.Index], projectiles[b.Index], t, la, lb)) continue;
+                else if (a.IsProjectile && !b.IsProjectile && DashDeflectProjectile(units[b.Index], projectiles[a.Index], t, lb, la)) continue;
 
                 if (la <= lb) CancelAttackAtContact(a, t, la == lb);
                 if (lb <= la) CancelAttackAtContact(b, t, la == lb);
@@ -418,11 +420,11 @@ namespace Fbt.Core
             else { CancelAtContact(units[m.Index], t); EmitEvent(units[m.Index].Id, kind); }
         }
 
-        bool DashDeflectProjectile(Unit defender, Projectile proj, float t)
+        bool DashDeflectProjectile(Unit defender, Projectile proj, float t, int defLevel, int projLevel)
         {
             if (!DeflectsClashes(defender)) return false;
             var own = defender.Dash;
-            if (proj.Params.Level > own.Params.Level) return true;
+            if (projLevel > defLevel) return true;
             var projAt = proj.From + (proj.Position - proj.From) * t;
             var defAt = DashPositionAt(defender, t, out _);
             var normal = DeflectNormal(proj.Direction, projAt - defAt, (Tick + defender.Id) % 2 == 0);
@@ -430,19 +432,19 @@ namespace Fbt.Core
             if (ParryProjectile(proj, defender.Team, normal, defender))
             {
                 EmitEvent(defender.Id, SimEventKind.DefenseParried);
-                if (proj.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
+                if (projLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
                 return true;
             }
-            return proj.Params.Level < own.Params.Level;
+            return projLevel < defLevel;
         }
 
         // Deflect protection stays until FinishDashes, including an equal-LVL parry.
-        bool DashDeflectClash(Unit defender, Unit attacker, float t)
+        bool DashDeflectClash(Unit defender, Unit attacker, float t, int defLevel, int atkLevel)
         {
             if (!DeflectsClashes(defender)) return false;
             var own = defender.Dash;
             var other = attacker.Dash;
-            if (other.Params.Level > own.Params.Level) return !DeflectsClashes(attacker);
+            if (atkLevel > defLevel) return !DeflectsClashes(attacker);
             if (other.Parried) return true;
             var attackerAt = DashPositionAt(attacker, t, out int segIndex);
             var defenderAt = DashPositionAt(defender, t, out _);
@@ -471,7 +473,7 @@ namespace Fbt.Core
                 EmitEvent(defender.Id, SimEventKind.DefenseParried);
             else
                 CancelAtContact(attacker, t);
-            if (other.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
+            if (atkLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
             return true;
         }
 
@@ -605,7 +607,7 @@ namespace Fbt.Core
 
                 var contact = from + delta * Progress(at);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
-                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
                     var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;

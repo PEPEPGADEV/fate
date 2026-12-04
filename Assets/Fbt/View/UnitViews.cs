@@ -38,7 +38,12 @@ namespace Fbt.View
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
+            void OnPauseChanged(UnitViews owner, Entry e, bool paused) { }
+            void OnLateUpdate(UnitViews owner, Entry e, int entryIndex) { }
+            string ResolveIdleClip(Simulation world, Unit unit, Animation anim) => null;
+            string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
+            bool IsComboMusicActive => false;
         }
 
         sealed class Entry
@@ -79,6 +84,7 @@ namespace Fbt.View
             public float UnscaledAnimSpeed, LastAppliedAnimSpeed, LastAppliedAnimMult = 1f;
             public float ActionRemaining, ActionBaseRate = 1f;
             public float PlayOutRate = -1f;
+            public bool ActionIgnoresStun, ActionIgnoresInterrupt;
             public float DeathElapsed = -1f;
             public long SeenAttackTick = -1;
             public bool AttackAnimToggle;
@@ -354,8 +360,7 @@ namespace Fbt.View
                 PauseSource(e.Audio, paused);
                 PauseSource(e.StrashilkaWaitAudio, paused);
                 PauseSource(e.ComboMusic, paused);
-                if (e.LoadoutView is ZenitsuLoadoutView zk) PauseSource(zk.ComboSfx, paused);
-                PauseLeiHengAudio(e, paused);
+                e.LoadoutView?.OnPauseChanged(this, e, paused);
             }
             for (int i = 0; i < lightningPool.Count; i++)
                 PauseSource(lightningPool[i], paused);
@@ -381,12 +386,7 @@ namespace Fbt.View
             net.SnapshotApplied -= OnSnapshotApplied;
             SyncWorldPause(false);
             ClearHoveredUnit();
-            HoverOutlineRenderFeature.ClearStatusEntries();
-            HoverOutlineRenderFeature.ClearTranslucentEntries();
-            HoverOutlineRenderFeature.ClearRendSpace();
-            ClearRendSpaceWorldFx();
-            ClearLeiHengWorldFx(); ClearLeiHengTargetStatusFx();
-            ClearDecapitations(); ClearBisections();
+            ClearWorldAndOverlayFx();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -682,18 +682,14 @@ namespace Fbt.View
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
                 bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || leiHengActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
-                bool clipActing = !isDead && !specialActing && !unit.IsStunned && !interrupted
-                    && (e.ActionRemaining > 0f || PlayOut(e, unit));
-                if (clipActing && e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining)
-                    && e.Clip != null && e.Animation != null && e.Animation[e.Clip] != null)
-                    e.Animation[e.Clip].speed = ResolveActionClipSpeed(e, unit);
+                bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
                 bool stopHiddenIdle = hidden
                     && (e.ParticleModel == null || !VfxPlayer.HasBoundModelEffect(e.ParticleModel))
                     && !HasActiveBoneEffects(e, i);
                 if (isDead)
                 {
-                    if (e.DeathElapsed < 0f) { e.ActionRemaining = 0f; e.PlayOutRate = -1f; }
+                    if (e.DeathElapsed < 0f) ClearActionClip(e);
                     SyncDeathAnimation(e.Animation, e.Bodygroups, e.Fades, ref e.Clip, ref e.DeathElapsed,
                         dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward,
                         wasResync, worldPaused, frameDt, drawnWorld.GlobalTimeScale);
@@ -735,8 +731,7 @@ namespace Fbt.View
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
                 if ((e.ComboMusic != null && e.ComboMusic.isPlaying)
-                    || (e.LoadoutView is ZenitsuLoadoutView zc && zc.ComboMusicStarted)
-                    || (e.LoadoutView is IkkiLoadoutView ic && ic.IkkiComboMusicStarted))
+                    || e.LoadoutView?.IsComboMusicActive == true)
                     ownComboMusicPlaying = true;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 if (e.Ring.enabled)

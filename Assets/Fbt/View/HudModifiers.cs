@@ -145,6 +145,37 @@ namespace Fbt.View
             return MarkTitles[abilityTitle] = "Метка: " + abilityTitle;
         }
 
+        internal static void GetOverheadStacks(Unit unit,
+            out int tremorStacks, out Texture2D tremorIcon,
+            out int bleedStacks, out Texture2D bleedIcon,
+            out int burnStacks, out Texture2D burnIcon)
+        {
+            tremorStacks = 0; tremorIcon = null;
+            bleedStacks = 0; bleedIcon = null;
+            burnStacks = 0; burnIcon = null;
+            if (unit == null) return;
+
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                switch (mods[i])
+                {
+                    case TremorModifier tremor when tremor.Stacks > 0:
+                        tremorStacks = tremor.Stacks;
+                        tremorIcon = AbilityVisual.VespaTremorIconFor(tremor);
+                        break;
+                    case VespaBleedModifier bleed when bleed.Stacks > 0:
+                        bleedStacks = bleed.Stacks;
+                        bleedIcon = AbilityVisual.VespaBleedIcon;
+                        break;
+                    case LeiHengBurnModifier burn when burn.Stacks > 0:
+                        burnStacks = burn.Stacks;
+                        burnIcon = AbilityVisual.LeiHengBurnIcon;
+                        break;
+                }
+            }
+        }
+
         public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
         {
             results.Clear();
@@ -485,7 +516,7 @@ namespace Fbt.View
                     }
                     case TremorModifier tremor when tremor.Stacks > 0:
                     {
-                        results.Add(MakeVespaTremorDebuff(tremor, includeTooltipText));
+                        results.Add(MakeVespaTremorDebuff(world, tremor, includeTooltipText));
                         break;
                     }
                     case VespaBleedModifier bleed when bleed.Stacks > 0:

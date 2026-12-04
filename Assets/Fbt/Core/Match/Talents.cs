@@ -123,26 +123,28 @@ namespace Fbt.Core
         };
 
         /// <summary>
-        /// Lei Heng's talent tree: standard 14-node layout with unrestricted Yellow selection and mutually exclusive Red capstones.
+        /// Lei Heng's sword-shaped talent tree (normalized coordinates on Tiantui Star's Blade, 778x450 ref box):
+        /// 8 White nodes on the wrapped handle, revolver drum, and 6 Damascus blade bays between tubes;
+        /// 4 Yellow nodes on exhaust tubes 1–4 (unrestricted combination); 2 Red capstones on tip exhaust tubes 5–6 (pick 1).
         /// </summary>
         public static readonly TalentNodeDef[] LeiHengTree =
         {
-            new TalentNodeDef(LeiHengTalents.Quickload, "lei_heng_quickload", TalentTier.White, 1, Array.Empty<int>(), 0.09f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.WhiteHeat, "lei_heng_white_heat", TalentTier.White, 1, Array.Empty<int>(), 0.20f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.TiantuiStride, "lei_heng_tiantui_stride", TalentTier.White, 1, Array.Empty<int>(), 0.31f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.InnerGrit, "lei_heng_inner_grit", TalentTier.White, 1, Array.Empty<int>(), 0.42f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.ShinTempering, "lei_heng_shin_tempering", TalentTier.White, 1, Array.Empty<int>(), 0.58f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.CapoPhysique, "lei_heng_capo_physique", TalentTier.White, 1, Array.Empty<int>(), 0.69f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.ScorchedSteel, "lei_heng_scorched_steel", TalentTier.White, 1, Array.Empty<int>(), 0.80f, 0.83f),
-            new TalentNodeDef(LeiHengTalents.PredatorGaze, "lei_heng_predator_gaze", TalentTier.White, 1, Array.Empty<int>(), 0.91f, 0.83f),
+            new TalentNodeDef(LeiHengTalents.ReloadMastery, "lei_heng_reload_mastery", TalentTier.White, 1, Array.Empty<int>(), 0.4708f, 0.5790f),
+            new TalentNodeDef(LeiHengTalents.BeastlyInstinct, "lei_heng_beastly_instinct", TalentTier.White, 1, Array.Empty<int>(), 0.5412f, 0.5199f),
+            new TalentNodeDef(LeiHengTalents.LetsDance, "lei_heng_lets_dance", TalentTier.White, 1, Array.Empty<int>(), 0.6085f, 0.4605f),
+            new TalentNodeDef(LeiHengTalents.TheThumb, "lei_heng_the_thumb", TalentTier.White, 1, Array.Empty<int>(), 0.2110f, 0.7933f),
+            new TalentNodeDef(LeiHengTalents.BiggerWeapons, "lei_heng_bigger_weapons", TalentTier.White, 1, Array.Empty<int>(), 0.3878f, 0.6539f),
+            new TalentNodeDef(LeiHengTalents.StaggeringStrength, "lei_heng_staggering_strength", TalentTier.White, 1, Array.Empty<int>(), 0.6750f, 0.3983f),
+            new TalentNodeDef(LeiHengTalents.BladeDeflection, "lei_heng_blade_deflection", TalentTier.White, 1, Array.Empty<int>(), 0.7401f, 0.3303f),
+            new TalentNodeDef(LeiHengTalents.PowderChoke, "lei_heng_powder_choke", TalentTier.White, 1, Array.Empty<int>(), 0.8017f, 0.2496f),
 
-            new TalentNodeDef(LeiHengTalents.ThumbMunitions, "lei_heng_thumb_munitions", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LeiHengTalents.BlastVault, "lei_heng_blast_vault", TalentTier.Yellow, 1, Array.Empty<int>(), 0.365f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LeiHengTalents.SavageIgnition, "lei_heng_savage_ignition", TalentTier.Yellow, 1, Array.Empty<int>(), 0.635f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LeiHengTalents.TremorScorchMastery, "lei_heng_tremor_scorch", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.50f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.CapoIIII, "lei_heng_capo_iiii", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4911f, 0.4874f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.TiantuiStarsBlade, "lei_heng_tiantui_stars_blade", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5577f, 0.4251f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.WingedTiger, "lei_heng_winged_tiger", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6229f, 0.3577f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.UnrelentingHunt, "lei_heng_unrelenting_hunt", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6865f, 0.2843f, NoExclusiveGroup),
 
-            new TalentNodeDef(LeiHengTalents.UnbreakableTiantui, "lei_heng_unbreakable_tiantui", TalentTier.Red, 1, Array.Empty<int>(), 0.255f, 0.17f, RedGroup),
-            new TalentNodeDef(LeiHengTalents.PerfectedFlurry, "lei_heng_perfected_flurry", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
+            new TalentNodeDef(LeiHengTalents.LeiHengRed, "lei_heng_red_lei_heng", TalentTier.Red, 1, Array.Empty<int>(), 0.7478f, 0.2026f, RedGroup),
+            new TalentNodeDef(LeiHengTalents.TiantuiStar, "lei_heng_tiantui_star", TalentTier.Red, 1, Array.Empty<int>(), 0.8066f, 0.1109f, RedGroup),
         };
 
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>

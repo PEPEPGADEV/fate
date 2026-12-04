@@ -193,7 +193,7 @@ namespace Fbt.View
             main.startSpeed = 0f;
             main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.095f);
             main.gravityModifier = 0f;
-            main.maxParticles = 96;
+            main.maxParticles = 160;
 
             var em = ps.emission;
             em.enabled = false; // Emitted precisely from all 6 nozzle mouths via EmitParams
@@ -244,17 +244,22 @@ namespace Fbt.View
 
         /// <summary>
         /// Sword thruster vents &amp; chamber heat ignite ONLY during attacks, dash windups, active dashes, and G-Combo
-        /// (explicitly OFF while idle/moving, holding W Guard, reloading D, or casting F Overdrive).
+        /// (explicitly OFF while idle/moving, reloading D, or casting F Prey).
         /// </summary>
         static bool ResolveLeiHengThrusterIgnition(
-            Entry e, Unit unit, LeiHengAmmoKind loadedAmmo, out LeiHengAmmoKind thrusterAmmo, out bool isComboOverdrive, out bool hardCut)
+            Entry e, Unit unit, LeiHengFxState fx, LeiHengAmmoKind loadedAmmo, out LeiHengAmmoKind thrusterAmmo, out bool isComboOverdrive, out bool hardCut)
         {
             thrusterAmmo = LeiHengAmmoKind.None;
             isComboOverdrive = false;
             hardCut = false;
-            if (unit == null || !unit.IsAlive || unit.IsStunned) { hardCut = true; return false; }
+            if (unit == null || !unit.IsAlive || Simulation.HasUndispellableStun(unit)
+                || (Simulation.IsEffectivelyStunned(unit) && !(e != null && e.ActionIgnoresStun && e.ActionRemaining > 0f)))
+            {
+                hardCut = true;
+                return false;
+            }
 
-            if (LeiHengW.Of(unit)?.StanceActive == true || unit.Casting is LeiHengW or LeiHengD or LeiHengF)
+            if (unit.Casting is LeiHengD or LeiHengF)
             {
                 hardCut = true;
                 return false;
@@ -272,12 +277,20 @@ namespace Fbt.View
             Ability dashAb = unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
                 ? unit.Abilities[unit.Dash.AbilityIndex]
                 : null;
-            if (dashAb is LeiHengQ qDash) { thrusterAmmo = qDash.ActiveDashAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
+            if (dashAb is LeiHengSlashDashBase sdDash) { thrusterAmmo = sdDash.ActiveDashAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
             if (dashAb is LeiHengR rDash) { thrusterAmmo = rDash.LeapAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
-            if (dashAb is LeiHengBlastVault bvDash) { thrusterAmmo = bvDash.ActiveVaultAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
-            if (dashAb is LeiHengWEvade) { thrusterAmmo = loadedAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
+            if (dashAb is LeiHengT tDash) { thrusterAmmo = tDash.ActiveDashAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
 
-            if (unit.Casting is LeiHengQ or LeiHengQRecast or LeiHengE or LeiHengR)
+            if (unit.Casting is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengE or LeiHengR)
+            {
+                thrusterAmmo = loadedAmmo;
+                return thrusterAmmo != LeiHengAmmoKind.None;
+            }
+
+            if (LeiHengQ.Of(unit)?.FlurryHitsRemaining > 0
+                || LeiHengW.Of(unit)?.FlurryHitsRemaining > 0
+                || LeiHengWRecast.Of(unit)?.PendingSecondSlash == true
+                || LeiHengD.Of(unit)?.CounterHitsRemaining > 0)
             {
                 thrusterAmmo = loadedAmmo;
                 return thrusterAmmo != LeiHengAmmoKind.None;
@@ -286,7 +299,8 @@ namespace Fbt.View
             var le = LeiHengE.Of(unit);
             if (le != null && le.Stage != LeiHengEStage.None)
             {
-                thrusterAmmo = le.LastHitAmmo != LeiHengAmmoKind.None ? le.LastHitAmmo : loadedAmmo;
+                var eAmmo = fx != null ? fx.LastEAmmo : LeiHengAmmoKind.None;
+                thrusterAmmo = eAmmo != LeiHengAmmoKind.None ? eAmmo : loadedAmmo;
                 return thrusterAmmo != LeiHengAmmoKind.None;
             }
 
@@ -305,15 +319,18 @@ namespace Fbt.View
 
             if (e != null && e.ActionRemaining > 0f && !string.IsNullOrEmpty(e.Clip))
             {
-                if (e.Clip == "skill_1_q2")
+                if (e.Clip == "skill_1_q1" || e.Clip == "skill_1_q2")
                 {
                     var q2 = LeiHengQRecast.Of(unit);
-                    thrusterAmmo = q2 != null && q2.LastExecutedAmmo != LeiHengAmmoKind.None ? q2.LastExecutedAmmo : loadedAmmo;
+                    var w2 = LeiHengWRecast.Of(unit);
+                    thrusterAmmo = loadedAmmo != LeiHengAmmoKind.None ? loadedAmmo
+                        : (w2 != null && w2.LastExecutedAmmo != LeiHengAmmoKind.None ? w2.LastExecutedAmmo
+                        : (q2 != null ? q2.LastExecutedAmmo : LeiHengAmmoKind.None));
                     return thrusterAmmo != LeiHengAmmoKind.None;
                 }
                 if (e.Clip == "skill_3") { thrusterAmmo = loadedAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
-                if (e.Clip == "skill_2" && le != null) { thrusterAmmo = le.LastHitAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
-                if (e.Clip == "tanglecleaver" && lr != null && e.ActionRemaining > 0.30f) { thrusterAmmo = lr.LastSlamAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
+                if (e.Clip == "skill_2" && le != null) { thrusterAmmo = fx != null ? fx.LastEAmmo : loadedAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
+                if (e.Clip == "tanglecleaver" && lr != null && e.ActionRemaining > 0.30f) { thrusterAmmo = fx != null && fx.LastRSlamAmmo != LeiHengAmmoKind.None ? fx.LastRSlamAmmo : lr.LeapAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
                 if ((e.Clip == "attack_1" || e.Clip == "attack_2") && e.ActionRemaining > 0.25f) { thrusterAmmo = loadedAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
             }
 
@@ -321,8 +338,8 @@ namespace Fbt.View
         }
 
         void UpdateLeiHengThrusterRig(
-            Entry e, Unit unit, LeiHengLoadoutView lv, LeiHengFxState fx,
-            bool igniteOn, LeiHengAmmoKind activeAmmo, bool comboOverdrive, bool hardCut, float clock)
+            LeiHengLoadoutView lv, LeiHengFxState fx,
+            bool igniteOn, LeiHengAmmoKind activeAmmo, bool comboOverdrive, bool hardCut, bool isDashing, float clock)
         {
             if (lv.WeaponBone == null) return;
             var rig = fx.Thrusters;
@@ -380,23 +397,16 @@ namespace Fbt.View
                 float widthScale = (comboActive ? 1.35f : (sav ? 1.25f : 1.08f)) * Mathf.Lerp(0.55f, 1.0f, p);
                 var jetScaleParams = new Vector4(lenScale, widthScale, 0f, 0f);
 
-                // Colors: blazing crimson-scarlet overdrive during G combo; rose-pink on Savage; rocket-orange on Tigermark.
+                // Colors: vivid rose-pink/magenta on Savage (including G combo overdrive); rocket-orange on Tigermark.
                 Color coreCol, midCol, outerCol, backMid, backOuter;
-                if (comboActive)
+                if (sav)
                 {
-                    coreCol   = new Color(5.8f, 3.85f, 2.95f, 1f);
-                    midCol    = new Color(5.4f, 0.56f, 0.36f, 1f);
-                    outerCol  = new Color(3.9f, 0.10f, 0.24f, 1f);
-                    backMid   = new Color(1.00f, 0.22f, 0.16f, 1f);
-                    backOuter = new Color(0.78f, 0.05f, 0.12f, 1f);
-                }
-                else if (sav)
-                {
-                    coreCol   = new Color(5.5f, 3.65f, 3.85f, 1f);
-                    midCol    = new Color(4.8f, 0.54f, 0.86f, 1f);
-                    outerCol  = new Color(3.4f, 0.12f, 0.34f, 1f);
-                    backMid   = new Color(1.00f, 0.24f, 0.36f, 1f);
-                    backOuter = new Color(0.76f, 0.06f, 0.16f, 1f);
+                    float boost = comboActive ? 1.12f : 1.0f;
+                    coreCol   = new Color(5.6f * boost, 3.50f * boost, 4.10f * boost, 1f);
+                    midCol    = new Color(5.0f * boost, 0.44f * boost, 1.12f * boost, 1f);
+                    outerCol  = new Color(3.5f * boost, 0.10f * boost, 0.52f * boost, 1f);
+                    backMid   = new Color(1.00f, 0.20f, 0.46f, 1f);
+                    backOuter = new Color(0.76f, 0.05f, 0.24f, 1f);
                 }
                 else
                 {
@@ -445,9 +455,9 @@ namespace Fbt.View
             SyncLeiHengPs(rig.ExhaustPs, true, wasWorldPaused, rig.WasPaused, clock);
             if (igniteOn && !wasWorldPaused && rig.ExhaustPs != null && dt > 0f)
             {
-                float emitRate = comboActive ? 115f : (sav ? 96f : 62f);
+                float emitRate = (comboActive ? 115f : (sav ? 96f : 62f)) * (isDashing ? 1.55f : 1f);
                 rig.EmitAccum += dt * emitRate;
-                int count = Mathf.Min(16, Mathf.FloorToInt(rig.EmitAccum));
+                int count = Mathf.Min(20, Mathf.FloorToInt(rig.EmitAccum));
                 if (count > 0)
                 {
                     rig.EmitAccum -= count;
@@ -455,22 +465,27 @@ namespace Fbt.View
                     Vector3 worldUp = lv.WeaponBone.up;
                     Vector3 worldSide = lv.WeaponBone.forward;
 
-                    Color cHot = sav ? new Color(1.0f, 0.76f, 0.82f, 1f) : new Color(1.0f, 0.88f, 0.44f, 1f);
-                    Color cMid = sav ? new Color(1.0f, 0.24f, 0.40f, 1f) : new Color(1.0f, 0.40f, 0.04f, 1f);
-                    Color cDeep = sav ? new Color(0.92f, 0.08f, 0.22f, 1f) : new Color(0.88f, 0.16f, 0.01f, 1f);
+                    Color cHot = sav ? new Color(1.0f, 0.74f, 0.88f, 1f) : new Color(1.0f, 0.88f, 0.44f, 1f);
+                    Color cMid = sav ? new Color(1.0f, 0.22f, 0.56f, 1f) : new Color(1.0f, 0.40f, 0.04f, 1f);
+                    Color cDeep = sav ? new Color(0.90f, 0.08f, 0.34f, 1f) : new Color(0.88f, 0.16f, 0.01f, 1f);
 
                     var ep = new ParticleSystem.EmitParams { applyShapeToPosition = false };
                     for (int k = 0; k < count; k++)
                     {
                         int nIdx = Random.Range(0, LhNozzleMouths.Length);
                         Vector3 mouthW = lv.WeaponBone.TransformPoint(LhNozzleMouths[nIdx]);
-                        Vector3 spread = (worldDir + worldUp * Random.Range(-0.14f, 0.14f) + worldSide * Random.Range(-0.14f, 0.14f)).normalized;
-                        float speed = Random.Range(3.8f, 7.6f) * (sav ? 1.22f : 1.0f);
+                        bool wakeEmber = isDashing && (k & 1) == 0;
+                        Vector3 spread = wakeEmber
+                            ? (worldDir * 0.45f + Random.insideUnitSphere * 0.75f).normalized
+                            : (worldDir + worldUp * Random.Range(-0.14f, 0.14f) + worldSide * Random.Range(-0.14f, 0.14f)).normalized;
+                        float speed = wakeEmber
+                            ? Random.Range(1.4f, 3.8f) * (sav ? 1.18f : 1.0f)
+                            : Random.Range(3.8f, 7.6f) * (sav ? 1.22f : 1.0f);
                         float roll = Random.value;
-                        ep.position = mouthW + worldDir * Random.Range(0.01f, 0.05f);
-                        ep.velocity = spread * speed;
-                        ep.startLifetime = Random.Range(0.11f, 0.22f) * (sav ? 1.15f : 1.0f);
-                        ep.startSize = Random.Range(0.042f, 0.088f) * (sav ? 1.18f : 1.0f);
+                        ep.position = mouthW + worldDir * Random.Range(0.01f, wakeEmber ? 0.16f : 0.05f);
+                        ep.velocity = spread * speed + (wakeEmber ? Vector3.up * Random.Range(0.3f, 1.1f) : Vector3.zero);
+                        ep.startLifetime = (wakeEmber ? Random.Range(0.28f, 0.48f) : Random.Range(0.11f, 0.22f)) * (sav ? 1.15f : 1.0f);
+                        ep.startSize = (wakeEmber ? Random.Range(0.055f, 0.115f) : Random.Range(0.042f, 0.088f)) * (sav ? 1.18f : 1.0f);
                         ep.startColor = roll < 0.35f ? cHot : (roll < 0.78f ? cMid : cDeep);
                         rig.ExhaustPs.Emit(ep, 1);
                     }

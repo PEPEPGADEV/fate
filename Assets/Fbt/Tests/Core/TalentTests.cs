@@ -383,6 +383,28 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.GungnirMastery));
         }
 
+        [Test]
+        public void LeiHengTree_AllowsUnrestrictedYellows_AndEnforcesSingleRedExclusion()
+        {
+            var tree = TalentCatalog.LeiHengTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.LeiHeng));
+            Assert.AreEqual(TalentCatalog.TotalCount, tree.Length);
+
+            var sim = new Simulation();
+            var lh = sim.Spawn(0, Vector2.Zero, 2200f, 315f, Loadouts.LeiHeng);
+            Assert.IsTrue(sim.AddTalentCurrency(lh, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(lh, TalentTier.Red, 2));
+
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStarsBlade));
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.WingedTiger));
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.UnrelentingHunt));
+
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.LeiHengRed));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.LeiHeng, lh.TalentMask, LeiHengTalents.TiantuiStar));
+            Assert.IsFalse(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStar));
+        }
+
         [TestCase(Loadouts.Ikki)]
         public void UnlockTalent_EnforcesPerWingYellowAndSingleRedMutualExclusion(string loadout)
         {

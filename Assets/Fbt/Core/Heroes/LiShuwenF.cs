@@ -58,6 +58,7 @@ namespace Fbt.Core
         public Vector2 TornadoOrigin { get; private set; }
         public Vector2 TornadoDir { get; private set; }
         long procTick = -1;
+        int counterTargetId = -1;
         bool blinkGranted;
 
         public const string Name = "li_shuwen_f";
@@ -120,6 +121,10 @@ namespace Fbt.Core
             LiShuwenTalents.HasGrandmasterFlow(caster) && Stage == LiShuwenFStage.None;
         internal override bool BlocksActions(Unit caster) => Stage != LiShuwenFStage.None;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
+        internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
+            procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
+        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
+            Stage == LiShuwenFStage.Stance && owner.IsAlive && source != null && source.Team != owner.Team;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -164,6 +169,7 @@ namespace Fbt.Core
             TargetId = attacker.Id;
             StrikeDir = faceDir;
             procTick = sim.Tick;
+            counterTargetId = attacker.Id;
             blinkGranted = false;
             ProcSeq++;
             return true;
@@ -220,7 +226,7 @@ namespace Fbt.Core
 
             Simulation.Face(caster, dir, instant: true);
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
             {
                 StopSequence(sim);
@@ -400,6 +406,7 @@ namespace Fbt.Core
             FrozenTargetId = -1;
             StrikeDir = default;
             procTick = -1;
+            counterTargetId = -1;
             StanceSeq = 0;
             ProcSeq = 0;
             StrikeSeq = 0;

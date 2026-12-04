@@ -293,14 +293,8 @@ namespace Fbt.View
             {
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
-                AbilityVisual.VespaImpactBurstEffect,
-                AbilityVisual.VespaCracksEffect,
-                AbilityVisual.VespaCircularSlashMdx,
-                AbilityVisual.VespaLinearSlashMdx,
-                AbilityVisual.VespaTremorBurstMdx,
-                AbilityVisual.VespaFSlashMdx,
-                AbilityVisual.VespaFStrikeMdx,
                 AbilityVisual.VespaBloodBurstEffect,
+                AbilityVisual.LeiHengCigarExhaleEffect,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };

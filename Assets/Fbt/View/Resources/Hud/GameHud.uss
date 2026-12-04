@@ -302,7 +302,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 /* =========================================================================
    OPPOSING VERSUS WINGS + PROTRUDING ROUND SHIELD (#duel-header)
    ========================================================================= */
-.duel-header { position: absolute; left: 50%; top: 0; translate: -50% 0; flex-direction: column; align-items: center; overflow: visible; }
+.duel-header { position: absolute; left: 0; right: 0; top: 0; flex-direction: column; align-items: center; overflow: visible; }
 .duel-frame { flex-direction: row; align-items: flex-start; padding: 4px 28px 14px 28px; min-height: 78px; overflow: visible; }
 .team-info { min-width: 48px; margin-top: 8px; flex-direction: column; align-items: center; justify-content: center; }
 .team-swatch { display: none; }
@@ -366,14 +366,14 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 
 .round-zone-bar {
     display: none; flex-direction: row; align-items: center; justify-content: center;
-    margin-top: 10px; padding: 3px 16px; border-radius: var(--radius-btn);
+    margin-top: 10px; padding: 4px 16px; border-radius: var(--radius-btn);
     background-color: rgba(9, 12, 20, 0.90); border-width: 1px; border-color: var(--border-gold);
 }
 .round-zone-bar.contested { border-color: var(--border-bright); }
-.zone-side { font-size: 11px; -unity-font-style: bold; letter-spacing: 0.4px; }
+.zone-side { padding: 0; margin: 0; font-size: 11px; -unity-font-style: bold; letter-spacing: 0.4px; }
 .zone-ally { color: rgb(166, 212, 255); }
 .zone-enemy { color: rgb(255, 146, 142); }
-.zone-divider { font-size: 10px; color: var(--text-accent); margin-left: 8px; margin-right: 8px; }
+.zone-divider { padding: 0; margin: 0 8px; font-size: 10px; color: var(--text-accent); }
 
 /* Top-Right Clean Session Strip */
 .session { position: absolute; right: 16px; top: 12px; align-items: flex-end; }
@@ -393,7 +393,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .controls-corner { display: none; margin-top: 6px; padding: 8px 11px; background-color: rgba(8, 11, 19, 0.80); border-width: 1px; border-color: var(--border-dim); border-radius: var(--radius-card); align-items: flex-end; }
 .controls-line { font-size: 11px; color: var(--text-muted); margin-bottom: 2px; text-shadow: 0 1px 2px black; }
 
-.speed-badge { display: none; position: absolute; top: 108px; left: 50%; translate: -50% 0; padding: 4px 14px; background-color: rgba(54, 42, 14, 0.94); border-width: 1px; border-color: var(--border-bright); border-radius: var(--radius-btn); color: var(--text-accent-bright); font-size: 11px; -unity-font-style: bold; letter-spacing: 1.2px; }
+.speed-badge { display: none; margin: 10px 0 0 0; padding: 4px 14px; background-color: rgba(54, 42, 14, 0.94); border-width: 1px; border-color: var(--border-bright); border-radius: var(--radius-btn); color: var(--text-accent-bright); font-size: 11px; -unity-font-style: bold; letter-spacing: 1.2px; -unity-text-align: middle-center; }
 .round-countdown { display: none; position: absolute; top: 148px; left: 50%; translate: -50% 0; padding: 8px 22px; background-color: rgba(72, 18, 24, 0.94); border-width: 1.5px; border-color: rgb(250, 92, 98); border-radius: var(--radius-card); color: rgb(255, 224, 218); font-size: 18px; -unity-font-style: bold; letter-spacing: 1.5px; text-shadow: 0 2px 4px black; }
 
 /* =========================================================================
@@ -475,7 +475,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .cast-toast { display: none; margin-bottom: 6px; padding: 4px 14px; background-color: rgba(68, 18, 24, 0.95); border-width: 1px; border-color: rgb(238, 72, 82); border-radius: var(--radius-btn); color: rgb(255, 218, 214); font-size: 12px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }
 
 /* Buffs Row */
-.buff-bar { flex-direction: row; justify-content: center; align-items: flex-end; min-height: 0; margin-bottom: 8px; }
+.buff-bar { flex-direction: row; justify-content: center; align-items: flex-end; min-height: 0; margin-bottom: 13px; }
 .buff-item { width: 38px; height: 38px; margin-left: 3px; margin-right: 3px; background-color: var(--bg-slot); border-width: 1.5px; border-color: var(--border-gold); border-radius: var(--radius-slot); overflow: visible; }
 .buff-item.kind-shield { border-color: rgb(118, 198, 255); }
 .buff-item.kind-parry { border-color: rgb(250, 210, 96); }
@@ -488,7 +488,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .buff-badge { display: none; position: absolute; right: -3px; top: -3px; padding: 0 4px; height: 14px; background-color: rgb(12, 15, 24); border-width: 1px; border-color: var(--border-bright); border-radius: 3px; font-size: 9px; -unity-font-style: bold; color: var(--text-accent-bright); -unity-text-align: middle-center; }
 
 /* Sculptural Hero Deck */
-.deck { flex-direction: row; align-items: stretch; padding: 10px 14px 10px 12px; overflow: visible; }
+.deck { flex-direction: row; align-items: stretch; padding: 14px 14px 10px 12px; overflow: visible; }
 .deck.minimal-hud { padding: 0; }
 .deck.unavailable .ability-image { opacity: 0.72; }
 .deck.dead .portrait { -unity-background-image-tint-color: rgb(104, 108, 120); }
@@ -607,8 +607,8 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .keycap.scrambled { background-color: rgba(94, 18, 32, 0.96); color: rgb(255, 204, 134); border-color: rgb(248, 96, 110); }
 .ability.passive .keycap { display: none; }
 
-.slot-counter { display: none; position: absolute; right: -2px; top: -4px; padding: 0 4px; height: 14px; background-color: rgb(9, 12, 20); border-width: 1px; border-color: rgba(169, 214, 255, 0.72); border-radius: 2px; color: rgb(184, 222, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
-.slot-charge-cd { display: none; position: absolute; left: -2px; top: -4px; min-width: 16px; height: 14px; padding: 0 3px; background-color: rgb(9, 12, 20); border-width: 1px; border-color: rgba(108, 202, 255, 0.80); border-radius: 2px; color: rgb(152, 220, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.slot-counter { display: none; position: absolute; right: -2px; top: -13px; padding: 0 3px; height: 13px; background-color: rgb(9, 12, 20); border-width: 1px; border-color: rgba(169, 214, 255, 0.72); border-radius: 2px; color: rgb(184, 222, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.slot-charge-cd { display: none; position: absolute; left: -2px; top: -13px; min-width: 16px; height: 13px; padding: 0 3px; background-color: rgb(9, 12, 20); border-width: 1px; border-color: rgba(108, 202, 255, 0.80); border-radius: 2px; color: rgb(152, 220, 255); font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; }
 .slot-queue { display: none; position: absolute; left: 2px; top: 2px; padding: 0 4px; height: 13px; background-color: rgba(54, 42, 14, 0.96); border-width: 1px; border-color: rgb(246, 202, 92); border-radius: 2px; color: rgb(255, 232, 156); font-size: 8px; -unity-font-style: bold; -unity-text-align: middle-center; }
 .alt-pip { width: 34px; height: 2px; margin-top: 8px; border-radius: 1px; background-color: rgba(0, 0, 0, 0); }
 .alt-pip.alt-ready { background-color: rgb(96, 228, 116); }
@@ -813,9 +813,10 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 
 /* Structured Anchored Tooltip */
 .ability-tooltip { display: none; position: absolute; width: 368px; padding: 14px 16px; }
-.tooltip-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.tooltip-title { font-size: 16px; color: var(--text-accent-bright); flex-shrink: 1; letter-spacing: 0.4px; }
-.tooltip-badges { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; }
+.tooltip-header { flex-direction: row; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+.tooltip-title { font-size: 16px; color: var(--text-accent-bright); flex-shrink: 1; min-width: 0; white-space: normal; letter-spacing: 0.4px; }
+#hud-root.theme-chaldea .tooltip-title { font-size: 14px; }
+.tooltip-badges { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; margin-top: 2px; }
 .tooltip-lvl { display: none; padding: 2px 7px; border-radius: 2px; border-width: 1px; font-size: 10px; -unity-font-style: bold; letter-spacing: 0.6px; margin-right: 5px; background-color: rgb(10, 12, 18); }
 .tooltip-lvl.lvl-1 { border-color: rgb(79, 163, 255); color: rgb(174, 216, 255); }
 .tooltip-lvl.lvl-2 { border-color: rgb(69, 214, 255); color: rgb(164, 240, 255); }
@@ -1374,6 +1375,9 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .world-bleed { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(232, 72, 68); background-color: rgba(58, 14, 18, 0.95); }
 .world-bleed-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
 .world-bleed-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(255, 192, 192); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
+.world-burn { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(255, 134, 46); background-color: rgba(64, 24, 8, 0.95); }
+.world-burn-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
+.world-burn-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(255, 210, 146); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
 
 .world-bar-header { flex-direction: row; justify-content: space-between; align-items: flex-end; margin-bottom: 2px; padding-left: 1px; padding-right: 1px; }
 .unit-bar-name {
@@ -1999,8 +2003,13 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .talent-detail-status.status-error { background-color: rgb(62, 20, 24); border-color: rgb(232, 64, 75); color: rgb(255, 184, 180); }
 .talent-detail-req { font-size: 10px; -unity-font-style: bold; color: rgb(169, 212, 255); margin-bottom: 3px; padding: 0; flex-shrink: 0; }
 .talent-detail-req.req-missing { color: rgb(255, 176, 168); }
-.talent-detail-scroll { flex-grow: 1; min-height: 0; }
-.talent-detail-desc { font-size: 11px; color: rgb(214, 220, 232); white-space: normal; padding: 0; margin: 0; }
+.talent-detail-scroll { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.talent-detail-scroll .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 6px; }
+.talent-detail-scroll .unity-scroller__low-button, .talent-detail-scroll .unity-scroller__high-button { display: none; }
+.talent-detail-scroll .unity-scroller__slider { min-width: 0; margin: 0; }
+.talent-detail-scroll .unity-scroller__slider .unity-base-slider__tracker { width: 5px; background-color: var(--bg-deep); border-width: 0; }
+.talent-detail-scroll .unity-scroller__slider .unity-base-slider__dragger { width: 6px; background-color: var(--border-gold); border-width: 0; border-radius: 3px; }
+.talent-detail-desc { font-size: 11px; color: rgb(214, 220, 232); white-space: normal; flex-shrink: 0; padding: 0 4px 4px 0; margin: 0; }
 
 /* Stylized Fallback Crests for WIP Portraits & Skill Sockets */
 .portrait-fallback { position: absolute; left: 6px; right: 6px; top: 6px; bottom: 20px; align-items: center; justify-content: center; }

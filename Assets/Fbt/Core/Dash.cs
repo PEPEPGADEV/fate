@@ -26,6 +26,8 @@ namespace Fbt.Core
         public float CollisionRadius;
         /// <summary>Combat LVL against defenses and other attacks; 0 ignores both.</summary>
         public int Level;
+        /// <summary>Difference between unclamped combat level and clamped <see cref="Level"/> (prevents double-clamping with matchup bonuses like Prey).</summary>
+        public sbyte LevelClampDelta;
         /// <summary>The first hit ends the dash at the contact point ("stop_on_hit").</summary>
         public bool StopOnHit;
         public bool NoUnitHits, KeepFacing;

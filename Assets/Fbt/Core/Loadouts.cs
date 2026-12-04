@@ -67,8 +67,8 @@ namespace Fbt.Core
         static readonly int[] VespaSlots = { 0, 2, 3, 5, 8, 6, 10, 9 };
         // Q(0), W(1), E(2), D(5), F(4), R(3), T(8), G(7); hidden Q recast at 6.
         static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, 8, 7 };
-        // Q(0), W(2), E(5), D(4), F(7), R(6), T(8), G(9); hidden recasts at 1 (Q2) and 3 (W2).
-        static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 8, 9 };
+        // Q(0), W(2), E(5), D(4), F(7), R(6), T(9), G(8); hidden recasts at 1 (Q2) and 3 (W2).
+        static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
 
@@ -195,15 +195,15 @@ namespace Fbt.Core
                     lhq.Recast.Primary = lhq;
                     lhq.Recast.CastFrom = lhq;
                     var lhw = unit.AddAbility(LeiHengW.FromData());
-                    lhw.Evade = unit.AddAbility(LeiHengWEvade.FromData());
-                    lhw.Evade.Primary = lhw;
-                    lhw.Evade.CastFrom = lhw;
+                    lhw.Recast = unit.AddAbility(LeiHengWRecast.FromData());
+                    lhw.Recast.Primary = lhw;
+                    lhw.Recast.CastFrom = lhw;
                     unit.AddAbility(LeiHengD.FromData());
                     unit.AddAbility(LeiHengE.FromData());
                     unit.AddAbility(LeiHengR.FromData());
                     unit.AddAbility(LeiHengF.FromData());
-                    unit.AddAbility(LeiHengBlastVault.FromData());
                     unit.AddAbility(LeiHengCombo.FromData());
+                    unit.AddAbility(LeiHengT.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

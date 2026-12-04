@@ -147,7 +147,7 @@ namespace Fbt.Core
 
                     var strikeDir = dist > 1e-4f ? offset / dist : dir;
                     var def = sim.ResolveDefense(u, hwandoLevel, strikeDir, caster.Position, canParry: false, out _, seen,
-                        blockedDamage: sim.EstimateHitDamage(caster, u, meleeDamage, magical: true));
+                        blockedDamage: sim.EstimateHitDamage(caster, u, meleeDamage, magical: true), attacker: caster);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                     float dealt = sim.ApplyMagicalDamage(caster, u, meleeDamage);
@@ -208,7 +208,7 @@ namespace Fbt.Core
 
                 var strikeDir = dist > 1e-4f ? offset / dist : dir;
                 var def = sim.ResolveDefense(u, level, strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true));
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = sim.ApplyMagicalDamage(caster, u, damage);

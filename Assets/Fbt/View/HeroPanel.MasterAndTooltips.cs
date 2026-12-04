@@ -16,8 +16,14 @@ namespace Fbt.View
             return true;
         }
 
+        bool HasHoveredTooltip =>
+            hoveredSlot != null || hoveredMasterSlot != null || hoveredBuff != null
+            || hoveredItemSlot >= 0 || hoveredGrailBoon > 0 || hoveredRelicOffer
+            || hoveredShopItem != ItemId.None;
+
         public void HideTooltip()
         {
+            bool owned = HasHoveredTooltip;
             hoveredSlot = null;
             hoveredMasterSlot = null;
             hoveredBuff = null;
@@ -26,7 +32,7 @@ namespace Fbt.View
             hoveredRelicOffer = false;
             hoveredShopItem = ItemId.None;
             hoveredShopAnchor = null;
-            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
+            if (owned && tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
         public void NotifySlotRejected(int slotIndex, string reason)
@@ -573,7 +579,8 @@ namespace Fbt.View
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
             tooltipTitle.text = ItemVisual.TitleOf(itemId);
-            tooltipKey.text = $"{ItemCatalog.Cost(itemId):N0} з.";
+            int shownCost = ItemCatalog.IsBaseShopItem(itemId) ? world.GetBaseShopItemCost(hero, itemId) : ItemCatalog.Cost(itemId);
+            tooltipKey.text = $"{shownCost:N0} з.";
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
             tooltipMeta.style.display = DisplayStyle.Flex;
             tooltipType.text = ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы" : "Чёрный рынок";
@@ -595,7 +602,7 @@ namespace Fbt.View
             if (hero == null || world == null) return;
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             tooltipTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
-            tooltipKey.text = $"{ItemCatalog.RelicCost:N0} з.";
+            tooltipKey.text = $"{world.GetHeroRelicCost(hero):N0} з.";
             ApplyLvlBadge(0);
             tooltipMeta.style.display = DisplayStyle.None;
             tooltipBody.text = relicId != ItemId.None
@@ -655,6 +662,7 @@ namespace Fbt.View
             float left = Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f));
             float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 8f;
 
+            tooltip.style.top = StyleKeyword.Auto;
             tooltip.style.left = left;
             tooltip.style.bottom = Mathf.Max(140f, bottomFromRoot);
         }

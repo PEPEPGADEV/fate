@@ -1,0 +1,175 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:vpcf66:version{dd571be4-586e-4f41-8b2d-5bbc969e1c53} -->
+{
+	_class = "CParticleSystemDefinition"
+	m_bShouldHitboxesFallbackToRenderBounds = false
+	m_nBehaviorVersion = 12
+	m_nMaxParticles = 44
+	m_Emitters =
+	[
+		{
+			_class = "C_OP_InstantaneousEmitter"
+			m_nParticlesToEmit = 5.0
+		},
+		{
+			_class = "C_OP_ContinuousEmitter"
+			m_flEmitRate = 40.0
+			m_flEmissionDuration = 0.62
+		},
+	]
+	m_Initializers =
+	[
+		{
+			_class = "C_INIT_CreateWithinSphereTransform"
+			m_fRadiusMin = 0.4
+			m_fRadiusMax = 1.8
+			m_TransformInput =
+			{
+				m_nType = "PT_TYPE_CONTROL_POINT"
+				m_nControlPoint = 0
+			}
+		},
+		{
+			_class = "C_INIT_VelocityRandom"
+			m_nControlPointNumber = 0
+			m_LocalCoordinateSystemSpeedMin = [ 105.0, -14.0, 2.0 ]
+			m_LocalCoordinateSystemSpeedMax = [ 178.0, 14.0, 18.0 ]
+		},
+		{
+			_class = "C_INIT_InitialVelocityNoise"
+			m_vecOutputMin = [ -10.0, -22.0, -6.0 ]
+			m_vecOutputMax = [ 24.0, 22.0, 16.0 ]
+			m_flNoiseScaleLoc = 0.08
+			m_TransformInput =
+			{
+				m_nType = "PT_TYPE_CONTROL_POINT"
+				m_nControlPoint = 0
+				m_bUseOrientation = true
+			}
+		},
+		{
+			_class = "C_INIT_InitFloat"
+			m_InputValue =
+			{
+				m_nType = "PF_TYPE_RANDOM_UNIFORM"
+				m_flRandomMin = 1.20
+				m_flRandomMax = 1.90
+				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+			}
+			m_nOutputField = 1
+		},
+		{
+			_class = "C_INIT_InitFloat"
+			m_InputValue =
+			{
+				m_nType = "PF_TYPE_RANDOM_UNIFORM"
+				m_flRandomMin = 9.0
+				m_flRandomMax = 14.5
+				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+			}
+			m_nOutputField = 3
+		},
+		{
+			_class = "C_INIT_InitFloat"
+			m_InputValue =
+			{
+				m_nType = "PF_TYPE_RANDOM_UNIFORM"
+				m_flRandomMin = 0.30
+				m_flRandomMax = 0.48
+				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+			}
+			m_nOutputField = 7
+		},
+		{
+			_class = "C_INIT_InitFloat"
+			m_InputValue =
+			{
+				m_nType = "PF_TYPE_RANDOM_UNIFORM"
+				m_flRandomMin = 0.0
+				m_flRandomMax = 360.0
+				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+			}
+			m_nOutputField = 4
+		},
+		{
+			_class = "C_INIT_InitFloat"
+			m_InputValue =
+			{
+				m_nType = "PF_TYPE_RANDOM_UNIFORM"
+				m_flRandomMin = 24.0
+				m_flRandomMax = 55.0
+				m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+				m_bHasRandomSignFlip = true
+			}
+			m_nOutputField = 5
+		},
+		{
+			_class = "C_INIT_RandomSequence"
+			m_nSequenceMax = 5
+		},
+		{
+			_class = "C_INIT_RandomColor"
+			m_ColorMin = [ 222, 224, 230 ]
+			m_ColorMax = [ 246, 244, 240 ]
+		},
+	]
+	m_Operators =
+	[
+		{
+			_class = "C_OP_Decay"
+		},
+		{
+			_class = "C_OP_BasicMovement"
+			m_fDrag = 0.052
+			m_Gravity = [ 0.0, 0.0, 18.0 ]
+		},
+		{
+			_class = "C_OP_VectorNoise"
+			m_nFieldOutput = 0
+			m_vecOutputMin = [ -14.0, -14.0, -4.0 ]
+			m_vecOutputMax = [ 14.0, 14.0, 12.0 ]
+			m_fl4NoiseScale = 0.015
+			m_flNoiseAnimationTimeScale = 0.45
+			m_bAdditive = true
+		},
+		{
+			_class = "C_OP_SpinUpdate"
+		},
+		{
+			_class = "C_OP_InterpolateRadius"
+			m_flStartTime = 0.0
+			m_flEndTime = 1.0
+			m_flStartScale = 0.30
+			m_flEndScale = 2.35
+			m_flBias = 0.72
+		},
+		{
+			_class = "C_OP_FadeInSimple"
+			m_flFadeInTime = 0.10
+		},
+		{
+			_class = "C_OP_FadeOutSimple"
+			m_flFadeOutTime = 0.62
+		},
+		{
+			_class = "C_OP_ColorInterpolate"
+			m_ColorFade = [ 156, 162, 174 ]
+			m_flFadeStartTime = 0.22
+			m_flFadeEndTime = 1.0
+		},
+	]
+	m_Renderers =
+	[
+		{
+			_class = "C_OP_RenderSprites"
+			m_vecTexturesInput =
+			[
+				{
+					m_hTexture = resource:"materials/particle/smoke1/smoke1.vtex"
+				},
+			]
+			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ALPHA"
+			m_bSaturateColorPreAlphaBlend = false
+			m_nFeatheringMode = "PARTICLE_DEPTH_FEATHERING_ON_OPTIONAL"
+		},
+	]
+}

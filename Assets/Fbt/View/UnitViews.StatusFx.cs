@@ -6,6 +6,11 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        partial interface IUnitLoadoutView
+        {
+            bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
+        }
+
         const float HitFlashDuration = 0.12f;
         const float StealthAlpha = 0.45f;
         static readonly Color StealthTint = new Color(0.74f, 0.86f, 1.0f, 1f);
@@ -226,7 +231,12 @@ namespace Fbt.View
             Color baseRim = Color.clear;
             float baseRimPower = 2.0f;
 
-            if (unit.IsComboProtected || unit.IsProtected || unit.IsAntiStunned)
+            if (unit.IsComboProtected && e.LoadoutView != null
+                && e.LoadoutView.TryGetComboProtectedStyle(unit, out baseFill, out baseRim, out baseRimPower))
+            {
+                hasBase = true;
+            }
+            else if (unit.IsComboProtected || unit.IsProtected || unit.IsAntiStunned)
             {
                 hasBase = true;
                 baseFill = new Color(1f, 0.86f, 0.35f, 0.14f);
@@ -477,9 +487,8 @@ namespace Fbt.View
             e.KnockbackTrailTimer = -1f;
             e.OrderFlashElapsed = -1f;
             e.HasRingColor = false;
-            e.ActionRemaining = 0f;
+            ClearActionClip(e);
             e.ActionBaseRate = 1f;
-            e.PlayOutRate = -1f;
             e.DeathElapsed = -1f;
             if (dropTimed)
             {
@@ -501,8 +510,7 @@ namespace Fbt.View
             if (client != null && client == boundClient && boundUnitId >= 0) { SwitchControlledHero(client); return; }
             boundClient = client;
             boundUnitId = client?.OwnUnitId ?? -1;
-            HoverOutlineRenderFeature.ClearStatusEntries();
-            HoverOutlineRenderFeature.ClearTranslucentEntries();
+            ClearWorldAndOverlayFx();
             VfxPlayer.ClearBoundEffects();
             smoothing.Clear();
             FollowCamera.ClearShake();
@@ -588,8 +596,10 @@ namespace Fbt.View
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa) VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
+                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng)
+                    VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
+                if (loadout == Loadouts.LeiHeng) PrewarmLeiHengAudio();
             }
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
             var audioGo = new GameObject("Audio");
@@ -721,13 +731,13 @@ namespace Fbt.View
             e.DeathElapsed = -1f;
             if (worldPaused) return;
             if (vanishFading)
-                Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation), unit.TimeScale, unit.TimeScale, instant: revived);
+                Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation, e.LoadoutView), unit.TimeScale, unit.TimeScale, instant: revived);
             else if (!acting && !parkedMaster && !despawnedCompanion && !stopHiddenIdle && unit.Kind != UnitKind.Ward)
             {
                 float walkMult = 1f;
                 string clip = unit.Dash != null ? "spell_one"
-                    : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(unit, e.Animation, out walkMult)
-                    : ResolveIdleClip(drawnWorld, unit, e.Animation);
+                    : !unit.IsStunned && unitSpeed > RunThreshold ? ResolveWalkClip(drawnWorld, unit, e.Animation, out walkMult, e.LoadoutView)
+                    : ResolveIdleClip(drawnWorld, unit, e.Animation, e.LoadoutView);
                 Play(e, clip, unit.TimeScale * walkMult, unit.TimeScale, instant: revived);
             }
             else if ((parkedMaster || despawnedCompanion || (!acting && stopHiddenIdle)) && e.Clip != null)
@@ -766,7 +776,7 @@ namespace Fbt.View
             string resolved = ResolveClip(e.Animation, clip);
             if (resolved == null) return;
             clip = resolved;
-            if (e.Clip != clip)
+            if (e.Clip != clip || !e.Animation.IsPlaying(clip))
             {
                 float fade = instant ? 0f : ViewClock.ScaledCrossFade(Fade(e), unitTimeScale);
                 e.Clip = clip;

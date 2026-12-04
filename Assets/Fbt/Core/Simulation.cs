@@ -157,16 +157,6 @@ namespace Fbt.Core
         bool wtf;
         public IReadOnlyList<Unit> Units => units;
 
-        public static int BoostCombatLevel(Unit caster, int level) =>
-            level >= 1 && level <= 5 && caster != null && caster.CombatLevelBonus != 0
-                ? Math.Clamp(level + caster.CombatLevelBonus, 1, 5)
-                : level;
-
-        public static int BoostDefenseLevel(Unit caster, int level) =>
-            level >= 1 && level <= 5 && caster != null && caster.DefenseLevelBonus != 0
-                ? Math.Clamp(level + caster.DefenseLevelBonus, 1, 5)
-                : level;
-
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
         {
             var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout);
@@ -627,22 +617,17 @@ namespace Fbt.Core
 
         internal static bool IgnoresActiveStun(Unit unit)
         {
-            if (unit == null) return false;
-            for (int i = 0; i < unit.modifiers.Count; i++)
-            {
-                var m = unit.modifiers[i];
-                if (m.Stuns && !m.CanDispel(strong: false, buffs: false, debuffs: true))
-                    return false;
-            }
+            if (unit == null || HasUndispellableStun(unit)) return false;
             if (unit.Casting != null && unit.Casting.IgnoresStunDuringCast(unit))
                 return true;
             if (unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.abilities.Count
                 && unit.abilities[unit.Dash.AbilityIndex].IgnoresStunDuringDash(unit, unit.Dash))
                 return true;
+            for (int i = 0; i < unit.abilities.Count; i++) if (unit.abilities[i].IgnoresStunDuringActive(unit)) return true;
             return false;
         }
 
-        internal static bool IsEffectivelyStunned(Unit unit) =>
+        public static bool IsEffectivelyStunned(Unit unit) =>
             unit != null && unit.IsStunned && !IgnoresActiveStun(unit);
 
         internal static bool CanAct(Unit unit) =>
@@ -741,6 +726,7 @@ namespace Fbt.Core
                 {
                     a.CooldownRemaining = 0f;
                     a.ResetSnapshotState();
+                    a.OnRoundReset(this, u);
                     if (a is IChargeAbility charged) charged.RefillCharges(u);
                 }
                 ResetOncePerRound(u);

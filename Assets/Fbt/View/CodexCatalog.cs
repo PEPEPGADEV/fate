@@ -455,47 +455,52 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Tremor Burst + казнь", CodexTagKind.Combo));
                     break;
                 case LeiHengD lhd:
-                    node.Tags.Add(new CodexTag($"До {lhd.EffectiveMaxAmmo(unit)} патронов в барабане", CodexTagKind.Neutral));
-                    node.Tags.Add(new CodexTag("Shin (心) при 100 Внутренней силы", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Чачиху: скорость → урон (снимается замедлением)", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"{lhd.EffectiveMaxAmmo(unit)} Tigermark Round · +{lhd.DashSpeedBonusPct:0}% скорость рывков", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("1 патрон → Burn · каждый удар умений → +1 Тремор", CodexTagKind.Synergy));
                     break;
                 case LeiHengQ lhq:
-                    node.Tags.Add(new CodexTag("Тратит 1 патрон: +дальность и Ожог", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Зарядка {lhq.MinChargeTime:0.#}–{lhq.CastTime:0.#} с · отмена любым скиллом", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Вблизи ≤ {lhq.CloseRange:0} u: серия из {lhq.CloseHitCount} ударов", CodexTagKind.Neutral));
                     if (lhq.Recast != null)
                     {
-                        var recast = CreateNode(lhq.Recast, unit, -1, "Q → Q", $"РЕКАСТ · поперечный взмах ({lhq.RecastWindow:0.#} с)", CodexLinkKind.Recast);
-                        recast.Tags.Add(new CodexTag("Отбрасывание + снижение МР с Savage", CodexTagKind.Synergy));
+                        var recast = CreateNode(lhq.Recast, unit, -1, "Q → Q", $"РЕКАСТ · 1 разрез ({lhq.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Останавливает рывок в текущей точке", CodexTagKind.Synergy));
                         node.Children.Add(recast);
                     }
                     break;
                 case LeiHengW lhw:
-                    node.Tags.Add(new CodexTag($"Щит {lhw.DefenseAngle:0}° · блок даёт +{lhw.BlockAmmoRefund} патрона", CodexTagKind.Synergy));
-                    if (lhw.Evade != null)
+                    node.Tags.Add(new CodexTag($"Зарядка {lhw.MinChargeTime:0.#}–{lhw.CastTime:0.#} с · отмена любым скиллом", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Вблизи ≤ {lhw.CloseRange:0} u: серия из {lhw.CloseHitCount} ударов", CodexTagKind.Neutral));
+                    if (lhw.Recast != null)
                     {
-                        var ev = CreateNode(lhw.Evade, unit, -1, "W → W", "РЕКАСТ · уклонение Крылатый Шаг", CodexLinkKind.Recast);
-                        ev.Tags.Add(new CodexTag("Защита от ненаправленных AoE", CodexTagKind.Synergy));
-                        node.Children.Add(ev);
+                        var recast = CreateNode(lhw.Recast, unit, -1, "W → W", $"РЕКАСТ · 2 разреза ({lhw.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Останавливает рывок в текущей точке", CodexTagKind.Synergy));
+                        node.Children.Add(recast);
                     }
                     break;
-                case LeiHengE:
-                    node.Tags.Add(new CodexTag("До 3 патронов · доводка в стойке", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("3-й удар LVL 2 + Tremor - Scorch", CodexTagKind.Combo));
+                case LeiHengE lhe:
+                    node.Tags.Add(new CodexTag("3 шага-разреза · доводка в стойке", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"3-й удар LVL {lhe.EffectiveHit3Level(unit)} + Tremor Burst", CodexTagKind.Combo));
                     break;
-                case LeiHengR:
-                    node.Tags.Add(new CodexTag("Прыжок через препятствия + Tremor - Scorch", CodexTagKind.Synergy));
+                case LeiHengR lhr:
+                    node.Tags.Add(new CodexTag("Прыжок через здания · тратит все патроны", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Tremor Burst ({lhr.SlamRadius:0} u) + волна ({lhr.BlastOuterRadius:0} u)", CodexTagKind.Combo));
                     break;
-                case LeiHengF:
-                    node.Tags.Add(new CodexTag("Полный барабан Savage Tigermark", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Добыча: 35% чип-урона сквозь блок", CodexTagKind.Synergy));
+                case LeiHengF lhf:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("1× за раунд", CodexTagKind.OncePerRound));
+                    node.Tags.Add(new CodexTag($"Inner Strength: до {lhf.InnerStrengthMaxStacks}, сброс {lhf.InnerStrengthOutOfCombatTime:0.#} с вне боя", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Prey ({lhf.PreyDuration:0.#} с): +1 LVL при столкновении скиллов", CodexTagKind.Synergy));
                     break;
-                case LeiHengBlastVault:
-                    node.Tags.Add(new CodexTag("Талант: Реактивный отскок", CodexTagKind.Upgrade));
+                case LeiHengT lht:
+                    node.Tags.Add(new CodexTag("Талант: Winged Tiger", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Тратит 1 патрон · до {lht.MaxUsesBeforeReload}× до перезарядки · КД {lht.EffectiveCooldown(unit):0.#} с · отмена рывка Q/W", CodexTagKind.Synergy));
                     break;
-                case LeiHengCombo:
+                case LeiHengCombo lhg:
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
-                    node.Tags.Add(new CodexTag("1 кольцо Манг (望) + 6-монетный шквал", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"{lhg.PassCount + 1}-монетный шквал · 1 кольцо Манг (望) · Tremor - Scorch", CodexTagKind.Combo));
                     break;
             }
         }

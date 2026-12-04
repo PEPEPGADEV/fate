@@ -23,6 +23,83 @@ namespace Fbt.View
         static string PickLhFireSprite() => LhFireSprites[Random.Range(0, LhFireSprites.Length)];
         static string PickLhHitSprite() => LhHitSprites[Random.Range(0, LhHitSprites.Length)];
 
+        static Quaternion SafeLookRot(Vector3 dir)
+        {
+            Vector3 d = dir.sqrMagnitude > 1e-5f ? dir.normalized : Vector3.forward;
+            Vector3 up = Mathf.Abs(Vector3.Dot(d, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
+            return Quaternion.LookRotation(d, up);
+        }
+
+        void SpawnLhSpark(int clockUnitId, Vector3 pos, Vector3 vel, float duration, float drag, float gravity,
+            Vector3 startScale, Vector3 endScale, Color core, Color mid, Color edge, float intensity)
+        {
+            var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
+            sp.Kind = LeiHengElemKind.Spark;
+            sp.ClockUnitId = clockUnitId;
+            sp.Duration = duration;
+            sp.Position = pos;
+            sp.Velocity = vel;
+            sp.Drag = drag;
+            sp.Gravity = gravity;
+            sp.StartScale = startScale;
+            sp.EndScale = endScale;
+            sp.CoreColor = core;
+            sp.MidColor = mid;
+            sp.EdgeColor = edge;
+            sp.BaseIntensity = intensity;
+            sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+        }
+
+        void SpawnLhSmokePuff(int clockUnitId, Vector3 pos, Vector3 vel, float duration, float drag, float spinDeg,
+            float startSize, float endSize, Color core, Color mid, Color edge, float intensity, float alpha, bool altTex)
+        {
+            var sm = RentLeiHengElem(lhQuadMesh, lhSmokeAlphaMat);
+            sm.Kind = LeiHengElemKind.FireBillboard;
+            sm.ClockUnitId = clockUnitId;
+            sm.Billboard = true;
+            sm.Duration = duration;
+            sm.Position = pos;
+            sm.Velocity = vel;
+            sm.Drag = drag;
+            sm.SpinEuler = new Vector3(0f, 0f, spinDeg);
+            sm.StartScale = Vector3.one * startSize;
+            sm.EndScale = Vector3.one * endSize;
+            sm.CoreColor = core;
+            sm.MidColor = mid;
+            sm.EdgeColor = edge;
+            sm.BaseIntensity = intensity;
+            sm.BaseAlpha = alpha;
+            sm.MainTex = LoadLeiHengTex(altTex ? "Fx_T_Shape_Smoke1" : "Fx_T_Shape_Smoke_01_hw");
+            sm.NoiseTex = LoadLeiHengTex("fx_t_noise_20_hw");
+            sm.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
+        }
+
+        LeiHengWorldElem SpawnLhRing(Mesh mesh, Material mat, LeiHengElemKind kind, int clockUnitId, float duration,
+            Vector3 pos, Quaternion rot, Vector3 startScale, Vector3 endScale, Vector4 ringStart, Vector4 ringEnd,
+            Color core, Color mid, Color edge, float intensity, string noiseTex = "fx_t_noise_12", string dissTex = "fx_t_noise_15_hw")
+        {
+            var r = RentLeiHengElem(mesh, mat);
+            r.Kind = kind; r.ClockUnitId = clockUnitId; r.Duration = duration;
+            r.Position = pos; r.Rotation = rot; r.StartScale = startScale; r.EndScale = endScale;
+            r.RingStart = ringStart; r.RingEnd = ringEnd;
+            r.CoreColor = core; r.MidColor = mid; r.EdgeColor = edge; r.BaseIntensity = intensity;
+            r.NoiseTex = LoadLeiHengTex(noiseTex); r.DissolveTex = LoadLeiHengTex(dissTex);
+            return r;
+        }
+
+        LeiHengWorldElem SpawnLhSlashLayer(Mesh mesh, Material mat, int clockUnitId, float duration, Vector3 pos, Quaternion rot,
+            Vector3 startScale, Vector3 endScale, float yawRate, Color core, Color mid, Color edge, Color dark,
+            float intensity, float glyphIntensity, Texture2D shapeTex, Texture2D noiseTex, Texture2D dissTex, Texture2D glyphTex)
+        {
+            var el = RentLeiHengElem(mesh, mat);
+            el.Kind = LeiHengElemKind.SlashArc; el.ClockUnitId = clockUnitId; el.Duration = duration;
+            el.Position = pos; el.Rotation = rot; el.StartScale = startScale; el.EndScale = endScale;
+            el.YawSpeedDeg = yawRate; el.CoreColor = core; el.MidColor = mid; el.EdgeColor = edge; el.DarkColor = dark;
+            el.BaseIntensity = intensity; el.GlyphIntensity = glyphIntensity;
+            el.MainTex = shapeTex; el.NoiseTex = noiseTex; el.DissolveTex = dissTex; el.GlyphTex = glyphTex;
+            return el;
+        }
+
         /// <summary>
         /// Spawns a layered 3D Limbus-style slash crescent (Trail_Base / Trail_Spin):
         /// dark crimson soot + calligraphy backing paired with an HDR white-gold -> flame -> crimson razor arc + sparks.
@@ -45,10 +122,10 @@ namespace Fbt.View
             EnsureSharedLeiHengVfxAssets();
             GetLeiHengPalette(ammo, out var core, out var mid, out var edge, out var dark);
 
-            Mesh arcMesh = sweepDeg >= 300f ? lhSlash360Mesh : sweepDeg >= 185f ? lhSlash210Mesh : lhSlash160Mesh;
-            float leadYaw = yawOffsetDeg != 0f ? yawOffsetDeg : (sweepDeg < 300f ? (flipDir ? 10f : -10f) : 0f);
+            Mesh arcMesh = sweepDeg >= 185f ? lhSlash210Mesh : lhSlash160Mesh;
+            float leadYaw = yawOffsetDeg != 0f ? yawOffsetDeg : (flipDir ? 10f : -10f);
             Quaternion slashRot = orient * Quaternion.Euler(pitchDeg, 0f, rollDeg) * Quaternion.Euler(0f, leadYaw, 0f);
-            var shapeTex = LoadLeiHengTex(sweepDeg >= 300f ? "Fx_T_Shape_Slash_01_hw" : "Fx_T_Shape_Slash_16");
+            var shapeTex = LoadLeiHengTex("Fx_T_Shape_Slash_16");
             var noiseTex = LoadLeiHengTex("fx_t_noise_18");
             var dissTex = LoadLeiHengTex("fx_t_noise_15_hw");
             var glyphTex = withGlyphs && ammo != LeiHengAmmoKind.None
@@ -57,56 +134,21 @@ namespace Fbt.View
 
             float xSign = flipDir ? -1f : 1f;
             var startSc = new Vector3(radiusMeters * 0.90f * xSign, radiusMeters * 0.90f, radiusMeters * 0.90f);
-            var endSc   = new Vector3(radiusMeters * 1.12f * xSign, radiusMeters * 1.08f, radiusMeters * 1.12f);
-            float baseYawRate = sweepDeg >= 300f ? 85f : 55f;
-            float yawRate = flipDir ? -baseYawRate : baseYawRate;
+            var endSc = new Vector3(radiusMeters * 1.12f * xSign, radiusMeters * 1.08f, radiusMeters * 1.12f);
+            float yawRate = flipDir ? -55f : 55f;
 
-            // Layer 0: Dark crimson soot silhouette backing (critical contrast on bright Fuyuki streets!)
-            var darkArc = RentLeiHengElem(arcMesh, lhSlashDarkMat);
-            darkArc.Kind = LeiHengElemKind.SlashArc;
-            darkArc.ClockUnitId = clockUnitId;
-            darkArc.Duration = duration * 1.12f;
-            darkArc.Position = origin;
-            darkArc.Rotation = slashRot;
-            darkArc.StartScale = startSc * 1.03f;
-            darkArc.EndScale = endSc * 1.06f;
-            darkArc.YawSpeedDeg = yawRate * 0.85f;
-            darkArc.CoreColor = core;
-            darkArc.MidColor = mid;
-            darkArc.EdgeColor = edge;
-            darkArc.DarkColor = dark;
-            darkArc.BaseIntensity = 1f;
-            darkArc.GlyphIntensity = withGlyphs && ammo != LeiHengAmmoKind.None ? 0.9f : 0f;
-            darkArc.MainTex = shapeTex;
-            darkArc.NoiseTex = noiseTex;
-            darkArc.DissolveTex = dissTex;
-            darkArc.GlyphTex = glyphTex;
-            darkArc.IsDarkPass = true;
+            // Layer 0: Dark crimson soot silhouette backing (contrast on bright Fuyuki streets).
+            SpawnLhSlashLayer(arcMesh, lhSlashDarkMat, clockUnitId, duration * 1.12f, origin, slashRot,
+                startSc * 1.03f, endSc * 1.06f, yawRate * 0.85f, core, mid, edge, dark, 1f,
+                withGlyphs && ammo != LeiHengAmmoKind.None ? 0.9f : 0f, shapeTex, noiseTex, dissTex, glyphTex);
 
-            // Layer 1: Blazing additive HDR cutting crescent + subtle crimson-gold calligraphy glints
-            var glowArc = RentLeiHengElem(arcMesh, lhSlashAddMat);
-            glowArc.Kind = LeiHengElemKind.SlashArc;
-            glowArc.ClockUnitId = clockUnitId;
-            glowArc.Duration = duration;
-            glowArc.Position = origin + Vector3.up * 0.015f;
-            glowArc.Rotation = slashRot;
-            glowArc.StartScale = startSc;
-            glowArc.EndScale = endSc;
-            glowArc.YawSpeedDeg = yawRate;
-            glowArc.CoreColor = core;
-            glowArc.MidColor = mid;
-            glowArc.EdgeColor = edge;
-            glowArc.DarkColor = dark;
-            glowArc.BaseIntensity = intensity * (ammo == LeiHengAmmoKind.Savage ? 1.35f : ammo == LeiHengAmmoKind.Tigermark ? 1.18f : 0.92f);
-            glowArc.GlyphIntensity = withGlyphs
-                ? (ammo == LeiHengAmmoKind.Savage ? 0.65f : ammo == LeiHengAmmoKind.Tigermark ? 0.40f : 0f)
-                : 0f;
-            glowArc.MainTex = shapeTex;
-            glowArc.NoiseTex = noiseTex;
-            glowArc.DissolveTex = dissTex;
-            glowArc.GlyphTex = glyphTex;
+            // Layer 1: Blazing additive HDR cutting crescent + subtle crimson-gold calligraphy glints.
+            float glowIntensity = intensity * (ammo == LeiHengAmmoKind.Savage ? 1.35f : ammo == LeiHengAmmoKind.Tigermark ? 1.18f : 0.92f);
+            float glowGlyph = withGlyphs ? (ammo == LeiHengAmmoKind.Savage ? 0.65f : ammo == LeiHengAmmoKind.Tigermark ? 0.40f : 0f) : 0f;
+            SpawnLhSlashLayer(arcMesh, lhSlashAddMat, clockUnitId, duration, origin + Vector3.up * 0.015f, slashRot,
+                startSc, endSc, yawRate, core, mid, edge, dark, glowIntensity, glowGlyph, shapeTex, noiseTex, dissTex, glyphTex);
 
-            // Layer 2: Trailing hot embers radiating outward along the slash arc
+            // Layer 2: Trailing hot embers radiating outward along the slash arc.
             int sparkCount = ammo == LeiHengAmmoKind.Savage ? 10 : ammo == LeiHengAmmoKind.Tigermark ? 7 : 4;
             float halfRad = Mathf.Min(180f, sweepDeg * 0.5f) * Mathf.Deg2Rad;
             for (int i = 0; i < sparkCount; i++)
@@ -114,23 +156,12 @@ namespace Fbt.View
                 float ang = Mathf.Lerp(-halfRad, halfRad, (i + 0.5f) / sparkCount) + Random.Range(-0.14f, 0.14f);
                 Vector3 localDir = new Vector3(Mathf.Sin(ang) * xSign, Random.Range(-0.15f, 0.25f), Mathf.Cos(ang)).normalized;
                 Vector3 worldDir = slashRot * localDir;
-                Vector3 spawnPos = origin + worldDir * (radiusMeters * Random.Range(0.55f, 0.98f));
-
-                var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
-                sp.Kind = LeiHengElemKind.Spark;
-                sp.ClockUnitId = clockUnitId;
-                sp.Duration = Random.Range(0.22f, 0.42f);
-                sp.Position = spawnPos;
-                sp.Velocity = worldDir * Random.Range(3.2f, 7.2f) + Vector3.up * Random.Range(0.8f, 2.6f);
-                sp.Drag = 4.2f;
-                sp.Gravity = 3.5f;
-                sp.StartScale = new Vector3(0.06f, Random.Range(0.28f, 0.52f), 1f);
-                sp.EndScale = new Vector3(0.02f, 0.06f, 1f);
-                sp.CoreColor = core;
-                sp.MidColor = mid;
-                sp.EdgeColor = edge;
-                sp.BaseIntensity = 1.6f;
-                sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+                SpawnLhSpark(clockUnitId,
+                    origin + worldDir * (radiusMeters * Random.Range(0.55f, 0.98f)),
+                    worldDir * Random.Range(3.2f, 7.2f) + Vector3.up * Random.Range(0.8f, 2.6f),
+                    Random.Range(0.22f, 0.42f), 4.2f, 3.5f,
+                    new Vector3(0.06f, Random.Range(0.28f, 0.52f), 1f), new Vector3(0.02f, 0.06f, 1f),
+                    core, mid, edge, 1.6f);
             }
         }
 
@@ -138,13 +169,6 @@ namespace Fbt.View
         /// Authentic Limbus FX_Mon_Cp8_NH_GunBurstMain / SKL5_StartBurst propellant cannon discharge:
         /// 3D directional flame plume + dark soot cloud + expanding perpendicular crimson sonic shock-ring + molten sparks + flash light!
         /// </summary>
-        static Quaternion SafeLookRot(Vector3 dir)
-        {
-            Vector3 d = dir.sqrMagnitude > 1e-5f ? dir.normalized : Vector3.forward;
-            Vector3 up = Mathf.Abs(Vector3.Dot(d, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
-            return Quaternion.LookRotation(d, up);
-        }
-
         internal void SpawnLeiHengGunBurst(
             int clockUnitId,
             Vector3 origin,
@@ -158,7 +182,7 @@ namespace Fbt.View
             Quaternion look = SafeLookRot(dir);
             GetLeiHengPalette(ammo, out var core, out var mid, out var edge, out var dark);
 
-            // 1. Directional 3D propellant fire jet cone
+            // 1. Directional 3D propellant fire jet cone.
             var cone = RentLeiHengElem(lhConePlumeMesh, lhFireAddMat);
             cone.Kind = LeiHengElemKind.AlignedQuad;
             cone.ClockUnitId = clockUnitId;
@@ -178,7 +202,7 @@ namespace Fbt.View
             cone.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
             cone.NoiseParams = new Vector4(1.8f, 1.4f, -2.4f, 0.4f);
 
-            // 2. Blazing muzzle fireball billows (Fx_T_Shape_Fire_01_2x2_*)
+            // 2. Blazing muzzle fireball billows.
             int firePuffs = heavy ? 4 : 2;
             for (int i = 0; i < firePuffs; i++)
             {
@@ -203,83 +227,52 @@ namespace Fbt.View
                 fb.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
             }
 
-            // 3. Expanding perpendicular crimson sonic shock-ring (signature GunBurstMain_2 vertical ring!)
+            // 3. Expanding perpendicular crimson sonic shock-ring.
             int ringCount = heavy ? 2 : 1;
+            Color ringCore = ammo == LeiHengAmmoKind.Savage ? new Color(4.2f, 0.75f, 1.15f, 1f) : core;
             for (int r = 0; r < ringCount; r++)
             {
                 float rSize = (heavy ? 2.25f : 1.55f) * scale * (1f + r * 0.22f);
                 for (int pass = 0; pass < 2; pass++)
                 {
-                    var ring = RentLeiHengElem(lhQuadMesh, pass == 0 ? lhRingAlphaMat : lhRingAddMat);
-                    ring.Kind = LeiHengElemKind.SonicRing;
-                    ring.ClockUnitId = clockUnitId;
-                    ring.Duration = (heavy ? 0.42f : 0.32f) + r * 0.08f;
-                    ring.Position = origin + dir * ((0.35f + r * 0.42f) * scale);
+                    var ring = SpawnLhRing(lhQuadMesh, pass == 0 ? lhRingAlphaMat : lhRingAddMat, LeiHengElemKind.SonicRing,
+                        clockUnitId, (heavy ? 0.42f : 0.32f) + r * 0.08f, origin + dir * ((0.35f + r * 0.42f) * scale),
+                        look, Vector3.one * (rSize * 0.42f), Vector3.one * rSize,
+                        new Vector4(0.55f, 0.12f, 0.0f, 0.22f), new Vector4(0.90f, 0.032f, 0.85f, 0.0f),
+                        ringCore, mid, edge, pass == 0 ? 1.15f : (heavy ? 2.05f : 1.65f));
                     ring.Velocity = dir * (1.8f + r * 1.4f) * scale;
                     ring.Drag = 3.2f;
-                    ring.Rotation = look;
-                    ring.StartScale = Vector3.one * (rSize * 0.42f);
-                    ring.EndScale = Vector3.one * rSize;
-                    ring.RingStart = new Vector4(0.55f, 0.12f, 0.0f, 0.22f);
-                    ring.RingEnd   = new Vector4(0.90f, 0.032f, 0.85f, 0.0f);
-                    ring.CoreColor = ammo == LeiHengAmmoKind.Savage ? new Color(4.2f, 0.75f, 1.15f, 1f) : core;
-                    ring.MidColor = mid;
-                    ring.EdgeColor = edge;
-                    ring.BaseIntensity = pass == 0 ? 1.15f : (heavy ? 2.05f : 1.65f);
-                    ring.NoiseTex = LoadLeiHengTex("fx_t_noise_12");
-                    ring.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
                 }
             }
 
-            // 4. Dark gunpowder soot cloud (gives massive contrast behind the red shock-ring!)
+            // 4. Dark gunpowder soot cloud.
             int smokeCount = heavy ? 3 : 2;
+            var smokeCore = new Color(0.28f, 0.07f, 0.06f, 0.85f);
+            var smokeMid = new Color(0.14f, 0.04f, 0.04f, 0.85f);
             for (int s = 0; s < smokeCount; s++)
             {
-                var sm = RentLeiHengElem(lhQuadMesh, lhSmokeAlphaMat);
-                sm.Kind = LeiHengElemKind.FireBillboard;
-                sm.ClockUnitId = clockUnitId;
-                sm.Billboard = true;
-                sm.Duration = Random.Range(0.42f, 0.68f);
-                sm.Position = origin + dir * (0.35f + s * 0.32f) * scale + Random.insideUnitSphere * (0.20f * scale);
-                sm.Velocity = dir * Random.Range(1.4f, 3.2f) * scale + Vector3.up * Random.Range(0.5f, 1.3f);
-                sm.Drag = 3.6f;
-                sm.SpinEuler = new Vector3(0f, 0f, Random.Range(-70f, 70f));
                 float sz = Random.Range(0.85f, 1.40f) * scale * (heavy ? 1.25f : 1f);
-                sm.StartScale = Vector3.one * (sz * 0.5f);
-                sm.EndScale = Vector3.one * (sz * 1.65f);
-                sm.CoreColor = new Color(0.28f, 0.07f, 0.06f, 0.85f);
-                sm.MidColor = new Color(0.14f, 0.04f, 0.04f, 0.85f);
-                sm.EdgeColor = dark;
-                sm.BaseIntensity = 0.85f;
-                sm.BaseAlpha = 0.78f;
-                sm.MainTex = LoadLeiHengTex(s % 2 == 0 ? "Fx_T_Shape_Smoke_01_hw" : "Fx_T_Shape_Smoke1");
-                sm.NoiseTex = LoadLeiHengTex("fx_t_noise_20_hw");
-                sm.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
+                SpawnLhSmokePuff(clockUnitId,
+                    origin + dir * (0.35f + s * 0.32f) * scale + Random.insideUnitSphere * (0.20f * scale),
+                    dir * Random.Range(1.4f, 3.2f) * scale + Vector3.up * Random.Range(0.5f, 1.3f),
+                    Random.Range(0.42f, 0.68f), 3.6f, Random.Range(-70f, 70f),
+                    sz * 0.5f, sz * 1.65f, smokeCore, smokeMid, dark, 0.85f, 0.78f, altTex: s % 2 != 0);
             }
 
-            // 5. Molten propellant spark spray
+            // 5. Molten propellant spark spray.
             int sparks = heavy ? 12 : 6;
             for (int k = 0; k < sparks; k++)
             {
                 Vector3 spread = (dir + Random.insideUnitSphere * 0.55f).normalized;
-                var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
-                sp.Kind = LeiHengElemKind.Spark;
-                sp.ClockUnitId = clockUnitId;
-                sp.Duration = Random.Range(0.20f, 0.45f);
-                sp.Position = origin + spread * (0.12f * scale);
-                sp.Velocity = spread * Random.Range(5.5f, 12.0f) * scale + Vector3.up * Random.Range(0.4f, 2.2f);
-                sp.Drag = 3.8f;
-                sp.Gravity = 6.5f;
-                sp.StartScale = new Vector3(0.055f, Random.Range(0.25f, 0.50f) * scale, 1f);
-                sp.EndScale = new Vector3(0.015f, 0.05f, 1f);
-                sp.CoreColor = core;
-                sp.MidColor = mid;
-                sp.EdgeColor = edge;
-                sp.BaseIntensity = 1.75f;
-                sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+                SpawnLhSpark(clockUnitId,
+                    origin + spread * (0.12f * scale),
+                    spread * Random.Range(5.5f, 12.0f) * scale + Vector3.up * Random.Range(0.4f, 2.2f),
+                    Random.Range(0.20f, 0.45f), 3.8f, 6.5f,
+                    new Vector3(0.055f, Random.Range(0.25f, 0.50f) * scale, 1f), new Vector3(0.015f, 0.05f, 1f),
+                    core, mid, edge, 1.75f);
             }
 
-            // 6. Dynamic URP point-light flash
+            // 6. Dynamic URP point-light flash.
             Color lightCol = ammo == LeiHengAmmoKind.Savage ? new Color(1.0f, 0.22f, 0.28f) : new Color(1.0f, 0.58f, 0.16f);
             SpawnLeiHengFlashLight(clockUnitId, origin + dir * 0.3f, lightCol, heavy ? 7.5f : 4.2f, (heavy ? 7.5f : 5.0f) * scale, heavy ? 0.28f : 0.18f);
         }
@@ -300,34 +293,23 @@ namespace Fbt.View
             EnsureSharedLeiHengVfxAssets();
             float sz = radius * 2f;
             var startSc = Vector3.one * (contract ? sz * 1.25f : sz * 0.55f);
-            var endSc   = Vector3.one * (contract ? sz * 0.32f : sz * 1.35f);
+            var endSc = Vector3.one * (contract ? sz * 0.32f : sz * 1.35f);
             var rStart = contract ? new Vector4(0.84f, 0.085f, 0.0f, 0.28f) : new Vector4(0.46f, 0.11f, 0.0f, 0.68f);
-            var rEnd   = contract ? new Vector4(0.28f, 0.13f, 0.12f, 0.88f) : new Vector4(0.92f, 0.038f, 0.92f, 0.0f);
+            var rEnd = contract ? new Vector4(0.28f, 0.13f, 0.12f, 0.88f) : new Vector4(0.92f, 0.038f, 0.92f, 0.0f);
             var cCore = savage ? new Color(4.6f, 1.2f, 2.2f, 1f) : new Color(4.6f, 3.7f, 1.8f, 1f);
-            var cMid  = savage ? new Color(3.8f, 0.08f, 0.52f, 1f) : new Color(3.6f, 1.05f, 0.10f, 1f);
+            var cMid = savage ? new Color(3.8f, 0.08f, 0.52f, 1f) : new Color(3.6f, 1.05f, 0.10f, 1f);
             var cEdge = savage ? new Color(2.2f, 0.02f, 0.30f, 1f) : new Color(2.1f, 0.18f, 0.06f, 1f);
 
-            // Alpha-blended crimson/gold silhouette ring backing so ChargeEnd1 pops boldly in daylight!
             for (int pass = 0; pass < 2; pass++)
             {
-                var ring = RentLeiHengElem(lhQuadMesh, pass == 0 ? lhRingAlphaMat : lhRingAddMat);
-                ring.Kind = LeiHengElemKind.ChargeRing;
-                ring.ClockUnitId = clockUnitId;
+                float pm = pass == 0 ? 1.04f : 1.0f;
+                var ring = SpawnLhRing(lhQuadMesh, pass == 0 ? lhRingAlphaMat : lhRingAddMat, LeiHengElemKind.ChargeRing,
+                    clockUnitId, duration, follow != null ? follow.TransformPoint(localOffset) : worldPos, Quaternion.identity,
+                    startSc * pm, endSc * pm, rStart, rEnd, cCore, cMid, cEdge, pass == 0 ? 1.2f : 2.1f,
+                    "fx_t_noise_18", "fx_t_noise_31_hw");
                 ring.Billboard = true;
                 ring.Follow = follow;
                 ring.FollowLocalOffset = localOffset;
-                ring.Position = follow != null ? follow.TransformPoint(localOffset) : worldPos;
-                ring.Duration = duration;
-                ring.StartScale = startSc * (pass == 0 ? 1.04f : 1.0f);
-                ring.EndScale   = endSc * (pass == 0 ? 1.04f : 1.0f);
-                ring.RingStart = rStart;
-                ring.RingEnd   = rEnd;
-                ring.CoreColor = cCore;
-                ring.MidColor  = cMid;
-                ring.EdgeColor = cEdge;
-                ring.BaseIntensity = pass == 0 ? 1.2f : 2.1f;
-                ring.NoiseTex = LoadLeiHengTex("fx_t_noise_18");
-                ring.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
                 ring.WarpStrength = 0.08f;
                 ring.NoiseParams = new Vector4(1.4f, 1.8f, 1.2f, -1.6f);
             }
@@ -346,18 +328,20 @@ namespace Fbt.View
         {
             EnsureSharedLeiHengVfxAssets();
             GetLeiHengPalette(ammo, out var core, out var mid, out var edge, out var dark);
-            // Push crater magenta-crimson on Savage/heavy just like SKL4_Ground1!
-            Color craterCore = ammo == LeiHengAmmoKind.Savage || heavy ? new Color(4.6f, 1.55f, 2.3f, 1f) : core;
-            Color craterMid  = ammo == LeiHengAmmoKind.Savage || heavy ? new Color(3.5f, 0.10f, 0.48f, 1f) : mid;
-            Color craterEdge = ammo == LeiHengAmmoKind.Savage || heavy ? new Color(2.1f, 0.03f, 0.30f, 1f) : edge;
+            bool crimsonCrater = ammo == LeiHengAmmoKind.Savage || heavy;
+            Color craterCore = crimsonCrater ? new Color(4.6f, 1.55f, 2.3f, 1f) : core;
+            Color craterMid = crimsonCrater ? new Color(3.5f, 0.10f, 0.48f, 1f) : mid;
+            Color craterEdge = crimsonCrater ? new Color(2.1f, 0.03f, 0.30f, 1f) : edge;
 
-            float groundY = WorldScale.GroundY(worldPos.x, worldPos.z);
-            Vector3 gPos = new Vector3(worldPos.x, groundY, worldPos.z);
+            // Callers pass grounded worldPos (WorldScale.ToWorld already sampled GroundY).
+            Vector3 gPos = worldPos;
             Quaternion randYaw = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             float craterDur = heavy ? 2.15f : 1.45f;
             float craterDiam = radiusMeters * 2.05f;
+            var crackTex = LoadLeiHengTex("Fx_T_Shape_Crack_03");
+            var crackColorTex = LoadLeiHengTex("Fx_T_Shape_Crack_03_Color");
 
-            // 1. Charred black ground crater + fracture lines (alpha pass)
+            // 1. Charred black ground crater + fracture lines (alpha pass).
             var cDark = RentLeiHengElem(lhGroundQuadMesh, lhCraterDarkMat);
             cDark.Kind = LeiHengElemKind.GroundCrater;
             cDark.ClockUnitId = clockUnitId;
@@ -371,11 +355,11 @@ namespace Fbt.View
             cDark.EdgeColor = craterEdge;
             cDark.BaseIntensity = 1f;
             cDark.BaseAlpha = 0.92f;
-            cDark.MainTex = LoadLeiHengTex("Fx_T_Shape_Crack_03");
-            cDark.SecondaryTex = LoadLeiHengTex("Fx_T_Shape_Crack_03_Color");
+            cDark.MainTex = crackTex;
+            cDark.SecondaryTex = crackColorTex;
             cDark.NoiseTex = LoadLeiHengTex("fx_t_noise_18");
 
-            // 2. Molten glowing crimson-magenta fissures (additive pass)
+            // 2. Molten glowing crimson-magenta fissures (additive pass).
             var cGlow = RentLeiHengElem(lhGroundQuadMesh, lhCraterGlowMat);
             cGlow.Kind = LeiHengElemKind.GroundCrater;
             cGlow.ClockUnitId = clockUnitId;
@@ -388,11 +372,11 @@ namespace Fbt.View
             cGlow.MidColor = craterMid;
             cGlow.EdgeColor = craterEdge;
             cGlow.BaseIntensity = heavy ? 2.1f : 1.65f;
-            cGlow.MainTex = LoadLeiHengTex("Fx_T_Shape_Crack_03");
-            cGlow.SecondaryTex = LoadLeiHengTex("Fx_T_Shape_Crack_03_Color");
+            cGlow.MainTex = crackTex;
+            cGlow.SecondaryTex = crackColorTex;
             cGlow.NoiseTex = LoadLeiHengTex("fx_t_noise_20_hw");
 
-            // 3. 3D Jagged Skyward Flame-Petal Eruption Crown (2 layered crowns!)
+            // 3. 3D jagged skyward flame-petal eruption crown.
             int crowns = heavy ? 2 : 1;
             for (int c = 0; c < crowns; c++)
             {
@@ -405,7 +389,7 @@ namespace Fbt.View
                 float crR = radiusMeters * (c == 0 ? 0.95f : 0.65f);
                 float crH = radiusMeters * (heavy ? (c == 0 ? 1.15f : 1.65f) : 0.85f);
                 crown.StartScale = new Vector3(crR * 0.45f, crH * 0.25f, crR * 0.45f);
-                crown.EndScale   = new Vector3(crR * 1.18f, crH * 1.12f, crR * 1.18f);
+                crown.EndScale = new Vector3(crR * 1.18f, crH * 1.12f, crR * 1.18f);
                 crown.PeakScaleT = 0.22f;
                 crown.PeakScaleMult = 1.15f;
                 crown.CoreColor = craterCore;
@@ -418,77 +402,45 @@ namespace Fbt.View
                 crown.NoiseParams = new Vector4(2.2f, 1.5f, 0.2f, -2.6f);
             }
 
-            // 4. Expanding ground shockwave ring (and outer BlastOuterRadius wave if > 0!)
+            // 4. Expanding ground shockwave ring.
             float waveRadius = outerWaveRadiusMeters > 0.1f ? outerWaveRadiusMeters : radiusMeters * 1.18f;
-            var wave = RentLeiHengElem(lhGroundQuadMesh, lhRingAddMat);
-            wave.Kind = LeiHengElemKind.SonicRing;
-            wave.ClockUnitId = clockUnitId;
-            wave.Duration = outerWaveRadiusMeters > 0.1f ? 0.46f : 0.34f;
-            wave.Position = gPos + Vector3.up * 0.06f;
-            wave.Rotation = Quaternion.identity;
-            wave.StartScale = Vector3.one * (radiusMeters * 0.6f);
-            wave.EndScale = Vector3.one * (waveRadius * 2.1f);
-            wave.RingStart = new Vector4(0.42f, 0.12f, 0.0f, 0.32f);
-            wave.RingEnd   = new Vector4(0.94f, 0.028f, 0.88f, 0.0f);
-            wave.CoreColor = craterCore;
-            wave.MidColor = craterMid;
-            wave.EdgeColor = craterEdge;
-            wave.BaseIntensity = heavy ? 2.0f : 1.55f;
-            wave.NoiseTex = LoadLeiHengTex("fx_t_noise_12");
-            wave.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
+            SpawnLhRing(lhGroundQuadMesh, lhRingAddMat, LeiHengElemKind.SonicRing, clockUnitId,
+                outerWaveRadiusMeters > 0.1f ? 0.46f : 0.34f, gPos + Vector3.up * 0.06f, Quaternion.identity,
+                Vector3.one * (radiusMeters * 0.6f), Vector3.one * (waveRadius * 2.1f),
+                new Vector4(0.42f, 0.12f, 0.0f, 0.32f), new Vector4(0.94f, 0.028f, 0.88f, 0.0f),
+                craterCore, craterMid, craterEdge, heavy ? 2.0f : 1.55f);
 
-            // 5. Billowing crimson-charcoal ground dust & embers
+            // 5. Billowing crimson-charcoal ground dust & embers.
             int puffs = heavy ? 6 : 4;
+            var dustCore = new Color(0.55f, 0.08f, 0.18f, 0.82f);
+            var dustMid = new Color(0.24f, 0.03f, 0.08f, 0.80f);
             for (int i = 0; i < puffs; i++)
             {
                 float a = (i / (float)puffs) * Mathf.PI * 2f + Random.Range(-0.25f, 0.25f);
                 Vector3 outDir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                var sm = RentLeiHengElem(lhQuadMesh, lhSmokeAlphaMat);
-                sm.Kind = LeiHengElemKind.FireBillboard;
-                sm.ClockUnitId = clockUnitId;
-                sm.Billboard = true;
-                sm.Duration = Random.Range(0.55f, 0.95f);
-                sm.Position = gPos + outDir * (radiusMeters * 0.38f) + Vector3.up * 0.35f;
-                sm.Velocity = outDir * Random.Range(2.2f, 4.8f) + Vector3.up * Random.Range(1.2f, 3.0f);
-                sm.Drag = 3.2f;
-                sm.SpinEuler = new Vector3(0f, 0f, Random.Range(-65f, 65f));
                 float sz = radiusMeters * Random.Range(0.45f, 0.78f);
-                sm.StartScale = Vector3.one * (sz * 0.5f);
-                sm.EndScale = Vector3.one * (sz * 1.55f);
-                sm.CoreColor = new Color(0.55f, 0.08f, 0.18f, 0.82f);
-                sm.MidColor = new Color(0.24f, 0.03f, 0.08f, 0.80f);
-                sm.EdgeColor = dark;
-                sm.BaseIntensity = 0.9f;
-                sm.BaseAlpha = 0.72f;
-                sm.MainTex = LoadLeiHengTex(i % 2 == 0 ? "Fx_T_Shape_Smoke_01_hw" : "Fx_T_Shape_Smoke1");
-                sm.NoiseTex = LoadLeiHengTex("fx_t_noise_20_hw");
-                sm.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
+                SpawnLhSmokePuff(clockUnitId,
+                    gPos + outDir * (radiusMeters * 0.38f) + Vector3.up * 0.35f,
+                    outDir * Random.Range(2.2f, 4.8f) + Vector3.up * Random.Range(1.2f, 3.0f),
+                    Random.Range(0.55f, 0.95f), 3.2f, Random.Range(-65f, 65f),
+                    sz * 0.5f, sz * 1.55f, dustCore, dustMid, dark, 0.9f, 0.72f, altTex: i % 2 != 0);
             }
 
-            // 6. Skyward molten sparks
+            // 6. Skyward molten sparks.
             int sparks = heavy ? 16 : 9;
             for (int i = 0; i < sparks; i++)
             {
                 float a = Random.Range(0f, Mathf.PI * 2f);
                 Vector3 dir = new Vector3(Mathf.Cos(a) * Random.Range(0.35f, 1f), Random.Range(0.75f, 1.85f), Mathf.Sin(a) * Random.Range(0.35f, 1f)).normalized;
-                var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
-                sp.Kind = LeiHengElemKind.Spark;
-                sp.ClockUnitId = clockUnitId;
-                sp.Duration = Random.Range(0.35f, 0.72f);
-                sp.Position = gPos + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (radiusMeters * Random.Range(0.1f, 0.55f)) + Vector3.up * 0.25f;
-                sp.Velocity = dir * Random.Range(4.8f, 11.5f);
-                sp.Drag = 2.4f;
-                sp.Gravity = 11.5f;
-                sp.StartScale = new Vector3(0.065f, Random.Range(0.32f, 0.65f), 1f);
-                sp.EndScale = new Vector3(0.02f, 0.06f, 1f);
-                sp.CoreColor = core;
-                sp.MidColor = craterMid;
-                sp.EdgeColor = craterEdge;
-                sp.BaseIntensity = 1.85f;
-                sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+                SpawnLhSpark(clockUnitId,
+                    gPos + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (radiusMeters * Random.Range(0.1f, 0.55f)) + Vector3.up * 0.25f,
+                    dir * Random.Range(4.8f, 11.5f),
+                    Random.Range(0.35f, 0.72f), 2.4f, 11.5f,
+                    new Vector3(0.065f, Random.Range(0.32f, 0.65f), 1f), new Vector3(0.02f, 0.06f, 1f),
+                    core, craterMid, craterEdge, 1.85f);
             }
 
-            Color lCol = ammo == LeiHengAmmoKind.Savage || heavy ? new Color(1.0f, 0.16f, 0.36f) : new Color(1.0f, 0.52f, 0.14f);
+            Color lCol = crimsonCrater ? new Color(1.0f, 0.16f, 0.36f) : new Color(1.0f, 0.52f, 0.14f);
             SpawnLeiHengFlashLight(clockUnitId, gPos + Vector3.up * 1.1f, lCol, heavy ? 11.5f : 6.8f, radiusMeters * 3.4f, heavy ? 0.38f : 0.24f);
         }
 
@@ -505,8 +457,10 @@ namespace Fbt.View
         {
             EnsureSharedLeiHengVfxAssets();
             GetLeiHengPalette(ammo, out var core, out var mid, out var edge, out _);
+            bool savage = ammo == LeiHengAmmoKind.Savage;
+            Vector3 fwd = hitDir.sqrMagnitude > 1e-4f ? hitDir.normalized : Vector3.forward;
 
-            // 1. Central golden-white starburst flash (UnAttack1)
+            // 1. Central golden-white starburst flash (UnAttack1).
             var star = RentLeiHengElem(lhQuadMesh, lhFireAddMat);
             star.Kind = LeiHengElemKind.FireBillboard;
             star.ClockUnitId = clockUnitId;
@@ -515,7 +469,7 @@ namespace Fbt.View
             star.Position = hitPos;
             star.StartScale = Vector3.one * (0.45f * scale);
             star.EndScale = Vector3.one * (1.55f * scale);
-            star.CoreColor = new Color(4.6f, 4.1f, 2.5f, 1f);
+            star.CoreColor = savage ? core : new Color(4.6f, 4.1f, 2.5f, 1f);
             star.MidColor = mid;
             star.EdgeColor = edge;
             star.BaseIntensity = 1.75f;
@@ -523,19 +477,18 @@ namespace Fbt.View
             star.NoiseTex = LoadLeiHengTex("fx_t_noise_18");
             star.DissolveTex = LoadLeiHengTex("fx_t_noise_31_hw");
 
-            // 2. Optional directional UnAttack2 slash-lance streak (razor-pointed tips!)
+            // 2. Optional directional UnAttack2 slash-lance streak.
             if (lanceFlash)
             {
-                Vector3 dir = hitDir.sqrMagnitude > 1e-4f ? hitDir.normalized : Vector3.forward;
                 var lance = RentLeiHengElem(lhQuadMesh, lhFireAddMat);
                 lance.Kind = LeiHengElemKind.AlignedQuad;
                 lance.ClockUnitId = clockUnitId;
                 lance.Duration = 0.20f;
                 lance.Position = hitPos;
-                lance.Rotation = SafeLookRot(dir) * Quaternion.Euler(Random.Range(-22f, 22f), 90f, Random.Range(-18f, 18f));
+                lance.Rotation = SafeLookRot(fwd) * Quaternion.Euler(Random.Range(-22f, 22f), 90f, Random.Range(-18f, 18f));
                 lance.StartScale = new Vector3(1.55f * scale, 0.55f * scale, 1f);
-                lance.EndScale   = new Vector3(3.15f * scale, 0.22f * scale, 1f);
-                lance.CoreColor = new Color(4.8f, 4.2f, 2.2f, 1f);
+                lance.EndScale = new Vector3(3.15f * scale, 0.22f * scale, 1f);
+                lance.CoreColor = savage ? core : new Color(4.8f, 4.2f, 2.2f, 1f);
                 lance.MidColor = mid;
                 lance.EdgeColor = edge;
                 lance.BaseIntensity = 1.95f;
@@ -544,27 +497,16 @@ namespace Fbt.View
                 lance.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
             }
 
-            // 3. Diagonal WeaponDropWave spark spray
-            Vector3 fwd = hitDir.sqrMagnitude > 1e-4f ? hitDir.normalized : Vector3.forward;
-            int cnt = ammo == LeiHengAmmoKind.Savage ? 9 : 6;
+            // 3. Diagonal WeaponDropWave spark spray.
+            int cnt = savage ? 9 : 6;
+            Color sparkCore = savage ? core : new Color(4.6f, 3.8f, 1.8f, 1f);
             for (int i = 0; i < cnt; i++)
             {
                 Vector3 vDir = (fwd * 0.65f + Random.insideUnitSphere * 0.85f).normalized;
-                var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
-                sp.Kind = LeiHengElemKind.Spark;
-                sp.ClockUnitId = clockUnitId;
-                sp.Duration = Random.Range(0.18f, 0.36f);
-                sp.Position = hitPos;
-                sp.Velocity = vDir * Random.Range(4.5f, 10.5f) * scale;
-                sp.Drag = 4.5f;
-                sp.Gravity = 5.0f;
-                sp.StartScale = new Vector3(0.055f, Random.Range(0.28f, 0.56f) * scale, 1f);
-                sp.EndScale = new Vector3(0.015f, 0.05f, 1f);
-                sp.CoreColor = new Color(4.6f, 3.8f, 1.8f, 1f);
-                sp.MidColor = mid;
-                sp.EdgeColor = edge;
-                sp.BaseIntensity = 1.85f;
-                sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+                SpawnLhSpark(clockUnitId, hitPos, vDir * Random.Range(4.5f, 10.5f) * scale,
+                    Random.Range(0.18f, 0.36f), 4.5f, 5.0f,
+                    new Vector3(0.055f, Random.Range(0.28f, 0.56f) * scale, 1f), new Vector3(0.015f, 0.05f, 1f),
+                    sparkCore, mid, edge, 1.85f);
             }
         }
 
@@ -576,33 +518,20 @@ namespace Fbt.View
             Vector3 origin,
             Vector3 dashDir,
             LeiHengAmmoKind ammo,
-            float scale = 1.0f,
-            bool evadeBack = false)
+            float scale = 1.0f)
         {
             EnsureSharedLeiHengVfxAssets();
             Vector3 dir = dashDir.sqrMagnitude > 1e-5f ? dashDir.normalized : Vector3.forward;
-            Quaternion look = Quaternion.LookRotation(dir, Vector3.up);
-            GetLeiHengPalette(ammo == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : ammo, out var core, out var mid, out var edge, out _);
+            var resolvedAmmo = ammo == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : ammo;
+            GetLeiHengPalette(resolvedAmmo, out var core, out var mid, out var edge, out _);
 
-            // Vertical crimson launch shock-ring left behind at takeoff point (exact Move f11..f15!)
-            var ring = RentLeiHengElem(lhQuadMesh, lhRingAddMat);
-            ring.Kind = LeiHengElemKind.SonicRing;
-            ring.ClockUnitId = clockUnitId;
-            ring.Duration = 0.32f;
-            ring.Position = origin + Vector3.up * 0.95f - dir * 0.15f;
-            ring.Rotation = look;
-            ring.StartScale = Vector3.one * (0.75f * scale);
-            ring.EndScale = Vector3.one * (2.15f * scale);
-            ring.RingStart = new Vector4(0.48f, 0.10f, 0.0f, 0.12f);
-            ring.RingEnd   = new Vector4(0.92f, 0.025f, 0.85f, 0.0f);
-            ring.CoreColor = evadeBack ? new Color(3.2f, 0.65f, 0.85f, 1f) : core;
-            ring.MidColor = mid;
-            ring.EdgeColor = edge;
-            ring.BaseIntensity = 1.45f;
-            ring.NoiseTex = LoadLeiHengTex("fx_t_noise_12");
-            ring.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
+            SpawnLhRing(lhQuadMesh, lhRingAddMat, LeiHengElemKind.SonicRing, clockUnitId, 0.32f,
+                origin + Vector3.up * 0.95f - dir * 0.15f, Quaternion.LookRotation(dir, Vector3.up),
+                Vector3.one * (0.75f * scale), Vector3.one * (2.15f * scale),
+                new Vector4(0.48f, 0.10f, 0.0f, 0.12f), new Vector4(0.92f, 0.025f, 0.85f, 0.0f),
+                core, mid, edge, 1.45f);
 
-            SpawnLeiHengWindStreaks(clockUnitId, origin, dir, ammo == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : ammo, count: 4, scale: scale);
+            SpawnLeiHengWindStreaks(clockUnitId, origin, dir, resolvedAmmo, count: 4, scale: scale);
         }
 
         /// <summary>
@@ -617,18 +546,16 @@ namespace Fbt.View
 
             for (int i = 0; i < count; i++)
             {
-                float sideOff = Random.Range(-0.85f, 0.85f) * scale;
-                float hOff = Random.Range(0.10f, 0.65f) * scale;
                 var w = RentLeiHengElem(lhQuadMesh, lhFireAddMat);
                 w.Kind = LeiHengElemKind.AlignedQuad;
                 w.ClockUnitId = clockUnitId;
                 w.Duration = Random.Range(0.22f, 0.36f);
-                w.Position = origin + right * sideOff + Vector3.up * hOff;
+                w.Position = origin + right * (Random.Range(-0.85f, 0.85f) * scale) + Vector3.up * (Random.Range(0.10f, 0.65f) * scale);
                 w.Velocity = fwd * Random.Range(2.5f, 6.0f) * scale;
                 w.Drag = 4.0f;
                 w.Rotation = Quaternion.LookRotation(Vector3.up, fwd) * Quaternion.Euler(0f, 0f, Random.Range(-14f, 14f));
                 w.StartScale = new Vector3(0.42f * scale, 1.15f * scale, 1f);
-                w.EndScale   = new Vector3(0.22f * scale, 2.65f * scale, 1f);
+                w.EndScale = new Vector3(0.22f * scale, 2.65f * scale, 1f);
                 w.CoreColor = core;
                 w.MidColor = mid;
                 w.EdgeColor = edge;
@@ -647,6 +574,7 @@ namespace Fbt.View
             EnsureSharedLeiHengVfxAssets();
             Vector3 side = ejectDir.sqrMagnitude > 1e-5f ? ejectDir.normalized : Vector3.right;
             var shellTex = LoadLeiHengTex("eff");
+            Color shellCol = savage ? new Color(1.75f, 0.82f, 0.82f, 1f) : new Color(1.55f, 1.38f, 1.05f, 1f);
             for (int i = 0; i < count; i++)
             {
                 var sh = RentLeiHengElem(lhQuadMesh, lhSpriteAlphaMat);
@@ -660,30 +588,21 @@ namespace Fbt.View
                 sh.Drag = 0.6f;
                 sh.Rotation = Quaternion.Euler(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f));
                 sh.SpinEuler = new Vector3(Random.Range(-540f, 540f), Random.Range(-540f, 540f), Random.Range(-720f, 720f));
-                sh.StartScale = new Vector3(0.16f, 0.085f, 1f);
-                sh.EndScale   = new Vector3(0.16f, 0.085f, 1f);
-                sh.CoreColor = savage ? new Color(1.75f, 0.82f, 0.82f, 1f) : new Color(1.55f, 1.38f, 1.05f, 1f);
+                sh.StartScale = sh.EndScale = new Vector3(0.16f, 0.085f, 1f);
+                sh.CoreColor = shellCol;
                 sh.BaseIntensity = 1.35f;
                 sh.UseLumaAlpha = false;
                 sh.MainTex = shellTex;
             }
-            // Tiny golden chamber ejection sparks
+            Color sparkCore = savage ? new Color(4.5f, 0.9f, 1.2f, 1f) : new Color(4.5f, 3.4f, 1.3f, 1f);
+            Color sparkEdge = new Color(2.8f, 0.25f, 0.12f, 1f);
             for (int k = 0; k < count + 2; k++)
             {
-                var sp = RentLeiHengElem(lhQuadMesh, lhSpriteAddMat);
-                sp.Kind = LeiHengElemKind.Spark;
-                sp.ClockUnitId = clockUnitId;
-                sp.Duration = Random.Range(0.18f, 0.34f);
-                sp.Position = origin;
-                sp.Velocity = side * Random.Range(1.8f, 4.2f) + Vector3.up * Random.Range(1.0f, 2.8f) + Random.insideUnitSphere * 0.8f;
-                sp.Drag = 3.5f;
-                sp.Gravity = 8.0f;
-                sp.StartScale = new Vector3(0.035f, 0.16f, 1f);
-                sp.EndScale = new Vector3(0.01f, 0.03f, 1f);
-                sp.CoreColor = savage ? new Color(4.5f, 0.9f, 1.2f, 1f) : new Color(4.5f, 3.4f, 1.3f, 1f);
-                sp.EdgeColor = new Color(2.8f, 0.25f, 0.12f, 1f);
-                sp.BaseIntensity = 1.6f;
-                sp.MainTex = LoadLeiHengTex("Fx_T_Shape_Dot_01_hw");
+                SpawnLhSpark(clockUnitId, origin,
+                    side * Random.Range(1.8f, 4.2f) + Vector3.up * Random.Range(1.0f, 2.8f) + Random.insideUnitSphere * 0.8f,
+                    Random.Range(0.18f, 0.34f), 3.5f, 8.0f,
+                    new Vector3(0.035f, 0.16f, 1f), new Vector3(0.01f, 0.03f, 1f),
+                    sparkCore, sparkCore, sparkEdge, 1.6f);
             }
         }
 
@@ -693,7 +612,7 @@ namespace Fbt.View
         internal void SpawnLeiHengGlyphBurst(int clockUnitId, Vector3 center, LeiHengAmmoKind ammo, int count = 3, float radius = 1.2f)
         {
             EnsureSharedLeiHengVfxAssets();
-            GetLeiHengPalette(ammo == LeiHengAmmoKind.None ? LeiHengAmmoKind.Savage : ammo, out var core, out var mid, out var edge, out _);
+            GetLeiHengPalette(ammo == LeiHengAmmoKind.None ? LeiHengAmmoKind.Savage : ammo, out var core, out _, out var edge, out _);
             var glyphTex = LoadLeiHengTex("Fx_T_Shape_BlacHand_Mao_Text");
             for (int i = 0; i < count; i++)
             {
@@ -707,7 +626,7 @@ namespace Fbt.View
                 g.Velocity = new Vector3(Mathf.Cos(a) * 0.8f, Random.Range(1.2f, 2.2f), Mathf.Sin(a) * 0.8f);
                 g.Drag = 2.0f;
                 g.StartScale = new Vector3(0.65f, 0.44f, 1f);
-                g.EndScale   = new Vector3(0.95f, 0.64f, 1f);
+                g.EndScale = new Vector3(0.95f, 0.64f, 1f);
                 g.CoreColor = core;
                 g.EdgeColor = edge;
                 g.BaseIntensity = 1.45f;

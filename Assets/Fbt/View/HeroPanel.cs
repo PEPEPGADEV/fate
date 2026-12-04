@@ -83,6 +83,7 @@ namespace Fbt.View
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
         readonly VisualElement[] baseShopCards = new VisualElement[ItemCatalog.BaseShopItems.Length];
+        readonly Label[] baseShopCostLabels = new Label[ItemCatalog.BaseShopItems.Length];
         Button stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
         Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         readonly VisualElement tooltip, tooltipMeta;
@@ -114,7 +115,7 @@ namespace Fbt.View
         bool draggingItem;
         Vector2 dragStartPanel;
         bool shopOpen, grailOpen;
-        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1;
+        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1, shownShopDiscountPct = -1;
         int shownStatusKind = -1, shownStatusTenths = -1;
         string shownCardLoadout, shownComboStatus;
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
@@ -452,9 +453,9 @@ namespace Fbt.View
 
             if (suppressTooltip || unit == null || world == null)
             {
-                if (tooltip.style.display == DisplayStyle.Flex) HideTooltip();
+                if (HasHoveredTooltip) HideTooltip();
             }
-            else if (tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
+            else if (HasHoveredTooltip && tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
             {
                 nextTooltipRefresh = now + 0.1f;
                 if (hoveredSlot != null)

@@ -3,17 +3,32 @@ using System.IO;
 
 namespace Fbt.Core
 {
-    /// <summary>Vespa D passive debuff stacks; detonated by Tremor Burst into a stack-scaled stun.</summary>
+    /// <summary>Bitmask of active Tremor variants stacked via Amplitude Entanglement (Hemorrhage, Reverb, Scorch).</summary>
+    [Flags]
+    public enum TremorFlavor : byte
+    {
+        None = 0,
+        Hemorrhage = 1 << 0,
+        Reverb = 1 << 1,
+        Scorch = 1 << 2,
+    }
+
+    /// <summary>Shared Tremor debuff stacks; supports Amplitude Entanglement across Hemorrhage, Reverb, and Scorch.</summary>
     public sealed class TremorModifier : Modifier
     {
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 10;
         public float TotalDuration { get; internal set; } = 9f;
         public float StunPerStack { get; internal set; } = 0.2f;
+        public TremorFlavor Flavors { get; internal set; }
+        public float ReverbAmpPerStack { get; internal set; }
+        public int HemorrhageSourceId { get; internal set; } = -1;
+        public int ReverbSourceId { get; internal set; } = -1;
+        public int ScorchSourceId { get; internal set; } = -1;
 
         public override float IncomingDamageAmpPercent =>
-            VespaTalents.HasWaspsting(Caster) && Stacks > 0
-                ? Math.Min(Stacks, MaxStacks) * (VespaD.Of(Caster)?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack)
+            (Flavors.HasFlag(TremorFlavor.Reverb) || VespaTalents.HasWaspsting(Caster)) && Stacks > 0
+                ? Math.Min(Stacks, MaxStacks) * (ReverbAmpPerStack > 0f ? ReverbAmpPerStack : (VespaD.Of(Caster)?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack))
                 : 0f;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
@@ -30,6 +45,11 @@ namespace Fbt.Core
             w.Write(MaxStacks);
             w.Write(TotalDuration);
             w.Write(StunPerStack);
+            w.Write((byte)Flavors);
+            w.Write(ReverbAmpPerStack);
+            w.Write(HemorrhageSourceId);
+            w.Write(ReverbSourceId);
+            w.Write(ScorchSourceId);
         }
 
         internal override void Read(BinaryReader r)
@@ -38,10 +58,19 @@ namespace Fbt.Core
             MaxStacks = r.ReadInt32();
             TotalDuration = r.ReadSingle();
             StunPerStack = r.ReadSingle();
+            byte rawFlavors = r.ReadByte();
+            ReverbAmpPerStack = r.ReadSingle();
+            HemorrhageSourceId = r.ReadInt32();
+            ReverbSourceId = r.ReadInt32();
+            ScorchSourceId = r.ReadInt32();
             if (Stacks < 0 || Stacks > 100 || MaxStacks <= 0 || MaxStacks > 100
                 || !(TotalDuration > 0f && TotalDuration <= 120f)
-                || !(StunPerStack >= 0f && StunPerStack <= 5f))
+                || !(StunPerStack >= 0f && StunPerStack <= 5f)
+                || (rawFlavors & ~(byte)(TremorFlavor.Hemorrhage | TremorFlavor.Reverb | TremorFlavor.Scorch)) != 0
+                || !(ReverbAmpPerStack >= 0f && ReverbAmpPerStack <= 50f)
+                || HemorrhageSourceId < -1 || ReverbSourceId < -1 || ScorchSourceId < -1)
                 throw new InvalidDataException("Bad tremor modifier.");
+            Flavors = (TremorFlavor)rawFlavors;
         }
     }
 

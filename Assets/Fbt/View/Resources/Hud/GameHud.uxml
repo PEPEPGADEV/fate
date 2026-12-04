@@ -43,6 +43,8 @@
                 <ui:Label name="zone-divider" text="◆" class="zone-divider" picking-mode="Ignore" />
                 <ui:Label name="zone-enemy" text="Красные: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
             </ui:VisualElement>
+
+            <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <!-- Top-right Session Pill & Controls Hint -->
@@ -59,7 +61,6 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
         <ui:Label name="round-countdown" class="round-countdown" picking-mode="Ignore" />
 
         <!-- Bottom-left Minimap -->

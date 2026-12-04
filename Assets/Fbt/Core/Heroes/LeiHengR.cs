@@ -6,10 +6,9 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Lei Heng R (lei_heng_r — Tanglecleaver [快刀亂麻]):
-    /// 0.35 s windup into an LVL 2 parabolic propellant leap (clamped to [180..900] u, passing over terrain).
-    /// Consumes 1 round on launch; upon landing cleanly, slams a 290 u inner impact zone (full damage,
-    /// Tremor, Burn, slow, and immediate Tremor Burst / Tremor - Scorch detonation) plus a 290..410 u
-    /// outer propellant shockwave when a round was spent.
+    /// 1.0 s windup into an LVL 2 parabolic propellant leap (clamped to [180..1400] u, passing over buildings/walls
+    /// and settling on clear ground). Spends all remaining Tigermark Rounds on launch (boosting leap speed by +30%
+    /// when at least 1 round is spent and scaling slam damage &amp; Burn stacks per round spent).
     /// </summary>
     public sealed class LeiHengR : Ability
     {
@@ -17,28 +16,28 @@ namespace Fbt.Core
         const float LeapCollisionRadius = 100f;
 
         public int CombatLevel { get; set; } = 2;
-        public float LeapRange { get; private set; } = 900f;
+        public float LeapRange { get; private set; } = 1400f;
         public float MinLeapRange { get; private set; } = 180f;
         public float LeapSpeed { get; private set; } = 2150f;
-        public float LeapArcHeight { get; private set; } = 240f;
+        public float LeapArcHeight { get; private set; } = 300f;
         public float SlamRadius { get; private set; } = 290f;
-        public float BlastOuterRadius { get; private set; } = 410f;
-        public float DamageMultiplier { get; private set; } = 3.4f;
-        public float TigermarkBonusMultiplier { get; private set; } = 1.1f;
-        public float SavageBonusMultiplier { get; private set; } = 1.9f;
+        public float BlastOuterRadius { get; private set; } = 420f;
+        public float DamageMultiplier { get; private set; } = 2.30f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.35f;
+        public float SavageBonusMultiplier { get; private set; } = 0.55f;
         public float SlowPercent { get; private set; } = 35f;
         public float SlowDuration { get; private set; } = 2.0f;
-        public int BurnStacks { get; private set; } = 3;
-        public int SavageBurnStacks { get; private set; } = 5;
-        public int TremorStacks { get; private set; } = 3;
+        public int BurnStacks { get; private set; } = 2;
+        public int SavageBurnStacks { get; private set; } = 4;
+        public int TremorStacks { get; private set; } = 1;
 
         public bool Leaping { get; private set; }
         public LeiHengAmmoKind LeapAmmo { get; private set; }
+        public int LeapRoundsSpent { get; private set; }
         public Vector2 LeapOrigin { get; private set; }
         public float LeapDistance { get; private set; }
-        public long LastSlamTick { get; private set; } = -1;
-        public Vector2 LastSlamPosition { get; private set; }
-        public LeiHengAmmoKind LastSlamAmmo { get; private set; }
+        public int LeapAttackLevel { get; private set; }
+        public sbyte LeapLevelClampDelta { get; private set; }
 
         public static LeiHengR Of(Unit unit) => unit?.FindAbility<LeiHengR>();
 
@@ -49,22 +48,22 @@ namespace Fbt.Core
             return new LeiHengR
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
-                CastTime = Kv1.Float(v, "custom_cast_time", 0.35f),
+                CastTime = Kv1.Float(v, "custom_cast_time", 1.0f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 18.0f),
-                LeapRange = Kv1.Float(v, "leap_range", 900f),
+                LeapRange = Kv1.Float(v, "leap_range", 1400f),
                 MinLeapRange = Kv1.Float(v, "min_leap_range", 180f),
                 LeapSpeed = Kv1.Float(v, "leap_speed", 2150f),
-                LeapArcHeight = Kv1.Float(v, "leap_arc_height", 240f),
+                LeapArcHeight = Kv1.Float(v, "leap_arc_height", 300f),
                 SlamRadius = Kv1.Float(v, "slam_radius", 290f),
-                BlastOuterRadius = Kv1.Float(v, "blast_outer_radius", 410f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 3.4f),
-                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 1.1f),
-                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 1.9f),
+                BlastOuterRadius = Kv1.Float(v, "blast_outer_radius", 420f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 2.30f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.35f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.55f),
                 SlowPercent = Kv1.Float(v, "slow_percent", 35f),
                 SlowDuration = Kv1.Float(v, "slow_duration", 2.0f),
-                BurnStacks = Math.Max(0, (int)Kv1.Float(v, "burn_stacks", 3f)),
-                SavageBurnStacks = Math.Max(0, (int)Kv1.Float(v, "savage_burn_stacks", 5f)),
-                TremorStacks = Math.Max(0, (int)Kv1.Float(v, "tremor_stacks", 3f)),
+                BurnStacks = Math.Max(0, (int)Kv1.Float(v, "burn_stacks", 2f)),
+                SavageBurnStacks = Math.Max(0, (int)Kv1.Float(v, "savage_burn_stacks", 4f)),
+                TremorStacks = Math.Max(0, (int)Kv1.Float(v, "tremor_stacks", 1f)),
             };
         }
 
@@ -86,6 +85,8 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            if (!caster.IsAlive || caster.IsComboAnchored) return;
+
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out double rawDist);
             Simulation.Face(caster, dir, instant: true);
 
@@ -94,10 +95,19 @@ namespace Fbt.Core
             float clampedDist = Math.Clamp((float)rawDist, minDist, maxDist);
             var dest = caster.Position + dir * clampedDist;
             float dist = Vector2.Distance(caster.Position, dest);
-            float speed = Math.Max(1f, LeapSpeed);
 
             var d = LeiHengD.Of(caster);
-            LeapAmmo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
+            int leapLevel = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            LeapAttackLevel = leapLevel;
+            LeapLevelClampDelta = (sbyte)clampDelta;
+            LeiHengAmmoKind spentKind = LeiHengAmmoKind.None;
+            int spent = d != null ? d.ConsumeAllRounds(sim, caster, out spentKind) : 0;
+            LeapRoundsSpent = spent;
+            LeapAmmo = spent > 0 ? spentKind : LeiHengAmmoKind.None;
+
+            float speedMult = LeiHengD.ComputeDashSpeedMultiplier(caster, LeapAmmo);
+            float speed = Math.Max(1f, LeapSpeed * speedMult);
+
             LeapOrigin = caster.Position;
             LeapDistance = dist;
             Leaping = true;
@@ -108,7 +118,8 @@ namespace Fbt.Core
                 HitRadius = 0f,
                 ForwardRadius = -1f,
                 CollisionRadius = LeapCollisionRadius,
-                Level = EffectiveCombatLevel(caster),
+                Level = leapLevel,
+                LevelClampDelta = (sbyte)clampDelta,
                 NoUnitHits = true,
                 TerrainMode = DashTerrainMode.PassThroughAndSettle,
             };
@@ -136,21 +147,27 @@ namespace Fbt.Core
                 return;
 
             var d = LeiHengD.Of(caster);
-            int attackLevel = EffectiveCombatLevel(caster);
-            float bonusMult = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBonusMultiplier
+            int rounds = Math.Max(0, LeapRoundsSpent);
+            int attackLevel = LeapAttackLevel > 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
+            int clampDelta = LeapAttackLevel > 0 ? LeapLevelClampDelta : 0;
+            float bonusPerRound = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBonusMultiplier
                 : LeapAmmo == LeiHengAmmoKind.Tigermark ? TigermarkBonusMultiplier
                 : 0f;
-            float innerRawDmg = LeiHengD.AttackPower(caster) * (DamageMultiplier + bonusMult);
+            float innerRawDmg = LeiHengD.AttackPower(caster) * (DamageMultiplier + bonusPerRound * rounds);
             float outerRawDmg = innerRawDmg * 0.5f;
-            int burnStacks = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBurnStacks
+            int burnPerRound = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBurnStacks
                 : LeapAmmo == LeiHengAmmoKind.Tigermark ? BurnStacks
                 : 0;
+            int burnStacks = burnPerRound * rounds;
 
-            float slamR2 = SlamRadius * SlamRadius;
-            float outerR2 = BlastOuterRadius * BlastOuterRadius;
-            bool hasOuterBlast = LeapAmmo != LeiHengAmmoKind.None && BlastOuterRadius > SlamRadius;
+            float slamR = SlamRadius + Simulation.HullRadius;
+            float outerR = BlastOuterRadius + Simulation.HullRadius;
+            float slamR2 = slamR * slamR;
+            float outerR2 = outerR * outerR;
+            bool hasOuterBlast = rounds > 0 && BlastOuterRadius > SlamRadius;
             float searchR2 = hasOuterBlast ? outerR2 : slamR2;
             var forward = Simulation.SafeForward(caster);
+            d?.TriggerBladeDeflection(sim, caster, forward, SlamRadius, 360f);
 
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
@@ -167,34 +184,35 @@ namespace Fbt.Core
                 {
                     var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
                         blockedDamage: sim.EstimateHitDamage(caster, enemy, innerRawDmg, magical: true),
-                        attackerAbility: this, attacker: caster);
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                    {
-                        LeiHengD.TryDealUnbreakableChip(sim, caster, enemy, innerRawDmg, LeapAmmo);
                         continue;
-                    }
 
-                    sim.ApplyMagicalDamage(caster, enemy, innerRawDmg);
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, innerRawDmg);
+                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
                     if (enemy.IsAlive)
                     {
                         d?.AddTremor(sim, caster, enemy, TremorStacks);
                         if (burnStacks > 0)
                             d?.ApplyBurn(sim, caster, enemy, burnStacks);
                         ApplyBlastSlow(sim, caster, enemy);
-                        d?.TriggerTremorBurst(sim, caster, enemy, isScorch: LeapAmmo == LeiHengAmmoKind.Savage);
+                        d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
                     }
                 }
                 else if (hasOuterBlast)
                 {
                     var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
                         blockedDamage: sim.EstimateHitDamage(caster, enemy, outerRawDmg, magical: true),
-                        attackerAbility: this, attacker: caster);
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                         continue;
 
-                    sim.ApplyMagicalDamage(caster, enemy, outerRawDmg);
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, outerRawDmg);
+                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
                     if (enemy.IsAlive)
                     {
+                        if (TremorStacks > 0)
+                            d?.AddTremor(sim, caster, enemy, TremorStacks);
                         if (burnStacks > 0)
                             d?.ApplyBurn(sim, caster, enemy, burnStacks);
                         ApplyBlastSlow(sim, caster, enemy);
@@ -202,9 +220,8 @@ namespace Fbt.Core
                 }
             }
 
-            LastSlamTick = sim.Tick;
-            LastSlamPosition = caster.Position;
-            LastSlamAmmo = LeapAmmo;
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
+                position: caster.Position, secondaryId: (int)LeapAmmo);
             caster.MoveTarget = null;
             caster.LockRemaining = Math.Max(caster.LockRemaining, 0.30f);
         }
@@ -220,7 +237,14 @@ namespace Fbt.Core
             }
         }
 
-        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => Leaping = false;
+        protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
+            LeiHengF.Of(caster)?.NotifySkillCombat(sim, caster, defender);
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (!Simulation.IsEffectivelyStunned(caster)) return;
+            Leaping = false;
+        }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Leaping = false;
 
         internal override void CancelActive(Simulation sim, Unit caster)
@@ -238,56 +262,56 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Leaping || LeapAmmo != LeiHengAmmoKind.None
+            Leaping || LeapAmmo != LeiHengAmmoKind.None || LeapRoundsSpent != 0
             || LeapOrigin != default || LeapDistance != 0f
-            || LastSlamTick >= 0 || LastSlamPosition != default || LastSlamAmmo != LeiHengAmmoKind.None;
+            || LeapAttackLevel != 0 || LeapLevelClampDelta != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(Leaping);
             w.Write((byte)LeapAmmo);
+            w.Write((byte)Math.Clamp(LeapRoundsSpent, 0, 32));
             w.Write(LeapOrigin.X);
             w.Write(LeapOrigin.Y);
             w.Write(LeapDistance);
-            w.Write(LastSlamTick);
-            w.Write(LastSlamPosition.X);
-            w.Write(LastSlamPosition.Y);
-            w.Write((byte)LastSlamAmmo);
+            w.Write((byte)Math.Clamp(LeapAttackLevel, 0, 5));
+            w.Write(LeapLevelClampDelta);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             Leaping = r.ReadBoolean();
             byte leapAmmoByte = r.ReadByte();
+            byte roundsSpent = r.ReadByte();
             var origin = new Vector2(r.ReadSingle(), r.ReadSingle());
             LeapDistance = r.ReadSingle();
-            LastSlamTick = r.ReadInt64();
-            var slamPos = new Vector2(r.ReadSingle(), r.ReadSingle());
-            byte slamAmmoByte = r.ReadByte();
+            byte leapLevel = r.ReadByte();
+            sbyte leapClamp = r.ReadSByte();
 
             if (leapAmmoByte > (byte)LeiHengAmmoKind.Savage
+                || roundsSpent > 32
                 || !Simulation.IsFinite(origin)
                 || !(LeapDistance >= 0f && LeapDistance <= 10000f)
-                || LastSlamTick < -1 || LastSlamTick > sim.Tick
-                || !Simulation.IsFinite(slamPos)
-                || slamAmmoByte > (byte)LeiHengAmmoKind.Savage)
+                || leapLevel > 5
+                || leapClamp < -5 || leapClamp > 5)
                 throw new InvalidDataException("Bad LeiHengR snapshot state.");
 
             LeapAmmo = (LeiHengAmmoKind)leapAmmoByte;
+            LeapRoundsSpent = roundsSpent;
             LeapOrigin = origin;
-            LastSlamPosition = slamPos;
-            LastSlamAmmo = (LeiHengAmmoKind)slamAmmoByte;
+            LeapAttackLevel = leapLevel;
+            LeapLevelClampDelta = leapClamp;
         }
 
         internal override void ResetSnapshotState()
         {
             Leaping = false;
             LeapAmmo = LeiHengAmmoKind.None;
+            LeapRoundsSpent = 0;
             LeapOrigin = default;
             LeapDistance = 0f;
-            LastSlamTick = -1;
-            LastSlamPosition = default;
-            LastSlamAmmo = LeiHengAmmoKind.None;
+            LeapAttackLevel = 0;
+            LeapLevelClampDelta = 0;
         }
     }
 }

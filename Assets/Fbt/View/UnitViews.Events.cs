@@ -612,6 +612,28 @@ namespace Fbt.View
                 ? 0f : visual.DashRate * unit.TimeScale * d.Clock.Scale;
         }
 
+        static void ClearActionClip(Entry e)
+        {
+            e.ActionRemaining = 0f;
+            e.PlayOutRate = -1f;
+            e.ActionIgnoresStun = false;
+            e.ActionIgnoresInterrupt = false;
+        }
+
+        static bool ResolveClipActing(Entry e, Unit unit, bool isDead, bool specialActing, bool interrupted, bool worldPaused)
+        {
+            bool stunnedOut = Simulation.HasUndispellableStun(unit)
+                || (Simulation.IsEffectivelyStunned(unit) && !e.ActionIgnoresStun);
+            bool clipActing = !isDead && !specialActing && !stunnedOut && (!interrupted || e.ActionIgnoresInterrupt)
+                && (e.ActionRemaining > 0f || PlayOut(e, unit));
+            if (clipActing && e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining)
+                && e.Clip != null && e.Animation != null && e.Animation[e.Clip] != null)
+                e.Animation[e.Clip].speed = ResolveActionClipSpeed(e, unit);
+            else if (!worldPaused && !clipActing && !specialActing)
+                ClearActionClip(e);
+            return clipActing;
+        }
+
         static bool PlayOut(Entry e, Unit unit)
         {
             if (e.PlayOutRate < 0f) return false;
@@ -632,6 +654,8 @@ namespace Fbt.View
             if (state == null) return false;
             if (e.LoadoutView is IkkiLoadoutView ik) ik.IkkiSwordRibbon?.BreakStrip();
             e.PlayOutRate = -1f;
+            e.ActionIgnoresStun = false;
+            e.ActionIgnoresInterrupt = false;
             state.speed = speed;
             state.time = 0f;
             if (e.Bodygroups != null) e.Bodygroups.ApplyAt(state.clip, 0f);

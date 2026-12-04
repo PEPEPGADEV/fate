@@ -27,54 +27,23 @@ namespace Fbt.View
             public MeshFilter Filter;
             public LeiHengElemKind Kind;
             public int ClockUnitId;
-            public float Elapsed;
-            public float Duration;
-            public float Phase;
-            public float PhaseSpeed;
-            public Vector3 Position;
-            public Vector3 Velocity;
-            public float Drag;
-            public float Gravity;
+            public float Elapsed, Duration, Phase, PhaseSpeed;
+            public Vector3 Position, Velocity, SpinEuler, StartScale, EndScale, FollowLocalOffset;
+            public float Drag, Gravity, PeakScaleT, PeakScaleMult, YawSpeedDeg, Seed;
             public Quaternion Rotation;
-            public Vector3 SpinEuler;
-            public Vector3 StartScale;
-            public Vector3 EndScale;
-            public float PeakScaleT;
-            public float PeakScaleMult;
             public Transform Follow;
-            public Vector3 FollowLocalOffset;
-            public bool Billboard;
-            public bool GroundBounce;
-            public Color CoreColor;
-            public Color MidColor;
-            public Color EdgeColor;
-            public Color DarkColor;
-            public float BaseIntensity;
-            public float BaseAlpha;
-            public float GlyphIntensity;
-            public Vector4 RingStart;
-            public Vector4 RingEnd;
-            public Vector4 NoiseParams;
-            public float WarpStrength;
-            public bool UseLumaAlpha;
-            public bool IsDarkPass;
-            public Texture2D MainTex;
-            public Texture2D SecondaryTex;
-            public Texture2D NoiseTex;
-            public Texture2D DissolveTex;
-            public Texture2D GlyphTex;
-            public float YawSpeedDeg;
-            public float Seed;
+            public bool Billboard, GroundBounce, UseLumaAlpha;
+            public Color CoreColor, MidColor, EdgeColor, DarkColor;
+            public float BaseIntensity, BaseAlpha, GlyphIntensity, WarpStrength;
+            public Vector4 RingStart, RingEnd, NoiseParams;
+            public Texture2D MainTex, SecondaryTex, NoiseTex, DissolveTex, GlyphTex;
         }
 
         sealed class LeiHengFlashLight
         {
             public Light Light;
             public int ClockUnitId;
-            public float Elapsed;
-            public float Duration;
-            public float BaseIntensity;
-            public float BaseRange;
+            public float Elapsed, Duration, BaseIntensity, BaseRange;
             public bool Active;
         }
 
@@ -88,24 +57,9 @@ namespace Fbt.View
         Transform lhFxRoot;
 
         static readonly Dictionary<string, Texture2D> lhTexCache = new Dictionary<string, Texture2D>();
-        static Mesh lhQuadMesh;
-        static Mesh lhGroundQuadMesh;
-        static Mesh lhSlash160Mesh;
-        static Mesh lhSlash210Mesh;
-        static Mesh lhSlash360Mesh;
-        static Mesh lhConePlumeMesh;
-        static Mesh lhFlameCrownMesh;
-
-        static Material lhSlashAddMat;
-        static Material lhSlashDarkMat;
-        static Material lhFireAddMat;
-        static Material lhSmokeAlphaMat;
-        static Material lhCraterDarkMat;
-        static Material lhCraterGlowMat;
-        static Material lhRingAddMat;
-        static Material lhRingAlphaMat;
-        static Material lhSpriteAddMat;
-        static Material lhSpriteAlphaMat;
+        static Mesh lhQuadMesh, lhGroundQuadMesh, lhSlash160Mesh, lhSlash210Mesh, lhConePlumeMesh, lhFlameCrownMesh;
+        static Material lhSlashAddMat, lhSlashDarkMat, lhFireAddMat, lhSmokeAlphaMat;
+        static Material lhCraterDarkMat, lhCraterGlowMat, lhRingAddMat, lhRingAlphaMat, lhSpriteAddMat, lhSpriteAlphaMat;
 
         static readonly int LhShapeTexId = Shader.PropertyToID("_ShapeTex");
         static readonly int LhMainTexId = Shader.PropertyToID("_MainTex");
@@ -147,13 +101,25 @@ namespace Fbt.View
             return Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
         }
 
+        static Material MakeLeiHengMat(Shader sh, string name, int queue) =>
+            new Material(sh) { name = name, hideFlags = HideFlags.HideAndDontSave, renderQueue = queue };
+
+        static Material MakeLhVfxMat(Shader sh, string name, int queue, float mode, bool additive, float zOffset = 0f)
+        {
+            var m = MakeLeiHengMat(sh, name, queue);
+            m.SetFloat("_Mode", mode);
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+            if (zOffset != 0f) m.SetFloat("_ZOffset", zOffset);
+            return m;
+        }
+
         static void EnsureSharedLeiHengVfxAssets()
         {
             if (lhQuadMesh == null) lhQuadMesh = BuildLeiHengQuadMesh(xzGround: false);
             if (lhGroundQuadMesh == null) lhGroundQuadMesh = BuildLeiHengQuadMesh(xzGround: true);
             if (lhSlash160Mesh == null) lhSlash160Mesh = BuildLeiHengSlashMesh(165f, 32, 0.56f, 1.0f);
             if (lhSlash210Mesh == null) lhSlash210Mesh = BuildLeiHengSlashMesh(215f, 38, 0.54f, 1.0f);
-            if (lhSlash360Mesh == null) lhSlash360Mesh = BuildLeiHengSlashMesh(360f, 48, 0.58f, 1.0f);
             if (lhConePlumeMesh == null) lhConePlumeMesh = BuildLeiHengConePlumeMesh();
             if (lhFlameCrownMesh == null) lhFlameCrownMesh = BuildLeiHengFlameCrownMesh();
 
@@ -174,55 +140,15 @@ namespace Fbt.View
             if (lhFireAddMat == null)
             {
                 var sh = ResolveLeiHengShader("Fbt/LeiHengVfx", "Vfx/LeiHengVfxRef");
-
-                lhFireAddMat = MakeLeiHengMat(sh, "LeiHengFireAdd", 3052);
-                lhFireAddMat.SetFloat("_Mode", 0f);
-                lhFireAddMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhFireAddMat.SetFloat("_DstBlend", (float)BlendMode.One);
-
-                lhSmokeAlphaMat = MakeLeiHengMat(sh, "LeiHengSmokeAlpha", 3048);
-                lhSmokeAlphaMat.SetFloat("_Mode", 0f);
-                lhSmokeAlphaMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhSmokeAlphaMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-
-                lhCraterDarkMat = MakeLeiHengMat(sh, "LeiHengCraterDark", 3005);
-                lhCraterDarkMat.SetFloat("_Mode", 1f);
-                lhCraterDarkMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhCraterDarkMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                lhCraterDarkMat.SetFloat("_ZOffset", -2f);
-
-                lhCraterGlowMat = MakeLeiHengMat(sh, "LeiHengCraterGlow", 3008);
-                lhCraterGlowMat.SetFloat("_Mode", 1f);
-                lhCraterGlowMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhCraterGlowMat.SetFloat("_DstBlend", (float)BlendMode.One);
-                lhCraterGlowMat.SetFloat("_ZOffset", -3f);
-
-                lhRingAddMat = MakeLeiHengMat(sh, "LeiHengRingAdd", 3058);
-                lhRingAddMat.SetFloat("_Mode", 2f);
-                lhRingAddMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhRingAddMat.SetFloat("_DstBlend", (float)BlendMode.One);
-
-                lhRingAlphaMat = MakeLeiHengMat(sh, "LeiHengRingAlpha", 3054);
-                lhRingAlphaMat.SetFloat("_Mode", 2f);
-                lhRingAlphaMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhRingAlphaMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-
-                lhSpriteAddMat = MakeLeiHengMat(sh, "LeiHengSpriteAdd", 3056);
-                lhSpriteAddMat.SetFloat("_Mode", 3f);
-                lhSpriteAddMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhSpriteAddMat.SetFloat("_DstBlend", (float)BlendMode.One);
-
-                lhSpriteAlphaMat = MakeLeiHengMat(sh, "LeiHengSpriteAlpha", 3050);
-                lhSpriteAlphaMat.SetFloat("_Mode", 3f);
-                lhSpriteAlphaMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                lhSpriteAlphaMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                lhFireAddMat     = MakeLhVfxMat(sh, "LeiHengFireAdd",    3052, 0f, additive: true);
+                lhSmokeAlphaMat  = MakeLhVfxMat(sh, "LeiHengSmokeAlpha", 3048, 0f, additive: false);
+                lhCraterDarkMat  = MakeLhVfxMat(sh, "LeiHengCraterDark", 3005, 1f, additive: false, zOffset: -2f);
+                lhCraterGlowMat  = MakeLhVfxMat(sh, "LeiHengCraterGlow", 3008, 1f, additive: true,  zOffset: -3f);
+                lhRingAddMat     = MakeLhVfxMat(sh, "LeiHengRingAdd",    3058, 2f, additive: true);
+                lhRingAlphaMat   = MakeLhVfxMat(sh, "LeiHengRingAlpha",  3054, 2f, additive: false);
+                lhSpriteAddMat   = MakeLhVfxMat(sh, "LeiHengSpriteAdd",  3056, 3f, additive: true);
+                lhSpriteAlphaMat = MakeLhVfxMat(sh, "LeiHengSpriteAlpha",3050, 3f, additive: false);
             }
-        }
-
-        static Material MakeLeiHengMat(Shader sh, string name, int queue)
-        {
-            var m = new Material(sh) { name = name, hideFlags = HideFlags.HideAndDontSave, renderQueue = queue };
-            return m;
         }
 
         static void DisposeSharedLeiHengVfxAssets()
@@ -231,7 +157,6 @@ namespace Fbt.View
             DestroyRuntimeObj(ref lhGroundQuadMesh);
             DestroyRuntimeObj(ref lhSlash160Mesh);
             DestroyRuntimeObj(ref lhSlash210Mesh);
-            DestroyRuntimeObj(ref lhSlash360Mesh);
             DestroyRuntimeObj(ref lhConePlumeMesh);
             DestroyRuntimeObj(ref lhFlameCrownMesh);
             DestroyRuntimeObj(ref lhSlashAddMat);
@@ -244,7 +169,10 @@ namespace Fbt.View
             DestroyRuntimeObj(ref lhRingAlphaMat);
             DestroyRuntimeObj(ref lhSpriteAddMat);
             DestroyRuntimeObj(ref lhSpriteAlphaMat);
+            DisposeLeiHengFxStaticMaterials();
             DisposeLeiHengThrusterAssets();
+            DisposeLeiHengSwordTrailAssets();
+            DisposeLeiHengPreyAssets();
             lhTexCache.Clear();
         }
 
@@ -261,10 +189,10 @@ namespace Fbt.View
             switch (ammo)
             {
                 case LeiHengAmmoKind.Savage:
-                    core = new Color(4.8f, 3.85f, 2.25f, 1f);
-                    mid  = new Color(3.9f, 0.36f, 0.18f, 1f);
-                    edge = new Color(2.7f, 0.05f, 0.32f, 1f);
-                    dark = new Color(0.11f, 0.008f, 0.028f, 0.92f);
+                    core = new Color(4.9f, 3.15f, 3.60f, 1f);
+                    mid  = new Color(4.2f, 0.30f, 0.84f, 1f);
+                    edge = new Color(2.8f, 0.05f, 0.50f, 1f);
+                    dark = new Color(0.11f, 0.008f, 0.032f, 0.92f);
                     break;
                 case LeiHengAmmoKind.Tigermark:
                     core = new Color(4.5f, 3.75f, 1.95f, 1f);
@@ -308,12 +236,10 @@ namespace Fbt.View
             for (int i = 0; i <= segments; i++)
             {
                 float t = (float)i / segments;
-                // Sweep from -halfRad (left/tail) to +halfRad (right/head) around +Z forward
+                // Sweep from -halfRad (left/tail) to +halfRad (right/head) around +Z forward.
                 float ang = Mathf.Lerp(-halfRad, halfRad, t);
-                float sx = Mathf.Sin(ang);
-                float cz = Mathf.Cos(ang);
-                // Taper inner radius relative to rOut so rIn never exceeds rOut at the tail (prevents inverted mesh pinch!),
-                // clamping Sin(PI) >= 0 so float sin(PI) = -8.7e-8 never produces a NaN vertex that corrupts Mesh.bounds!
+                float sx = Mathf.Sin(ang), cz = Mathf.Cos(ang);
+                // Clamp Sin(PI) >= 0 so float sin(PI) = -8.7e-8 never yields NaN, and taper rIn relative to rOut.
                 float widthProfile = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI)), 0.65f);
                 float rOut = outerR * Mathf.Lerp(0.88f, 1.02f, Mathf.Pow(Mathf.Clamp01(t), 0.35f));
                 float rIn = rOut * Mathf.Lerp(0.96f, innerR / Mathf.Max(0.01f, outerR), widthProfile);
@@ -321,34 +247,24 @@ namespace Fbt.View
                 int vi = i * 2;
                 verts[vi]     = new Vector3(sx * rIn, -0.05f, cz * rIn);
                 verts[vi + 1] = new Vector3(sx * rOut, 0.07f, cz * rOut);
-                uvs[vi]     = new Vector2(t, 0f);
-                uvs[vi + 1] = new Vector2(t, 1f);
-                cols[vi]     = Color.white;
-                cols[vi + 1] = Color.white;
+                uvs[vi]       = new Vector2(t, 0f);
+                uvs[vi + 1]   = new Vector2(t, 1f);
+                cols[vi] = cols[vi + 1] = Color.white;
 
                 if (i < segments)
                 {
                     int ti = i * 6;
-                    tris[ti]     = vi;
-                    tris[ti + 1] = vi + 1;
-                    tris[ti + 2] = vi + 3;
-                    tris[ti + 3] = vi;
-                    tris[ti + 4] = vi + 3;
-                    tris[ti + 5] = vi + 2;
+                    tris[ti] = vi; tris[ti + 1] = vi + 1; tris[ti + 2] = vi + 3;
+                    tris[ti + 3] = vi; tris[ti + 4] = vi + 3; tris[ti + 5] = vi + 2;
                 }
             }
-            m.vertices = verts;
-            m.uv = uvs;
-            m.colors = cols;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            m.RecalculateBounds();
+            m.vertices = verts; m.uv = uvs; m.colors = cols; m.triangles = tris;
+            m.RecalculateNormals(); m.RecalculateBounds();
             return m;
         }
 
         static Mesh BuildLeiHengConePlumeMesh()
         {
-            // 3 crossed tapered longitudinal fins along +Z (0..1) so exhaust jet reads richly from every angle.
             const int fins = 3;
             var verts = new Vector3[fins * 4];
             var uvs = new Vector2[fins * 4];
@@ -358,17 +274,12 @@ namespace Fbt.View
             {
                 float a = f * Mathf.PI / fins;
                 var axis = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
-                int v = f * 4;
-                verts[v]     = -axis * 0.14f;
-                verts[v + 1] =  axis * 0.14f;
-                verts[v + 2] =  axis * 0.58f + Vector3.forward;
-                verts[v + 3] = -axis * 0.58f + Vector3.forward;
-                uvs[v]     = new Vector2(0f, 0f);
-                uvs[v + 1] = new Vector2(0f, 1f);
-                uvs[v + 2] = new Vector2(1f, 1f);
-                uvs[v + 3] = new Vector2(1f, 0f);
+                int v = f * 4, t = f * 6;
+                verts[v] = -axis * 0.14f; verts[v + 1] = axis * 0.14f;
+                verts[v + 2] = axis * 0.58f + Vector3.forward; verts[v + 3] = -axis * 0.58f + Vector3.forward;
+                uvs[v] = new Vector2(0f, 0f); uvs[v + 1] = new Vector2(0f, 1f);
+                uvs[v + 2] = new Vector2(1f, 1f); uvs[v + 3] = new Vector2(1f, 0f);
                 cols[v] = cols[v + 1] = cols[v + 2] = cols[v + 3] = Color.white;
-                int t = f * 6;
                 tris[t] = v; tris[t + 1] = v + 2; tris[t + 2] = v + 1;
                 tris[t + 3] = v; tris[t + 4] = v + 3; tris[t + 5] = v + 2;
             }
@@ -380,7 +291,6 @@ namespace Fbt.View
 
         static Mesh BuildLeiHengFlameCrownMesh()
         {
-            // 12 radial jagged upward-erupting flame petals (SKL1_1_Ground1 / SKL4_Ground1 3D crown!)
             const int petals = 12;
             var verts = new Vector3[petals * 4];
             var uvs = new Vector2[petals * 4];
@@ -394,19 +304,14 @@ namespace Fbt.View
                 float h = (i % 2 == 0) ? 1.15f : 0.78f;
                 float r0 = 0.24f + (i % 3) * 0.08f;
                 float r1 = r0 + 0.58f + (i % 2) * 0.18f;
-                float halfW0 = 0.26f;
-                float halfW1 = 0.34f;
-                int v = i * 4;
-                verts[v]     = rad * r0 - tan * halfW0;
-                verts[v + 1] = rad * r0 + tan * halfW0;
-                verts[v + 2] = rad * r1 + tan * halfW1 + Vector3.up * h;
-                verts[v + 3] = rad * r1 - tan * halfW1 + Vector3.up * h;
-                uvs[v]     = new Vector2(0f, 0f);
-                uvs[v + 1] = new Vector2(1f, 0f);
-                uvs[v + 2] = new Vector2(1f, 1f);
-                uvs[v + 3] = new Vector2(0f, 1f);
+                int v = i * 4, t = i * 6;
+                verts[v]     = rad * r0 - tan * 0.26f;
+                verts[v + 1] = rad * r0 + tan * 0.26f;
+                verts[v + 2] = rad * r1 + tan * 0.34f + Vector3.up * h;
+                verts[v + 3] = rad * r1 - tan * 0.34f + Vector3.up * h;
+                uvs[v] = new Vector2(0f, 0f); uvs[v + 1] = new Vector2(1f, 0f);
+                uvs[v + 2] = new Vector2(1f, 1f); uvs[v + 3] = new Vector2(0f, 1f);
                 cols[v] = cols[v + 1] = cols[v + 2] = cols[v + 3] = Color.white;
-                int t = i * 6;
                 tris[t] = v; tris[t + 1] = v + 2; tris[t + 2] = v + 1;
                 tris[t + 3] = v; tris[t + 4] = v + 3; tris[t + 5] = v + 2;
             }
@@ -448,10 +353,13 @@ namespace Fbt.View
                 mr.receiveShadows = false;
                 mr.lightProbeUsage = LightProbeUsage.Off;
                 mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                mr.enabled = false;
             }
             else
             {
                 mf = mr.GetComponent<MeshFilter>();
+                // Keep renderer disabled until first StepLeiHengWorldFx writes fresh transform & MPB (prevents 1-frame LateUpdate glitch).
+                mr.enabled = false;
                 mr.gameObject.SetActive(true);
             }
 
@@ -459,36 +367,18 @@ namespace Fbt.View
             mr.sharedMaterial = mat;
 
             var el = lhElemPool.Count > 0 ? lhElemPool.Pop() : new LeiHengWorldElem();
-            el.Renderer = mr;
-            el.Filter = mf;
-            el.Elapsed = 0f;
-            el.Phase = Random.Range(0f, 3.5f);
-            el.PhaseSpeed = 1.6f;
-            el.Velocity = Vector3.zero;
-            el.Drag = 0f;
-            el.Gravity = 0f;
-            el.SpinEuler = Vector3.zero;
-            el.PeakScaleT = 0f;
-            el.PeakScaleMult = 1f;
-            el.Follow = null;
-            el.FollowLocalOffset = Vector3.zero;
-            el.Billboard = false;
-            el.GroundBounce = false;
-            el.BaseIntensity = 1.4f;
-            el.BaseAlpha = 1f;
-            el.GlyphIntensity = 0f;
-            el.RingStart = new Vector4(0.35f, 0.10f, 0f, 0.4f);
-            el.RingEnd = new Vector4(0.88f, 0.03f, 0.85f, 0f);
+            el.Renderer = mr; el.Filter = mf; el.Kind = LeiHengElemKind.FireBillboard; el.ClockUnitId = -1;
+            el.Elapsed = 0f; el.Duration = 0.25f; el.Phase = Random.Range(0f, 3.5f); el.PhaseSpeed = 1.6f;
+            el.Position = el.Velocity = el.SpinEuler = el.FollowLocalOffset = Vector3.zero;
+            el.Drag = el.Gravity = el.PeakScaleT = el.GlyphIntensity = el.YawSpeedDeg = 0f;
+            el.PeakScaleMult = el.BaseAlpha = 1f; el.BaseIntensity = 1.4f; el.WarpStrength = 0.08f;
+            el.Rotation = Quaternion.identity; el.StartScale = el.EndScale = Vector3.one;
+            el.Follow = null; el.Billboard = el.GroundBounce = false; el.UseLumaAlpha = true;
+            el.CoreColor = el.MidColor = el.EdgeColor = Color.white; el.DarkColor = Color.black;
+            el.RingStart = new Vector4(0.35f, 0.10f, 0f, 0.4f); el.RingEnd = new Vector4(0.88f, 0.03f, 0.85f, 0f);
             el.NoiseParams = new Vector4(1.6f, 1.6f, 0.4f, -0.8f);
-            el.WarpStrength = 0.08f;
-            el.UseLumaAlpha = true;
-            el.IsDarkPass = false;
-            el.MainTex = Texture2D.whiteTexture;
-            el.SecondaryTex = Texture2D.blackTexture;
-            el.NoiseTex = LoadLeiHengTex("fx_t_noise_18");
-            el.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
-            el.GlyphTex = Texture2D.blackTexture;
-            el.YawSpeedDeg = 0f;
+            el.MainTex = Texture2D.whiteTexture; el.SecondaryTex = el.GlyphTex = Texture2D.blackTexture;
+            el.NoiseTex = LoadLeiHengTex("fx_t_noise_18"); el.DissolveTex = LoadLeiHengTex("fx_t_noise_15_hw");
             el.Seed = Random.Range(0f, 100f);
 
             lhWorldFx.Add(el);
@@ -501,6 +391,7 @@ namespace Fbt.View
             lhWorldFx.RemoveAt(index);
             if (el.Renderer != null)
             {
+                el.Renderer.enabled = false;
                 el.Renderer.gameObject.SetActive(false);
                 lhRendererPool.Push(el.Renderer);
             }
@@ -512,11 +403,13 @@ namespace Fbt.View
 
         internal void SpawnLeiHengFlashLight(int clockUnitId, Vector3 pos, Color color, float intensity, float range, float duration)
         {
+            if (!IsPointVisible(WorldScale.ToSim(pos))) return;
+            if ((uint)clockUnitId < (uint)entries.Count && entries[clockUnitId]?.HiddenByFog == true) return;
+
             LeiHengFlashLight slot = null;
             for (int i = 0; i < lhFlashLights.Count; i++)
-            {
                 if (!lhFlashLights[i].Active) { slot = lhFlashLights[i]; break; }
-            }
+
             if (slot == null)
             {
                 if (lhFlashLights.Count < MaxLeiHengFlashLights)
@@ -532,7 +425,6 @@ namespace Fbt.View
                 }
                 else
                 {
-                    // Steal oldest light
                     float best = -1f;
                     for (int i = 0; i < lhFlashLights.Count; i++)
                     {
@@ -564,18 +456,11 @@ namespace Fbt.View
             for (int i = lhWorldFx.Count - 1; i >= 0; i--)
             {
                 var el = lhWorldFx[i];
-                if (el.Renderer == null)
-                {
-                    lhWorldFx.RemoveAt(i);
-                    continue;
-                }
+                if (el.Renderer == null) { lhWorldFx.RemoveAt(i); continue; }
+
                 float dt = worldPaused ? 0f : frameDt * ResolveUnitClock(el.ClockUnitId);
                 el.Elapsed += dt;
-                if (el.Elapsed >= el.Duration)
-                {
-                    ReturnLeiHengElemAt(i);
-                    continue;
-                }
+                if (el.Elapsed >= el.Duration) { ReturnLeiHengElemAt(i); continue; }
 
                 float p = Mathf.Clamp01(el.Elapsed / Mathf.Max(0.001f, el.Duration));
                 el.Phase += dt * el.PhaseSpeed;
@@ -602,31 +487,25 @@ namespace Fbt.View
                                 el.Velocity.z *= 0.65f;
                                 el.SpinEuler *= 0.55f;
                             }
-                            else
-                            {
-                                el.Velocity = Vector3.zero;
-                                el.SpinEuler = Vector3.zero;
-                            }
+                            else { el.Velocity = Vector3.zero; el.SpinEuler = Vector3.zero; }
                         }
                     }
                 }
 
-                // Fog-of-war gating per element
                 bool vis = IsPointVisible(WorldScale.ToSim(el.Position));
-                if (el.ClockUnitId >= 0 && (uint)el.ClockUnitId < (uint)entries.Count && entries[el.ClockUnitId] != null)
+                if ((uint)el.ClockUnitId < (uint)entries.Count && entries[el.ClockUnitId]?.HiddenByFog == true) vis = false;
+                if (el.Follow != null && !el.Follow.gameObject.activeInHierarchy) vis = false;
+                if (!vis)
                 {
-                    if (entries[el.ClockUnitId].HiddenByFog && !vis) vis = false;
+                    if (el.Renderer.enabled) el.Renderer.enabled = false;
+                    continue;
                 }
-                if (el.Renderer.enabled != vis) el.Renderer.enabled = vis;
-                if (!vis) continue;
 
-                // Transform update
                 var tr = el.Renderer.transform;
                 tr.position = el.Position;
                 if (el.Billboard)
                 {
-                    float zSpin = el.SpinEuler.z * el.Elapsed;
-                    tr.rotation = camRot * Quaternion.Euler(0f, 0f, zSpin + el.Seed);
+                    tr.rotation = camRot * Quaternion.Euler(0f, 0f, el.SpinEuler.z * el.Elapsed + el.Seed);
                 }
                 else if (el.Kind == LeiHengElemKind.Spark && el.Velocity.sqrMagnitude > 0.04f && cam != null)
                 {
@@ -639,9 +518,9 @@ namespace Fbt.View
                 else
                 {
                     if (el.YawSpeedDeg != 0f && dt > 0f)
-                        el.Rotation = el.Rotation * Quaternion.Euler(0f, el.YawSpeedDeg * dt, 0f);
+                        el.Rotation *= Quaternion.Euler(0f, el.YawSpeedDeg * dt, 0f);
                     else if (el.SpinEuler.sqrMagnitude > 1e-5f && dt > 0f)
-                        el.Rotation = el.Rotation * Quaternion.Euler(el.SpinEuler * dt);
+                        el.Rotation *= Quaternion.Euler(el.SpinEuler * dt);
                     tr.rotation = el.Rotation;
                 }
 
@@ -656,9 +535,9 @@ namespace Fbt.View
 
                 ApplyLeiHengElemProps(el, p, block);
                 el.Renderer.SetPropertyBlock(block);
+                if (!el.Renderer.enabled) el.Renderer.enabled = true;
             }
 
-            // Step dynamic flash lights
             for (int i = 0; i < lhFlashLights.Count; i++)
             {
                 var fl = lhFlashLights[i];
@@ -668,15 +547,16 @@ namespace Fbt.View
                 if (fl.Elapsed >= fl.Duration)
                 {
                     fl.Active = false;
+                    fl.Light.intensity = 0f;
                     fl.Light.enabled = false;
                     continue;
                 }
                 bool vis = IsPointVisible(WorldScale.ToSim(fl.Light.transform.position));
+                if ((uint)fl.ClockUnitId < (uint)entries.Count && entries[fl.ClockUnitId]?.HiddenByFog == true) vis = false;
                 fl.Light.enabled = vis;
                 if (!vis) continue;
                 float p = Mathf.Clamp01(fl.Elapsed / fl.Duration);
-                float env = Mathf.Pow(1f - p, 1.85f);
-                fl.Light.intensity = fl.BaseIntensity * env;
+                fl.Light.intensity = fl.BaseIntensity * Mathf.Pow(1f - p, 1.85f);
                 fl.Light.range = fl.BaseRange * Mathf.Lerp(1.05f, 0.72f, p);
             }
         }
@@ -748,8 +628,7 @@ namespace Fbt.View
             }
             else
             {
-                float dissolve = LhSmoothRange(0.32f, 1f, p) * 1.05f;
-                mpb.SetFloat(LhDissolveAmountId, dissolve);
+                mpb.SetFloat(LhDissolveAmountId, LhSmoothRange(0.32f, 1f, p) * 1.05f);
             }
         }
 
@@ -759,8 +638,18 @@ namespace Fbt.View
                 ReturnLeiHengElemAt(i);
             for (int i = 0; i < lhFlashLights.Count; i++)
             {
-                lhFlashLights[i].Active = false;
-                if (lhFlashLights[i].Light != null) lhFlashLights[i].Light.enabled = false;
+                var fl = lhFlashLights[i];
+                fl.Active = false;
+                fl.ClockUnitId = -1;
+                fl.Elapsed = 0f;
+                fl.Duration = 0f;
+                fl.BaseIntensity = 0f;
+                fl.BaseRange = 0f;
+                if (fl.Light != null)
+                {
+                    fl.Light.intensity = 0f;
+                    fl.Light.enabled = false;
+                }
             }
         }
     }

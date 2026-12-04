@@ -93,6 +93,17 @@
       "bodygroups": []
     },
     {
+      "name": "walk_calm",
+      "source": "lei_heng.fbx",
+      "startFrame": 1305,
+      "endFrame": 1340,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
       "name": "run",
       "source": "lei_heng.fbx",
       "startFrame": 459,

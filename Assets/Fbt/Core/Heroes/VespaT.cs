@@ -450,7 +450,7 @@ namespace Fbt.Core
             float totalMult = ResolveReturnHitMultiplier(caster, victim, out int tremorToApply);
             float raw = caster.Agility * totalMult;
             var def = sim.ResolveDefense(victim, attackLevel, strikeDir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);

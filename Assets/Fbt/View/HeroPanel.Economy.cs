@@ -150,6 +150,7 @@ namespace Fbt.View
                     card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
                     baseShopGrid.Add(card);
                     baseShopCards[i] = card;
+                    baseShopCostLabels[i] = cost;
                 }
             }
             relicOffer = root.Q("relic-offer");
@@ -537,7 +538,7 @@ namespace Fbt.View
 
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             bool hasRelic = relicId != ItemId.None && hero.HasItem(relicId);
-            int relicCost = ItemCatalog.RelicCost;
+            int relicCost = world.GetHeroRelicCost(hero);
             bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBase && hero.Gold >= relicCost
                 && hero.FindOpenSlot(includeStash: true) >= 0;
 
@@ -607,17 +608,23 @@ namespace Fbt.View
                         baseShopHeader.EnableInClassList("in-base", inBase);
                     }
                     bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
+                    int discountPct = Mathf.RoundToInt(hero.BaseShopDiscountPercent);
+                    bool discountChanged = discountPct != shownShopDiscountPct;
+                    if (discountChanged) shownShopDiscountPct = discountPct;
                     for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                     {
                         var card = baseShopCards[i];
                         if (card == null) continue;
                         var itemId = ItemCatalog.BaseShopItems[i];
+                        int itemCost = world.GetBaseShopItemCost(hero, itemId);
+                        if (discountChanged && baseShopCostLabels[i] != null)
+                            baseShopCostLabels[i].text = $"{itemCost:N0}";
                         bool canStack = ItemCatalog.IsStackable(itemId) && hero.FindItemSlot(itemId) >= 0;
-                        bool canBuy = inBase && hero.Gold >= ItemCatalog.Cost(itemId) && (hasSlot || canStack);
+                        bool canBuy = inBase && hero.Gold >= itemCost && (hasSlot || canStack);
                         card.EnableInClassList("can-buy", canBuy);
                         card.EnableInClassList("disabled", !canBuy);
                     }
-                    if (hero.Loadout != shownRelicLoadout)
+                    if (hero.Loadout != shownRelicLoadout || discountChanged)
                     {
                         shownRelicLoadout = hero.Loadout;
                         var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;

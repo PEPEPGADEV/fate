@@ -32,6 +32,7 @@ namespace Fbt.View
             public VfxPlayer.Effect IkkiComboRings, IkkiComboOverlay;
             public int SeenIkkiComboCast, SeenIkkiComboActivate;
             public bool IkkiComboCasting, IkkiComboMusicStarted;
+            public bool IsComboMusicActive => IkkiComboMusicStarted;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {

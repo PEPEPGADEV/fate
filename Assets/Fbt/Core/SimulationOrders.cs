@@ -25,6 +25,14 @@ namespace Fbt.Core
                 EndDash(unit, DashEnd.Interrupted);
         }
 
+        internal static bool CanCancelDashOnCast(Unit unit) =>
+            unit?.Dash is DashState d && d.AbilityIndex >= 0 && d.AbilityIndex < unit.abilities.Count
+                && unit.abilities[d.AbilityIndex].CancelsDashOnCast(unit);
+
+        internal static bool CanActForCast(Unit unit) =>
+            CanAct(unit) || (unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.LockRemaining <= 0f
+                && !unit.HasActionBlocker && CanCancelDashOnCast(unit));
+
         bool IsMasterWithDeadHero(Unit unit) =>
             unit.Kind == UnitKind.Master && GetHero(unit) is Unit h && !h.IsAlive;
 
@@ -98,7 +106,7 @@ namespace Fbt.Core
 
         bool IssueCastAim(Unit unit, Vector2 point)
         {
-            if (Paused || unit == null || !unit.IsAlive || unit.IsStunned
+            if (Paused || unit == null || !unit.IsAlive || IsEffectivelyStunned(unit)
                 || unit.Casting == null || !unit.Casting.CanSteerCast)
                 return false;
             return unit.Casting.OnCastAim(this, unit, point);
@@ -344,18 +352,26 @@ namespace Fbt.Core
             if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasModifierActionBlocker) return false;
             bool canCast = ability.IsReady && ability.CanCast(this, unit);
-            if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
+            if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
             {
-                CancelDashOnOrder(unit);
-                if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
+                if (allowCancel)
                 {
-                    unit.ClearBufferedOrders();
-                    CancelCast(unit, startCooldown: false);
+                    CancelDashOnOrder(unit);
+                    if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
+                    {
+                        unit.ClearBufferedOrders();
+                        CancelCast(unit, startCooldown: false);
+                    }
+                    else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
+                    {
+                        unit.ClearBufferedOrders();
+                        CancelCast(unit, startCooldown: true);
+                    }
                 }
-                else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
+                if (CanCancelDashOnCast(unit))
                 {
                     unit.ClearBufferedOrders();
-                    CancelCast(unit, startCooldown: true);
+                    EndDash(unit, DashEnd.Interrupted);
                 }
             }
             if (!CanAct(unit))
@@ -404,6 +420,7 @@ namespace Fbt.Core
                 if (unit.abilities[i] != ability)
                     unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
             unit.CastTarget = target;
+            ability.PrepareCast(this, unit, target);
             float castTime = ability.CastTimeFor(unit);
             // Register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;

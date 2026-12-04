@@ -195,12 +195,12 @@ namespace Fbt.View
                 Core.LeiHengQ _ => LeiHengQ,
                 Core.LeiHengQRecast _ => LeiHengQRecast,
                 Core.LeiHengW _ => LeiHengW,
-                Core.LeiHengWEvade _ => LeiHengWEvade,
+                Core.LeiHengWRecast _ => LeiHengWRecast,
                 Core.LeiHengD _ => LeiHengD,
                 Core.LeiHengE _ => LeiHengE,
                 Core.LeiHengR _ => LeiHengR,
                 Core.LeiHengF _ => LeiHengF,
-                Core.LeiHengBlastVault _ => LeiHengBlastVault,
+                Core.LeiHengT _ => LeiHengT,
                 Core.LeiHengCombo _ => LeiHengCombo,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
@@ -252,6 +252,9 @@ namespace Fbt.View
         public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
         {
             shown = world.ActiveForm(unit, index);
+            if (shown is Core.LeiHengCombo g && g.CooldownRemaining <= 1e-4f && !g.UsedThisRound
+                && (world == null || !g.IsLocked(world, unit)))
+                return LeiHengComboReady;
             return For(shown, unit);
         }
 

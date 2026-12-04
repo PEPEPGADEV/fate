@@ -112,7 +112,7 @@ namespace Fbt.Core
         static readonly bool[] droppable = new bool[(int)MaxItemId + 1];
 
         static int relicCost;
-        static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain, leiHengRelicInnerStrengthMult;
+        static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
         static float zelretchCooldown, zelretchEmptyCooldown;
         static byte antiStunCharges, pigBrickCharges;
         static float antiStunCooldown, antiStunDuration;
@@ -147,7 +147,6 @@ namespace Fbt.Core
             ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
             ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
             zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
-            leiHengRelicInnerStrengthMult = AbilityVal(LeiHengRelicKey, "inner_strength_gain_mult", 1.25f);
             zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
             zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
             antiStunCharges = (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
@@ -304,6 +303,9 @@ namespace Fbt.Core
         public static bool IsRelic(ItemId id) =>
             id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LeiHengRelic;
 
+        public static bool GrantsTalentCurrencyOnAcquire(ItemId id) =>
+            id == ItemId.VespaRelic || id == ItemId.LeiHengRelic;
+
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep
@@ -350,7 +352,6 @@ namespace Fbt.Core
         public static float IkkiRelicDuration { get { EnsureCache(); return ikkiRelicDuration; } }
         public static float IkkiRelicBonusAgility { get { EnsureCache(); return ikkiRelicBonusAgility; } }
         public static float ZenitsuRelicMarkChargeGain { get { EnsureCache(); return zenitsuRelicMarkChargeGain; } }
-        public static float LeiHengRelicInnerStrengthMult { get { EnsureCache(); return leiHengRelicInnerStrengthMult; } }
         public static float ZelretchCooldown { get { EnsureCache(); return zelretchCooldown; } }
         public static float ZelretchEmptyCooldown { get { EnsureCache(); return zelretchEmptyCooldown; } }
         public static byte AntiStunCharges { get { EnsureCache(); return antiStunCharges; } }

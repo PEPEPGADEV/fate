@@ -233,6 +233,7 @@ namespace Fbt.Core
                     ExecuteGuardCharm(unit, slot);
                     return true;
                 case ItemId.VanishStep:
+                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point, upgradedIlya);
                     return true;
@@ -266,6 +267,7 @@ namespace Fbt.Core
                     ExecuteFatePig(unit, slot, point);
                     return true;
                 case ItemId.VanishStep:
+                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point, upgradedIlya);
                     return true;
@@ -389,9 +391,11 @@ namespace Fbt.Core
             var attacker = EffectiveProjectileAttacker(p, source);
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
             bool direct = p.Params.DirectOnly;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
             activeDamageAbilityCode = -(int)p.SourceItem - 2;
             try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
-            finally { activeDamageAbilityCode = int.MinValue; }
+            finally { activeDamageAbilityCode = int.MinValue; activeDamageSource = prevSource; }
             if (!target.IsAlive || !target.IsTargetable) return;
             ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
             ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
@@ -413,6 +417,8 @@ namespace Fbt.Core
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
             float r2 = radius * radius;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
             activeDamageAbilityCode = -(int)ItemId.FatePig - 2;
             try
             {
@@ -434,6 +440,7 @@ namespace Fbt.Core
             finally
             {
                 activeDamageAbilityCode = int.MinValue;
+                activeDamageSource = prevSource;
             }
         }
 
@@ -494,7 +501,7 @@ namespace Fbt.Core
             vanish.Hidden = true;
             vanish.Remaining = vanish.HideDuration;
             if (!hero.IsAlive) return;
-            if (hero.Casting != null) CancelCast(hero, startCooldown: true);
+            if (hero.Casting != null && !hero.Casting.IsCombo) CancelCast(hero, startCooldown: true);
             if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
             hero.MoveTarget = null;
             hero.AttackWardId = -1;

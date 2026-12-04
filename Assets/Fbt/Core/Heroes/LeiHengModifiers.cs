@@ -10,18 +10,24 @@ namespace Fbt.Core
         Savage = 2,
     }
 
-    /// <summary>Passive stat modifier synced by <see cref="LeiHengD"/> for Lei Heng's White stat/speed talents.</summary>
+    /// <summary>Passive talent carrier synced by <see cref="LeiHengD"/> for Red 1 damage scale, Red 2 attack LVL shift, Beastly Instinct, and The Thumb shop discount.</summary>
     public sealed class LeiHengPassiveStatsModifier : Modifier
     {
-        public float BonusStrength { get; internal set; }
-        public float BonusAgility { get; internal set; }
-        public float BonusMoveSpeed { get; internal set; }
+        public float OutgoingDamageScale { get; internal set; } = 1f;
+        public int LevelBonus { get; internal set; }
+        public bool BeastlyInstinctActive { get; internal set; }
+        public float ShopDiscountPct { get; internal set; }
 
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;
-        public override float StrengthBonus => BonusStrength;
-        public override float AgilityBonus => BonusAgility;
-        public override float MoveSpeedBonus => BonusMoveSpeed;
+        public override float OutgoingDamageFactor => OutgoingDamageScale;
+        public override float OutgoingDamageFactorAgainst(Unit target) =>
+            BeastlyInstinctActive && Parent != null && target != null && target != Parent && target.Health > Parent.Health
+                ? 1f + LeiHengTalents.BeastlyInstinctDamageBonusPct * 0.01f
+                : 1f;
+        public override float BaseShopDiscountPercent => ShopDiscountPct;
+        public override int CombatLevelBonus => LevelBonus;
+        public override int DefenseLevelBonus => 0;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static LeiHengPassiveStatsModifier Of(Unit unit)
@@ -32,19 +38,21 @@ namespace Fbt.Core
 
         internal override void Write(BinaryWriter w)
         {
-            w.Write(BonusStrength);
-            w.Write(BonusAgility);
-            w.Write(BonusMoveSpeed);
+            w.Write(OutgoingDamageScale);
+            w.Write(LevelBonus);
+            w.Write(BeastlyInstinctActive);
+            w.Write(ShopDiscountPct);
         }
 
         internal override void Read(BinaryReader r)
         {
-            BonusStrength = r.ReadSingle();
-            BonusAgility = r.ReadSingle();
-            BonusMoveSpeed = r.ReadSingle();
-            if (!(BonusStrength >= 0f && BonusStrength <= 500f)
-                || !(BonusAgility >= 0f && BonusAgility <= 500f)
-                || !(BonusMoveSpeed >= 0f && BonusMoveSpeed <= 1000f))
+            OutgoingDamageScale = r.ReadSingle();
+            LevelBonus = r.ReadInt32();
+            BeastlyInstinctActive = r.ReadBoolean();
+            ShopDiscountPct = r.ReadSingle();
+            if (!(OutgoingDamageScale >= 0.1f && OutgoingDamageScale <= 5f)
+                || LevelBonus < -5 || LevelBonus > 5
+                || !(ShopDiscountPct >= 0f && ShopDiscountPct <= 90f))
                 throw new InvalidDataException("Bad Lei Heng passive stats modifier.");
         }
     }
@@ -55,11 +63,14 @@ namespace Fbt.Core
         public const float TickInterval = 0.5f;
 
         public int Stacks { get; internal set; }
-        public int MaxStacks { get; internal set; } = 12;
-        public float DpsPerStack { get; internal set; } = 14f;
+        public int MaxStacks { get; internal set; } = 20;
+        public float DpsPerStack { get; internal set; } = 6f;
         public float TotalDuration { get; internal set; } = 5f;
         public float TickAccum { get; internal set; }
+        public bool PowderChokeActive { get; internal set; }
 
+        public override float MoveSpeedPercent => Stacks > 0 && PowderChokeActive ? -LeiHengTalents.PowderChokeMoveSlowPct : 0f;
+        public override float IncomingHealingReductionPercent => Stacks > 0 && PowderChokeActive ? LeiHengTalents.PowderChokeHealReductionPct : 0f;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
         public static LeiHengBurnModifier Of(Unit unit)
@@ -78,14 +89,15 @@ namespace Fbt.Core
                 if (sim.IsAuthority && Stacks > 0 && unit.IsAlive && !unit.IsComboProtected && !unit.IsProtected)
                 {
                     float raw = Stacks * DpsPerStack * TickInterval;
-                    LeiHengD.ApplyingBurnDot = true;
+                    var prevSource = sim.activeDamageSource;
+                    sim.activeDamageSource = DamageSourceKind.DamageOverTime;
                     try
                     {
                         sim.ApplyMagicalDamage(Caster, unit, raw, isDirect: false);
                     }
                     finally
                     {
-                        LeiHengD.ApplyingBurnDot = false;
+                        sim.activeDamageSource = prevSource;
                     }
                 }
             }
@@ -99,6 +111,7 @@ namespace Fbt.Core
             w.Write(DpsPerStack);
             w.Write(TotalDuration);
             w.Write(TickAccum);
+            w.Write(PowderChokeActive);
         }
 
         internal override void Read(BinaryReader r)
@@ -108,6 +121,7 @@ namespace Fbt.Core
             DpsPerStack = r.ReadSingle();
             TotalDuration = r.ReadSingle();
             TickAccum = r.ReadSingle();
+            PowderChokeActive = r.ReadBoolean();
             if (Stacks < 0 || Stacks > 100 || MaxStacks <= 0 || MaxStacks > 100
                 || !(DpsPerStack >= 0f && DpsPerStack <= 500f)
                 || !(TotalDuration > 0f && TotalDuration <= 60f)
@@ -116,14 +130,26 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Non-dispellable Prey (Добыча) mark from Lei Heng's F: reveals target, amplifies damage, and enables Unbreakable chip damage through blocks.</summary>
+    /// <summary>Prey mark from Lei Heng's F: grants +1 LVL in clashes; dispellable by default, undispellable + fog reveal + 3 s Master escape trap with Yellow 4.</summary>
     public sealed class LeiHengPreyModifier : Modifier
     {
-        public float DamageAmpPercent { get; internal set; } = 12f;
-        public float TotalDuration { get; internal set; } = 6.5f;
+        public float DamageAmpPercent { get; internal set; } = 0f;
+        public float TotalDuration { get; internal set; } = 10f;
+        public bool Undispellable { get; internal set; }
+        public float MasterTrapRemaining { get; internal set; }
 
         public override float IncomingDamageAmpPercent => DamageAmpPercent;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        public override int CasterVsParentLevelBonus => 1;
+        public override bool PreventsMasterReturn => MasterTrapRemaining > 1e-4f;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs && !Undispellable;
+        public override bool RemovedOnMasterReturn => true;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (MasterTrapRemaining > 0f)
+                MasterTrapRemaining = Math.Max(0f, MasterTrapRemaining - dt);
+            return base.StepModifier(sim, unit, dt, ref syncTime);
+        }
 
         public static LeiHengPreyModifier Of(Unit unit)
         {
@@ -143,50 +169,24 @@ namespace Fbt.Core
         {
             w.Write(DamageAmpPercent);
             w.Write(TotalDuration);
+            w.Write(Undispellable);
+            w.Write(MasterTrapRemaining);
         }
 
         internal override void Read(BinaryReader r)
         {
             DamageAmpPercent = r.ReadSingle();
             TotalDuration = r.ReadSingle();
+            Undispellable = r.ReadBoolean();
+            MasterTrapRemaining = r.ReadSingle();
             if (!(DamageAmpPercent >= 0f && DamageAmpPercent <= 100f)
-                || !(TotalDuration > 0f && TotalDuration <= 60f))
+                || !(TotalDuration > 0f && TotalDuration <= 60f)
+                || !(MasterTrapRemaining >= 0f && MasterTrapRemaining <= 30f))
                 throw new InvalidDataException("Bad Lei Heng prey modifier.");
         }
     }
 
-    /// <summary>Lei Heng F (Unrelenting Spirit: Chachihu) self-buff granting flat move speed and Unbreakable focus.</summary>
-    public sealed class LeiHengOverdriveModifier : Modifier
-    {
-        public float BonusMoveSpeed { get; internal set; } = 95f;
-        public float TotalDuration { get; internal set; } = 6.5f;
-
-        public override float MoveSpeedBonus => BonusMoveSpeed;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
-
-        public static LeiHengOverdriveModifier Of(Unit unit)
-        {
-            if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengOverdriveModifier o) return o;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(BonusMoveSpeed);
-            w.Write(TotalDuration);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            BonusMoveSpeed = r.ReadSingle();
-            TotalDuration = r.ReadSingle();
-            if (!(BonusMoveSpeed >= 0f && BonusMoveSpeed <= 2000f)
-                || !(TotalDuration > 0f && TotalDuration <= 60f))
-                throw new InvalidDataException("Bad Lei Heng overdrive modifier.");
-        }
-    }
-
-    /// <summary>Propellant blast movement slow applied by Lei Heng's R / T shockwaves.</summary>
+    /// <summary>Propellant blast movement slow applied by Lei Heng's R (Tanglecleaver) slam.</summary>
     public sealed class LeiHengSlowModifier : Modifier
     {
         public float SlowPercent { get; internal set; } = 35f;
@@ -217,37 +217,6 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Savage Tigermark propellant magic resistance shred applied by Q2 / Scorch blasts.</summary>
-    public sealed class LeiHengMrShredModifier : Modifier
-    {
-        public float ShredAmount { get; internal set; } = 0.12f;
-        public float TotalDuration { get; internal set; } = 4f;
-
-        public override float MagicResistanceBonus => -ShredAmount;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
-
-        public static LeiHengMrShredModifier Of(Unit unit)
-        {
-            if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengMrShredModifier s) return s;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(ShredAmount);
-            w.Write(TotalDuration);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            ShredAmount = r.ReadSingle();
-            TotalDuration = r.ReadSingle();
-            if (!(ShredAmount >= 0f && ShredAmount <= 1f)
-                || !(TotalDuration > 0f && TotalDuration <= 30f))
-                throw new InvalidDataException("Bad Lei Heng MR shred modifier.");
-        }
-    }
-
     /// <summary>Immobilizes and anchors the primary target during Lei Heng's 6-coin Savage Tigerslayer combo.</summary>
     public sealed class LeiHengComboHoldModifier : Modifier
     {
@@ -260,6 +229,125 @@ namespace Fbt.Core
         {
             if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengComboHoldModifier h) return h;
             return null;
+        }
+    }
+
+    /// <summary>Chachihu [揷翅虎] passive Inner Strength [底力] / Red 1 Extreme Strength [極力] stacks.</summary>
+    public sealed class LeiHengInnerStrengthModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public float DamagePctPerStack { get; internal set; } = 5f;
+        public float MoveSpeedPerStack { get; internal set; } = 20f;
+        public float MagicResistancePerStack { get; internal set; }
+        public bool IsExtremeStrength { get; internal set; }
+
+        public override bool InfiniteDuration => true;
+        public override float OutgoingDamagePercent => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * DamagePctPerStack;
+        public override float MoveSpeedBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * MoveSpeedPerStack;
+        public override float MagicResistanceBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : Stacks * MagicResistancePerStack;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static LeiHengInnerStrengthModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengInnerStrengthModifier s) return s;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(DamagePctPerStack);
+            w.Write(MoveSpeedPerStack);
+            w.Write(MagicResistancePerStack);
+            w.Write(IsExtremeStrength);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            DamagePctPerStack = r.ReadSingle();
+            MoveSpeedPerStack = r.ReadSingle();
+            MagicResistancePerStack = r.ReadSingle();
+            IsExtremeStrength = r.ReadBoolean();
+            if (Stacks < 0 || Stacks > 100
+                || !(DamagePctPerStack >= 0f && DamagePctPerStack <= 100f)
+                || !(MoveSpeedPerStack >= 0f && MoveSpeedPerStack <= 200f)
+                || !(MagicResistancePerStack >= 0f && MagicResistancePerStack <= 0.2f))
+                throw new InvalidDataException("Bad Lei Heng inner strength modifier.");
+        }
+    }
+
+    /// <summary>Red 1 (Lei Heng) Shin (心) - Tiantui Star [天退星]: granted after spending 10 rounds; -20% incoming damage, 20% skill lifesteal, unstoppable Q/W/E strikes.</summary>
+    public sealed class LeiHengShinModifier : Modifier
+    {
+        public float DamageReductionPercent { get; internal set; } = LeiHengTalents.ShinDamageReductionPct;
+        public float SkillLifestealPercent { get; internal set; } = LeiHengTalents.ShinSkillLifestealPct;
+
+        public override bool InfiniteDuration => true;
+        public override float IncomingDamageReductionPercent => DamageReductionPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static LeiHengShinModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengShinModifier s) return s;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(DamageReductionPercent);
+            w.Write(SkillLifestealPercent);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            DamageReductionPercent = r.ReadSingle();
+            SkillLifestealPercent = r.ReadSingle();
+            if (!(DamageReductionPercent >= 0f && DamageReductionPercent <= 90f)
+                || !(SkillLifestealPercent >= 0f && SkillLifestealPercent <= 100f))
+                throw new InvalidDataException("Bad Lei Heng shin modifier.");
+        }
+    }
+
+    /// <summary>Red 2 (Tiantui Star) Overheat debuff: +1 stack per bullet spent (-3% outgoing damage, +3% incoming damage per stack); clears after 15 s out of combat.</summary>
+    public sealed class LeiHengOverheatModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public float OutgoingPenaltyPerStack { get; internal set; } = LeiHengTalents.OverheatOutgoingPctPerStack;
+        public float IncomingAmpPerStack { get; internal set; } = LeiHengTalents.OverheatIncomingAmpPctPerStack;
+        public float OutOfCombatElapsed { get; internal set; }
+
+        public float ClearRemaining => Math.Max(0f, LeiHengTalents.OverheatOutOfCombatClearTime - OutOfCombatElapsed);
+        public override bool InfiniteDuration => true;
+        public override float OutgoingDamagePercent => -Stacks * OutgoingPenaltyPerStack;
+        public override float IncomingDamageAmpPercent => Stacks * IncomingAmpPerStack;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static LeiHengOverheatModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is LeiHengOverheatModifier o) return o;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(OutgoingPenaltyPerStack);
+            w.Write(IncomingAmpPerStack);
+            w.Write(OutOfCombatElapsed);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            OutgoingPenaltyPerStack = r.ReadSingle();
+            IncomingAmpPerStack = r.ReadSingle();
+            OutOfCombatElapsed = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 200
+                || !(OutgoingPenaltyPerStack >= 0f && OutgoingPenaltyPerStack <= 50f)
+                || !(IncomingAmpPerStack >= 0f && IncomingAmpPerStack <= 50f)
+                || !(OutOfCombatElapsed >= 0f && OutOfCombatElapsed <= 60f))
+                throw new InvalidDataException("Bad Lei Heng overheat modifier.");
         }
     }
 }

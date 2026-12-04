@@ -211,7 +211,10 @@ namespace Fbt.Core
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
-            ApplyDamage(hero, target, hero.Agility, isDirect: true);
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.BasicAttack;
+            try { ApplyDamage(hero, target, hero.Agility, isDirect: true); }
+            finally { activeDamageSource = prevSource; }
             if (!target.IsAlive)
                 hero.AttackWardId = -1;
         }

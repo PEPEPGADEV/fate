@@ -112,7 +112,7 @@ namespace Fbt.Core
                 if (dist > hitReach) continue;
 
                 var pushDir = dist > 1e-4f ? offset / dist : fallbackDir;
-                var def = sim.ResolveDefense(u, defLevel, pushDir, caster.Position, canParry: false, out _, seen);
+                var def = sim.ResolveDefense(u, defLevel, pushDir, caster.Position, canParry: false, out _, seen, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 if (KnockbackDistance > 0f && KnockbackDuration > 0f)

@@ -37,6 +37,8 @@ namespace Fbt.View
             public VfxPlayer.Effect ComboPulse;
             public AudioSource ComboSfx;
             public bool ComboMusicStarted;
+            public bool IsComboMusicActive => ComboMusicStarted;
+            public void OnPauseChanged(UnitViews owner, Entry e, bool paused) => PauseSource(ComboSfx, paused);
             public ThunderComboStage ComboStage;
             public readonly HashSet<int> HeardComboVictims = new HashSet<int>();
             public readonly List<VfxPlayer.Effect> RouteEffects = new List<VfxPlayer.Effect>();

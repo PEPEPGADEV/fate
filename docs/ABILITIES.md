@@ -690,49 +690,79 @@ their original playback rate.
 ## Lei Heng (`Loadouts.LeiHeng`, `Assets/Data/Resources/npc/heroes/lei_heng`)
 
 Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` STR, `64` AGI, `45` INT, `2200` HP,
-`315` MS, `25%` MR; attack power `(STR + AGI) * 0.5` scaled by Chachihu speed momentum).
+`315` MS, `25%` MR; attack power `(STR + AGI) * 0.5`).
 
-- **D — Tiantui Star's Blade & Tigermark Rounds** (`LeiHengD`, `LeiHengBurnModifier`, `ShinModifier`):
-  - **Active Reload**: committed `1.1` s cast (`4.0` s CD, `reload` clip + live Cylinder_1 blendshape in `UnitViews.LeiHeng.cs`)
-    refilling all `6` chambers (`8` with `LeiHengTalents.ThumbMunitions`) with Gold **Tigermark Rounds**, or Crimson
-    **Savage Tigermark Rounds** when `ShinModifier` or `LeiHengOverdriveModifier` is active (or reloading from `0` with
-    `LeiHengTalents.SavageIgnition`). Interrupting/cancelling before completion aborts without partial refill. At `0` ammo,
-    `LeiHengQ`, `LeiHengQRecast`, `LeiHengE`, and `LeiHengR` still execute as unpowered steel slashes without blast bonus or Burn.
-  - **Inner Strength & Shin**: `0..100` resource bar (`ResourceBarStyle.Shin` / `ResourceBarStyle.ShinActive`) charging from
-    skill hits, spent rounds, and damage taken/blocked; reaching `100` ignites `ShinModifier` (`+10%` DR, `+45` MS, draining at `9/s`).
-  - **Chachihu Momentum**: grants up to `+20%` skill damage (`+2%` per `10` MS above `315`), instantly suppressed to `0%`
-    while slowed or stunned (`50%` retained with `LeiHengTalents.UnbreakableTiantui`).
-  - **Tremor - Scorch**: `LeiHengD.TriggerTremorBurst` stuns `0.15` s per `TremorModifier` stack and, when triggered by a
-    Savage round, detonates `(Tremor + Burn)` stacks for `18` magical damage per combined stack while halving `LeiHengBurnModifier`.
-- **Q — Double Slash - Blast** (`LeiHengQ`, `LeiHengQRecast`, `LeiHengMrShredModifier`): `0.22` s cast, `6.5` s CD, LVL 1
-  wall-sliding dash (`540` u unpowered / `720` u spending `1` round, `1.85×` + `0.65×`/`1.15×` blast bonus, `+1` Tremor,
-  `+2`/`+3` Burn) opening a `2.5` s recast `LeiHengQRecast` (`160` u step + `200°` / `275` u slash, `1.95×` + blast bonus,
-  `200` u knockback, and `-12%` MR `LeiHengMrShredModifier` with Savage ammo).
-- **W — Capo's Guard / Winged Step** (`LeiHengW`, `LeiHengWEvade`): `0` s cast, `11` s CD, `1.4` s directional `180°` LVL 2
-  `ParryKind.Deflect` stance; blocking/deflecting refunds `+2` rounds, `-3.0` s CD, and `+18` Inner Strength. Recasting triggers
-  `LeiHengWEvade` (`420` u `Unit.IsDirectOnly` spin-evade ending in a `240` u `1.6×` counter-slash).
-- **E — Triple Slash - Blast** (`LeiHengE`): steerable `0.42` s ignition crouch into 3 advancing slashes (`180` / `180` / `260` u,
-  spending up to `3` rounds); Hits 1–2 strike at LVL 1 (`1.35×` / `1.45×`), followed by a `0.22` s coil into an LVL 2 upward
-  propellant cleave (`2.40×` + knockup + `LeiHengD.TriggerTremorBurst` / **Tremor - Scorch**).
-- **R — Tanglecleaver** (`LeiHengR`, `LeiHengSlowModifier`): `0.35` s cast, `18` s CD, LVL 2 parabolic leap (`180..900` u,
-  `240` u arc height) slamming `290` u (`3.4×` + `1.1×`/`1.9×` blast bonus, `+3` Tremor, Burn, `35%` slow, and immediate
-  `LeiHengD.TriggerTremorBurst`) plus a `290..410` u outer shockwave when spending a round.
-- **F — Unrelenting Spirit: Chachihu** (`LeiHengF`, `LeiHengOverdriveModifier`, `LeiHengPreyModifier`): `0.32` s cast, `24` s CD;
-  loads full Savage cylinder, grants `+30` Inner Strength and `6.5` s `LeiHengOverdriveModifier` (`+95` MS), and marks an enemy
-  within `1600` u with non-dispellable `LeiHengPreyModifier` (true-sight reveal, `+12%` damage amp, and **Unbreakable Coins**
-  dealing `35%` chip damage + Burn through equal/higher-LVL `DefenseModifier` via `Ability.OnAttackBlockedByDefense`, respecting
-  `ProtectionModifier`).
-- **Talents & Relic** (`TalentCatalog.LeiHengTree`, `LeiHengTalents`, `ItemId.LeiHengRelic`): 8 White (`LeiHengTalents.Quickload`,
-  `LeiHengTalents.WhiteHeat`, `LeiHengTalents.TiantuiStride`, `LeiHengTalents.InnerGrit`, `LeiHengTalents.ShinTempering`,
-  `LeiHengTalents.CapoPhysique`, `LeiHengTalents.ScorchedSteel`, `LeiHengTalents.PredatorGaze`), 4 unrestricted Yellow
-  (`LeiHengTalents.ThumbMunitions`, `LeiHengTalents.BlastVault` unlocking T `LeiHengBlastVault`, `LeiHengTalents.SavageIgnition`,
-  `LeiHengTalents.TremorScorchMastery`), and 2 exclusive Red capstones (`LeiHengTalents.UnbreakableTiantui`,
-  `LeiHengTalents.PerfectedFlurry`). `ItemId.LeiHengRelic` unlocks `LeiHengCombo`, grants `+25%` Inner Strength
-  gain, and awards `+1` Yellow + `+1` Red talent currency.
+- **D — Reloading Tiantui Star's Blade** (`LeiHengD`, `LeiHengBurnModifier`): starts with `6` **Tigermark Rounds**.
+  While loaded (`Ammo > 0`), Lei Heng's dashes are `30%` faster and skills spend `1` round per strike (`LeiHengR` spends
+  all remaining rounds) to inflict stacking `LeiHengBurnModifier` periodic magical damage (`6` DPS/stack, `5` s).
+  Every skill hit also applies `+1` `TremorModifier` stack (`LeiHengE` Hit 3 and `LeiHengR` inner slam detonate
+  `LeiHengD.TriggerTremorBurst`). Active Reload: committed `1.1` s cast (`20` s CD, `reload` clip + live Cylinder_1
+  blendshape in `UnitViews.LeiHeng.cs`) refilling all `6` rounds; interrupting/cancelling aborts without partial refill.
+- **Q — Double Slash - Blast [爆]** (`LeiHengQ`, `LeiHengQRecast`, `LeiHengSlashDashBase`): LVL 1, `7` s CD.
+  Distant cast enters the `skill_3` (`f 0..17`) charge pose (`0.5` s min .. `1.0` s max, steerable): longer charge raises
+  dash speed (`1900..3400` u/s, `+30%` with Tigermark Round) and speed-scaled damage (`1.20×..2.25×`+); cuts through all
+  enemies (`StopOnHit = false`, `+1` Tremor) and opens `2.5` s recast `LeiHengQRecast` (1 frontal slash, `+1` Tremor). Pressing any ready skill
+  (including recast) stops the dash at the current point and immediately casts that skill (`Ability.CancelsDashOnCast`).
+  Close-range alt cast (`<= 280` u): skips dash and performs a 2-hit melee slash series (1 round & `+1` Tremor per hit; pushes enemies `100` u on Hit 1 and `160` u on Hit 2 so Lei Heng steps forward with them).
+- **W — Triple Slash - Blast [爆]** (`LeiHengW`, `LeiHengWRecast`, `LeiHengSlashDashBase`): LVL 1, `10` s CD.
+  Same charged piercing dash (`0.5..1.0` s, `1.25×..2.35×`+, `+1` Tremor) and skill-cancel mechanic as Q, but `LeiHengWRecast` performs 2 consecutive
+  slashes (1 round & `+1` Tremor each; `110` u / `190` u push) instead of 1; close-range alt cast (`<= 280` u) performs a 3-hit melee slash series (`100` / `100` / `160` u push) instead of dashing.
+- **E — Blasting Shatterslash [爆碎斬]** (`LeiHengE`): steerable `0.42` s ignition crouch into 3 advancing slashes (`180` /
+  `180` / `260` u, spending up to `3` rounds, `+1` Tremor per hit, pushing enemies `120` / `130` / `130` u); Hits 1–2 strike at LVL 2 (`0.95×` / `1.05×`), followed by a `0.34` s coil
+  into an LVL 3 upward propellant cleave (`1.70×` + `140` u knockup + `LeiHengD.TriggerTremorBurst`).
+- **R — Tanglecleaver [快刀亂麻]** (`LeiHengR`, `LeiHengSlowModifier`): `1.0` s cast, `18` s CD, LVL 2 parabolic leap
+  (`180..1400` u, `300` u arc height, `DashTerrainMode.PassThroughAndSettle` leaping over buildings and walls). Spends all
+  remaining Tigermark Rounds on launch (`+30%` leap speed when `>= 1` round spent, scaling slam damage and `LeiHengBurnModifier`
+  stacks per round spent), slamming `290` u (`2.30×` + `0.35×`/round, `+1` Tremor, `35%` slow, `LeiHengD.TriggerTremorBurst`)
+  plus a `290..420` u outer shockwave (`+1` Tremor, no burst) when rounds were spent.
+- **F — Chachihu [揷翅虎]** (`LeiHengF`, `LeiHengInnerStrengthModifier`, `LeiHengPreyModifier`):
+  - **Passive (`LeiHengInnerStrengthModifier`)**: gains `+1` earned stack on every own-skill hit (excluding Burn DoT,
+    items, Master spells, and basic attacks) plus `+1` extra stack per `10%` missing HP (capped at `15` stacks). Each
+    stack grants `+5%` outgoing damage and `+20` flat move speed. Earned stacks reset after `10` s out of combat
+    (refreshed only by own-skill combat hits/blocks or taking enemy damage; items do not extend it).
+  - **Active (`LeiHengPreyModifier`)**: instant (`0` s) unit-targeted cast (`1600` u range, **1× per round** by default,
+    dispellable by default) applying **Prey** for `10` s (max 1 active mark per Lei Heng). Raises Lei Heng's combat and
+    defense levels by `+1` (`Modifier.CasterVsParentLevelBonus`, capped at 5) in all skill clashes against the marked target.
+- **T — Winged Tiger** (`LeiHengT`): unlocked by Yellow 3 (`LeiHengTalents.WingedTiger`). Spends `1` round to perform a
+  directional `520` u slide dash (`2400` base speed scaled by `LeiHengD.ComputeDashSpeedMultiplier`), `0` s CD, up to `3`
+  uses before reloading (`LeiHengD` reload restores uses), cancels active Q/W dashes on cast (`Ability.CancelsDashOnCast`).
+- **Talents & Relic** (`TalentCatalog.LeiHengTree`, `LeiHengTalents`, `TalentVisuals.LeiHeng.cs`, `ItemId.LeiHengRelic`,
+  `item_lei_heng_relic` — Tributary Cigars):
+  8 custom White talents + 4 unrestricted Yellow talents + 2 mutually exclusive Red capstones (`ItemId.LeiHengRelic` unlocks
+  `LeiHengCombo` and awards `+1` Yellow + `+1` Red talent currency):
+  - **Whites 1–8**:
+    - **1 — Reload Mastery** (`LeiHengTalents.ReloadMastery`): completing `LeiHengD` Reload reduces Q/W/E/R cooldowns by `3` s.
+    - **2 — Beastly Instinct** (`LeiHengTalents.BeastlyInstinct`): `+10%` damage against targets with more current HP than Lei Heng (`Modifier.OutgoingDamageFactorAgainst`).
+    - **3 — Let's Dance** (`LeiHengTalents.LetsDance`): full charge on Q/W adds `+20%` dash speed.
+    - **4 — The Thumb** (`LeiHengTalents.TheThumb`): `20%` Base Shop discount including personal Relic (`10000` → `8000` gold; Black Market excluded; grace refund matches discounted price via `Simulation.GetBaseShopItemCost` / `Simulation.GetHeroRelicCost`).
+    - **5 — Bigger Weapons** (`LeiHengTalents.BiggerWeapons`): raises cylinder capacity from `6` to `8` rounds (`LeiHengD.EffectiveMaxAmmo`).
+    - **6 — Staggering Strength** (`LeiHengTalents.StaggeringStrength`): Q/W dashes stun hit enemies for `0.3` s.
+    - **7 — Blade Deflection** (`LeiHengTalents.BladeDeflection`): melee blade strikes (Q/W close flurry, Q2/W2 recasts, E hits 1–3, Capo IIII counter, R slam; NOT dashes) reflect enemy LVL 1 projectiles via `Simulation.ReflectProjectilesInArc` and `IProjectileReflector`.
+    - **8 — Powder Choke** (`LeiHengTalents.PowderChoke`): enemies afflicted by `LeiHengBurnModifier` suffer `-10%` move speed and `-25%` healing received (`Modifier.IncomingHealingReductionPercent`).
+  - **Yellow 1 — The Thumb's Officer, Capo IIII** (`LeiHengTalents.CapoIIII`): grants LVL 2 projectile-only defense
+    (`DefenseModifier.ProjectilesOnly`) during `LeiHengD` Reload; if struck by an enemy melee skill of any LVL during Reload, negates
+    the hit (and its post-hit debuffs/bursts) and activates a 2-hit Double Slash counter (stunning and pushing enemies on each hit) before refilling ammo as usual (counter-only casts after `LeiHengTalents.LeiHengRed`'s 1×/round refill do not trigger `LeiHengTalents.ReloadMastery`).
+  - **Yellow 2 — Tiantui Star's Blade [天退星刀]** (`LeiHengTalents.TiantuiStarsBlade`): paints `TremorModifier` into
+    **Tremor - Scorch** (`TremorFlavor.Scorch`). On every Tremor Burst (`Simulation.DetonateTremorBurst` via
+    `ITremorBurstListener`), deals bonus magical damage scaled by target Burn stacks (`20` raw/Burn, `DamageSourceKind.Proc`) and applies `+1` Burn;
+    fully entangles (`TremorFlavor`) with Vespa's Hemorrhage and Reverb regardless of who triggers the burst.
+  - **Yellow 3 — Winged Tiger** (`LeiHengTalents.WingedTiger`): unlocks `LeiHengT` (slot T).
+  - **Yellow 4 — Chachihu's Hunt [揷翅虎]** (`LeiHengTalents.UnrelentingHunt`): removes F's once-per-round limit (`15` s CD),
+    reveals marked Prey through fog of war (`Simulation.HasTeamTargetReveal`), makes `LeiHengPreyModifier` undispellable (cleared when a Master returns to holding via `Modifier.RemovedOnMasterReturn`),
+    and allows targeting active enemy Masters to block their battle escape for `3` s even while unstunned (`Modifier.PreventsMasterReturn`).
+  - **Red 1 — Lei Heng** (`LeiHengTalents.LeiHengRed`): upgrades `LeiHengInnerStrengthModifier` to **Extreme Strength [極力]**
+    (monotonic/never decreases, cap `25`, `+1%` MR and `+1%` dash speed per stack), regenerates `1%` max HP/s after `5` s out
+    of combat, restricts `LeiHengD` ammo refills to `1×` per round (with `LeiHengTalents.CapoIIII`, Reload can still cast as
+    counter-only) while adding `+1` Tremor to all skills, reduces all outgoing damage by `20%` (`Modifier.OutgoingDamageFactor`),
+    and after spending `10` rounds grants `LeiHengShinModifier` (**Shin (心) - Tiantui Star [天退星]**: `-20%` incoming damage,
+    `20%` skill lifesteal, and stun-unstoppable Q/W/E strikes via `Ability.IgnoresStunDuringActive`; Q/W charge windups stay stun-interruptible).
+  - **Red 2 — Tiantui Star [天退星]** (`LeiHengTalents.TiantuiStar`): `LeiHengD` reloads **Savage Tigermark Rounds**
+    (`+50%` dash speed, `2×` Burn stacks = `4`); each spent bullet grants `+1` `LeiHengOverheatModifier` (`-3%` outgoing /
+    `+3%` incoming damage per stack, clears after `15` s out of combat; bullets spent during `LeiHengCombo` defer Overheat until after Coin 6 Finisher) and reduces Q/W/E/R/F cooldowns by `2` s (excluding D and G); while loaded
+    all attack combat levels gain `+1`, while empty all attack levels suffer `-1` (clamped `[1, 5]`; defense levels unaffected).
 - **G — Savage Tigerslayer's Perfected Flurry of Blades** (`LeiHengCombo`, `LeiHengComboHoldModifier`): once-per-round relic combo
-  (`0.72` s ultra-low sprinter crouch windup loading full Savage Tigermark Rounds via `LeiHengD.LoadFullCylinder` and igniting `1` `MangModifier` ring on the blade, `110` s CD) -> `1400` u LVL 3 rush -> pins Hero in
-  `LeiHengComboHoldModifier` through `5` non-lethal (`>= 1` HP floor) Savage strikes with smoothstep pass-through dashes (`±540` u) and frozen strike follow-through holds (`Coin 5` points horizontally in a deep lunge then cannon-blasts through to `820` u away) -> `0.88` s ultra-low re-ignition crouch ->
-  sweeping forward parabolic 6th-coin guillotine blitz (`0.56` s, `235` u arc height across `625` u forward span, landing `195` u in front of `LeiHengCombo.VictimAnchor`, `6.2×` + **Tremor - Scorch**; non-lethal knocks victim back `520` u / `145` u height, lethal triggers 3D vertical half-body bisection in `UnitViews.Bisection.cs` / `MeshBisector.cs`) -> `1.15` s crater hold & Capo rise.
+  (`0.72` s uninterruptible order/item-locked sprinter crouch windup loading full Savage Tigermark Rounds via `LeiHengD.LoadFullCylinder` and igniting `1` `MangModifier` ring on the blade, `110` s CD) -> `1400` u LVL 3 rush -> marks the primary enemy Hero or active Master with `LeiHengPreyModifier` (`+1` LVL, `6.5` s, `0%` damage amp) and dynamically pulls any nearby enemy Heroes/Masters entering `LeiHengCombo.ComboAoeRadius` (`400` u) around `LeiHengCombo.VictimAnchor` at any moment during the combo into `LeiHengComboHoldModifier` through `5` non-lethal (`>= 1` HP / `>= 2` HP on Masters) AoE Savage strikes (`1` round spent & `+1` Tremor per pass, `1.10×`, `±540` u pass-through dashes, culminating in a wide-sweeping `Coin 5` `skill_2` cleave straight to `820` u away) -> `1.20` s deep `tanglecleaver` re-ignition charge crouch ->
+  6th-coin `tanglecleaver` diagonal-launch / steep-plunge guillotine blitz (`0.34` s, `340` u peak at `p = 0.62`, landing `195` u in front of `LeiHengCombo.VictimAnchor`, spending all remaining Savage rounds and cleaving all pinned enemies and enemies inside `LeiHengCombo.FinisherAoeRadius` `440` u for `4.60×` + `+1` Tremor + **Tremor - Scorch** (`20` raw/Burn); non-lethal knocks survivors back `520` u / `145` u height, lethal kills or `MasterState.Downed` emit `SimEventKind.AbilityCue` per slain Hero/Master for 3D vertical half-body bisection in `UnitViews.Bisection.cs` / `MeshBisector.cs` / `MeshBisector.Caps.cs` / `Assets/Fbt/View/Resources/BisectionCut.shader`) -> `1.15` s `tanglecleaver` crater hang & pull-out rise. Plays unmuffled 2D boss combo music (`Assets/Fbt/View/Resources/Audio/LeiHeng/lei_heng_G_ost.mp3`, `UnitViews.LeiHengAudio.cs`, suppressing match BGM via `GameAudioManager.SuppressMatchMusic`) starting on combo cast start and continuing to the clip's natural end (`22.2` s) after the combo finishes (fading out over `0.45` s only on round change, match end, podium, or death mid-cast).
 
 ## Masters and Command Seals
 

@@ -147,7 +147,7 @@ namespace Fbt.Core
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Agility * DamageMultiplier,
                 out bool landed, grantBlink: !dashBlinkGranted, multiTickOnRed2: true);
             if (landed) dashBlinkGranted = true;
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, target, dealt);
             if (!countered)
             {
                 if (caster.Dash is DashState dash && HitOvershoot >= 0f)
@@ -354,12 +354,12 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
             var seen = sim.SeenPosition(caster, victim);
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), faceDir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier,
                 multiTickOnRed2: true);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
 
             LastHitTargetId = victim.Id;

@@ -514,14 +514,29 @@ namespace Fbt.Core
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
         }
 
-        /// <summary>Buys item_hero_relic (10000 gold) at the Base Shop (or anywhere in solo training).</summary>
+        static int ApplyShopDiscount(int baseCost, Unit hero)
+        {
+            if (baseCost <= 0 || hero == null) return baseCost;
+            float pct = hero.BaseShopDiscountPercent;
+            return pct > 0f ? Math.Max(1, (int)MathF.Round(baseCost * (1f - pct * 0.01f))) : baseCost;
+        }
+
+        /// <summary>Effective gold cost of a Base Shop item for <paramref name="hero"/> (applies <see cref="Unit.BaseShopDiscountPercent"/>; Black Market items stay full price).</summary>
+        public int GetBaseShopItemCost(Unit hero, ItemId id) =>
+            ItemCatalog.IsBaseShopItem(id) ? ApplyShopDiscount(ItemCatalog.Cost(id), hero) : ItemCatalog.Cost(id);
+
+        /// <summary>Effective gold cost of a hero's personal Relic in the Base Shop (applies <see cref="Unit.BaseShopDiscountPercent"/>).</summary>
+        public int GetHeroRelicCost(Unit hero) =>
+            ApplyShopDiscount(ItemCatalog.RelicCost, hero);
+
+        /// <summary>Buys item_hero_relic (10000 gold base) at the Base Shop (or anywhere in solo training).</summary>
         public bool BuyHeroRelic(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             var relic = ItemCatalog.RelicForHero(hero.Loadout);
             if (relic == ItemId.None || hero.HasItem(relic)) return false;
             if (!IsInBaseShop(hero)) return false;
-            int cost = ItemCatalog.RelicCost;
+            int cost = GetHeroRelicCost(hero);
             if (hero.Gold < cost) return false;
             if (!TryAddItem(hero, relic, preferMain: true)) return false;
             hero.Gold -= cost;
@@ -544,7 +559,7 @@ namespace Fbt.Core
 
         void OnHeroRelicAcquired(Unit hero, ItemId relic)
         {
-            if (relic == ItemId.VespaRelic || relic == ItemId.LeiHengRelic)
+            if (ItemCatalog.GrantsTalentCurrencyOnAcquire(relic))
             {
                 AddTalentCurrency(hero, TalentTier.Yellow, 1);
                 AddTalentCurrency(hero, TalentTier.Red, 1);
@@ -573,7 +588,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!ItemCatalog.IsBaseShopItem(id) || !IsInBaseShop(hero)) return false;
-            int cost = ItemCatalog.Cost(id);
+            int cost = GetBaseShopItemCost(hero, id);
             if (cost <= 0 || hero.Gold < cost) return false;
             if (!TryAddItem(hero, id, preferMain: true, out int placedSlot)) return false;
             hero.inventory[placedSlot].RefundRemaining = RoundState.SellGraceDuration;
@@ -589,7 +604,7 @@ namespace Fbt.Core
             var item = hero.inventory[slot];
             if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id) || !IsInBaseShop(hero))
                 return 0;
-            int cost = ItemCatalog.Cost(item.Id);
+            int cost = ItemCatalog.IsBaseShopItem(item.Id) ? GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
             if (cost <= 0) return 0;
             if (item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
                 && (ItemCatalog.IsStackable(item.Id) || item.Charges == ItemCatalog.InitialCharges(item.Id)))

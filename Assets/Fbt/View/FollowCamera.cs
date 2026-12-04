@@ -163,7 +163,7 @@ namespace Fbt.View
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
 
-            if (settings.WheelCameraZoom && combo?.Active != true && !units.VespaSideCamera.Active && !localConsumedWheel
+            if (settings.WheelCameraZoom && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
@@ -172,7 +172,7 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.VespaSideCamera.Active || units.RouteCamera.HasValue;
+            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue;
 
             bool snapInitial = false;
             if (own != null && !hasInitializedFocus)
@@ -220,10 +220,10 @@ namespace Fbt.View
                     focusPosition += disorientRot * (pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt));
             }
 
-            if (units.VespaSideCamera.Active)
+            if (units.ActiveSideCamera.Active)
             {
                 float sideDt = camDt;
-                var sc = units.VespaSideCamera;
+                var sc = units.ActiveSideCamera;
                 if (!wasVespaSide)
                 {
                     basePosition = transform.position;

@@ -6,122 +6,149 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D burnIcon, preyIcon, savageAmmoIcon;
+        static Texture2D tigermarkIcon, innerStrengthIcon, preyIcon, savageAmmoIcon, shinIcon, overheatIcon;
 
         static Texture2D LoadHudIcon(ref Texture2D slot, string path) =>
             slot != null ? slot : (slot = Resources.Load<Texture2D>(path));
 
         static void CollectHeroSpecificModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
         {
+            if (TryCollectVespaModifier(unit, m, results, includeTooltipText))
+                return;
+
             switch (m)
             {
-                case ShinModifier shin:
+                case MangModifier mang when mang.Stacks > 0 && unit.Loadout == Loadouts.LeiHeng:
                 {
-                    if (unit.Loadout == Loadouts.LeiHeng)
-                    {
-                        var lhd = LeiHengD.Of(unit);
-                        float frac = lhd != null && lhd.InnerStrengthMax > 0f
-                            ? Mathf.Clamp01(lhd.InnerStrength / lhd.InnerStrengthMax)
-                            : -1f;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "lei-heng-shin",
-                            Kind = HudBuffKind.Parry,
-                            Icon = AbilityVisual.VespaShinIcon,
-                            Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                            Badge = "SHIN",
-                            Remaining = 0f,
-                            Fraction = frac,
-                            Title = "Shin (心) · Внутренняя сила",
-                            Description = includeTooltipText
-                                ? $"Снижение входящего урона +{shin.DamageReductionPercent:0}%, скорость передвижения +{shin.MoveSpeedFlatBonus:0}. Перезарядка D заряжает багровые патроны Savage Tigermark."
-                                : null,
-                        });
-                        break;
-                    }
-                    var d = VespaD.Of(unit);
-                    float vFrac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
-                    int barrierVal = Mathf.CeilToInt(shin.Barrier);
-                    bool hwando = VespaTalents.HasHwando(unit);
                     results.Add(new HudBuffInfo
                     {
-                        Key = "vespa-shin",
+                        Key = "lei-heng-mang",
                         Kind = HudBuffKind.Parry,
-                        Icon = AbilityVisual.VespaShinIcon,
-                        Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                        Badge = barrierVal > 0 ? $"ЩИТ {barrierVal}" : "SHIN",
+                        Icon = AbilityVisual.VespaMangIcon,
+                        Glyph = AbilityVisual.VespaMangIcon == null ? "МАНГ" : null,
+                        Badge = "×1",
                         Remaining = 0f,
-                        Fraction = vFrac,
-                        Title = "Shin (心)",
+                        Fraction = -1f,
+                        Title = "Манг (望)",
                         Description = includeTooltipText
-                            ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
-                              + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
-                              + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
-                              + ", активен 1 стак Манг."
-                              + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
-                              + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
+                            ? "Единственное кольцо света Манг на клинке Звезды Тяньтуй во время комбо G."
                             : null,
                     });
                     break;
                 }
-                case MangModifier mang when mang.Stacks > 0:
+                case LeiHengShinModifier shin:
                 {
-                    if (unit.Loadout == Loadouts.LeiHeng)
-                    {
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "lei-heng-mang",
-                            Kind = HudBuffKind.Parry,
-                            Icon = AbilityVisual.VespaMangIcon,
-                            Glyph = AbilityVisual.VespaMangIcon == null ? "МАНГ" : null,
-                            Badge = "×1",
-                            Remaining = 0f,
-                            Fraction = -1f,
-                            Title = "Манг (望)",
-                            Description = includeTooltipText
-                                ? "Единственное кольцо света Манг на клинке Звезды Тяньтуй во время комбо G (+1 LVL к ударам)."
-                                : null,
-                        });
-                        break;
-                    }
-                    int agiBonus = Mathf.RoundToInt(mang.AgilityBonus);
-                    var d = VespaD.Of(unit);
-                    bool decaying = mang.Stacks >= 2 && d != null && d.ShinPhase == VespaShinPhase.DualMang;
-                    float rem = decaying ? d.DualMangDecayRemaining : 0f;
-                    float frac = decaying && d.DualMangOutOfCombatTime > 0f ? Mathf.Clamp01(rem / d.DualMangOutOfCombatTime) : -1f;
+                    var icon = LoadHudIcon(ref shinIcon, "Hud/lei_heng_shin");
                     results.Add(new HudBuffInfo
                     {
-                        Key = "vespa-mang",
+                        Key = "lei-heng-shin",
                         Kind = HudBuffKind.Parry,
-                        Icon = AbilityVisual.VespaMangIcon,
-                        Glyph = AbilityVisual.VespaMangIcon == null ? "МАНГ" : null,
-                        Badge = FormatTimes(mang.Stacks),
-                        Remaining = rem,
-                        Fraction = frac,
-                        Title = "Манг (望)",
+                        Icon = icon,
+                        Glyph = icon == null ? "SHIN" : null,
+                        Badge = "SHIN",
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Shin (心) - Tiantui Star [天退星]",
                         Description = includeTooltipText
-                            ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам)"
-                              + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : ".")
-                              + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : "")
+                            ? $"−{shin.DamageReductionPercent:0}% получаемого урона, {shin.SkillLifestealPercent:0}% лечения со скиллов, удары Q/W/E несбиваемы станом (рывки сбиваются на зарядке)."
                             : null,
                     });
+                    break;
+                }
+                case LeiHengOverheatModifier oh when oh.Stacks > 0:
+                {
+                    var icon = LoadHudIcon(ref overheatIcon, "Hud/lei_heng_overheat");
+                    float rem = oh.ClearRemaining;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "lei-heng-overheat",
+                        Kind = HudBuffKind.Debuff,
+                        Icon = icon,
+                        Glyph = icon == null ? "ЖАР" : null,
+                        Badge = FormatTimes(oh.Stacks),
+                        Remaining = rem,
+                        Fraction = LeiHengTalents.OverheatOutOfCombatClearTime > 0.01f
+                            ? Mathf.Clamp01(rem / LeiHengTalents.OverheatOutOfCombatClearTime)
+                            : -1f,
+                        Title = "Overheat",
+                        Description = includeTooltipText
+                            ? $"−{oh.Stacks * oh.OutgoingPenaltyPerStack:0}% наносимого урона, +{oh.Stacks * oh.IncomingAmpPerStack:0}% получаемого урона. Снимается вне боя через {rem:0.0} с."
+                            : null,
+                    });
+                    break;
+                }
+                case LeiHengInnerStrengthModifier inner when inner.Stacks > 0:
+                {
+                    var icon = LoadHudIcon(ref innerStrengthIcon, "Hud/lei_heng_inner_strength");
+                    var f = LeiHengF.Of(unit);
+                    bool broken = unit.ArePassivesDisabled;
+                    if (inner.IsExtremeStrength)
+                    {
+                        float dmg = inner.Stacks * inner.DamagePctPerStack;
+                        float ms = inner.Stacks * inner.MoveSpeedPerStack;
+                        float mr = inner.Stacks * inner.MagicResistancePerStack * 100f;
+                        float dash = inner.Stacks * LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "lei-heng-inner-strength",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "極力" : null,
+                            Badge = FormatTimes(inner.Stacks),
+                            Remaining = 0f,
+                            Fraction = -1f,
+                            Title = "Extreme Strength [極力]",
+                            Description = !includeTooltipText ? null
+                                : broken
+                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: +{dmg:0}% урона, +{ms:0} скорости бега, +{mr:0}% маг. защиты, +{dash:0}% скорости рывков)."
+                                    : $"+{dmg:0}% урона, +{ms:0} скорости бега, +{mr:0}% маг. защиты, +{dash:0}% скорости рывков (не уменьшается). " +
+                                      $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0}% HP/с.",
+                        });
+                    }
+                    else
+                    {
+                        int earned = f != null ? f.EarnedStacks : 0;
+                        int missingHp = f != null ? f.MissingHpStacks(unit) : 0;
+                        bool decaying = earned > 0 && f != null && f.InnerStrengthOutOfCombatTime > 0f;
+                        float rem = decaying ? f.InnerStrengthDecayRemaining : 0f;
+                        float frac = decaying ? Mathf.Clamp01(rem / f.InnerStrengthOutOfCombatTime) : -1f;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "lei-heng-inner-strength",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "底力" : null,
+                            Badge = FormatTimes(inner.Stacks),
+                            Remaining = rem,
+                            Fraction = frac,
+                            Title = "Inner Strength [底力]",
+                            Description = !includeTooltipText ? null
+                                : (broken
+                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: {earned} от ударов, {missingHp} от HP)."
+                                    : $"+{inner.Stacks * inner.DamagePctPerStack:0}% наносимого урона и +{inner.Stacks * inner.MoveSpeedPerStack:0} к скорости бега ({inner.Stacks} стак.: {earned} от ударов, {missingHp} от HP).")
+                                  + (decaying ? $" Сброс накопленных стаков без боя через {rem:0.0} с." : ""),
+                        });
+                    }
                     break;
                 }
                 case LeiHengBurnModifier burn when burn.Stacks > 0:
                 {
-                    var icon = LoadHudIcon(ref burnIcon, "Hud/lei_heng_burn");
+                    var icon = AbilityVisual.LeiHengBurnIcon;
                     results.Add(new HudBuffInfo
                     {
                         Key = "lei-heng-burn",
                         Kind = HudBuffKind.Debuff,
                         Icon = icon,
-                        Glyph = icon == null ? "ОЖОГ" : null,
+                        Glyph = icon == null ? "BURN" : null,
                         Badge = FormatTimes(burn.Stacks),
                         Remaining = burn.Remaining,
                         Fraction = burn.TotalDuration > 0.01f ? Mathf.Clamp01(burn.Remaining / burn.TotalDuration) : -1f,
-                        Title = "Ожог [火]",
+                        Title = "Burn",
                         Description = includeTooltipText
-                            ? $"Наносит {burn.Stacks * burn.DpsPerStack:0} маг. урона/с ({burn.Stacks} стак.). При Tremor - Scorch стаки Ожога детонируют взрывом."
+                            ? $"Периодический маг. урон: {burn.Stacks * burn.DpsPerStack:0}/с ({burn.Stacks} стак.)."
+                              + (burn.PowderChokeActive
+                                  ? $" Powder Choke: −{LeiHengTalents.PowderChokeMoveSlowPct:0}% скорости бега, −{LeiHengTalents.PowderChokeHealReductionPct:0}% лечения."
+                                  : "")
                             : null,
                     });
                     break;
@@ -134,32 +161,15 @@ namespace Fbt.View
                         Key = "lei-heng-prey",
                         Kind = HudBuffKind.Debuff,
                         Icon = icon,
-                        Glyph = icon == null ? "ДОБЫЧА" : null,
-                        Badge = $"+{prey.DamageAmpPercent:0}%",
+                        Glyph = icon == null ? "PREY" : null,
+                        Badge = "LVL +1",
                         Remaining = prey.Remaining,
                         Fraction = prey.TotalDuration > 0.01f ? Mathf.Clamp01(prey.Remaining / prey.TotalDuration) : -1f,
-                        Title = "Добыча [Prey]",
+                        Title = "Prey",
                         Description = includeTooltipText
-                            ? $"Не развеивается, раскрывает цель и увеличивает входящий урон на +{prey.DamageAmpPercent:0}%. Выстрелы с патроном пробивают 35% взрывного урона + Ожог сквозь блок."
-                            : null,
-                    });
-                    break;
-                }
-                case LeiHengOverdriveModifier overdrive:
-                {
-                    var icon = LoadHudIcon(ref savageAmmoIcon, "Hud/lei_heng_savage_ammo");
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "lei-heng-overdrive",
-                        Kind = HudBuffKind.Buff,
-                        Icon = icon,
-                        Glyph = icon == null ? "ЧАЧИХУ" : null,
-                        Badge = $"+{overdrive.BonusMoveSpeed:0}",
-                        Remaining = overdrive.Remaining,
-                        Fraction = overdrive.TotalDuration > 0.01f ? Mathf.Clamp01(overdrive.Remaining / overdrive.TotalDuration) : -1f,
-                        Title = "Неукротимый дух: Чачиху",
-                        Description = includeTooltipText
-                            ? $"Скорость передвижения +{overdrive.BonusMoveSpeed:0}, перезарядка заряжает Savage Tigermark, а атаки с патроном наносят 35% чип-урона сквозь блок."
+                            ? "Метка Chachihu: при столкновении скиллов уровни Лэй Хэна против этой цели выше на +1."
+                              + (prey.Undispellable ? " Не снимается развеиванием; цель видна сквозь туман войны." : " Снимается развеиванием.")
+                              + (prey.MasterTrapRemaining > 0f ? $" Мастер не может сбежать из боя ещё {prey.MasterTrapRemaining:0.0} с." : "")
                             : null,
                     });
                     break;
@@ -181,35 +191,39 @@ namespace Fbt.View
                     });
                     break;
                 }
-                case LeiHengMrShredModifier mrShred:
-                {
-                    int pct = Mathf.RoundToInt(mrShred.ShredAmount * 100f);
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "lei-heng-mr-shred",
-                        Kind = HudBuffKind.Debuff,
-                        Icon = LoadHudIcon(ref burnIcon, "Hud/lei_heng_burn"),
-                        Badge = FormatMinusPct(pct),
-                        Remaining = mrShred.Remaining,
-                        Fraction = mrShred.TotalDuration > 0.01f ? Mathf.Clamp01(mrShred.Remaining / mrShred.TotalDuration) : -1f,
-                        Title = "Прожигание брони [Savage]",
-                        Description = includeTooltipText
-                            ? $"Магическое сопротивление снижено на {pct}%."
-                            : null,
-                    });
-                    break;
-                }
             }
         }
 
         static void CollectLeiHengAmmoBuff(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
         {
             var d = LeiHengD.Of(unit);
-            if (d == null || d.Ammo <= 0) return;
+            if (d == null) return;
+            bool hasTiantuiStar = LeiHengTalents.HasTiantuiStar(unit);
+            if (d.Ammo <= 0)
+            {
+                if (hasTiantuiStar)
+                {
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "lei-heng-empty-lvl",
+                        Kind = HudBuffKind.Debuff,
+                        Glyph = "ПУСТО",
+                        Badge = "LVL -1",
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Tiantui Star · Без патронов",
+                        Description = includeTooltipText
+                            ? "Барабан пуст: уровни атак Лэй Хэна снижены на −1 до перезарядки (не влияет на уровни защит)."
+                            : null,
+                    });
+                }
+                return;
+            }
             bool savage = d.LoadedKind == LeiHengAmmoKind.Savage;
+            float dashPct = savage ? d.SavageDashSpeedBonusPct : d.DashSpeedBonusPct;
             var icon = savage
                 ? LoadHudIcon(ref savageAmmoIcon, "Hud/lei_heng_savage_ammo")
-                : Resources.Load<Texture2D>("Hud/lei_heng_d");
+                : LoadHudIcon(ref tigermarkIcon, "Hud/lei_heng_tigermark");
             results.Add(new HudBuffInfo
             {
                 Key = savage ? "lei-heng-savage-rounds" : "lei-heng-tigermark-rounds",
@@ -219,11 +233,12 @@ namespace Fbt.View
                 Badge = FormatStackRatio(d.Ammo, d.EffectiveMaxAmmo(unit)),
                 Remaining = 0f,
                 Fraction = -1f,
-                Title = savage ? "Savage Tigermark Rounds" : "Tigermark Rounds",
+                Title = savage ? "Savage Tigermark Round" : "Tigermark Round",
                 Description = includeTooltipText
                     ? (savage
-                        ? $"Багровые патроны ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): максимальный взрывной урон [爆], увеличенный Ожог, снижение маг. защиты на Q2 и детонация Tremor - Scorch!"
-                        : $"Золотые патроны ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): способности Q/E/R/T тратят по 1 патрону для реактивного взрыва [爆] и наложения Ожога.")
+                        ? $"Усиленные патроны Savage Tigermark ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают ×2 Burn (R тратит все оставшиеся)."
+                        : $"Патроны Тигра ({d.Ammo}/{d.EffectiveMaxAmmo(unit)}): рывки быстрее на +{dashPct:0}%, умения тратят по 1 патрону за удар и накладывают Burn (R тратит все оставшиеся).")
+                      + (hasTiantuiStar ? $" Tiantui Star: пока есть патроны, уровни атак Лэй Хэна +{LeiHengTalents.LoadedLevelBonus} (не влияет на уровни защит)." : "")
                     : null,
             });
         }

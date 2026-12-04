@@ -86,6 +86,7 @@ namespace Fbt.View
             menuButton.clicked += () => { GameAudioManager.PlayUiClick(); Show(!IsOpen); };
 
             tooltip = root.Q("ability-tooltip");
+            tooltip?.RegisterCallback<GeometryChangedEvent>(_ => { if (hoveredShowcaseTile != null) PositionShowcaseTooltip(); });
             tooltipMeta = root.Q("tooltip-meta");
             tooltipTitle = root.Q<Label>("tooltip-title");
             tooltipLvl = root.Q<Label>("tooltip-lvl");
@@ -620,22 +621,34 @@ namespace Fbt.View
             if (tooltipBody != null) tooltipBody.text = body;
 
             tooltip.style.display = DisplayStyle.Flex;
-            var rb = hudRoot.worldBound;
-            var ab = anchor.worldBound;
-            if (rb.width > 0f && ab.width > 0f)
-            {
-                float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
-                float leftOfShowcase = (ab.xMin - rb.xMin) - w - 16f;
-                float left = leftOfShowcase >= 16f
-                    ? leftOfShowcase
-                    : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 16f, Mathf.Max(16f, rb.width - w - 16f));
-                float bottomFromRoot = Mathf.Clamp(rb.yMax - ab.yMax - 4f, 150f, Mathf.Max(150f, rb.height - 240f));
-                tooltip.style.left = left;
-                tooltip.style.bottom = bottomFromRoot;
-            }
+            PositionShowcaseTooltip();
         }
 
-        void HideShowcaseTooltip()
+        void PositionShowcaseTooltip()
+        {
+            if (hoveredShowcaseTile == null || tooltip == null || hudRoot == null) return;
+            var rb = hudRoot.worldBound;
+            var ab = hoveredShowcaseTile.worldBound;
+            if (rb.width <= 0f || ab.width <= 0f) return;
+
+            var card = hoveredShowcaseTile;
+            for (var p = hoveredShowcaseTile.parent; p != null && p != hudRoot; p = p.parent)
+                if (p.ClassListContains("lobby-showcase") || p.ClassListContains("draft-dossier-card")) { card = p; break; }
+            var cb = card.worldBound.width > 0f ? card.worldBound : ab;
+
+            float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
+            float h = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 220f;
+            float leftOfCard = (cb.xMin - rb.xMin) - w - 14f;
+            float left = leftOfCard >= 14f
+                ? leftOfCard
+                : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 14f, Mathf.Max(14f, rb.width - w - 14f));
+            float top = Mathf.Clamp(ab.yMin - rb.yMin - 6f, 14f, Mathf.Max(14f, rb.height - h - 14f));
+            tooltip.style.bottom = StyleKeyword.Auto;
+            tooltip.style.left = left;
+            tooltip.style.top = top;
+        }
+
+        internal void HideShowcaseTooltip()
         {
             if (hoveredShowcaseTile == null) return;
             hoveredShowcaseTile = null;
@@ -716,7 +729,8 @@ namespace Fbt.View
             menu.EnableInClassList("expanded", show);
             menuButton.text = show ? "‹" : "›";
             RefreshKeyLabels();
-            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
+            if (LobbyShown) HideShowcaseTooltip();
+            else if (tooltip != null) tooltip.style.display = DisplayStyle.None;
             if (show) InvalidateDrawerCaches();
         }
 

@@ -160,6 +160,7 @@ namespace Fbt.View
             duelHeader = root.Q("duel-header");
             sessionBar = root.Q(className: "session");
             shownMinimalHud = false;
+            shownSpeedHundredths = -1;
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
             phaseLabel = root.Q<Label>("phase-label");
@@ -191,10 +192,12 @@ namespace Fbt.View
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
+                menu?.HideShowcaseTooltip();
                 settingsMenu.Show(true);
             }, playerInput, openTalentPreview: loadout =>
             {
                 hero?.HideTooltip();
+                menu?.HideShowcaseTooltip();
                 talentTree?.OpenPreview(loadout);
             });
             if (bmThemeSource == null)
@@ -420,9 +423,16 @@ namespace Fbt.View
             var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
             if (duelHeader != null) duelHeader.style.display = chrome;
             if (sessionBar != null) sessionBar.style.display = chrome;
-            if (speedBadge != null) speedBadge.style.display = chrome;
+            SyncSpeedBadge();
             if (perfStats != null)
                 perfStats.style.display = (!minimal && GameSettings.Current.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void SyncSpeedBadge()
+        {
+            if (speedBadge == null) return;
+            bool show = !shownMinimalHud && shownSpeedHundredths > 0 && shownSpeedHundredths != 100;
+            speedBadge.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         void ApplyUiScale(GameSettings settings)
@@ -504,6 +514,7 @@ namespace Fbt.View
                     && !(playerInput != null && playerInput.TryClearInspect()))
                 {
                     hero?.HideTooltip();
+                    menu?.HideShowcaseTooltip();
                     settingsMenu.Show(true);
                 }
             }
@@ -554,7 +565,9 @@ namespace Fbt.View
             if (speedHundredths != shownSpeedHundredths)
             {
                 shownSpeedHundredths = speedHundredths;
-                speedBadge.text = speedHundredths == 100 ? "" : $"ПРОСМОТР  {net.PreviewSpeed:0.##}x";
+                if (speedBadge != null)
+                    speedBadge.text = speedHundredths == 100 ? "" : $"ПРОСМОТР  {net.PreviewSpeed:0.##}x";
+                SyncSpeedBadge();
             }
 
             if (settings.ShowPerformanceStats && perfStats != null)

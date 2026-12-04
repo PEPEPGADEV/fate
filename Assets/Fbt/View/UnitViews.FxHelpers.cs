@@ -9,6 +9,67 @@ namespace Fbt.View
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             CreateLoadoutViewForUnit(unit)?.SnapsTurn(unit) == true;
 
+        void ClearWorldAndOverlayFx()
+        {
+            HoverOutlineRenderFeature.ClearStatusEntries();
+            HoverOutlineRenderFeature.ClearTranslucentEntries();
+            HoverOutlineRenderFeature.ClearRendSpace();
+            ClearRendSpaceWorldFx();
+            ClearLeiHengWorldFx();
+            ClearLeiHengTargetStatusFx();
+            ClearDecapitations();
+            ClearBisections();
+        }
+
+        void LateUpdate()
+        {
+            StepVespaComboPoses();
+            StepLiShuwenTPoses();
+            StepDecapitations();
+            StepBisections();
+            StepVespaMangRings();
+            StepVespaShinAuras();
+            for (int i = 0; i < entries.Count; i++)
+                entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+        }
+
+        internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>
+            ResolveIdleClip(world, unit, anim, null);
+
+        static string ResolveIdleClip(Simulation world, Unit unit, Animation anim, IUnitLoadoutView view)
+        {
+            string clip = (view ?? CreateLoadoutViewForUnit(unit))?.ResolveIdleClip(world, unit, anim);
+            if (!string.IsNullOrEmpty(clip)) return clip;
+            if (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)
+                return IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
+            return "stand";
+        }
+
+        internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult) =>
+            ResolveWalkClip(null, unit, anim, out speedMult, null);
+
+        internal static string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) =>
+            ResolveWalkClip(world, unit, anim, out speedMult, null);
+
+        static string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult, IUnitLoadoutView view)
+        {
+            var lv = view ?? CreateLoadoutViewForUnit(unit);
+            if (lv != null)
+            {
+                string clip = lv.ResolveWalkClip(world, unit, anim, out speedMult);
+                if (!string.IsNullOrEmpty(clip)) return clip;
+            }
+            if (anim != null && anim["lancer2_walk"] != null && anim["lancer2_walk1"] != null)
+            {
+                float moveSpeed = unit != null ? unit.CurrentMoveSpeed : 320f;
+                if (moveSpeed >= 500f) { speedMult = 1.5f; return "lancer2_walk1"; }
+                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
+                return "lancer2_walk";
+            }
+            speedMult = 1f;
+            return "walk";
+        }
+
         static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
             e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
 

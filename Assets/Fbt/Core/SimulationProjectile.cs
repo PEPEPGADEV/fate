@@ -271,6 +271,10 @@ namespace Fbt.Core
                 var reflected = p.Direction - n * (2f * dot);
                 if (reflected.LengthSquared() >= 1e-6f) p.Direction = Vector2.Normalize(reflected);
             }
+            else
+            {
+                p.Direction = n;
+            }
 
             var sender = GetUnit(p.SenderId);
             bool home = p.TargetUnitId >= 0 && sender != null && sender != parrier && sender.IsAlive;
@@ -319,6 +323,40 @@ namespace Fbt.Core
 
         internal Unit EffectiveProjectileAttacker(Projectile p, Unit fallbackSource) =>
             p != null && p.Parried && GetUnit(p.SenderId) is Unit parrier ? parrier : fallbackSource;
+
+        /// <summary>Reflects active enemy unit-hitting projectiles up to <paramref name="maxLevel"/> inside a forward arc.</summary>
+        internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
+        {
+            if (parrier == null || !parrier.IsAlive || !(radius > 0f) || maxLevel <= 0) return 0;
+            var dir = SafeForwardOr(direction, parrier.Facing);
+            float minDot = angle < 360f ? MathF.Cos(angle * MathF.PI / 360f) : -2f;
+            int reflected = 0;
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == parrier.Team) continue;
+                if (p.Speed <= 1e-4f) continue;
+                if (p.Params.Level < 1 || p.Params.Level > maxLevel) continue;
+                var seg = p.Position - p.From;
+                float segLenSq = seg.LengthSquared();
+                float projT = segLenSq > 1e-6f
+                    ? Math.Clamp(Vector2.Dot(parrier.Position - p.From, seg) / segLenSq, 0f, 1f)
+                    : 1f;
+                var closest = p.From + seg * projT;
+                var offset = closest - parrier.Position;
+                float dist = offset.Length();
+                float reach = radius + p.Params.Radius;
+                if (dist > reach) continue;
+                if (angle < 360f && dist > p.Params.Radius + 1e-4f
+                    && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f)
+                    continue;
+                var normal = angle < 360f ? dir : (dist > 1e-4f ? offset / dist : dir);
+                p.Position = closest;
+                if (ParryProjectile(p, parrier.Team, normal, parrier))
+                    reflected++;
+            }
+            return reflected;
+        }
 
         // Lua ProjectileManagerEx:FinishTick: unit hits first, then distance/duration ends, then on_finish in launch order.
         void FinishProjectiles()
@@ -405,7 +443,21 @@ namespace Fbt.Core
                     || (!p.Params.DirectOnly && target.IsDirectOnly)) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * Progress(at);
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at);
+                bool reflectedByAbility = false;
+                if (p.Speed > 1e-4f)
+                {
+                    for (int a = 0; a < target.abilities.Count; a++)
+                    {
+                        if (target.abilities[a] is IProjectileReflector reflector
+                            && reflector.TryReflectIncomingProjectile(this, target, p, contact, at))
+                        {
+                            reflectedByAbility = true;
+                            break;
+                        }
+                    }
+                }
+                if (reflectedByAbility || p.PendingEnd != null) break;
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source));
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
@@ -428,10 +480,16 @@ namespace Fbt.Core
                     p.PendingEnd = ProjectileEnd.Blocked;
                     break;
                 }
-                if (p.SourceItem != ItemId.None)
-                    OnItemProjectileHit(source, p, target);
-                else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                    source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target);
+                bool prevProjDmg = activeDamageIsProjectile;
+                activeDamageIsProjectile = true;
+                try
+                {
+                    if (p.SourceItem != ItemId.None)
+                        OnItemProjectileHit(source, p, target);
+                    else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                        source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target);
+                }
+                finally { activeDamageIsProjectile = prevProjDmg; }
                 if (p.PendingEnd != null || !projectiles.Contains(p)) break;
                 if (p.Params.DestroyOnHit)
                 {

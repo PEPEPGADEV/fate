@@ -69,7 +69,7 @@ namespace Fbt.View
             ItemId.IkkiRelic => "Реликвия Икки",
             ItemId.ZenitsuRelic => "Реликвия Зеницу",
             ItemId.VespaRelic => "Distortion detective",
-            ItemId.LeiHengRelic => "Знак Капо IIII: Звезда Тяньтуй",
+            ItemId.LeiHengRelic => "Tributary Cigars",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.HolyGrailAntiStun => "Осколок анти-магии",
             ItemId.PigBrick => "Свиной кирпич (цель)",
@@ -99,7 +99,7 @@ namespace Fbt.View
                 case ItemId.VespaRelic:
                     return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.LeiHengRelic:
-                    return "Открывает комбо Безупречный Шквал Истребителя Тигров (G), ускоряет накопление Внутренней силы [底力] на +25% и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return "Открывает комбо Безупречный Шквал Истребителя Тигров (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;

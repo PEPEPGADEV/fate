@@ -204,7 +204,11 @@ namespace Fbt.Core
                 StopOnHit = true,
                 TerrainMode = DashTerrainMode.Slide,
             });
-            if (caster.Dash == null) MasterCore.ReturnToHolding(sim, caster);
+            if (caster.Dash == null)
+            {
+                if (!caster.PreventsMasterReturn) MasterCore.ReturnToHolding(sim, caster);
+                else { caster.MasterIsLenCat = false; Stage = LenDashStage.Linger; StageRemaining = 0f; }
+            }
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
@@ -226,7 +230,10 @@ namespace Fbt.Core
 
             FirstHit = true;
             CatHitEvent++;
-            sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.DashAgiMultiplier);
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Master;
+            try { sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.DashAgiMultiplier); }
+            finally { sim.activeDamageSource = prevSource; }
             if (target.IsAlive && target.IsTargetable)
                 sim.ApplyModifier<StunModifier>(target, hero, dream.DashStunDuration);
         }
@@ -341,18 +348,20 @@ namespace Fbt.Core
                             TerrainMode = DashTerrainMode.Slide,
                         });
                         if (master.Dash != null) CarryClockScale = master.Dash.Clock.Scale;
-                        else MasterCore.ReturnToHolding(sim, master);
+                        else if (!master.PreventsMasterReturn) MasterCore.ReturnToHolding(sim, master);
+                        else { Stage = LenDashStage.Linger; StageRemaining = 0f; }
                     }
                     else
                     {
-                        MasterCore.ReturnToHolding(sim, master);
+                        if (!master.PreventsMasterReturn) MasterCore.ReturnToHolding(sim, master);
+                        else { Stage = LenDashStage.Linger; StageRemaining = 0f; }
                     }
                 }
             }
             else if (Stage == LenDashStage.Linger)
             {
                 StageRemaining = Math.Max(0f, StageRemaining - masterDt);
-                if (StageRemaining <= 1e-4f && !master.IsStunned)
+                if (StageRemaining <= 1e-4f && !master.IsStunned && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }
@@ -389,22 +398,26 @@ namespace Fbt.Core
             var hero = sim.GetHero(source);
             if (dream == null || hero == null) return;
 
+            var attacker = sim.EffectiveProjectileAttacker(projectile, hero);
             LastTrapHitUnitId = target.Id;
             TrapHitEvent++;
 
-            sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.CloneAgiMultiplier);
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Master;
+            try { sim.ApplyMagicalDamage(attacker, target, hero.Agility * dream.CloneAgiMultiplier); }
+            finally { sim.activeDamageSource = prevSource; }
             if (!target.IsAlive || !target.IsTargetable) return;
 
-            if (target.IsAnchored)
+            if (target.IsAnchored || Simulation.IgnoresActiveStun(target))
             {
-                sim.ApplyModifier<StunModifier>(target, hero, dream.TrapStunDuration);
+                sim.ApplyModifier<StunModifier>(target, attacker, dream.TrapStunDuration);
                 return;
             }
 
             if (sim.IsAuthority)
             {
                 var juggle = LenJuggleModifier.Of(target);
-                if (juggle != null && juggle.Caster == hero)
+                if (juggle != null && juggle.Caster == attacker)
                 {
                     juggle.AddHit();
                 }
@@ -415,7 +428,7 @@ namespace Fbt.Core
                     sim.EndDash(target, DashEnd.Interrupted);
                     target.Knockback = null;
                     target.MoveTarget = null;
-                    juggle = sim.ApplyModifier<LenJuggleModifier>(target, hero, 10f);
+                    juggle = sim.ApplyModifier<LenJuggleModifier>(target, attacker, 10f);
                     if (juggle != null)
                     {
                         juggle.Direction = Direction;
@@ -427,10 +440,10 @@ namespace Fbt.Core
                         juggle.ClockScale = CarryClockScale;
                     }
                 }
-                sim.ApplyModifier<StunModifier>(target, hero, dream.TrapStunDuration);
+                sim.ApplyModifier<StunModifier>(target, attacker, dream.TrapStunDuration);
             }
 
-            if (!FirstTrapLifted && projectile.Id == Trap1ProjectileId)
+            if (!projectile.Parried && !FirstTrapLifted && projectile.Id == Trap1ProjectileId)
             {
                 FirstTrapLifted = true;
                 float interval = dream.CarryDistance / dream.CarrySpeed * 0.5f;
@@ -536,6 +549,7 @@ namespace Fbt.Core
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterUpgraded && caster.MasterState == MasterState.Active
+            && !caster.PreventsMasterReturn
             && !hero.IsStunned && hero.Dash == null && hero.LockRemaining <= 0f
             && !hero.IsComboAnchored && !hero.IsComboProtected
             && !hero.HasActionBlocker && !hero.HasOrderBlockingAbility;

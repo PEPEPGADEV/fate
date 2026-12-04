@@ -79,9 +79,5 @@
 		"ItemShareability" "ITEM_NOT_SHAREABLE"
 		"ItemPermanent" "1"
 		"ItemStackable" "0"
-		"AbilityValues"
-		{
-			"inner_strength_gain_mult" "1.25"
-		}
 	}
 }

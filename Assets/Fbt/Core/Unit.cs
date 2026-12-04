@@ -525,13 +525,47 @@ namespace Fbt.Core
         public bool AreMasterAbilitiesRevoked =>
             IsComboProtected || IsComboAnchored || (RevokeModifier.Of(this) is RevokeModifier r && r.BlocksMasterAbilities);
 
-        public float OutgoingDamageMultiplier
+        public float OutgoingDamageMultiplier => OutgoingDamageMultiplierFor(null);
+
+        public float OutgoingDamageMultiplierFor(Unit target)
+        {
+            float pct = 0f, factor = 1f;
+            foreach (var m in modifiers)
+            {
+                pct += m.OutgoingDamagePercent;
+                factor *= m.OutgoingDamageFactor;
+                if (target != null) factor *= m.OutgoingDamageFactorAgainst(target);
+            }
+            return Math.Max(0f, (1f + pct / 100f) * factor);
+        }
+
+        public float IncomingHealingMultiplier
         {
             get
             {
                 float pct = 0f;
-                foreach (var m in modifiers) pct += m.OutgoingDamagePercent;
-                return Math.Max(0f, 1f + pct / 100f);
+                foreach (var m in modifiers) pct += m.IncomingHealingReductionPercent;
+                return Math.Clamp(1f - pct / 100f, 0f, 1f);
+            }
+        }
+
+        public float BaseShopDiscountPercent
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.BaseShopDiscountPercent;
+                return Math.Clamp(pct, 0f, 90f);
+            }
+        }
+
+        public bool PreventsMasterReturn
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].PreventsMasterReturn) return true;
+                return false;
             }
         }
 

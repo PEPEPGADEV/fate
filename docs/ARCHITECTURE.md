@@ -64,11 +64,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
-  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `VespaTalents`, `Unit.TalentMask`,
+  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `VespaTalents`, `TalentCatalog.LeiHengTree`, `LeiHengTalents`, `Unit.TalentMask`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
   (`TalentNodeDef.ExclusiveGroup`) and three tier currencies. `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
-  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, and true-sight reveal hooks.
+  `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
+  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, Master-escape lock, Tremor entanglement, and true-sight reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -109,7 +110,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, `UnitViews.FxHelpers.cs`, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGlasses.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`, `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGlasses.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`, `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`, `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`, `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
@@ -150,7 +151,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, `TalentTreePanel`
-  (`TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`), and `UnitBars`, projects
+  (`TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).

@@ -131,7 +131,7 @@ namespace Fbt.Core
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Agility * DamageMultiplier);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, target, dealt);
             if (countered) return;
 
             HitTargetId = target.Id;

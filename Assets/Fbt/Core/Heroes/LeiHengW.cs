@@ -5,27 +5,17 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Lei Heng W (lei_heng_w — Capo's Guard):
-    /// Instant cast, 11 s cooldown. Enters a 1.4 s directional 180-degree LVL 2 deflecting guard stance.
-    /// Blocking or deflecting an attack refunds 2 rounds (upgraded to Crimson Savage rounds with
-    /// <see cref="LeiHengTalents.SavageIgnition"/>, once per guard), shaves 3.0 s off W's cooldown,
-    /// and grants 18 Inner Strength. Pressing W again during the stance triggers <see cref="LeiHengWEvade"/> (Winged Step).
+    /// Lei Heng W (lei_heng_w — Triple Slash - Blast [爆]):
+    /// Charged piercing dash (0.5..1.0 s charge) opening 2-slash recast <see cref="LeiHengWRecast"/>,
+    /// or 3-hit melee slash series if an enemy stands nearby.
     /// </summary>
-    public sealed class LeiHengW : Ability
+    public sealed class LeiHengW : LeiHengSlashDashBase
     {
         public const string Name = "lei_heng_w";
 
-        public int DefenseLevel { get; private set; } = 2;
-        public float StanceDuration { get; private set; } = 1.4f;
-        public float DefenseAngle { get; private set; } = 180f;
-        public int BlockAmmoRefund { get; private set; } = 2;
-        public float BlockCooldownRefund { get; private set; } = 3.0f;
-        public float BlockInnerStrength { get; private set; } = 18f;
-        public LeiHengWEvade Evade { get; internal set; }
-
-        public float StanceRemaining { get; internal set; }
-        public bool RefundedThisGuard { get; internal set; }
-        public bool StanceActive => StanceRemaining > 1e-4f;
+        public LeiHengWRecast Recast { get; internal set; }
+        public override int CloseHitCount => 3;
+        protected override Ability RecastAbility => Recast;
 
         public static LeiHengW Of(Unit unit)
         {
@@ -39,232 +29,83 @@ namespace Fbt.Core
 
         public static LeiHengW FromData()
         {
-            var kv = HeroData.Ability(Name);
-            var values = Kv1.Block(kv, "AbilityValues");
-            float baseLvl = Kv1.Float(kv, "CombatLevel", 2f);
-            return new LeiHengW
-            {
-                CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 11.0f),
-                StanceDuration = Kv1.Float(values, "stance_duration", 1.4f),
-                DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", baseLvl)),
-                DefenseAngle = Kv1.Float(values, "defense_angle", 180f),
-                BlockAmmoRefund = Math.Max(0, (int)Kv1.Float(values, "block_ammo_refund", 2f)),
-                BlockCooldownRefund = Math.Max(0f, Kv1.Float(values, "block_cooldown_refund", 3.0f)),
-                BlockInnerStrength = Math.Max(0f, Kv1.Float(values, "block_inner_strength", 18f)),
-            };
-        }
-
-        public int EffectiveDefenseLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
-
-        public override int BaseCombatLevel => DefenseLevel;
-        public override int EffectiveCombatLevel(Unit caster) => EffectiveDefenseLevel(caster);
-        public override float RangeHint => Evade?.DashDistance ?? 420f;
-        public override bool AimOnHudClick => true;
-        public override bool CanSteerCast => true;
-        internal override bool BlocksActions(Unit caster) => StanceActive;
-        internal override bool AllowsOrderBuffering(Unit caster) => !StanceActive;
-        internal override bool BypassesOrderBuffer => StanceActive;
-
-        internal override bool BlocksOrder(Unit caster, Order order)
-        {
-            if (!StanceActive) return false;
-            int myIndex = caster.abilities.IndexOf(this);
-            int evadeIndex = Evade != null ? caster.abilities.IndexOf(Evade) : -1;
-            return !(order.Kind == OrderKind.Cast && (order.AbilityIndex == myIndex || order.AbilityIndex == evadeIndex));
-        }
-
-        protected internal override bool CanCast(Simulation sim, Unit caster) => !StanceActive;
-
-        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
-            StanceRemaining > 0f && Evade != null ? Evade : this;
-
-        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
-        {
-            if (StanceRemaining > 0f && StanceDuration > 0f)
-            {
-                remainingSeconds = StanceRemaining;
-                return Math.Clamp(StanceRemaining / StanceDuration, 0f, 1f);
-            }
-            remainingSeconds = 0f;
-            return -1f;
-        }
-
-        protected internal override bool OnCastAim(Simulation sim, Unit caster, Vector2 point)
-        {
-            if (!Simulation.TryDirection(caster.Position, point, out var dir, out _)) return false;
-            Simulation.Face(caster, dir, instant: false);
-            caster.CastTarget = CastTarget.At(point);
-            return true;
-        }
-
-        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
-        {
-            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
-            caster.MoveTarget = null;
-            caster.ClearBufferedOrders();
-
-            StanceRemaining = StanceDuration;
-            RefundedThisGuard = false;
-            sim.ApplyDefense(caster, caster, EffectiveCombatLevel(caster), StanceDuration, DefenseAngle, ParryKind.Deflect, source: this);
-        }
-
-        internal void EndStance(Simulation sim, Unit caster)
-        {
-            StanceRemaining = 0f;
-            RefundedThisGuard = false;
-            if (caster != null)
-                sim?.RemoveDefense(caster, this);
-        }
-
-        bool HasActiveDefense(Unit caster)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return false;
-            for (int i = 0; i < caster.modifiers.Count; i++)
-                if (caster.modifiers[i] is DefenseModifier dm && !dm.Persistent && dm.SourceAbility == idx)
-                    return true;
-            return false;
-        }
-
-        void TriggerGuardReward(Simulation sim, Unit caster)
-        {
-            if (StanceRemaining <= 0f || caster == null || !caster.IsAlive)
-                return;
-
-            var d = LeiHengD.Of(caster);
-            if (!RefundedThisGuard)
-            {
-                RefundedThisGuard = true;
-                d?.RefundAmmo(caster, BlockAmmoRefund, upgradeToSavage: LeiHengTalents.HasSavageIgnition(caster));
-                CooldownRemaining = Math.Max(0f, CooldownRemaining - BlockCooldownRefund);
-            }
-            d?.GainInnerStrength(sim, caster, BlockInnerStrength);
-            sim.SyncAbilityDefense(caster, this, EffectiveCombatLevel(caster), DefenseAngle);
-        }
-
-        protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
-            TriggerGuardReward(sim, caster);
-
-        protected internal override void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried)
-        {
-            if (!parried)
-                TriggerGuardReward(sim, caster);
-        }
-
-        protected internal override void OnDefensePierced(Simulation sim, Unit caster) => EndStance(sim, caster);
-        protected internal override void OnDefenseEnded(Simulation sim, Unit caster) => EndStance(sim, caster);
-
-        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
-        {
-            if (StanceRemaining <= 0f) return;
-            if (!caster.IsAlive || caster.IsStunned || (sim.IsAuthority && !HasActiveDefense(caster)))
-            {
-                EndStance(sim, caster);
-                return;
-            }
-            StanceRemaining -= dt;
-            if (StanceRemaining <= 1e-4f)
-            {
-                EndStance(sim, caster);
-                return;
-            }
-            sim.SyncAbilityDefense(caster, this, EffectiveCombatLevel(caster), DefenseAngle);
-        }
-
-        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => EndStance(sim, caster);
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => EndStance(sim, caster);
-        internal override void CancelActive(Simulation sim, Unit caster) => EndStance(sim, caster);
-
-        internal override void OnRoundReset(Simulation sim, Unit caster)
-        {
-            EndStance(sim, caster);
-            ResetSnapshotState();
-        }
-
-        internal override bool HasSnapshotState => StanceRemaining > 0f || RefundedThisGuard;
-
-        internal override void WriteState(BinaryWriter w)
-        {
-            w.Write(StanceRemaining);
-            w.Write(RefundedThisGuard);
-        }
-
-        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
-        {
-            StanceRemaining = r.ReadSingle();
-            RefundedThisGuard = r.ReadBoolean();
-            if (!float.IsFinite(StanceRemaining) || StanceRemaining < 0f || StanceRemaining > 60f)
-                throw new InvalidDataException("Bad LeiHengW snapshot state.");
-        }
-
-        internal override void ResetSnapshotState()
-        {
-            StanceRemaining = 0f;
-            RefundedThisGuard = false;
+            var w = new LeiHengW();
+            w.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 10.0f, defaultCloseMult: 1.15f, defaultMinMult: 1.25f, defaultMaxMult: 2.35f);
+            return w;
         }
     }
 
     /// <summary>
-    /// Lei Heng W recast (lei_heng_w_evade — Winged Step):
-    /// Instant evade dash from <see cref="LeiHengW"/> stance (420 u at 2200 u/s, wall-sliding, direct-only untargetability
-    /// during the dash). On completion, sweeps a 240 u counter-slash around Lei Heng dealing magical damage
-    /// (and triggering Tremor Burst with <see cref="LeiHengTalents.TremorScorchMastery"/>).
+    /// Lei Heng W recast (lei_heng_w_recast — Triple Slash - Blast [爆] follow-up):
+    /// Two consecutive frontal slashes (can interrupt W's dash mid-flight at the current point),
+    /// each spending 1 round to apply Burn.
     /// </summary>
-    public sealed class LeiHengWEvade : Ability
+    public sealed class LeiHengWRecast : Ability
     {
-        public const string Name = "lei_heng_w_evade";
+        public const string Name = "lei_heng_w_recast";
 
         public int CombatLevel { get; set; } = 1;
-        public float DashDistance { get; private set; } = 420f;
-        public float DashSpeed { get; private set; } = 2200f;
-        public float CounterSlashRadius { get; private set; } = 240f;
-        public float CounterDamageMultiplier { get; private set; } = 1.6f;
+        public float StepDistance { get; private set; } = 145f;
+        public float SlashRadius { get; private set; } = 275f;
+        public float SlashAngle { get; private set; } = 200f;
+        public float HitInterval { get; private set; } = 0.22f;
+        public float DamageMultiplier { get; private set; } = 1.10f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.30f;
+        public float SavageBonusMultiplier { get; private set; } = 0.55f;
+        public float Hit1KnockbackDistance { get; private set; } = 110f;
+        public float Hit1KnockbackDuration { get; private set; } = 0.12f;
+        public float KnockbackDistance { get; private set; } = 190f;
+        public float KnockbackDuration { get; private set; } = 0.18f;
+        public int BurnStacks { get; private set; } = 2;
+        public int SavageBurnStacks { get; private set; } = 4;
+        public int TremorStacks { get; private set; } = 1;
         public LeiHengW Primary { get; internal set; }
 
-        public bool EvadeDashActive { get; internal set; }
+        public bool PendingSecondSlash { get; internal set; }
+        public float SecondSlashRemaining { get; internal set; }
+        public Vector2 SlashDirection { get; internal set; }
+        public LeiHengAmmoKind LastExecutedAmmo { get; internal set; }
 
-        public static LeiHengWEvade Of(Unit unit)
-        {
-            if (unit == null) return null;
-            for (int i = 0; i < unit.Abilities.Count; i++)
-                if (unit.Abilities[i] is LeiHengWEvade found) return found;
-            return null;
-        }
+        public static LeiHengWRecast Of(Unit unit) => unit?.FindAbility<LeiHengWRecast>();
 
-        public static LeiHengWEvade FromData()
+        public static LeiHengWRecast FromData()
         {
             var kv = HeroData.Ability(Name);
-            var values = Kv1.Block(kv, "AbilityValues");
-            return new LeiHengWEvade
+            var v = Kv1.Block(kv, "AbilityValues");
+            return new LeiHengWRecast
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
-                CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 0f),
-                DashDistance = Kv1.Float(values, "dash_distance", 420f),
-                DashSpeed = Kv1.Float(values, "dash_speed", 2200f),
-                CounterSlashRadius = Kv1.Float(values, "counter_slash_radius", 240f),
-                CounterDamageMultiplier = Kv1.Float(values, "counter_damage_multiplier", 1.6f),
+                CastTime = Kv1.Float(v, "custom_cast_time", 0.14f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 0f),
+                StepDistance = Kv1.Float(v, "step_distance", 145f),
+                SlashRadius = Kv1.Float(v, "slash_radius", 275f),
+                SlashAngle = Kv1.Float(v, "slash_angle", 200f),
+                HitInterval = Math.Max(0.05f, Kv1.Float(v, "hit_interval", 0.22f)),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.10f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.30f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.55f),
+                Hit1KnockbackDistance = Math.Max(0f, Kv1.Float(v, "hit1_knockback_distance", 110f)),
+                Hit1KnockbackDuration = Math.Max(0f, Kv1.Float(v, "hit1_knockback_duration", 0.12f)),
+                KnockbackDistance = Kv1.Float(v, "knockback_distance", 190f),
+                KnockbackDuration = Kv1.Float(v, "knockback_duration", 0.18f),
+                BurnStacks = Math.Max(0, (int)Kv1.Float(v, "burn_stacks", 2f)),
+                SavageBurnStacks = Math.Max(0, (int)Kv1.Float(v, "savage_burn_stacks", 4f)),
+                TremorStacks = Math.Max(0, (int)Kv1.Float(v, "tremor_stacks", 1f)),
             };
         }
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
-        public override float RangeHint => DashDistance;
-        public override float AreaHint => CounterSlashRadius;
+        public override float RangeHint => SlashRadius;
+        public override float AreaHint => SlashRadius;
         public override bool AimOnHudClick => true;
-        internal override bool BypassesOrderBuffer => true;
-        internal override bool IsDirectOnlyActive(Unit caster) => EvadeDashActive;
+        internal override bool BlocksActions(Unit caster) => PendingSecondSlash;
+        internal override bool IgnoresStunDuringCast(Unit caster) => LeiHengShinModifier.Of(caster) != null;
+        internal override bool IgnoresStunDuringActive(Unit caster) => PendingSecondSlash && LeiHengShinModifier.Of(caster) != null;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            Primary != null && Primary.StanceRemaining > 0f && caster.IsAlive && !caster.IsStunned;
-
-        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            Primary != null && Primary.StanceRemaining > 0f && caster.IsAlive && !caster.IsStunned && !caster.IsSilenced
-            && !caster.HasModifierActionBlocker && caster.Casting == null && caster.Dash == null;
+            !PendingSecondSlash && Primary != null && Primary.RecastRemaining > 0f;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -274,104 +115,98 @@ namespace Fbt.Core
             return -1f;
         }
 
-        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        public float RawSlashDamage(Unit caster, LeiHengAmmoKind ammo)
         {
-            if (CanUseInCurrentState(sim, caster))
-            {
-                int idx = caster.abilities.IndexOf(this);
-                sim.RecordCastStart(caster, idx);
-                sim.TriggerBleedOnSkillCast(caster);
-                if (!caster.IsAlive || caster.IsStunned || Primary == null || Primary.StanceRemaining <= 0f)
-                {
-                    handled = true;
-                    return true;
-                }
-                sim.RecordCastExecute(caster, idx);
-                Execute(sim, caster, target);
-                handled = true;
-                return true;
-            }
-            handled = false;
-            return false;
+            float bonus = ammo == LeiHengAmmoKind.Savage ? SavageBonusMultiplier
+                : ammo == LeiHengAmmoKind.Tigermark ? TigermarkBonusMultiplier
+                : 0f;
+            return LeiHengD.AttackPower(caster) * (DamageMultiplier + bonus);
+        }
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
+            SlashDirection = dir;
+            Simulation.Face(caster, dir, instant: true);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            Primary?.EndStance(sim, caster);
-            if (!caster.IsAlive || caster.IsStunned) return;
+            if (Primary != null)
+                Primary.RecastRemaining = 0f;
 
-            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
+            var fallback = SlashDirection.LengthSquared() > 1e-6f ? SlashDirection : caster.Facing;
+            SlashDirection = Simulation.SafeDirection(caster.Position, target.Point, fallback, out _);
+            Simulation.Face(caster, SlashDirection, instant: true);
 
-            float dist = Math.Max(1f, DashDistance);
-            float speed = Math.Max(1f, DashSpeed);
-            var dp = new DashParams
-            {
-                Duration = dist / speed,
-                HitRadius = 0f,
-                ForwardRadius = -1f,
-                CollisionRadius = 0f,
-                Level = 0,
-                NoUnitHits = true,
-                TerrainMode = DashTerrainMode.Slide,
-            };
-            caster.Knockback = null;
-            EvadeDashActive = true;
-            sim.StartDash(caster, this, caster.Position + dir * dist, speed, dp);
-            if (caster.Dash == null)
-                EvadeDashActive = false;
+            PendingSecondSlash = true;
+            SecondSlashRemaining = HitInterval;
+            PerformRecastSlash(sim, caster, slashIndex: 1, isFinal: false);
         }
 
-        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
         {
-            EvadeDashActive = false;
-            if ((reason != DashEnd.Completed && reason != DashEnd.Duration) || !caster.IsAlive || caster.IsStunned)
-                return;
-
-            var d = LeiHengD.Of(caster);
-            float rawDmg = LeiHengD.AttackPower(caster) * CounterDamageMultiplier;
-            float maxReach = CounterSlashRadius + Simulation.HullRadius;
-            float maxReachSq = maxReach * maxReach;
-            int level = EffectiveCombatLevel(caster);
-            bool masteryBurst = LeiHengTalents.HasTremorScorchMastery(caster);
-            var forward = Simulation.SafeForward(caster);
-
-            for (int i = 0; i < sim.Units.Count; i++)
+            if (!PendingSecondSlash) return false;
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
             {
-                var enemy = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, enemy)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
-                if (Vector2.DistanceSquared(caster.Position, seen) > maxReachSq) continue;
-
-                var hitDir = Simulation.SafeDirection(caster.Position, seen, forward, out _);
-                var def = sim.ResolveDefense(enemy, level, hitDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
-                    attackerAbility: this, attacker: caster);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                    continue;
-
-                sim.ApplyMagicalDamage(caster, enemy, rawDmg);
-                if (masteryBurst && enemy.IsAlive)
-                    d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
+                PendingSecondSlash = false;
+                SecondSlashRemaining = 0f;
+                return false;
             }
+
+            Simulation.Face(caster, Simulation.SafeForwardOr(SlashDirection, caster.Facing), instant: true);
+            SecondSlashRemaining -= dt;
+            if (SecondSlashRemaining > 1e-4f) return true;
+
+            PendingSecondSlash = false;
+            SecondSlashRemaining = 0f;
+            PerformRecastSlash(sim, caster, slashIndex: 2, isFinal: true);
+            return true;
         }
 
-        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        void PerformRecastSlash(Simulation sim, Unit caster, int slashIndex, bool isFinal)
         {
-            if (!EvadeDashActive) return;
-            int myIdx = caster.abilities.IndexOf(this);
-            if (caster.Dash == null || caster.Dash.AbilityIndex != myIdx)
-                EvadeDashActive = false;
+            var dir = Simulation.SafeForwardOr(SlashDirection, caster.Facing);
+            SlashDirection = dir;
+            Simulation.Face(caster, dir, instant: true);
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, StepDistance);
+
+            int slashLevel = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            var ammo = LeiHengD.Of(caster)?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
+            LastExecutedAmmo = ammo;
+            int abIdx = caster.abilities.IndexOf(this);
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: caster.Position,
+                secondaryId: LeiHengSlashDashBase.EncodeSlashCue(slashIndex, ammo));
+
+            int burn = ammo == LeiHengAmmoKind.Savage ? SavageBurnStacks : ammo == LeiHengAmmoKind.Tigermark ? BurnStacks : 0;
+            float kbDist = isFinal ? KnockbackDistance : Hit1KnockbackDistance;
+            float kbDur = isFinal ? KnockbackDuration : Hit1KnockbackDuration;
+            LeiHengSlashDashBase.ExecuteArcSlash(sim, caster, this, dir, SlashRadius, SlashAngle,
+                RawSlashDamage(caster, ammo), slashLevel, burn, TremorStacks, kbDist, kbDur, clampDelta: clampDelta);
         }
 
-        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => EvadeDashActive = false;
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => EvadeDashActive = false;
+        protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
+            LeiHengF.Of(caster)?.NotifySkillCombat(sim, caster, defender);
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (!Simulation.IsEffectivelyStunned(caster)) return;
+            PendingSecondSlash = false;
+            SecondSlashRemaining = 0f;
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            PendingSecondSlash = false;
+            SecondSlashRemaining = 0f;
+        }
 
         internal override void CancelActive(Simulation sim, Unit caster)
         {
-            EvadeDashActive = false;
-            if (caster?.Dash is DashState dash && dash.AbilityIndex == caster.abilities.IndexOf(this))
-                sim?.EndDash(caster, DashEnd.Interrupted);
+            PendingSecondSlash = false;
+            SecondSlashRemaining = 0f;
+            if (caster?.Casting == this)
+                sim?.CancelCast(caster, startCooldown: false);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
@@ -380,15 +215,38 @@ namespace Fbt.Core
             ResetSnapshotState();
         }
 
-        internal override bool HasSnapshotState => EvadeDashActive;
+        internal override bool HasSnapshotState =>
+            PendingSecondSlash || SecondSlashRemaining > 0f || SlashDirection != default || LastExecutedAmmo != LeiHengAmmoKind.None;
 
-        internal override void WriteState(BinaryWriter w) => w.Write(EvadeDashActive);
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write(PendingSecondSlash);
+            w.Write(SecondSlashRemaining);
+            w.Write(SlashDirection.X);
+            w.Write(SlashDirection.Y);
+            w.Write((byte)LastExecutedAmmo);
+        }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            EvadeDashActive = r.ReadBoolean();
+            PendingSecondSlash = r.ReadBoolean();
+            SecondSlashRemaining = r.ReadSingle();
+            var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
+            byte rawAmmo = r.ReadByte();
+            if (!float.IsFinite(SecondSlashRemaining) || SecondSlashRemaining < 0f || SecondSlashRemaining > 10f
+                || !Simulation.IsFinite(dir)
+                || rawAmmo > (byte)LeiHengAmmoKind.Savage)
+                throw new InvalidDataException("Bad LeiHengWRecast snapshot state.");
+            SlashDirection = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : default;
+            LastExecutedAmmo = (LeiHengAmmoKind)rawAmmo;
         }
 
-        internal override void ResetSnapshotState() => EvadeDashActive = false;
+        internal override void ResetSnapshotState()
+        {
+            PendingSecondSlash = false;
+            SecondSlashRemaining = 0f;
+            SlashDirection = default;
+            LastExecutedAmmo = LeiHengAmmoKind.None;
+        }
     }
 }

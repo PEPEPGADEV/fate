@@ -7,7 +7,7 @@ namespace Fbt.View
     {
         const float LeiHengCombatIdleDuration = 7.0f;
 
-        sealed class LeiHengLoadoutView : IUnitLoadoutView
+        sealed partial class LeiHengLoadoutView : IUnitLoadoutView
         {
             public SkinnedMeshRenderer GunbladeSmr;
             public int CylinderBlendIndex = -1;
@@ -23,36 +23,63 @@ namespace Fbt.View
             public LeiHengFxState Fx;
             public LeiHengComboFxState ComboFx;
 
-            public long SeenBurstTick = -1;
-            public long SeenEHitStepTick = -1;
-            public long SeenRSlamTick = -1;
-            public long SeenComboPassTick = -1;
-            public long SeenComboReIgniteTick = -1;
-            public long SeenComboFinisherTick = -1;
-            public LeiHengComboStage SeenComboStage = LeiHengComboStage.None;
             public int ComboCamSide;
             public float AfterimageAccum;
+            public float PrevAttackCooldown;
+            public long SeenAttackLandTick = -1;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
-                SeenBurstTick = LeiHengD.Of(unit)?.LastBurstTick ?? -1;
-                SeenEHitStepTick = LeiHengE.Of(unit)?.LastHitStepTick ?? -1;
-                SeenRSlamTick = LeiHengR.Of(unit)?.LastSlamTick ?? -1;
-                var gc = LeiHengCombo.Of(unit);
-                SeenComboPassTick = gc?.LastPassTick ?? -1;
-                SeenComboReIgniteTick = gc?.LastReIgniteTick ?? -1;
-                SeenComboFinisherTick = gc?.LastFinisherTick ?? -1;
-                SeenComboStage = gc?.Stage ?? LeiHengComboStage.None;
                 ComboCamSide = 0;
                 AfterimageAccum = 0f;
+                PrevAttackCooldown = unit?.WardAttackCooldown ?? 0f;
+                SeenAttackLandTick = unit?.LastAttackTick ?? -1;
                 if (resetActive)
                 {
-                    HideLeiHengShin(this);
+                    HideShinAuraRig(ShinRig);
                     HideLeiHengMang(this);
                 }
                 MarkLeiHengFxSeen(this, unit, resetActive);
                 MarkLeiHengComboFxSeen(this, unit);
-                MarkLeiHengAudioSeen(this, unit);
+                MarkLeiHengAudioSeen(this, unit, e, resetActive);
+            }
+
+            public void OnPauseChanged(UnitViews owner, Entry e, bool paused)
+            {
+                if (Audio == null) return;
+                PauseSource(Audio.Voice3D, paused);
+                PauseSource(Audio.ComboVoice2D, paused);
+                PauseSource(Audio.ComboSfx2D, paused);
+            }
+
+            public void OnLateUpdate(UnitViews owner, Entry e, int entryIndex)
+            {
+                var cam = Camera.main;
+                Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+                owner.block ??= new MaterialPropertyBlock();
+                var unit = e.CurrentUnit;
+                owner.UpdateLeiHengShinAndMang(e, entryIndex, unit, this, camRot);
+                owner.UpdateLeiHengBoneRigs(e, entryIndex, unit, this, cam, camRot);
+                owner.StepLeiHengTargetStatusRigsOnce(cam, camRot);
+            }
+
+            public string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>
+                anim != null && anim["wield_idle"] != null ? (IsLeiHengInCombat(world, unit) ? "wield_idle" : "stand") : "stand";
+
+            public string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult)
+            {
+                float ms = unit != null ? unit.CurrentMoveSpeed : 320f;
+                int stacks = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? 0;
+                if (anim != null && anim["run"] != null
+                    && (ms >= 410f || stacks >= 5 || LeiHengShinModifier.Of(unit) != null || ShinModifier.Of(unit) != null))
+                {
+                    speedMult = Mathf.Clamp(ms / 400f, 0.98f, 1.50f);
+                    return "run";
+                }
+                speedMult = Mathf.Clamp(ms / 285f, 0.88f, 1.36f);
+                if (anim != null && anim["walk_calm"] != null && !IsLeiHengInCombat(world, unit))
+                    return "walk_calm";
+                return "walk";
             }
 
             public void OnCastStart(UnitViews o, Entry e, Unit u, int idx, bool h)
@@ -79,32 +106,75 @@ namespace Fbt.View
                     o.OnLeiHengComboDashHit(e, this, u, in ev, h);
             }
 
+            public void OnAbilityCue(UnitViews o, Entry e, Unit u, in SimEvent ev, bool own, bool h)
+            {
+                if (ev.AbilityIndex < 0 || ev.AbilityIndex >= u.Abilities.Count) return;
+                var ab = u.Abilities[ev.AbilityIndex];
+                if (ab is LeiHengCombo gc)
+                {
+                    o.HandleLeiHengComboCue(e, this, u, gc, in ev, own, h);
+                    return;
+                }
+                if (ab is LeiHengD && LeiHengD.TryDecodeBurstCue(ev.SecondaryId, out int targetId, out bool wasScorch))
+                {
+                    o.TriggerLeiHengTremorBurstFx(u.Id, targetId, wasScorch);
+                    o.PlayLeiHengTremorBurstAudio(u.Id, targetId, wasScorch, u.TimeScale);
+                    return;
+                }
+                if (ab is LeiHengE)
+                {
+                    LeiHengSlashDashBase.DecodeSlashCue(ev.SecondaryId, out int slashIdx, out var ammo);
+                    EnsureLeiHengFxState(this).LastEAmmo = ammo;
+                    o.TriggerLeiHengESlashStepFx(e, this, u, slashIdx, ammo, own, h);
+                    o.PlayLeiHengESlashStepAudio(e, this, u, slashIdx, ammo, h);
+                    if (slashIdx >= 3 && u.IsAlive && !Simulation.HasUndispellableStun(u))
+                        PlayLeiHengActionClipAt(e, u, "skill_2", 56f / 30f, 0.28f, 1.20f, 1.15f,
+                            ignoresStun: LeiHengShinModifier.Of(u) != null, ignoresInterrupt: true);
+                    return;
+                }
+                if (ab is LeiHengR)
+                {
+                    var ammo = (uint)ev.SecondaryId <= (uint)LeiHengAmmoKind.Savage
+                        ? (LeiHengAmmoKind)ev.SecondaryId
+                        : LeiHengAmmoKind.None;
+                    EnsureLeiHengFxState(this).LastRSlamAmmo = ammo;
+                    o.TriggerLeiHengRSlamFx(e, this, u, ev.Position, ammo, own, h);
+                    o.PlayLeiHengRSlamAudio(e, this, u, ev.Position, ammo, h);
+                    if (u.IsAlive)
+                        PlayLeiHengActionClipAt(e, u, "tanglecleaver", 27f / 30f, 0.65f, 1.0f, 1.0f,
+                            ignoresStun: false, ignoresInterrupt: false);
+                    return;
+                }
+                if (ab is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengD)
+                {
+                    LeiHengSlashDashBase.DecodeSlashCue(ev.SecondaryId, out int slashIdx, out var ammo);
+                    if (u.IsAlive && !Simulation.HasUndispellableStun(u))
+                    {
+                        string clip = slashIdx >= 3 ? "skill_2" : (slashIdx % 2 == 1 ? "skill_1_q1" : "skill_1_q2");
+                        float startSec = slashIdx >= 3 ? 56f / 30f : (slashIdx % 2 == 1 ? 0.24f : 0.08f);
+                        float rate = slashIdx >= 3 ? 1.30f : 1.60f;
+                        PlayLeiHengActionClipAt(e, u, clip, startSec, slashIdx >= 3 ? 0.28f : 0.24f, rate, 1.15f,
+                            ignoresStun: LeiHengShinModifier.Of(u) != null, ignoresInterrupt: true);
+                    }
+                    o.TriggerLeiHengSlashCueFx(e, this, u, ab, slashIdx, ammo, own, h);
+                    o.PlayLeiHengSlashCueAudio(e, this, u, ab, slashIdx, ammo, h);
+                }
+            }
+
             public void OnSimEvent(UnitViews o, Entry e, Unit u, in SimEvent ev, bool own, bool h)
             {
-                if (ev.Kind == SimEventKind.DashEnd && (ev.DashEnd == DashEnd.Completed || ev.DashEnd == DashEnd.Duration)
-                    && (uint)ev.AbilityIndex < (uint)u.Abilities.Count && u.Abilities[ev.AbilityIndex] is LeiHengWEvade
-                    && u.IsAlive && !u.IsStunned && u.Casting == null && e.Animation != null && e.Animation["skill_3"] != null)
-                {
-                    // Latch crisp waist-height spinning counter-slash (skill_3 f61..f72) right as Winged Step finishes!
-                    var st = e.Animation["skill_3"];
-                    e.Clip = "skill_3";
-                    e.ActionRemaining = 0.24f;
-                    e.ActionBaseRate = 1.55f;
-                    e.PlayOutRate = -1f;
-                    e.Animation.Play("skill_3");
-                    st.time = 61f / 30f;
-                    st.speed = 1.55f * u.TimeScale;
-                    e.Animation.Sample();
-                }
                 o.OnLeiHengFxSimEvent(e, this, u, in ev, own, h);
                 o.OnLeiHengAudioSimEvent(e, this, u, in ev, h);
             }
 
             public bool SnapsTurn(Unit unit) =>
                 (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[dash.AbilityIndex] is LeiHengQ or LeiHengWEvade or LeiHengR or LeiHengBlastVault or LeiHengCombo)
-                || unit.Casting is LeiHengQRecast or LeiHengE or LeiHengR or LeiHengCombo
-                || LeiHengW.Of(unit)?.StanceActive == true
+                    && unit.Abilities[dash.AbilityIndex] is LeiHengSlashDashBase or LeiHengR or LeiHengT or LeiHengCombo)
+                || unit.Casting is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengE or LeiHengR or LeiHengCombo
+                || LeiHengQ.Of(unit)?.FlurryHitsRemaining > 0
+                || LeiHengW.Of(unit)?.FlurryHitsRemaining > 0
+                || LeiHengWRecast.Of(unit)?.PendingSecondSlash == true
+                || LeiHengD.Of(unit)?.CounterHitsRemaining > 0
                 || LeiHengE.Of(unit)?.Stage != LeiHengEStage.None
                 || LeiHengCombo.Of(unit)?.Active == true;
 
@@ -112,41 +182,68 @@ namespace Fbt.View
             {
                 CleanupLeiHengFx(this);
                 CleanupLeiHengComboFx(this);
-                CleanupLeiHengAudio(this);
+                CleanupLeiHengAudio(e, this);
                 if (GunbladeSmr != null)
                 {
                     if (CylinderBlendIndex >= 0) GunbladeSmr.SetBlendShapeWeight(CylinderBlendIndex, 0f);
                     if (Shell1HideBlendIndex >= 0) GunbladeSmr.SetBlendShapeWeight(Shell1HideBlendIndex, 0f);
                     if (Shell2HideBlendIndex >= 0) GunbladeSmr.SetBlendShapeWeight(Shell2HideBlendIndex, 0f);
                 }
-                if (ShinRig != null)
-                {
-                    if (ShinRig.Root != null) Destroy(ShinRig.Root);
-                    ShinRig = null;
-                }
+                CleanupShinAuraRig(ref ShinRig);
                 if (MangRig != null)
                 {
                     if (MangRig.Root != null) Destroy(MangRig.Root);
                     MangRig = null;
                 }
                 GunbladeSmr = null;
-                CylinderBlendIndex = -1;
-                Shell1HideBlendIndex = -1;
-                Shell2HideBlendIndex = -1;
+                CylinderBlendIndex = Shell1HideBlendIndex = Shell2HideBlendIndex = -1;
                 GunbladeSearched = false;
                 WeaponBone = null;
                 WeaponBoneSearched = false;
+                owner.HideLeiHengTargetRigsIfNoOtherLeiHeng(entryIndex);
             }
+        }
+
+        static bool IsLeiHengComboLocalParticipant(Unit caster, LeiHengCombo gc, Unit viewer) =>
+            viewer != null && caster != null && gc != null
+            && (viewer.Id == caster.Id
+                || viewer.Id == gc.VictimId
+                || LeiHengCombo.HasComboHoldFrom(viewer, caster)
+                || (gc.Stage == LeiHengComboStage.FinisherHold && viewer.Id == gc.LastFinisherVictimId));
+
+        bool IsLeiHengComboLocalParticipant(Unit caster, LeiHengCombo gc)
+        {
+            var viewer = boundClient != null && boundClient.OwnUnitId >= 0
+                ? boundClient.World?.GetUnit(boundClient.OwnUnitId)
+                : null;
+            return IsLeiHengComboLocalParticipant(caster, gc, viewer);
+        }
+
+        static bool ConsumeLeiHengBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
+        {
+            if (unit == null || !unit.IsAlive)
+            {
+                prevAttackCd = 0f;
+                return false;
+            }
+            float curAttackCd = unit.WardAttackCooldown;
+            bool landed = curAttackCd > prevAttackCd + 0.15f && !unit.IsStunned;
+            prevAttackCd = curAttackCd;
+            if (unit.LastAttackTick < seenAttackLandTick) seenAttackLandTick = unit.LastAttackTick;
+            if (!landed || unit.LastAttackTick <= seenAttackLandTick) return false;
+            bool shifted = rollbackEvents && seenAttackLandTick >= 0 && unit.LastAttackTick - seenAttackLandTick < 6;
+            seenAttackLandTick = unit.LastAttackTick;
+            return !shifted;
         }
 
         internal static bool IsLeiHengInCombat(Simulation world, Unit unit)
         {
             if (world == null || unit == null || !unit.IsAlive) return false;
             if (unit.Casting != null || unit.Dash != null || unit.AttackSwingRemaining > 0f) return true;
-            var d = LeiHengD.Of(unit);
-            if (d != null && d.ShinActive) return true;
-            if (LeiHengOverdriveModifier.Of(unit) != null) return true;
-            if (LeiHengW.Of(unit)?.StanceActive == true) return true;
+            if (LeiHengInnerStrengthModifier.Of(unit)?.Stacks > 0 || LeiHengShinModifier.Of(unit) != null) return true;
+            if (LeiHengQ.Of(unit)?.FlurryHitsRemaining > 0 || LeiHengW.Of(unit)?.FlurryHitsRemaining > 0
+                || LeiHengD.Of(unit)?.CounterHitsRemaining > 0) return true;
+            if (LeiHengWRecast.Of(unit)?.PendingSecondSlash == true) return true;
             if (LeiHengE.Of(unit)?.Stage != LeiHengEStage.None) return true;
             if (LeiHengCombo.Of(unit)?.Active == true) return true;
 
@@ -183,11 +280,7 @@ namespace Fbt.View
                 var all = e.Transform.GetComponentsInChildren<Transform>(true);
                 for (int i = 0; i < all.Length; i++)
                 {
-                    if (all[i].name == "Weapon_R")
-                    {
-                        lv.WeaponBone = all[i];
-                        break;
-                    }
+                    if (all[i].name == "Weapon_R") { lv.WeaponBone = all[i]; break; }
                 }
             }
         }
@@ -200,11 +293,9 @@ namespace Fbt.View
             ResolveLeiHengGunblade(e, lv);
 
             // 1. Live revolver shell eject + slam-shut cylinder spin during D Reload cast
-            // (physical cylinder swing-out is driven directly by the Gunblade_Yoke bone in the reload clip!).
             if (lv.GunbladeSmr != null)
             {
-                float cylSpin = 0f;
-                float shellHide = 0f;
+                float cylSpin = 0f, shellHide = 0f;
                 if (unit.IsAlive && unit.Casting is LeiHengD reloadAb)
                 {
                     float frac = Mathf.Clamp01(reloadAb.CastFraction(unit));
@@ -218,75 +309,23 @@ namespace Fbt.View
                     if (frac >= 0.66f && frac <= 0.78f)
                         cylSpin = Mathf.Sin((frac - 0.66f) / 0.12f * Mathf.PI) * 65f;
                 }
-                if (lv.CylinderBlendIndex >= 0)
-                    lv.GunbladeSmr.SetBlendShapeWeight(lv.CylinderBlendIndex, cylSpin);
-                if (lv.Shell1HideBlendIndex >= 0)
-                    lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell1HideBlendIndex, shellHide);
-                if (lv.Shell2HideBlendIndex >= 0)
-                    lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell2HideBlendIndex, shellHide);
+                if (lv.CylinderBlendIndex >= 0) lv.GunbladeSmr.SetBlendShapeWeight(lv.CylinderBlendIndex, cylSpin);
+                if (lv.Shell1HideBlendIndex >= 0) lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell1HideBlendIndex, shellHide);
+                if (lv.Shell2HideBlendIndex >= 0) lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell2HideBlendIndex, shellHide);
             }
 
-            // 2. Tremor Burst / Tremor - Scorch callout & blast VFX
-            var d = LeiHengD.Of(unit);
-            if (d != null && ConsumePredictedTick(d.LastBurstTick, rollbackEvents, ref lv.SeenBurstTick))
-            {
-                TriggerLeiHengTremorBurstFx(unit.Id, d.LastBurstTargetId, d.LastBurstWasScorch);
-                PlayLeiHengTremorBurstAudio(unit.Id, d.LastBurstTargetId, d.LastBurstWasScorch, unit.TimeScale);
-            }
-
-            // 3. E (Triple Slash - Blast) Hit 2 & Hit 3 SFX/VFX + Hit 3 guillotine slam latch!
-            var le = LeiHengE.Of(unit);
-            if (le != null && ConsumePredictedTick(le.LastHitStepTick, rollbackEvents, ref lv.SeenEHitStepTick))
-            {
-                TriggerLeiHengESlashStepFx(e, lv, unit, le, localOwned, hidden);
-                PlayLeiHengESlashStepAudio(e, lv, unit, le, hidden);
-                if (le.LastSlashIndex >= 3 && e.Animation != null && e.Animation["skill_2"] != null)
-                {
-                    // Latch the crushing 2H overhead guillotine slam (f 56..65) and smooth recovery playout (f 65..73)!
-                    var st = e.Animation["skill_2"];
-                    e.Clip = "skill_2";
-                    e.ActionRemaining = 0.28f;
-                    e.ActionBaseRate = 1.20f;
-                    e.PlayOutRate = 1.15f;
-                    e.Animation.Play("skill_2");
-                    st.time = 56f / 30f;
-                    st.speed = 1.20f * unit.TimeScale;
-                    e.Animation.Sample();
-                }
-            }
-
-            // 4. R (Tanglecleaver) Hijikata-Q2 live leap arc sync + ground-splitting slam VFX
-            var lr = LeiHengR.Of(unit);
-            if (lr != null && ConsumePredictedTick(lr.LastSlamTick, rollbackEvents, ref lv.SeenRSlamTick) && !hidden)
-            {
-                TriggerLeiHengRSlamFx(e, lv, unit, lr, localOwned, hidden);
-                PlayLeiHengRSlamAudio(e, lv, unit, lr, hidden);
-                // Immediately latch post-landing deep crater freeze (f 27..42 = 0.50s hang!) & heavy pull-out recovery (f 43..55)!
-                if (e.Animation != null && e.Animation["tanglecleaver"] != null)
-                {
-                    var st = e.Animation["tanglecleaver"];
-                    e.Clip = "tanglecleaver";
-                    e.ActionRemaining = 0.65f;
-                    e.ActionBaseRate = 1.0f;
-                    e.PlayOutRate = 1.0f;
-                    e.Animation.Play("tanglecleaver");
-                    st.time = 27f / 30f;
-                    st.speed = 1.0f * unit.TimeScale;
-                    e.Animation.Sample();
-                }
-            }
-
+            bool basicAttackLanded = ConsumeLeiHengBasicAttackLanded(unit, rollbackEvents, ref lv.PrevAttackCooldown, ref lv.SeenAttackLandTick);
             bool acting = false;
+            bool dashOrComboAfterimageActive = false;
 
-            // Live phase-locked 3-slash animation during LeiHengE cast + AfterHit1 + Hit3Coil so ALL 3 slashes
-            // (Ignition crouch -> Slash 1 forehand -> Slash 2 rising backhand -> Slash 3 2H guillotine) play in exact sync!
-            if (le != null && unit.IsAlive && !unit.IsStunned)
+            // 2. Phase-locked 3-slash animation during LeiHengE cast + AfterHit1 + Hit3Coil
+            var le = LeiHengE.Of(unit);
+            if (le != null && unit.IsAlive && !Simulation.IsEffectivelyStunned(unit))
             {
                 if (unit.Casting == le)
                 {
                     acting = true;
-                    float cf = Mathf.Clamp01(le.CastFraction(unit));
-                    SampleLeiHengClipAt(e, "skill_2", Mathf.Lerp(0f, 19f, cf) / 30f);
+                    SampleLeiHengClipAt(e, "skill_2", Mathf.Lerp(0f, 19f, Mathf.Clamp01(le.CastFraction(unit))) / 30f);
                 }
                 else if (le.Stage == LeiHengEStage.AfterHit1)
                 {
@@ -302,180 +341,104 @@ namespace Fbt.View
                 }
             }
 
-            // Live Hijikata-Q2 animation phase lock during LeiHengR cast & parabolic leap so the top-to-bottom cleave
-            // crashes into the earth on the EXACT frame he lands regardless of leap distance!
+            // 3. Phase-locked animation during LeiHengR cast (skill_3 f0..17) & parabolic leap (tanglecleaver f11..27)
+            var lr = LeiHengR.Of(unit);
             if (lr != null && unit.IsAlive && !unit.IsStunned)
             {
                 if (unit.Casting == lr)
                 {
                     acting = true;
-                    float cf = Mathf.Clamp01(lr.CastFraction(unit));
-                    SampleLeiHengClipAt(e, "tanglecleaver", Mathf.Lerp(0f, 11f / 30f, cf));
+                    SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(lr.CastFraction(unit))) / 30f);
                 }
                 else if (lr.Leaping && unit.Dash != null && unit.Dash.Params.Duration > 1e-4f)
                 {
                     acting = true;
                     float p = Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration);
-                    // First 70% of leap = suspended mid-air guillotine cock (f 11..20); final 30% = crushing downward cleave (f 20..27)!
-                    float fIdx = p < 0.70f
-                        ? Mathf.Lerp(11f, 20f, p / 0.70f)
-                        : Mathf.Lerp(20f, 27f, (p - 0.70f) / 0.30f);
+                    float fIdx = p < 0.70f ? Mathf.Lerp(11f, 20f, p / 0.70f) : Mathf.Lerp(20f, 27f, (p - 0.70f) / 0.30f);
                     SampleLeiHengClipAt(e, "tanglecleaver", fIdx / 30f);
                 }
             }
 
-            // 5. W (Capo's Guard) directional shield hold + hex shield visual
-            var lw = LeiHengW.Of(unit);
-            if (lw != null && lw.StanceActive && unit.IsAlive && !unit.IsStunned)
+            // 4. Q/W charge crouch & piercing rush + T jet dash
+            if (unit.IsAlive && !Simulation.IsEffectivelyStunned(unit))
             {
-                acting = true;
-                SampleLeiHengClipAt(e, "guard", 0.32f);
+                if (unit.Casting is LeiHengSlashDashBase sdCast)
+                {
+                    acting = true;
+                    float cf = Mathf.Clamp01(sdCast.CastFraction(unit));
+                    if (sdCast.ActiveCastMode == LeiHengSlashCastMode.ChargeDash)
+                        SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, cf) / 30f);
+                    else
+                        SampleLeiHengClipAt(e, "skill_1_q1", Mathf.Lerp(0f, 10f, cf) / 30f);
+                }
+                else if (unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
+                    && unit.Abilities[unit.Dash.AbilityIndex] is LeiHengSlashDashBase sdDash && unit.Dash.Params.Duration > 1e-4f)
+                {
+                    acting = true;
+                    float sampleSec = Mathf.Lerp(18f, 31f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
+                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, sdDash.ActiveDashAmmo))
+                        dashOrComboAfterimageActive = true;
+                }
+                else if (unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
+                    && unit.Abilities[unit.Dash.AbilityIndex] is LeiHengT tDash && unit.Dash.Params.Duration > 1e-4f)
+                {
+                    acting = true;
+                    float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
+                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, tDash.ActiveDashAmmo))
+                        dashOrComboAfterimageActive = true;
+                }
             }
 
-            // 6. G Combo (Savage Tigerslayer's Perfected Flurry of Blades) heavy 6-coin staging + cinematic camera + afterimages + lethal decapitation!
+            // 5. G Combo 6-coin staging + cinematic camera + afterimages
             var gc = LeiHengCombo.Of(unit);
+            bool isComboParticipant = IsLeiHengComboLocalParticipant(unit, gc, viewer);
             if (gc != null)
             {
-                bool isComboParticipant = viewer != null
-                    && (viewer.Id == unit.Id || viewer.Id == gc.VictimId || viewer.Id == gc.LastFinisherVictimId);
-
-                if (ConsumePredictedTick(gc.LastPassTick, rollbackEvents, ref lv.SeenComboPassTick))
-                {
-                    TriggerLeiHengComboPassFx(e, lv, unit, gc, localOwned, isComboParticipant, hidden);
-                    PlayLeiHengComboPassAudio(e, lv, unit, gc, isComboParticipant, hidden);
-                }
-                if (ConsumePredictedTick(gc.LastReIgniteTick, rollbackEvents, ref lv.SeenComboReIgniteTick))
-                {
-                    TriggerLeiHengComboReIgniteFx(e, lv, unit, gc, hidden);
-                    PlayLeiHengComboReIgniteAudio(e, lv, unit, isComboParticipant, hidden);
-                }
-                if (ConsumePredictedTick(gc.LastFinisherTick, rollbackEvents, ref lv.SeenComboFinisherTick))
-                {
-                    TriggerLeiHengComboFinisherFx(e, lv, unit, gc, localOwned, isComboParticipant, hidden);
-                    PlayLeiHengComboFinisherAudio(e, lv, unit, gc, isComboParticipant, hidden);
-                    int vid = gc.LastFinisherVictimId;
-                    if (gc.LastFinisherLethal && (uint)vid < (uint)entries.Count)
-                    {
-                        var victimUnit = drawnWorld.GetUnit(vid);
-                        if (victimUnit != null && entries[vid] != null && !entries[vid].HiddenByFog)
-                            TriggerVerticalBisection(entries[vid], victimUnit, e.Transform.forward);
-                    }
-                }
-
                 if (unit.IsAlive && unit.Casting == gc)
                 {
                     acting = true;
                     lv.ComboCamSide = 0;
-                    float cf = Mathf.Clamp01(gc.CastFraction(unit));
-                    SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, cf) / 30f);
+                    SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(gc.CastFraction(unit))) / 30f);
                 }
                 else if (gc.Active && unit.IsAlive)
                 {
                     acting = true;
                     float p = gc.StageProgress;
-                    float frameIdx;
-                    bool emitAfterimage = false;
-                    switch (gc.Stage)
-                    {
-                        case LeiHengComboStage.Rush:
-                            frameIdx = Mathf.Lerp(18f, 31f, p);
-                            emitAfterimage = true;
-                            break;
-                        case LeiHengComboStage.FlurryPause:
-                            frameIdx = gc.PassIndex switch
-                            {
-                                0 => Mathf.Lerp(32f, 44f, p),   // Coin 1: 1H high overhead Mang raise
-                                1 => Mathf.Lerp(55f, 59f, p),   // Coin 2: low thruster coil
-                                2 => Mathf.Lerp(76f, 92f, p),   // Coin 3: calm over-the-shoulder poise
-                                3 => Mathf.Lerp(112f, 129f, p), // Coin 4: ultra-low sprinter crouch
-                                _ => Mathf.Lerp(150f, 153f, p), // Coin 5: tight coil
-                            };
-                            break;
-                        case LeiHengComboStage.FlurryPass:
-                            // Snappy strike frames during active dash window, then frozen strike follow-through hold!
-                            if (gc.PassIndex == 0)
-                            {
-                                frameIdx = p < 0.28f ? Mathf.Lerp(45f, 49f, p / 0.28f) : Mathf.Lerp(49f, 54f, (p - 0.28f) / 0.72f);
-                                emitAfterimage = p <= 0.28f;
-                            }
-                            else if (gc.PassIndex == 1)
-                            {
-                                frameIdx = p < 0.32f ? Mathf.Lerp(60f, 67f, p / 0.32f) : Mathf.Lerp(67f, 75f, (p - 0.32f) / 0.68f);
-                                emitAfterimage = p <= 0.32f;
-                            }
-                            else if (gc.PassIndex == 2)
-                            {
-                                frameIdx = p < 0.33f ? Mathf.Lerp(93f, 102f, p / 0.33f) : Mathf.Lerp(102f, 111f, (p - 0.33f) / 0.67f);
-                                emitAfterimage = p <= 0.33f;
-                            }
-                            else if (gc.PassIndex == 3)
-                            {
-                                frameIdx = p < 0.33f ? Mathf.Lerp(130f, 140f, p / 0.33f) : Mathf.Lerp(140f, 149f, (p - 0.33f) / 0.67f);
-                                emitAfterimage = p <= 0.33f;
-                            }
-                            else
-                            {
-                                frameIdx = p < 0.16f ? Mathf.Lerp(154f, 158f, p / 0.16f)
-                                    : p < 0.42f ? Mathf.Lerp(158f, 165f, (p - 0.16f) / 0.26f)
-                                    : p < 0.68f ? Mathf.Lerp(166f, 174f, (p - 0.42f) / 0.26f)
-                                    : Mathf.Lerp(174f, 181f, (p - 0.68f) / 0.32f);
-                                emitAfterimage = p <= 0.16f || (p >= 0.42f && p <= 0.68f);
-                            }
-                            break;
-                        case LeiHengComboStage.ReIgnite:
-                            frameIdx = Mathf.Lerp(182f, 203f, p);
-                            break;
-                        case LeiHengComboStage.AerialBlitz:
-                            // Sweeping horizontal torpedo arc (f204..211) -> overhead meteor whip (f211..216) -> guillotine plunge (f216..221)!
-                            frameIdx = p < 0.46f
-                                ? Mathf.Lerp(204f, 211f, p / 0.46f)
-                                : p < 0.72f
-                                    ? Mathf.Lerp(211f, 216f, (p - 0.46f) / 0.26f)
-                                    : Mathf.Lerp(216f, 221f, (p - 0.72f) / 0.28f);
-                            emitAfterimage = true;
-                            break;
-                        case LeiHengComboStage.FinisherHold:
-                            // First 75% frozen crater hang (f 222..233), final 25% crisp Capo stand-up (f 233..239)!
-                            frameIdx = p < 0.75f
-                                ? Mathf.Lerp(222f, 233f, p / 0.75f)
-                                : Mathf.Lerp(233f, 239f, (p - 0.75f) / 0.25f);
-                            break;
-                        default:
-                            frameIdx = 18f;
-                            break;
-                    }
+                    ResolveLeiHengComboPose(gc, p, out string clipName, out float frameIdx, out bool emitAfterimage);
                     float sampleSec = frameIdx / 30f;
-                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    SampleLeiHengClipAt(e, clipName, sampleSec);
 
-                    if (!hidden && !wasWorldPaused && emitAfterimage)
+                    if (emitAfterimage)
                     {
-                        float interval = gc.Stage == LeiHengComboStage.FlurryPass ? 0.032f : 0.048f;
-                        lv.AfterimageAccum += frameDt * unit.TimeScale;
-                        if (lv.AfterimageAccum >= interval)
+                        dashOrComboAfterimageActive = true;
+                        if (!hidden && !wasWorldPaused)
                         {
-                            lv.AfterimageAccum = 0f;
-                            var prefab = e.ModelPrefab != null ? e.ModelPrefab : ResolveHeroPrefab(Loadouts.LeiHeng);
-                            SpawnAfterimage(prefab, e.Transform.position, e.Transform.rotation, "skill_3", sampleSec,
-                                entryIndex, unit.TimeScale, animRate: 0f, freezeDuration: 0.08f, startAlpha: 0.56f,
-                                fadeDuration: 0.30f, tint: new Color(0.95f, 0.22f, 0.24f, 1f), glow: new Color(2.2f, 0.45f, 0.18f, 1f));
+                            float interval = gc.Stage == LeiHengComboStage.FlurryPass ? 0.032f
+                                : (gc.Stage == LeiHengComboStage.AerialBlitz ? (p >= 0.62f ? 0.016f : 0.026f) : 0.044f);
+                            lv.AfterimageAccum += frameDt * unit.TimeScale;
+                            if (lv.AfterimageAccum >= interval)
+                            {
+                                lv.AfterimageAccum = 0f;
+                                var prefab = e.ModelPrefab != null ? e.ModelPrefab : ResolveHeroPrefab(Loadouts.LeiHeng);
+                                SpawnAfterimage(prefab, e.Transform.position, e.Transform.rotation, clipName, sampleSec,
+                                    entryIndex, unit.TimeScale, animRate: 0f, freezeDuration: 0.08f, startAlpha: 0.56f,
+                                    fadeDuration: 0.30f, tint: new Color(0.95f, 0.20f, 0.42f, 1f), glow: new Color(2.4f, 0.28f, 0.65f, 1f));
+                            }
                         }
                     }
-
                     if (gc.Stage >= LeiHengComboStage.FlurryPass && isComboParticipant)
-                    {
                         QueueLeiHengComboCamera(e, lv, gc, drawnWorld);
-                    }
                 }
-                else
-                {
-                    lv.ComboCamSide = 0;
-                }
-                lv.SeenComboStage = gc.Stage;
+                else lv.ComboCamSide = 0;
+
                 StepLeiHengComboFx(e, entryIndex, drawnWorld, unit, lv, gc, localOwned, isComboParticipant, hidden);
             }
 
-            // 7. Crimson speed afterimages during F Overdrive dash/sprint
-            if (!hidden && !wasWorldPaused && unit.IsAlive && LeiHengOverdriveModifier.Of(unit) != null && unit.Dash != null)
+            // 6. Crimson speed afterimages at >= 10 Inner Strength stacks during dashes (skipped if dash/combo already emitted)
+            if (!dashOrComboAfterimageActive && !hidden && !wasWorldPaused && unit.IsAlive
+                && (LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? 0) >= 10 && unit.Dash != null)
             {
                 lv.AfterimageAccum += frameDt * unit.TimeScale;
                 if (lv.AfterimageAccum >= 0.055f && e.Clip != null && e.Animation != null && e.Animation[e.Clip] != null)
@@ -488,261 +451,195 @@ namespace Fbt.View
                 }
             }
 
-            // 8. Live Shin (心) aura & single-ring Combo Mang (望) on Weapon_R!
-            UpdateLeiHengShinAndMang(e, entryIndex, unit, lv, hidden);
-            StepLeiHengFxUpdate(e, entryIndex, drawnWorld, unit, lv, localOwned, hidden);
-            bool comboParticipant = gc != null && viewer != null && (viewer.Id == unit.Id || viewer.Id == gc.VictimId || viewer.Id == gc.LastFinisherVictimId);
-            StepLeiHengAudio(e, drawnWorld, unit, lv, comboParticipant, hidden);
-
+            StepLeiHengFxUpdate(e, entryIndex, drawnWorld, unit, lv, basicAttackLanded, hidden);
+            StepLeiHengAudio(e, drawnWorld, unit, lv, isComboParticipant, basicAttackLanded, hidden);
             return acting;
+        }
+
+        static void ResolveLeiHengComboPose(LeiHengCombo gc, float p, out string clipName, out float frameIdx, out bool emitAfterimage)
+        {
+            clipName = "skill_3";
+            emitAfterimage = false;
+            switch (gc.Stage)
+            {
+                case LeiHengComboStage.Rush:
+                    frameIdx = Mathf.Lerp(18f, 31f, p);
+                    emitAfterimage = true;
+                    break;
+                case LeiHengComboStage.FlurryPause:
+                    if (gc.PassIndex == 4) { clipName = "skill_2"; frameIdx = Mathf.Lerp(26f, 34f, p); }
+                    else
+                    {
+                        frameIdx = gc.PassIndex switch
+                        {
+                            0 => Mathf.Lerp(32f, 44f, p),
+                            1 => Mathf.Lerp(55f, 59f, p),
+                            2 => Mathf.Lerp(76f, 92f, p),
+                            _ => Mathf.Lerp(112f, 129f, p),
+                        };
+                    }
+                    break;
+                case LeiHengComboStage.FlurryPass:
+                    if (gc.PassIndex == 0)
+                    {
+                        frameIdx = p < 0.28f ? Mathf.Lerp(45f, 49f, p / 0.28f) : Mathf.Lerp(49f, 54f, (p - 0.28f) / 0.72f);
+                        emitAfterimage = p <= 0.28f;
+                    }
+                    else if (gc.PassIndex == 1)
+                    {
+                        frameIdx = p < 0.32f ? Mathf.Lerp(60f, 67f, p / 0.32f) : Mathf.Lerp(67f, 75f, (p - 0.32f) / 0.68f);
+                        emitAfterimage = p <= 0.32f;
+                    }
+                    else if (gc.PassIndex == 2)
+                    {
+                        frameIdx = p < 0.33f ? Mathf.Lerp(93f, 102f, p / 0.33f) : Mathf.Lerp(102f, 111f, (p - 0.33f) / 0.67f);
+                        emitAfterimage = p <= 0.33f;
+                    }
+                    else if (gc.PassIndex == 3)
+                    {
+                        frameIdx = p < 0.33f ? Mathf.Lerp(130f, 140f, p / 0.33f) : Mathf.Lerp(140f, 149f, (p - 0.33f) / 0.67f);
+                        emitAfterimage = p <= 0.33f;
+                    }
+                    else
+                    {
+                        clipName = "skill_2";
+                        frameIdx = p < 0.42f ? Mathf.Lerp(34f, 41f, p / 0.42f) : Mathf.Lerp(41f, 44f, (p - 0.42f) / 0.58f);
+                        emitAfterimage = p <= 0.44f;
+                    }
+                    break;
+                case LeiHengComboStage.ReIgnite:
+                    frameIdx = Mathf.Lerp(0f, 17f, p);
+                    break;
+                case LeiHengComboStage.AerialBlitz:
+                    clipName = "tanglecleaver";
+                    frameIdx = p < 0.62f ? Mathf.Lerp(11f, 20f, p / 0.62f) : Mathf.Lerp(20f, 27f, (p - 0.62f) / 0.38f);
+                    emitAfterimage = true;
+                    break;
+                case LeiHengComboStage.FinisherHold:
+                    clipName = "tanglecleaver";
+                    frameIdx = p < 0.65f ? Mathf.Lerp(27f, 42f, p / 0.65f) : Mathf.Lerp(42f, 55f, (p - 0.65f) / 0.35f);
+                    break;
+                default:
+                    frameIdx = 18f;
+                    break;
+            }
+        }
+
+        static void PlayLeiHengActionClipAt(Entry e, Unit unit, string clip, float startSec, float duration,
+            float rate, float playOutRate, bool ignoresStun, bool ignoresInterrupt)
+        {
+            if (e?.Animation == null || e.Animation[clip] == null) return;
+            var st = e.Animation[clip];
+            float clampedTime = Mathf.Clamp(startSec, 0f, st.length);
+            e.Clip = clip;
+            e.ActionRemaining = duration;
+            e.ActionBaseRate = rate;
+            e.PlayOutRate = playOutRate;
+            e.ActionIgnoresStun = ignoresStun;
+            e.ActionIgnoresInterrupt = ignoresInterrupt;
+            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
+            e.Animation.Stop();
+            e.Animation.Play(clip);
+            st.time = clampedTime;
+            st.speed = rate * unit.TimeScale;
+            e.Animation.Sample();
         }
 
         static void SampleLeiHengClipAt(Entry e, string clipName, float timeSec)
         {
             if (e.Animation == null || e.Animation[clipName] == null) return;
             var st = e.Animation[clipName];
+            float clampedTime = Mathf.Clamp(timeSec, 0f, st.length);
+            bool switching = e.Clip != clipName;
             e.Clip = clipName;
-            e.ActionRemaining = 0.05f;
-            e.PlayOutRate = -1f;
-            if (!e.Animation.IsPlaying(clipName)) e.Animation.Play(clipName);
-            st.time = Mathf.Clamp(timeSec, 0f, st.length);
+            ClearActionClip(e);
+            e.ActionBaseRate = 0f;
+            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
+            if (switching || !e.Animation.IsPlaying(clipName) || st.weight < 0.999f)
+            {
+                e.Animation.Stop();
+                e.Animation.Play(clipName);
+            }
+            st.time = clampedTime;
             st.speed = 0f;
             e.Animation.Sample();
         }
 
-        void QueueLeiHengComboCamera(Entry casterEntry, LeiHengLoadoutView lv, LeiHengCombo gc, Simulation drawnWorld)
+        bool StepLeiHengDashAfterimage(Entry e, LeiHengLoadoutView lv, int entryIndex, Unit unit, bool hidden,
+            string clipName, float sampleSec, LeiHengAmmoKind ammo)
         {
-            var victimPos = WorldScale.ToWorld(gc.VictimAnchor);
-            var casterPos = casterEntry?.Transform != null ? casterEntry.Transform.position : victimPos;
-            var lineDir = new Vector3(gc.RushDirection.X, 0f, gc.RushDirection.Y);
-            if (lineDir.sqrMagnitude < 1e-4f) lineDir = Vector3.right;
-            else lineDir.Normalize();
-
-            var rightSide = new Vector3(-lineDir.z, 0f, lineDir.x);
-
-            // Pick the cleanest unobstructed side once per combo capture so the camera never flips mid-combo.
-            if (lv.ComboCamSide == 0)
-            {
-                var cam = Camera.main;
-                Vector3 camVec = cam != null ? (cam.transform.position - victimPos) : new Vector3(0f, 0f, -1f);
-                camVec.y = 0f;
-                int preferred = Vector3.Dot(rightSide, camVec) >= 0f ? 1 : -1;
-
-                if (drawnWorld?.Nav != null && drawnWorld.Nav.IsLoaded)
-                {
-                    float prefClear = MeasureNavClearance(drawnWorld.Nav, gc.VictimAnchor, rightSide * preferred, 980f);
-                    float altClear = MeasureNavClearance(drawnWorld.Nav, gc.VictimAnchor, rightSide * -preferred, 980f);
-                    lv.ComboCamSide = (altClear > prefClear + 220f && prefClear < 650f) ? -preferred : preferred;
-                }
-                else
-                {
-                    lv.ComboCamSide = preferred;
-                }
-            }
-
-            Vector3 sideDir = rightSide * lv.ComboCamSide;
-            float maxClearMeters = 12.2f;
-            if (drawnWorld?.Nav != null && drawnWorld.Nav.IsLoaded)
-            {
-                float navClear = MeasureNavClearance(drawnWorld.Nav, gc.VictimAnchor, sideDir, 1220f) * WorldScale.MetersPerUnit;
-                maxClearMeters = Mathf.Clamp(navClear - 0.6f, 4.8f, 12.2f);
-            }
-
-            float sideDist, height, alongOffset, casterWeight, lookHeight, smoothRate;
-            float p = gc.StageProgress;
-            switch (gc.Stage)
-            {
-                case LeiHengComboStage.FlurryPause:
-                    casterWeight = gc.PassIndex == 0 ? 0.45f : (gc.PassIndex == 2 || gc.PassIndex == 3 ? 0.65f : 0.35f);
-                    sideDist = Mathf.Min(gc.PassIndex == 2 || gc.PassIndex == 3 ? 7.6f : 8.6f, maxClearMeters);
-                    height = gc.PassIndex == 3 ? 1.55f : 1.85f;
-                    alongOffset = 0f;
-                    lookHeight = gc.PassIndex == 3 ? 0.96f : 1.22f;
-                    smoothRate = 11f;
-                    break;
-
-                case LeiHengComboStage.FlurryPass:
-                    // Wide low dramatic side profile framing active pass-through corridors (+/-5.4 m, Coin 5 to 7.4 m).
-                    casterWeight = gc.PassIndex == 0 ? 0.38f : 0.24f;
-                    sideDist = Mathf.Min(gc.PassIndex == 0 ? 8.8f : 11.4f, maxClearMeters);
-                    height = 2.15f;
-                    alongOffset = 0f;
-                    lookHeight = 1.20f;
-                    smoothRate = 13f;
-                    break;
-
-                case LeiHengComboStage.ReIgnite:
-                {
-                    // Iconic close zoom-in on ultra-low sprinter crouch igniting Mang & roaring Tigermark vents!
-                    float zoom = Mathf.SmoothStep(0f, 1f, p);
-                    casterWeight = Mathf.Lerp(0.75f, 0.94f, zoom);
-                    sideDist = Mathf.Min(Mathf.Lerp(6.4f, 4.2f, zoom), maxClearMeters);
-                    height = Mathf.Lerp(1.42f, 1.08f, zoom);
-                    var toVictim = victimPos - casterPos;
-                    toVictim.y = 0f;
-                    float frontSign = Vector3.Dot(toVictim, lineDir) >= 0f ? 1f : -1f;
-                    alongOffset = frontSign * 1.15f;
-                    lookHeight = 0.88f;
-                    smoothRate = 10f;
-                    break;
-                }
-
-                case LeiHengComboStage.AerialBlitz:
-                    // Wide rock-steady side shot framing the full 6.25 m forward parabolic leap arc from takeoff to front-of-victim slam!
-                    casterWeight = Mathf.Lerp(0.42f, 0.34f, p);
-                    sideDist = Mathf.Min(11.8f, maxClearMeters);
-                    height = 2.05f;
-                    alongOffset = 0f;
-                    lookHeight = 1.35f + 0.65f * Mathf.Sin(p * Mathf.PI);
-                    smoothRate = 12f;
-                    break;
-
-                case LeiHengComboStage.FinisherHold:
-                default:
-                    casterWeight = 0.42f;
-                    sideDist = Mathf.Min(8.2f, maxClearMeters);
-                    height = 1.72f;
-                    alongOffset = 0f;
-                    lookHeight = 1.15f;
-                    smoothRate = 9f;
-                    break;
-            }
-
-            Vector3 flatAnchor = Vector3.Lerp(victimPos, new Vector3(casterPos.x, victimPos.y, casterPos.z), casterWeight);
-            Vector3 desiredXZ = flatAnchor + sideDir * sideDist + lineDir * alongOffset;
-            float camGround = WorldScale.GroundY(desiredXZ.x, desiredXZ.z);
-            float baseY = Mathf.Max(flatAnchor.y, camGround);
-            var camPos = new Vector3(desiredXZ.x, baseY + height, desiredXZ.z);
-            var lookTarget = new Vector3(flatAnchor.x, flatAnchor.y + lookHeight, flatAnchor.z);
-            QueueSideComboCamera(camPos, lookTarget, smoothRate);
+            if (ammo == LeiHengAmmoKind.None) return false;
+            if (hidden || wasWorldPaused) return true;
+            lv.AfterimageAccum += frameDt * unit.TimeScale;
+            if (lv.AfterimageAccum < 0.045f) return true;
+            lv.AfterimageAccum = 0f;
+            var prefab = e.ModelPrefab != null ? e.ModelPrefab : ResolveHeroPrefab(Loadouts.LeiHeng);
+            SpawnAfterimage(prefab, e.Transform.position, e.Transform.rotation, clipName, sampleSec,
+                entryIndex, unit.TimeScale, animRate: 0f, freezeDuration: 0.05f, startAlpha: 0.44f,
+                fadeDuration: 0.22f, tint: ammo == LeiHengAmmoKind.Savage
+                    ? new Color(0.98f, 0.22f, 0.52f, 1f) : new Color(0.98f, 0.56f, 0.16f, 1f));
+            return true;
         }
 
-        void UpdateLeiHengShinAndMang(Entry e, int entryIndex, Unit unit, LeiHengLoadoutView lv, bool hidden)
+        void UpdateLeiHengShinAndMang(Entry e, int entryIndex, Unit unit, LeiHengLoadoutView lv, Quaternion camRot)
         {
-            bool aliveVisible = unit != null && unit.IsAlive && !hidden && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
+            bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                 && e.Transform != null && e.Transform.gameObject.activeSelf;
 
-            // Shin (心) flowing body & ground aura
-            bool shinOn = aliveVisible && ShinModifier.Of(unit) != null;
-            if (!shinOn)
-            {
-                HideLeiHengShin(lv);
-            }
-            else
-            {
-                if (lv.ShinRig == null) lv.ShinRig = CreateShinAuraRig(unit.Id, e.Transform);
-                var sRig = lv.ShinRig;
-                if (sRig != null && sRig.Root != null)
-                {
-                    if (sRig.Root.transform.parent != e.Transform)
-                    {
-                        sRig.Root.transform.SetParent(e.Transform, false);
-                        sRig.Root.transform.localPosition = Vector3.zero;
-                        sRig.Root.transform.localRotation = Quaternion.identity;
-                        sRig.Root.transform.localScale = Vector3.one;
-                    }
-                    float clock = ResolveUnitClock(entryIndex);
-                    if (!sRig.Visible)
-                    {
-                        sRig.Visible = true;
-                        sRig.Root.SetActive(true);
-                        for (int p = 0; p < sRig.Particles.Length; p++)
-                        {
-                            var ps = sRig.Particles[p];
-                            if (ps == null) continue;
-                            ps.Clear(true);
-                            ps.Play(true);
-                            ps.Simulate(0.45f, withChildren: true, restart: false, fixedTimeStep: false);
-                            if (!wasWorldPaused) ps.Play(true);
-                        }
-                    }
-                    if (!wasWorldPaused && frameDt > 0f)
-                    {
-                        sRig.Phase += frameDt * clock;
-                        UpdateShinStreams(sRig);
-                    }
-                    block ??= new MaterialPropertyBlock();
-                    block.Clear();
-                    block.SetFloat(ShinPhaseId, sRig.Phase);
-                    for (int s = 0; s < sRig.ShaderRenderers.Length; s++)
-                        if (sRig.ShaderRenderers[s] != null) sRig.ShaderRenderers[s].SetPropertyBlock(block);
-                }
-            }
+            bool shinOn = aliveVisible && (LeiHengShinModifier.Of(unit) != null || ShinModifier.Of(unit) != null);
+            StepShinAuraRig(ref lv.ShinRig, e, entryIndex, unit, shinOn);
 
-            // Single golden Mang (望) ring around Podao blade exclusively during G Combo!
             bool mangOn = aliveVisible && lv.WeaponBone != null
                 && (MangModifier.Of(unit) != null || LeiHengCombo.Of(unit)?.Active == true || unit.Casting is LeiHengCombo);
             if (!mangOn)
             {
                 HideLeiHengMang(lv);
+                return;
             }
-            else
+
+            if (lv.MangRig == null) lv.MangRig = CreateMangRingRig(unit.Id);
+            var mRig = lv.MangRig;
+            if (mRig == null || mRig.Root == null) return;
+            if (mRig.BoundParent != lv.WeaponBone)
             {
-                if (lv.MangRig == null) lv.MangRig = CreateMangRingRig(unit.Id);
-                var mRig = lv.MangRig;
-                if (mRig != null && mRig.Root != null)
-                {
-                    if (mRig.BoundParent != lv.WeaponBone)
-                    {
-                        mRig.BoundParent = lv.WeaponBone;
-                        mRig.Root.transform.SetParent(lv.WeaponBone, false);
-                        mRig.Root.transform.localPosition = Vector3.zero;
-                        mRig.Root.transform.localRotation = Quaternion.identity;
-                        mRig.Root.transform.localScale = Vector3.one;
-                    }
-                    if (!mRig.Visible)
-                    {
-                        mRig.Visible = true;
-                        mRig.Root.SetActive(true);
-                    }
-                    if (!wasWorldPaused && frameDt > 0f)
-                        mRig.Phase += frameDt * ResolveUnitClock(entryIndex);
-
-                    // Ring 0 active along +Y longitudinal axis of Weapon_R right above the revolver cylinder; Ring 1 always off!
-                    if (mRig.Rings.Length > 1 && mRig.Rings[1] != null && mRig.Rings[1].gameObject.activeSelf)
-                        mRig.Rings[1].gameObject.SetActive(false);
-
-                    var ringTr = mRig.Rings[0];
-                    if (!ringTr.gameObject.activeSelf) ringTr.gameObject.SetActive(true);
-                    float radius = 0.21f * (1f + 0.04f * Mathf.Sin(mRig.Phase * 4.2f));
-                    ringTr.localPosition = new Vector3(0f, 0.56f, 0f);
-                    ringTr.localRotation = Quaternion.Euler(3.5f * Mathf.Sin(mRig.Phase * 2.4f), 0f, 90f + 3.5f * Mathf.Cos(mRig.Phase * 2.1f));
-                    ringTr.localScale = Vector3.one * radius;
-
-                    block ??= new MaterialPropertyBlock();
-                    var renderers = mRig.RingRenderers[0];
-                    for (int l = 0; l < renderers.Length; l++)
-                    {
-                        block.Clear();
-                        block.SetFloat(MangPhaseId, mRig.Phase);
-                        block.SetFloat(MangIntensityId, MangShellBaseIntensities[l] * 1.25f);
-                        renderers[l].SetPropertyBlock(block);
-                    }
-                    var camRot = Camera.main != null ? Camera.main.transform.rotation : Quaternion.identity;
-                    var motes = mRig.Motes[0];
-                    for (int m = 0; m < motes.Length; m++)
-                    {
-                        float ang = mRig.MoteBaseAngles[m] + mRig.Phase * mRig.MoteSpeeds[m];
-                        float radial = mRig.MoteRadialOffsets[m] + 0.08f * Mathf.Sin(mRig.Phase * 3.1f + m);
-                        float axial = mRig.MoteAxialOffsets[m] + 0.07f * Mathf.Cos(mRig.Phase * 2.7f + m * 1.3f);
-                        motes[m].localPosition = new Vector3(axial, Mathf.Cos(ang) * radial, Mathf.Sin(ang) * radial);
-                        motes[m].rotation = camRot;
-                        float twinkle = 0.65f + 0.35f * Mathf.Sin(mRig.Phase * 6.5f + m * 2.1f);
-                        motes[m].localScale = Vector3.one * (mRig.MoteSizes[m] * twinkle / Mathf.Max(0.05f, radius));
-                    }
-                }
+                mRig.BoundParent = lv.WeaponBone;
+                mRig.Root.transform.SetParent(lv.WeaponBone, false);
+                mRig.Root.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                mRig.Root.transform.localScale = Vector3.one;
             }
-        }
+            if (!mRig.Visible) { mRig.Visible = true; mRig.Root.SetActive(true); }
+            if (!wasWorldPaused && frameDt > 0f) mRig.Phase += frameDt * ResolveUnitClock(entryIndex);
 
-        static void HideLeiHengShin(LeiHengLoadoutView lv)
-        {
-            if (lv?.ShinRig == null || !lv.ShinRig.Visible) return;
-            lv.ShinRig.Visible = false;
-            if (lv.ShinRig.Particles != null)
-                for (int p = 0; p < lv.ShinRig.Particles.Length; p++)
-                    if (lv.ShinRig.Particles[p] != null)
-                        lv.ShinRig.Particles[p].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (lv.ShinRig.Root != null) lv.ShinRig.Root.SetActive(false);
+            if (mRig.Rings.Length > 1 && mRig.Rings[1] != null && mRig.Rings[1].gameObject.activeSelf)
+                mRig.Rings[1].gameObject.SetActive(false);
+
+            var ringTr = mRig.Rings[0];
+            if (!ringTr.gameObject.activeSelf) ringTr.gameObject.SetActive(true);
+            float radius = 0.21f * (1f + 0.04f * Mathf.Sin(mRig.Phase * 4.2f));
+            ringTr.localPosition = new Vector3(0f, 0.56f, 0f);
+            ringTr.localRotation = Quaternion.Euler(3.5f * Mathf.Sin(mRig.Phase * 2.4f), 0f, 90f + 3.5f * Mathf.Cos(mRig.Phase * 2.1f));
+            ringTr.localScale = Vector3.one * radius;
+
+            block ??= new MaterialPropertyBlock();
+            var renderers = mRig.RingRenderers[0];
+            for (int l = 0; l < renderers.Length; l++)
+            {
+                block.Clear();
+                block.SetFloat(MangPhaseId, mRig.Phase);
+                block.SetFloat(MangIntensityId, MangShellBaseIntensities[l] * 1.25f);
+                renderers[l].SetPropertyBlock(block);
+            }
+            var motes = mRig.Motes[0];
+            for (int m = 0; m < motes.Length; m++)
+            {
+                float ang = mRig.MoteBaseAngles[m] + mRig.Phase * mRig.MoteSpeeds[m];
+                float radial = mRig.MoteRadialOffsets[m] + 0.08f * Mathf.Sin(mRig.Phase * 3.1f + m);
+                float axial = mRig.MoteAxialOffsets[m] + 0.07f * Mathf.Cos(mRig.Phase * 2.7f + m * 1.3f);
+                motes[m].localPosition = new Vector3(axial, Mathf.Cos(ang) * radial, Mathf.Sin(ang) * radial);
+                motes[m].rotation = camRot;
+                float twinkle = 0.65f + 0.35f * Mathf.Sin(mRig.Phase * 6.5f + m * 2.1f);
+                motes[m].localScale = Vector3.one * (mRig.MoteSizes[m] * twinkle / Mathf.Max(0.05f, radius));
+            }
         }
 
         static void HideLeiHengMang(LeiHengLoadoutView lv)

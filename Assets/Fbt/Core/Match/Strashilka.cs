@@ -320,7 +320,11 @@ namespace Fbt.Core
             var owner = sim.GetHero(hunter) ?? hunter;
             if (victim != null && victim.IsAlive && victim.IsTargetable)
             {
-                sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaHitDamage, isDirect: false);
+                var prevSource = sim.activeDamageSource;
+                sim.activeDamageSource = DamageSourceKind.Item;
+                sim.activeDamageAbilityCode = -(int)ItemId.Strashilka - 2;
+                try { sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaHitDamage, isDirect: false); }
+                finally { sim.activeDamageAbilityCode = int.MinValue; sim.activeDamageSource = prevSource; }
                 if (victim.IsAlive && victim.IsTargetable)
                 {
                     float stun = ItemCatalog.StrashilkaHitStun;
@@ -339,7 +343,11 @@ namespace Fbt.Core
             var victim = VictimUnitId >= 0 ? sim.GetUnit(VictimUnitId) : null;
             if (victim == null || !victim.IsAlive || !victim.IsTargetable) return;
             var owner = sim.GetHero(hunter) ?? hunter;
-            sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaThrowDamage, isDirect: false);
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Item;
+            sim.activeDamageAbilityCode = -(int)ItemId.Strashilka - 2;
+            try { sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaThrowDamage, isDirect: false); }
+            finally { sim.activeDamageAbilityCode = int.MinValue; sim.activeDamageSource = prevSource; }
             if (!victim.IsAlive || !victim.IsTargetable) return;
 
             ThrowEvent++;

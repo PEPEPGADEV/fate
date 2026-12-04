@@ -1,4 +1,5 @@
 using Fbt.Core;
+using Fbt.Net;
 using UnityEngine;
 
 namespace Fbt.View
@@ -30,6 +31,13 @@ namespace Fbt.View
         static readonly string[] LhVoParry = { "LeiHeng/Voice/8SV-BR-C-001-02", "LeiHeng/Voice/8SV-BR-C-001", "LeiHeng/Voice/8SV-BR-C-002-01" };
         static readonly string[] LhVoHeavyPool = { "LeiHeng/Voice/8SV-BR-C-002-02", "LeiHeng/Voice/8SV-BR-C-003-01" };
         const float LhLongLineCooldownSeconds = 7.5f;
+        const string LhComboMusic = "LeiHeng/lei_heng_G_ost";
+        const float LhComboMusicFadeOutSeconds = 0.45f;
+
+        sealed partial class LeiHengLoadoutView
+        {
+            public bool IsComboMusicActive => Audio != null && (Audio.ComboMusicPlaying || Audio.ComboMusicFadeRemaining > 0f);
+        }
 
         sealed class LeiHengAudioState
         {
@@ -38,12 +46,18 @@ namespace Fbt.View
             public string LastVoiceClip;
             public float LongLineCooldown;
             public int ReloadSoundStep;
-            public bool PrevShinActive, PrevGuardRefunded, ReIgniteSpinPlayed;
-            public float PrevAttackSwing;
+            public bool WasReloading;
+            public bool PrevShinActive, ReIgniteSpinPlayed;
+            public bool WasCastingCombo, WasComboActive;
+            public bool ComboMusicPlaying;
+            public int ComboMusicRound = -1;
+            public float ComboMusicFadeRemaining;
             public LeiHengAmmoKind LastQAmmo;
             public LeiHengComboStage LastComboStage;
             public int LastRushIdx = -1, LastParryIdx = -1;
         }
+
+        static void PrewarmLeiHengAudio() => LoadClip(LhComboMusic, defaultIkkiFolder: false);
 
         static LeiHengAudioState EnsureLeiHengAudio(LeiHengLoadoutView lv) => lv.Audio ??= new LeiHengAudioState();
 
@@ -65,42 +79,51 @@ namespace Fbt.View
             st.VoicePriority = 0;
         }
 
-        static void MarkLeiHengAudioSeen(LeiHengLoadoutView lv, Unit unit)
+        static void StopLeiHengComboMusic(Entry e, LeiHengAudioState st)
+        {
+            if (e?.ComboMusic != null) e.ComboMusic.Stop();
+            if (st != null)
+            {
+                st.ComboMusicPlaying = false;
+                st.ComboMusicRound = -1;
+                st.ComboMusicFadeRemaining = 0f;
+            }
+        }
+
+        static void MarkLeiHengAudioSeen(LeiHengLoadoutView lv, Unit unit, Entry e, bool resetActive)
         {
             if (lv == null) return;
             var st = EnsureLeiHengAudio(lv);
             var gc = LeiHengCombo.Of(unit);
-            st.PrevShinActive = LeiHengD.Of(unit)?.ShinActive ?? false;
-            st.PrevGuardRefunded = LeiHengW.Of(unit)?.RefundedThisGuard ?? false;
-            st.PrevAttackSwing = unit?.AttackSwingRemaining ?? 0f;
-            st.LastQAmmo = LeiHengQ.Of(unit)?.ActiveDashAmmo ?? LeiHengAmmoKind.None;
+            st.PrevShinActive = LeiHengShinModifier.Of(unit) != null;
+            st.LastQAmmo = LeiHengQ.Of(unit)?.ActiveDashAmmo ?? LeiHengW.Of(unit)?.ActiveDashAmmo ?? LeiHengAmmoKind.None;
             st.LastComboStage = gc?.Stage ?? LeiHengComboStage.None;
             st.ReIgniteSpinPlayed = gc?.Stage == LeiHengComboStage.ReIgnite && gc.StageProgress >= 0.48f;
             st.ReloadSoundStep = 0;
-            if (unit != null && unit.IsAlive && unit.Casting is LeiHengD reloadAb)
+            st.WasReloading = unit != null && unit.IsAlive && unit.Casting is LeiHengD;
+            if (st.WasReloading && unit.Casting is LeiHengD reloadAb)
             {
                 float frac = Mathf.Clamp01(reloadAb.CastFraction(unit));
                 while (st.ReloadSoundStep < LhReloadThresholds.Length && frac >= LhReloadThresholds[st.ReloadSoundStep])
                     st.ReloadSoundStep++;
             }
             if (unit == null || !unit.IsAlive) StopLeiHengVoice(st);
+            if (resetActive || unit == null)
+            {
+                StopLeiHengComboMusic(e, st);
+                st.WasCastingCombo = false;
+                st.WasComboActive = false;
+            }
         }
 
-        static void CleanupLeiHengAudio(LeiHengLoadoutView lv)
+        static void CleanupLeiHengAudio(Entry e, LeiHengLoadoutView lv)
         {
             if (lv?.Audio == null) return;
-            if (lv.Audio.Voice3D != null) { Destroy(lv.Audio.Voice3D); lv.Audio.Voice3D = null; }
-            if (lv.Audio.ComboVoice2D != null) { Destroy(lv.Audio.ComboVoice2D); lv.Audio.ComboVoice2D = null; }
-            if (lv.Audio.ComboSfx2D != null) { Destroy(lv.Audio.ComboSfx2D); lv.Audio.ComboSfx2D = null; }
+            StopLeiHengComboMusic(e, lv.Audio);
+            if (lv.Audio.Voice3D != null) { lv.Audio.Voice3D.Stop(); Destroy(lv.Audio.Voice3D); lv.Audio.Voice3D = null; }
+            if (lv.Audio.ComboVoice2D != null) { lv.Audio.ComboVoice2D.Stop(); Destroy(lv.Audio.ComboVoice2D); lv.Audio.ComboVoice2D = null; }
+            if (lv.Audio.ComboSfx2D != null) { lv.Audio.ComboSfx2D.Stop(); Destroy(lv.Audio.ComboSfx2D); lv.Audio.ComboSfx2D = null; }
             lv.Audio = null;
-        }
-
-        static void PauseLeiHengAudio(Entry e, bool paused)
-        {
-            if (e?.LoadoutView is not LeiHengLoadoutView lv || lv.Audio == null) return;
-            PauseSource(lv.Audio.Voice3D, paused);
-            PauseSource(lv.Audio.ComboVoice2D, paused);
-            PauseSource(lv.Audio.ComboSfx2D, paused);
         }
 
         static string PickLeiHengRandom(string[] pool, ref int lastIdx)
@@ -118,14 +141,6 @@ namespace Fbt.View
             int idx = Random.Range(0, pool.Length);
             if (pool[idx] == st.LastVoiceClip) idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
             return pool[idx];
-        }
-
-        static void SyncLeiHengGuardRefundAudio(Entry e, LeiHengAudioState st, Unit unit, bool hidden)
-        {
-            bool refunded = LeiHengW.Of(unit)?.RefundedThisGuard ?? false;
-            if (refunded && !st.PrevGuardRefunded && !hidden)
-                PlaySound(e, LeiHengTalents.HasSavageIgnition(unit) ? LhSfxR6 : LhSfxR4, 0.78f);
-            st.PrevGuardRefunded = refunded;
         }
 
         bool PlayLeiHengVoice(Entry e, LeiHengLoadoutView lv, Unit unit, string clipPath, int priority, bool onlyIfSilent = false, bool use2D = false)
@@ -170,6 +185,7 @@ namespace Fbt.View
             if (clip == null) return;
             src.volume = GameSettings.Current.SfxVolume;
             src.PlayOneShot(clip, volumeScale);
+            if (wasWorldPaused) src.Pause();
         }
 
         void PlayLeiHengComboLayeredSfx(Entry e, LeiHengLoadoutView lv, string clipPath, float volumeScale, bool isComboParticipant)
@@ -178,55 +194,32 @@ namespace Fbt.View
             else PlaySound(e, clipPath, volumeScale);
         }
 
-        void PlayLeiHengPositional(string clipPath, Vector3 position, float volumeScale, float unitTimeScale, int unitId)
-        {
-            PlayPositionalSound(clipPath, position, unitTimeScale, unitId);
-            if (volumeScale >= 0.999f) return;
-            var clip = LoadClip(clipPath, defaultIkkiFolder: false);
-            for (int i = lightningPool.Count - 1; i >= 0; i--)
-            {
-                var src = lightningPool[i];
-                if (src != null && src.clip == clip && lightningOwners[i] == unitId
-                    && (src.transform.position - position).sqrMagnitude < 1e-4f)
-                {
-                    src.volume = GameSettings.Current.SfxVolume * volumeScale;
-                    break;
-                }
-            }
-        }
-
-        bool IsLeiHengComboLocalParticipant(Unit unit, LeiHengCombo gc)
-        {
-            if (boundClient == null || boundClient.OwnUnitId < 0 || unit == null) return false;
-            int ownId = boundClient.OwnUnitId;
-            if (unit.Id == ownId || (boundClient.World != null && IsLocalOwned(boundClient.World, unit, ownId))) return true;
-            return gc != null && (gc.VictimId == ownId || gc.LastFinisherVictimId == ownId);
-        }
-
         void OnLeiHengAudioCastStart(Entry e, LeiHengLoadoutView lv, Unit unit, int abilityIndex, bool hidden)
         {
             if (e == null || lv == null || unit == null || abilityIndex < 0 || abilityIndex >= unit.Abilities.Count) return;
             var st = EnsureLeiHengAudio(lv);
             var ab = unit.Abilities[abilityIndex];
 
-            if (ab is LeiHengD) { st.ReloadSoundStep = 0; return; }
+            if (ab is LeiHengD) { st.ReloadSoundStep = 0; st.WasReloading = true; return; }
             if (ab is LeiHengCombo gc)
             {
                 st.ReIgniteSpinPlayed = false;
+                LoadClip(LhComboMusic, defaultIkkiFolder: false);
                 bool isParticipant = IsLeiHengComboLocalParticipant(unit, gc);
                 if (!hidden) { PlaySound(e, LhSfx11, 0.85f); PlaySound(e, LhSfx42, 0.80f); }
                 if (!hidden || isParticipant) PlayLeiHengVoice(e, lv, unit, LhVoCombo, priority: 4, use2D: isParticipant);
                 return;
             }
             if (hidden) return;
-
             int ammo = LeiHengD.Of(unit)?.Ammo ?? 0;
+
             switch (ab)
             {
-                case LeiHengQ:
-                    PlaySound(e, ammo > 0 ? LhSfx11 : LhSfx21, ammo > 0 ? 0.65f : 0.75f);
+                case LeiHengSlashDashBase:
+                    PlaySound(e, ammo > 0 ? LhSfx11 : LhSfx21, ammo > 0 ? 0.72f : 0.75f);
                     break;
                 case LeiHengQRecast:
+                case LeiHengWRecast:
                     PlaySound(e, LhSfx21, 0.68f);
                     break;
                 case LeiHengE:
@@ -239,7 +232,7 @@ namespace Fbt.View
                         st.LongLineCooldown = LhLongLineCooldownSeconds;
                     break;
                 case LeiHengF:
-                    PlaySound(e, LhSfx11, 0.82f);
+                    PlaySound(e, LhSfx11, 0.80f);
                     break;
             }
         }
@@ -252,39 +245,19 @@ namespace Fbt.View
             {
                 case LeiHengD d:
                     st.ReloadSoundStep = 0;
+                    st.WasReloading = false;
                     if (hidden) return;
                     PlaySound(e, LhSfxR6, 1.0f);
                     if (d.LoadedKind == LeiHengAmmoKind.Savage) PlaySound(e, LhSfx11, 0.72f);
                     break;
-                case LeiHengQ q:
-                    st.LastQAmmo = q.ActiveDashAmmo;
+                case LeiHengSlashDashBase sd:
+                    if (unit.Dash == null || unit.Dash.AbilityIndex != abilityIndex) break;
+                    st.LastQAmmo = sd.ActiveDashAmmo;
                     if (hidden) return;
-                    PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.85f);
-                    if (q.ActiveDashAmmo == LeiHengAmmoKind.Tigermark) PlaySound(e, LhSfx10, 0.82f);
-                    else if (q.ActiveDashAmmo == LeiHengAmmoKind.Savage) { PlaySound(e, LhSfx10, 0.92f); PlaySound(e, LhSfx13, 0.70f); }
+                    PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.88f);
+                    if (sd.ActiveDashAmmo == LeiHengAmmoKind.Tigermark) PlaySound(e, LhSfx10, 0.85f);
+                    else if (sd.ActiveDashAmmo == LeiHengAmmoKind.Savage) { PlaySound(e, LhSfx10, 0.92f); PlaySound(e, LhSfx13, 0.70f); }
                     PlayLeiHengVoicePool(e, lv, unit, LhVoLight, priority: 0, onlyIfSilent: true, chance: 0.45f);
-                    break;
-                case LeiHengQRecast q2:
-                    if (hidden) return;
-                    if (q2.LastExecutedAmmo == LeiHengAmmoKind.Savage) { PlaySound(e, LhSfx23, 0.95f); PlaySound(e, LhSfx10, 0.80f); }
-                    else if (q2.LastExecutedAmmo == LeiHengAmmoKind.Tigermark) { PlaySound(e, LhSfx22, 0.90f); PlaySound(e, LhSfx10, 0.68f); }
-                    else PlaySound(e, LhSfx1B, 0.85f);
-                    PlayLeiHengVoicePool(e, lv, unit, LhVoMedium, priority: 1, chance: 0.65f);
-                    break;
-                case LeiHengW:
-                    st.PrevGuardRefunded = false;
-                    if (!hidden) PlaySound(e, LhSfxGuard, 0.90f);
-                    break;
-                case LeiHengWEvade:
-                    if (hidden) return;
-                    PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.85f);
-                    PlaySound(e, LhSfx12, 0.80f);
-                    break;
-                case LeiHengE le:
-                    if (hidden) return;
-                    if (le.LastHitAmmo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx10, 0.78f); PlaySound(e, LhSfx13, 0.92f); }
-                    else PlaySound(e, LhSfx1B, 0.85f);
-                    PlayLeiHengVoicePool(e, lv, unit, LhVoLight, priority: 0, onlyIfSilent: true, chance: 0.50f);
                     break;
                 case LeiHengR lr:
                     if (hidden) return;
@@ -297,23 +270,43 @@ namespace Fbt.View
                     break;
                 case LeiHengF:
                     if (hidden) return;
-                    PlaySound(e, LhSfx41, 0.95f);
-                    PlaySound(e, LhSfxR6, 0.88f);
-                    if (st.LongLineCooldown <= 0f) { if (PlayLeiHengVoice(e, lv, unit, LhVoOverdrive, priority: 2)) st.LongLineCooldown = LhLongLineCooldownSeconds; }
-                    else PlayLeiHengVoice(e, lv, unit, LhVoHeavy, priority: 2);
-                    break;
-                case LeiHengBlastVault:
-                    if (hidden) return;
-                    PlaySound(e, LhSfx10, 0.92f);
                     PlaySound(e, LhSfx41, 0.78f);
-                    PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.75f);
-                    PlayLeiHengVoicePool(e, lv, unit, LhVoMedium, priority: 1, chance: 0.60f);
+                    PlayLeiHengVoicePool(e, lv, unit, LhVoMedium, priority: 1, onlyIfSilent: true, chance: 0.55f);
+                    break;
+                case LeiHengT lt:
+                    if (hidden) return;
+                    PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.85f);
+                    PlaySound(e, LhSfx10, 0.82f);
+                    if (lt.ActiveDashAmmo == LeiHengAmmoKind.Savage) PlaySound(e, LhSfx13, 0.68f);
                     break;
                 case LeiHengCombo:
                     st.ReIgniteSpinPlayed = false;
                     if (hidden) return;
                     PlaySound(e, LhSfx41, 0.95f); PlaySound(e, LhSfx10, 0.90f); PlaySound(e, LhSfxRush[0], 0.90f);
                     break;
+            }
+        }
+
+        void PlayLeiHengSlashCueAudio(Entry e, LeiHengLoadoutView lv, Unit unit, Ability ab, int slashIndex, LeiHengAmmoKind ammo, bool hidden)
+        {
+            if (hidden || e == null || lv == null || unit == null) return;
+            if (slashIndex >= 3)
+            {
+                if (ammo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx10, 0.82f); PlaySound(e, LhSfx23, 0.96f); }
+                else PlaySound(e, LhSfx32, 0.90f);
+                PlayLeiHengVoicePool(e, lv, unit, LhVoHeavyPool, priority: 2, chance: 0.75f);
+            }
+            else if (slashIndex == 2)
+            {
+                if (ammo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx22, 0.90f); PlaySound(e, LhSfx10, 0.72f); }
+                else PlaySound(e, LhSfx1B, 0.85f);
+                PlayLeiHengVoicePool(e, lv, unit, LhVoMedium, priority: 1, chance: 0.55f);
+            }
+            else
+            {
+                if (ammo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx13, 0.88f); PlaySound(e, LhSfx10, 0.68f); }
+                else PlaySound(e, LhSfx1B, 0.82f);
+                PlayLeiHengVoicePool(e, lv, unit, LhVoLight, priority: 0, onlyIfSilent: true, chance: 0.45f);
             }
         }
 
@@ -324,17 +317,16 @@ namespace Fbt.View
 
             var st = EnsureLeiHengAudio(lv);
             var hitPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
-            if (unit.Abilities[ev.AbilityIndex] is LeiHengQ q)
+            if (unit.Abilities[ev.AbilityIndex] is LeiHengSlashDashBase sd)
             {
-                var ammo = q.ActiveDashAmmo != LeiHengAmmoKind.None ? q.ActiveDashAmmo : st.LastQAmmo;
-                if (ammo == LeiHengAmmoKind.Savage) PlayLeiHengPositional(LhSfx22, hitPos, 0.90f, unit.TimeScale, unit.Id);
-                else if (ammo == LeiHengAmmoKind.Tigermark) PlayLeiHengPositional(LhSfx13, hitPos, 0.85f, unit.TimeScale, unit.Id);
-                else PlayLeiHengPositional(LhSfx1B, hitPos, 0.75f, unit.TimeScale, unit.Id);
+                var ammo = sd.ActiveDashAmmo != LeiHengAmmoKind.None ? sd.ActiveDashAmmo : st.LastQAmmo;
+                string clip = ammo == LeiHengAmmoKind.Savage ? LhSfx22 : ammo == LeiHengAmmoKind.Tigermark ? LhSfx13 : LhSfx1B;
+                PlayPositionalSound(clip, hitPos, unit.TimeScale, unit.Id);
             }
             else if (unit.Abilities[ev.AbilityIndex] is LeiHengCombo)
             {
                 if (!hidden) { PlaySound(e, LhSfx13, 0.92f); PlaySound(e, LhSfxGuard, 0.95f); }
-                else { PlayLeiHengPositional(LhSfx13, hitPos, 0.92f, unit.TimeScale, unit.Id); PlayLeiHengPositional(LhSfxGuard, hitPos, 0.95f, unit.TimeScale, unit.Id); }
+                else { PlayPositionalSound(LhSfx13, hitPos, unit.TimeScale, unit.Id); PlayPositionalSound(LhSfxGuard, hitPos, unit.TimeScale, unit.Id); }
             }
         }
 
@@ -346,7 +338,10 @@ namespace Fbt.View
             {
                 case SimEventKind.CastCancel:
                     if (ev.AbilityIndex < 0 || (ev.AbilityIndex < unit.Abilities.Count && unit.Abilities[ev.AbilityIndex] is LeiHengD))
+                    {
                         st.ReloadSoundStep = 0;
+                        st.WasReloading = false;
+                    }
                     break;
                 case SimEventKind.DefenseBlocked:
                 case SimEventKind.DefenseParried:
@@ -355,13 +350,6 @@ namespace Fbt.View
                         PlaySound(e, PickLeiHengRandom(LhSfxParry, ref st.LastParryIdx), 1.0f);
                         PlayLeiHengVoicePool(e, lv, unit, LhVoParry, priority: 1);
                     }
-                    SyncLeiHengGuardRefundAudio(e, st, unit, hidden);
-                    break;
-                case SimEventKind.DashEnd:
-                    if (!hidden && ev.AbilityIndex >= 0 && ev.AbilityIndex < unit.Abilities.Count
-                        && unit.Abilities[ev.AbilityIndex] is LeiHengWEvade
-                        && (ev.DashEnd == DashEnd.Completed || ev.DashEnd == DashEnd.Duration))
-                        PlaySound(e, LhSfx1B, 0.85f);
                     break;
                 case SimEventKind.RelicAcquired:
                     if (!hidden && (ItemId)ev.AbilityIndex == ItemId.LeiHengRelic) { PlaySound(e, LhSfxR6, 0.95f); PlaySound(e, LhSfx31, 0.75f); }
@@ -369,7 +357,7 @@ namespace Fbt.View
             }
         }
 
-        void StepLeiHengAudio(Entry e, Simulation drawnWorld, Unit unit, LeiHengLoadoutView lv, bool isComboParticipant, bool hidden)
+        void StepLeiHengAudio(Entry e, Simulation drawnWorld, Unit unit, LeiHengLoadoutView lv, bool isComboParticipant, bool basicAttackLanded, bool hidden)
         {
             if (e == null || unit == null || lv == null) return;
             var st = EnsureLeiHengAudio(lv);
@@ -380,42 +368,48 @@ namespace Fbt.View
             if (st.ComboSfx2D != null) st.ComboSfx2D.volume = sfxVol;
             if (st.LongLineCooldown > 0f && frameDt > 0f) st.LongLineCooldown = Mathf.Max(0f, st.LongLineCooldown - frameDt);
 
+            var gc = LeiHengCombo.Of(unit);
+            StepLeiHengComboMusic(e, drawnWorld, unit, st, gc, isComboParticipant, hidden);
+
             if (!unit.IsAlive)
             {
                 StopLeiHengVoice(st);
-                st.ReloadSoundStep = 0; st.PrevShinActive = st.PrevGuardRefunded = st.ReIgniteSpinPlayed = false;
-                st.PrevAttackSwing = 0f; st.LastComboStage = LeiHengComboStage.None;
+                st.ReloadSoundStep = 0; st.WasReloading = st.PrevShinActive = st.ReIgniteSpinPlayed = false;
+                st.LastComboStage = LeiHengComboStage.None;
                 return;
             }
 
-            // 6-step mechanical break-action revolver reload during D cast
-            if (unit.Casting is LeiHengD reloadAb)
+            // 6-step mechanical break-action revolver reload during D cast (always update WasReloading even while hidden)
+            bool isReloading = unit.Casting is LeiHengD;
+            if (isReloading)
             {
-                float frac = Mathf.Clamp01(reloadAb.CastFraction(unit));
+                float frac = Mathf.Clamp01(((LeiHengD)unit.Casting).CastFraction(unit));
+                bool midReloadCatchUp = !st.WasReloading && frac > LhReloadThresholds[0] + 0.08f;
                 int playIdx = -1;
                 while (st.ReloadSoundStep < LhReloadThresholds.Length && frac >= LhReloadThresholds[st.ReloadSoundStep])
                     playIdx = st.ReloadSoundStep++;
-                if (playIdx >= 0 && !hidden) PlaySound(e, LhReloadClips[playIdx], LhReloadVolumes[playIdx]);
+                if (playIdx >= 0 && !hidden && !midReloadCatchUp)
+                    PlaySound(e, LhReloadClips[playIdx], LhReloadVolumes[playIdx]);
             }
-            else if (st.ReloadSoundStep != 0) st.ReloadSoundStep = 0;
+            else if (st.ReloadSoundStep != 0)
+            {
+                st.ReloadSoundStep = 0;
+            }
+            st.WasReloading = isReloading;
 
-            // Basic attack swing completion
-            float curSwing = unit.AttackSwingRemaining;
-            if (!hidden && st.PrevAttackSwing > 0f && curSwing <= 0f && !unit.IsStunned)
+            // Basic attack hit completion (never fires on Order.Stop / cancelled swings)
+            if (basicAttackLanded && !hidden)
             {
                 PlaySound(e, LhSfx1B, 0.62f);
                 PlayLeiHengVoicePool(e, lv, unit, LhVoLight, priority: 0, onlyIfSilent: true, chance: 0.35f);
             }
-            st.PrevAttackSwing = curSwing;
 
-            // Shin ignition & W guard-refund edges
-            bool curShin = LeiHengD.Of(unit)?.ShinActive ?? false;
+            // Shin (心) ignition sound when Red 1 activates after 10 rounds spent
+            bool curShin = LeiHengShinModifier.Of(unit) != null;
             if (curShin && !st.PrevShinActive && !hidden) PlaySound(e, LhSfx42, 0.75f);
             st.PrevShinActive = curShin;
-            SyncLeiHengGuardRefundAudio(e, st, unit, hidden);
 
             // G-Combo stage transitions (Re-Ignite mid-charge spin-up & AerialBlitz launch boom)
-            var gc = LeiHengCombo.Of(unit);
             var curStage = gc?.Stage ?? LeiHengComboStage.None;
             if (curStage != st.LastComboStage)
             {
@@ -434,26 +428,110 @@ namespace Fbt.View
             }
         }
 
+        void StepLeiHengComboMusic(Entry e, Simulation drawnWorld, Unit unit, LeiHengAudioState st, LeiHengCombo gc, bool isComboParticipant, bool hidden)
+        {
+            if (e == null || st == null) return;
+
+            bool alive = unit != null && unit.IsAlive;
+            bool castingCombo = alive && gc != null && unit.Casting == gc;
+            bool activeCombo = alive && gc != null && gc.Active;
+            bool diedMidCast = !alive && st.WasCastingCombo && !st.WasComboActive;
+            bool startedCast = castingCombo && !st.WasCastingCombo;
+            bool joinedActive = activeCombo && !st.WasComboActive && !st.ComboMusicPlaying;
+            st.WasCastingCombo = castingCombo;
+            st.WasComboActive = activeCombo;
+
+            bool previewPodium = net != null && net.CanPreview && net.PreviewPodium;
+            bool leftMatch = net != null && net.CurrentLobbyPhase != LobbyPhase.InMatch;
+            if (!GameSettings.Current.MusicEnabled || previewPodium || leftMatch)
+            {
+                if (st.ComboMusicPlaying || st.ComboMusicFadeRemaining > 0f) StopLeiHengComboMusic(e, st);
+                return;
+            }
+
+            bool roundsOn = drawnWorld != null && drawnWorld.Rounds.Enabled;
+            int curRound = roundsOn ? drawnWorld.Rounds.RoundNumber : -1;
+            bool matchEnded = roundsOn && drawnWorld.Rounds.MatchEnded;
+
+            if ((startedCast || joinedActive) && !matchEnded && (!hidden || isComboParticipant))
+            {
+                if (e.ComboMusic == null && e.Transform != null)
+                    e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: false);
+                var ostClip = LoadClip(LhComboMusic, defaultIkkiFolder: false);
+                if (e.ComboMusic != null && ostClip != null)
+                {
+                    e.ComboMusic.Stop();
+                    e.ComboMusic.clip = ostClip;
+                    e.ComboMusic.time = 0f;
+                    e.ComboMusic.volume = GameSettings.Current.MusicVolume;
+                    e.ComboMusic.Play();
+                    if (wasWorldPaused) e.ComboMusic.Pause();
+                    st.ComboMusicPlaying = true;
+                    st.ComboMusicRound = curRound;
+                    st.ComboMusicFadeRemaining = 0f;
+                }
+                return;
+            }
+
+            bool roundChanged = roundsOn && st.ComboMusicRound >= 0 && curRound != st.ComboMusicRound;
+            if (st.ComboMusicPlaying)
+            {
+                if (diedMidCast || roundChanged || matchEnded)
+                {
+                    st.ComboMusicPlaying = false;
+                    if (e.ComboMusic != null && e.ComboMusic.clip != null && (e.ComboMusic.isPlaying || wasWorldPaused) && LhComboMusicFadeOutSeconds > 0f)
+                        st.ComboMusicFadeRemaining = LhComboMusicFadeOutSeconds;
+                    else
+                        StopLeiHengComboMusic(e, st);
+                    return;
+                }
+                if (e.ComboMusic == null || (!wasWorldPaused && !e.ComboMusic.isPlaying))
+                {
+                    StopLeiHengComboMusic(e, st);
+                    return;
+                }
+                e.ComboMusic.volume = GameSettings.Current.MusicVolume;
+                return;
+            }
+
+            if (st.ComboMusicFadeRemaining > 0f)
+            {
+                if (e.ComboMusic == null || (!wasWorldPaused && !e.ComboMusic.isPlaying))
+                {
+                    StopLeiHengComboMusic(e, st);
+                    return;
+                }
+                if (wasWorldPaused) return;
+                st.ComboMusicFadeRemaining = Mathf.Max(0f, st.ComboMusicFadeRemaining - frameDt);
+                if (st.ComboMusicFadeRemaining <= 0f) StopLeiHengComboMusic(e, st);
+                else e.ComboMusic.volume = GameSettings.Current.MusicVolume * (st.ComboMusicFadeRemaining / LhComboMusicFadeOutSeconds);
+            }
+        }
+
         void PlayLeiHengTremorBurstAudio(int casterUnitId, int targetId, bool isScorch, float timeScale)
         {
             if ((uint)targetId >= (uint)entries.Count) return;
             var targetEntry = entries[targetId];
             if (targetEntry == null || targetEntry.Transform == null || targetEntry.HiddenByFog) return;
-            var pos = targetEntry.Transform.position;
-            PlayLeiHengPositional(isScorch ? LhSfx33 : LhSfx10, pos, isScorch ? 0.95f : 0.72f, timeScale, casterUnitId);
+            PlayPositionalSound(isScorch ? LhSfx33 : LhSfx10, targetEntry.Transform.position, timeScale, casterUnitId);
         }
 
-        void PlayLeiHengESlashStepAudio(Entry e, LeiHengLoadoutView lv, Unit unit, LeiHengE le, bool hidden)
+        void PlayLeiHengESlashStepAudio(Entry e, LeiHengLoadoutView lv, Unit unit, int slashIndex, LeiHengAmmoKind ammo, bool hidden)
         {
-            if (hidden || e == null || lv == null || unit == null || le == null) return;
-            var ammo = le.LastHitAmmo;
-            if (le.LastSlashIndex == 2)
+            if (hidden || e == null || lv == null || unit == null) return;
+            if (slashIndex == 1)
+            {
+                if (ammo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx10, 0.78f); PlaySound(e, LhSfx13, 0.92f); }
+                else PlaySound(e, LhSfx1B, 0.85f);
+                PlayLeiHengVoicePool(e, lv, unit, LhVoLight, priority: 0, onlyIfSilent: true, chance: 0.50f);
+            }
+            else if (slashIndex == 2)
             {
                 if (ammo != LeiHengAmmoKind.None) { PlaySound(e, LhSfx10, 0.75f); PlaySound(e, LhSfx22, 0.92f); }
                 else { PlaySound(e, LhSfx21, 0.70f); PlaySound(e, LhSfx1B, 0.85f); }
                 PlayLeiHengVoicePool(e, lv, unit, LhVoMedium, priority: 1, chance: 0.65f);
             }
-            else if (le.LastSlashIndex >= 3)
+            else if (slashIndex >= 3)
             {
                 if (ammo == LeiHengAmmoKind.Savage) { PlaySound(e, LhSfx10, 0.85f); PlaySound(e, LhSfx23, 0.98f); PlaySound(e, LhSfx33, 0.78f); }
                 else if (ammo == LeiHengAmmoKind.Tigermark) { PlaySound(e, LhSfx10, 0.80f); PlaySound(e, LhSfx23, 0.95f); }
@@ -462,19 +540,20 @@ namespace Fbt.View
             }
         }
 
-        void PlayLeiHengRSlamAudio(Entry e, LeiHengLoadoutView lv, Unit unit, LeiHengR lr, bool hidden)
+        void PlayLeiHengRSlamAudio(Entry e, LeiHengLoadoutView lv, Unit unit, System.Numerics.Vector2 slamSimPos, LeiHengAmmoKind ammo, bool hidden)
         {
-            if (hidden || e == null || lv == null || unit == null || lr == null) return;
-            var slamPos = lr.LastSlamPosition != default ? WorldScale.ToWorld(lr.LastSlamPosition) : e.Transform.position;
-            PlayLeiHengPositional(LhSfx32, slamPos, 0.95f, unit.TimeScale, unit.Id);
-            if (lr.LastSlamAmmo != LeiHengAmmoKind.None) PlayLeiHengPositional(LhSfx33, slamPos, 1.0f, unit.TimeScale, unit.Id);
-            PlayLeiHengVoice(e, lv, unit, LhVoHeavy, priority: 2, onlyIfSilent: true);
+            if (e == null || lv == null || unit == null) return;
+            if (hidden && (slamSimPos == default || !IsPointVisible(slamSimPos))) return;
+            var slamPos = slamSimPos != default ? WorldScale.ToWorld(slamSimPos) : e.Transform.position;
+            PlayPositionalSound(LhSfx32, slamPos, unit.TimeScale, unit.Id);
+            if (ammo != LeiHengAmmoKind.None) PlayPositionalSound(LhSfx33, slamPos, unit.TimeScale, unit.Id);
+            if (!hidden) PlayLeiHengVoice(e, lv, unit, LhVoHeavy, priority: 2, onlyIfSilent: true);
         }
 
-        void PlayLeiHengComboPassAudio(Entry e, LeiHengLoadoutView lv, Unit unit, LeiHengCombo gc, bool isComboParticipant, bool hidden)
+        void PlayLeiHengComboPassAudio(Entry e, LeiHengLoadoutView lv, Unit unit, int passIndex, bool isComboParticipant, bool hidden)
         {
-            if (e == null || lv == null || unit == null || gc == null || (hidden && !isComboParticipant)) return;
-            var (a, va, b, vb) = gc.PassIndex switch
+            if (e == null || lv == null || unit == null || (hidden && !isComboParticipant)) return;
+            var (a, va, b, vb) = passIndex switch
             {
                 0 => (LhSfx10, 0.82f, LhSfx13, 0.90f),
                 1 => (LhSfx10, 0.82f, LhSfx1B, 0.88f),
@@ -495,9 +574,9 @@ namespace Fbt.View
             PlayLeiHengComboLayeredSfx(e, lv, LhSfx41, 0.95f, isComboParticipant);
         }
 
-        void PlayLeiHengComboFinisherAudio(Entry e, LeiHengLoadoutView lv, Unit unit, LeiHengCombo gc, bool isComboParticipant, bool hidden)
+        void PlayLeiHengComboFinisherAudio(Entry e, LeiHengLoadoutView lv, Unit unit, System.Numerics.Vector2 finisherSimPos, bool isComboParticipant, bool hidden)
         {
-            if (e == null || lv == null || unit == null || gc == null || (hidden && !isComboParticipant)) return;
+            if (e == null || lv == null || unit == null || (hidden && !isComboParticipant)) return;
             if (isComboParticipant)
             {
                 PlayLeiHengComboSfx2D(e, lv, LhSfx44, 1.0f);
@@ -505,9 +584,9 @@ namespace Fbt.View
                 PlayLeiHengVoice(e, lv, unit, LhVoFinisher, priority: 5, use2D: true);
                 return;
             }
-            var fPos = gc.LastFinisherPos != default ? WorldScale.ToWorld(gc.LastFinisherPos) : e.Transform.position;
-            PlayLeiHengPositional(LhSfx44, fPos, 1.0f, unit.TimeScale, unit.Id);
-            PlayLeiHengPositional(LhSfx33, fPos, 0.95f, unit.TimeScale, unit.Id);
+            var fPos = finisherSimPos != default ? WorldScale.ToWorld(finisherSimPos) : e.Transform.position;
+            PlayPositionalSound(LhSfx44, fPos, unit.TimeScale, unit.Id);
+            PlayPositionalSound(LhSfx33, fPos, unit.TimeScale, unit.Id);
             PlayLeiHengVoice(e, lv, unit, LhVoFinisher, priority: 5, use2D: false);
         }
     }

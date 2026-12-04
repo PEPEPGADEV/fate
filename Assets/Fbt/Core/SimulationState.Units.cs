@@ -218,6 +218,7 @@ namespace Fbt.Core
                 w.Write(p.FrontOnly);
                 w.Write(p.CollisionRadius);
                 w.Write(p.Level);
+                w.Write(p.LevelClampDelta);
                 w.Write(p.StopOnHit);
                 w.Write(p.NoUnitHits);
                 w.Write(p.KeepFacing);
@@ -567,6 +568,7 @@ namespace Fbt.Core
                         Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
                         ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
                         CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
+                        LevelClampDelta = r.ReadSByte(),
                         StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
                     };
                     p.HitPerPathSegment = r.ReadBoolean();
@@ -575,6 +577,7 @@ namespace Fbt.Core
                     byte terrainByte = r.ReadByte();
                     if (!(speed > 0f) || float.IsInfinity(speed) || float.IsNaN(p.Duration) || !(p.Duration >= 0f)
                         || !float.IsFinite(p.ForwardRadius) || p.Level < 0 || p.Level > 6
+                        || p.LevelClampDelta < -5 || p.LevelClampDelta > 5
                         || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
                         || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f)
                         || terrainByte > (byte)DashTerrainMode.PassThroughAndSettle)

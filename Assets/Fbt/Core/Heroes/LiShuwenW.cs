@@ -159,11 +159,11 @@ namespace Fbt.Core
             }
 
             var defense = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier), attacker: caster);
             if (defense == DefenseResult.Blocked || defense == DefenseResult.Parried) return;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * DamageMultiplier,
                 multiTickOnRed2: true);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
             HitTargetId = victim.Id;
             LastHitWasFlurry = false;
@@ -235,13 +235,13 @@ namespace Fbt.Core
                 float kbDur = finisher ? FlurryFinisherKnockbackDuration : FlurryStrikeKnockbackDuration;
 
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * dmgMult));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * dmgMult), attacker: caster);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * dmgMult,
                         out bool landed, grantBlink: !flurryBlinkGranted);
                     if (landed) flurryBlinkGranted = true;
-                    bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+                    bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
                         HitTargetId = victim.Id;

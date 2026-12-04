@@ -424,7 +424,7 @@ namespace Fbt.Core
                             var dir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
                             float rawFin = caster.Agility * FinisherDamageMultiplier;
                             var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
-                                blockedDamage: sim.EstimateHitDamage(caster, target, rawFin, magical: true));
+                                blockedDamage: sim.EstimateHitDamage(caster, target, rawFin, magical: true), attacker: caster);
                             if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                             {
                                 float dealtFin = sim.ApplyMagicalDamage(caster, target, rawFin);

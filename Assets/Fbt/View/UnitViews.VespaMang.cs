@@ -296,17 +296,6 @@ namespace Fbt.View
                 && clip != "death";
         }
 
-        void LateUpdate()
-        {
-            StepVespaComboPoses();
-            StepLiShuwenTPoses();
-            StepDecapitations();
-            StepBisections();
-            StepVespaMangRings();
-            StepVespaShinAuras();
-            StepLeiHengLateUpdate();
-        }
-
         void StepVespaMangRings()
         {
             var cam = Camera.main;

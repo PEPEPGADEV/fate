@@ -159,9 +159,9 @@ Shader "Fbt/LeiHengSlash"
                 // Subtle crimson-gold calligraphy glints embedded in the flame wake
                 col += lerp(_EdgeColor.rgb, _MidColor.rgb, 0.45) * (glyphMask * _GlyphIntensity * 0.55);
 
-                float alpha = saturate((eroded * (0.58 + 0.55 * flow) + razorEdge * 0.85) * lifeFade);
+                float alpha = saturate((eroded * (0.44 + 0.42 * flow) + razorEdge * 0.88) * lifeFade);
                 col *= _Intensity * IN.color.rgb;
-                return half4(col * alpha, alpha);
+                return half4(_SrcBlend < 1.5 ? col * alpha : col, alpha);
             }
             ENDHLSL
         }

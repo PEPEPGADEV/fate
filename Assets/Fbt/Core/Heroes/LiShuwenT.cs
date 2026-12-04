@@ -368,13 +368,13 @@ namespace Fbt.Core
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirect)) continue;
 
                 var def = sim.ResolveDefense(enemy, defenseAttackLevel, dir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position), attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickRaw, out bool landed,
                     isDirect: isDirect, attackOrigin: caster.Position, grantBlink: !blinkGranted, multiTickOnRed2: false);
                 if (landed) blinkGranted = true;
-                bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(enemy)?.Stage == LiShuwenFStage.Stance;
+                bool countered = sim.WasHitCountered(caster, enemy, dealt);
                 if (countered) continue;
 
                 EmitCue(sim, caster, (short)(CueVictimHitBase + tickIndex * 64 + (enemy.Id & 63)), enemy.Position);

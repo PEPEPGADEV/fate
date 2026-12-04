@@ -106,6 +106,24 @@ namespace Fbt.View
                 if (resetActive) StopActiveFx(destroy: true);
             }
 
+            public string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
+            {
+                string desired = IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
+                return anim == null || anim[desired] != null ? desired : "stand";
+            }
+
+            public string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult)
+            {
+                float moveSpeed = unit != null ? unit.CurrentMoveSpeed : 320f;
+                if (moveSpeed >= 500f)
+                {
+                    speedMult = 1.5f;
+                    return "lancer2_walk1";
+                }
+                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
+                return "lancer2_walk";
+            }
+
             public bool SnapsTurn(Unit unit) =>
                 (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
                     && unit.Abilities[dash.AbilityIndex] is VespaQ or VespaQRecast or VespaW or VespaEStinger or VespaTDash or VespaF)
@@ -253,50 +271,6 @@ namespace Fbt.View
             long windowTicks = Mathf.RoundToInt(VespaCombatIdleDuration / Simulation.TickDt);
             long elapsed = world.Tick - lastCombatTick;
             return elapsed >= 0 && elapsed < windowTicks;
-        }
-
-        internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
-        {
-            if (unit != null && unit.Loadout == Loadouts.LeiHeng && anim != null && anim["wield_idle"] != null)
-                return IsLeiHengInCombat(world, unit) ? "wield_idle" : "stand";
-            if (unit != null && (unit.Loadout == Loadouts.Vespa
-                || (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)))
-            {
-                string desired = IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
-                if (anim == null || anim[desired] != null) return desired;
-            }
-            return "stand";
-        }
-
-        internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult)
-        {
-            if (unit != null && unit.Loadout == Loadouts.LeiHeng)
-            {
-                float ms = unit.CurrentMoveSpeed;
-                bool aggressiveSprint = anim != null && anim["run"] != null
-                    && (ms >= 410f || LeiHengOverdriveModifier.Of(unit) != null || ShinModifier.Of(unit) != null);
-                if (aggressiveSprint)
-                {
-                    speedMult = Mathf.Clamp(ms / 400f, 0.98f, 1.50f);
-                    return "run";
-                }
-                speedMult = Mathf.Clamp(ms / 285f, 0.88f, 1.36f);
-                return "walk";
-            }
-            if (unit != null && (unit.Loadout == Loadouts.Vespa
-                || (anim != null && anim["lancer2_walk"] != null && anim["lancer2_walk1"] != null)))
-            {
-                float moveSpeed = unit.CurrentMoveSpeed;
-                if (moveSpeed >= 500f)
-                {
-                    speedMult = 1.5f;
-                    return "lancer2_walk1";
-                }
-                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
-                return "lancer2_walk";
-            }
-            speedMult = 1f;
-            return "walk";
         }
 
         static void StartDashClip(Entry e, Unit unit, AbilityVisual visual)

@@ -559,102 +559,112 @@ namespace Fbt.View
                 bool active = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                     && e.Transform != null && e.Transform.gameObject.activeSelf
                     && (ShinModifier.Of(unit) != null || comboShinFlare);
+                StepShinAuraRig(ref vv.ShinRig, e, i, unit, active);
+            }
+        }
 
-                if (!active)
-                {
-                    HideShinRig(vv);
-                    continue;
-                }
+        void StepShinAuraRig(ref ShinAuraRig rig, Entry e, int entryIndex, Unit unit, bool active)
+        {
+            if (!active)
+            {
+                HideShinAuraRig(rig);
+                return;
+            }
 
-                if (vv.ShinRig == null)
-                    vv.ShinRig = CreateShinAuraRig(unit.Id, e.Transform);
-                var rig = vv.ShinRig;
-                if (rig == null || rig.Root == null) continue;
+            if (rig == null)
+                rig = CreateShinAuraRig(unit.Id, e.Transform);
+            if (rig == null || rig.Root == null) return;
 
-                if (rig.Root.transform.parent != e.Transform)
-                {
-                    rig.Root.transform.SetParent(e.Transform, false);
-                    rig.Root.transform.localPosition = Vector3.zero;
-                    rig.Root.transform.localRotation = Quaternion.identity;
-                    rig.Root.transform.localScale = Vector3.one;
-                }
+            if (rig.Root.transform.parent != e.Transform)
+            {
+                rig.Root.transform.SetParent(e.Transform, false);
+                rig.Root.transform.localPosition = Vector3.zero;
+                rig.Root.transform.localRotation = Quaternion.identity;
+                rig.Root.transform.localScale = Vector3.one;
+            }
 
-                float clock = ResolveUnitClock(i);
-                bool justShown = !rig.Visible;
-                if (justShown)
-                {
-                    rig.Visible = true;
-                    rig.Root.SetActive(true);
-                    rig.WasPaused = false;
-                    for (int p = 0; p < rig.Particles.Length; p++)
-                    {
-                        var ps = rig.Particles[p];
-                        if (ps == null) continue;
-                        ps.Clear(true);
-                        ps.Play(true);
-                        ps.Simulate(0.55f, withChildren: true, restart: false, fixedTimeStep: false);
-                        if (!wasWorldPaused) ps.Play(true);
-                    }
-                }
-
-                if (wasWorldPaused != rig.WasPaused)
-                {
-                    rig.WasPaused = wasWorldPaused;
-                    for (int p = 0; p < rig.Particles.Length; p++)
-                    {
-                        var ps = rig.Particles[p];
-                        if (ps == null) continue;
-                        if (wasWorldPaused) ps.Pause(true);
-                        else ps.Play(true);
-                    }
-                }
-
-                if (!wasWorldPaused && frameDt > 0f)
-                {
-                    rig.Phase += frameDt * clock;
-                    UpdateShinStreams(rig);
-                }
-                else if (justShown)
-                {
-                    UpdateShinStreams(rig);
-                }
-
+            float clock = ResolveUnitClock(entryIndex);
+            bool justShown = !rig.Visible;
+            if (justShown)
+            {
+                rig.Visible = true;
+                rig.Root.SetActive(true);
+                rig.WasPaused = false;
                 for (int p = 0; p < rig.Particles.Length; p++)
                 {
                     var ps = rig.Particles[p];
                     if (ps == null) continue;
-                    var main = ps.main;
-                    main.simulationSpeed = clock;
+                    ps.Clear(true);
+                    ps.Play(true);
+                    ps.Simulate(0.55f, withChildren: true, restart: false, fixedTimeStep: false);
+                    if (!wasWorldPaused) ps.Play(true);
                 }
-
-                if (block == null) block = new MaterialPropertyBlock();
-                block.Clear();
-                block.SetFloat(ShinPhaseId, rig.Phase);
-                for (int s = 0; s < rig.ShaderRenderers.Length; s++)
-                    if (rig.ShaderRenderers[s] != null) rig.ShaderRenderers[s].SetPropertyBlock(block);
             }
-        }
 
-        static void HideShinRig(VespaLoadoutView vv)
-        {
-            if (vv.ShinRig == null || !vv.ShinRig.Visible) return;
-            vv.ShinRig.Visible = false;
-            if (vv.ShinRig.Particles != null)
+            if (wasWorldPaused != rig.WasPaused)
             {
-                for (int p = 0; p < vv.ShinRig.Particles.Length; p++)
-                    if (vv.ShinRig.Particles[p] != null)
-                        vv.ShinRig.Particles[p].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                rig.WasPaused = wasWorldPaused;
+                for (int p = 0; p < rig.Particles.Length; p++)
+                {
+                    var ps = rig.Particles[p];
+                    if (ps == null) continue;
+                    if (wasWorldPaused) ps.Pause(true);
+                    else ps.Play(true);
+                }
             }
-            if (vv.ShinRig.Root != null) vv.ShinRig.Root.SetActive(false);
+
+            if (!wasWorldPaused && frameDt > 0f)
+            {
+                rig.Phase += frameDt * clock;
+                UpdateShinStreams(rig);
+            }
+            else if (justShown)
+            {
+                UpdateShinStreams(rig);
+            }
+
+            for (int p = 0; p < rig.Particles.Length; p++)
+            {
+                var ps = rig.Particles[p];
+                if (ps == null) continue;
+                var main = ps.main;
+                main.simulationSpeed = clock;
+            }
+
+            if (block == null) block = new MaterialPropertyBlock();
+            block.Clear();
+            block.SetFloat(ShinPhaseId, rig.Phase);
+            for (int s = 0; s < rig.ShaderRenderers.Length; s++)
+                if (rig.ShaderRenderers[s] != null) rig.ShaderRenderers[s].SetPropertyBlock(block);
         }
+
+        static void HideShinAuraRig(ShinAuraRig rig)
+        {
+            if (rig == null || !rig.Visible) return;
+            rig.Visible = false;
+            if (rig.Particles != null)
+            {
+                for (int p = 0; p < rig.Particles.Length; p++)
+                    if (rig.Particles[p] != null)
+                        rig.Particles[p].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+            if (rig.Root != null) rig.Root.SetActive(false);
+        }
+
+        static void CleanupShinAuraRig(ref ShinAuraRig rig)
+        {
+            if (rig != null)
+            {
+                if (rig.Root != null) Destroy(rig.Root);
+                rig = null;
+            }
+        }
+
+        static void HideShinRig(VespaLoadoutView vv) => HideShinAuraRig(vv?.ShinRig);
 
         static void CleanupShinRig(VespaLoadoutView vv)
         {
-            if (vv.ShinRig != null)
-            {
-                if (vv.ShinRig.Root != null) Destroy(vv.ShinRig.Root);
-                vv.ShinRig = null;
-            }
+            if (vv != null) CleanupShinAuraRig(ref vv.ShinRig);
         }
 
         static void DisposeSharedShinAssets()

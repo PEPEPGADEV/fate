@@ -2,8 +2,8 @@
 {
 	//=================================================================================================================
 	// HERO: Lei Heng (The Thumb East Capo IIII / Tiantui Star — Chachihu)
-	// D = Tiantui Star's Blade & Tigermark Reload, Q = Double Slash - Blast, W = Capo's Guard / Winged Step,
-	// E = Triple Slash - Blast, R = Tanglecleaver, F = Unrelenting Spirit: Chachihu, T = Blast Vault, G = Savage Tigerslayer
+	// D = Reloading Tiantui Star's Blade (Tigermark Rounds), Q = Double Slash - Blast, W = Triple Slash - Blast,
+	// E = Blasting Shatterslash, R = Tanglecleaver, F = Chachihu (Inner Strength & Prey), T = Winged Tiger, G = Savage Tigerslayer
 	//=================================================================================================================
 	"npc_dota_hero_lei_heng_template"
 	{

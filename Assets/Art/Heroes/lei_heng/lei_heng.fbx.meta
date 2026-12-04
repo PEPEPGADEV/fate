@@ -119,9 +119,38 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: run
+      name: walk_calm
       takeName: Scene
       internalID: 1963079803359675471
+      firstFrame: 1305
+      lastFrame: 1340
+      wrapMode: 2
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 0
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: run
+      takeName: Scene
+      internalID: -626948583029366203
       firstFrame: 459
       lastFrame: 476
       wrapMode: 2
@@ -150,7 +179,7 @@ ModelImporter:
     - serializedVersion: 16
       name: guard
       takeName: Scene
-      internalID: -626948583029366203
+      internalID: -8206857311389296499
       firstFrame: 488
       lastFrame: 525
       wrapMode: 8
@@ -179,7 +208,7 @@ ModelImporter:
     - serializedVersion: 16
       name: evade
       takeName: Scene
-      internalID: -8206857311389296499
+      internalID: -4885119122951247324
       firstFrame: 537
       lastFrame: 570
       wrapMode: 8
@@ -208,7 +237,7 @@ ModelImporter:
     - serializedVersion: 16
       name: hurt
       takeName: Scene
-      internalID: -4885119122951247324
+      internalID: -4807389317913785953
       firstFrame: 582
       lastFrame: 607
       wrapMode: 8
@@ -237,7 +266,7 @@ ModelImporter:
     - serializedVersion: 16
       name: reload
       takeName: Scene
-      internalID: -4807389317913785953
+      internalID: -3206263651483497662
       firstFrame: 619
       lastFrame: 672
       wrapMode: 8
@@ -266,7 +295,7 @@ ModelImporter:
     - serializedVersion: 16
       name: skill_1
       takeName: Scene
-      internalID: -3206263651483497662
+      internalID: 7896679309779607623
       firstFrame: 684
       lastFrame: 739
       wrapMode: 8
@@ -295,7 +324,7 @@ ModelImporter:
     - serializedVersion: 16
       name: skill_2
       takeName: Scene
-      internalID: 7896679309779607623
+      internalID: -3545652582204683642
       firstFrame: 751
       lastFrame: 824
       wrapMode: 8
@@ -324,7 +353,7 @@ ModelImporter:
     - serializedVersion: 16
       name: skill_3
       takeName: Scene
-      internalID: -3545652582204683642
+      internalID: -7653847362332097697
       firstFrame: 836
       lastFrame: 1075
       wrapMode: 8
@@ -353,7 +382,7 @@ ModelImporter:
     - serializedVersion: 16
       name: death
       takeName: Scene
-      internalID: -7653847362332097697
+      internalID: 8195394017938382407
       firstFrame: 1087
       lastFrame: 1146
       wrapMode: 8
@@ -382,7 +411,7 @@ ModelImporter:
     - serializedVersion: 16
       name: tanglecleaver
       takeName: Scene
-      internalID: 8195394017938382407
+      internalID: 5336171071401514536
       firstFrame: 1158
       lastFrame: 1213
       wrapMode: 8
@@ -411,7 +440,7 @@ ModelImporter:
     - serializedVersion: 16
       name: attack_1
       takeName: Scene
-      internalID: 5336171071401514536
+      internalID: 5703688115460763318
       firstFrame: 1225
       lastFrame: 1254
       wrapMode: 8
@@ -440,7 +469,7 @@ ModelImporter:
     - serializedVersion: 16
       name: attack_2
       takeName: Scene
-      internalID: 5703688115460763318
+      internalID: 6651284380104590841
       firstFrame: 1266
       lastFrame: 1293
       wrapMode: 8
@@ -469,7 +498,7 @@ ModelImporter:
     - serializedVersion: 16
       name: skill_1_q1
       takeName: Scene
-      internalID: 6651284380104590841
+      internalID: 837255572769927147
       firstFrame: 684
       lastFrame: 711
       wrapMode: 8
@@ -498,7 +527,7 @@ ModelImporter:
     - serializedVersion: 16
       name: skill_1_q2
       takeName: Scene
-      internalID: 837255572769927147
+      internalID: -7705964590769475085
       firstFrame: 710
       lastFrame: 739
       wrapMode: 8
@@ -527,7 +556,7 @@ ModelImporter:
     - serializedVersion: 16
       name: spell_one
       takeName: Scene
-      internalID: -7705964590769475085
+      internalID: -1708721065880324479
       firstFrame: 692
       lastFrame: 706
       wrapMode: 8

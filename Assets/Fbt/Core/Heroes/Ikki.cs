@@ -361,7 +361,7 @@ namespace Fbt.Core
                 var travel = at - origin;
                 if (travel.LengthSquared() < 1e-6f) travel = Simulation.SafeForward(caster);
                 if (sim.ResolveDefense(u, level, travel, origin, false, out _, at,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true)) == DefenseResult.Blocked) continue;
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster) == DefenseResult.Blocked) continue;
                 sim.ApplyMagicalDamage(caster, u, damage);
                 if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }
