@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Fbt.View;
 using UnityEditor;
 using UnityEngine;
@@ -13,17 +14,19 @@ namespace Fbt.Tools
     /// where streetlamps already cover the plaza (<c>fountain_0</c> and <c>fountain_2</c>),
     /// and installs two regular Fuyuki plinth streetlamps flanking <c>o_jp_fountain_1</c>
     /// (reusing <c>@OmniLight3D@149</c> and <c>@OmniLight3D@150</c>).
-    /// Non-destructive: reads pristine sources from <c>CityDress_meshes.asset</c> and writes
-    /// only <c>FuyukiFountainsClean_meshes.asset</c> plus updates under <c>FuyukiFountains</c>.
+    /// Non-destructive: requires <c>FuyukiMapOptimizer.RevertAll()</c> first, reads pristine
+    /// 15-submesh sources from <c>CityDress_meshes.asset</c>, and writes only
+    /// <c>FuyukiFountainsClean_meshes.asset</c> plus updates under <c>FuyukiFountains</c>.
     /// </summary>
     public static class FuyukiFountainCleanupBuilder
     {
         public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
         public const string CityDressMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/CityDress_meshes.asset";
-        public const string OptimizedMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiOptimized_meshes.asset";
         public const string CleanFountainsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiFountainsClean_meshes.asset";
         public const string LampsGroupName = "SouthFountainLamps";
 
+        const string OptimizedMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiOptimized_meshes.asset";
+        const string OrigBindingsPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiOrigBindings.asset";
         const string RailPostMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_109.mat";
         const string RailBarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_123.mat";
         const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
@@ -34,7 +37,6 @@ namespace Fbt.Tools
         struct FountainSpec
         {
             public string GoName;
-            public string OptMeshName;
             public string OrigMeshName;
             public string CleanMeshName;
             public Vector2 CenterXZ;
@@ -42,9 +44,9 @@ namespace Fbt.Tools
 
         static readonly FountainSpec[] Fountains =
         {
-            new FountainSpec { GoName = "o_jp_fountain_0", OptMeshName = "o_jp_fountain_0_np_trimmed__opt", OrigMeshName = "CityDress_m514", CleanMeshName = "FuyukiFountainsClean_meshes", CenterXZ = new Vector2(-13.41f, 50.56f) },
-            new FountainSpec { GoName = "o_jp_fountain_1", OptMeshName = "CityDress_m515__opt",             OrigMeshName = "CityDress_m515", CleanMeshName = "o_jp_fountain_1_clean",       CenterXZ = new Vector2( 27.40f, -7.10f) },
-            new FountainSpec { GoName = "o_jp_fountain_2", OptMeshName = "CityDress_m516__opt",             OrigMeshName = "CityDress_m516", CleanMeshName = "o_jp_fountain_2_clean",       CenterXZ = new Vector2( 70.08f, 61.28f) },
+            new FountainSpec { GoName = "o_jp_fountain_0", OrigMeshName = "CityDress_m514", CleanMeshName = "FuyukiFountainsClean_meshes", CenterXZ = new Vector2(-13.41f, 50.56f) },
+            new FountainSpec { GoName = "o_jp_fountain_1", OrigMeshName = "CityDress_m515", CleanMeshName = "o_jp_fountain_1_clean",       CenterXZ = new Vector2( 27.40f, -7.10f) },
+            new FountainSpec { GoName = "o_jp_fountain_2", OrigMeshName = "CityDress_m516", CleanMeshName = "o_jp_fountain_2_clean",       CenterXZ = new Vector2( 70.08f, 61.28f) },
         };
 
         static readonly string[] OrphanLightsToDisable =
@@ -64,8 +66,14 @@ namespace Fbt.Tools
         [MenuItem("Fbt/Map/Clean Fountains & Add Plaza Lamps")]
         public static void Rebuild()
         {
+            var origBindings = AssetDatabase.LoadAssetAtPath<FuyukiOrigBindings>(OrigBindingsPath);
+            if (File.Exists(OptimizedMeshesPath) || (origBindings != null && origBindings.Entries.Count > 0))
+            {
+                Debug.LogError("FuyukiFountainCleanupBuilder: map is currently optimized. Run 'Fbt/Map/Revert Fuyuki Render Optimizations' first, then 'Clean Fountains & Add Plaza Lamps', then 'Optimize Fuyuki Render Batches & Chunks' and 'Bake Nav & Heights from Scene'.");
+                return;
+            }
+
             var cityLib = FuyukiDistrictUtils.LoadAssetMeshLookup(CityDressMeshesPath);
-            var optLib = FuyukiDistrictUtils.LoadAssetMeshLookup(OptimizedMeshesPath);
             var plinthMat = AssetDatabase.LoadAssetAtPath<Material>(RailPostMatPath);
             var poleMat = AssetDatabase.LoadAssetAtPath<Material>(RailBarMatPath);
             var glowMat = AssetDatabase.LoadAssetAtPath<Material>(LanternGlowMatPath);
@@ -75,7 +83,6 @@ namespace Fbt.Tools
                 return;
             }
 
-            // Pick matching submesh layout (7 submeshes when optimized, 15 when reverted)
             var matCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var probe = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
             try
@@ -95,15 +102,19 @@ namespace Fbt.Tools
 
             foreach (var spec in Fountains)
             {
-                int wantSubs = matCounts.TryGetValue(spec.GoName, out int c) ? c : 7;
-                Mesh src = null;
-                if (optLib.TryGetValue(spec.OptMeshName, out var optM) && optM != null && optM.isReadable && optM.subMeshCount == wantSubs)
-                    src = optM;
-                else if (cityLib.TryGetValue(spec.OrigMeshName, out var origM) && origM != null && origM.isReadable && origM.subMeshCount == wantSubs)
-                    src = origM;
-                if (src == null)
+                if (!matCounts.TryGetValue(spec.GoName, out int wantSubs))
                 {
-                    Debug.LogError($"FuyukiFountainCleanupBuilder: missing {wantSubs}-submesh readable source for '{spec.GoName}'.");
+                    Debug.LogError($"FuyukiFountainCleanupBuilder: '{spec.GoName}' not found under FuyukiFountains in {CityDressPrefabPath}.");
+                    return;
+                }
+                if (!cityLib.TryGetValue(spec.OrigMeshName, out var src) || src == null || !src.isReadable)
+                {
+                    Debug.LogError($"FuyukiFountainCleanupBuilder: missing readable pristine source '{spec.OrigMeshName}' in {CityDressMeshesPath}.");
+                    return;
+                }
+                if (src.subMeshCount != wantSubs)
+                {
+                    Debug.LogError($"FuyukiFountainCleanupBuilder: '{spec.GoName}' expects {wantSubs} materials, but pristine '{spec.OrigMeshName}' has {src.subMeshCount} submeshes. Run 'Fbt/Map/Revert Fuyuki Render Optimizations' first.");
                     return;
                 }
                 var trimmed = TrimOuterProps(src, spec.CleanMeshName, spec.CenterXZ, KeepRadiusMeters);
