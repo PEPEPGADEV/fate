@@ -100,6 +100,7 @@ namespace FbtLauncher
             _updater = new GameUpdater(GameUpdater.CreateHttpClient());
 
             Text = "Fate Balance Tendency — Лаунчер";
+            try { Icon = Icon.ExtractAssociatedIcon(_exePath); } catch { }
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
