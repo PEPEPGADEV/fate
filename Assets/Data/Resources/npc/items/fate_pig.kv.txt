@@ -15,7 +15,7 @@
 		"AbilityManaCost" "0"
 		"ItemCost" "6000"
 		"ItemPurchasable" "0"
-		"ItemSellable" "0"
+		"ItemSellable" "1"
 		"ItemDroppable" "1"
 		"ItemShareability" "ITEM_FULLY_SHAREABLE"
 		"ItemPermanent" "1"

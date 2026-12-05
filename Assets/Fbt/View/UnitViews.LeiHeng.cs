@@ -452,6 +452,8 @@ namespace Fbt.View
             }
 
             StepLeiHengFxUpdate(e, entryIndex, drawnWorld, unit, lv, basicAttackLanded, hidden);
+            PushLeiHengGroundIndicators(e, drawnWorld, unit, lr, hidden, viewer);
+            PushLeiHengComboGroundIndicator(drawnWorld, unit, gc, hidden, viewer);
             StepLeiHengAudio(e, drawnWorld, unit, lv, isComboParticipant, basicAttackLanded, hidden);
             return acting;
         }

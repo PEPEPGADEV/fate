@@ -69,6 +69,8 @@ namespace Fbt.Core
         public int WhiteTalentCurrency { get; internal set; }
         public int YellowTalentCurrency { get; internal set; }
         public int RedTalentCurrency { get; internal set; }
+        public byte LostRoundWhiteTalentsGranted { get; internal set; }
+        public bool GrailYellowTalentGranted { get; internal set; }
         public int TotalTalentCurrency => WhiteTalentCurrency + YellowTalentCurrency + RedTalentCurrency;
         public ushort Kills { get; internal set; }
         public ushort Deaths { get; internal set; }
@@ -143,6 +145,8 @@ namespace Fbt.Core
             WhiteTalentCurrency = 0;
             YellowTalentCurrency = 0;
             RedTalentCurrency = 0;
+            LostRoundWhiteTalentsGranted = 0;
+            GrailYellowTalentGranted = false;
         }
 
         public bool HasItem(ItemId id) => FindItemSlot(id) >= 0;

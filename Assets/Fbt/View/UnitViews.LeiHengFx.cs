@@ -310,12 +310,152 @@ namespace Fbt.View
             if (e == null || e.Transform == null || lv == null || unit == null) return;
             var slamPos = slamSimPos != default ? WorldScale.ToWorld(slamSimPos) : e.Transform.position;
             var fwd = GetLeiHengForward(e, unit);
-            var impactPos = slamPos + fwd * 1.72f;
-            if (hidden && (slamSimPos == default || !IsPointVisible(slamSimPos)) && !IsPointVisible(WorldScale.ToSim(impactPos))) return;
+            var bladePos = slamPos + fwd * 0.85f;
+            if (hidden && (slamSimPos == default || !IsPointVisible(slamSimPos)) && !IsPointVisible(WorldScale.ToSim(bladePos))) return;
+
+            var lr = LeiHengR.Of(unit);
+            float slamSimR = lr != null ? lr.SlamRadius : 290f;
+            float outerSimR = lr != null ? lr.BlastOuterRadius : 420f;
+            float slamMeters = slamSimR * WorldScale.MetersPerUnit;
+            float outerMeters = ammo != LeiHengAmmoKind.None && outerSimR > slamSimR ? outerSimR * WorldScale.MetersPerUnit : 0f;
+
             SpawnLeiHengSlashArc(unit.Id, slamPos + fwd * 0.42f + Vector3.up * 1.50f, Quaternion.LookRotation(fwd, Vector3.up), 2.75f, 195f, false, ammo, 0.34f, -86f, 12f, intensity: 1.82f);
-            SpawnLeiHengGroundEruption(unit.Id, impactPos, 2.65f, ammo, heavy: true, outerWaveRadiusMeters: ammo != LeiHengAmmoKind.None ? 4.15f : 0f);
-            SpawnLeiHengImpactSparks(unit.Id, impactPos + Vector3.up * 0.25f, fwd, ammo, 1.50f, lanceFlash: true);
-            if (ammo == LeiHengAmmoKind.Savage) SpawnLeiHengGlyphBurst(unit.Id, impactPos, ammo, 5, 1.75f);
+            SpawnLeiHengGroundEruption(unit.Id, slamPos, slamMeters, ammo, heavy: true, outerWaveRadiusMeters: outerMeters);
+            SpawnLeiHengImpactSparks(unit.Id, bladePos + Vector3.up * 0.25f, fwd, ammo, 1.50f, lanceFlash: true);
+            if (ammo == LeiHengAmmoKind.Savage) SpawnLeiHengGlyphBurst(unit.Id, bladePos, ammo, 5, 1.75f);
+
+            bool savage = ammo == LeiHengAmmoKind.Savage;
+            var groundPos = new Vector3(slamPos.x, WorldScale.GroundY(slamPos.x, slamPos.z), slamPos.z);
+            SpawnTimedAoeRingFlash(
+                unit.Id,
+                groundPos,
+                slamSimR,
+                duration: 0.34f,
+                baseTint: savage ? new Color(0.96f, 0.06f, 0.32f, 0.84f) : new Color(0.96f, 0.16f, 0.04f, 0.82f),
+                glowTint: savage ? new Color(3.25f, 0.24f, 0.74f, 0.96f) : new Color(3.10f, 0.44f, 0.08f, 0.94f),
+                dashed: false,
+                endScale: 1.06f);
+            if (outerMeters > 0f)
+            {
+                SpawnTimedAoeRingFlash(
+                    unit.Id,
+                    groundPos,
+                    outerSimR,
+                    duration: 0.36f,
+                    baseTint: savage ? new Color(0.92f, 0.08f, 0.34f, 0.64f) : new Color(0.94f, 0.18f, 0.05f, 0.62f),
+                    glowTint: savage ? new Color(2.80f, 0.22f, 0.66f, 0.88f) : new Color(2.70f, 0.38f, 0.08f, 0.86f),
+                    dashed: true,
+                    endScale: 1.04f);
+            }
+        }
+
+        void PushLeiHengGroundIndicators(Entry e, Simulation drawnWorld, Unit unit, LeiHengR lr, bool hidden, Unit viewer)
+        {
+            if (unit == null || !unit.IsAlive) return;
+            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+
+            // 1. Q/W ChargeDash live directional corridor (ally-only)
+            if (sameTeam && !unit.IsStunned && unit.Casting is LeiHengSlashDashBase sd && sd.ActiveCastMode == LeiHengSlashCastMode.ChargeDash)
+            {
+                float elapsed = sd.ChargeElapsed(unit);
+                bool ready = elapsed >= sd.MinChargeTime - 1e-4f;
+                float span = Mathf.Max(1e-4f, sd.CastTime - sd.MinChargeTime);
+                float chargeT = sd.CastTime > sd.MinChargeTime ? Mathf.Clamp01((elapsed - sd.MinChargeTime) / span) : 1f;
+                float curDist = Mathf.Lerp(sd.MinDashDistance, sd.MaxDashDistance, chargeT);
+                var dir = Simulation.SafeDirection(unit.Position, unit.CastTarget.Point, unit.Facing, out _);
+                var d = LeiHengD.Of(unit);
+                bool savage = d != null && d.Ammo > 0 && d.LoadedKind == LeiHengAmmoKind.Savage;
+                var startG = e?.Transform != null ? new Vector3(e.Transform.position.x, WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z), e.Transform.position.z) : WorldScale.ToWorld(unit.Position);
+                var maxEndG = WorldScale.ToWorld(unit.Position + dir * sd.MaxDashDistance);
+                var curEndG = WorldScale.ToWorld(unit.Position + dir * curDist);
+                float corridorW = sd.HitRadius * 2f;
+
+                PushGroundCorridorDecal(
+                    startG, maxEndG, corridorW,
+                    savage ? new Color(0.90f, 0.08f, 0.32f, 0.28f) : new Color(0.92f, 0.16f, 0.04f, 0.28f),
+                    savage ? new Color(2.10f, 0.20f, 0.56f, 0.42f) : new Color(2.15f, 0.36f, 0.08f, 0.42f),
+                    dashed: true);
+
+                float readyFlash = ready ? 1f + 0.24f * Mathf.Exp(-(elapsed - sd.MinChargeTime) * 9f) : 0.56f;
+                PushGroundCorridorDecal(
+                    startG, curEndG, corridorW,
+                    savage ? new Color(0.96f, 0.06f, 0.32f, ready ? 0.68f : 0.40f) : new Color(0.96f, 0.16f, 0.04f, ready ? 0.66f : 0.38f),
+                    savage ? new Color(2.90f * readyFlash, 0.24f * readyFlash, 0.68f * readyFlash, ready ? 0.92f : 0.58f)
+                           : new Color(2.85f * readyFlash, 0.46f * readyFlash, 0.10f * readyFlash, ready ? 0.92f : 0.56f),
+                    dashed: false);
+            }
+
+            // 2. D Reload with Capo IIII (Yellow 1) counter-stance ring (visible to both teams)
+            if (unit.Casting is LeiHengD && LeiHengTalents.HasCapoIIII(unit) && (sameTeam || !hidden))
+            {
+                var unitG = e?.Transform != null ? new Vector3(e.Transform.position.x, WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z), e.Transform.position.z) : WorldScale.ToWorld(unit.Position);
+                float pulse = 0.86f + 0.14f * Mathf.Sin(Time.time * 11f);
+                PushAoeZoneDecal(
+                    unitG, 240f,
+                    new Color(0.94f, 0.08f, 0.12f, 0.66f * pulse),
+                    new Color(3.00f * pulse, 0.34f * pulse, 0.14f * pulse, 0.94f),
+                    yawDeg: Time.time * 42f,
+                    dashed: false);
+            }
+
+            // 3. R Tanglecleaver landing zone (windup = ally-only, airborne = both teams)
+            if (lr == null) return;
+            if (unit.Casting == lr && !unit.IsStunned)
+            {
+                if (!sameTeam) return;
+                var landSim = lr.ComputeLandingPosition(drawnWorld, unit, unit.CastTarget.Point);
+                var landPos = WorldScale.ToWorld(landSim);
+                var d = LeiHengD.Of(unit);
+                bool hasAmmo = d != null && d.Ammo > 0;
+                bool savage = hasAmmo && d.LoadedKind == LeiHengAmmoKind.Savage;
+                float fadeIn = Mathf.Clamp01(Mathf.Clamp01(lr.CastFraction(unit)) / 0.12f);
+                float yaw = Time.time * 18f;
+
+                if (hasAmmo && lr.BlastOuterRadius > lr.SlamRadius)
+                {
+                    PushAoeZoneDecal(
+                        landPos, lr.BlastOuterRadius,
+                        savage ? new Color(0.92f, 0.08f, 0.34f, 0.42f * fadeIn) : new Color(0.94f, 0.16f, 0.04f, 0.40f * fadeIn),
+                        savage ? new Color(2.45f, 0.22f, 0.64f, 0.64f * fadeIn) : new Color(2.40f, 0.38f, 0.08f, 0.62f * fadeIn),
+                        -yaw * 0.5f, dashed: true);
+                }
+                PushAoeZoneDecal(
+                    landPos, lr.SlamRadius,
+                    savage ? new Color(0.96f, 0.06f, 0.32f, 0.60f * fadeIn) : new Color(0.96f, 0.16f, 0.04f, 0.58f * fadeIn),
+                    savage ? new Color(2.80f, 0.24f, 0.70f, 0.82f * fadeIn) : new Color(2.75f, 0.44f, 0.09f, 0.80f * fadeIn),
+                    yaw, dashed: false);
+                return;
+            }
+
+            if (lr.Leaping && unit.Dash != null)
+            {
+                var landSim = lr.ComputeActiveLandingPosition(drawnWorld, unit);
+                if (!sameTeam && hidden && !IsPointVisible(landSim)) return;
+                var landPos = WorldScale.ToWorld(landSim);
+                float dur = Mathf.Max(0.02f, unit.Dash.Params.Duration);
+                float p = Mathf.Clamp01(unit.Dash.Elapsed / dur);
+                bool savage = lr.LeapAmmo == LeiHengAmmoKind.Savage;
+                bool hasOuter = lr.LeapRoundsSpent > 0 && lr.BlastOuterRadius > lr.SlamRadius;
+                float yaw = Time.time * 36f;
+
+                if (hasOuter)
+                {
+                    PushAoeZoneDecal(
+                        landPos, lr.BlastOuterRadius,
+                        savage ? new Color(0.92f, 0.08f, 0.34f, Mathf.Lerp(0.50f, 0.72f, p)) : new Color(0.94f, 0.16f, 0.04f, Mathf.Lerp(0.48f, 0.70f, p)),
+                        savage ? new Color(2.70f, 0.24f, 0.68f, Mathf.Lerp(0.70f, 0.90f, p)) : new Color(2.65f, 0.42f, 0.08f, Mathf.Lerp(0.68f, 0.88f, p)),
+                        -yaw * 0.6f, dashed: true);
+                }
+                PushAoeZoneDecal(
+                    landPos, lr.SlamRadius,
+                    savage ? new Color(0.96f, 0.06f, 0.32f, Mathf.Lerp(0.66f, 0.84f, p)) : new Color(0.96f, 0.16f, 0.04f, Mathf.Lerp(0.64f, 0.82f, p)),
+                    savage ? new Color(3.15f, 0.26f, 0.74f, Mathf.Lerp(0.84f, 0.96f, p)) : new Color(3.05f, 0.46f, 0.09f, Mathf.Lerp(0.82f, 0.96f, p)),
+                    yaw, dashed: false);
+                PushAoeFillPulseDecal(
+                    landPos, lr.SlamRadius, p,
+                    savage ? new Color(3.20f, 0.36f, 0.62f, Mathf.Lerp(0.58f, 0.84f, p)) : new Color(3.15f, 0.56f, 0.12f, Mathf.Lerp(0.56f, 0.82f, p)),
+                    -yaw);
+            }
         }
 
         void StepLeiHengFxUpdate(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, LeiHengLoadoutView lv, bool basicAttackLanded, bool hidden)

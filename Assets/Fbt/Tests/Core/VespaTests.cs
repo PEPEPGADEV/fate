@@ -1195,5 +1195,20 @@ namespace Fbt.Core.Tests
             Run(0.4);
             Assert.Less(target.Health, target.MaxHealth, "2 Mang Q (LVL 2) must pierce LVL 1 shield");
         }
+
+        [Test]
+        public void E_FlashburstBlade_ExposesFrontalConeHint()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var e = VespaE.Of(v);
+            Assert.AreEqual(e.HitRadius, e.AreaHintFor(v), 1e-3f);
+            Assert.AreEqual(e.HitAngle, e.ConeAngleHintFor(v), 1e-3f, "Vespa E must aim as a frontal cone from Vespa, not a cursor circle.");
+            Assert.AreEqual(e.HitRadius, e.RangeHintFor(v), 1e-3f);
+
+            sim.AddTalentCurrency(v, TalentTier.Red, 1);
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.Hwando));
+            Assert.AreEqual(e.HwandoWaveRange, e.RangeHintFor(v), 1e-3f, "Hwando E must expose wave range as outer range hint.");
+            Assert.AreEqual(e.HitAngle, e.ConeAngleHintFor(v), 1e-3f, "Hwando E must still aim melee cleave as a frontal cone.");
+        }
     }
 }

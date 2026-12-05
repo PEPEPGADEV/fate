@@ -44,6 +44,7 @@ virtual bool AllowsPointTarget(Unit caster)
 virtual Ability AltSlotAbility(Simulation sim, Unit caster)
 protected internal virtual void ApplyCompleteCooldown(Simulation sim, Unit caster)
 protected internal virtual void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+virtual float AreaHintFor(Unit caster)
 internal virtual bool BlocksActions(Unit caster)
 internal virtual bool BlocksOrder(Unit caster, Order order)
 internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner)
@@ -61,6 +62,8 @@ virtual float CastDisplayValue(Unit caster)
 virtual float CastFraction(Unit caster)
 internal virtual float CastRateMultiplier(Unit caster)
 virtual float CastTimeFor(Unit caster)
+virtual Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point)
+virtual float ConeAngleHintFor(Unit caster)
 virtual DamageKind DamageKindFor(Unit caster)
 internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash)
 virtual int EffectiveCombatLevel(Unit caster)
@@ -79,6 +82,7 @@ internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash)
 internal virtual bool IgnoresStunDuringActive(Unit caster)
 internal virtual bool IgnoresStunDuringCast(Unit caster)
 internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash)
+virtual float InnerRangeHintFor(Unit caster)
 internal virtual bool IsComboAnchoredActive(Unit caster)
 internal virtual bool IsComboProtectedActive(Unit caster)
 internal virtual bool IsDirectDashHitFor(DashState dash, int targetId)
@@ -112,6 +116,7 @@ protected internal virtual void OnProjectileHit(Simulation sim, Unit source, Pro
 protected internal virtual bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
 internal virtual void OnRoundReset(Simulation sim, Unit caster)
 internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+virtual float OuterAreaHintFor(Unit caster)
 protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot)
 protected internal virtual void PrepareCast(Simulation sim, Unit caster, CastTarget target)
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
@@ -478,6 +483,7 @@ const int BoonEmpoweredSeals = 3
 const int BoonMasterUpgrade = 4
 const int BoonStats = 1
 const float DefaultBuyTime = 5f
+const float DefaultZoneActivationDelay = 25f
 const float DefaultZoneRadius = 1200f
 const float DefeatConfirmDuration = 7f
 const int GrailBoonCount = 4
@@ -487,9 +493,18 @@ const float RoundDuration = 120f
 const int RoundGold = 2500
 const int RoundWinTarget = 12
 const float SellGraceDuration = 10f
-const float ZoneCaptureTime = 15f
+const float ZoneCaptureTime = 20f
+const int ZoneColumnCount = 5
+const int ZoneRowCount = 3
+const int ZoneShiftSmallThreshold = 3
+const int ZoneSlotCount = 15
+static int ColumnForScoreDiff(int team0Score, int team1Score)
+static int ZoneSlotIndex(int column, int row)
 bool InBuyPhase { get; }
+bool IsCaptureZoneActive { get; }
 bool MatchEnded { get; }
+ReadOnlySpan<Vector2> ZoneSlots { get; }
+Vector2 GetZoneSlot(int column, int row)
 int ScoreOf(int team)
 Vector2 SpawnOf(int team)
 bool TryGetActiveDefeatCountdown(out int team, out float remaining)
@@ -547,6 +562,7 @@ static bool CanUnitAct(Unit unit)
 internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target)
 internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Vector2 bTo, float radius)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
+static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
 static void Face(Unit unit, Vector2 direction, bool instant)
 static bool HasUndispellableStun(Unit unit)
 internal static bool IgnoresActiveStun(Unit unit)
@@ -612,7 +628,7 @@ int GetBaseShopItemCost(Unit hero, ItemId id)
 Unit GetHero(Unit unit)
 int GetHeroRelicCost(Unit hero)
 Unit GetMaster(Unit unit)
-int GetSellRefund(Unit hero, int slot)
+int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
 Unit GetUnit(int id)
 VisionProfile GetUnitVision(Unit unit)
 bool GiveBlackMarketLot(Unit hero, ItemId item)
@@ -667,7 +683,7 @@ internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vect
 void RestartRound()
 void RestoreTrainingUnits()
 Vector2 SeenPosition(Unit attacker, Unit target)
-bool SellItem(Unit hero, int slot)
+bool SellItem(Unit hero, int slot, bool wholeStack = false)
 void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
 void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
 internal void SettleAfterFreePathing(Unit unit)
@@ -680,7 +696,7 @@ bool SpendHolyGrailShard(Unit hero, int boon)
 void StartBlackMarketAuction()
 internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p)
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
-void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f)
+void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f, IReadOnlyList<Vector2> captureZoneGrid = null, float zoneActivationDelay = 25f, uint? zoneRngSeed = null)
 void StartRound()
 void Step()
 internal bool StepChaseMove(Unit unit, Vector2 goal)
@@ -845,7 +861,7 @@ void RequestPickHero(string heroLoadout, bool lockIn)
 void RequestPickMaster(string masterLoadout, bool lockIn)
 void RequestRematch()
 void RequestReturnToDraft()
-void RequestSellItem(int slot)
+void RequestSellItem(int slot, bool wholeStack = false)
 void RequestSetReady(bool ready)
 void RequestSetTeam(byte team)
 void RequestSpendGrailBoon(int boon)

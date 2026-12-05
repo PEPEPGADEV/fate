@@ -8,10 +8,10 @@ namespace Fbt.View
     {
         public bool ClosePopovers()
         {
-            if (!shopOpen && !grailOpen) return false;
+            bool closedCtx = CloseItemContextMenu();
+            if (!shopOpen && !grailOpen && !closedCtx) return false;
             shopOpen = false;
             grailOpen = false;
-            selectedSwapSlot = -1;
             HideTooltip();
             return true;
         }
@@ -449,6 +449,7 @@ namespace Fbt.View
 
         void OpenItemTooltip(int slotIndex, VisualElement anchor)
         {
+            if (contextMenuSlot >= 0) return;
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
             if (DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
@@ -497,15 +498,32 @@ namespace Fbt.View
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;
-                if (world.GetSellRefund(economyHero, slotIndex) is int refund && refund > 0)
+                int refund = world.GetSellRefund(economyHero, slotIndex, wholeStack: false);
+                if (refund > 0)
                 {
-                    hint = item.RefundRemaining > 0f
-                        ? $"Shift+ПКМ: продать (+{refund:N0} зол., {Mathf.CeilToInt(item.RefundRemaining)} с)"
-                        : $"Shift+ПКМ: продать (+{refund:N0} зол.)";
+                    bool grace = IsSlotInSellGrace(item);
+                    int graceSec = grace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
+                    if (ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+                    {
+                        int stackRefund = world.GetSellRefund(economyHero, slotIndex, wholeStack: true);
+                        hint = grace
+                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с · стак +{stackRefund:N0} зол.)"
+                            : $"ПКМ: продать (+{refund:N0} зол./шт. · стак +{stackRefund:N0} зол.)";
+                    }
+                    else
+                    {
+                        hint = grace
+                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с)"
+                            : $"ПКМ: продать (+{refund:N0} зол.)";
+                    }
+                }
+                else if (!world.IsInBaseShop(economyHero) && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
+                {
+                    hint = "ПКМ: меню (продажа только на базе)";
                 }
                 else if (ItemCatalog.IsDroppable(item.Id) && (!isStash || world.IsInBaseShop(economyHero)))
                 {
-                    hint = "Shift+ПКМ: выбросить предмет";
+                    hint = "ПКМ: выбросить предмет";
                 }
                 if (hint != null)
                     body = string.IsNullOrEmpty(body) ? hint : $"{body}\n{hint}";

@@ -24,7 +24,9 @@ namespace Fbt.View
             if (world == null || commandHero == null || caster == null || !commandHero.IsAlive || hud.LobbyBlocking)
             {
                 hud.ClearRangeCircle();
+                hud.ClearInnerRangeCircle();
                 hud.ClearCursorRing();
+                hud.ClearAimCone();
                 hud.ClearHoverRing();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
@@ -69,6 +71,7 @@ namespace Fbt.View
 
             // Range circle
             bool showedRange = false;
+            bool showedInnerRange = false;
             if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 var itemId = commandHero.Inventory[aimItemSlot].Id;
@@ -126,12 +129,21 @@ namespace Fbt.View
                                 : caster.Position;
                         hud.ShowRangeCircle(origin, hint, new Color(0.45f, 0.86f, 1f, 0.52f));
                         showedRange = true;
+                        float innerHint = active.InnerRangeHintFor(caster);
+                        if (innerHint > 0f && innerHint < hint)
+                        {
+                            hud.ShowInnerRangeCircle(origin, innerHint, new Color(1.00f, 0.72f, 0.28f, 0.82f));
+                            showedInnerRange = true;
+                        }
                     }
                 }
             }
             if (!showedRange) hud.ClearRangeCircle();
+            if (!showedInnerRange) hud.ClearInnerRangeCircle();
 
-            // Cursor AoE ring
+            // Cursor AoE ring or frontal aim cone
+            bool showedOuterCursor = false;
+            bool showedAimCone = false;
             if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 float area = settings.AoeOnAim ? ItemCatalog.AreaHint(commandHero.Inventory[aimItemSlot].Id) : 0f;
@@ -145,14 +157,37 @@ namespace Fbt.View
             else if (aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
             {
                 var active = world.ActiveForm(caster, slots[aimSlot]);
-                float area = settings.AoeOnAim ? active.AreaHint : 0f;
-                if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.95f, 0.45f, 0.4f, 0.9f));
+                float area = settings.AoeOnAim ? active.AreaHintFor(caster) : 0f;
+                if (worldInput && area > 0f)
+                {
+                    float coneAngle = active.ConeAngleHintFor(caster);
+                    if (coneAngle > 0f)
+                    {
+                        var dir = Simulation.SafeDirection(caster.Position, point, caster.Facing, out _);
+                        hud.ShowAimCone(caster.Position, dir, area, coneAngle, new Color(1.00f, 0.56f, 0.34f, 0.92f));
+                        hud.ClearCursorRing();
+                        showedAimCone = true;
+                    }
+                    else
+                    {
+                        var center = active.ClampAreaCenter(world, caster, point);
+                        hud.ShowCursorRing(center, area, new Color(0.95f, 0.45f, 0.4f, 0.9f));
+                        float outerArea = active.OuterAreaHintFor(caster);
+                        if (outerArea > area)
+                        {
+                            hud.ShowOuterCursorRing(center, outerArea, new Color(1.00f, 0.68f, 0.28f, 0.78f));
+                            showedOuterCursor = true;
+                        }
+                    }
+                }
                 else hud.ClearCursorRing();
             }
             else
             {
                 hud.ClearCursorRing();
             }
+            if (!showedOuterCursor) hud.ClearOuterCursorRing();
+            if (!showedAimCone) hud.ClearAimCone();
         }
 
         /// <summary>Cancels an armed attack-move, HUD/normal/release slot aim, or W aim on Escape; returns true if something was cancelled.</summary>

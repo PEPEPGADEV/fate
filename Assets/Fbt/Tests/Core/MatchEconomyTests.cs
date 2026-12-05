@@ -150,7 +150,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void CaptureZone_WinsAtFifteenSeconds_FreezesContested_IgnoresComboProtected_AndNoDecay()
+        public void CaptureZone_ActivatesAfterDelay_WinsAtTwentySeconds_FreezesContested_IgnoresComboProtected_AndNoDecay()
         {
             var s0 = new Vector2(-2000f, 0f);
             var s1 = new Vector2(2000f, 0f);
@@ -158,9 +158,19 @@ namespace Fbt.Core.Tests
             var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f, maxHp: 50000f);
             sim.StartMatch(s0, s1, Vector2.Zero);
 
-            // Team 0 stands in zone for 8s.
+            // Inactive for DefaultZoneActivationDelay (25s): standing inside grants 0 progress and 0 contest seconds.
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            Assert.AreEqual(RoundState.DefaultZoneActivationDelay, sim.Rounds.ZoneActivationRemaining, 0.01f);
+            Run(RoundState.DefaultZoneActivationDelay - 0.5);
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            Assert.AreEqual(0f, sim.Rounds.ZoneProgress0, 0.001f);
+            Assert.AreEqual(0f, ikki.ZoneContestSeconds, 0.001f);
+
+            // Cross activation threshold -> zone activates and Team 0 stands in zone for 8s.
+            Run(0.6);
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
             Run(8.0);
-            Assert.AreEqual(8f, sim.Rounds.ZoneProgress0, 0.1f);
+            Assert.AreEqual(8f, sim.Rounds.ZoneProgress0, 0.15f);
             Assert.IsFalse(sim.Rounds.ZoneContested);
 
             // Leave zone -> progress does not decay.
@@ -180,16 +190,18 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(p0BeforeContest, sim.Rounds.ZoneProgress0, 0.05f);
             Assert.AreEqual(p1BeforeContest, sim.Rounds.ZoneProgress1, 0.05f);
 
-            // Zenitsu enters protected combo flight -> cannot contest, Team 0 finishes capture and wins!
+            // Zenitsu enters protected combo flight -> cannot contest, Team 0 finishes 20s capture and wins!
             Assert.IsTrue(sim.GiveHeroRelic(zen));
             Assert.IsTrue(sim.Apply(zen, Order.Cast(9, Vector2.Zero))); // Zenitsu G combo
             Run(3.5); // charge (3s) + launch into sky -> IsComboProtected
             Assert.IsTrue(zen.IsComboProtected);
-            Run(8.0);
+            Run(13.0);
 
             Assert.AreEqual(1, sim.Rounds.Team0Score);
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
             Assert.AreEqual(0f, sim.Rounds.ZoneProgress0, 0.01f);
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive, "New round resets capture zone activation delay");
+            Assert.Greater(sim.Rounds.ZoneActivationRemaining, RoundState.DefaultZoneActivationDelay - 3f);
         }
 
         [Test]
@@ -608,7 +620,7 @@ namespace Fbt.Core.Tests
             var (vespa, _) = SpawnPair(0, s0 + new Vector2(120f, 0f), Loadouts.Vespa, Loadouts.Rin, maxHp: 5000f);
             var (zen, _) = SpawnPair(1, Vector2.Zero, Loadouts.Zenitsu, Loadouts.Kiritsugu, maxHp: 2000f);
             var (li, _) = SpawnPair(1, s1, Loadouts.LiShuwen, Loadouts.Len, maxHp: 2000f);
-            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 2f);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 2f, zoneActivationDelay: 0f);
 
             // Buy phase does not accrue zone contest time even if placed at center.
             zen.Position = Vector2.Zero;

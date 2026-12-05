@@ -461,5 +461,163 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 11));
             Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 12));
         }
+
+        [Test]
+        public void LostRound_GrantsOneWhiteTalentPerLoss_UpToEight_SkipsDrawsAndWinners_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var winnerHero = sim.Spawn(0, s0, 2000f, 300f, Loadouts.Vespa);
+            var winnerMaster = sim.SpawnMaster(winnerHero, Loadouts.Rin);
+            var loserA = sim.Spawn(1, s1, 2000f, 300f, Loadouts.LeiHeng);
+            var loserMasterA = sim.SpawnMaster(loserA, Loadouts.Kiritsugu);
+            var loserB = sim.Spawn(1, s1 + new Vector2(100f, 0f), 2000f, 300f, Loadouts.Proto);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Draws grant no white talent currency to either team.
+            sim.EndRound(-1, RoundEndReason.TimeoutDraw);
+            sim.Step();
+            Assert.AreEqual(0, winnerHero.WhiteTalentCurrency);
+            Assert.AreEqual(0, loserA.WhiteTalentCurrency);
+            Assert.AreEqual(0, loserB.WhiteTalentCurrency);
+            Assert.AreEqual(0, loserA.LostRoundWhiteTalentsGranted);
+
+            // Elimination while losing heroes are dead still grants +1 white to every losing hero (not masters or winners).
+            sim.ApplyDamage(winnerHero, loserA, 9999f);
+            sim.ApplyDamage(winnerHero, loserB, 9999f);
+            Assert.IsFalse(loserA.IsAlive);
+            sim.EndRound(0, RoundEndReason.Elimination);
+            sim.Step();
+            Assert.AreEqual(0, winnerHero.WhiteTalentCurrency);
+            Assert.AreEqual(0, winnerMaster.WhiteTalentCurrency);
+            Assert.AreEqual(0, loserMasterA.WhiteTalentCurrency);
+            Assert.AreEqual(1, loserA.WhiteTalentCurrency);
+            Assert.AreEqual(1, loserB.WhiteTalentCurrency);
+            Assert.AreEqual(1, loserA.LostRoundWhiteTalentsGranted);
+
+            // Spend white currency mid-match: cap of 8 still counts total lost-round awards, not just unspent currency.
+            Assert.IsTrue(sim.UnlockTalent(loserA, 0));
+            Assert.AreEqual(0, loserA.WhiteTalentCurrency);
+
+            for (int loss = 2; loss <= 8; loss++)
+            {
+                sim.EndRound(0, RoundEndReason.ZoneCapture);
+                sim.Step();
+                Assert.AreEqual(loss, loserA.LostRoundWhiteTalentsGranted);
+                Assert.AreEqual(loss - 1, loserA.WhiteTalentCurrency);
+                Assert.AreEqual(loss, loserB.WhiteTalentCurrency);
+            }
+            Assert.AreEqual(0, winnerHero.WhiteTalentCurrency);
+
+            // Further losses (9..11) must NOT grant a 9th white talent currency.
+            for (int extra = 9; extra <= 11; extra++)
+            {
+                sim.EndRound(0, RoundEndReason.Forced);
+                sim.Step();
+                Assert.AreEqual(TalentCatalog.WhiteCount, loserA.LostRoundWhiteTalentsGranted);
+                Assert.AreEqual(7, loserA.WhiteTalentCurrency, "1 unlocked + 7 unspent = 8 total white talents cap");
+                Assert.AreEqual(8, loserB.WhiteTalentCurrency);
+            }
+
+            // Snapshot round-trips LostRoundWhiteTalentsGranted and rejects counts > 8.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(8, mirror.GetUnit(loserA.Id).LostRoundWhiteTalentsGranted);
+            Assert.AreEqual(0, mirror.GetUnit(winnerHero.Id).LostRoundWhiteTalentsGranted);
+
+            // Corrupt LostRoundWhiteTalentsGranted byte (> 8) on a minimal single-hero snapshot.
+            var corruptServer = new Simulation();
+            var ch = corruptServer.Spawn(0, s0, 1000f, 300f, Loadouts.Proto);
+            var cleanSnap = Snapshot(corruptServer);
+            ch.LostRoundWhiteTalentsGranted = 8;
+            var withLostSnap = Snapshot(corruptServer);
+            int flagIdx = -1;
+            for (int i = 0; i < Math.Min(cleanSnap.Length, withLostSnap.Length); i++)
+            {
+                if (cleanSnap[i] != withLostSnap[i]) { flagIdx = i; break; }
+            }
+            Assert.GreaterOrEqual(flagIdx, 0);
+            Assert.AreEqual((byte)(1 << 5), withLostSnap[flagIdx]);
+            var badLostSnap = (byte[])withLostSnap.Clone();
+            badLostSnap[flagIdx + 1] = (byte)(TalentCatalog.WhiteCount + 1);
+            Assert.Throws<InvalidDataException>(() => Restore(new Simulation(isAuthority: false), badLostSnap));
+
+            // Rematch resets the lost-round white counter cleanly.
+            sim.Rematch();
+            Assert.AreEqual(0, loserA.LostRoundWhiteTalentsGranted);
+            Assert.AreEqual(0, loserA.WhiteTalentCurrency);
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(1, loserA.LostRoundWhiteTalentsGranted);
+            Assert.AreEqual(1, loserA.WhiteTalentCurrency);
+        }
+
+        [Test]
+        public void HolyGrail_GrantsOneYellowTalentOncePerMatch_EvenForKiritsuguAndRepeatShards_TotalTwoWithRelic()
+        {
+            var sim = new Simulation();
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var vespa = sim.Spawn(0, s0, 2000f, 300f, Loadouts.Vespa);
+            sim.SpawnMaster(vespa, Loadouts.Kiritsugu);
+            var leiHeng = sim.Spawn(1, s1, 2000f, 300f, Loadouts.LeiHeng);
+            sim.SpawnMaster(leiHeng, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Buy Lei Heng's personal relic BEFORE Grail -> +1 Yellow, +1 Red.
+            Assert.IsTrue(sim.GiveHeroRelic(leiHeng));
+            Assert.AreEqual(1, leiHeng.YellowTalentCurrency);
+            Assert.AreEqual(1, leiHeng.RedTalentCurrency);
+            Assert.IsFalse(leiHeng.GrailYellowTalentGranted);
+
+            // Advance to round 6 via draws (no lost-round whites): Holy Grail triggers.
+            for (int r = 2; r <= RoundState.GrailGrantRound; r++)
+            {
+                sim.EndRound(-1, RoundEndReason.TimeoutDraw);
+                sim.Step();
+            }
+            Assert.AreEqual(RoundState.GrailGrantRound, sim.Rounds.RoundNumber);
+
+            // Kiritsugu gives 2 Grail shards, Rin gives 1 — both heroes receive ONLY +1 Yellow from Grail.
+            Assert.AreEqual(2, vespa.GrailShards);
+            Assert.AreEqual(1, vespa.YellowTalentCurrency, "Kiritsugu's 2 Grail shards must still grant only +1 Yellow");
+            Assert.IsTrue(vespa.GrailYellowTalentGranted);
+            Assert.AreEqual(1, leiHeng.GrailShards);
+            Assert.AreEqual(2, leiHeng.YellowTalentCurrency, "1 Yellow from relic + 1 Yellow from Grail = 2 total");
+            Assert.IsTrue(leiHeng.GrailYellowTalentGranted);
+
+            // Repeat Grail shards (e.g. zones / F10 / RestartRound on round 6) never grant another Yellow.
+            sim.AddHolyGrailShards(vespa, 2);
+            sim.AddHolyGrailShards(leiHeng, 1);
+            sim.RestartRound(); // re-enters round 6
+            Assert.AreEqual(1, vespa.YellowTalentCurrency);
+            Assert.AreEqual(2, leiHeng.YellowTalentCurrency);
+
+            // Acquiring Vespa's personal relic AFTER Grail brings Vespa to exactly 2 Yellow total.
+            Assert.IsTrue(sim.GiveHeroRelic(vespa));
+            Assert.AreEqual(2, vespa.YellowTalentCurrency, "1 Yellow from Grail + 1 Yellow from relic = 2 total");
+            Assert.AreEqual(1, vespa.RedTalentCurrency);
+
+            // Snapshot round-trips GrailYellowTalentGranted cleanly and resets on clean snapshot.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.IsTrue(mirror.GetUnit(vespa.Id).GrailYellowTalentGranted);
+            Assert.IsTrue(mirror.GetUnit(leiHeng.Id).GrailYellowTalentGranted);
+
+            // Rematch clears GrailYellowTalentGranted so a new match can earn Grail's Yellow once again.
+            sim.Rematch();
+            Assert.IsFalse(vespa.GrailYellowTalentGranted);
+            Assert.AreEqual(0, vespa.YellowTalentCurrency);
+            sim.AddHolyGrailShards(vespa, 1);
+            Assert.IsTrue(vespa.GrailYellowTalentGranted);
+            Assert.AreEqual(1, vespa.YellowTalentCurrency);
+            sim.AddHolyGrailShards(vespa, 1);
+            Assert.AreEqual(1, vespa.YellowTalentCurrency);
+        }
     }
 }

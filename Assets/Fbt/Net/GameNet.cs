@@ -100,8 +100,8 @@ namespace Fbt.Net
 
         /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
         public static Func<int, int, Vec2?> SpawnResolver;
-        /// <summary>Optional map geometry resolver (team0Spawn, team1Spawn, captureZoneCenter); set by MapWorld.</summary>
-        public static Func<(Vec2 team0Spawn, Vec2 team1Spawn, Vec2? zoneCenter)?> MatchGeometryResolver;
+        /// <summary>Optional map geometry resolver (team0Spawn, team1Spawn, fixedZoneCenter, captureZoneGrid); set by MapWorld.</summary>
+        public static Func<(Vec2 team0Spawn, Vec2 team1Spawn, Vec2? zoneCenter, Vec2[] zoneGrid)?> MatchGeometryResolver;
         /// <summary>Optional active map navigation grid shared by server and client prediction; set by MapWorld.</summary>
         public static MapNavGrid ActiveNav { get; private set; }
         static readonly List<GameNet> instances = new List<GameNet>();
@@ -321,7 +321,7 @@ namespace Fbt.Net
         public void RequestUnlockTalent(int nodeIndex) => SendMatchAction(MatchActionKind.UnlockTalent, nodeIndex, 0);
         public void RequestTransferStash() => SendMatchAction(MatchActionKind.TransferStash, 0, 0);
         public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
-        public void RequestSellItem(int slot) => SendMatchAction(MatchActionKind.SellItem, slot, 0);
+        public void RequestSellItem(int slot, bool wholeStack = false) => SendMatchAction(MatchActionKind.SellItem, slot, wholeStack ? 1 : 0);
         public void RequestDiscardItem(int slot) => SendMatchAction(MatchActionKind.DiscardItem, slot, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
@@ -433,7 +433,7 @@ namespace Fbt.Net
                 MatchActionKind.UnlockTalent => server.UnlockTalent(actionUnit, msg.Arg0),
                 MatchActionKind.TransferStash => server.TransferStashToInventory(actionUnit),
                 MatchActionKind.SwapItemSlots => server.SwapItemSlots(actionUnit, msg.Arg0, msg.Arg1),
-                MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0),
+                MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0, msg.Arg1 != 0),
                 MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, msg.Arg0),
                 _ => false,
             };
@@ -458,8 +458,12 @@ namespace Fbt.Net
             var geom = MatchGeometryResolver?.Invoke();
             var s0 = geom?.team0Spawn ?? new Vec2(-300f, 0f);
             var s1 = geom?.team1Spawn ?? new Vec2(300f, 0f);
-            server.StartMatch(s0, s1, geom?.zoneCenter ?? (s0 + s1) * 0.5f,
-                startRoundImmediately: false, buyTime: buyTime);
+            uint zoneSeed = unchecked((uint)Environment.TickCount ^ (uint)Guid.NewGuid().GetHashCode());
+            server.StartMatch(s0, s1, geom?.zoneCenter,
+                startRoundImmediately: false, buyTime: buyTime,
+                captureZoneGrid: geom?.zoneGrid,
+                zoneActivationDelay: RoundState.DefaultZoneActivationDelay,
+                zoneRngSeed: zoneSeed);
             server.Rounds.UniversalShop = CanPreview;
             server.Rounds.NoTimeLimit = CanPreview;
         }

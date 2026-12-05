@@ -60,14 +60,17 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
   `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
-  center capture zone, base shop, Grail shards, relic locks via `Ability.IsLocked`),
+  dynamic `5 × 3` score-shifted capture zones with `RoundState.DefaultZoneActivationDelay` (25 s)
+  and `RoundState.ZoneCaptureTime` (20 s), base shop, Grail shards, relic locks via `Ability.IsLocked`),
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `VespaTalents`, `TalentCatalog.LeiHengTree`, `LeiHengTalents`, `Unit.TalentMask`,
+  `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
-  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies. `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
+  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
+  +1 Yellow once on first Holy Grail shard via `Simulation.AddHolyGrailShards`, total `2` Yellow with personal relic). `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
   `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
   and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, Master-escape lock, Tremor entanglement, and true-sight reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
@@ -147,7 +150,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal with K/D/A & zone time, dummy DPS card),
   3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge
   tiered pedestals for Cock diff / Hands diff / aura diff, LMB camera orbit, scoreboard & rematch dock), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
-  HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), style-polymorphic procedural chrome & themes
+  HeroPanel.Economy.cs, `HeroPanel.ItemMenu.cs`, HeroPanel.MasterAndTooltips.cs), style-polymorphic procedural chrome & themes
   (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`; `HudSurfaceTextures.cs`:
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),

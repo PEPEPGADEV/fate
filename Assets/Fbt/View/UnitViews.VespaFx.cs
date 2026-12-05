@@ -471,5 +471,116 @@ namespace Fbt.View
             vv.HasLastSpeedLinePos = true;
             vv.FSpeedLine.emitting = true;
         }
+
+        void PushVespaGroundIndicators(Entry e, Simulation drawnWorld, Unit unit, bool hidden, Unit viewer)
+        {
+            if (unit == null || !unit.IsAlive) return;
+            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            var unitG = e?.Transform != null
+                ? new Vector3(e.Transform.position.x, WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z), e.Transform.position.z)
+                : WorldScale.ToWorld(unit.Position);
+
+            // 1. R / R2 / D anchored harpoon tether + planted ground timer (electric lemon-gold, warning red near/past 2000u)
+            if (VespaT.Of(unit) is VespaT vt && vt.IsAnchoredOut
+                && vt.TryGetAnchorPosition(drawnWorld, out var anchorSim, out var victim))
+            {
+                bool anchorVis = sameTeam
+                    || (victim != null
+                        ? (victim.Id >= 0 && victim.Id < entries.Count && !entries[victim.Id].HiddenByFog)
+                        : IsPointVisible(anchorSim));
+                if (sameTeam || !hidden || anchorVis)
+                {
+                    Vector3 anchorG = (victim != null && victim.Id >= 0 && victim.Id < entries.Count
+                        && entries[victim.Id].Transform != null && !entries[victim.Id].HiddenByFog)
+                        ? new Vector3(entries[victim.Id].Transform.position.x,
+                            WorldScale.GroundY(entries[victim.Id].Transform.position.x, entries[victim.Id].Transform.position.z),
+                            entries[victim.Id].Transform.position.z)
+                        : WorldScale.ToWorld(anchorSim);
+
+                    float dist = System.Numerics.Vector2.Distance(unit.Position, anchorSim);
+                    float maxRange = Mathf.Max(1f, vt.ReturnMaxRange);
+                    float ratio = dist / maxRange;
+
+                    if (ratio > 1.0f)
+                    {
+                        PushGroundCorridorDecal(
+                            unitG, anchorG, simWidth: 78f,
+                            new Color(0.92f, 0.12f, 0.12f, 0.52f),
+                            new Color(2.35f, 0.22f, 0.20f, 0.76f),
+                            dashed: true);
+                    }
+                    else if (ratio >= 0.80f)
+                    {
+                        float warn = Mathf.Clamp01((ratio - 0.80f) / 0.20f);
+                        float pulse = 0.86f + 0.14f * Mathf.Sin(Time.time * 15f);
+                        PushGroundCorridorDecal(
+                            unitG, anchorG, simWidth: 90f,
+                            Color.Lerp(new Color(0.96f, 0.84f, 0.08f, 0.58f), new Color(0.98f, 0.22f, 0.10f, 0.74f), warn),
+                            Color.Lerp(new Color(2.35f, 2.15f, 0.32f, 0.84f), new Color(2.90f * pulse, 0.52f * pulse, 0.14f * pulse, 0.94f), warn),
+                            dashed: false);
+                    }
+                    else
+                    {
+                        PushGroundCorridorDecal(
+                            unitG, anchorG, simWidth: 84f,
+                            new Color(0.96f, 0.84f, 0.08f, 0.52f),
+                            new Color(2.35f, 2.15f, 0.32f, 0.82f),
+                            dashed: false);
+                    }
+
+                    if (vt.State == VespaHarpoonState.Planted && (sameTeam || anchorVis))
+                    {
+                        float frac = vt.ImpaleDuration > 1e-4f ? Mathf.Clamp01(vt.ImpaleRemaining / vt.ImpaleDuration) : 0f;
+                        float yaw = Time.time * 26f;
+                        PushAoeZoneDecal(
+                            anchorG, 125f,
+                            new Color(0.96f, 0.84f, 0.08f, 0.62f),
+                            new Color(2.40f, 2.20f, 0.34f, 0.88f),
+                            yawDeg: yaw, dashed: false);
+                        if (frac > 0.02f)
+                        {
+                            PushAoeFillPulseDecal(
+                                anchorG, 125f, frac,
+                                new Color(2.50f, 2.30f, 0.42f, Mathf.Lerp(0.42f, 0.78f, frac)),
+                                yawDeg: -yaw);
+                        }
+                    }
+                }
+            }
+
+            // 2. F Lightning Fast armed trigger ring (175u around feet at >= 3 stacks, visible to both teams)
+            if (VespaF.Of(unit) is VespaF vf && vf.BuffActive && vf.Stacks >= vf.MinTriggerStacks && (sameTeam || !hidden))
+            {
+                bool maxStacks = vf.Stacks >= vf.MaxStacks;
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * (maxStacks ? 13f : 8f));
+                PushAoeZoneDecal(
+                    unitG, vf.TriggerRadius,
+                    new Color(0.96f, 0.84f, 0.08f, (maxStacks ? 0.68f : 0.56f) * pulse),
+                    maxStacks
+                        ? new Color(2.60f * pulse, 2.42f * pulse, 0.50f * pulse, 0.94f)
+                        : new Color(2.35f * pulse, 2.15f * pulse, 0.32f * pulse, 0.86f),
+                    yawDeg: Time.time * (maxStacks ? 64f : 38f),
+                    dashed: false);
+            }
+
+            // 3. Q2 Double Chaincleave fixed return-dash arrow (ally-only)
+            if (sameTeam && VespaQ.Of(unit) is VespaQ vq && vq.RecastOpen && !VespaTalents.HasGungnirMastery(unit))
+            {
+                var retDir = vq.SavedDirection.LengthSquared() > 1e-6f ? -vq.SavedDirection : -Simulation.SafeForward(unit);
+                float dist = vq.Recast != null && vq.Recast.DashDistance > 1f ? vq.Recast.DashDistance : vq.DashDistance;
+                var endSim = unit.Position + retDir * dist;
+                if (drawnWorld?.Nav != null && drawnWorld.Nav.IsLoaded
+                    && !drawnWorld.Nav.TraceDashSegment(unit.Position, endSim, out var wallEnd))
+                {
+                    endSim = wallEnd;
+                }
+                float fade = Mathf.Clamp01(vq.RecastRemaining / 0.35f);
+                PushGroundCorridorDecal(
+                    unitG, WorldScale.ToWorld(endSim), simWidth: 96f,
+                    new Color(0.96f, 0.84f, 0.08f, 0.48f * fade),
+                    new Color(2.35f, 2.15f, 0.34f, 0.82f * fade),
+                    dashed: false);
+            }
+        }
     }
 }

@@ -243,7 +243,12 @@ namespace Fbt.Core
         public virtual DamageKind DamageKindFor(Unit caster) => DamageKind;
         public virtual float RangeHint => 0f;
         public virtual float AreaHint => 0f;
+        public virtual float AreaHintFor(Unit caster) => AreaHint;
+        public virtual float OuterAreaHintFor(Unit caster) => 0f;
+        public virtual float ConeAngleHintFor(Unit caster) => 0f;
+        public virtual Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point) => point;
         public virtual float RangeHintFor(Unit caster) => RangeHint;
+        public virtual float InnerRangeHintFor(Unit caster) => 0f;
         public virtual bool CenterRangeOnOwnerHero => false;
         public virtual bool IsCombo => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;

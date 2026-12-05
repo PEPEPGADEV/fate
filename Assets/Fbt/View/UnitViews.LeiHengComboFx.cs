@@ -301,7 +301,7 @@ namespace Fbt.View
                     SpawnLeiHengSlashArc(unit.Id, victimGround - fwd * 0.95f + Vector3.up * 1.38f, casterRot, 2.85f, 210f, false, LeiHengAmmoKind.Savage, 0.34f, 24f, -6f, true, 2.35f);
                     SpawnLeiHengGunBurst(unit.Id, victimCenter, fwd, LeiHengAmmoKind.Savage, scale: 1.80f, heavy: true);
                     SpawnLeiHengChargeRing(unit.Id, null, Vector3.zero, victimCenter, savage: true, radius: 2.35f, duration: 0.32f, contract: false);
-                    SpawnLeiHengGroundEruption(unit.Id, victimGround, 2.95f, LeiHengAmmoKind.Savage, heavy: true);
+                    SpawnLeiHengGroundEruption(unit.Id, victimGround, 2.50f, LeiHengAmmoKind.Savage, heavy: true);
                     SpawnLeiHengGlyphBurst(unit.Id, victimGround, LeiHengAmmoKind.Savage, count: 6, radius: 2.15f);
                     break;
             }
@@ -343,7 +343,8 @@ namespace Fbt.View
         void TriggerLeiHengComboFinisherFx(Entry e, LeiHengLoadoutView lv, Unit unit, LeiHengCombo gc, System.Numerics.Vector2 finisherSimPos, bool lethal, bool localOwned, bool isComboParticipant, bool hidden)
         {
             if (localOwned || isComboParticipant) FollowCamera.Shake(21.0f, 0.45f);
-            if (hidden || e?.Transform == null || unit == null || gc == null) return;
+            if (e?.Transform == null || unit == null || gc == null) return;
+            if (hidden && (finisherSimPos == default || !IsPointVisible(finisherSimPos))) return;
 
             Vector3 fPos = finisherSimPos != default ? WorldScale.ToWorld(finisherSimPos) : e.Transform.position;
             Vector3 toTarget = fPos - e.Transform.position;
@@ -356,10 +357,85 @@ namespace Fbt.View
             if (lethal)
                 SpawnLeiHengSlashArc(unit.Id, cleaveOrigin + fwd * 0.08f, casterRot, 2.95f, 195f, false, LeiHengAmmoKind.Savage, 0.42f, -89f, 2f, true, 2.80f);
 
-            SpawnLeiHengGroundEruption(unit.Id, fPos, radiusMeters: 3.80f, ammo: LeiHengAmmoKind.Savage, heavy: true, outerWaveRadiusMeters: 5.20f);
+            SpawnLeiHengGroundEruption(unit.Id, fPos, radiusMeters: 2.95f, ammo: LeiHengAmmoKind.Savage, heavy: true, outerWaveRadiusMeters: 3.10f);
             SpawnLeiHengGunBurst(unit.Id, fPos + Vector3.up * 0.40f, (Vector3.up + fwd * 0.05f).normalized, LeiHengAmmoKind.Savage, scale: 2.35f, heavy: true);
             SpawnLeiHengGlyphBurst(unit.Id, fPos, LeiHengAmmoKind.Savage, count: 7, radius: 2.40f);
             SpawnLeiHengImpactSparks(unit.Id, fPos + Vector3.up * 1.15f, fwd, LeiHengAmmoKind.Savage, scale: 2.45f, lanceFlash: true);
+
+            var groundPos = new Vector3(fPos.x, WorldScale.GroundY(fPos.x, fPos.z), fPos.z);
+            SpawnTimedAoeRingFlash(
+                unit.Id,
+                groundPos,
+                gc.FinisherAoeRadius,
+                duration: 0.38f,
+                baseTint: new Color(0.96f, 0.06f, 0.30f, 0.86f),
+                glowTint: new Color(3.40f, 0.26f, 0.76f, 0.96f),
+                dashed: false,
+                endScale: 1.07f);
+        }
+
+        void PushLeiHengComboGroundIndicator(Simulation drawnWorld, Unit unit, LeiHengCombo gc, bool hidden, Unit viewer)
+        {
+            if (unit == null || !unit.IsAlive || gc == null) return;
+            if (gc.Stage < LeiHengComboStage.FlurryPass || gc.Stage > LeiHengComboStage.AerialBlitz) return;
+            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            if (!sameTeam && hidden && !IsPointVisible(gc.VictimAnchor)) return;
+
+            var anchorPos = WorldScale.ToWorld(gc.VictimAnchor);
+            float p = gc.StageProgress;
+            float yaw = Time.time * 30f;
+
+            switch (gc.Stage)
+            {
+                case LeiHengComboStage.FlurryPause:
+                case LeiHengComboStage.FlurryPass:
+                {
+                    if (!gc.TryGetActivePassLine(drawnWorld, unit, out var segA, out var segB)) break;
+                    bool isPass = gc.Stage == LeiHengComboStage.FlurryPass;
+                    float beatBoost = isPass && p < 0.38f ? Mathf.Sin((p / 0.38f) * Mathf.PI) : 0f;
+                    float widthSim = gc.ComboLineHalfWidth * 2f;
+                    var startG = WorldScale.ToWorld(segA);
+                    var endG = WorldScale.ToWorld(segB);
+                    PushGroundCorridorDecal(
+                        startG, endG, widthSim,
+                        new Color(0.96f, 0.06f, 0.30f, isPass ? (0.66f + 0.18f * beatBoost) : 0.44f),
+                        new Color(
+                            isPass ? (3.15f + 0.45f * beatBoost) : 2.65f,
+                            isPass ? (0.24f + 0.14f * beatBoost) : 0.20f,
+                            isPass ? (0.72f + 0.14f * beatBoost) : 0.62f,
+                            isPass ? (0.88f + 0.10f * beatBoost) : 0.72f),
+                        dashed: false);
+                    break;
+                }
+                case LeiHengComboStage.ReIgnite:
+                {
+                    PushAoeZoneDecal(
+                        anchorPos,
+                        gc.FinisherAoeRadius,
+                        new Color(0.96f, 0.08f, 0.30f, Mathf.Lerp(0.46f, 0.80f, p)),
+                        new Color(3.10f, 0.26f, 0.66f, Mathf.Lerp(0.60f, 0.94f, p)),
+                        -yaw * 0.7f,
+                        dashed: true);
+                    break;
+                }
+                case LeiHengComboStage.AerialBlitz:
+                {
+                    PushAoeZoneDecal(
+                        anchorPos,
+                        gc.FinisherAoeRadius,
+                        new Color(0.96f, 0.05f, 0.28f, Mathf.Lerp(0.72f, 0.88f, p)),
+                        new Color(3.30f, 0.24f, 0.76f, Mathf.Lerp(0.88f, 0.98f, p)),
+                        yaw * 1.4f,
+                        dashed: false);
+                    PushAoeFillPulseDecal(
+                        anchorPos,
+                        gc.FinisherAoeRadius,
+                        p,
+                        new Color(3.35f, 0.38f, 0.52f, Mathf.Lerp(0.62f, 0.86f, p)),
+                        -yaw);
+                    break;
+                }
+            }
         }
 
         void FireLeiHengComboRushLaunch(Entry e, Unit unit, LeiHengCombo gc)

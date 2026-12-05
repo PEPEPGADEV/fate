@@ -101,6 +101,7 @@ namespace Fbt.Core
         public override float RangeHint => HitRadius;
         public override float RangeHintFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoWaveRange : HitRadius;
         public override float AreaHint => HitRadius;
+        public override float ConeAngleHintFor(Unit caster) => HitAngle;
         public override bool AimOnHudClick => true;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>

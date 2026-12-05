@@ -11,6 +11,7 @@ namespace Fbt.View
             economyCard = root.Q("economy-card");
             ChamferFrame.Attach(economyCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
             itemDragGhost = root.Q("item-drag-ghost");
+            InitItemContextMenu(root);
 
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
@@ -32,6 +33,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = !shopOpen;
                     if (shopOpen) grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                 };
             }
@@ -43,6 +45,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     grailOpen = !grailOpen;
                     if (grailOpen) shopOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                 };
             }
@@ -54,6 +57,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = false;
                     grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                     this.toggleTalentTree?.Invoke();
                 };
@@ -67,6 +71,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = false;
                     grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                     this.toggleBlackMarket?.Invoke();
                 };
@@ -218,13 +223,7 @@ namespace Fbt.View
                 if (e.button == 0)
                 {
                     e.StopPropagation();
-                    if (selectedSwapSlot >= 0)
-                    {
-                        int from = selectedSwapSlot;
-                        selectedSwapSlot = -1;
-                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
-                        return;
-                    }
+                    CloseItemContextMenu();
                     if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
                         dragItemSlot = slotIndex;
@@ -244,7 +243,7 @@ namespace Fbt.View
                     CancelItemDrag(slotRoot, e.pointerId);
                     if (e.shiftKey && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
-                        selectedSwapSlot = -1;
+                        CloseItemContextMenu();
                         if (world != null && world.GetSellRefund(economyHero, slotIndex) > 0)
                         {
                             GameAudioManager.PlayUiClick();
@@ -258,17 +257,7 @@ namespace Fbt.View
                         }
                         return;
                     }
-                    if (selectedSwapSlot < 0)
-                    {
-                        if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
-                            selectedSwapSlot = slotIndex;
-                    }
-                    else
-                    {
-                        int from = selectedSwapSlot;
-                        selectedSwapSlot = -1;
-                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
-                    }
+                    ToggleItemContextMenu(slotIndex, slotRoot);
                 }
             });
 
@@ -405,7 +394,7 @@ namespace Fbt.View
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
                 shopOpen = false;
                 grailOpen = false;
-                selectedSwapSlot = -1;
+                CloseItemContextMenu();
                 ClearItemDragVisuals();
                 return;
             }
@@ -417,7 +406,7 @@ namespace Fbt.View
             {
                 shopOpen = false;
                 grailOpen = false;
-                selectedSwapSlot = -1;
+                CloseItemContextMenu();
                 ClearItemDragVisuals();
                 if (goldLabel != null) goldLabel.style.display = DisplayStyle.None;
                 if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.None;
@@ -510,8 +499,10 @@ namespace Fbt.View
                 view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 view.Root.EnableInClassList("cooling", cdRem > 0f);
                 view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput != null && playerInput.ArmedItemSlot == i);
-                view.Root.EnableInClassList("swap-selected", !readOnly && selectedSwapSlot == i);
+                view.Root.EnableInClassList("menu-open", !readOnly && contextMenuSlot == i);
             }
+
+            UpdateItemContextMenu(world, hero, readOnly);
 
             if (readOnly) return;
 

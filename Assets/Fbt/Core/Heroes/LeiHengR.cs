@@ -28,6 +28,9 @@ namespace Fbt.Core
         public float SavageBonusMultiplier { get; private set; } = 1.00f;
         public float SlowPercent { get; private set; } = 35f;
         public float SlowDuration { get; private set; } = 2.0f;
+        public float SlamStunDuration { get; private set; } = 0.30f;
+        public float SlamKnockupDuration { get; private set; } = 0.30f;
+        public float SlamKnockupHeight { get; private set; } = 155f;
         public int BurnStacks { get; private set; } = 2;
         public int SavageBurnStacks { get; private set; } = 6;
         public int TremorStacks { get; private set; } = 1;
@@ -64,6 +67,9 @@ namespace Fbt.Core
                 SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 1.00f),
                 SlowPercent = Kv1.Float(v, "slow_percent", 35f),
                 SlowDuration = Kv1.Float(v, "slow_duration", 2.0f),
+                SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.30f)),
+                SlamKnockupDuration = Math.Max(0f, Kv1.Float(v, "slam_knockup_duration", 0.30f)),
+                SlamKnockupHeight = Math.Max(0f, Kv1.Float(v, "slam_knockup_height", 155f)),
                 BurnStacks = Math.Max(0, (int)Kv1.Float(v, "burn_stacks", 2f)),
                 SavageBurnStacks = Math.Max(0, (int)Kv1.Float(v, "savage_burn_stacks", 6f)),
                 TremorStacks = Math.Max(0, (int)Kv1.Float(v, "tremor_stacks", 1f)),
@@ -75,8 +81,45 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => LeapRange;
         public override float AreaHint => SlamRadius;
+        public override float OuterAreaHintFor(Unit caster) =>
+            (LeiHengD.Of(caster)?.Ammo ?? 0) > 0 && BlastOuterRadius > SlamRadius ? BlastOuterRadius : 0f;
+        public override Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point) =>
+            ComputeLandingPosition(sim, caster, point);
         public override bool AimOnHudClick => true;
         internal override bool AffectsUnitHeight => true;
+
+        public Vector2 ComputeRawDestination(Unit caster, Vector2 aimPoint)
+        {
+            if (caster == null) return aimPoint;
+            var dir = Simulation.SafeDirection(caster.Position, aimPoint, caster.Facing, out double rawDist);
+            float minDist = Math.Max(1f, MinLeapRange);
+            float maxDist = Math.Max(minDist, LeapRange);
+            float clampedDist = Math.Clamp((float)rawDist, minDist, maxDist);
+            return caster.Position + dir * clampedDist;
+        }
+
+        public Vector2 ComputeLandingPosition(Simulation sim, Unit caster, Vector2 aimPoint)
+        {
+            var dest = ComputeRawDestination(caster, aimPoint);
+            if (sim?.Nav != null && sim.Nav.IsLoaded && caster != null)
+            {
+                sim.Nav.ResolveZoneAndComponent(caster.Position, out byte startZone, out ushort startComp);
+                return sim.SettleOnNav(dest, startZone, startComp);
+            }
+            return dest;
+        }
+
+        public Vector2 ComputeActiveLandingPosition(Simulation sim, Unit caster)
+        {
+            if (caster == null) return default;
+            if (Leaping && caster.Dash is DashState dash)
+            {
+                if (sim?.Nav != null && sim.Nav.IsLoaded)
+                    return sim.SettleOnNav(dash.Destination, dash.StartZone, dash.StartComponent);
+                return dash.Destination;
+            }
+            return ComputeLandingPosition(sim, caster, caster.CastTarget.Point);
+        }
 
         public float EffectiveBaseDamageMultiplier(Unit caster) =>
             DamageMultiplier + (LeiHengTalents.HasLeiHengRed(caster) ? LeiHengTalents.Red1TanglecleaverBaseBonus : 0f);
@@ -106,13 +149,10 @@ namespace Fbt.Core
         {
             if (!caster.IsAlive || caster.IsComboAnchored) return;
 
-            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out double rawDist);
+            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
 
-            float minDist = Math.Max(1f, MinLeapRange);
-            float maxDist = Math.Max(minDist, LeapRange);
-            float clampedDist = Math.Clamp((float)rawDist, minDist, maxDist);
-            var dest = caster.Position + dir * clampedDist;
+            var dest = ComputeRawDestination(caster, target.Point);
             float dist = Vector2.Distance(caster.Position, dest);
 
             var d = LeiHengD.Of(caster);
@@ -227,6 +267,7 @@ namespace Fbt.Core
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                         continue;
 
+                    float preHitHp = enemy.Health;
                     float dealt = sim.ApplyMagicalDamage(caster, enemy, innerRawDmg);
                     if (sim.WasHitCountered(caster, enemy, dealt)) continue;
                     if (enemy.IsAlive)
@@ -235,6 +276,10 @@ namespace Fbt.Core
                         if (burnStacks > 0)
                             d?.ApplyBurn(sim, caster, enemy, burnStacks);
                         ApplyBlastSlow(sim, caster, enemy);
+                        if (SlamStunDuration > 0f)
+                            sim.ApplyModifier<StunModifier>(enemy, caster, SlamStunDuration);
+                        if (SlamKnockupHeight > 0f && SlamKnockupDuration > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
+                            sim.ApplyKnockback(enemy, caster, travel, 0f, SlamKnockupDuration, height: SlamKnockupHeight, source: this);
                         d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
                     }
                 }

@@ -35,7 +35,7 @@ namespace Fbt.Core
         public bool HasTeamSight(Vector2 point, int viewerTeam)
         {
             if (Nav == null || !Nav.IsLoaded) return true;
-            if (Rounds.Enabled && Rounds.HasCaptureZone
+            if (Rounds.IsCaptureZoneActive
                 && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
                 return true;
             if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)
@@ -128,7 +128,7 @@ namespace Fbt.Core
             if (slot >= 0 && slot < hero.inventory.Length && hero.inventory[slot].Id == id)
             {
                 hero.inventory[slot].CooldownRemaining = cd;
-                hero.inventory[slot].RefundRemaining = 0f;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
             }
 
             if (cd <= 0f) return;
@@ -152,7 +152,7 @@ namespace Fbt.Core
             else
             {
                 hero.inventory[slot].Charges = (ushort)charges;
-                hero.inventory[slot].RefundRemaining = 0f;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
                 StartItemCooldown(hero, slot, id, cd);
             }
         }

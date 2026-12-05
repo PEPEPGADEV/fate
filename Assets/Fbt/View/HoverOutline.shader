@@ -538,8 +538,9 @@ Shader "Fbt/HoverOutline"
 
             TEXTURE2D(_GroundDecalTex);
             SAMPLER(sampler_GroundDecalTex);
-            float4 _GroundDecalCenter; // xyz = world center, w = diameter (m)
+            float4 _GroundDecalCenter; // xyz = world center, w = width / diameter (m)
             float4 _GroundDecalAxes;   // xy = rightXZ (cos, -sin), z = box height (m), w = additive (0 or 1)
+            float _GroundDecalLength;  // box length along forward axis (m)
             half4 _GroundDecalTint;    // hdr rgb + alpha
 
             // Unit cube [-0.5, 0.5]^3 wound CW-outward in Unity left-handed space so Cull Front draws back faces.
@@ -585,11 +586,12 @@ Shader "Fbt/HoverOutline"
                 float3 lp = GROUND_DECAL_VERTS[GROUND_DECAL_INDICES[input.vertexID]];
                 float3 right = float3(_GroundDecalAxes.x, 0.0, _GroundDecalAxes.y);
                 float3 forward = float3(-_GroundDecalAxes.y, 0.0, _GroundDecalAxes.x);
-                float diam = _GroundDecalCenter.w;
+                float width = _GroundDecalCenter.w;
+                float length = max(1e-4, _GroundDecalLength);
                 float3 posWS = _GroundDecalCenter.xyz
-                    + right * (lp.x * diam)
+                    + right * (lp.x * width)
                     + float3(0.0, lp.y * _GroundDecalAxes.z, 0.0)
-                    + forward * (lp.z * diam);
+                    + forward * (lp.z * length);
                 output.positionCS = TransformWorldToHClip(posWS);
                 return output;
             }
@@ -616,13 +618,14 @@ Shader "Fbt/HoverOutline"
                 if (!TryReconstructGroundPos(screenUV, posWS)) discard;
 
                 float3 d = posWS - _GroundDecalCenter.xyz;
-                float invDiam = rcp(max(1e-4, _GroundDecalCenter.w));
+                float invWidth = rcp(max(1e-4, _GroundDecalCenter.w));
+                float invLength = rcp(max(1e-4, _GroundDecalLength));
                 float invHeight = rcp(max(1e-4, _GroundDecalAxes.z));
                 float3 right = float3(_GroundDecalAxes.x, 0.0, _GroundDecalAxes.y);
                 float3 forward = float3(-_GroundDecalAxes.y, 0.0, _GroundDecalAxes.x);
 
-                float lx = dot(d, right) * invDiam;
-                float lz = dot(d, forward) * invDiam;
+                float lx = dot(d, right) * invWidth;
+                float lz = dot(d, forward) * invLength;
                 float ly = d.y * invHeight;
                 clip(0.5 - max(max(abs(lx), abs(lz)), abs(ly)));
 
@@ -647,8 +650,8 @@ Shader "Fbt/HoverOutline"
                 if (fade <= 0.002) discard;
 
                 float2 uv = float2(lx + 0.5, lz + 0.5);
-                float2 dUVdx = float2(dot(dx, right), dot(dx, forward)) * invDiam;
-                float2 dUVdy = float2(dot(dy, right), dot(dy, forward)) * invDiam;
+                float2 dUVdx = float2(dot(dx, right) * invWidth, dot(dx, forward) * invLength);
+                float2 dUVdy = float2(dot(dy, right) * invWidth, dot(dy, forward) * invLength);
                 half4 tex = SAMPLE_TEXTURE2D_GRAD(_GroundDecalTex, sampler_GroundDecalTex, uv, dUVdx, dUVdy);
                 half4 col = tex * _GroundDecalTint;
                 half alpha = saturate(col.a * (half)fade);

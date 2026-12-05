@@ -109,7 +109,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaComboStage.None, combo.Stage);
             Assert.IsFalse(combo.Active);
             Assert.IsFalse(v.RevealsOwnerToEnemies);
-            Assert.Greater(combo.CooldownRemaining, 100f);
+            Assert.AreEqual(240f, combo.Cooldown, 1e-4f);
+            Assert.Greater(combo.CooldownRemaining, 235f);
         }
 
         [Test]

@@ -33,6 +33,7 @@ namespace Fbt.View
         {
             public Vector3 Center;
             public float Diameter;
+            public float Length;
             public float Height;
             public float YawDeg;
             public Texture Texture;
@@ -63,6 +64,7 @@ namespace Fbt.View
         static readonly int IdGroundDecalTex = Shader.PropertyToID("_GroundDecalTex");
         static readonly int IdGroundDecalCenter = Shader.PropertyToID("_GroundDecalCenter");
         static readonly int IdGroundDecalAxes = Shader.PropertyToID("_GroundDecalAxes");
+        static readonly int IdGroundDecalLength = Shader.PropertyToID("_GroundDecalLength");
         static readonly int IdGroundDecalTint = Shader.PropertyToID("_GroundDecalTint");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
@@ -350,9 +352,11 @@ namespace Fbt.View
                     var block = decalBlocks[decalCount];
                     block.Clear();
                     float yawRad = e.YawDeg * Mathf.Deg2Rad;
+                    float length = e.Length > 0.01f ? e.Length : e.Diameter;
                     block.SetTexture(IdGroundDecalTex, e.Texture);
                     block.SetVector(IdGroundDecalCenter, new Vector4(e.Center.x, e.Center.y, e.Center.z, e.Diameter));
                     block.SetVector(IdGroundDecalAxes, new Vector4(Mathf.Cos(yawRad), -Mathf.Sin(yawRad), e.Height, e.Additive ? 1f : 0f));
+                    block.SetFloat(IdGroundDecalLength, length);
                     block.SetColor(IdGroundDecalTint, e.Tint);
                     decalCount++;
                 }

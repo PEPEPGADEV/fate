@@ -49,8 +49,8 @@ namespace Fbt.Core
         public float PassDuration { get; private set; } = 0.56f;
         public float PassPause { get; private set; } = 0.36f;
         public float PassOvershoot { get; private set; } = 540f;
-        public float ComboAoeRadius { get; private set; } = 400f;
-        public float FinisherAoeRadius { get; private set; } = 440f;
+        public float ComboLineHalfWidth { get; private set; } = 150f;
+        public float FinisherAoeRadius { get; private set; } = 280f;
         public float PassDamageMultiplier { get; private set; } = 1.10f;
         public float ReIgniteDuration { get; private set; } = 1.20f;
         public float BlitzDuration { get; private set; } = 0.34f;
@@ -59,7 +59,8 @@ namespace Fbt.Core
         public float FinisherHoldDuration { get; private set; } = 1.15f;
         public float FinisherKnockbackDistance { get; private set; } = 520f;
         public float FinisherKnockbackDuration { get; private set; } = 0.42f;
-        public float FinisherKnockbackHeight { get; private set; } = 145f;
+        public float FinisherKnockbackHeight { get; private set; } = 200f;
+        public float FinisherStunDuration { get; private set; } = 0.30f;
         public int PassBurnStacks { get; private set; } = 2;
         public int PassTremorStacks { get; private set; } = 1;
         public int FinisherBurnStacks { get; private set; } = 4;
@@ -96,7 +97,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.72f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 110.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 350.0f),
                 RushDistance = Kv1.Float(v, "rush_distance", 1400f),
                 RushSpeed = Kv1.Float(v, "rush_speed", 4200f),
                 HitRadius = Kv1.Float(v, "hit_radius", 125f),
@@ -105,8 +106,8 @@ namespace Fbt.Core
                 PassDuration = Kv1.Float(v, "pass_duration", 0.56f),
                 PassPause = Kv1.Float(v, "pass_pause", 0.36f),
                 PassOvershoot = Kv1.Float(v, "pass_overshoot", 540f),
-                ComboAoeRadius = Kv1.Float(v, "combo_aoe_radius", 400f),
-                FinisherAoeRadius = Kv1.Float(v, "finisher_aoe_radius", 440f),
+                ComboLineHalfWidth = Kv1.Float(v, "combo_line_half_width", Kv1.Float(v, "combo_aoe_radius", 150f)),
+                FinisherAoeRadius = Kv1.Float(v, "finisher_aoe_radius", 280f),
                 PassDamageMultiplier = Kv1.Float(v, "pass_damage_multiplier", 1.10f),
                 ReIgniteDuration = Kv1.Float(v, "reignite_duration", 1.20f),
                 BlitzDuration = Kv1.Float(v, "blitz_duration", 0.34f),
@@ -115,7 +116,8 @@ namespace Fbt.Core
                 FinisherHoldDuration = Kv1.Float(v, "finisher_hold_duration", 1.15f),
                 FinisherKnockbackDistance = Kv1.Float(v, "finisher_knockback_distance", 520f),
                 FinisherKnockbackDuration = Kv1.Float(v, "finisher_knockback_duration", 0.42f),
-                FinisherKnockbackHeight = Kv1.Float(v, "finisher_knockback_height", 145f),
+                FinisherKnockbackHeight = Kv1.Float(v, "finisher_knockback_height", 200f),
+                FinisherStunDuration = Math.Max(0f, Kv1.Float(v, "finisher_stun_duration", 0.30f)),
                 PassBurnStacks = Math.Max(0, (int)Kv1.Float(v, "pass_burn_stacks", 2f)),
                 PassTremorStacks = Math.Max(0, (int)Kv1.Float(v, "pass_tremor_stacks", 1f)),
                 FinisherBurnStacks = Math.Max(0, (int)Kv1.Float(v, "finisher_burn_stacks", 4f)),
@@ -283,12 +285,13 @@ namespace Fbt.Core
             PassIndex = 0;
             PassHitApplied = false;
 
+            var impactPos = caster.Position;
             if (caster.Dash != null) sim.EndDash(caster, DashEnd.Hit);
             caster.MoveTarget = null;
             caster.Knockback = null;
             ApplyComboHold(sim, caster, target);
             ApplyPreyToVictim(sim, caster, target);
-            CaptureNearbyEnemies(sim, caster);
+            CaptureEnemiesOnLine(sim, caster, impactPos, VictimAnchor);
             // Position cleanly in front of victim along -RushDirection for Coin 1's iconic 1H overhead Mang raise!
             caster.Position = ClampOnRay(sim, VictimAnchor, -RushDirection, 280f, OriginZone);
             Simulation.Face(caster, Simulation.SafeDirection(caster.Position, VictimAnchor, RushDirection, out _), instant: true);
@@ -344,7 +347,6 @@ namespace Fbt.Core
                     VictimId = victim.Id;
                 }
                 VictimAnchor = victim.Position;
-                CaptureNearbyEnemies(sim, caster);
                 KeepAllVictimsHeld(sim, caster);
             }
 
@@ -356,7 +358,10 @@ namespace Fbt.Core
                 var axis = Simulation.SafeForwardOr(RushDirection, Vector2.UnitX);
                 float dashEnd = PassIndex < CoinDashEndProgress.Length ? CoinDashEndProgress[PassIndex] : 0.33f;
                 float moveU = progress < dashEnd ? SmoothStep01(progress / dashEnd) : 1f;
+                var prevPos = caster.Position;
                 caster.Position = Vector2.Lerp(StageStartPos, StageEndPos, moveU);
+                if (Vector2.DistanceSquared(prevPos, caster.Position) > 1e-4f)
+                    CaptureEnemiesOnLine(sim, caster, prevPos, caster.Position);
                 var moveFace = (PassIndex == 2 || PassIndex == 4) ? -axis : axis;
                 Simulation.Face(caster, Simulation.SafeDirection(StageStartPos, StageEndPos, moveFace, out _), instant: true);
 
@@ -430,41 +435,68 @@ namespace Fbt.Core
             EnterStage(LeiHengComboStage.FlurryPause, dur);
         }
 
-        void LaunchFlurryPass(Simulation sim, Unit caster)
+        void ComputePassGeometry(Simulation sim, int passIndex, out Vector2 endPos, out Vector2 faceDir)
         {
             var axis = Simulation.SafeForwardOr(RushDirection, Vector2.UnitX);
             float farDist = Math.Max(340f, PassOvershoot);
-            StageStartPos = caster.Position;
-            Vector2 faceDir;
-            switch (PassIndex)
+            switch (passIndex)
             {
                 case 0: // Coin 1: Grounded downward chop stepping close in front of victim (-axis * 125)
-                    StageEndPos = ClampOnRay(sim, VictimAnchor, -axis, 125f, OriginZone);
+                    endPos = ClampOnRay(sim, VictimAnchor, -axis, 125f, OriginZone);
                     faceDir = axis;
                     break;
                 case 1: // Coin 2: Explosive pass-through dash Close Left -> Far Right (+axis * 540)
-                    StageEndPos = ClampOnRay(sim, VictimAnchor, axis, farDist, OriginZone);
+                    endPos = ClampOnRay(sim, VictimAnchor, axis, farDist, OriginZone);
                     faceDir = axis;
                     break;
                 case 2: // Coin 3: Colossal crescent pass-through Far Right -> Far Left (-axis * 480)
-                    StageEndPos = ClampOnRay(sim, VictimAnchor, -axis, Math.Max(320f, farDist - 60f), OriginZone);
+                    endPos = ClampOnRay(sim, VictimAnchor, -axis, Math.Max(320f, farDist - 60f), OriginZone);
                     faceDir = -axis;
                     break;
                 case 3: // Coin 4: Low rising jet-slash pass-through Far Left -> Far Right (+axis * 540)
-                    StageEndPos = ClampOnRay(sim, VictimAnchor, axis, farDist, OriginZone);
+                    endPos = ClampOnRay(sim, VictimAnchor, axis, farDist, OriginZone);
                     faceDir = axis;
                     break;
-                default: // Coin 5: Stepping slash -> frozen horizontal point -> crescent blast pass-through far away to ReIgnite (-axis * 740)
+                default: // Coin 5: Stepping slash -> crescent blast pass-through far away to ReIgnite (-axis * 820)
                 {
                     var farNeg = ClampOnRay(sim, VictimAnchor, -axis, ReIgniteStandOff, OriginZone);
                     var farPos = ClampOnRay(sim, VictimAnchor, axis, ReIgniteStandOff, OriginZone);
                     float dNeg = Vector2.Distance(farNeg, VictimAnchor);
                     float dPos = Vector2.Distance(farPos, VictimAnchor);
-                    StageEndPos = (dNeg >= 420f || dNeg >= dPos - 120f) ? farNeg : farPos;
+                    endPos = (dNeg >= 420f || dNeg >= dPos - 120f) ? farNeg : farPos;
                     faceDir = -axis;
                     break;
                 }
             }
+        }
+
+        public bool TryGetActivePassLine(Simulation sim, Unit caster, out Vector2 start, out Vector2 end)
+        {
+            if (caster == null || (Stage != LeiHengComboStage.FlurryPass && Stage != LeiHengComboStage.FlurryPause))
+            {
+                start = end = default;
+                return false;
+            }
+            var axis = Simulation.SafeForwardOr(RushDirection, Vector2.UnitX);
+            start = Stage == LeiHengComboStage.FlurryPass ? StageStartPos : caster.Position;
+            if (PassIndex == 0)
+            {
+                // Coin 1 steps forward and cleaves downward straight across VictimAnchor.
+                end = ClampOnRay(sim, VictimAnchor, axis, 125f, OriginZone);
+                return true;
+            }
+            if (Stage == LeiHengComboStage.FlurryPass)
+                end = StageEndPos;
+            else
+                ComputePassGeometry(sim, PassIndex, out end, out _);
+            return true;
+        }
+
+        void LaunchFlurryPass(Simulation sim, Unit caster)
+        {
+            StageStartPos = caster.Position;
+            ComputePassGeometry(sim, PassIndex, out var endPos, out var faceDir);
+            StageEndPos = endPos;
             PassHitApplied = false;
             Simulation.Face(caster, faceDir, instant: true);
             float dur = PassIndex < CoinPassDurations.Length ? CoinPassDurations[PassIndex] : PassDuration;
@@ -534,10 +566,10 @@ namespace Fbt.Core
             return IsVictimAliveForCombo(primary) || FindLivingHeldVictim(sim, caster) != null;
         }
 
-        void CaptureNearbyEnemies(Simulation sim, Unit caster)
+        void CaptureEnemiesOnLine(Simulation sim, Unit caster, Vector2 segA, Vector2 segB)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
-            float r2 = ComboAoeRadius * ComboAoeRadius;
+            float halfW = Math.Max(1f, ComboLineHalfWidth);
             int abIdx = caster.abilities.IndexOf(this);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
@@ -545,7 +577,7 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u == caster || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Master)) continue;
                 if (!IsVictimAliveForCombo(u) || !sim.CanHitEnemy(caster, u) || u.IsProtected || HasComboHoldFrom(u, caster)) continue;
-                if (Vector2.DistanceSquared(u.Position, VictimAnchor) > r2) continue;
+                if (Simulation.DistanceToSegment(u.Position, segA, segB) > halfW) continue;
                 ApplyComboHold(sim, caster, u);
                 sim.EmitEvent(caster.Id, SimEventKind.DashHit, abIdx, position: u.Position, secondaryId: u.Id);
             }
@@ -568,21 +600,23 @@ namespace Fbt.Core
             PassHitApplied = true;
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
                 position: VictimAnchor, secondaryId: CuePassBase - PassIndex);
-            CaptureNearbyEnemies(sim, caster);
+            if (!TryGetActivePassLine(sim, caster, out var segA, out var segB))
+                segA = segB = VictimAnchor;
+            CaptureEnemiesOnLine(sim, caster, segA, segB);
 
             var d = LeiHengD.Of(caster);
             if (d != null && d.ConsumeOneRound(sim, caster, deferOverheat: true) != LeiHengAmmoKind.None
                 && LeiHengTalents.HasTiantuiStar(caster))
                 DeferredOverheatRounds = Math.Min(30, DeferredOverheatRounds + 1);
             float raw = LeiHengD.AttackPower(caster) * PassDamageMultiplier;
-            float r2 = ComboAoeRadius * ComboAoeRadius;
+            float halfW = Math.Max(1f, ComboLineHalfWidth);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u == caster || !IsVictimAliveForCombo(u)) continue;
                 bool pinned = u.Id == VictimId || HasComboHoldFrom(u, caster);
-                if (!pinned && (!sim.CanHitEnemy(caster, u) || u.IsProtected || Vector2.DistanceSquared(u.Position, VictimAnchor) > r2))
+                if (!pinned && (!sim.CanHitEnemy(caster, u) || u.IsProtected || Simulation.DistanceToSegment(u.Position, segA, segB) > halfW))
                     continue;
                 bool nonLethal = u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master;
                 ApplyComboDamage(sim, caster, u, raw, lethal: !nonLethal);
@@ -640,6 +674,8 @@ namespace Fbt.Core
                     if (FinisherTremorStacks > 0)
                         d?.AddTremor(sim, caster, t, FinisherTremorStacks);
                     d?.ApplyBurn(sim, caster, t, FinisherBurnStacks);
+                    if (!blockedByProtection && FinisherStunDuration > 0f)
+                        sim.ApplyModifier<StunModifier>(t, caster, FinisherStunDuration);
                     d?.TriggerTremorBurst(sim, caster, t, isScorch: true);
                 }
                 bool targetLethal = sim.IsAuthority
@@ -651,7 +687,7 @@ namespace Fbt.Core
                     if (t.Kind == UnitKind.Hero || t.Kind == UnitKind.Master)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: t.Position, secondaryId: t.Id);
                 }
-                else if (sim.IsAuthority && IsVictimAliveForCombo(t) && !blockedByProtection && FinisherKnockbackDistance > 1f)
+                else if (sim.IsAuthority && IsVictimAliveForCombo(t) && !blockedByProtection && (FinisherKnockbackDistance > 1f || FinisherKnockbackHeight > 1f))
                 {
                     var pushDir = Simulation.SafeDirection(caster.Position, t.Position, caster.Facing, out _);
                     sim.ApplyKnockback(t, caster, pushDir, FinisherKnockbackDistance, FinisherKnockbackDuration,

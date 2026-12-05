@@ -501,6 +501,55 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void TanglecleaverR_AreaHintsAndLandingProjection_ClampRangeSettleNavAndReflectAmmo()
+        {
+            // 24x24 grid (cell=64 -> 1536x1536) with a solid building wall across x=[384..640], y=[192..1344]
+            const int w = 24, h = 24;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[(w * 2) * (h * 2)];
+            System.Array.Fill(flags, MapNavGrid.NavWalkable);
+            System.Array.Fill(zones, MapNavGrid.ZoneArena);
+            for (int row = 3; row <= 20; row++)
+                for (int col = 6; col <= 10; col++)
+                    flags[row * w + col] = MapNavGrid.NavSightBlocked;
+            var nav = MapNavGrid.Create(w, h, 64f, 0f, 0f, w * 2, h * 2, 32f, flags, zones, heights);
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var lh = SpawnLeiHeng(sim, 0, new Vector2(200f, 768f));
+            var d = LeiHengD.Of(lh);
+            var r = LeiHengR.Of(lh);
+
+            d.Ammo = 3;
+            Assert.AreEqual(r.BlastOuterRadius, r.OuterAreaHintFor(lh), 1e-3f, "Loaded cylinder must advertise outer blast radius.");
+            d.Ammo = 0;
+            Assert.AreEqual(0f, r.OuterAreaHintFor(lh), 1e-3f, "Empty cylinder must omit outer blast ring.");
+
+            var tooClose = r.ClampAreaCenter(sim, lh, lh.Position + new Vector2(0f, 40f));
+            Assert.AreEqual(r.MinLeapRange, Vector2.Distance(lh.Position, tooClose), 2f, "Aiming below MinLeapRange must clamp outward.");
+
+            var tooFar = r.ClampAreaCenter(sim, lh, lh.Position + new Vector2(0f, 2500f));
+            Assert.IsTrue(nav.IsTraversable(tooFar.X, tooFar.Y), "Clamped far aim must settle on traversable nav.");
+            Assert.LessOrEqual(Vector2.Distance(lh.Position, tooFar), r.LeapRange + 64f);
+
+            // Aiming straight into the solid building center x=512 must settle onto clear ground matching actual leap landing!
+            var intoWallAim = new Vector2(512f, 768f);
+            var projected = r.ClampAreaCenter(sim, lh, intoWallAim);
+            Assert.IsTrue(nav.IsTraversable(projected.X, projected.Y), "Projected landing into a building must settle onto traversable nav.");
+
+            int rIdx = IndexOf<LeiHengR>(lh);
+            sim.Apply(lh, Order.Cast(rIdx, intoWallAim));
+            StepSeconds(sim, 1.05f);
+            Assert.IsTrue(r.Leaping, "R must launch after castpoint.");
+            var activeProjected = r.ComputeActiveLandingPosition(sim, lh);
+            Assert.LessOrEqual(Vector2.Distance(projected, activeProjected), 1f, "Active leap landing must match cast preview.");
+
+            StepSeconds(sim, 0.5f);
+            Assert.IsFalse(r.Leaping);
+            Assert.LessOrEqual(Vector2.Distance(lh.Position, activeProjected), 2f, "Actual settled R landing must match projected indicator center.");
+        }
+
+        [Test]
         public void SavageTigerslayerCombo_Ignites1Mang_FloorsAt1HpDuringPasses_AndExecutesOn6thBlitz()
         {
             var sim = new Simulation();
@@ -513,6 +562,7 @@ namespace Fbt.Core.Tests
             d.LoadedKind = LeiHengAmmoKind.None;
 
             var combo = LeiHengCombo.Of(lh);
+            Assert.AreEqual(350f, combo.Cooldown, 1e-4f);
             int gIdx = IndexOf<LeiHengCombo>(lh);
             sim.Apply(lh, Order.Cast(gIdx, victim.Position));
 
@@ -571,6 +621,7 @@ namespace Fbt.Core.Tests
             victim.MaxHealth = victim.Health = 8000f;
 
             var combo = LeiHengCombo.Of(lh);
+            Assert.AreEqual(350f, combo.Cooldown, 1e-4f);
             int gIdx = IndexOf<LeiHengCombo>(lh);
             sim.Apply(lh, Order.Cast(gIdx, victim.Position));
 
@@ -597,27 +648,30 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void SavageTigerslayerCombo_CapturesNearbyAndMidComboEnemiesInAoe_AndResolvesFinisherOnAll()
+        public void SavageTigerslayerCombo_CapturesEnemiesAlongPassLine_SparesSideOffLine_AndGuaranteesFinisherOnHeld()
         {
             var sim = new Simulation();
             var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
-            var ally = SpawnLeiHeng(sim, 0, new Vector2(520f, 120f));
+            var ally = SpawnLeiHeng(sim, 0, new Vector2(620f, 0f)); // on the pass line, must be ignored
             var primary = SpawnLeiHeng(sim, 1, new Vector2(450f, 0f));
-            var nearbyTank = SpawnLeiHeng(sim, 1, new Vector2(580f, 160f)); // inside 400u AoE at capture
-            var lateRunner = SpawnLeiHeng(sim, 1, new Vector2(1050f, 0f)); // starts outside AoE, walks in mid-combo
-            var farEnemy = SpawnLeiHeng(sim, 1, new Vector2(1400f, 800f)); // stays outside AoE
+            var onLineTank = SpawnLeiHeng(sim, 1, new Vector2(830f, 40f)); // 380u behind primary along +X pass line (outside 280u crater, inside Coin 2's +540u dash line!)
+            var sideOffLine = SpawnLeiHeng(sim, 1, new Vector2(450f, 210f)); // 210u sideways off the 150u half-width line (must NOT be captured on Coins 1..5, though inside 280u Coin 6 crater)
+            var outsideAll = SpawnLeiHeng(sim, 1, new Vector2(450f, 305f)); // 305u sideways: outside both 150u line and 280u crater
+            var lateRunner = SpawnLeiHeng(sim, 1, new Vector2(700f, -380f)); // starts off-line, walks across the pass line mid-flurry
 
             primary.Health = 320f;
-            nearbyTank.MaxHealth = nearbyTank.Health = 8000f;
+            onLineTank.MaxHealth = onLineTank.Health = 8000f;
+            sideOffLine.MaxHealth = sideOffLine.Health = 8000f;
             lateRunner.Health = 320f;
             float allyStartHp = ally.Health;
-            float farStartHp = farEnemy.Health;
+            float outsideStartHp = outsideAll.Health;
 
             var combo = LeiHengCombo.Of(lh);
+            Assert.AreEqual(350f, combo.Cooldown, 1e-4f);
             int gIdx = IndexOf<LeiHengCombo>(lh);
             sim.Apply(lh, Order.Cast(gIdx, primary.Position));
 
-            // Wait until Rush hits primary -> both primary and nearbyTank must be held; lateRunner not yet
+            // Wait until Rush hits primary -> primary is held; sideOffLine (210u sideways) & onLineTank (380u ahead) not captured yet.
             bool capturedStart = false;
             for (int t = 0; t < 120; t++)
             {
@@ -626,19 +680,28 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(capturedStart, "Combo must enter FlurryPause after capturing primary.");
             Assert.IsTrue(LeiHengCombo.HasComboHoldFrom(primary, lh));
-            Assert.IsTrue(LeiHengCombo.HasComboHoldFrom(nearbyTank, lh), "Nearby enemy within ComboAoeRadius must be captured immediately.");
-            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(lateRunner, lh), "Distant enemy must not be captured initially.");
-            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(ally, lh), "Ally inside AoE must never be captured.");
+            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(sideOffLine, lh), "Enemy 210u sideways off the pass line must NOT be captured.");
+            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(outsideAll, lh), "Enemy 305u sideways must not be captured.");
+            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(ally, lh), "Ally on pass line must never be captured.");
 
-            // Walk lateRunner into the combo AoE during the flurry!
-            sim.Apply(lateRunner, Order.Move(primary.Position));
+            // Walk lateRunner across the pass line (at x=700, y=0) mid-combo!
+            sim.Apply(lateRunner, Order.Move(new Vector2(700f, 0f)));
+            bool onLineCaptured = false;
+            bool sideEverHeld = false;
             bool lateCaptured = false;
             bool reachedFinisher = false;
             int cueForPrimary = 0, cueForLate = 0;
-            Vector2 tankPosBeforeFinisher = nearbyTank.Position;
+            float sideHpBeforeFinisher = sideOffLine.Health;
+            Vector2 tankPosBeforeFinisher = onLineTank.Position;
             for (int t = 0; t < 720; t++)
             {
                 sim.Step();
+                if (!onLineCaptured && LeiHengCombo.HasComboHoldFrom(onLineTank, lh))
+                    onLineCaptured = true;
+                if (LeiHengCombo.HasComboHoldFrom(sideOffLine, lh))
+                    sideEverHeld = true;
+                if (combo.Stage == LeiHengComboStage.ReIgnite)
+                    sideHpBeforeFinisher = sideOffLine.Health;
                 if (!lateCaptured && LeiHengCombo.HasComboHoldFrom(lateRunner, lh))
                 {
                     lateCaptured = true;
@@ -660,21 +723,25 @@ namespace Fbt.Core.Tests
                 }
             }
 
-            Assert.IsTrue(lateCaptured, "Enemy walking near the combo mid-execution must get pulled into the AoE hold.");
+            Assert.IsTrue(onLineCaptured, "Enemy standing on Coin 2's dash line (+380u) must be captured by the pass.");
+            Assert.IsFalse(sideEverHeld, "Enemy standing 210u sideways off the dash line must never be captured by Coins 1..5.");
+            Assert.AreEqual(8000f, sideHpBeforeFinisher, 1e-3f, "Off-line enemy must take zero pass damage during Coins 1..5.");
+            Assert.Less(sideOffLine.Health, 8000f, "Off-line enemy inside 280u crater still takes Coin 6 crater slam.");
+            Assert.IsTrue(lateCaptured, "Enemy walking onto the pass line mid-flurry must get pulled into the hold.");
             Assert.IsTrue(reachedFinisher, "Combo must complete into FinisherHold.");
             Assert.IsFalse(primary.IsAlive, "Primary low-HP victim must die on Coin 6.");
-            Assert.IsFalse(lateRunner.IsAlive, "Late-captured low-HP enemy must also die on Coin 6.");
+            Assert.IsFalse(lateRunner.IsAlive, "Late-captured low-HP enemy along the line must receive guaranteed Coin 6 finisher and die.");
             Assert.GreaterOrEqual(cueForPrimary, 1, "Primary lethal kill must emit AbilityCue for 3D bisection.");
-            Assert.GreaterOrEqual(cueForLate, 1, "Secondary AoE lethal kill must also emit AbilityCue for 3D bisection.");
-            Assert.IsTrue(nearbyTank.IsAlive, "High-HP AoE enemy must survive Coin 6.");
-            Assert.Less(nearbyTank.Health, 8000f, "High-HP AoE enemy must take combo + finisher damage.");
-            Assert.IsNotNull(nearbyTank.Knockback, "Surviving AoE enemy must be knocked back on Coin 6.");
-            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(nearbyTank, lh), "Combo hold must clear from all AoE victims on finisher.");
-            Assert.AreEqual(allyStartHp, ally.Health, 1e-3f, "Ally inside AoE must take no damage.");
-            Assert.AreEqual(farStartHp, farEnemy.Health, 1e-3f, "Far enemy outside AoE must take no damage.");
+            Assert.GreaterOrEqual(cueForLate, 1, "Secondary line-captured lethal kill must also emit AbilityCue for 3D bisection.");
+            Assert.IsTrue(onLineTank.IsAlive, "High-HP on-line enemy must survive Coin 6.");
+            Assert.Less(onLineTank.Health, 8000f, "On-line enemy captured 380u away (outside 280u crater) must still take guaranteed Coin 6 finisher.");
+            Assert.IsNotNull(onLineTank.Knockback, "Surviving line-captured enemy must be knocked back & up on Coin 6.");
+            Assert.IsFalse(LeiHengCombo.HasComboHoldFrom(onLineTank, lh), "Combo hold must clear from all victims on finisher.");
+            Assert.AreEqual(allyStartHp, ally.Health, 1e-3f, "Ally on pass line must take no damage.");
+            Assert.AreEqual(outsideStartHp, outsideAll.Health, 1e-3f, "Enemy 305u sideways outside both line and crater must take no damage.");
 
             StepSeconds(sim, 0.55f);
-            Assert.GreaterOrEqual(Vector2.Distance(nearbyTank.Position, tankPosBeforeFinisher), 300f, "Surviving AoE victim must travel along finisher knockback.");
+            Assert.GreaterOrEqual(Vector2.Distance(onLineTank.Position, tankPosBeforeFinisher), 300f, "Surviving line-captured victim must travel along finisher knockback.");
         }
 
         [Test]
@@ -691,6 +758,7 @@ namespace Fbt.Core.Tests
             enemyMaster.Health = 350f;
 
             var combo = LeiHengCombo.Of(lh);
+            Assert.AreEqual(350f, combo.Cooldown, 1e-4f);
             int gIdx = IndexOf<LeiHengCombo>(lh);
             Assert.IsTrue(sim.Apply(lh, Order.Cast(gIdx, enemyMaster.Position)));
 
@@ -1258,11 +1326,21 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.BuyShopItem(lh, ItemId.PigBrick));
             Assert.AreEqual(goldBefore - discountedItemCost, lh.Gold);
 
-            // Immediate grace sell must refund discounted price only (no gold exploit!)
+            // Immediate grace sell must refund discounted price only (no gold exploit!), and post-grace sells for 50% of discounted price.
             int slot = lh.FindItemSlot(ItemId.PigBrick);
             Assert.AreEqual(discountedItemCost, sim.GetSellRefund(lh, slot));
             Assert.IsTrue(sim.SellItem(lh, slot));
             Assert.AreEqual(goldBefore, lh.Gold);
+
+            Assert.IsTrue(sim.BuyShopItem(lh, ItemId.TeterivBeer));
+            Assert.IsTrue(sim.BuyShopItem(lh, ItemId.TeterivBeer));
+            int beerSlot = lh.FindItemSlot(ItemId.TeterivBeer);
+            int discountedBeer = sim.GetBaseShopItemCost(lh, ItemId.TeterivBeer);
+            StepSeconds(sim, RoundState.SellGraceDuration + 0.5f);
+            Assert.AreEqual(discountedBeer / 2, sim.GetSellRefund(lh, beerSlot, wholeStack: false));
+            Assert.AreEqual((discountedBeer / 2) * 2, sim.GetSellRefund(lh, beerSlot, wholeStack: true));
+            Assert.IsTrue(sim.SellItem(lh, beerSlot, wholeStack: true));
+            lh.Gold = goldBefore;
 
             // Personal Relic gets 20% discount (10000 -> 8000)
             Assert.AreEqual(8000, sim.GetHeroRelicCost(lh));
@@ -2270,6 +2348,85 @@ namespace Fbt.Core.Tests
             Assert.Less(zenitsu.Health, zenHpBefore, "Capo IIII counter must deal damage through Zenitsu's IsDirectOnly dash.");
             Assert.IsNotNull(LeiHengBurnModifier.Of(zenitsu), "Capo IIII counter must apply Burn to IsDirectOnly Zenitsu.");
             Assert.GreaterOrEqual(TremorModifier.Of(zenitsu)?.Stacks ?? 0, 1, "Capo IIII counter must apply Tremor to IsDirectOnly Zenitsu.");
+        }
+
+        [Test]
+        public void SlashDashAndRecasts_ExposeCloseInnerRangeAndFrontalConeHints()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var q = LeiHengQ.Of(lh);
+            var w = LeiHengW.Of(lh);
+            var q2 = LeiHengQRecast.Of(lh);
+            var w2 = LeiHengWRecast.Of(lh);
+
+            Assert.AreEqual(q.CloseRange, q.InnerRangeHintFor(lh), 1e-3f, "Q must expose CloseRange as inner range hint.");
+            Assert.AreEqual(w.CloseRange, w.InnerRangeHintFor(lh), 1e-3f, "W must expose CloseRange as inner range hint.");
+            Assert.AreEqual(0f, q.ConeAngleHintFor(lh), 1e-3f);
+            Assert.AreEqual(q2.SlashAngle, q2.ConeAngleHintFor(lh), 1e-3f, "Q2 recast must aim as a frontal cone, not a cursor circle.");
+            Assert.AreEqual(q2.SlashRadius, q2.AreaHintFor(lh), 1e-3f);
+            Assert.AreEqual(w2.SlashAngle, w2.ConeAngleHintFor(lh), 1e-3f, "W2 recast must aim as a frontal cone, not a cursor circle.");
+            Assert.AreEqual(w2.SlashRadius, w2.AreaHintFor(lh), 1e-3f);
+        }
+
+        [Test]
+        public void TanglecleaverR_And_ComboFinisher_KnockUpAndStunIndependentlyOfTremor()
+        {
+            // 1. R inner slam with 0 pre-existing Tremor (burst alone is only 1 stack = 0.15 s) still knocks straight up and stuns >= 0.30 s.
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var enemy = SpawnLeiHeng(sim, 1, new Vector2(450f, 0f));
+            enemy.MaxHealth = enemy.Health = 5000f;
+            var r = LeiHengR.Of(lh);
+
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengR>(lh), enemy.Position)));
+            for (int t = 0; t < 150 && enemy.Knockback == null; t++) sim.Step();
+
+            Assert.IsNotNull(enemy.Knockback, "R inner slam must apply vertical knockup.");
+            Assert.GreaterOrEqual(enemy.Knockback.Height, 150f, "R inner slam knockup must lift target visibly upward.");
+            Assert.AreEqual(r.SlamKnockupDuration, enemy.Knockback.Duration, 1e-3f);
+            Assert.AreEqual(0f, Vector2.Distance(enemy.Knockback.Start, enemy.Knockback.End), 1e-2f, "R knockup should be vertical without pushing away.");
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.GreaterOrEqual(enemy.MaxStunRemaining, r.SlamStunDuration - 0.03f, "R slam stun must be >= 0.30 s regardless of 1-stack Tremor (0.15 s).");
+
+            // Larger Tremor Burst stun (e.g. 6 stacks -> 0.90 s) must still take precedence over the 0.30 s base slam stun.
+            r.CooldownRemaining = 0f;
+            lh.LockRemaining = 0f;
+            enemy.Knockback = null;
+            sim.Dispel(enemy, strong: true);
+            LeiHengD.Of(lh).AddTremor(sim, lh, enemy, 5); // +1 on slam = 6 stacks -> 0.90 s
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengR>(lh), enemy.Position)));
+            for (int t = 0; t < 150 && enemy.Knockback == null; t++) sim.Step();
+            Assert.GreaterOrEqual(enemy.MaxStunRemaining, 0.85f, "Longer Tremor Burst stun must not be truncated by 0.30 s slam stun.");
+
+            // 2. G Combo Coin 6 Finisher knocks up (Height >= 195 u) and stuns >= 0.30 s even for a fresh enemy entering only for Coin 6 (1 Tremor = 0.15 s).
+            var simG = new Simulation();
+            var lhG = SpawnLeiHeng(simG, 0, Vector2.Zero);
+            var primary = SpawnLeiHeng(simG, 1, new Vector2(450f, 0f));
+            var lateTank = SpawnLeiHeng(simG, 1, new Vector2(2000f, 0f));
+            primary.MaxHealth = primary.Health = 8000f;
+            lateTank.MaxHealth = lateTank.Health = 8000f;
+            var gc = LeiHengCombo.Of(lhG);
+            Assert.IsTrue(simG.Apply(lhG, Order.Cast(IndexOf<LeiHengCombo>(lhG), primary.Position)));
+
+            bool movedLate = false;
+            bool finished = false;
+            for (int t = 0; t < 700; t++)
+            {
+                simG.Step();
+                if (!movedLate && gc.Stage == LeiHengComboStage.AerialBlitz)
+                {
+                    movedLate = true;
+                    lateTank.Position = gc.VictimAnchor + new Vector2(0f, 180f); // inside 280u FinisherAoeRadius, 0 prior Tremor
+                }
+                if (gc.Stage == LeiHengComboStage.FinisherHold) { finished = true; break; }
+            }
+            Assert.IsTrue(finished);
+            Assert.IsNotNull(lateTank.Knockback, "Coin 6 finisher must knock surviving targets up and back.");
+            Assert.GreaterOrEqual(lateTank.Knockback.Height, 195f, "Coin 6 finisher must lift surviving targets visibly upward.");
+            Assert.IsTrue(lateTank.IsStunned);
+            Assert.GreaterOrEqual(lateTank.MaxStunRemaining, gc.FinisherStunDuration - 0.03f,
+                "Coin 6 finisher must apply >= 0.30 s stun even when enemy only had 1 Tremor stack (0.15 s).");
         }
     }
 }

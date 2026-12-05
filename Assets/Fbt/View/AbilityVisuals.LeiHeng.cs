@@ -258,7 +258,7 @@ namespace Fbt.View
 
             return $"Подготовка {r.CastTime:0.##} с и прыжковый удар LVL {r.EffectiveCombatLevel(u)} на расстояние до {r.LeapRange:0} (скорость {r.LeapSpeed:0}) через здания и препятствия. " +
                    ammoClause +
-                   $"при приземлении в радиусе {r.SlamRadius:0} наносит {baseMult:0.##}×{LhDmg(u, baseMult)} — урон растёт от бонусной скорости рывка (+{dmgPer10Pct:0.#}% за каждые +10%, до +{maxSpeedDmgPct:0}%), вешает +{tremor} Тремор, замедляет на {r.SlowPercent:0}% на {r.SlowDuration:0.0#} с и детонирует Tremor Burst. " +
+                   $"при приземлении в радиусе {r.SlamRadius:0} наносит {baseMult:0.##}×{LhDmg(u, baseMult)} — урон растёт от бонусной скорости рывка (+{dmgPer10Pct:0.#}% за каждые +10%, до +{maxSpeedDmgPct:0}%), подбрасывает вверх и оглушает на {r.SlamStunDuration:0.##} с (независимо от Тремора), вешает +{tremor} Тремор, замедляет на {r.SlowPercent:0}% на {r.SlowDuration:0.0#} с и детонирует Tremor Burst. " +
                    $"При трате патронов внешняя взрывная волна ({r.SlamRadius:0}–{r.BlastOuterRadius:0} u) наносит 50% урона, вешает +{tremor} Тремор, Burn и замедление (без Tremor Burst).";
         }
 
@@ -353,10 +353,9 @@ namespace Fbt.View
             int finTremor = LhTremor(u, g.FinisherTremorStacks);
             float scorchPerBurn = Core.LeiHengD.Of(u)?.ScorchDamagePerBurn ?? 20f;
             return $"Требует реликвию Tributary Cigars (1× за раунд). Зажигает 1 кольцо Манг (望) на клинке ({g.CastTime:0.##} с), заряжает полный барабан Savage Tigermark и совершает рывок LVL {g.EffectiveCombatLevel(u)} на {g.RushDistance:0}. " +
-                   $"При попадании по герою или активному Мастеру захватывает его и всех врагов в радиусе {g.ComboAoeRadius:0} (включая подошедших в любой момент комбо), накладывает Prey (+1 LVL, 6.5 с), " +
-                   $"проводит {g.PassCount} стремительных багровых разрезов по {g.PassDamageMultiplier:0.##}×{LhDmg(u, g.PassDamageMultiplier)} (+{g.PassBurnStacks} Burn и +{passTremor} Тремор за проход; оставляет цели на ≥1 HP), " +
-                   $"входит в повторную стойку зажигания ({g.ReIgniteDuration:0.##} с) и обрушивает 6-й воздушный удар в радиусе {g.FinisherAoeRadius:0} на {g.FinisherDamageMultiplier:0.##}×{LhDmg(u, g.FinisherDamageMultiplier)} " +
-                   $"(+{g.FinisherBurnStacks} Burn, +{finTremor} Тремор) с детонацией Tremor - Scorch ({scorchPerBurn:0} маг. урона за стак Burn); выжившие цели отбрасываются на {g.FinisherKnockbackDistance:0} u.";
+                   $"При попадании по герою или активному Мастеру захватывает цель (Prey +1 LVL, 6.5 с) и проводит {g.PassCount} стремительных линейных проходов через неё (ширина линии {g.ComboLineHalfWidth * 2f:0} u) по {g.PassDamageMultiplier:0.##}×{LhDmg(u, g.PassDamageMultiplier)} (+{g.PassBurnStacks} Burn и +{passTremor} Тремор за проход; оставляет цели на ≥1 HP), затягивая всех врагов на линии пролёта, " +
+                   $"входит в повторную стойку зажигания ({g.ReIgniteDuration:0.##} с) и обрушивает 6-й воздушный удар по всем захваченным целям и врагам в кратере радиуса {g.FinisherAoeRadius:0} на {g.FinisherDamageMultiplier:0.##}×{LhDmg(u, g.FinisherDamageMultiplier)} " +
+                   $"(+{g.FinisherBurnStacks} Burn, +{finTremor} Тремор) с детонацией Tremor - Scorch ({scorchPerBurn:0} маг. урона за стак Burn); выжившие цели подбрасываются вверх, оглушаются на {g.FinisherStunDuration:0.##} с (независимо от Тремора) и отбрасываются на {g.FinisherKnockbackDistance:0} u.";
         }
     }
 }

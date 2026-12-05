@@ -192,7 +192,7 @@ namespace Fbt.Core
             throwHitDealt = false;
         }
 
-        internal bool TryGetAnchorPosition(Simulation sim, out Vector2 position, out Unit victim)
+        public bool TryGetAnchorPosition(Simulation sim, out Vector2 position, out Unit victim)
         {
             if (State == VespaHarpoonState.Impaled)
             {

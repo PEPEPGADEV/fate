@@ -13,7 +13,7 @@ namespace Fbt.View
         {
             HoverOutlineRenderFeature.ClearStatusEntries();
             HoverOutlineRenderFeature.ClearTranslucentEntries();
-            HoverOutlineRenderFeature.ClearGroundDecals();
+            ClearGroundDecals();
             HoverOutlineRenderFeature.ClearRendSpace();
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();

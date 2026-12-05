@@ -102,7 +102,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.65f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 120f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 240f),
                 ProjectileRange = Kv1.Float(values, "projectile_range", 3000f),
                 ProjectileSpeed = Kv1.Float(values, "projectile_speed", 7500f),
                 ProjectileRadius = Kv1.Float(values, "projectile_radius", 105f),

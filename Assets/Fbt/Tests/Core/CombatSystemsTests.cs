@@ -345,13 +345,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1f, a.GetChannelMultiplier(TimeChannel.Cast));
         }
 
-        // ── 6. Item Sell (10 s Grace) & Discard ──────────────────────────────
+        // ── 6. Item Sell (10 s Grace + 50% Half-Price) & Discard ────────────
 
         [Test]
-        public void Items_RefundFullPriceWithinGraceWindow_ExpireAfter10s_AndDiscardDroppableOnly()
+        public void Items_RefundFullPriceWithinGraceWindow_HalfPriceAfter10s_AndEnforceBaseAndSoulbound()
         {
-            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
-            sim.StartMatch(Vector2.Zero, new Vector2(1000f, 0f), buyTime: 5f);
+            var s0 = Vector2.Zero;
+            var s1 = new Vector2(4000f, 0f);
+            var hero = sim.Spawn(0, s0, 2000f, 4000f, Loadouts.Ikki);
+            sim.Spawn(1, s1, 2000f, 300f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 5f);
             hero.Gold = 5000;
 
             int brickCost = ItemCatalog.Cost(ItemId.PigBrickPoint);
@@ -359,23 +362,49 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5000 - brickCost, hero.Gold);
             Assert.AreEqual(brickCost, sim.GetSellRefund(hero, 0));
             Assert.AreEqual(RoundState.SellGraceDuration, hero.Inventory[0].RefundRemaining, 0.01f);
+            Assert.AreEqual(1, hero.Inventory[0].RefundCharges);
 
-            // Snapshot preserves RefundRemaining.
+            // Snapshot preserves RefundRemaining and RefundCharges.
             var mirror = MirrorOf(sim);
             Assert.AreEqual(RoundState.SellGraceDuration, mirror.GetUnit(hero.Id).Inventory[0].RefundRemaining, 0.01f);
+            Assert.AreEqual(1, mirror.GetUnit(hero.Id).Inventory[0].RefundCharges);
 
             // Sell within grace -> 100% gold returned.
             Assert.IsTrue(sim.SellItem(hero, 0));
             Assert.AreEqual(5000, hero.Gold);
             Assert.IsTrue(hero.Inventory[0].IsEmpty);
 
-            // Buy again, wait > 10 s -> grace expires, ItemSellable=0 blocks selling, DiscardItem still frees slot.
+            // Buy again, wait > 10 s -> grace expires, item sells on base for 50% of cost.
             Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrickPoint));
             Run(RoundState.SellGraceDuration + 0.5);
+            Assert.AreEqual(0f, hero.Inventory[0].RefundRemaining);
+            Assert.AreEqual(0, hero.Inventory[0].RefundCharges);
+            Assert.AreEqual(brickCost / 2, sim.GetSellRefund(hero, 0));
+            Assert.IsTrue(sim.SellItem(hero, 0));
+            Assert.AreEqual(5000 - brickCost + brickCost / 2, hero.Gold);
+            Assert.IsTrue(hero.Inventory[0].IsEmpty);
+
+            // Away from base -> cannot sell main or stash items, but DiscardItem still frees main slot.
+            hero.Gold = 5000;
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.GuardCharm));
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.WardObserver, preferMain: false));
+            hero.Position = new Vector2(2000f, 0f);
+            Assert.IsFalse(sim.IsInBaseShop(hero));
             Assert.AreEqual(0, sim.GetSellRefund(hero, 0));
             Assert.IsFalse(sim.SellItem(hero, 0));
+            Assert.AreEqual(0, sim.GetSellRefund(hero, ItemCatalog.MainSlotCount));
+            Assert.IsFalse(sim.SellItem(hero, ItemCatalog.MainSlotCount));
             Assert.IsTrue(sim.DiscardItem(hero, 0));
             Assert.IsTrue(hero.Inventory[0].IsEmpty);
+            Assert.IsFalse(sim.DiscardItem(hero, ItemCatalog.MainSlotCount), "cannot discard stash item away from base");
+
+            // Back at base -> stash item can be sold for 50%.
+            hero.Position = s0;
+            int goldBeforeStashSell = hero.Gold;
+            Assert.AreEqual(ItemCatalog.Cost(ItemId.WardObserver) / 2, sim.GetSellRefund(hero, ItemCatalog.MainSlotCount));
+            Assert.IsTrue(sim.SellItem(hero, ItemCatalog.MainSlotCount));
+            Assert.AreEqual(goldBeforeStashSell + ItemCatalog.Cost(ItemId.WardObserver) / 2, hero.Gold);
+            Assert.IsTrue(hero.Inventory[ItemCatalog.MainSlotCount].IsEmpty);
 
             // Soulbound relic cannot be sold or discarded.
             Assert.IsTrue(sim.GiveHeroRelic(hero));
@@ -387,26 +416,104 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Items_StackableWardsRefundOneChargeAtATime_AndUsingItemClearsGrace()
+        public void Items_StackableGraceAndHalfPrice_SingleAndWholeStack_PartialBricks_AndBlackMarket()
         {
-            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
-            sim.StartMatch(Vector2.Zero, new Vector2(1000f, 0f), buyTime: 0f);
-            hero.Gold = 10000;
+            var s0 = Vector2.Zero;
+            var s1 = new Vector2(4000f, 0f);
+            var hero = sim.Spawn(0, s0, 2000f, 350f, Loadouts.Ikki);
+            sim.Spawn(1, s1, 2000f, 300f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 0f);
+            hero.Gold = 20000;
 
+            // 1. Stackable wards bought within 10 s grace refund 100% per grace charge (1-by-1 or whole stack).
             int wardCost = ItemCatalog.Cost(ItemId.WardObserver);
             Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
             Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
             Assert.AreEqual(2, hero.Inventory[0].Charges);
-            Assert.IsTrue(sim.SellItem(hero, 0));
-            Assert.AreEqual(1, hero.Inventory[0].Charges, "selling stacked ward refunds 1 charge");
-            Assert.AreEqual(10000 - wardCost, hero.Gold);
+            Assert.AreEqual(2, hero.Inventory[0].RefundCharges);
+            Assert.AreEqual(wardCost, sim.GetSellRefund(hero, 0, wholeStack: false));
+            Assert.AreEqual(wardCost * 2, sim.GetSellRefund(hero, 0, wholeStack: true));
 
-            // Using Guard Charm clears refund grace immediately.
+            Assert.IsTrue(sim.SellItem(hero, 0, wholeStack: false));
+            Assert.AreEqual(1, hero.Inventory[0].Charges, "selling stacked ward refunds 1 charge");
+            Assert.AreEqual(1, hero.Inventory[0].RefundCharges);
+            Assert.AreEqual(20000 - wardCost, hero.Gold);
+            Assert.IsTrue(sim.SellItem(hero, 0, wholeStack: false));
+            Assert.IsTrue(hero.Inventory[0].IsEmpty);
+            Assert.AreEqual(20000, hero.Gold);
+
+            // 2. Using Guard Charm clears 100% grace immediately, dropping refund to 50%.
+            int charmCost = ItemCatalog.Cost(ItemId.GuardCharm);
             Assert.IsTrue(sim.BuyShopItem(hero, ItemId.GuardCharm));
             int charmSlot = hero.FindItemSlot(ItemId.GuardCharm);
-            Assert.Greater(sim.GetSellRefund(hero, charmSlot), 0);
+            Assert.AreEqual(charmCost, sim.GetSellRefund(hero, charmSlot));
             Assert.IsTrue(sim.Apply(hero, Order.UseItem(charmSlot)));
-            Assert.AreEqual(0, sim.GetSellRefund(hero, charmSlot), "used item can no longer be refunded");
+            Assert.AreEqual(charmCost / 2, sim.GetSellRefund(hero, charmSlot), "used item drops from 100% grace to 50%");
+            Assert.IsTrue(sim.SellItem(hero, charmSlot));
+            Assert.AreEqual(20000 - charmCost + charmCost / 2, hero.Gold);
+
+            // 3. Mixed stack anti-exploit: 1 old/Black-Market ward (no grace) + 1 newly bought ward (grace)
+            //    refunds exact 100% + 50% whether sold 1-by-1 or as a whole stack, and round-trips snapshots.
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.WardObserver));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
+            int mixedSlot = hero.FindItemSlot(ItemId.WardObserver);
+            Assert.AreEqual(2, hero.Inventory[mixedSlot].Charges);
+            Assert.AreEqual(1, hero.Inventory[mixedSlot].RefundCharges);
+            Assert.AreEqual(wardCost, sim.GetSellRefund(hero, mixedSlot, wholeStack: false));
+            Assert.AreEqual(wardCost + wardCost / 2, sim.GetSellRefund(hero, mixedSlot, wholeStack: true));
+
+            var mirror = MirrorOf(sim);
+            Assert.AreEqual(1, mirror.GetUnit(hero.Id).Inventory[mixedSlot].RefundCharges);
+            Assert.AreEqual(wardCost + wardCost / 2, mirror.GetSellRefund(mirror.GetUnit(hero.Id), mixedSlot, wholeStack: true));
+
+            int goldBeforeMixed = hero.Gold;
+            Assert.IsTrue(sim.SellItem(hero, mixedSlot, wholeStack: false));
+            Assert.AreEqual(goldBeforeMixed + wardCost, hero.Gold);
+            Assert.AreEqual(1, hero.Inventory[mixedSlot].Charges);
+            Assert.AreEqual(0, hero.Inventory[mixedSlot].RefundCharges);
+            Assert.AreEqual(0f, hero.Inventory[mixedSlot].RefundRemaining);
+            Assert.AreEqual(wardCost / 2, sim.GetSellRefund(hero, mixedSlot, wholeStack: false));
+            Assert.IsTrue(sim.SellItem(hero, mixedSlot, wholeStack: false));
+            Assert.AreEqual(goldBeforeMixed + wardCost + wardCost / 2, hero.Gold);
+            Assert.IsTrue(hero.Inventory[mixedSlot].IsEmpty);
+
+            // 4. Teteriv Beer stack after 10 s grace: sell 1 pc then sell whole remaining stack.
+            int beerCost = ItemCatalog.Cost(ItemId.TeterivBeer);
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.TeterivBeer));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.TeterivBeer));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.TeterivBeer));
+            int beerSlot = hero.FindItemSlot(ItemId.TeterivBeer);
+            Assert.AreEqual(3, hero.Inventory[beerSlot].Charges);
+            Run(RoundState.SellGraceDuration + 0.5);
+            Assert.AreEqual(beerCost / 2, sim.GetSellRefund(hero, beerSlot, wholeStack: false));
+            Assert.AreEqual((beerCost / 2) * 3, sim.GetSellRefund(hero, beerSlot, wholeStack: true));
+            int goldBeforeBeerSell = hero.Gold;
+            Assert.IsTrue(sim.SellItem(hero, beerSlot, wholeStack: false));
+            Assert.AreEqual(2, hero.Inventory[beerSlot].Charges);
+            Assert.AreEqual(goldBeforeBeerSell + beerCost / 2, hero.Gold);
+            Assert.IsTrue(sim.SellItem(hero, beerSlot, wholeStack: true));
+            Assert.IsTrue(hero.Inventory[beerSlot].IsEmpty);
+            Assert.AreEqual(goldBeforeBeerSell + (beerCost / 2) * 3, hero.Gold);
+
+            // 5. Non-stackable multi-charge PigBrickPoint (600g / 6 charges) sells proportionally to remaining charges.
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.PigBrickPoint));
+            int brickSlot = hero.FindItemSlot(ItemId.PigBrickPoint);
+            Assert.AreEqual(300, sim.GetSellRefund(hero, brickSlot));
+            hero.inventory[brickSlot].Charges = 3;
+            Assert.AreEqual(150, sim.GetSellRefund(hero, brickSlot));
+            hero.inventory[brickSlot].Charges = 1;
+            Assert.AreEqual(50, sim.GetSellRefund(hero, brickSlot));
+            Assert.IsTrue(sim.SellItem(hero, brickSlot));
+            Assert.IsTrue(hero.Inventory[brickSlot].IsEmpty);
+
+            // 6. Black Market exclusives (DanteClock / Strashilka) sell for 50% on base with no grace.
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.DanteClock));
+            int danteSlot = hero.FindItemSlot(ItemId.DanteClock);
+            Assert.AreEqual(ItemCatalog.Cost(ItemId.DanteClock) / 2, sim.GetSellRefund(hero, danteSlot));
+            int goldBeforeDante = hero.Gold;
+            Assert.IsTrue(sim.SellItem(hero, danteSlot));
+            Assert.AreEqual(goldBeforeDante + ItemCatalog.Cost(ItemId.DanteClock) / 2, hero.Gold);
+            Assert.IsTrue(hero.Inventory[danteSlot].IsEmpty);
         }
     }
 }

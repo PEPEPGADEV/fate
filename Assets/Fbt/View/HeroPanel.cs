@@ -109,7 +109,6 @@ namespace Fbt.View
         bool hoveredRelicOffer;
         ItemId hoveredShopItem;
         VisualElement hoveredShopAnchor;
-        int selectedSwapSlot = -1;
         int dragItemSlot = -1;
         int dropTargetSlot = -1;
         bool draggingItem;
@@ -341,6 +340,7 @@ namespace Fbt.View
                 seenInspectHasRelic = false;
                 Array.Clear(seenInspectInventory, 0, seenInspectInventory.Length);
                 HideTooltip();
+                CloseItemContextMenu();
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = shownBarrier = -1;
@@ -454,6 +454,7 @@ namespace Fbt.View
             if (suppressTooltip || unit == null || world == null)
             {
                 if (HasHoveredTooltip) HideTooltip();
+                if (suppressTooltip) CloseItemContextMenu();
             }
             else if (HasHoveredTooltip && tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
             {

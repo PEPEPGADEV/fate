@@ -370,6 +370,8 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
     background-color: rgba(9, 12, 20, 0.90); border-width: 1px; border-color: var(--border-gold);
 }
 .round-zone-bar.contested { border-color: var(--border-bright); }
+.round-zone-bar.pending { border-color: rgba(180, 192, 210, 0.45); }
+.zone-pending { display: none; padding: 0; margin: 0; font-size: 11px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgb(206, 202, 184); }
 .zone-side { padding: 0; margin: 0; font-size: 11px; -unity-font-style: bold; letter-spacing: 0.4px; }
 .zone-ally { color: rgb(166, 212, 255); }
 .zone-enemy { color: rgb(255, 146, 142); }
@@ -731,6 +733,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .item-slot.cooling { -unity-background-image-tint-color: rgb(122, 128, 142); }
 .item-slot.dragging { opacity: 0.42; }
 .item-slot.drop-target { border-color: var(--border-bright); border-width: 2px; scale: 1.04 1.04; }
+.item-slot.menu-open { border-color: var(--border-bright); border-width: 2px; }
 .item-charges { display: none; position: absolute; right: 2px; bottom: 2px; padding: 0 4px; height: 13px; background-color: rgba(7, 9, 16, 0.92); border-width: 1px; border-color: var(--border-mid); border-radius: 2px; font-size: 9px; -unity-font-style: bold; color: var(--text-main); -unity-text-align: middle-center; }
 .item-cd { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 13px; -unity-font-style: bold; color: rgb(255, 246, 222); text-shadow: 0 1px 3px black; }
 
@@ -810,6 +813,42 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .relic-offer-status { font-size: 11px; color: var(--text-muted); white-space: normal; margin-top: 1px; }
 .relic-offer-status.ready { color: rgb(98, 230, 118); }
 .relic-buy-btn { height: 34px; padding: 0 14px; flex-shrink: 0; font-size: 11px; }
+
+/* Right-Click Inventory Item Context Menu */
+.item-context-menu {
+    display: none; position: absolute; min-width: 224px; max-width: 310px;
+    padding: 8px 9px; flex-direction: column;
+}
+.item-ctx-title {
+    font-size: 11px; -unity-font-style: bold; letter-spacing: 0.5px;
+    color: var(--text-accent-bright); margin: 0 0 6px 2px; padding: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.item-ctx-btn {
+    height: 26px; padding: 0 10px; margin: 0 0 4px 0;
+    background-color: var(--bg-elevated); border-width: 1px; border-color: var(--border-mid);
+    border-radius: var(--radius-btn); font-size: 11px; -unity-font-style: bold;
+    color: var(--text-main); -unity-text-align: middle-left;
+    transition-property: background-color, border-color; transition-duration: 0.1s;
+}
+.item-ctx-btn:hover { background-color: var(--bg-hover); border-color: var(--border-bright); }
+.item-ctx-btn.sell { border-color: var(--border-gold); color: rgb(255, 226, 134); }
+.item-ctx-btn.sell.grace { border-color: rgb(98, 224, 120); color: rgb(166, 246, 178); }
+.item-ctx-btn.sell-all { border-color: var(--border-gold); color: rgb(255, 212, 108); }
+.item-ctx-btn.unavailable {
+    opacity: 0.58; background-color: var(--bg-card); border-color: var(--border-dim);
+    color: var(--text-muted);
+}
+.item-ctx-btn.discard {
+    margin-bottom: 0; background-color: rgba(54, 22, 26, 0.85);
+    border-color: rgba(196, 76, 82, 0.72); color: rgb(248, 176, 176);
+}
+.item-ctx-btn.discard:hover { background-color: rgba(88, 28, 34, 0.94); border-color: rgb(236, 104, 108); color: rgb(255, 224, 224); }
+.item-ctx-divider { height: 1px; background-color: var(--border-dim); margin: 2px 0 6px 0; }
+.item-ctx-locked {
+    display: none; font-size: 10px; color: var(--text-muted);
+    padding: 2px 2px 0 2px; margin: 0; white-space: normal;
+}
 
 /* Structured Anchored Tooltip */
 .ability-tooltip { display: none; position: absolute; width: 368px; padding: 14px 16px; }

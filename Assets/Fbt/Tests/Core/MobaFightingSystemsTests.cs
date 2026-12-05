@@ -148,9 +148,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(guardSlot)));
             Assert.IsTrue(sim.Apply(ikki, Order.AttackUnit(enemyWard.Id, enemyWard.Position)));
 
-            // 1. ZoneCapture end reason.
+            // 1. ZoneCapture end reason (after 25s activation delay + 20s capture).
             Assert.IsTrue(sim.Apply(ikki, Order.Move(Vector2.Zero)));
-            Run(16.0);
+            Run(RoundState.DefaultZoneActivationDelay + RoundState.ZoneCaptureTime + 1.0);
             Assert.AreEqual(RoundEndReason.ZoneCapture, sim.Rounds.LastEndReason);
             Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
             Assert.AreEqual(1, sim.Rounds.Team0Score);
@@ -420,14 +420,18 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(obs.IsAlive);
             Assert.IsFalse(sim.IsVisibleToTeam(zen, 0));
 
-            // Capture Zone on the east half (col 44, radius 1200u) grants unobstructed vision to both teams.
+            // Capture Zone on the east half (col 44, radius 1200u) stays dark before activation, then grants unobstructed vision to both teams.
             var zoneCenter = nav.CellCenter(44, 6);
             sim.StartMatch(nav.CellCenter(1, 2), nav.CellCenter(58, 2), captureZoneCenter: zoneCenter);
             Assert.IsTrue(sim.Apply(zen, Order.Move(zoneCenter)));
             Run(0.6);
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            Assert.IsFalse(sim.HasTeamSight(zoneCenter, 0), "Inactive capture zone must not reveal fog before activation");
+            Run(RoundState.DefaultZoneActivationDelay);
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
             Assert.IsTrue(sim.HasTeamSight(zoneCenter, 0));
             Assert.IsTrue(sim.HasTeamSight(zoneCenter, 1));
-            Assert.IsTrue(sim.IsVisibleToTeam(zen, 0), "Capture Zone grants unobstructed vision to both teams");
+            Assert.IsTrue(sim.IsVisibleToTeam(zen, 0), "Active Capture Zone grants unobstructed vision to both teams");
         }
 
         [Test]

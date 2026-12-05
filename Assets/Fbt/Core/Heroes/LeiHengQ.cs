@@ -122,6 +122,7 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => MaxDashDistance;
+        public override float InnerRangeHintFor(Unit caster) => CloseRange;
         public override bool AimOnHudClick => true;
         public override bool CanSteerCast => true;
         public override bool CastCountsUp => ActiveCastMode != LeiHengSlashCastMode.CloseFlurry;
@@ -669,6 +670,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => SlashRadius;
         public override float AreaHint => SlashRadius;
+        public override float ConeAngleHintFor(Unit caster) => SlashAngle;
         public override bool AimOnHudClick => true;
         internal override bool IgnoresStunDuringCast(Unit caster) => LeiHengShinModifier.Of(caster) != null;
 

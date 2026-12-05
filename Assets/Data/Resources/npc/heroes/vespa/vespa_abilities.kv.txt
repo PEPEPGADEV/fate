@@ -284,7 +284,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.65"
-			"custom_cooldown"			"120.0"
+			"custom_cooldown"			"240.0"
 			"projectile_range"			"3000"
 			"projectile_speed"			"7500"
 			"projectile_radius"			"105"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -26,7 +27,12 @@ namespace Fbt.Core
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;
         public const float DefaultZoneRadius = 1200f;
-        public const float ZoneCaptureTime = 15f;
+        public const float ZoneCaptureTime = 20f;
+        public const float DefaultZoneActivationDelay = 25f;
+        public const int ZoneColumnCount = 5;
+        public const int ZoneRowCount = 3;
+        public const int ZoneSlotCount = ZoneColumnCount * ZoneRowCount;
+        public const int ZoneShiftSmallThreshold = 3;
         public const int GrailGrantRound = 6;
         public const float GrailStatBonus = 25f;
         public const int GrailBoonCount = 4;
@@ -38,6 +44,9 @@ namespace Fbt.Core
         public const int BoonAntiStun = 2;
         public const int BoonEmpoweredSeals = 3;
         public const int BoonMasterUpgrade = 4;
+
+        readonly Vector2[] zoneSlots = new Vector2[ZoneSlotCount];
+        internal uint ZoneRngState = 0x9E3779B9u;
 
         public bool Enabled { get; internal set; }
         public bool Active { get; internal set; }
@@ -62,11 +71,18 @@ namespace Fbt.Core
         public Vector2 Team1Spawn { get; internal set; } = new Vector2(300f, 0f);
 
         public bool HasCaptureZone { get; internal set; }
+        public bool HasZoneLayout { get; private set; }
         public Vector2 ZoneCenter { get; internal set; }
         public float ZoneRadius { get; internal set; } = DefaultZoneRadius;
+        public float ZoneActivationDuration { get; internal set; }
+        public float ZoneActivationRemaining { get; internal set; }
+        public sbyte ZoneColumn { get; internal set; } = -1;
+        public sbyte ZoneRow { get; internal set; } = -1;
         public float ZoneProgress0 { get; internal set; }
         public float ZoneProgress1 { get; internal set; }
         public bool ZoneContested { get; internal set; }
+        public bool IsCaptureZoneActive => Enabled && HasCaptureZone && Active && !InBuyPhase && ZoneActivationRemaining <= 0f;
+        public ReadOnlySpan<Vector2> ZoneSlots => HasZoneLayout ? zoneSlots : ReadOnlySpan<Vector2>.Empty;
 
         public bool Team0HadDeath { get; internal set; }
         public bool Team1HadDeath { get; internal set; }
@@ -81,6 +97,184 @@ namespace Fbt.Core
         public int ScoreOf(int team) => team == 0 ? Team0Score : team == 1 ? Team1Score : 0;
         public float ZoneProgressOf(int team) => team == 0 ? ZoneProgress0 : team == 1 ? ZoneProgress1 : 0f;
         public Vector2 SpawnOf(int team) => team == 1 ? Team1Spawn : Team0Spawn;
+
+        /// <summary>Maps round score difference to the 5 capture-zone proximity columns (0 closest to Team 0, 2 tied center, 4 closest to Team 1).</summary>
+        public static int ColumnForScoreDiff(int team0Score, int team1Score)
+        {
+            int diff = team0Score - team1Score;
+            if (diff < -ZoneShiftSmallThreshold) return 0;
+            if (diff < 0) return 1;
+            if (diff == 0) return 2;
+            if (diff <= ZoneShiftSmallThreshold) return 3;
+            return 4;
+        }
+
+        public static int ZoneSlotIndex(int column, int row) => column * ZoneRowCount + row;
+
+        public Vector2 GetZoneSlot(int column, int row)
+        {
+            if (!HasZoneLayout || (uint)column >= ZoneColumnCount || (uint)row >= ZoneRowCount)
+                return ZoneCenter;
+            return zoneSlots[ZoneSlotIndex(column, row)];
+        }
+
+        internal void SeedZoneRng(uint seed) => ZoneRngState = seed == 0u ? 0x9E3779B9u : seed;
+
+        internal int NextZoneRow()
+        {
+            uint x = ZoneRngState == 0u ? 0x9E3779B9u : ZoneRngState;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            ZoneRngState = x;
+            return (int)(x % (uint)ZoneRowCount);
+        }
+
+        internal void ConfigureCaptureZone(
+            Vector2 team0Spawn,
+            Vector2 team1Spawn,
+            Vector2? fixedCenter,
+            IReadOnlyList<Vector2> grid,
+            MapNavGrid nav,
+            float activationDelay)
+        {
+            ZoneActivationDuration = float.IsFinite(activationDelay)
+                ? Math.Clamp(activationDelay, 0f, RoundDuration)
+                : DefaultZoneActivationDelay;
+            HasCaptureZone = true;
+            ZoneRadius = DefaultZoneRadius;
+            ZoneActivationRemaining = ZoneActivationDuration;
+
+            bool hasNav = nav != null && nav.IsLoaded;
+            if (grid != null && grid.Count == ZoneSlotCount)
+            {
+                for (int i = 0; i < ZoneSlotCount; i++)
+                {
+                    var p = Simulation.IsFinite(grid[i]) ? grid[i] : (team0Spawn + team1Spawn) * 0.5f;
+                    zoneSlots[i] = hasNav ? nav.NearestFree(p, MapNavGrid.ZoneArena) : p;
+                }
+                HasZoneLayout = true;
+                ZoneColumn = 2;
+                ZoneRow = 1;
+                ZoneCenter = zoneSlots[ZoneSlotIndex(2, 1)];
+                return;
+            }
+
+            if (fixedCenter.HasValue)
+            {
+                HasZoneLayout = false;
+                Array.Clear(zoneSlots, 0, zoneSlots.Length);
+                var zone = Simulation.IsFinite(fixedCenter.Value) ? fixedCenter.Value : (team0Spawn + team1Spawn) * 0.5f;
+                if (hasNav) zone = nav.NearestFree(zone, MapNavGrid.ZoneArena);
+                ZoneCenter = zone;
+                ZoneColumn = -1;
+                ZoneRow = -1;
+                return;
+            }
+
+            BuildFallbackZoneGrid(team0Spawn, team1Spawn, nav);
+            HasZoneLayout = true;
+            ZoneColumn = 2;
+            ZoneRow = 1;
+            ZoneCenter = zoneSlots[ZoneSlotIndex(2, 1)];
+        }
+
+        void BuildFallbackZoneGrid(Vector2 team0Spawn, Vector2 team1Spawn, MapNavGrid nav)
+        {
+            if (nav != null && nav.IsLoaded && nav.TryGetZoneWalkBounds(MapNavGrid.ZoneArena, out var min, out var max))
+            {
+                float spanX = max.X - min.X;
+                float spanY = max.Y - min.Y;
+                float padX = MathF.Min(DefaultZoneRadius, spanX * 0.15f);
+                float padY = MathF.Min(DefaultZoneRadius, spanY * 0.18f);
+                float x0 = min.X + padX;
+                float x1 = max.X - padX;
+                if (team0Spawn.X > team1Spawn.X) (x0, x1) = (x1, x0);
+                float y0 = min.Y + padY;
+                float y1 = max.Y - padY;
+                for (int c = 0; c < ZoneColumnCount; c++)
+                {
+                    float tx = c / (float)(ZoneColumnCount - 1);
+                    float x = x0 + (x1 - x0) * tx;
+                    for (int r = 0; r < ZoneRowCount; r++)
+                    {
+                        float ty = r / (float)(ZoneRowCount - 1);
+                        float y = y0 + (y1 - y0) * ty;
+                        zoneSlots[ZoneSlotIndex(c, r)] = nav.NearestFree(new Vector2(x, y), MapNavGrid.ZoneArena);
+                    }
+                }
+                return;
+            }
+
+            var mid = (team0Spawn + team1Spawn) * 0.5f;
+            var delta = team1Spawn - team0Spawn;
+            float dist = delta.Length();
+            var dir = dist > 1e-3f ? delta / dist : Vector2.UnitX;
+            var perp = new Vector2(-dir.Y, dir.X);
+            float halfX = dist > 100f ? dist * 0.5f : 2000f;
+            float halfY = MathF.Min(MathF.Max(halfX * 0.65f, 600f), DefaultZoneRadius * 2.2f);
+            for (int c = 0; c < ZoneColumnCount; c++)
+            {
+                float cx = (c - 2) * 0.35f * halfX;
+                for (int r = 0; r < ZoneRowCount; r++)
+                {
+                    float ry = (r - 1) * halfY;
+                    zoneSlots[ZoneSlotIndex(c, r)] = mid + dir * cx + perp * ry;
+                }
+            }
+        }
+
+        internal void SelectZoneForCurrentScore()
+        {
+            ZoneActivationRemaining = ZoneActivationDuration;
+            ZoneProgress0 = 0f;
+            ZoneProgress1 = 0f;
+            ZoneContested = false;
+            if (!HasCaptureZone || !HasZoneLayout) return;
+            int col = ColumnForScoreDiff(Team0Score, Team1Score);
+            int row = NextZoneRow();
+            ZoneColumn = (sbyte)col;
+            ZoneRow = (sbyte)row;
+            ZoneCenter = zoneSlots[ZoneSlotIndex(col, row)];
+        }
+
+        internal bool StepCaptureZone(List<Unit> units, float globalDt, float epsilon, out int winner)
+        {
+            winner = -1;
+            if (!HasCaptureZone) return false;
+            if (ZoneActivationRemaining > 0f)
+            {
+                ZoneActivationRemaining = ZoneActivationRemaining - globalDt <= epsilon
+                    ? 0f : ZoneActivationRemaining - globalDt;
+                ZoneContested = false;
+                return false;
+            }
+            int c0 = 0, c1 = 0;
+            float r2 = ZoneRadius * ZoneRadius;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsComboProtected || u.IsHiddenByItem) continue;
+                if (Vector2.DistanceSquared(u.Position, ZoneCenter) <= r2)
+                {
+                    u.ZoneContestSeconds += globalDt;
+                    if (u.Team == 0) c0++;
+                    else if (u.Team == 1) c1++;
+                }
+            }
+            ZoneContested = c0 > 0 && c1 > 0;
+            if (c0 > 0 && c1 == 0)
+            {
+                ZoneProgress0 = Math.Min(ZoneCaptureTime, ZoneProgress0 + globalDt);
+                if (ZoneProgress0 >= ZoneCaptureTime - epsilon) { winner = 0; return true; }
+            }
+            else if (c1 > 0 && c0 == 0)
+            {
+                ZoneProgress1 = Math.Min(ZoneCaptureTime, ZoneProgress1 + globalDt);
+                if (ZoneProgress1 >= ZoneCaptureTime - epsilon) { winner = 1; return true; }
+            }
+            return false;
+        }
 
         /// <summary>Active defeat countdown for HUD display (returns -1 if none, else team 0 or 1 and remaining seconds).</summary>
         public bool TryGetActiveDefeatCountdown(out int team, out float remaining)
@@ -120,8 +314,15 @@ namespace Fbt.Core
             Team1Score = 0;
             MatchWinner = -1;
             HasCaptureZone = false;
+            HasZoneLayout = false;
+            Array.Clear(zoneSlots, 0, zoneSlots.Length);
+            ZoneRngState = 0x9E3779B9u;
             ZoneCenter = default;
             ZoneRadius = DefaultZoneRadius;
+            ZoneActivationDuration = 0f;
+            ZoneActivationRemaining = 0f;
+            ZoneColumn = -1;
+            ZoneRow = -1;
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
@@ -163,6 +364,10 @@ namespace Fbt.Core
                 w.Write(ZoneRadius);
                 w.Write(ZoneProgress0);
                 w.Write(ZoneProgress1);
+                w.Write(ZoneActivationDuration);
+                w.Write(ZoneActivationRemaining);
+                w.Write(ZoneColumn);
+                w.Write(ZoneRow);
             }
             if (DefeatRemaining0 >= 0f) w.Write(DefeatRemaining0);
             if (DefeatRemaining1 >= 0f) w.Write(DefeatRemaining1);
@@ -210,15 +415,28 @@ namespace Fbt.Core
                 ZoneRadius = r.ReadSingle();
                 ZoneProgress0 = r.ReadSingle();
                 ZoneProgress1 = r.ReadSingle();
+                ZoneActivationDuration = r.ReadSingle();
+                ZoneActivationRemaining = r.ReadSingle();
+                ZoneColumn = r.ReadSByte();
+                ZoneRow = r.ReadSByte();
                 if (!Simulation.IsFinite(ZoneCenter) || !(ZoneRadius > 0f && ZoneRadius <= 20000f)
                     || !(ZoneProgress0 >= 0f && ZoneProgress0 <= ZoneCaptureTime + 0.1f)
-                    || !(ZoneProgress1 >= 0f && ZoneProgress1 <= ZoneCaptureTime + 0.1f))
+                    || !(ZoneProgress1 >= 0f && ZoneProgress1 <= ZoneCaptureTime + 0.1f)
+                    || !(ZoneActivationDuration >= 0f && ZoneActivationDuration <= RoundDuration + 1f) || float.IsNaN(ZoneActivationDuration)
+                    || !(ZoneActivationRemaining >= 0f && ZoneActivationRemaining <= RoundDuration + 1f) || float.IsNaN(ZoneActivationRemaining)
+                    || ZoneColumn < -1 || ZoneColumn >= ZoneColumnCount
+                    || ZoneRow < -1 || ZoneRow >= ZoneRowCount
+                    || (ZoneColumn < 0) != (ZoneRow < 0))
                     throw new InvalidDataException("Bad round capture zone state.");
             }
             else
             {
                 ZoneCenter = default;
                 ZoneRadius = DefaultZoneRadius;
+                ZoneActivationDuration = 0f;
+                ZoneActivationRemaining = 0f;
+                ZoneColumn = -1;
+                ZoneRow = -1;
                 ZoneProgress0 = ZoneProgress1 = 0f;
             }
 

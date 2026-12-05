@@ -63,7 +63,7 @@ namespace Fbt.View
         UnitViews views;
         PlayerInput playerInput;
         VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock;
-        Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown;
+        Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
         HudMinimap minimap;
@@ -80,9 +80,9 @@ namespace Fbt.View
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
-        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
+        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         bool shownNoTimeLimit, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
-        float shownDockLeft = float.NaN;
+        float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         float fpsTimer;
         int fpsFrames;
 
@@ -166,7 +166,9 @@ namespace Fbt.View
             phaseLabel = root.Q<Label>("phase-label");
             goalLabel = root.Q<Label>("goal-label");
             roundZoneBar = root.Q("round-zone-bar");
+            zonePending = root.Q<Label>("zone-pending");
             zoneAlly = root.Q<Label>("zone-ally");
+            zoneDivider = root.Q<Label>("zone-divider");
             zoneEnemy = root.Q<Label>("zone-enemy");
             roundCountdown = root.Q<Label>("round-countdown");
             connection = root.Q<Label>("connection");
@@ -333,7 +335,7 @@ namespace Fbt.View
             cursorRingColor = color;
         }
 
-        internal void ClearCursorRing() => hasCursorRing = false;
+        internal void ClearCursorRing() { hasCursorRing = false; hasOuterCursorRing = false; }
 
         internal void ShowHoverRing(System.Numerics.Vector2 origin, float radius, Color color)
         {
@@ -635,13 +637,12 @@ namespace Fbt.View
             {
                 hudRootEl = root.Q("hud-root") ?? root;
                 bottomDock.style.translate = new Translate(0f, 0f);
-                shownDockLeft = float.NaN;
+                shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
             }
-            var hudRect = hudRootEl.contentRect;
+            float hudW = hudRootEl.contentRect.width;
             float dockW = bottomDock.resolvedStyle.width;
-            if (hudRect.width <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
+            if (hudW <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
 
-            float centeredX = (hudRect.width - dockW) * 0.5f;
             float minLeft = 16f;
             var mapEl = minimap?.Root;
             if (mapEl != null && mapEl.style.display != DisplayStyle.None)
@@ -651,8 +652,20 @@ namespace Fbt.View
                     minLeft = Mathf.Max(minLeft, 16f + mapW + 12f);
             }
 
-            float maxLeft = Mathf.Max(16f, hudRect.width - dockW - 16f);
+            // Yoga pixel-snaps left and right edges independently at fractional PanelSettings scales,
+            // so changing style.left can shift resolvedStyle.width by ±1 physical pixel and cause a 60 Hz 1px loop.
+            if (!float.IsNaN(shownDockLeft)
+                && Mathf.Abs(hudW - shownDockHudWidth) < 0.5f
+                && Mathf.Abs(minLeft - shownDockMinLeft) < 0.5f
+                && Mathf.Abs(dockW - shownDockWidth) <= 2.0f)
+                return;
+
+            float centeredX = (hudW - dockW) * 0.5f;
+            float maxLeft = Mathf.Max(16f, hudW - dockW - 16f);
             float targetX = Mathf.Round(centeredX < minLeft ? Mathf.Min(minLeft, maxLeft) : centeredX);
+            shownDockHudWidth = hudW;
+            shownDockMinLeft = minLeft;
+            shownDockWidth = dockW;
             if (targetX != shownDockLeft)
             {
                 shownDockLeft = targetX;
@@ -678,6 +691,8 @@ namespace Fbt.View
                 }
                 if (roundZoneBar != null) roundZoneBar.style.display = DisplayStyle.None;
                 if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
+                shownZoneMode = -1;
+                shownZoneActSec = -1;
                 lastSkyRound = 0;
                 return;
             }
@@ -723,29 +738,7 @@ namespace Fbt.View
                 clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
             }
 
-            if (roundZoneBar != null)
-            {
-                bool showZone = rounds.HasCaptureZone;
-                roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
-                if (showZone)
-                {
-                    int pctAlly = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
-                    int pctEnemy = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(1 - ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
-                    if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
-                    {
-                        shownZonePctAlly = pctAlly;
-                        shownZonePctEnemy = pctEnemy;
-                        shownZoneOwnTeam = ownTeam;
-                        if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
-                        if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
-                    }
-                    if (rounds.ZoneContested != shownZoneContested)
-                    {
-                        shownZoneContested = rounds.ZoneContested;
-                        roundZoneBar.EnableInClassList("contested", shownZoneContested);
-                    }
-                }
-            }
+            UpdateRoundZoneBar(rounds, ownTeam);
 
             if (roundCountdown != null)
             {

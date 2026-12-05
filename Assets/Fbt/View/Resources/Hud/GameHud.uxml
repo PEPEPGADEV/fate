@@ -39,6 +39,7 @@
             </ui:VisualElement>
 
             <ui:VisualElement name="round-zone-bar" class="round-zone-bar" picking-mode="Ignore">
+                <ui:Label name="zone-pending" text="ЗОНА ЧЕРЕЗ 25 с" class="zone-pending" picking-mode="Ignore" />
                 <ui:Label name="zone-ally" text="Синие: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
                 <ui:Label name="zone-divider" text="◆" class="zone-divider" picking-mode="Ignore" />
                 <ui:Label name="zone-enemy" text="Красные: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
@@ -274,6 +275,16 @@
 
         <!-- Drag Ghost Icon for Inventory Item Drag-and-Drop -->
         <ui:VisualElement name="item-drag-ghost" class="item-drag-ghost" picking-mode="Ignore" />
+
+        <!-- Right-Click Item Context Menu -->
+        <ui:VisualElement name="item-context-menu" class="item-context-menu chamfer-host">
+            <ui:Label name="item-ctx-title" text="" class="item-ctx-title" picking-mode="Ignore" />
+            <ui:Button name="item-ctx-sell" text="" class="item-ctx-btn sell" />
+            <ui:Button name="item-ctx-sell-all" text="" class="item-ctx-btn sell-all" />
+            <ui:VisualElement name="item-ctx-divider" class="item-ctx-divider" picking-mode="Ignore" />
+            <ui:Button name="item-ctx-discard" text="Выбросить" class="item-ctx-btn discard" />
+            <ui:Label name="item-ctx-locked" text="Нельзя продать" class="item-ctx-locked" picking-mode="Ignore" />
+        </ui:VisualElement>
 
         <!-- Open-Stage 3D Diorama Start Screen & Lobby -->
         <ui:VisualElement name="lobby" class="lobby-screen">

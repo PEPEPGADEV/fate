@@ -802,7 +802,7 @@ namespace Fbt.Core
             return zone != MapNavGrid.ZoneOutside && Nav.IsTraversableInZone(pos.X, pos.Y, zone) ? pos : Nav.NearestFree(pos, zone);
         }
 
-        static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        public static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
         {
             var ab = b - a;
             float ls = ab.LengthSquared();

@@ -244,9 +244,11 @@ namespace Fbt.Core
                             ? 0f
                             : u.inventory[s].CooldownRemaining - dt;
                     if (u.inventory[s].RefundRemaining > 0f)
+                    {
                         u.inventory[s].RefundRemaining = u.inventory[s].RefundRemaining - TickDt <= Epsilon
-                            ? 0f
-                            : u.inventory[s].RefundRemaining - TickDt;
+                            ? 0f : u.inventory[s].RefundRemaining - TickDt;
+                        if (u.inventory[s].RefundRemaining <= 0f) u.inventory[s].RefundCharges = 0;
+                    }
                 }
             }
         }
@@ -595,7 +597,7 @@ namespace Fbt.Core
                     return;
                 }
             }
-            else if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
+            else if (Vector2.DistanceSquared(unit.Position, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
                 int abilityIndex = k.SourceAbilityIndex;
                 unit.Position = safe;

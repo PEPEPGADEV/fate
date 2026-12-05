@@ -34,49 +34,6 @@ namespace Fbt.View
         }
 
         readonly Dictionary<int, TeterivBeerRig> teterivBeerRigs = new Dictionary<int, TeterivBeerRig>(8);
-        readonly List<HoverOutlineRenderFeature.GroundDecalEntry> groundDecalDrawList =
-            new List<HoverOutlineRenderFeature.GroundDecalEntry>(8);
-        readonly List<HoverOutlineRenderFeature.GroundDecalOccluderEntry> groundDecalOccluderList =
-            new List<HoverOutlineRenderFeature.GroundDecalOccluderEntry>(8);
-
-        void BeginGroundDecalsFrame()
-        {
-            groundDecalDrawList.Clear();
-            groundDecalOccluderList.Clear();
-        }
-
-        void CommitGroundDecalsFrame()
-        {
-            if (groundDecalDrawList.Count == 0)
-            {
-                HoverOutlineRenderFeature.ClearGroundDecals();
-                return;
-            }
-            for (int i = 0; i < entries.Count; i++)
-            {
-                var e = entries[i];
-                if (e.Transform == null || e.HiddenByFog || e.MeshHidden || e.UsingTranslucentMaterials
-                    || e.Renderers == null || e.Renderers.Length == 0 || !e.Transform.gameObject.activeInHierarchy)
-                    continue;
-                var pos = e.Transform.position;
-                bool nearAny = false;
-                for (int d = 0; d < groundDecalDrawList.Count; d++)
-                {
-                    var dec = groundDecalDrawList[d];
-                    float dx = pos.x - dec.Center.x;
-                    float dz = pos.z - dec.Center.z;
-                    float reach = dec.Diameter * 0.5f + 1.4f;
-                    if (dx * dx + dz * dz <= reach * reach && Mathf.Abs(pos.y - dec.Center.y) <= dec.Height * 0.5f + 2.5f)
-                    {
-                        nearAny = true;
-                        break;
-                    }
-                }
-                if (nearAny)
-                    groundDecalOccluderList.Add(new HoverOutlineRenderFeature.GroundDecalOccluderEntry { Renderers = e.Renderers, Skip = e.Ring });
-            }
-            HoverOutlineRenderFeature.SetGroundDecals(groundDecalDrawList, groundDecalOccluderList);
-        }
 
         static bool EnsureTeterivBeerAssets()
         {
@@ -653,9 +610,6 @@ namespace Fbt.View
             foreach (var rig in teterivBeerRigs.Values)
                 if (rig?.Root != null) Destroy(rig.Root);
             teterivBeerRigs.Clear();
-            groundDecalDrawList.Clear();
-            groundDecalOccluderList.Clear();
-            HoverOutlineRenderFeature.ClearGroundDecals();
         }
 
         static void DisposeSharedTeterivBeerAssets()

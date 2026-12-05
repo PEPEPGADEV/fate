@@ -99,6 +99,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => SlashRadius;
         public override float AreaHint => SlashRadius;
+        public override float ConeAngleHintFor(Unit caster) => SlashAngle;
         public override bool AimOnHudClick => true;
         internal override bool BlocksActions(Unit caster) => PendingSecondSlash;
         internal override bool IgnoresStunDuringCast(Unit caster) => LeiHengShinModifier.Of(caster) != null;

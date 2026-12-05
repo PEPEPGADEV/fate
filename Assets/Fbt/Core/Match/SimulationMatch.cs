@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace Fbt.Core
@@ -10,8 +11,16 @@ namespace Fbt.Core
         public static bool IsRoundHero(Unit u) =>
             u != null && u.Kind == UnitKind.Hero && !string.IsNullOrEmpty(u.Loadout) && (u.Team == 0 || u.Team == 1);
 
-        /// <summary>Starts the round system with team spawns and midpoint capture zone.</summary>
-        public void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f)
+        /// <summary>Starts the round system with team spawns and dynamic (5x3) or fixed capture zone.</summary>
+        public void StartMatch(
+            Vector2 team0Spawn,
+            Vector2 team1Spawn,
+            Vector2? captureZoneCenter = null,
+            bool startRoundImmediately = true,
+            float buyTime = 0f,
+            IReadOnlyList<Vector2> captureZoneGrid = null,
+            float zoneActivationDelay = RoundState.DefaultZoneActivationDelay,
+            uint? zoneRngSeed = null)
         {
             if (!IsAuthority) return;
             byte prevSeq = Rounds.FreshMatchSeq;
@@ -21,12 +30,8 @@ namespace Fbt.Core
             Rounds.BuyTimeDuration = float.IsFinite(buyTime) ? Math.Clamp(buyTime, 0f, 60f) : 0f;
             Rounds.Team0Spawn = team0Spawn;
             Rounds.Team1Spawn = team1Spawn;
-
-            var zone = captureZoneCenter ?? (team0Spawn + team1Spawn) * 0.5f;
-            if (Nav != null && Nav.IsLoaded) zone = Nav.NearestFree(zone, MapNavGrid.ZoneArena);
-            Rounds.HasCaptureZone = true;
-            Rounds.ZoneCenter = zone;
-            Rounds.ZoneRadius = RoundState.DefaultZoneRadius;
+            if (zoneRngSeed.HasValue) Rounds.SeedZoneRng(zoneRngSeed.Value);
+            Rounds.ConfigureCaptureZone(team0Spawn, team1Spawn, captureZoneCenter, captureZoneGrid, Nav, zoneActivationDelay);
 
             UpdateMasterHoldingOrigins();
             if (startRoundImmediately) StartRound();
@@ -71,9 +76,7 @@ namespace Fbt.Core
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.ZoneProgress0 = 0f;
-            Rounds.ZoneProgress1 = 0f;
-            Rounds.ZoneContested = false;
+            Rounds.SelectZoneForCurrentScore();
 
             PrepareRoundHeroes();
             OnRoundStart();
@@ -203,6 +206,7 @@ namespace Fbt.Core
             bool matchEnded = false;
             if (winner == 0 || winner == 1)
             {
+                GrantLostRoundWhiteTalents(1 - winner);
                 AddRoundWin(winner);
                 matchEnded = Rounds.MatchEnded;
             }
@@ -435,41 +439,11 @@ namespace Fbt.Core
             if (StepTeamDefeatTimer(0, globalDt) || !Rounds.Active) return;
             if (StepTeamDefeatTimer(1, globalDt) || !Rounds.Active) return;
 
-            // Capture zone: 15 simulated seconds uncontested wins immediately.
-            if (Rounds.HasCaptureZone)
+            // Capture zone: activates after ZoneActivationDuration, then 20 s uncontested wins immediately.
+            if (Rounds.StepCaptureZone(units, globalDt, Epsilon, out int zoneWinner))
             {
-                int c0 = 0, c1 = 0;
-                float r2 = Rounds.ZoneRadius * Rounds.ZoneRadius;
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (!IsRoundHero(u) || !u.IsAlive || u.IsComboProtected || u.IsHiddenByItem) continue;
-                    if (Vector2.DistanceSquared(u.Position, Rounds.ZoneCenter) <= r2)
-                    {
-                        u.ZoneContestSeconds += globalDt;
-                        if (u.Team == 0) c0++;
-                        else if (u.Team == 1) c1++;
-                    }
-                }
-                Rounds.ZoneContested = c0 > 0 && c1 > 0;
-                if (c0 > 0 && c1 == 0)
-                {
-                    Rounds.ZoneProgress0 = Math.Min(RoundState.ZoneCaptureTime, Rounds.ZoneProgress0 + globalDt);
-                    if (Rounds.ZoneProgress0 >= RoundState.ZoneCaptureTime - Epsilon)
-                    {
-                        EndRound(0, RoundEndReason.ZoneCapture);
-                        return;
-                    }
-                }
-                else if (c1 > 0 && c0 == 0)
-                {
-                    Rounds.ZoneProgress1 = Math.Min(RoundState.ZoneCaptureTime, Rounds.ZoneProgress1 + globalDt);
-                    if (Rounds.ZoneProgress1 >= RoundState.ZoneCaptureTime - Epsilon)
-                    {
-                        EndRound(1, RoundEndReason.ZoneCapture);
-                        return;
-                    }
-                }
+                EndRound(zoneWinner, RoundEndReason.ZoneCapture);
+                return;
             }
 
             if (!Rounds.NoTimeLimit)
@@ -591,13 +565,20 @@ namespace Fbt.Core
             int cost = GetBaseShopItemCost(hero, id);
             if (cost <= 0 || hero.Gold < cost) return false;
             if (!TryAddItem(hero, id, preferMain: true, out int placedSlot)) return false;
-            hero.inventory[placedSlot].RefundRemaining = RoundState.SellGraceDuration;
+            ref var slotRef = ref hero.inventory[placedSlot];
+            if (ItemCatalog.IsStackable(id))
+            {
+                ushort prevGrace = slotRef.RefundRemaining > 0f ? slotRef.RefundCharges : (ushort)0;
+                slotRef.RefundCharges = (ushort)Math.Min(slotRef.Charges, prevGrace + ItemCatalog.InitialCharges(id));
+            }
+            else slotRef.RefundCharges = 1;
+            slotRef.RefundRemaining = RoundState.SellGraceDuration;
             hero.Gold -= cost;
             return true;
         }
 
-        /// <summary>Gold returned if <paramref name="slot"/> is sold now (100% during 10 s grace for unused Base Shop items, 50% if ItemSellable, else 0).</summary>
-        public int GetSellRefund(Unit hero, int slot)
+        /// <summary>Gold returned if <paramref name="slot"/> is sold now (100% during 10 s grace for unused Base Shop items, 50% if ItemSellable, else 0). Set <paramref name="wholeStack"/> to price an entire stackable slot.</summary>
+        public int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || slot < 0 || slot >= ItemCatalog.TotalSlotCount)
                 return 0;
@@ -606,29 +587,50 @@ namespace Fbt.Core
                 return 0;
             int cost = ItemCatalog.IsBaseShopItem(item.Id) ? GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
             if (cost <= 0) return 0;
-            if (item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
-                && (ItemCatalog.IsStackable(item.Id) || item.Charges == ItemCatalog.InitialCharges(item.Id)))
+            if (ItemCatalog.IsStackable(item.Id))
+            {
+                int charges = item.Charges;
+                if (charges <= 0) return 0;
+                int grace = item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
+                    ? Math.Min(charges, (int)item.RefundCharges) : 0;
+                int half = ItemCatalog.IsSellable(item.Id) ? cost / 2 : 0;
+                if (!wholeStack) return grace > 0 ? cost : half;
+                long total = (long)grace * cost + (long)(charges - grace) * half;
+                return total > int.MaxValue ? int.MaxValue : (int)total;
+            }
+            byte initCharges = ItemCatalog.InitialCharges(item.Id);
+            if (initCharges > 0 && item.Charges == 0) return 0;
+            if (item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id) && (initCharges == 0 || item.Charges == initCharges))
                 return cost;
-            return ItemCatalog.IsSellable(item.Id) ? cost / 2 : 0;
+            if (!ItemCatalog.IsSellable(item.Id)) return 0;
+            return initCharges > 1
+                ? (int)((long)cost * Math.Min(item.Charges, initCharges) / (2L * initCharges))
+                : cost / 2;
         }
 
-        /// <summary>Sells a refundable item at the Base Shop, refunding gold and clearing the slot (or 1 ward from a stack).</summary>
-        public bool SellItem(Unit hero, int slot)
+        /// <summary>Sells a refundable item at the Base Shop, refunding gold and clearing the slot (or 1 piece from a stack unless <paramref name="wholeStack"/> is true).</summary>
+        public bool SellItem(Unit hero, int slot, bool wholeStack = false)
         {
             if (!IsAuthority) return false;
-            int refund = GetSellRefund(hero, slot);
+            int refund = GetSellRefund(hero, slot, wholeStack);
             if (refund <= 0) return false;
-            var item = hero.inventory[slot];
-            if (ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+            ref var item = ref hero.inventory[slot];
+            if (!wholeStack && ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
             {
-                hero.inventory[slot].Charges--;
-                hero.inventory[slot].RefundRemaining = 0f;
+                item.Charges--;
+                if (item.RefundRemaining > 0f && item.RefundCharges > 0)
+                {
+                    item.RefundCharges--;
+                    if (item.RefundCharges == 0) item.RefundRemaining = 0f;
+                }
+                else { item.RefundRemaining = 0f; item.RefundCharges = 0; }
             }
             else
             {
-                hero.inventory[slot].Clear();
+                item.Clear();
+                if (hero.PendingItemSlot == slot) hero.ClearPendingItem();
             }
-            hero.Gold += refund;
+            hero.Gold = Math.Min(10_000_000, hero.Gold + refund);
             return true;
         }
 
@@ -641,6 +643,7 @@ namespace Fbt.Core
             var item = hero.inventory[slot];
             if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id)) return false;
             hero.inventory[slot].Clear();
+            if (hero.PendingItemSlot == slot) hero.ClearPendingItem();
             return true;
         }
 
@@ -686,13 +689,13 @@ namespace Fbt.Core
             int transfer = Math.Min(source.Charges, maxStack - destination.Charges);
             destination.Charges = (ushort)(destination.Charges + transfer);
             destination.CooldownRemaining = Math.Max(destination.CooldownRemaining, source.CooldownRemaining);
-            destination.RefundRemaining = 0f;
+            destination.RefundRemaining = 0f; destination.RefundCharges = 0;
             if (source.Charges == transfer)
                 source.Clear();
             else
             {
                 source.Charges = (ushort)(source.Charges - transfer);
-                source.RefundRemaining = 0f;
+                source.RefundRemaining = 0f; source.RefundCharges = 0;
             }
             return true;
         }
@@ -747,9 +750,7 @@ namespace Fbt.Core
             {
                 var hero = units[i];
                 if (!IsRoundHero(hero)) continue;
-                var master = GetMaster(hero);
-                int amount = master?.Loadout == Loadouts.Kiritsugu ? 2 : 1;
-                hero.GrailShards += amount;
+                AddHolyGrailShards(hero, GetMaster(hero)?.Loadout == Loadouts.Kiritsugu ? 2 : 1);
             }
         }
 
@@ -757,6 +758,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || amount <= 0) return;
             hero.GrailShards += amount;
+            GrantGrailYellowTalent(hero);
         }
 
         public bool SpendHolyGrailShard(Unit hero, int boon)

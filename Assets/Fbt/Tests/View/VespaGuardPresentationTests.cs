@@ -56,7 +56,7 @@ namespace Fbt.View.Tests
             var defBuff = buffs.FirstOrDefault(b => b.Key == "defense-10");
             Assert.AreEqual("defense-10", defBuff.Key);
             Assert.AreEqual(HudBuffKind.Parry, defBuff.Kind);
-            Assert.AreEqual("LVL 2", defBuff.Badge);
+            Assert.AreEqual("LVL 1", defBuff.Badge);
             StringAssert.Contains("отражает снаряды", defBuff.Description);
         }
 

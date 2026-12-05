@@ -37,6 +37,7 @@ namespace Fbt.Core
     public static class TalentCatalog
     {
         public const int WhiteCount = 8;
+        internal const int MaxLostRoundWhiteTalents = WhiteCount;
         public const int YellowCount = 4;
         public const int RedCount = 2;
         public const int TotalCount = WhiteCount + YellowCount + RedCount;
@@ -283,6 +284,26 @@ namespace Fbt.Core
             LiShuwenTalents.OnTalentsChanged(this, hero, -1);
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
             return true;
+        }
+
+        void GrantLostRoundWhiteTalents(int losingTeam)
+        {
+            if (!IsAuthority || (losingTeam != 0 && losingTeam != 1)) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var hero = units[i];
+                if (!IsRoundHero(hero) || hero.Team != losingTeam) continue;
+                if (hero.LostRoundWhiteTalentsGranted >= TalentCatalog.MaxLostRoundWhiteTalents) continue;
+                hero.LostRoundWhiteTalentsGranted++;
+                AddTalentCurrency(hero, TalentTier.White, 1);
+            }
+        }
+
+        void GrantGrailYellowTalent(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || hero.GrailYellowTalentGranted) return;
+            hero.GrailYellowTalentGranted = true;
+            AddTalentCurrency(hero, TalentTier.Yellow, 1);
         }
     }
 }

@@ -20,7 +20,7 @@ namespace Fbt.View
         Vector2 cachedOverlaySize;
         int cachedScreenW, cachedScreenH;
         MapWorld cachedMapWorld;
-        bool cachedHasCap;
+        bool cachedHasCap, cachedCapActive;
         System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
         Color32 cachedCapColor;
@@ -143,6 +143,7 @@ namespace Fbt.View
                     ProjectCircle(cam, rangeCircleOrigin, rangeCircleRadius, projectedCirclePoints);
                 if (hasCursorRing && cursorRingRadius > 0f)
                     ProjectCircle(cam, cursorRingOrigin, cursorRingRadius, projectedCursorPoints);
+                ProjectExtraAimOverlays(cam);
                 if (hasHoverRing && hoverRingRadius > 0f)
                     ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);
                 if (groundClicks.Count > 0)
@@ -175,16 +176,19 @@ namespace Fbt.View
 
             var capCenter = world.Rounds.ZoneCenter;
             float capRadius = world.Rounds.ZoneRadius;
+            bool capActive = world.Rounds.IsCaptureZoneActive;
             int ownTeam = own?.Team ?? 0;
             float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
             float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
-            Color zoneColor = world.Rounds.ZoneContested
-                ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
-                : ownProg > enemyProg + 0.01f
-                    ? new Color(0.42f, 0.80f, 1f, 0.62f)
-                    : enemyProg > ownProg + 0.01f
-                        ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
-                        : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+            Color zoneColor = !capActive
+                ? new Color(0.76f, 0.80f, 0.86f, 0.42f)
+                : world.Rounds.ZoneContested
+                    ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
+                    : ownProg > enemyProg + 0.01f
+                        ? new Color(0.42f, 0.80f, 1f, 0.62f)
+                        : enemyProg > ownProg + 0.01f
+                            ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
+                            : new Color(0.86f, 0.82f, 0.68f, 0.44f);
             Color32 capColor32 = zoneColor;
 
             var worldToCam = cam.worldToCameraMatrix;
@@ -196,7 +200,7 @@ namespace Fbt.View
             if (!staticZonesValid
                 || cachedWorldToCam != worldToCam || cachedProj != proj
                 || cachedOverlaySize != overlaySize || cachedScreenW != sw || cachedScreenH != sh
-                || cachedMapWorld != mw || !cachedHasCap
+                || cachedMapWorld != mw || !cachedHasCap || cachedCapActive != capActive
                 || cachedCapCenter != capCenter || cachedCapRadius != capRadius
                 || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
                 || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a)
@@ -209,13 +213,17 @@ namespace Fbt.View
                 cachedScreenH = sh;
                 cachedMapWorld = mw;
                 cachedHasCap = true;
+                cachedCapActive = capActive;
                 cachedCapCenter = capCenter;
                 cachedCapRadius = capRadius;
                 cachedCapColor = capColor32;
 
                 cachedStaticZoneArcs.Clear();
                 cachedStaticZonePoints.Clear();
-                ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                if (capActive)
+                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                else
+                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, 1.9f, cachedStaticZoneArcs, cachedStaticZonePoints);
             }
 
             for (int i = 0; i < cachedStaticZonePoints.Count; i++)
@@ -316,6 +324,35 @@ namespace Fbt.View
             }
             if (arcCount >= 2)
                 targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+        }
+
+        void ProjectClippedDashedCircleInto(Camera cam, System.Numerics.Vector2 origin, float radius, int dashes, Color color, float width,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            if (radius <= 0f || dashes < 4) return;
+            float pitch = Mathf.PI * 2f / dashes, dashSpan = pitch * 0.56f;
+            for (int d = 0; d < dashes; d++)
+            {
+                float a0 = d * pitch;
+                int arcStart = -1, arcCount = 0;
+                for (int s = 0; s <= 2; s++)
+                {
+                    float a = a0 + dashSpan * (s * 0.5f);
+                    var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                    if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                    {
+                        if (arcStart < 0) arcStart = targetPoints.Count;
+                        targetPoints.Add(pt);
+                        arcCount++;
+                    }
+                    else
+                    {
+                        if (arcCount >= 2) targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                        arcStart = -1; arcCount = 0;
+                    }
+                }
+                if (arcCount >= 2) targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+            }
         }
 
         void ProjectClippedSegment(Camera cam, System.Numerics.Vector2 from, System.Numerics.Vector2 to, int steps, Color color, float width)
@@ -718,5 +755,41 @@ namespace Fbt.View
             }
         }
 
+        void UpdateRoundZoneBar(RoundState rounds, int ownTeam)
+        {
+            if (roundZoneBar == null) return;
+            bool showZone = rounds.HasCaptureZone;
+            roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!showZone) return;
+
+            bool zoneActive = rounds.IsCaptureZoneActive;
+            int mode = zoneActive ? 2 : 1;
+            if (mode != shownZoneMode)
+            {
+                shownZoneMode = mode;
+                roundZoneBar.EnableInClassList("pending", !zoneActive);
+                if (zonePending != null) zonePending.style.display = zoneActive ? DisplayStyle.None : DisplayStyle.Flex;
+                var activeDisp = zoneActive ? DisplayStyle.Flex : DisplayStyle.None;
+                if (zoneAlly != null) zoneAlly.style.display = activeDisp;
+                if (zoneDivider != null) zoneDivider.style.display = activeDisp;
+                if (zoneEnemy != null) zoneEnemy.style.display = activeDisp;
+                if (!zoneActive && shownZoneContested) { shownZoneContested = false; roundZoneBar.EnableInClassList("contested", false); }
+            }
+            if (!zoneActive)
+            {
+                int actSec = Mathf.CeilToInt(Mathf.Max(0f, rounds.ZoneActivationRemaining));
+                if (actSec != shownZoneActSec) { shownZoneActSec = actSec; if (zonePending != null) zonePending.text = actSec > 0 ? $"ЗОНА ЧЕРЕЗ {actSec} с" : "ОЖИДАНИЕ ЗОНЫ"; }
+                return;
+            }
+            int pctAlly = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+            int pctEnemy = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(1 - ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+            if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
+            {
+                shownZonePctAlly = pctAlly; shownZonePctEnemy = pctEnemy; shownZoneOwnTeam = ownTeam;
+                if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
+                if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
+            }
+            if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; roundZoneBar.EnableInClassList("contested", shownZoneContested); }
+        }
     }
 }

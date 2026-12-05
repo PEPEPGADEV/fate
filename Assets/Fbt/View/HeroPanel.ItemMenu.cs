@@ -1,0 +1,278 @@
+using Fbt.Core;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    public sealed partial class HeroPanel
+    {
+        VisualElement itemContextMenu, itemCtxDivider, contextMenuAnchor;
+        Label itemCtxTitle, itemCtxLocked;
+        Button itemCtxSellBtn, itemCtxSellAllBtn, itemCtxDiscardBtn;
+        int contextMenuSlot = -1;
+        ItemId contextMenuItemId;
+        int contextMenuOpenedFrame = -1;
+        int shownCtxSig = int.MinValue;
+
+        void InitItemContextMenu(VisualElement root)
+        {
+            itemContextMenu = root.Q("item-context-menu");
+            if (itemContextMenu == null) return;
+            ChamferFrame.Attach(itemContextMenu, cut: 7f, border: HudTheme.Gold, accent: Color.clear, shadow: 7f, sheen: 0.06f);
+            itemContextMenu.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+            itemContextMenu.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (contextMenuSlot >= 0 && contextMenuAnchor != null)
+                    PositionItemContextMenuAbove(contextMenuAnchor);
+            });
+
+            itemCtxTitle = root.Q<Label>("item-ctx-title");
+            itemCtxSellBtn = root.Q<Button>("item-ctx-sell");
+            itemCtxSellAllBtn = root.Q<Button>("item-ctx-sell-all");
+            itemCtxDivider = root.Q("item-ctx-divider");
+            itemCtxDiscardBtn = root.Q<Button>("item-ctx-discard");
+            itemCtxLocked = root.Q<Label>("item-ctx-locked");
+
+            if (itemCtxSellBtn != null)
+            {
+                itemCtxSellBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    if (world.GetSellRefund(economyHero, contextMenuSlot, wholeStack: false) <= 0) return;
+                    var item = economyHero.Inventory[contextMenuSlot];
+                    bool stayOpen = ItemCatalog.IsStackable(item.Id) && item.Charges > 1;
+                    int slot = contextMenuSlot;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestSellItem(slot, wholeStack: false);
+                    if (!stayOpen) CloseItemContextMenu();
+                };
+            }
+
+            if (itemCtxSellAllBtn != null)
+            {
+                itemCtxSellAllBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    if (world.GetSellRefund(economyHero, contextMenuSlot, wholeStack: true) <= 0) return;
+                    int slot = contextMenuSlot;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestSellItem(slot, wholeStack: true);
+                    CloseItemContextMenu();
+                };
+            }
+
+            if (itemCtxDiscardBtn != null)
+            {
+                itemCtxDiscardBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    int slot = contextMenuSlot;
+                    bool isStash = slot >= ItemCatalog.MainSlotCount;
+                    var item = economyHero.Inventory[slot];
+                    if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id) || (isStash && !world.IsInBaseShop(economyHero))) return;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestDiscardItem(slot);
+                    CloseItemContextMenu();
+                };
+            }
+        }
+
+        void ToggleItemContextMenu(int slotIndex, VisualElement anchor)
+        {
+            if (contextMenuSlot == slotIndex)
+            {
+                CloseItemContextMenu();
+                return;
+            }
+            if (itemContextMenu == null || IsReadOnlyInspect || world == null || economyHero == null
+                || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount)
+            {
+                CloseItemContextMenu();
+                return;
+            }
+            var item = economyHero.Inventory[slotIndex];
+            if (item.IsEmpty)
+            {
+                CloseItemContextMenu();
+                return;
+            }
+            HideTooltip();
+            contextMenuSlot = slotIndex;
+            contextMenuItemId = item.Id;
+            contextMenuAnchor = anchor;
+            contextMenuOpenedFrame = Time.frameCount;
+            shownCtxSig = int.MinValue;
+            RefreshItemContextMenu(world, economyHero);
+            itemContextMenu.style.display = DisplayStyle.Flex;
+            PositionItemContextMenuAbove(anchor);
+        }
+
+        bool CloseItemContextMenu()
+        {
+            bool wasOpen = contextMenuSlot >= 0;
+            contextMenuSlot = -1;
+            contextMenuItemId = ItemId.None;
+            contextMenuAnchor = null;
+            shownCtxSig = int.MinValue;
+            if (itemContextMenu != null) itemContextMenu.style.display = DisplayStyle.None;
+            return wasOpen;
+        }
+
+        void UpdateItemContextMenu(Simulation sim, Unit hero, bool readOnly)
+        {
+            if (contextMenuSlot < 0) return;
+            if (readOnly || sim == null || hero == null || contextMenuSlot >= ItemCatalog.TotalSlotCount)
+            {
+                CloseItemContextMenu();
+                return;
+            }
+
+            var mouse = Mouse.current;
+            if (Time.frameCount != contextMenuOpenedFrame && mouse != null
+                && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
+            {
+                var screenPos = mouse.position.ReadValue();
+                var panelPos = hudRoot?.panel != null
+                    ? RuntimePanelUtils.ScreenToPanel(hudRoot.panel, new Vector2(screenPos.x, Screen.height - screenPos.y))
+                    : new Vector2(-1f, -1f);
+                bool insideMenu = itemContextMenu != null && itemContextMenu.worldBound.Contains(panelPos);
+                bool onAnchor = contextMenuAnchor != null && contextMenuAnchor.worldBound.Contains(panelPos);
+                if (!insideMenu && !onAnchor)
+                {
+                    CloseItemContextMenu();
+                    return;
+                }
+            }
+
+            var item = hero.Inventory[contextMenuSlot];
+            if (item.IsEmpty || item.Id != contextMenuItemId)
+            {
+                CloseItemContextMenu();
+                return;
+            }
+
+            RefreshItemContextMenu(sim, hero);
+        }
+
+        void RefreshItemContextMenu(Simulation sim, Unit hero)
+        {
+            var item = hero.Inventory[contextMenuSlot];
+            bool isStash = contextMenuSlot >= ItemCatalog.MainSlotCount;
+            bool inBase = sim.IsInBaseShop(hero);
+            bool isStackable = ItemCatalog.IsStackable(item.Id);
+            int itemCost = ItemCatalog.IsBaseShopItem(item.Id) ? sim.GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
+            bool isGrace = IsSlotInSellGrace(item);
+            bool canEverSell = ItemCatalog.IsDroppable(item.Id) && itemCost > 0
+                && (ItemCatalog.IsSellable(item.Id) || isGrace);
+            int sellOne = sim.GetSellRefund(hero, contextMenuSlot, wholeStack: false);
+            int sellAll = isStackable && item.Charges > 1 ? sim.GetSellRefund(hero, contextMenuSlot, wholeStack: true) : 0;
+            int graceSec = isGrace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
+            bool canDiscard = ItemCatalog.IsDroppable(item.Id) && (!isStash || inBase);
+
+            int sig = 17;
+            unchecked
+            {
+                sig = sig * 31 + (int)item.Id;
+                sig = sig * 31 + item.Charges;
+                sig = sig * 31 + (inBase ? 1 : 0);
+                sig = sig * 31 + (canEverSell ? 1 : 0);
+                sig = sig * 31 + sellOne;
+                sig = sig * 31 + sellAll;
+                sig = sig * 31 + (isGrace ? 1 : 0);
+                sig = sig * 31 + graceSec;
+                sig = sig * 31 + (canDiscard ? 1 : 0);
+            }
+            if (sig == shownCtxSig) return;
+            shownCtxSig = sig;
+
+            if (itemCtxTitle != null)
+                itemCtxTitle.text = item.Charges > 1
+                    ? $"{ItemVisual.TitleOf(item.Id)} ×{item.Charges}"
+                    : ItemVisual.TitleOf(item.Id);
+
+            if (itemCtxSellBtn != null)
+            {
+                itemCtxSellBtn.style.display = canEverSell ? DisplayStyle.Flex : DisplayStyle.None;
+                if (canEverSell)
+                {
+                    bool avail = inBase && sellOne > 0;
+                    itemCtxSellBtn.SetEnabled(avail);
+                    itemCtxSellBtn.EnableInClassList("grace", avail && isGrace);
+                    itemCtxSellBtn.EnableInClassList("unavailable", !avail);
+                    if (!avail)
+                        itemCtxSellBtn.text = "Продать (только на базе)";
+                    else if (isStackable && item.Charges > 1)
+                        itemCtxSellBtn.text = isGrace
+                            ? $"Продать 1 шт.  +{sellOne:N0} зол. ({graceSec} с)"
+                            : $"Продать 1 шт.  +{sellOne:N0} зол.";
+                    else
+                        itemCtxSellBtn.text = isGrace
+                            ? $"Продать  +{sellOne:N0} зол. (100% · {graceSec} с)"
+                            : $"Продать  +{sellOne:N0} зол.";
+                }
+            }
+
+            if (itemCtxSellAllBtn != null)
+            {
+                bool showAll = canEverSell && inBase && isStackable && item.Charges > 1 && sellAll > 0;
+                itemCtxSellAllBtn.style.display = showAll ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showAll)
+                {
+                    itemCtxSellAllBtn.SetEnabled(true);
+                    itemCtxSellAllBtn.text = $"Продать весь стак (×{item.Charges})  +{sellAll:N0} зол.";
+                }
+            }
+
+            if (itemCtxDivider != null)
+                itemCtxDivider.style.display = canEverSell && canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (itemCtxDiscardBtn != null)
+            {
+                itemCtxDiscardBtn.style.display = canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
+                if (canDiscard)
+                {
+                    itemCtxDiscardBtn.SetEnabled(true);
+                    itemCtxDiscardBtn.text = isStackable && item.Charges > 1
+                        ? $"Выбросить стак (×{item.Charges})"
+                        : "Выбросить";
+                }
+            }
+
+            if (itemCtxLocked != null)
+            {
+                bool showLocked = !canEverSell && !canDiscard;
+                itemCtxLocked.style.display = showLocked ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showLocked)
+                    itemCtxLocked.text = !ItemCatalog.IsDroppable(item.Id)
+                        ? "Нельзя продать или выбросить"
+                        : "Доступно только на базе";
+            }
+        }
+
+        void PositionItemContextMenuAbove(VisualElement anchor)
+        {
+            if (anchor == null || hudRoot == null || itemContextMenu == null) return;
+            var rootBounds = hudRoot.worldBound;
+            var anchorBounds = anchor.worldBound;
+            if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
+
+            float menuWidth = itemContextMenu.resolvedStyle.width > 10f ? itemContextMenu.resolvedStyle.width : 246f;
+            float centerX = anchorBounds.center.x - rootBounds.xMin;
+            float left = Mathf.Clamp(centerX - menuWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - menuWidth - 12f));
+            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 6f;
+
+            itemContextMenu.style.top = StyleKeyword.Auto;
+            itemContextMenu.style.left = left;
+            itemContextMenu.style.bottom = Mathf.Max(16f, bottomFromRoot);
+        }
+
+        static bool IsSlotInSellGrace(in ItemSlot item)
+        {
+            if (item.IsEmpty || item.RefundRemaining <= 0f || !ItemCatalog.IsBaseShopItem(item.Id)) return false;
+            if (ItemCatalog.IsStackable(item.Id)) return item.RefundCharges > 0;
+            byte init = ItemCatalog.InitialCharges(item.Id);
+            return init == 0 || item.Charges == init;
+        }
+    }
+}

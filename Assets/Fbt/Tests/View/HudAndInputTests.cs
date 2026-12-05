@@ -262,7 +262,7 @@ namespace Fbt.View.Tests
 
             // HUD widgets must stay hero-agnostic (zero Ikki* / Zenitsu* references in code).
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
-            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Drawer.cs", "MatchMenu.Lobby.cs", "MatchMenu.Draft.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
+            foreach (string file in new[] { "HeroPanel.cs", "HeroPanel.Slots.cs", "HeroPanel.Economy.cs", "HeroPanel.ItemMenu.cs", "HeroPanel.MasterAndTooltips.cs", "GameHud.cs", "MatchMenu.cs", "MatchMenu.Drawer.cs", "MatchMenu.Lobby.cs", "MatchMenu.Draft.cs", "CodexPanel.cs", "CodexPanel.Items.cs", "KitInspectorView.cs", "ScoreboardPanel.cs", "UnitBars.cs", "DuelTopBar.cs", "HudMinimap.cs", "HudChrome.cs" })
             {
                 string code = CodeComments.Replace(File.ReadAllText(Path.Combine(viewDir, file)), string.Empty);
                 Assert.IsFalse(code.Contains("Ikki"), $"{file} should not reference hero-specific Ikki identifiers.");
@@ -408,7 +408,7 @@ namespace Fbt.View.Tests
             var hoverShader = Shader.Find("Fbt/HoverOutline");
             Assert.IsNotNull(hoverShader, "Missing Fbt/HoverOutline shader.");
             Assert.IsTrue(hoverShader.isSupported, "Fbt/HoverOutline shader failed to compile.");
-            Assert.AreEqual(6, hoverShader.passCount, "Fbt/HoverOutline must expose 6 passes (HoverMask, HoverComposite, UnitStatusOverlay, FogOfWarOverlay, HeroDepthPrepass, RendSpaceComposite).");
+            Assert.AreEqual(8, hoverShader.passCount, "Fbt/HoverOutline must expose 8 passes (HoverMask, HoverComposite, UnitStatusOverlay, FogOfWarOverlay, HeroDepthPrepass, RendSpaceComposite, GroundDecalHeroStencil, GroundDecalProject).");
             var heroTransShader = Resources.Load<Shader>("HeroTranslucent") ?? Shader.Find("Fbt/HeroTranslucent");
             Assert.IsNotNull(heroTransShader, "Missing Fbt/HeroTranslucent shader in Resources.");
             Assert.IsTrue(heroTransShader.isSupported, "Fbt/HeroTranslucent shader failed to compile.");

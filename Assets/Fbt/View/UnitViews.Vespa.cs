@@ -640,6 +640,9 @@ namespace Fbt.View
 
             // 7. G Rend Space combo staging, global audio, slashes, 3D rift shards, screen shear & decapitation.
             bool comboActing = ShowVespaCombo(e, entryIndex, vv, drawnWorld, unit, usePredicted, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
+
+            // 8. Ground indicators (electric-gold palette: R harpoon tether + planted timer, F 175u ring, Q2 return arrow).
+            PushVespaGroundIndicators(e, drawnWorld, unit, hidden, viewer);
             return comboActing || guardActing || hwandoEActing || harpoonPoseActing;
         }
     }

@@ -41,6 +41,7 @@ namespace Fbt.Core
         public ushort Charges;
         public float CooldownRemaining;
         public float RefundRemaining;
+        public ushort RefundCharges;
 
         public bool IsEmpty => Id == ItemId.None;
         public bool IsReady => CooldownRemaining <= 0f;
@@ -51,6 +52,7 @@ namespace Fbt.Core
             Charges = 0;
             CooldownRemaining = 0f;
             RefundRemaining = 0f;
+            RefundCharges = 0;
         }
     }
 
@@ -271,7 +273,7 @@ namespace Fbt.Core
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable)
         {
-            sellable[(int)id] = KvFloat(key, "ItemSellable", 0f) > 0f;
+            sellable[(int)id] = KvFloat(key, "ItemSellable", defaultDroppable ? 1f : 0f) > 0f;
             droppable[(int)id] = KvFloat(key, "ItemDroppable", defaultDroppable ? 1f : 0f) > 0f;
         }
 
