@@ -544,7 +544,7 @@ namespace Fbt.View
                             : $"ПКМ: продать (+{refund:N0} зол.)";
                     }
                 }
-                else if (!world.IsInBaseShop(economyHero) && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
+                else if (!world.IsInBaseShop(economyHero) && !item.Projected && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
                 {
                     hint = "ПКМ: меню (продажа только на базе)";
                 }

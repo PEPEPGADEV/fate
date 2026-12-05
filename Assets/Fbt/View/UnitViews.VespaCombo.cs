@@ -482,13 +482,17 @@ namespace Fbt.View
             // Cinematic Limbus Company side-view camera for Vespa and the hit victim (everyone else keeps top-down view).
             bool isComboParticipant = viewer != null
                 && (viewer.Id == unit.Id || viewer.Id == vc.VictimId || viewer.Id == vc.LastRendSpaceVictimId);
-            if (stage >= VespaComboStage.Pursuit && isComboParticipant)
+            var podiumWorld = boundClient?.World ?? drawnWorld;
+            bool suppressScreenFx = net != null && (net.CurrentLobbyPhase != Fbt.Net.LobbyPhase.InMatch
+                || (podiumWorld != null && podiumWorld.Rounds.Enabled && podiumWorld.Rounds.MatchEnded)
+                || (net.CanPreview && net.PreviewPodium));
+            if (stage >= VespaComboStage.Pursuit && isComboParticipant && !suppressScreenFx)
             {
                 QueueVespaSideCamera(e, vv, vc, drawnWorld);
             }
 
             // Screen-space Rend Space post-process for Vespa and the victim across both Freeze (0.55s) and Snapback Hold (0.50s)!
-            if ((stage == VespaComboStage.RendSpaceFreeze || stage == VespaComboStage.RendSpaceHold) && isComboParticipant)
+            if ((stage == VespaComboStage.RendSpaceFreeze || stage == VespaComboStage.RendSpaceHold) && isComboParticipant && !suppressScreenFx)
             {
                 QueueRendSpaceScreenFx(vc, drawnWorld);
             }

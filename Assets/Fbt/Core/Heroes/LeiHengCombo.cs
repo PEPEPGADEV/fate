@@ -199,7 +199,7 @@ namespace Fbt.Core
             LastFinisherPos = default;
             caster.Knockback = null;
             caster.MoveTarget = null;
-            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+            CooldownRemaining = sim.Wtf ? 0f : Cooldown;
             SyncComboMang(sim, caster, active: true);
             LeiHengD.Of(caster)?.LoadFullCylinder(sim, caster, LeiHengAmmoKind.Savage);
         }
@@ -210,13 +210,13 @@ namespace Fbt.Core
         protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
         {
             if (!startCooldown) CooldownRemaining = 0f;
-            else if (beforeCastStart) CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+            else if (beforeCastStart) CooldownRemaining = sim.Wtf ? 0f : Cooldown;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (sim.Rounds.Enabled && !sim.Wtf) UsedThisRound = true;
-            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, EffectiveCooldown(caster) - CastTimeFor(caster));
+            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTimeFor(caster));
 
             var fallback = RushDirection.LengthSquared() > 1e-6f ? RushDirection : caster.Facing;
             var dir = Simulation.SafeDirection(caster.Position, target.Point, fallback, out _);

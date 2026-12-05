@@ -640,20 +640,6 @@ namespace Fbt.Core
                 ResolveBlackMarketAuction();
         }
 
-        static bool CanReceiveItem(Unit hero, ItemId id)
-        {
-            if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
-            if (ItemCatalog.IsStackable(id))
-            {
-                ushort maxStack = ItemCatalog.MaxStackCharges(id);
-                ushort add = ItemCatalog.InitialCharges(id);
-                for (int s = 0; s < hero.inventory.Length; s++)
-                    if (hero.inventory[s].Id == id && hero.inventory[s].Charges + add <= maxStack)
-                        return true;
-            }
-            return hero.FindOpenSlot(includeStash: true) >= 0;
-        }
-
         public bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
         {
             var bm = Rounds.BlackMarket;
@@ -661,7 +647,7 @@ namespace Fbt.Core
             if (!IsUpgradedKiritsuguOwner(hero)) return false;
 
             var lot = bm.Lots[lotIndex];
-            if (lot.Item == ItemId.BlackMarketGuard ? hero.HasBlackMarketGuard : !CanReceiveItem(hero, lot.Item))
+            if (lot.Item == ItemId.BlackMarketGuard ? hero.HasBlackMarketGuard : !CanReceiveItem(hero, lot.Item, projected: false))
                 return false;
             int minimum = lot.LeaderUnitId < 0 ? lot.StartPrice : lot.Price + BlackMarketState.BidStep;
             if (amount < minimum || (amount - lot.StartPrice) % BlackMarketState.BidStep != 0) return false;

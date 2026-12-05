@@ -543,8 +543,7 @@ namespace Fbt.View
                     }
                     default:
                     {
-                        if (!TryCollectLiShuwenModifier(mod, results, includeTooltipText))
-                            CollectHeroSpecificModifier(unit, mod, results, includeTooltipText);
+                        CollectHeroSpecificModifier(unit, mod, results, includeTooltipText);
                         break;
                     }
                 }

@@ -456,6 +456,10 @@ namespace Fbt.View
 
             bool visible = unit.IsAlive && !hidden && !e.MeshHidden && e.Transform != null;
             float dt = wasWorldPaused ? 0f : frameDt * unit.TimeScale;
+            var podiumWorld = boundClient?.World ?? drawnWorld;
+            bool suppressScreenFx = net != null && (net.CurrentLobbyPhase != Fbt.Net.LobbyPhase.InMatch
+                || (podiumWorld != null && podiumWorld.Rounds.Enabled && podiumWorld.Rounds.MatchEnded)
+                || (net.CanPreview && net.PreviewPodium));
 
             // Stage 1: Stance looping golden aura + dark purple smoke behind Li Shuwen (0:03 frame).
             bool inStance = visible && stage == LiShuwenComboStage.Stance;
@@ -481,23 +485,19 @@ namespace Fbt.View
                 gs.StanceSmokeFx.TimeScale = unit.TimeScale * 1.15f;
             }
 
-            if (stage != LiShuwenComboStage.Chamber)
-                gs.ResetChamberFlags();
-            if (stage != LiShuwenComboStage.StrikeImpact)
-                gs.StrikePunchLanded = false;
-            if (stage != LiShuwenComboStage.SumiEFreeze)
-                gs.SumiEStampFlags = 0;
+            if (stage != LiShuwenComboStage.Chamber) gs.ResetChamberFlags();
+            if (stage != LiShuwenComboStage.StrikeImpact) gs.StrikePunchLanded = false;
+            if (stage != LiShuwenComboStage.SumiEFreeze) gs.SumiEStampFlags = 0;
 
             if (!combo.Active || !unit.IsAlive)
             {
-                if (gs.FrozenVictimId >= 0)
-                    RestoreLiShuwenGFrozenVictimRotation(gs.FrozenVictimId);
+                if (gs.FrozenVictimId >= 0) RestoreLiShuwenGFrozenVictimRotation(gs.FrozenVictimId);
 
                 // Smoothly exit SumiEFreeze through the iconic 0:13->0:14 white flash back into live arena & play out wuerda tail.
                 if (prevStage == LiShuwenComboStage.SumiEFreeze)
                 {
                     bool wasParticipant = viewer != null && (viewer.Id == unit.Id || (gs.FrozenVictimId >= 0 && viewer.Id == gs.FrozenVictimId));
-                    if (wasParticipant)
+                    if (wasParticipant && !suppressScreenFx)
                         GameHud.TriggerScreenFlash(Color.white, new Color(1f, 1f, 1f, 0f), 0.20f);
                     if (visible && e.Animation != null && e.Animation["wuerda"] is AnimationState wEnd)
                     {
@@ -652,7 +652,7 @@ namespace Fbt.View
                 PlayLiShuwenGCueAudio(e, gs, unit, vGround, LiShuwenEHitSound, forceGlobal: false, participant: participant, hidden: hidden, volumeScale: 1.02f);
                 if (visible)
                     SpawnStrikeWhiteRingBeat(e, gs, unit, combo.VictimId, cGround, vGround, dir3, rot, scale: 1.75f);
-                if (participant)
+                if (participant && !suppressScreenFx)
                 {
                     GameHud.TriggerScreenFlash(new Color(1f, 0.95f, 0.78f, 0.42f), new Color(1f, 0.95f, 0.78f, 0f), 0.10f);
                     FollowCamera.Shake(8.5f, 0.18f);
@@ -669,8 +669,7 @@ namespace Fbt.View
             }
             else
             {
-                if (gs.FrozenVictimId >= 0)
-                    RestoreLiShuwenGFrozenVictimRotation(gs.FrozenVictimId);
+                if (gs.FrozenVictimId >= 0) RestoreLiShuwenGFrozenVictimRotation(gs.FrozenVictimId);
                 gs.FrozenVictimId = -1;
                 gs.FrozenVictimClip = null;
                 gs.FrozenVictimTime = 0f;
@@ -684,7 +683,7 @@ namespace Fbt.View
             }
 
             // Side-view cinematic camera & continuous darkened/crimson/Sumi-E screen pass strictly for Li Shuwen and the hit victim.
-            if (combo.Protected && participant)
+            if (combo.Protected && participant && !suppressScreenFx)
             {
                 QueueLiShuwenSideCamera(e, gs, combo, drawnWorld);
                 QueueLiShuwenGSumiEScreenFx(e, combo);

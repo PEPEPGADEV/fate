@@ -306,15 +306,23 @@ namespace Fbt.View
             if (anim != null)
             {
                 anim.cullingType = AnimationCullingType.AlwaysAnimate;
-                idleClip = anim.clip;
-                foreach (AnimationState st in anim)
+                var calmIdle = anim["lancer2_idle_true"];
+                if (calmIdle != null && calmIdle.clip != null)
                 {
-                    if (st == null || st.clip == null) continue;
-                    string n = st.name.ToLowerInvariant();
-                    if (n == "idle" || n.Contains("idle") || n == "stand" || n.Contains("stand"))
+                    idleClip = calmIdle.clip;
+                }
+                else
+                {
+                    idleClip = anim.clip;
+                    foreach (AnimationState st in anim)
                     {
-                        idleClip = st.clip;
-                        break;
+                        if (st == null || st.clip == null) continue;
+                        string n = st.name.ToLowerInvariant();
+                        if (n == "idle" || n.Contains("idle") || n == "stand" || n.Contains("stand"))
+                        {
+                            idleClip = st.clip;
+                            break;
+                        }
                     }
                 }
                 if (idleClip != null)

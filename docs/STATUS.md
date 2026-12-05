@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-05.
+Snapshot of the project; history is in git. Last update: 2026-12-06.
 
 ## Where we are
 
@@ -17,11 +17,11 @@ incl. `ItemId.BlinkDagger`), lobby/draft + 3D stage & podium (`GameNet`, `MatchM
 `VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and EditMode
 suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-05)
+## Last session (2026-12-06)
 
-- **Merged `origin/main` with Master Shirou, hero talent trees, Li Shuwen rework & balance pass**: unified all 5 hero kits & talent trees (`ItemCatalog.GrantsTalentCurrencyOnAcquire` on all 5 relics), 5 Masters, `ItemId.BlinkDagger` (`ItemSellable = 1`, projected unsellable) + `ItemId.TeterivBeer`, 3 Grail boons, dynamic 5×3 capture zones, 3-style HUD + 3D podium + F10 drawer, and 10-pass `HoverOutline.shader` (GroundDecals `6–7`, Sumi-E `8–9`).
-- **Li Shuwen Shadow F `1.5` s scramble & Ilyasviel Blessing Harmony/Destruction gain** (`li_shuwen_abilities.kv.txt`, `LiShuwenShadowF.cs`, `TalentVisuals.LiShuwen.cs`, `AbilityVisuals.Masters.cs`, `HudModifiers.cs`, `CodexCatalog.cs`): lowered `LiShuwenShadowF.ScrambleDuration` (`3.0 → 1.5` s), verified `LiShuwenD` Harmony/Destruction gain scales with `Unit.ResourceGainMultiplier` (`IlyasvielBlessingModifier` `+25%` / `+35%`, loss unscaled) with tests and updated tooltips.
-- **Hero damage balance pass & Ikki Cursed Shura cast-time drain** (`ikki_abilities.kv.txt`, `IkkiTalents.cs`, `li_shuwen_abilities.kv.txt`, `LiShuwenD.cs`, `zenitsu.kv.txt`, `zenitsu_abilities.kv.txt`): Ikki `-35%` + `+0.05` s/10 s Shura drain cast penalty, Li Shuwen unified scalings / `0.1` Destruction stats / `0.25%` MR shred / G no-backstab, Zenitsu T `-35%` & AGI `57`.
+- **Post-merge smoke-test fixes (`0faa02a`)**:
+  - **Core & Net** (`MasterShiroBarrage.Clash.cs`, `MasterShiroBarrage.cs`, `LeiHengF.cs`, `LeiHengCombo.cs`, `SimulationMasters.cs`, `SimulationItems.cs`, `GameNet.Lobby.cs`, `GameNet.cs`, `MasterShiroTests.cs`, `LeiHengTests.cs`): wrapped Shirou barrage damage in `DamageSourceKind.Master`, enabled Shirou orbit shield against LVL 0 `DashParams.ClashesAtZeroLevel` dashes & projectiles, fixed `Unit.CooldownMultiplier` parity (`LeiHengF` scales, `LeiHengCombo` uses raw `Ability.Cooldown`), unified `Simulation.CanReceiveItem` (`ItemSlot.Projected` isolation + `ItemCatalog.MaxStackCharges`), reset `TrainingDummyState.EnemyCombatLevel` on remote peer join, and dropped dead `holy_grail_anti_stun` KV load.
+  - **View, Lobby, Scene & Tests** (`LobbyStagePreview.cs`, `HeroPanel.ItemMenu.cs`, `HeroPanel.MasterAndTooltips.cs`, `HeroPanel.Economy.cs`, `PlayerInput.Overlays.cs`, `HudModifiers.cs`, `HudModifiers.LiShuwen.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.LiShuwenGCombo.cs`, `UnitViews.VespaCombo.cs`, `MasterPresentationTests.cs`, `Assets/Scenes/SampleScene.unity`): switched main-menu Vespa preview to calm `lancer2_idle_true`, hid RMB sell/tooltip hints & shop stack checks for `ItemSlot.Projected` items, cleared inner ring/aim cone on disable, suppressed Sumi-E/RendSpace screen FX on 3D podium, added `Simulation.HasLenStealth` spatial audio to Lei Heng G-Combo OST, wired `leiHengModel` in `SampleScene.unity`, and fixed `MasterPresentationTests` reflection args.
 
 ## Not committed
 

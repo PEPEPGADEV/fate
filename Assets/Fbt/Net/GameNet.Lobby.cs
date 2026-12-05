@@ -248,7 +248,11 @@ namespace Fbt.Net
             if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
             {
                 hadRemotePeer = true;
-                if (server != null) { server.Rounds.UniversalShop = false; server.Rounds.NoTimeLimit = false; server.Dummy.Enabled = false; }
+                if (server != null)
+                {
+                    server.Rounds.UniversalShop = false; server.Rounds.NoTimeLimit = false; server.Dummy.Enabled = false;
+                    server.Dummy.EnemyCombatLevel = TrainingLevelMode.Auto; server.Dummy.SyncEnemyCombatLevels(server);
+                }
                 ResetSoloTestSelection();
                 if (previewSpeed != 1f) PreviewSpeed = 1f;
                 ShowHitboxes = false;

@@ -6,36 +6,6 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static bool TryCollectLiShuwenModifier(Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
-        {
-            switch (m)
-            {
-                case LiShuwenDisorientModifier disorient:
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "li-shuwen-disorient",
-                        Kind = HudBuffKind.Debuff,
-                        Glyph = "ДЕЗОР",
-                        Badge = $"{disorient.Remaining:0.0}",
-                        Remaining = disorient.Remaining,
-                        Fraction = disorient.TotalDuration > 0.001f ? Mathf.Clamp01(disorient.Remaining / disorient.TotalDuration) : -1f,
-                        Title = "Дезориентация",
-                        Description = includeTooltipText
-                            ? "Каждый удар Удар без второго шанса (R) разворачивает камеру цели и случайно перемешивает раскладку её скиллов и предметов."
-                            : null,
-                    });
-                    return true;
-                case LiShuwenShredModifier shred when shred.Stacks > 0:
-                    AddLiShuwenShredBuff(results, shred, includeTooltipText);
-                    return true;
-                case LiShuwenTStanceModifier stance:
-                    AddLiShuwenTStanceBuff(results, stance, includeTooltipText);
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
         static void AddLiShuwenShredBuff(List<HudBuffInfo> results, LiShuwenShredModifier shred, bool includeTooltipText)
         {
             float msSlow = shred.TotalMoveSpeedSlowPercent;

@@ -446,7 +446,7 @@ namespace Fbt.View.Tests
                 Assert.IsNotNull(applyAlpha);
 
                 var stealthTint = new Color(0.74f, 0.86f, 1f, 1f);
-                applyAlpha.Invoke(uv, new object[] { entry, 0.45f, stealthTint });
+                applyAlpha.Invoke(uv, new object[] { entry, 0.45f, stealthTint, true, false });
 
                 Assert.IsTrue((bool)entryType.GetField("UsingTranslucentMaterials").GetValue(entry));
                 var firstMat = renderers[0].sharedMaterials[0];
@@ -460,15 +460,17 @@ namespace Fbt.View.Tests
                 renderers[0].GetPropertyBlock(mpb);
                 Assert.AreEqual(0.45f, mpb.GetFloat("_Alpha"), 1e-4f);
                 Assert.AreEqual(stealthTint, mpb.GetColor("_Tint"));
+                Assert.AreEqual(1f, mpb.GetFloat("_Stealth"), 1e-4f);
+                Assert.AreEqual(0f, mpb.GetFloat("_Chameleon"), 1e-4f);
 
                 // Second fade step updates MPB without replacing material instances.
-                applyAlpha.Invoke(uv, new object[] { entry, 0.2f, stealthTint });
+                applyAlpha.Invoke(uv, new object[] { entry, 0.2f, stealthTint, true, false });
                 Assert.AreSame(firstMat, renderers[0].sharedMaterials[0]);
                 renderers[0].GetPropertyBlock(mpb);
                 Assert.AreEqual(0.2f, mpb.GetFloat("_Alpha"), 1e-4f);
 
                 // Returning to full opacity restores exact original opaque materials and shadows.
-                applyAlpha.Invoke(uv, new object[] { entry, 1f, Color.white });
+                applyAlpha.Invoke(uv, new object[] { entry, 1f, Color.white, false, false });
                 Assert.IsFalse((bool)entryType.GetField("UsingTranslucentMaterials").GetValue(entry));
                 for (int i = 0; i < renderers.Length; i++)
                 {
