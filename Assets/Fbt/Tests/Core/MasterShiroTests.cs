@@ -861,5 +861,131 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(sawHomingHitCue, "Enemy-target homing sword impact must emit CueHomingSwordHit");
         }
+
+        [Test]
+        public void SwordBarrage_MasterDamageSource_DoesNotTriggerLeiHengLifestealOrInnerStrength()
+        {
+            var (sim, hero, master, _, _, fSlot, _) = SpawnShiro(Loadouts.LeiHeng);
+            sim.Rounds.UniversalShop = true;
+            ShiroEvolution.Sync(sim, master);
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 4000f, 300f, Loadouts.Proto);
+
+            // Activate LeiHengD Shin skill lifesteal (Red 1 + required rounds spent).
+            sim.AddTalentCurrency(hero, TalentTier.Red, 1);
+            Assert.IsTrue(sim.UnlockTalent(hero, LeiHengTalents.LeiHengRed));
+            LeiHengD.Of(hero).RoundsSpentThisRound = LeiHengTalents.ShinRequiredRoundsSpent;
+            sim.Step();
+            Assert.IsNotNull(LeiHengShinModifier.Of(hero), "Shin modifier must be active for skill lifesteal check");
+            Assert.Greater(LeiHengShinModifier.Of(hero).SkillLifestealPercent, 0f);
+
+            var f = LeiHengF.Of(hero);
+            hero.Health = hero.MaxHealth * 0.5f;
+            f.OutOfCombatTime = 0f;
+            float heroHpBefore = hero.Health;
+            float enemyHpBefore = enemy.Health;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, enemy.Position).WithMaster(true)));
+            StepSeconds(sim, 1.60f);
+
+            Assert.Less(enemy.Health, enemyHpBefore, "Shirou sword barrage must deal damage to enemy");
+            Assert.AreEqual(0, f.EarnedStacks, "Master Shirou sword barrage must NOT grant LeiHengF Inner Strength stacks");
+            Assert.AreEqual(heroHpBefore, hero.Health, 1e-3f, "Master Shirou sword barrage must NOT trigger LeiHengD Shin skill lifesteal");
+
+            // Control: hero ability damage still grants Inner Strength stack and triggers Shin skill lifesteal.
+            sim.ApplyDamage(hero, enemy, 200f);
+            Assert.AreEqual(1, f.EarnedStacks);
+            Assert.Greater(hero.Health, heroHpBefore);
+        }
+
+        [Test]
+        public void OrbitShield_InterceptsZeroLevelClashingVespaQDash()
+        {
+            var (sim, hero, master, _, _, fSlot, _) = SpawnShiro(Loadouts.Ikki);
+            sim.Rounds.UniversalShop = true;
+            ShiroEvolution.Sync(sim, master);
+
+            Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
+            StepSeconds(sim, 1.05f);
+            var orbit = ShiroSwordOrbitModifier.Of(hero);
+            Assert.IsNotNull(orbit);
+            Assert.AreEqual(4, orbit.Swords);
+
+            var vespa = sim.Spawn(1, new Vector2(700f, 0f), 2000f, 300f, Loadouts.Vespa);
+            int qSlot = -1;
+            for (int i = 0; i < vespa.Abilities.Count; i++)
+                if (vespa.Abilities[i] is VespaQ) { qSlot = i; break; }
+            Assert.GreaterOrEqual(qSlot, 0);
+            Assert.AreEqual(0, vespa.Abilities[qSlot].EffectiveCombatLevel(vespa), "Vespa Q must be LVL 0");
+
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(qSlot, hero.Position)));
+            bool sawVespaDashCollide = false;
+            int ticks = TestTime.Ticks(0.45f);
+            for (int t = 0; t < ticks; t++)
+            {
+                sim.Step();
+                for (int e = 0; e < sim.Events.Count; e++)
+                {
+                    var ev = sim.Events[e];
+                    if (ev.UnitId == vespa.Id && ev.Kind == SimEventKind.DashEnd && ev.DashEnd == DashEnd.Collide)
+                        sawVespaDashCollide = true;
+                }
+            }
+            Assert.IsTrue(sawVespaDashCollide, "Shirou orbit sword must intercept and clash-cancel LVL 0 ClashesAtZeroLevel Vespa Q dash");
+            Assert.AreEqual(3, orbit.Swords, "Orbit shield should spend exactly 1 sword against LVL 0 Vespa Q");
+            Assert.AreEqual(hero.MaxHealth, hero.Health, 1e-3f, "Intercepted Vespa Q must not reach hero");
+
+            // Non-clashing LVL 0 dash must NOT trigger an orbit sword launch.
+            StepSeconds(sim, 0.20f);
+            vespa.Position = new Vector2(700f, 0f);
+            var noClash = DashParams.Default(60f);
+            noClash.Level = 0;
+            noClash.ClashesAtZeroLevel = false;
+            sim.StartDash(vespa, vespa.Abilities[qSlot], new Vector2(300f, 0f), 1200f, noClash);
+            StepSeconds(sim, 0.40f);
+            Assert.AreEqual(3, orbit.Swords, "Orbit shield must not launch against non-clashing LVL 0 dashes");
+
+            // Attacking LVL 0 projectile (CollideWithAttacks = true) IS intercepted.
+            vespa.Position = new Vector2(850f, 0f);
+            var zeroProjParams = ProjectileParams.Linear(48f, level: 0, destroyOnHit: true);
+            zeroProjParams.CollideWithAttacks = true;
+            var zeroProj = sim.LaunchProjectile(vespa, vespa.Abilities[qSlot], new Vector2(-1f, 0f), 900f, 1400f, 2f,
+                zeroProjParams, origin: new Vector2(700f, 0f));
+            StepSeconds(sim, 0.45f);
+            bool zeroProjAlive = false;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+                if (sim.Projectiles[i] == zeroProj) { zeroProjAlive = true; break; }
+            Assert.IsFalse(zeroProjAlive, "Orbit shield must intercept attacking LVL 0 projectiles");
+            Assert.AreEqual(2, orbit.Swords, "Orbit shield should spend 1 sword against attacking LVL 0 projectile");
+        }
+
+        [Test]
+        public void CanReceiveItem_NonProjectedFalseWhenFullAndOnlyMatchingStackIsProjected()
+        {
+            var (sim, hero, _, _, _, _, _) = SpawnShiro(Loadouts.Ikki);
+
+            Assert.IsTrue(sim.GrantProjectedItem(hero, ItemId.WardObserver));
+            for (int i = 1; i < ItemCatalog.TotalSlotCount; i++)
+                Assert.IsTrue(sim.TryAddItem(hero, ItemId.GuardCharm));
+            Assert.AreEqual(-1, hero.FindOpenSlot(includeStash: true), "All 12 inventory + stash slots must be full");
+
+            int projSlot = hero.FindItemSlot(ItemId.WardObserver);
+            Assert.GreaterOrEqual(projSlot, 0);
+            Assert.IsTrue(hero.Inventory[projSlot].Projected);
+
+            Assert.IsTrue(sim.CanReceiveItem(hero, ItemId.WardObserver, projected: true),
+                "Projected item can stack onto matching projected stack when all 12 slots are full");
+            Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.WardObserver, projected: false),
+                "Non-projected item must return false when all 12 slots are full and only matching stack is Projected");
+            Assert.IsFalse(sim.TryAddItem(hero, ItemId.WardObserver),
+                "TryAddItem must agree with CanReceiveItem(projected: false)");
+
+            // Stack cap uses ItemCatalog.MaxStackCharges instead of hardcoded 99.
+            hero.inventory[projSlot].Charges = 100;
+            Assert.IsTrue(sim.CanReceiveItem(hero, ItemId.WardObserver, projected: true),
+                "Stackable item above 99 charges must still fit under ItemCatalog.MaxStackCharges");
+            hero.inventory[projSlot].Charges = ItemCatalog.MaxStackCharges(ItemId.WardObserver);
+            Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.WardObserver, projected: true),
+                "Full stack at MaxStackCharges with no open slots must return false");
+        }
     }
 }

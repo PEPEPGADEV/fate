@@ -378,7 +378,7 @@ namespace Fbt.Net
             }
             foreach (var file in new[]
             {
-                "hero_relics", "holy_grail_anti_stun", "zelretch_sword", "pig_brick", "fate_pig",
+                "hero_relics", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
                 "dante_clock", "strashilka", "black_market_guard", "blink_dagger", "teteriv_beer",
             })

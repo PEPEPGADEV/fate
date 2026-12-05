@@ -2430,5 +2430,58 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(lateTank.MaxStunRemaining, gc.FinisherStunDuration - 0.03f,
                 "Coin 6 finisher must apply >= 0.30 s stun even when enemy only had 1 Tremor stack (0.15 s).");
         }
+
+        [Test]
+        public void CooldownMultiplier_ScalesLeiHengF_NotLeiHengCombo()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var master = sim.SpawnMaster(lh, Loadouts.Shiro); // Stage 1 Shirou -> CooldownMultiplier = 1.20f
+            var enemy = SpawnLeiHeng(sim, 1, new Vector2(450f, 0f));
+            var f = LeiHengF.Of(lh);
+            var combo = LeiHengCombo.Of(lh);
+            int fIdx = IndexOf<LeiHengF>(lh);
+            int gIdx = IndexOf<LeiHengCombo>(lh);
+
+            Assert.AreEqual(1.20f, lh.CooldownMultiplier, 1e-4f);
+
+            // Base LeiHengF and Yellow 4 UnrelentingHunt both scale with CooldownMultiplier.
+            Assert.AreEqual(f.Cooldown * 1.20f, f.EffectiveCooldown(lh), 1e-4f);
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.UnrelentingHunt));
+            Assert.AreEqual(LeiHengTalents.UnrelentingHuntCooldown * 1.20f, f.EffectiveCooldown(lh), 1e-4f);
+
+            Assert.IsTrue(sim.Apply(lh, Order.CastOn(fIdx, enemy.Id, enemy.Position)));
+            Assert.AreEqual(LeiHengTalents.UnrelentingHuntCooldown * 1.20f, f.CooldownRemaining, 0.05f,
+                "LeiHengF cast must apply CooldownMultiplier");
+
+            // LeiHengCombo uses raw Cooldown (unscaled by CooldownMultiplier), matching all other hero combos.
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(gIdx, new Vector2(0f, 500f))));
+            Assert.AreSame(combo, lh.Casting);
+            Assert.AreEqual(combo.Cooldown, combo.CooldownRemaining, 1e-4f,
+                "LeiHengCombo OnCastStart must assign raw Cooldown");
+
+            StepSeconds(sim, combo.CastTimeFor(lh) + 0.02f);
+            Assert.IsNull(lh.Casting);
+            Assert.AreEqual(combo.Cooldown - combo.CastTimeFor(lh), combo.CooldownRemaining, 0.15f,
+                "LeiHengCombo Execute must assign raw Cooldown minus CastTime");
+
+            sim.ForceEndHeroCombos(lh);
+            if (lh.Dash != null) sim.EndDash(lh, DashEnd.Interrupted);
+            combo.CooldownRemaining = 0f;
+            combo.ApplyInterruptCooldown(sim, lh, startCooldown: true, beforeCastStart: true);
+            Assert.AreEqual(combo.Cooldown, combo.CooldownRemaining, 1e-4f,
+                "LeiHengCombo ApplyInterruptCooldown(beforeCastStart) must assign raw Cooldown");
+
+            // Stage 6+ Shirou (CooldownMultiplier = 0.85f): F shrinks while Combo still uses raw Cooldown.
+            sim.Rounds.UniversalShop = true;
+            ShiroEvolution.Sync(sim, master);
+            Assert.AreEqual(0.85f, lh.CooldownMultiplier, 1e-4f);
+            Assert.AreEqual(LeiHengTalents.UnrelentingHuntCooldown * 0.85f, f.EffectiveCooldown(lh), 1e-4f);
+            combo.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(gIdx, new Vector2(0f, 500f))));
+            Assert.AreEqual(combo.Cooldown, combo.CooldownRemaining, 1e-4f,
+                "LeiHengCombo must ignore CDR CooldownMultiplier too");
+        }
     }
 }

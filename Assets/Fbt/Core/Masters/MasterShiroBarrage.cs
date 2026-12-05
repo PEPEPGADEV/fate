@@ -477,7 +477,9 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Units.Count && orbit.Swords > 0 && orbitSpawnCooldown <= 1e-4f; i++)
                     {
                         var u = sim.Units[i];
-                        if (u.Team == team || !u.IsAlive || u.Dash == null || u.Dash.Params.Level <= 0 || u.Dash.PendingEnd != null) continue;
+                        if (u.Team == team || !u.IsAlive || u.Dash == null || u.Dash.Params.Level < 0
+                            || (u.Dash.Params.Level == 0 && !u.Dash.Params.ClashesAtZeroLevel)
+                            || u.Dash.PendingEnd != null) continue;
                         int atkId = u.Dash.Clock.Id;
                         int atkLevel = u.Dash.Params.Level;
                         if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;
@@ -496,7 +498,7 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Projectiles.Count && orbit.Swords > 0 && orbitSpawnCooldown <= 1e-4f; i++)
                     {
                         var pr = sim.Projectiles[i];
-                        if (pr.Team == team || !pr.Params.CollideWithAttacks || pr.Params.Level <= 0 || pr.PendingEnd != null) continue;
+                        if (pr.Team == team || !pr.Params.CollideWithAttacks || pr.Params.Level < 0 || pr.PendingEnd != null) continue;
                         int atkId = pr.Clock.Id;
                         int atkLevel = pr.Params.Level;
                         if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;

@@ -453,10 +453,16 @@ namespace Fbt.View
             int curRound = roundsOn ? drawnWorld.Rounds.RoundNumber : -1;
             bool matchEnded = roundsOn && drawnWorld.Rounds.MatchEnded;
 
+            var viewer = boundClient != null && boundClient.OwnUnitId >= 0 ? boundClient.World?.GetUnit(boundClient.OwnUnitId) : null;
+            bool sameTeam = viewer != null && unit != null && unit.Team == viewer.Team;
+            bool localMusic = !sameTeam && drawnWorld != null && drawnWorld.HasLenStealth(unit);
+            if (e.ComboMusic != null && (e.ComboMusic.spatialBlend > 0.5f) != localMusic)
+                ConfigureAudioSource(e.ComboMusic, localMusic);
+
             if ((startedCast || joinedActive) && !matchEnded && (!hidden || isComboParticipant))
             {
                 if (e.ComboMusic == null && e.Transform != null)
-                    e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: false);
+                    e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: localMusic);
                 var ostClip = LoadClip(LhComboMusic, defaultIkkiFolder: false);
                 if (e.ComboMusic != null && ostClip != null)
                 {

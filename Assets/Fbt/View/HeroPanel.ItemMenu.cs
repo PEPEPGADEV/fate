@@ -163,7 +163,7 @@ namespace Fbt.View
             bool isStackable = ItemCatalog.IsStackable(item.Id);
             int itemCost = ItemCatalog.IsBaseShopItem(item.Id) ? sim.GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
             bool isGrace = IsSlotInSellGrace(item);
-            bool canEverSell = ItemCatalog.IsDroppable(item.Id) && itemCost > 0
+            bool canEverSell = !item.Projected && ItemCatalog.IsDroppable(item.Id) && itemCost > 0
                 && (ItemCatalog.IsSellable(item.Id) || isGrace);
             int sellOne = sim.GetSellRefund(hero, contextMenuSlot, wholeStack: false);
             int sellAll = isStackable && item.Charges > 1 ? sim.GetSellRefund(hero, contextMenuSlot, wholeStack: true) : 0;
@@ -175,6 +175,7 @@ namespace Fbt.View
             {
                 sig = sig * 31 + (int)item.Id;
                 sig = sig * 31 + item.Charges;
+                sig = sig * 31 + (item.Projected ? 1 : 0);
                 sig = sig * 31 + (inBase ? 1 : 0);
                 sig = sig * 31 + (canEverSell ? 1 : 0);
                 sig = sig * 31 + sellOne;

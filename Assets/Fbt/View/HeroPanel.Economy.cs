@@ -653,7 +653,7 @@ namespace Fbt.View
             ushort add = ItemCatalog.InitialCharges(id);
             var inv = hero.Inventory;
             for (int s = 0; s < inv.Length; s++)
-                if (inv[s].Id == id && inv[s].Charges + add <= maxStack) return true;
+                if (inv[s].Id == id && !inv[s].Projected && inv[s].Charges + add <= maxStack) return true;
             return false;
         }
     }

@@ -63,7 +63,8 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
 
         public override float EffectiveCooldown(Unit caster) =>
-            LeiHengTalents.HasUnrelentingHunt(caster) ? LeiHengTalents.UnrelentingHuntCooldown : Cooldown;
+            (LeiHengTalents.HasUnrelentingHunt(caster) ? LeiHengTalents.UnrelentingHuntCooldown : Cooldown)
+            * (caster?.CooldownMultiplier ?? 1f);
 
         public int EffectiveMaxStacks(Unit owner) =>
             LeiHengTalents.HasLeiHengRed(owner) ? LeiHengTalents.ExtremeStrengthMaxStacks : InnerStrengthMaxStacks;

@@ -236,12 +236,13 @@ namespace Fbt.Core
         {
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
-            byte addCharges = projected && id == ItemId.ZelretchSword ? (byte)1 : ItemCatalog.InitialCharges(id);
+            ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
             {
+                ushort maxStack = ItemCatalog.MaxStackCharges(id);
                 for (int s = 0; s < hero.inventory.Length; s++)
                     if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected
-                        && hero.inventory[s].Charges + addCharges <= 99)
+                        && hero.inventory[s].Charges + addCharges <= maxStack)
                         return true;
             }
             return hero.FindOpenSlot(includeStash: true) >= 0;

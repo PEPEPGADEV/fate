@@ -254,7 +254,9 @@ namespace Fbt.View
             {
                 hud.ClearDashRoute();
                 hud.ClearRangeCircle();
+                hud.ClearInnerRangeCircle();
                 hud.ClearCursorRing();
+                hud.ClearAimCone();
                 hud.ClearHoverRing();
                 hud.ClearGroundClicks();
             }
